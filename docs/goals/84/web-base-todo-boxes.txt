@@ -1,0 +1,9 @@
+label - 161 158 69 42
+field - 43 216 213 48
+button - 264 216 83 48
+label - 43 293 40 22
+dropdown - 257 280 90 48
+label - 147 344 95 18
+label - 43 393 80 18
+button - 224 378 123 48
+progress - 43 442 304 8

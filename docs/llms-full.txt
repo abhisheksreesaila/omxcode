@@ -1084,7 +1084,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column) | `focus_shortcut(name, mods) · focus_view(…) · count_words(text)` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Bottom tab bar (mojoui.tabbar: equal tabs, 56 pt, from Buttons: no host change) | `TabBar(titles, icons, selected, first_msg)` | ✅ | ✅ | ✅ | 🔨 | ✅ | 🔨 |
 | Press and hold (mojoui.hold: every host's PRESS/RELEASE/TAP order read one way; CANCEL when the system takes the touch) | `Hold().gesture(e.number, now_ns()) → HOLD_BEGAN · HOLD_ENDED (held_ms) · HOLD_CANCELLED` | ✅ | ✅ | ✅ | 🔨 | ✅ | ❌ |
-| Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | ❌ | ❌ | 🔨 | ❌ |
 | Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included) | `write_file(path, bytes) · write_text(path, text) · ensure_dir(path) -> Bool` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process) | `the same Request; Apple builds send through AppleTransport` | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
 
@@ -1096,7 +1096,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - Quit hook (Web): 🔨 though a check runs it: the session's App.closing runs when it's evicted or the server stops (tried by hand: a SIGINT); no check runs it, and closing a tab doesn't end its session.
 - HTTP requests (effects; replies as Events): goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and the web as before (httpcheck) and phonecheck's local server.
 - Timers: goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host polled the runtime before (the acid test's bug 3, D-9007).
-- Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator): goal 84: the generators are called on the iOS Simulator (it has no taptic engine: nothing to feel there; a phone is the owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it.
+- Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator): goal 84: 🔨 on the iPhone: the generators are called on the iOS Simulator, which has no taptic engine (nothing can be felt or read back there; a phone is the owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it.
 - Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included): goal 84: Mojo 1.2's own file API doesn't compile for iOS (get_errno); these call creat/write/mkdir through dlsym. phonecheck's 120×80 PNG is written and read back valid on GTK and the web, written on the iOS Simulator, the Mac and Android.
 - HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process): goal 84 (D-9005): one ephemeral session per process with a delegate class registered once; the Mac probe (tests/http_apple_probe.mojo) measures what a request keeps. stream() delivers SSE at the end, not piece by piece.
 - File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread): goal 82 M7: a write to a file its writer keeps open (SQLite's WAL) is heard in under 2 ms (tests/test_filewatch: in place, a rename onto the name, a second SQLite connection's commits; others in the folder not counted). Linux: inotify IN_MODIFY on the files' folders; the Mac: kqueue EVFILT_VNODE on each file and its folder (FSEvents reports an open file's writes only at its close: tried first, it missed them). pnote's live updates are built on it (no poll).
@@ -1498,7 +1498,7 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 | Web | 185 | 53 | 28 |
 | Android | 23 | 102 | 141 |
 | Mac (AppKit) | 21 | 215 | 30 |
-| iPhone (UIKit) | 13 | 173 | 80 |
+| iPhone (UIKit) | 12 | 174 | 80 |
 | Agent (MCP) | 67 | 80 | 119 |
 
 ## Inside one app, not components yet (the debt)

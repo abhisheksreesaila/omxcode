@@ -38,7 +38,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     private final Runnable fxRun = new Runnable() { public void run() { fxAt = -1; if (host != 0) later(effects(host)); } };
     private void later(long micros) {
         if (micros < 0 || host == 0) return;
-        long at = SystemClock.uptimeMillis() + micros / 1000;
+        long at = SystemClock.uptimeMillis() + (micros + 999) / 1000;  // (rounded up: never before it's due)
         if (fxAt >= 0 && fxAt <= at) return;
         fx.removeCallbacks(fxRun);
         fxAt = at;

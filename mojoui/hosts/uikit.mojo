@@ -937,6 +937,10 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(g, "release")
             return
         if a.kind == ASK_SHARE:
+            var exists = msg[Int8](msg(cls("NSFileManager"), "defaultManager"), "fileExistsAtPath:", ns_string(a.path))
+            if exists == 0:  # (an empty sheet otherwise; the app hears why)
+                self.answer(a.msg, "no such file: " + a.path, self_addr)
+                return
             var url = msg(cls("NSURL"), "fileURLWithPath:", ns_string(a.path))
             var items = msg(cls("NSArray"), "arrayWithObject:", url)
             var sheet = msg(msg(cls("UIActivityViewController"), "alloc"), "initWithActivityItems:applicationActivities:", items, 0)
@@ -951,8 +955,9 @@ struct UIKitHost[A: App](Movable):
                 self.answer(a.msg, "no window to show it on", self_addr)
                 return
             _ = msg(top, "presentViewController:animated:completion:", sheet, 1, 0)
+            var up = msg(top, "presentedViewController") == sheet  # (UIKit took it: refused while another presentation runs)
             _ = msg(sheet, "release")  # (presenting retains it; ours came from alloc/init)
-            self.answer(a.msg, "shown", self_addr)
+            self.answer(a.msg, "shown" if up else "couldn't be shown now", self_addr)
             return
         if a.kind == ASK_FULLSCREEN:
             return

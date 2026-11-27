@@ -330,6 +330,11 @@ def web_run(example, steps, env=None, viewport=(390, 844)):
     return r, out
 
 
+BOXES_JS = ("js:[...document.querySelectorAll('#mojoui-root [data-kind]')].map(e => [e.dataset.kind, e.dataset.tag || '-', "
+            "...((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)])(e.getBoundingClientRect())]"
+            ".join(' ')).join('|')")
+
+
 def m2():
     problems, facts = [], []
     # (a) http_apple: one session and one delegate class, nothing made per request that outlives it
@@ -371,7 +376,24 @@ def m2():
         if now != base:
             diff = [f"{a!r}→{b!r}" for a, b in zip(base, now) if a != b][:3]
             problems.append(f"{e} web page changed against the base: {diff or (len(base), len(now))}")
-    facts.append("hello/layout/gallery web pages identical to the base's")
+    # and their geometry: every view's kind, tag and box on the page, as the base's web.py laid it out (git show b03d81c9:…,
+    # docs/goals/84/web-base-*-boxes.txt); todo's Scroll of rows among them (goal 84 review: text alone can't see layout)
+    for e in ("hello", "layout", "gallery", "todo"):
+        if not artifact(e, "web").exists() and run(["bash", "scripts/build.sh", e, "web"], 900).returncode != 0:
+            problems.append(f"couldn't build {e} for the web")
+            continue
+        r, out = web_run(e, BOXES_JS)
+        line = next((l for l in out.splitlines() if l.startswith("JS: ")), None) if r is not None else None
+        if line is None:
+            problems.append(f"{e} web geometry: {tail(out)}")
+            continue
+        import json
+        now = json.loads(line[4:]).split("|")
+        base = (SHOTS / f"web-base-{e}-boxes.txt").read_text().splitlines()
+        if now != base:
+            diff = [f"{a!r}→{b!r}" for a, b in zip(base, now) if a != b][:3]
+            problems.append(f"{e}'s web geometry changed against the base: {diff or (len(base), len(now))}")
+    facts.append("hello/layout/gallery web pages and hello/layout/gallery/todo geometry identical to the base's")
     # GTK smoke: hello's taps and layout's screen as before
     r, out = gtk_run("hello", "tap:Greet;tap:Greet")
     if r is None or "Hello, Ada! (click 2)" not in out:
@@ -489,6 +511,8 @@ def m2m():
     worst = max(kept.values())
     if worst > LEAK_NEW_MAX:
         problems.append(f"the new transport kept up to {worst} bytes a request beyond its control (want ≤ {LEAK_NEW_MAX}): {kept}")
+    if min(kept.values()) < -LEAK_NEW_MAX:  # (far below its control: the control isn't measuring the same thing, and could hide a leak)
+        problems.append(f"a case kept {min(kept.values())} bytes a request less than its control: the control doesn't match: {kept}")
     if f.get("old_block_bytes_per_request", 0) - base < LEAK_OLD_MIN:
         problems.append(f"the old block's leak didn't show beyond the control ({f.get('old_block_bytes_per_request')} vs {base}): the probe can't tell")
     rounds = {k: re.search(rf"^FACT {k}_rounds (\S+)", r.stdout, re.M) for k in ("base", "new", "old_block", "base_timeout", "timeout", "base_refused", "refused", "base_burst", "burst")}
@@ -730,6 +754,25 @@ def m4a():
         facts.append(f"Android {ad.adb('shell', 'getprop', 'ro.build.version.release').strip()}: reveal {w:.0f} dp; 1.5 s long-press revealed and re-sealed; "
                      f"quick tap refused; 1.3 s press confirmed once; Tick {tick} (effects loop); {reply[0] if reply else ''}; "
                      f"PNG {written[0] if written else '?'} (120×80, valid), share answered 'not on Android yet'")
+        # the Android host's other apps didn't change: goal 7's own Android checks (hello's taps, gallery and todo identical to
+        # GTK after real input, layout's boxes against GTK's), run on this emulator against today's host (goal 84 review)
+        ad.adb("shell", "am", "force-stop", "dev.mojoui.phonecheck")
+        jobs = [(e, t) for e in ("hello", "gallery", "todo", "layout") for t in ("android", "linux") if not fresh(e, t)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            built = list(pool.map(lambda j: (j, run(["bash", "scripts/build.sh", j[0], j[1]], 1800).returncode), jobs))
+        problems += [f"couldn't build {j[0]} for {j[1]}" for j, rc in built if rc != 0]
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("goal7", ROOT / "docs/goals/07-check.py")
+        g7 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g7)
+        for name in ("m2", "m3", "m4", "m5"):
+            try:
+                ok, said = getattr(g7, name)()
+            except Exception as e:
+                ok, said = False, f"crashed: {e!r}"
+            if not ok:
+                problems.append(f"goal 7 {name.upper()} on today's Android host: {tail(said)}")
+        facts.append("goal 7's Android M2–M5 (hello, gallery, todo, layout against GTK) still pass")
     finally:
         ad.adb("shell", "am", "force-stop", "dev.mojoui.phonecheck")
         if started:
@@ -892,7 +935,7 @@ def m5():
         problems.append("no docs/goals/84-report.md")
     else:
         t = rep.read_text()
-        if not re.search(r"Reviewer[^\n]*\bPASS\b", t):
+        if not re.search(r"^Reviewer: PASS\b", t, re.M):  # (a line of its own, copied from the reviewer's verdict)
             problems.append("the report doesn't record the reviewer's PASS")
     for g in ("85", "86", "87"):
         if not (ROOT / f"docs/goals/{g}-draft.md").exists():

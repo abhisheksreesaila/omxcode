@@ -74,6 +74,7 @@ struct DroidCanvas(Copyable, Movable):
 
 
 struct AndroidHost[A: App](Movable):
+    var answering: Bool  # (answering a system ask: one that asks again isn't answered, goal 84 review)
     var rt: Runtime[Self.A]
     var jni: Jni
     var activity: Int  # global reference to the MojoActivity
@@ -85,6 +86,7 @@ struct AndroidHost[A: App](Movable):
 
     def __init__(out self, env: Int, activity: Int):
         Self.A.init_shared()
+        self.answering = False
         self.rt = Runtime(Self.A())
         self.rt.watch(budget_from_env())  # MOJOUI_BUDGET_MS: the slow-frame watchdog (SLOW: lines on stdout)
         self.jni = Jni(env)
@@ -445,9 +447,11 @@ struct AndroidHost[A: App](Movable):
         self.apply_diff(d)
         for a in self.rt.take_asks():
             log("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""))
-            if a.msg != 0:
+            if a.msg != 0 and not self.answering:  # (an answer that asks again is logged, not answered: no endless loop)
+                self.answering = True
                 var e = self.rt.dispatch(Event(a.msg, "not on Android yet: " + a.kind_name(), 0))
                 self.apply(e)
+                self.answering = False
 
     def apply_diff(mut self, d: Diff):
         if d.rebuild:

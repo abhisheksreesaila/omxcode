@@ -159,7 +159,7 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            # goal 84 (examples/phonecheck; docs/goals/84-check.py M4, M4A, M4M)
            "HTTP requests (effects; replies as Events)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
            "Timers": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
-           "Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)": {"iPhone (UIKit)": "✅"},
+           "Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)": {"iPhone (UIKit)": "🔨"},
            "Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
            "HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)": {"Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
            "Pictures and files pasted (PASTE_FILE: a clipboard picture as a PNG, files copied in the file manager)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
@@ -470,8 +470,8 @@ NOTES = {"HTTP requests (effects; replies as Events)":
          "Timers": "goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host "
                    "polled the runtime before (the acid test's bug 3, D-9007)",
          "Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)":
-             "goal 84: the generators are called on the iOS Simulator (it has no taptic engine: nothing to feel there; a phone is the "
-             "owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it",
+             "goal 84: 🔨 on the iPhone: the generators are called on the iOS Simulator, which has no taptic engine (nothing can be "
+             "felt or read back there; a phone is the owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it",
          "Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)":
              "goal 84: Mojo 1.2's own file API doesn't compile for iOS (get_errno); these call creat/write/mkdir through dlsym. "
              "phonecheck's 120×80 PNG is written and read back valid on GTK and the web, written on the iOS Simulator, the Mac and Android",

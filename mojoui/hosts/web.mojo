@@ -399,7 +399,9 @@ def web_take_download[A: App](handle: Int) -> String:
 def web_asks[A: App](handle: Int) -> String:
     """(goal 84) The system asks the app made since the last call (mojoui.systemask), as JSON [{"kind", "title", "path"}]:
     web.py prints each as the desktop hosts do (`ASK: <kind> <title>`) and hands a share's file to the page as a download
-    (the browser's own share). Taken, so they never pile up in a long session."""
+    (the browser's own share). Taken, so they never pile up in a long session. Not answered: an ask that wants an answer
+    (pick, save, print, share's "shown") never hears one on the web yet; use the web's own controls there (FilePicker,
+    FileSaver, App.take_download)."""
     var out = String("[")
     var n = 0
     for a in session_at[A](handle)[].take_asks():

@@ -74,22 +74,6 @@ def burst_one(ctx: Int, i: Int) abi("C"):
     Pointer[Int, MutUntrackedOrigin](unsafe_from_address=ctx + 8 * i)[] = status
 
 
-def failing(url: String, n: Int, timeout_ms: Int, want: String) -> Int:
-    """n GETs that must fail with `want` in their error; the count that did, and FACT lines for what they kept."""
-    var ok = 0
-    for _ in range(10):  # (warm-up, as the GETs above have: one-time growth isn't per request)
-        _ = AppleTransport.send(Request.get(0, url).timeout(timeout_ms))
-    settle()
-    var before = in_use()
-    for _ in range(n):
-        var resp = AppleTransport.send(Request.get(0, url).timeout(timeout_ms))
-        if resp.status == 0 and want in resp.error:
-            ok += 1
-    settle()
-    print("FACT " + want.replace(" ", "_") + "_bytes_per_request " + String((in_use() - before) // n), flush=True)
-    return ok
-
-
 def new_send(url: String) -> Int:
     var resp = AppleTransport.send(Request.get(0, url))
     if resp.error != "":
@@ -198,7 +182,9 @@ def round_of(kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 
                 ok += base_send(url, one, block, sem, 300 if kind == 6 else 0) // 200
             else:
                 var resp = AppleTransport.send(Request.get(0, url).timeout(300 if kind == 2 else 5000))
-                if resp.status == 0 and (("timed out" in resp.error) if kind == 2 else ("NSURLError" in resp.error)):
+                # (our own timeout's words, not Foundation's "The request timed out.": the cancel path is the one tested;
+                # a refusal is NSURLErrorCannotConnectToHost)
+                if resp.status == 0 and (("timed out after" in resp.error) if kind == 2 else ("NSURLError -1004" in resp.error)):
                     ok += 1
     settle()
     return (ok, (in_use() - before) // n)

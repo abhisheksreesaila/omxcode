@@ -1,7 +1,7 @@
 # Goal 84 report: phone foundations, the first real iPhone and Android runtime (2026-11-27)
 
 Base b03d81c9 (goal 82), branch `goal-84-phone-foundations`, worktree `../mojo-ui-apple-test`. Contract: `docs/goals/84.md`.
-Proof: `scripts/check 84` (`docs/goals/84-check.py`). Decisions D-9001–D-9014.
+Proof: `scripts/check 84` (`docs/goals/84-check.py`). Decisions D-9001–D-9018.
 
 | Milestone | Result | Evidence |
 |---|---|---|
@@ -20,8 +20,10 @@ Darwin `__error()` / bionic `__errno()`; `_darwin()` and `MOJOUI_ANDROID` where 
 `Text.align(START)`. `scripts/build.sh` gained the `sim` target and passes `-D MOJOUI_APPLE_HTTP` on Apple targets (D-9003).
 
 **Paper cuts fixed** (M2):
-- `http_apple` keeps nothing per request: one session per process, a delegate class registered once, each task's reply as an
-  associated object (D-9005). Measured on the M4 by `tests/http_apple_probe.mojo` (malloc in use after 8 s): see M2M.
+- `http_apple` keeps no memory of its own per request: one session per process, a delegate class registered once, each
+  task's reply as an associated object (D-9005). Measured on the M4 by `tests/http_apple_probe.mojo` (D-9017: malloc in use
+  8 s after each round, three rounds a case, beyond a control that allocates nothing of ours): see M2M. Its floor is ~40 B a
+  request, so it rules out the acid test's ~155 B block, not an object of a few dozen bytes.
 - A `Scroll`'s stack content spans the scroll on the web, Android and UIKit, as on GTK (D-502, D-9006, D-9009). phonecheck's
   canvas measured 112 px of 390 on the web with the base's `web.py`, 111 dp on Android and 288 of 402 pt on the iPhone
   during development (the before-runs aren't committed); now 358 px, 379 dp and 370 pt, read by `scripts/check 84` M2, M4A
@@ -57,6 +59,12 @@ our own, so the Simulator and Mac runs are the real-SDK evidence).
 - Android has no TLS: phonecheck's `https://` GET is refused there (the refusal reaching `update()` proves the reply path).
 - `http_apple.stream()` still delivers SSE at the end, not piece by piece.
 - The libc lint fails at the base in files this goal leaves alone (D-9014); goal 84 adds no finding.
+- The multi-finger rules (UIKit's first/last finger, Android's late finger-up and ACTION_CANCEL, UIKit's touchesCancelled)
+  aren't driven by any step: simctl and `adb shell input` have no second finger. The owner's phone test.
+- UIKit's touch change reaches every canvas app on iPhone (a plain tap is now PRESS, RELEASE, TAP; scroll views no longer
+  delay touches); only phonecheck ran on the Simulator. `hold.mojo` reads every order; drawing apps weren't run there.
+- The web host takes system asks but answers none (pick, save, print, share's "shown"): D-9011, documented in web.mojo.
+- M4M installs on whichever Simulator is booted (the owner's iPhone 18 Pro) and uninstalls only its own app.
 - AppKit wasn't driven with holds (its run proves HTTPS, timers and file writes through the Linux-made build).
 
 ## Next

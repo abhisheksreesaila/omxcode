@@ -148,8 +148,10 @@ struct AppleTransport(Transport):
         if url == 0:
             external_call["objc_autoreleasePoolPop", NoneType](pool)
             return Response.failed("not a URL Foundation accepts: " + req.url)
+        # (Foundation's own timer 5 s past ours: the timed wait below decides, and cancels, so a timeout always reads the
+        # same; with equal timers Foundation's, started at resume, fired first: goal 84 review)
         var r = msg(cls("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:", url, RELOAD_IGNORING_CACHE,
-                    Float64(max(req.timeout_ms, 1)) / 1000.0)
+                    Float64(min(max(req.timeout_ms, 1), 86_400_000) + 5000) / 1000.0)
         _ = msg(r, "setHTTPMethod:", ns_string(req.method))
         _ = msg(r, "setHTTPShouldHandleCookies:", 0)
         for i in range(len(req.names)):
