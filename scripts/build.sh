@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Build a mojoui example for Linux, Mac and/or iPhone from ONE app file.
-#   scripts/build.sh <example> linux|mac|ios|all      e.g. scripts/build.sh hello all
+#   scripts/build.sh <example> linux|web|mac|ios|sim|android|all      e.g. scripts/build.sh hello all
 # Input:  examples/<example>/app.mojo (defines Main)
 # Output: build/<example>/linux/<example>            native GTK app (runs here)
 #         build/<example>/mac/<Name>Mojo.app (+ .zip)  native AppKit app (Apple Silicon)
 #         build/<example>/ios/<Name>Mojo.ipa           native UIKit app (install with apple/install_iphone.sh)
+#         build/<example>/sim/<Name>Mojo.app (+ .zip)  the same app for Xcode's iOS Simulator on an Apple Silicon Mac (goal 84)
+#         build/<example>/android/<Name>Mojo.apk       Android views via JNI (arm64 phones, x86_64 emulators)
 #         build/<example>/web/mojoui_app.so            the app as a Python module, served by mojoui/hosts/web.py
 # Env: BUNDLE_PREFIX (default com.mojoui) → bundle ID <prefix>.<example>
 set -euo pipefail
 cd "$(dirname "$0")/.."
-EX="${1:?usage: scripts/build.sh <example> linux|web|mac|ios|android|all}"
+EX="${1:?usage: scripts/build.sh <example> linux|web|mac|ios|sim|android|all}"
 WHAT="${2:-all}"
 SRC="examples/$EX/app.mojo"
 test -f "$SRC" || { echo "no $SRC" >&2; exit 2; }
@@ -238,6 +240,8 @@ build_mac() {
     echo "== Mac ($EX): AppKit, arm64, native, GPU ($MAC_GPU)"
     rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
     local frameworks=(-Xlinker -framework -Xlinker AppKit -Xlinker -lobjc)
+    # mojoui.http through NSURLSession (mojoui/http_apple.mojo: the OS's TLS), unless the app asks for Flare (D-9003)
+    grep -qx flare "examples/$EX/needs" 2>/dev/null || frameworks+=(-D MOJOUI_APPLE_HTTP)
     # (D-7979) the input-method shim: NSTextInputClient's struct-taking methods in Objective-C (bridge/mac_ime.m)
     if xcrun --find clang > /dev/null 2>&1; then
       xcrun clang -c -O2 -fno-objc-arc -mmacosx-version-min=14.0 bridge/mac_ime.m -o "$out/mac_ime.o"
@@ -254,9 +258,13 @@ build_mac() {
     bundle_runtime "$app"
     companions_mac "$app"
   else
-    echo "== Mac ($EX): AppKit, arm64 macOS 14+"
-    if [ "$debug" = 1 ]; then apple_objects "$out" arm64-apple-macosx14.0 hosts/mac_main.mojo -D MOJOUI_DEBUG -D "$jobs"
-    else apple_objects "$out" arm64-apple-macosx14.0 hosts/mac_main.mojo -D "$jobs"; fi
+    echo "== Mac ($EX): AppKit, arm64 macOS 14+ (https through NSURLSession)"
+    if [ "$debug" = 1 ]; then apple_objects "$out" arm64-apple-macosx14.0 hosts/mac_main.mojo -D MOJOUI_APPLE_HTTP -D MOJOUI_DEBUG -D "$jobs"
+    else apple_objects "$out" arm64-apple-macosx14.0 hosts/mac_main.mojo -D MOJOUI_APPLE_HTTP -D "$jobs"; fi
+    # (no Modular runtime in this .app: the stand-ins for what the AppKit host's Metal 2D, hang watch and argv still name
+    # since goal 75 (mac_rt), and the GPU fields' release functions (no_gpu_rt, as on Android); D-9002)
+    mojo_build mojoui/hosts/mac_rt.mojo --target-triple arm64-apple-macosx14.0 --emit object -o "$out/mac_rt.o"
+    mojo_build mojoui/hosts/no_gpu_rt.mojo --target-triple arm64-apple-macosx14.0 --emit object -o "$out/no_gpu_rt.o"
     rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
     pixi run ld64.lld -arch arm64 -e _mojo_entry -dead_strip -no_adhoc_codesign \
       -platform_version macos 14.0 26.0 -o "$app/Contents/MacOS/$NAME" "$out"/*.o apple/sdk/macos/*.tbd
@@ -278,8 +286,8 @@ build_mac() {
 
 build_ios() {
   local out="build/$EX/ios"; mkdir -p "$out"
-  echo "== iPhone ($EX): UIKit, arm64 iOS 17+"
-  apple_objects "$out" arm64-apple-ios17.0 hosts/ios_main.mojo
+  echo "== iPhone ($EX): UIKit, arm64 iOS 17+ (https through NSURLSession)"
+  apple_objects "$out" arm64-apple-ios17.0 hosts/ios_main.mojo -D MOJOUI_APPLE_HTTP
   local app="$out/Payload/$NAME.app"; rm -rf "$out/Payload" "$out/$NAME.ipa"; mkdir -p "$app"
   pixi run ld64.lld -arch arm64 -e _mojo_entry -dead_strip -no_adhoc_codesign \
     -platform_version ios 17.0 26.0 -o "$app/$NAME" "$out"/*.o apple/sdk/ios/*.tbd
@@ -292,13 +300,34 @@ build_ios() {
   stamp "$out"; echo "   $out/$NAME.ipa"
 }
 
+build_sim() {  # the iPhone build for Xcode's iOS Simulator (Apple Silicon Macs): the same code with the simulator's platform tag (goal 84)
+  local out="build/$EX/sim"; mkdir -p "$out/sdk"
+  echo "== iOS Simulator ($EX): UIKit, arm64-apple-ios17.0-simulator (https through NSURLSession)"
+  apple_objects "$out" arm64-apple-ios17.0-simulator hosts/ios_main.mojo -D MOJOUI_APPLE_HTTP
+  # (the same stubs, for the simulator's target: a .tbd names the platform it may link for)
+  for f in apple/sdk/ios/*.tbd; do sed 's/\[ arm64-ios \]/[ arm64-ios-simulator ]/g' "$f" > "$out/sdk/$(basename "$f")"; done
+  local app="$out/$NAME.app"; rm -rf "$app" "$out/$NAME-sim.zip"; mkdir -p "$app"
+  pixi run ld64.lld -arch arm64 -e _mojo_entry -dead_strip -no_adhoc_codesign \
+    -platform_version ios-simulator 17.0 26.0 -o "$app/$NAME" "$out"/*.o "$out"/sdk/*.tbd
+  plist apple/ios/Info.plist "$out/Info.plist.in"  # (then the simulator's platform names; no sed -i: macOS's differs)
+  sed -e 's#<string>iPhoneOS</string>#<string>iPhoneSimulator</string>#' -e 's#<string>iphoneos</string>#<string>iphonesimulator</string>#' "$out/Info.plist.in" > "$app/Info.plist"
+  rm -f "$out/Info.plist.in"
+  mkdir -p "$app/fonts"; cp mojoui/hosts/static/fonts/*.ttf "$app/fonts/"
+  mascots_into "$app"
+  printf 'APPL????' > "$app/PkgInfo"
+  sign "$app"
+  (cd "$out" && zip -qry "$NAME-sim.zip" "$NAME.app")
+  stamp "$out"; echo "   $app (+ $out/$NAME-sim.zip; install: xcrun simctl install booted $NAME.app)"
+}
+
 case "$WHAT" in
   linux) build_linux ;;
   web) build_web ;;
   mac) build_mac ;;
   ios) build_ios ;;
+  sim) build_sim ;;
   android) build_android ;;
   all)  # every platform, or only those listed in examples/<example>/platforms
     for p in $(cat "examples/$EX/platforms" 2>/dev/null || echo linux web mac ios); do "build_$p"; done ;;
-  *) echo "usage: scripts/build.sh <example> linux|web|mac|ios|android|all" >&2; exit 2 ;;
+  *) echo "usage: scripts/build.sh <example> linux|web|mac|ios|sim|android|all" >&2; exit 2 ;;
 esac

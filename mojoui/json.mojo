@@ -9,7 +9,7 @@
 # says which it was written as (no '.', 'e' or 'E': Python's int).
 
 from std.ffi import external_call
-from std.sys import CompilationTarget
+from std.sys import CompilationTarget, is_defined
 from mojoui import libc
 from mojoui.shared import get_shared, put_shared
 from std.memory.alloc import alloc, Layout
@@ -103,7 +103,7 @@ comptime J_STRING = 3
 comptime J_ARRAY = 4
 comptime J_OBJECT = 5
 comptime MAX_DEPTH = 64
-comptime NUMERIC_MASK = 2 if CompilationTarget.is_linux() else 16  # LC_NUMERIC_MASK: glibc and bionic, Apple
+comptime NUMERIC_MASK = 2 if (CompilationTarget.is_linux() or is_defined["MOJOUI_ANDROID"]()) else 16  # LC_NUMERIC_MASK: glibc and bionic, Apple
 
 
 def pow10(e: Int) -> Float64:

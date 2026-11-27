@@ -1779,7 +1779,7 @@ struct GtkHost[A: App](Movable):
             external_call["gtk_label_set_wrap", NoneType](w, c_int(1))
             external_call["gtk_label_set_natural_wrap_mode", NoneType](w, c_int(1))  # prefer one line; wrap only when squeezed
             external_call["gtk_label_set_justify", NoneType](w, c_int(2))  # centre
-            if node.w > 0:  # a text given a width is a column of a row (a table's cell): it reads from the leading edge, as on the web
+            if node.w > 0 or node.align_items == START:  # a text given a width is a column of a row (a table's cell): it reads from the leading edge, as on the web; so does Text(…).align(START) (Soak Mission × omxcode: phone copy reads left-aligned)
                 external_call["gtk_label_set_justify", NoneType](w, c_int(0))
                 external_call["gtk_label_set_xalign", NoneType](w, Float32(0))
             if node.style == TITLE:
@@ -9444,7 +9444,7 @@ def run_step[A: App](host_addr: Int, step: String):
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].drag, pressed.as_c_string_span(), at[0], at[1])
             host[].canvases[ci].moved = False
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].click, released.as_c_string_span(), c_int(1), at[0], at[1])
-    elif verb == "drag" or verb == "dragat" or verb == "doubletap" or verb == "zoom" or verb == "wheel" or verb == "frames" or verb == "tapat" or verb == "stroke" or verb == "render":
+    elif verb == "drag" or verb == "dragat" or verb == "doubletap" or verb == "zoom" or verb == "wheel" or verb == "frames" or verb == "tapat" or verb == "holdat" or verb == "pressat" or verb == "liftat" or verb == "stroke" or verb == "render":
         var kv = split_at(rest, "=")
         var node = canvas_node(host[], kv[0])
         var ci = -1
@@ -9474,6 +9474,34 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].canvases[ci].moved = False
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].click, released.as_c_string_span(), c_int(1),
                 Float64(to_int(xy[0])) / 1000.0 * cw, Float64(to_int(xy[1])) / 1000.0 * chh)
+        elif verb == "holdat":  # holdat:K=fx,fy,ms: a press at (x, y) thousandths held ms milliseconds (the main loop runs: frames, timers), then lifted without moving (TAP), as a finger's press-and-hold (Soak Mission × omxcode)
+            var a = split_at(kv[1], ",")
+            var b = split_at(a[1], ",")
+            var hx_ = Float64(to_int(a[0])) / 1000.0 * Float64(Int(external_call["gtk_widget_get_width", c_int](host[].canvases[ci].widget)))
+            var hy_ = Float64(to_int(b[0])) / 1000.0 * Float64(Int(external_call["gtk_widget_get_height", c_int](host[].canvases[ci].widget)))
+            var pressed = String("drag-begin")
+            var released = String("released")
+            external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].drag, pressed.as_c_string_span(), hx_, hy_)
+            host[].canvases[ci].moved = False
+            var until = perf_counter_ns() + to_int(b[1]) * 1_000_000
+            while perf_counter_ns() < until:
+                _ = external_call["g_main_context_iteration", c_int](0, c_int(0))
+            ci = canvas_index(host[], kv[0])  # (a rebuild while held renumbers the canvases: found again by its tag)
+            if ci < 0:
+                print("HOLD: the canvas went while held (the hold completed it)", kv[0])
+                return
+            external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].click, released.as_c_string_span(), c_int(1), hx_, hy_)
+        elif verb == "pressat" or verb == "liftat":  # pressat:K=fx,fy … liftat:K=fx,fy: a finger down, other steps (wait:, shot:) while it's held, then lifted without moving (TAP) (Soak Mission × omxcode)
+            var a = split_at(kv[1], ",")
+            var px_ = Float64(to_int(a[0])) / 1000.0 * Float64(Int(external_call["gtk_widget_get_width", c_int](host[].canvases[ci].widget)))
+            var py_ = Float64(to_int(a[1])) / 1000.0 * Float64(Int(external_call["gtk_widget_get_height", c_int](host[].canvases[ci].widget)))
+            if verb == "pressat":
+                var pressed = String("drag-begin")
+                external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].drag, pressed.as_c_string_span(), px_, py_)
+                host[].canvases[ci].moved = False
+            else:
+                var released = String("released")
+                external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].click, released.as_c_string_span(), c_int(1), px_, py_)
         elif verb == "doubletap":  # a double click at (x, y) thousandths: press, click 1, press, click 2
             var xy = split_at(kv[1], ",")
             var px = Float64(to_int(xy[0])) / 1000.0 * Float64(Int(external_call["gtk_widget_get_width", c_int](host[].canvases[ci].widget)))

@@ -4,13 +4,14 @@
 # Linux (glibc, Android's bionic) and Apple (macOS, iOS) differ in a few numbers and struct layouts, kept here.
 
 from std.ffi import external_call, c_int, get_errno, ErrNo
+from std.memory import Pointer
 from std.sys import CompilationTarget, is_defined
 from std.os import getenv
 from mojoui.http import Request, Response, Transport, Url, TLS_NEEDED, request_problem, has_control, Sink, SseReader, Piece, utf8_whole, utf8_lossy, MAX_STREAM_CHUNK
 from mojoui.clock import now_ns
 from mojoui import libc
 
-comptime APPLE = not CompilationTarget.is_linux()  # (BSD sockets: sin_len, other constants)
+comptime APPLE = not (CompilationTarget.is_linux() or is_defined["MOJOUI_ANDROID"]())  # (BSD sockets: sin_len, other constants)
 comptime AF_INET = 2
 comptime SOCK_STREAM = 1
 comptime F_GETFL = 3
@@ -31,7 +32,17 @@ comptime CHUNK = 65536
 
 
 def errno() -> Int:
-    return Int(get_errno().value)  # (the standard library's: __errno_location, __error, … per platform)
+    """The calling thread's errno. Mojo 1.2's get_errno() refuses to compile for iOS and Android ("does not support
+    operation: get_errno"), which kept mojoui.http (and every app with HTTP = True) off both phones; there it's read
+    through the thread's errno address: bionic's __errno(), Darwin's __error() (Soak Mission × omxcode)."""
+    comptime if CompilationTarget.is_linux() and not is_defined["MOJOUI_ANDROID"]():
+        return Int(get_errno().value)  # (the standard library's: __errno_location)
+    else:
+        var f = libc._sym("__errno" if is_defined["MOJOUI_ANDROID"]() else "__error")
+        if f == 0:
+            return 0
+        var at = Pointer(to=f).unsafe_bitcast[def() thin abi("C") -> Int]()[]()
+        return Int(Pointer[c_int, MutUntrackedOrigin](unsafe_from_address=at)[])
 
 
 def why(e: Int) -> String:

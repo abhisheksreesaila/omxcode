@@ -11,9 +11,10 @@ from std.memory.alloc import alloc, Layout
 from std.math import sqrt
 
 from mojoui.view import FIELD_SECRET
+from mojoui.hold import CANCEL
 from mojoui.view import (
     TEXT, BUTTON, VSTACK, HSTACK, SPACER, FIELD, TOGGLE, DROPDOWN, SLIDER, PROGRESS, DIVIDER, SCROLL, IMAGE,
-    SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, PARAGRAPH, PAN, ZOOM, TAP,
+    SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, PARAGRAPH, PAN, ZOOM, TAP, PRESS, RELEASE,
     START, CENTER, END, STRETCH, BETWEEN, AUTO, Node,
     TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE,
 )
@@ -604,10 +605,12 @@ struct AndroidHost[A: App](Movable):
             self.canvases[k].fresh = False
             self.canvases[k].moved = False
             self.canvases[k].spread = 0
+            var d = self.rt.gesture(node, PRESS, px, py, 0, 0, 1)  # (contact, as GTK and the web send it: press-and-hold works; Soak Mission × omxcode)
+            self.apply(d)
         elif action == 5 and pointers >= 2:  # a second finger
             self.canvases[k].spread = sqrt((x2 - x) * (x2 - x) + (y2 - y) * (y2 - y))
             self.canvases[k].moved = True
-        elif action == 6 or action == 3:  # a finger lifted (of several), or cancelled: measure drags afresh
+        elif action == 6:  # a finger lifted (of several): measure drags afresh
             self.canvases[k].spread = 0
             self.canvases[k].fresh = True
         elif action == 2 and pointers >= 2 and self.canvases[k].spread > 0:  # pinch
@@ -635,9 +638,17 @@ struct AndroidHost[A: App](Movable):
             if not self.canvases[k].moved and abs(dx) + abs(dy) <= 3:
                 var d = self.rt.gesture(node, TAP, px, py, 0, 0, 1)
                 self.apply(d)
-            elif abs(dx) + abs(dy) > 0:
-                var d = self.rt.gesture(node, PAN, px, py, dx, dy, 1)
-                self.apply(d)
+            else:
+                if abs(dx) + abs(dy) > 0:
+                    var d = self.rt.gesture(node, PAN, px, py, dx, dy, 1)
+                    self.apply(d)
+                var e = self.rt.gesture(node, RELEASE, px, py, 0, 0, 1)  # (a drag ends, as on GTK)
+                self.apply(e)
+        elif action == 3:  # the system took the touch: CANCEL (a hold acts on nothing, mojoui.hold), then RELEASE
+            var c = self.rt.gesture(node, CANCEL, px, py, 0, 0, 1)
+            self.apply(c)
+            var d = self.rt.gesture(node, RELEASE, px, py, 0, 0, 1)
+            self.apply(d)
 
 
 def host_at[A: App](addr: Int) -> Pointer[AndroidHost[A], MutUntrackedOrigin]:

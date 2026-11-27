@@ -9,6 +9,8 @@
 #   sys.print_pdf(PRINTED, "/tmp/note.pdf", "Garden plan")                  → Event(PRINTED, text="printed" | "cancelled" | why it failed)
 #   sys.share(SHARED, "/tmp/note.png")                                       → Event(SHARED, text="shown" | why not)
 #   sys.full_screen(True)                                                    (no answer)
+#   sys.haptic("light" | "medium" | "heavy" | "success" | "warning")         (no answer; a tap felt on a phone: UIKit's
+#                                                                             UIImpactFeedbackGenerator; other hosts print it)
 #
 # Tests can't drive a system dialog; a host prints "ASK: <kind> <title>" when it opens one and the test step `answer:<text>`
 # answers the last one asked as the dialog would (MOJOUI_ASK_DRY=1: dialogs aren't opened at all, only printed).
@@ -18,6 +20,7 @@ comptime ASK_SAVE = 2
 comptime ASK_PRINT = 3
 comptime ASK_SHARE = 4
 comptime ASK_FULLSCREEN = 5
+comptime ASK_HAPTIC = 6  # (Soak Mission × omxcode: the phone's taptic engine; `title` is the style)
 
 
 @fieldwise_init
@@ -29,7 +32,7 @@ struct SystemAsk(Copyable, Movable):
     var accept: String  # a picker's file types (".png,.jpg"); "1"/"0" for full screen
 
     def kind_name(self) -> String:
-        var names: List[String] = ["", "pick", "save", "print", "share", "fullscreen"]
+        var names: List[String] = ["", "pick", "save", "print", "share", "fullscreen", "haptic"]
         return names[self.kind] if self.kind > 0 and self.kind < len(names) else String("?")
 
 
@@ -54,6 +57,9 @@ struct SystemAsks(Movable):
 
     def full_screen(mut self, on: Bool):
         self.asks.append(SystemAsk(ASK_FULLSCREEN, 0, "", "", "1" if on else "0"))
+
+    def haptic(mut self, style: String = "light"):
+        self.asks.append(SystemAsk(ASK_HAPTIC, 0, style, "", ""))
 
     def take(mut self) -> List[SystemAsk]:
         var out = self.asks^

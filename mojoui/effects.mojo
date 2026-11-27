@@ -4,7 +4,8 @@
 # thread). Nothing here blocks the caller.
 #
 # The transport is chosen at build time (D-321): `Backend` below. Adding flare (TLS, HTTP/2–3) is a FlareTransport in its
-# own file and one more branch here (-D MOJOUI_FLARE); no app changes (docs/http.md).
+# own file and one more branch here (-D MOJOUI_FLARE); no app changes (docs/http.md). Apple builds (-D MOJOUI_APPLE_HTTP)
+# use NSURLSession (mojoui/http_apple.mojo) for everything.
 
 from std.atomic import Atomic
 from std.ffi import external_call, c_int
@@ -30,19 +31,27 @@ struct AutoTransport(Transport):
 
     @staticmethod
     def send(req: Request) -> Response:
-        comptime if is_defined["MOJOUI_FLARE"]():
-            from mojoui.http_flare import FlareTransport
-            if AutoTransport.flare(req):
-                return FlareTransport.send(req)
-        return SocketTransport.send(req)
+        comptime if is_defined["MOJOUI_APPLE_HTTP"]():  # (iPhone and Mac: NSURLSession for http and https; the socket
+            from mojoui.http_apple import AppleTransport  # transport doesn't compile for iOS: get_errno, Soak Mission × omxcode)
+            return AppleTransport.send(req)
+        else:
+            comptime if is_defined["MOJOUI_FLARE"]():
+                from mojoui.http_flare import FlareTransport
+                if AutoTransport.flare(req):
+                    return FlareTransport.send(req)
+            return SocketTransport.send(req)
 
     @staticmethod
     def stream(req: Request, mut sink: Sink) -> Response:
-        comptime if is_defined["MOJOUI_FLARE"]():
-            from mojoui.http_flare import FlareTransport
-            if AutoTransport.flare(req):
-                return FlareTransport.stream(req, sink)
-        return SocketTransport.stream(req, sink)
+        comptime if is_defined["MOJOUI_APPLE_HTTP"]():
+            from mojoui.http_apple import AppleTransport
+            return AppleTransport.stream(req, sink)
+        else:
+            comptime if is_defined["MOJOUI_FLARE"]():
+                from mojoui.http_flare import FlareTransport
+                if AutoTransport.flare(req):
+                    return FlareTransport.stream(req, sink)
+            return SocketTransport.stream(req, sink)
 
 
 comptime Backend = AutoTransport  # (sockets everywhere; Flare for https:// where it's built in, D-4785)

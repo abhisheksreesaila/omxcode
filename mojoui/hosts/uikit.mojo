@@ -27,6 +27,9 @@ from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE
 from mojoui.png import encode_png
 from mojoui.app import App, Event, Runtime
 from mojoui.canvas import Surface
+from mojoui.clock import now_ns
+from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN
+from mojoui.hold import CANCEL
 from mojoui.hosts.apple_canvas import CGPoint, CGRect, cfunc, cg_image, AppleCanvas
 from mojoui.hosts.objc import (
     cls, sel, msg, new, ns_string, ns_data, ns_array, ns_number, ns_date, date_text, sf_symbol, from_ns, constrain, prefer,
@@ -151,6 +154,7 @@ struct UIKitHost[A: App](Movable):
     var toast_text: String
     var toast_claimed: Bool
     var commands: Int  # NSArray of UIKeyCommands for the screen's shortcuts (the root controller returns it)
+    var fx_due: Int  # when the effectsDue: call is set for (µs, now_ns clock), -1: none (Soak Mission × omxcode)
 
     def __init__(out self):
         Self.A.init_shared()
@@ -177,6 +181,7 @@ struct UIKitHost[A: App](Movable):
         self.toast_text = ""
         self.toast_claimed = False
         self.commands = 0
+        self.fx_due = -1
 
     def ink(self) -> Int:
         return ui_color(self.pal.ink) if self.skinned else msg(cls("UIColor"), "labelColor")
@@ -435,6 +440,7 @@ struct UIKitHost[A: App](Movable):
                     _ = msg(r, "setNumberOfTapsRequired:", 2)
                 elif kind[1] == "canvasSecondary:":
                     _ = msg(r, "setButtonMaskRequired:", 2)  # UIEventButtonMaskSecondary: a right click (trackpad, mouse)
+                _ = msg(r, "setCancelsTouchesInView:", 0)  # (the canvas's own touchesBegan/Ended still come: PRESS, RELEASE)
                 _ = msg(w, "addGestureRecognizer:", r)
             if node.size == 1:  # Canvas(keys=True): the hardware keyboard, once touched
                 _ = msg(w, "setTag:", tag_for(self_addr, i))
@@ -693,6 +699,7 @@ struct UIKitHost[A: App](Movable):
             shown = w
         elif node.kind == SCROLL:
             w = new("UIScrollView")
+            _ = msg(w, "setDelaysContentTouches:", 0)  # (a press on a drawn control inside starts at once, not ~150 ms later; Soak Mission × omxcode)
             var content = self.build(node.children[0], self_addr)
             _ = msg(content, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
             _ = msg(w, "addSubview:", content)
@@ -861,7 +868,11 @@ struct UIKitHost[A: App](Movable):
                 var command = msg(cls("UIKeyCommand"), "commandWithTitle:image:action:input:modifierFlags:propertyList:",
                                   ns_string(n.text), 0, sel("shortcut:"), input, parts[1], ns_number(tag_for(self_addr, k)))
                 _ = msg(commands, "addObject:", command)
-        self.commands = commands
+        # (retained: UIKit asks for keyCommands after the autorelease pool that made this array has drained; upstream kept
+        # the autoreleased array and the first real launch, on the iOS 27 simulator, died in objc_retain. Soak Mission × omxcode)
+        if self.commands != 0:
+            _ = msg(self.commands, "release")
+        self.commands = msg(commands, "retain")
         if len(self.canvases) > 0:  # one display link ticks every canvas
             self.link = msg(cls("CADisplayLink"), "displayLinkWithTarget:selector:", self.canvases[0].view, sel("canvasFrame:"))
             _ = msg(self.link, "addToRunLoop:forMode:", msg(cls("NSRunLoop"), "mainRunLoop"), common_modes_constant())  # (by the constant's address, D-8060; never run on an iPhone)
@@ -871,10 +882,79 @@ struct UIKitHost[A: App](Movable):
             _ = msg(self.widgets[self.focus], "performSelector:withObject:afterDelay:", sel("becomeFirstResponder"), 0, Float64(0))
         self.focus = -1
 
+    def schedule_effects(mut self, self_addr: Int):
+        """(Soak Mission × omxcode, ported from the AppKit host) One delayed call (effectsDue:) for when the runtime next
+        has an HTTP reply or a timer tick to hand over (Runtime.wake_in); an earlier need cancels a later one. Upstream's
+        UIKit host never polled the runtime, so App.every and mojoui.http never answered on an iPhone."""
+        var now = now_ns() // 1000
+        var w = self.rt.wake_in(now)
+        if w < 0 or (self.fx_due >= 0 and self.fx_due <= now + w):
+            return
+        if self.fx_due >= 0:
+            _ = msg(cls("NSObject"), "cancelPreviousPerformRequestsWithTarget:selector:object:", self.target, sel("effectsDue:"), ns_number(self_addr))
+        self.fx_due = now + w
+        # (in the common modes: a plain afterDelay: runs only in the default mode, so replies and ticks would wait while a
+        # scroll view tracks a finger, and the app's body is a Scroll)
+        var modes = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
+        _ = msg(self.target, "performSelector:withObject:afterDelay:inModes:", sel("effectsDue:"), ns_number(self_addr), Float64(w) / 1e6, modes)
+
+    def top_controller(self) -> Int:
+        var vc = msg(self.window, "rootViewController")
+        while vc != 0 and msg(vc, "presentedViewController") != 0:
+            vc = msg(vc, "presentedViewController")
+        return vc
+
+    def ask(mut self, a: SystemAsk, self_addr: Int):
+        """(Soak Mission × omxcode) The system asks an app makes (mojoui.systemask) with UIKit's own: the share sheet
+        (UIActivityViewController over the file, e.g. a PNG for Instagram Stories or Photos) and the taptic engine
+        (UIImpactFeedbackGenerator / UINotificationFeedbackGenerator). Pick/save/print aren't built for iPhone yet: the
+        app hears why."""
+        if a.kind == ASK_HAPTIC:
+            if a.title == "success" or a.title == "warning" or a.title == "error":
+                var n = new("UINotificationFeedbackGenerator")
+                _ = msg(n, "notificationOccurred:", 0 if a.title == "success" else (1 if a.title == "warning" else 2))
+                _ = msg(n, "release")
+            else:
+                var style = 2 if a.title == "heavy" else (1 if a.title == "medium" else 0)  # UIImpactFeedbackStyle
+                var g = msg(msg(cls("UIImpactFeedbackGenerator"), "alloc"), "initWithStyle:", style)
+                _ = msg(g, "impactOccurred")
+                _ = msg(g, "release")
+            return
+        if a.kind == ASK_SHARE:
+            var url = msg(cls("NSURL"), "fileURLWithPath:", ns_string(a.path))
+            var items = msg(cls("NSArray"), "arrayWithObject:", url)
+            var sheet = msg(msg(cls("UIActivityViewController"), "alloc"), "initWithActivityItems:applicationActivities:", items, 0)
+            var pop = msg(sheet, "popoverPresentationController")  # (an iPad shows it as a popover: it needs an anchor)
+            if pop != 0:
+                _ = msg(pop, "setSourceView:", self.view)
+                var b = msg[CGRect](self.view, "bounds")
+                _ = msg(pop, "setSourceRect:", b.width / 2, b.height - 80, Float64(1), Float64(1))
+            var top = self.top_controller()
+            if top == 0:
+                _ = msg(sheet, "release")
+                self.answer(a.msg, "no window to show it on", self_addr)
+                return
+            _ = msg(top, "presentViewController:animated:completion:", sheet, 1, 0)
+            _ = msg(sheet, "release")  # (presenting retains it; ours came from alloc/init)
+            self.answer(a.msg, "shown", self_addr)
+            return
+        if a.kind == ASK_FULLSCREEN:
+            return
+        self.answer(a.msg, "not on iPhone yet: " + a.kind_name(), self_addr)
+
+    def answer(mut self, message: Int, text: String, self_addr: Int):
+        if message == 0:
+            return
+        var d = self.rt.dispatch(Event(message, text, 0))
+        self.apply(d, self_addr)
+
     def apply(mut self, d: Diff, self_addr: Int):
         var morph = self.rt.take_transition()
         if morph > 0 and self.root != 0:  # (a view transition: the screen's layer crossfades into what this change makes)
             layer_fade(msg(self.root, "layer"), morph)
+        self.schedule_effects(self_addr)  # (every event comes through here: what it asked for gets its poll)
+        for a in self.rt.take_asks():
+            self.ask(a, self_addr)
         if d.rebuild:
             self.show(self_addr)
             return
@@ -1223,21 +1303,63 @@ def on_canvas_pan[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
     var state = msg(recognizer, "state")
     var at = msg[CGPoint](recognizer, "locationInView:", view)
     var k = canvas_index[A](host, t[1])
-    if state == 1:  # began
+    if state == 1:  # began (PRESS was sent by touchesBegan, Soak Mission × omxcode)
         _ = msg(view, "becomeFirstResponder")
         if k >= 0:
             host[].canvases[k].moved = False
-        host[].canvas_send(t[1], PRESS, at.x, at.y, 0, 0, 1, t[0])
         return
-    if state == 3 or state == 4:  # ended or cancelled
-        if k < 0 or host[].canvases[k].moved:
-            host[].canvas_send(t[1], RELEASE, at.x, at.y, 0, 0, 1, t[0])
+    if state == 3 or state == 4:  # ended or cancelled (RELEASE comes from touchesEnded/Cancelled)
         return
     var moved = msg[CGPoint](recognizer, "translationInView:", view)
     _ = msg(recognizer, "setTranslation:inView:", Float64(0), Float64(0), view)  # deltas from here on
     if k >= 0 and abs(moved.x) + abs(moved.y) > 0:
         host[].canvases[k].moved = True
     host[].canvas_send(t[1], PAN, at.x, at.y, moved.x, moved.y, 1, t[0])
+
+
+def touch_point(view: Int, touches: Int) -> CGPoint:
+    return msg[CGPoint](msg(touches, "anyObject"), "locationInView:", view)
+
+
+def on_canvas_touches_began[A: App](view: Int, cmd: Int, touches: Int, event: Int) abi("C"):
+    """(Soak Mission × omxcode) A finger lands on a canvas: PRESS at once, as GTK and the web send it on contact. Upstream
+    sent nothing until a pan began, so press-and-hold (hold to reveal, hold to confirm) couldn't be built on iPhone."""
+    var t = from_tag(view)
+    if t[0] == 0:
+        return
+    var at = touch_point(view, touches)
+    host_at[A](t[0])[].canvas_send(t[1], PRESS, at.x, at.y, 0, 0, 1, t[0])
+
+
+def on_canvas_touches_ended[A: App](view: Int, cmd: Int, touches: Int, event: Int) abi("C"):
+    """The finger lifts (or the system takes the touch): RELEASE. A tap also brings its TAP (from the recognizer), in
+    either order: mojoui.hold reads the first end and ignores the other."""
+    var t = from_tag(view)
+    if t[0] == 0:
+        return
+    var at = touch_point(view, touches)
+    host_at[A](t[0])[].canvas_send(t[1], RELEASE, at.x, at.y, 0, 0, 1, t[0])
+
+
+def on_canvas_touches_cancelled[A: App](view: Int, cmd: Int, touches: Int, event: Int) abi("C"):
+    """The system took the touch (a scroll view began scrolling, a call came in): CANCEL, so a hold acts on nothing
+    (mojoui.hold), then RELEASE for apps that only know RELEASE."""
+    var t = from_tag(view)
+    if t[0] == 0:
+        return
+    var at = touch_point(view, touches)
+    host_at[A](t[0])[].canvas_send(t[1], CANCEL, at.x, at.y, 0, 0, 1, t[0])
+    host_at[A](t[0])[].canvas_send(t[1], RELEASE, at.x, at.y, 0, 0, 1, t[0])
+
+
+def on_effects_due[A: App](target: Int, cmd: Int, number: Int) abi("C"):
+    """(Soak Mission × omxcode) The runtime's effects are due: HTTP replies and timer ticks go to update(), the screen
+    catches up, the next call is set (apply schedules it)."""
+    var addr = msg(number, "longLongValue")
+    var host = host_at[A](addr)
+    host[].fx_due = -1
+    var d = host[].rt.poll(now_ns() // 1000)
+    host[].apply(d, addr)
 
 
 def on_canvas_double[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
@@ -1574,6 +1696,7 @@ def scene_will_connect[A: App](delegate: Int, cmd: Int, scene: Int, session: Int
     host[].show(addr)
     _ = msg(host[].window, "setRootViewController:", controller)
     _ = msg(host[].window, "makeKeyAndVisible")
+    host[].schedule_effects(addr)  # (what the starting state asked for: requests sent from __init__, timers; Soak Mission × omxcode)
 
 
 def run[A: App](argc: c_int, argv: Int) -> c_int:
@@ -1605,6 +1728,7 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "adaptivePresentationStyleForPresentationController:traitCollection:", adaptive_style, "q@:@@")
     add_method(scene_delegate, "toastTimeout:", on_toast_timeout[A], "v@:@")
     add_method(scene_delegate, "boardPan:", on_board_pan[A], "v@:@")
+    add_method(scene_delegate, "effectsDue:", on_effects_due[A], "v@:@")
     add_protocol(scene_delegate, "UIPopoverPresentationControllerDelegate")
     add_method(scene_delegate, "tableView:numberOfRowsInSection:", on_row_count[A], "q@:@q")
     add_method(scene_delegate, "tableView:cellForRowAtIndexPath:", on_row_cell[A], "@@:@@")
@@ -1624,6 +1748,9 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(canvas, "canvasLongPress:", on_canvas_long_press[A], "v@:@")
     add_method(canvas, "canBecomeFirstResponder", can_become_first_responder, "B@:")
     add_method(canvas, "pressesBegan:withEvent:", on_canvas_presses[A], "v@:@@")
+    add_method(canvas, "touchesBegan:withEvent:", on_canvas_touches_began[A], "v@:@@")
+    add_method(canvas, "touchesEnded:withEvent:", on_canvas_touches_ended[A], "v@:@@")
+    add_method(canvas, "touchesCancelled:withEvent:", on_canvas_touches_cancelled[A], "v@:@@")
     register_class(canvas)
     # the root view controller: its keyCommands are the screen's shortcuts (menu items that declare one)
     var controller = new_class("MojoViewController", "UIViewController")

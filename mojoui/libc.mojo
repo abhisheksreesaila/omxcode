@@ -7,9 +7,23 @@
 # declares differently from Flare are looked up at run time instead (_sym), so mojoui builds beside either.
 
 from std.ffi import external_call, c_int, c_uint, c_size_t, c_ssize_t, c_char
-from std.sys import CompilationTarget
+from std.sys import CompilationTarget, is_defined
 
 comptime _Ptr = Pointer[NoneType, MutUntrackedOrigin]
+
+
+def _linux_libc() -> Bool:
+    """glibc or bionic: Linux, or Android (whose triple Mojo 1.2 calls neither Linux nor macOS; its builds say
+    -D MOJOUI_ANDROID). Soak Mission × omxcode."""
+    return CompilationTarget.is_linux() or is_defined["MOJOUI_ANDROID"]()
+
+
+def _darwin() -> Bool:
+    """macOS or iOS (Soak Mission × omxcode). Mojo 1.2's CompilationTarget.is_macos() is False for arm64-apple-ios (and
+    is_linux() is False for aarch64-linux-android: Android builds say -D MOJOUI_ANDROID), and it
+    has no is_ios(): every Darwin answer below was the Linux one on an iPhone, and _sym's dlsym(0, …) found nothing there
+    (an invalid handle on Darwin), so the first pthread_create through it would have jumped to address 0."""
+    return not _linux_libc()
 
 
 def _sym(name: String) -> Int:
@@ -17,7 +31,7 @@ def _sym(name: String) -> Int:
     (pthread_create, pthread_detach, strtod): mojoui calls them through a pointer, declares neither form, and so builds
     beside both (D-4786). dlsym is declared as every other mojoui file declares it."""
     var n = name
-    var anywhere = -2 if CompilationTarget.is_macos() else 0  # RTLD_DEFAULT
+    var anywhere = -2 if _darwin() else 0  # RTLD_DEFAULT
     return external_call["dlsym", Int](anywhere, n.as_c_string_span())
 
 
@@ -305,7 +319,7 @@ def pthread_key_create(destructor: TlsDestructor) -> Int:
     var key = List[UInt64](length=1, fill=0)
     if external_call["pthread_key_create", c_int](Int(key.unsafe_ptr()), destructor) != 0:
         return -1
-    return Int(key[0] & 0xFFFFFFFF) if CompilationTarget.is_linux() else Int(key[0])
+    return Int(key[0] & 0xFFFFFFFF) if _linux_libc() else Int(key[0])
 
 
 def pthread_getspecific(key: Int) -> Int:
@@ -320,7 +334,7 @@ def pthread_setspecific(key: Int, value: Int) -> Int:
 
 def open_read(var path: String) -> Int:
     """The file opened for reading (O_RDONLY | O_CLOEXEC): the fd, or -1."""
-    var flags = 0x1000000 if CompilationTarget.is_macos() else 0x80000
+    var flags = 0x1000000 if _darwin() else 0x80000
     var f = _sym("open")
     var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[]
     var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(flags)))
@@ -340,7 +354,7 @@ def file_identity(var path: String, fd: Int = -1) -> Tuple[Int, Int]:
         var f = _sym("stat")
         rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())))
         _ = path.byte_length()
-    var dev = Int(buf[0] & 0xFFFFFFFF) if CompilationTarget.is_macos() else Int(buf[0])
+    var dev = Int(buf[0] & 0xFFFFFFFF) if _darwin() else Int(buf[0])
     var out = (dev, Int(buf[1])) if rc == 0 else (-1, -1)
     _ = len(buf)
     return out
@@ -351,7 +365,7 @@ def open_append(var path: String) -> Int:
     open() is variadic, and on Apple's arm64 a variadic mode travels on the stack, where a fixed-argument call never
     puts it (a file made with mode 0000, seen on the Mac): so open() is called without O_CREAT (two arguments) and a
     missing file is made by creat(path, 0600), which isn't variadic."""
-    var flags = (0x1 | 0x8 | 0x1000000) if CompilationTarget.is_macos() else (0x1 | 0x400 | 0x80000)
+    var flags = (0x1 | 0x8 | 0x1000000) if _darwin() else (0x1 | 0x400 | 0x80000)
     var f = _sym("open")
     var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[]
     var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(flags)))
@@ -374,7 +388,7 @@ def flock(fd: Int, op: Int) -> Int:
 
 def fsync(fd: Int) -> Int:
     """What was written to it reaches the disk itself (F_FULLFSYNC on a Mac, where fsync stops at the drive's cache)."""
-    if CompilationTarget.is_macos() and fcntl(fd, 51, 0) == 0:
+    if _darwin() and fcntl(fd, 51, 0) == 0:
         return 0
     var f = _sym("fsync")
     return Int(Pointer(to=f).unsafe_bitcast[def(c_int) thin abi("C") -> c_int]()[](c_int(fd)))
@@ -402,7 +416,7 @@ def file_size(fd: Int) -> Int:
 
 def cpu_count() -> Int:
     """sysconf(_SC_NPROCESSORS_ONLN), in Flare's form."""
-    return external_call["sysconf", Int, c_int](c_int(84 if CompilationTarget.is_linux() else 58))
+    return external_call["sysconf", Int, c_int](c_int(84 if _linux_libc() else 58))
 
 
 def read_fd(fd: Int, addr: Int, n: Int) -> Int:
@@ -417,7 +431,7 @@ def nofile_limit() -> Tuple[Int, Int]:
     var f = _sym("getrlimit")
     if f == 0:
         return (0, 0)
-    var rc = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(7 if CompilationTarget.is_linux() else 8), Int(lim.unsafe_ptr()))
+    var rc = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(7 if _linux_libc() else 8), Int(lim.unsafe_ptr()))
     if Int(rc) != 0:
         return (0, 0)
     var soft = Int(min(lim[0], UInt64(1) << 40))  # (RLIM_INFINITY: plenty)
@@ -429,7 +443,7 @@ def raise_nofile() -> Int:
     """The soft open-file limit raised to the hard one (Go's runtime does the same at start; macOS caps it at OPEN_MAX,
     10240): the soft limit now."""
     var have = nofile_limit()
-    var want = have[1] if CompilationTarget.is_linux() else min(have[1], 10240)
+    var want = have[1] if _linux_libc() else min(have[1], 10240)
     if want <= have[0]:
         return have[0]
     var lim = List[UInt64](length=2, fill=0)
@@ -438,7 +452,7 @@ def raise_nofile() -> Int:
     var f = _sym("setrlimit")
     if f == 0:
         return have[0]
-    var rc = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(7 if CompilationTarget.is_linux() else 8), Int(lim.unsafe_ptr()))
+    var rc = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(7 if _linux_libc() else 8), Int(lim.unsafe_ptr()))
     _ = len(lim)
     return want if Int(rc) == 0 else have[0]
 
@@ -450,7 +464,7 @@ def exe_path() -> String:
     the Mac; both looked up at run time (no new symbols to link). The Mac branch is written, not yet run (no Mac here, D-8416)."""
     var buf = List[UInt8](length=4097, fill=0)
     var n = 0
-    if CompilationTarget.is_macos():
+    if _darwin():
         var f = _sym("_NSGetExecutablePath")
         if f == 0:
             return ""

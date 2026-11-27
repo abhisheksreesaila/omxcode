@@ -53,7 +53,7 @@ def wall_seconds() -> Float64:
             return atof(fixed)
         except:
             pass
-    comptime if not CompilationTarget.is_linux():  # Apple: the call Mojo's own clock uses (the SDK stubs list it)
+    comptime if not (CompilationTarget.is_linux() or is_defined["MOJOUI_ANDROID"]()):  # Apple: the call Mojo's own clock uses (the SDK stubs list it)
         return Float64(external_call["clock_gettime_nsec_np", UInt64](c_int(0))) / 1e9  # CLOCK_REALTIME
     else:
         var ts = List[Int](length=2, fill=0)  # struct timespec { seconds; nanoseconds }
