@@ -2089,3 +2089,4 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - M4: metadata from swiftc const values + appintentsmetadataprocessor on the first try (actions: AddNoteIntent, SearchNotesIntent); in-process perform → inbox → update() → reply works in swiftdemo. PASS 20:4x.
 - M6: docs/swift-bridge.md with both pnote diffs inline (proven: D-8812); components matrix rows (Swift bridge, Apple on-device model, Apple speech analyser, App Intents, On-device translation). First M6 run failed on "build line" (the guide only had examples/<app>/swift): added pnote's own files section. PASS.
 - 82-c dictation test + analyzer: crash bisected to a three-way interaction (D-8813), ~40 min, time-boxed.
+- Review: round 1 NEEDS WORK (mic stop race, intent-answer lock, nested run loop in apps, looser checks) → fixed (D-8814); full check M1 M3 M4 M6 PASS, M2 M5 BLOCKED; round 2 NEEDS WORK only for M2 unrun. Report docs/goals/83-report.md.
