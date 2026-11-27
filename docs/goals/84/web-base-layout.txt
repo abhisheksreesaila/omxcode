@@ -1,0 +1,62 @@
+TABS: Boxes
+LABEL: Layout
+LABEL: Padded
+BUTTON: Fixed
+LABEL: A long sentence that wraps because its maximum width is limited.
+LABEL: x
+LABEL: short
+LIST: 20 rows
+LISTROWS: 20
+LISTROW: 
+BUTTON: Fill
+LABEL: Label
+BUTTON: Grow
+LABEL: L
+LABEL: R
+LABEL: L
+LABEL: R
+LABEL: L
+LABEL: R
+LABEL: L
+LABEL: R
+LABEL: short
+LABEL: short
+LABEL: short
+LABEL: short
+BOX: pad_box 45.0 148.0 300.0 54.4
+BOX: pad_child 61.0 164.0 55.2 22.4
+BOX: fixed 95.0 212.4 200.0 60.0
+BOX: maxw 95.0 282.4 200.0 67.2
+BOX: minw 120.0 359.6 150.0 22.4
+BOX: fm_col 35.0 392.0 320.0 22.4
+BOX: fm_c 95.0 392.0 200.0 22.4
+BOX: vg_col 35.0 424.3 320.0 160.0
+BOX: vg_list 35.0 424.3 320.0 160.0
+BOX: fill_box 35.0 594.3 320.0 68.0
+BOX: fill_child 45.0 604.3 300.0 48.0
+BOX: grow_row 35.0 672.3 320.0 48.0
+BOX: g_a 35.0 685.1 39.2 22.4
+BOX: g_b 82.2 672.3 272.8 48.0
+BOX: js_row 35.0 730.3 320.0 22.4
+BOX: js_l 35.0 730.3 8.9 22.4
+BOX: js_r 51.9 730.3 11.6 22.4
+BOX: jc_row 35.0 762.7 320.0 22.4
+BOX: jc_l 180.8 762.7 8.9 22.4
+BOX: jc_r 197.7 762.7 11.6 22.4
+BOX: je_row 35.0 795.1 320.0 22.4
+BOX: je_l 326.5 795.1 8.9 22.4
+BOX: je_r 343.4 795.1 11.6 22.4
+BOX: jb_row 35.0 827.5 320.0 22.4
+BOX: jb_l 35.0 827.5 8.9 22.4
+BOX: jb_r 343.4 827.5 11.6 22.4
+BOX: as_col 35.0 859.9 320.0 22.4
+BOX: as_c 35.0 859.9 35.6 22.4
+BOX: ac_col 35.0 892.3 320.0 22.4
+BOX: ac_c 177.2 892.3 35.6 22.4
+BOX: ae_col 35.0 924.7 320.0 22.4
+BOX: ae_c 319.4 924.7 35.6 22.4
+BOX: ast_col 35.0 957.1 320.0 22.4
+BOX: ast_c 35.0 957.1 320.0 22.4
+BOX: fill_box/Fill 45.0 604.3 300.0 48.0
+BOX: grow_row/Grow 82.2 672.3 272.8 48.0
+PAGE: 390x1011 in 390x844

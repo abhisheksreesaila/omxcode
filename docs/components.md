@@ -10,13 +10,13 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 
 | Component | Linux (GTK) | Web | Android | Mac (AppKit) | iPhone (UIKit) | Agent (MCP) | Proven by |
 |---|---|---|---|---|---|---|---|
-| `Text` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | hello, gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media, sketch, jot, dictate, keeper, traycheck, clips, ribbon, pnote |
-| `Button` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | hello, gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media, sketch, jot, dictate, pnote |
-| `VStack` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | hello, gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, mxstudio, omxplorer, themes, kit, consolekit, console, widgets, media, sketch, jot, dictate, keeper, traycheck, clips, ribbon, stage, pnote |
-| `HStack` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media, sketch, jot, dictate, keeper, ribbon, stage, pnote |
+| `Text` | ✅ | ✅ | ✅ | 🔨 | ✅ | ✅ | hello, gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media, sketch, jot, dictate, keeper, traycheck, clips, ribbon, pnote, phonecheck |
+| `Button` | ✅ | ✅ | ✅ | 🔨 | ✅ | ✅ | hello, gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media, sketch, jot, dictate, pnote, phonecheck |
+| `VStack` | ✅ | ✅ | ✅ | 🔨 | ✅ | ✅ | hello, gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, mxstudio, omxplorer, themes, kit, consolekit, console, widgets, media, sketch, jot, dictate, keeper, traycheck, clips, ribbon, stage, pnote, phonecheck |
+| `HStack` | ✅ | ✅ | ✅ | 🔨 | ✅ | ✅ | gallery, todo, gpu, kitchen, expenses, layout, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media, sketch, jot, dictate, keeper, ribbon, stage, pnote, phonecheck |
 | `Spacer` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | analytics, mxstudio, omxplorer, themes, kit, consolekit, console, widgets, media, sketch, jot, dictate, keeper, ribbon, stage, pnote |
 | `Card` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | analytics, workbook, mxstudio, omxplorer, themes, kit, httpcheck, consolekit, console, widgets, media |
-| `Scroll` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | todo, omxplorer, console |
+| `Scroll` | ✅ | ✅ | ✅ | 🔨 | ✅ | ✅ | todo, omxplorer, console, phonecheck |
 | `Grid` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses, media |
 | `Divider` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gallery, kitchen, expenses, lens, analytics, omxplorer, themes, kit, consolekit, console, sketch, dictate |
 | `TextField` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gallery, todo, expenses, workbook, mxstudio, omxplorer, themes, kit, httpcheck, jot, keeper, pnote |
@@ -34,7 +34,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | `Tabs` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | kitchen, expenses, layout, mxstudio |
 | `NavBar` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses |
 | `LazyList` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | kitchen, expenses, layout, jot, keeper |
-| `Canvas` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gpu, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, media, sketch, stage, pnote |
+| `Canvas` | ✅ | ✅ | ✅ | 🔨 | ✅ | ✅ | gpu, lens, analytics, workbook, mxstudio, omxplorer, themes, kit, media, sketch, stage, pnote, phonecheck |
 | `Board` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ | workbook, mxstudio, omxplorer, kit |
 | `Overlay` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ | workbook, mxstudio, kit, pnote |
 | `MenuBar` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ | omxplorer, kit, ribbon, pnote |
@@ -101,8 +101,8 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Submenus, checked, disabled and danger items | `Submenu(…), Item(checked=, disabled=, danger=)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
 | Tooltips | `.tooltip(text)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ |
 | Icon toggle shown pressed | `Button(style=ICON_ON)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ |
-| HTTP requests (effects; replies as Events) | `mojoui.http: Request.get/post_json · App.requests() · comptime HTTP` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
-| Timers | `App.every() -> [Every(ms, msg)]` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
+| HTTP requests (effects; replies as Events) | `mojoui.http: Request.get/post_json · App.requests() · comptime HTTP` | ✅ | ✅ | 🔨 | ✅ | ✅ | ❌ |
+| Timers | `App.every() -> [Every(ms, msg)]` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Scroll pinned to its end | `Scroll(…, pinned=True)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5) | `Database(path) · prepare(sql).bind/step · begin/commit` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | Save dialog | `FileSaver(title, on_save, suggested=)` | 🔨 | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -126,12 +126,17 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Desktop sign-in (mojoui.signin: system browser + loopback redirect, PKCE; RFC 8252) | `DesktopSignIn(server) · .url · code() · token_request(msg, code)` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Open in the system browser (an effect: App.opens, mojoui.browser) | `Browser.open(url) · def opens(mut self) -> List[String]` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | View transitions (the old screen fades over the new while it settles: GTK snapshot overlay, web startViewTransition, CATransition) | `mojoui.transition.Morph · def transition(mut self) -> Int` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
-| System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen) | `SystemAsks.pick_file · save_file · print_pdf · share · full_screen · def asks(mut self)` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen) | `SystemAsks.pick_file · save_file · print_pdf · share · full_screen · def asks(mut self)` | ✅ | ❌ | ❌ | ✅ | 🔨 | ❌ |
 | Pictures and files pasted (PASTE_FILE: a clipboard picture as a PNG, files copied in the file manager) | `def takes_paste_files(self, canvas) → PASTE_FILE events` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Media store (mojoui.mediastore: pictures by SHA-256 in media/, the web app's rules: as they came, or 1400 px JPEG/PNG) | `MediaStore(dir).put(bytes, ext) · prepare_picture(path) · place_picture(w, h, x, y, i) · put_media · read_media · data_url · decode_data_url · is_picture_file` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | JPEG encoder (mojoui.jpeg, plain Mojo: the same bytes on every platform) | `encode_jpeg(pixels, w, h, quality)` | ✅ | ❌ | ❌ | 🔨 | ❌ | ❌ |
 | Vector PDF (mojoui.pdfwriter: a Painter; shapes as paths, words from their glyph outlines with ToUnicode, pictures) | `PdfPainter().page(w_pt, h_pt) · any Painter calls · save(path)` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column) | `focus_shortcut(name, mods) · focus_view(…) · count_words(text)` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Bottom tab bar (mojoui.tabbar: equal tabs, 56 pt, from Buttons: no host change) | `TabBar(titles, icons, selected, first_msg)` | ✅ | ✅ | ✅ | 🔨 | ✅ | 🔨 |
+| Press and hold (mojoui.hold: every host's PRESS/RELEASE/TAP order read one way; CANCEL when the system takes the touch) | `Hold().gesture(e.number, now_ns()) → HOLD_BEGAN · HOLD_ENDED (held_ms) · HOLD_CANCELLED` | ✅ | ✅ | ✅ | 🔨 | ✅ | ❌ |
+| Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included) | `write_file(path, bytes) · write_text(path, text) · ensure_dir(path) -> Bool` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process) | `the same Request; Apple builds send through AppleTransport` | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
 
 - File picker (Linux (GTK)): 🔨 though a check runs it: the checks hand the path in with the pick: step; GTK's own dialog isn't driven.
 - Canvas: pen pressure (Linux (GTK)): 🔨 though a check runs it: only injected pressure ran (the stroke: test step sets it where GDK's pressure axis is read); no real pen yet.
@@ -139,6 +144,11 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - File drop from outside the app (Linux (GTK)): 🔨 though a check runs it: the dropfile: step builds a real GdkFileList and emits the GtkDropTarget's drop signal; a drag from a real file manager isn't driven headless.
 - File drop from outside the app (Web): 🔨 though a check runs it: drive.py's dropfile: dispatches a drop event carrying a File (no OS drag).
 - Quit hook (Web): 🔨 though a check runs it: the session's App.closing runs when it's evicted or the server stops (tried by hand: a SIGINT); no check runs it, and closing a tab doesn't end its session.
+- HTTP requests (effects; replies as Events): goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and the web as before (httpcheck) and phonecheck's local server.
+- Timers: goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host polled the runtime before (the acid test's bug 3, D-9007).
+- Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator): goal 84: the generators are called on the iOS Simulator (it has no taptic engine: nothing to feel there; a phone is the owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it.
+- Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included): goal 84: Mojo 1.2's own file API doesn't compile for iOS (get_errno); these call creat/write/mkdir through dlsym. phonecheck's 120×80 PNG is written and read back valid on GTK and the web, written on the iOS Simulator, the Mac and Android.
+- HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process): goal 84 (D-9005): one ephemeral session per process with a delegate class registered once; the Mac probe (tests/http_apple_probe.mojo) measures what a request keeps. stream() delivers SSE at the end, not piece by piece.
 - File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread): goal 82 M7: a write to a file its writer keeps open (SQLite's WAL) is heard in under 2 ms (tests/test_filewatch: in place, a rename onto the name, a second SQLite connection's commits; others in the folder not counted). Linux: inotify IN_MODIFY on the files' folders; the Mac: kqueue EVFILT_VNODE on each file and its folder (FSEvents reports an open file's writes only at its close: tried first, it missed them). pnote's live updates are built on it (no poll).
 - ZIP and folder sets (mojoui.archive: read stored + deflated, write, safe paths, size limits): goal 82 M3: reads Python's deflated zips (the Mojo inflater of mojoui.pngread, bounded by each entry's declared size: a zip bomb stops there), leaves out absolute, climbing and hidden names, raises past Personal Note's limits before inflating; writes stored entries Python's zipfile and unzip -t accept; write_folder never overwrites (tests/test_archive).
 - Three-way merge by named items (mojoui.merge3: their deletions stay deleted; overlaps not merged): goal 82 M7: a JSON document's arrays of items with ids (a JSON Canvas, a mind map) merged base/mine/theirs; 2,000 random seeds against an oracle, 4 of 4 mutants caught (tests/test_merge3); pnote merges a save that met another writer's with it.
@@ -152,7 +162,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - Tray item (StatusNotifierItem; NSStatusItem): Linux: a StatusNotifierItem on the session bus (Activate, SecondaryActivate, ContextMenu open the window), a minimal com.canonical.dbusmenu with Open and Quit, registered again whenever a panel's watcher appears; checked on a private bus with a pretend watcher, no real panel; Mac: NSStatusItem not built yet; the web has no tray API.
 - Notifications (mojoui.notify): Linux: org.freedesktop.Notifications.Notify, asynchronous (goal 45 M1, M2); Mac: UNUserNotificationCenter, built, not run, and it doesn't ask the person's permission yet (that needs a block).
 - Save dialog: the app writes the file at the path it's given; on the web that path is the page's downloads folder and the page downloads it; the Mac's NSSavePanel and NSOpenPanel come through mojoui.systemask (goal 82), not yet behind the FileSaver/FilePicker buttons.
-- System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen): goal 82 M4: GTK's print dialog (GtkPrintDialog printing the PDF file) and save dialog opened for real on the hidden screen (GDK_DEBUG=no-portals) and closed; the Mac's print panel (PDFKit) and NSSavePanel seen modal and aborted (MOJOUI_ASK_CLOSE_MS), its NSSharingServicePicker shown; the file picker's own dialog is answered by the answer: step (M2); Linux 'share' shows the file in the file manager (no share sheet there); full screen built, not driven.
+- System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen): (iPhone, goal 84: share only, a UIActivityViewController with an iPad popover anchor, shown on the iOS Simulator; pick, save and print answer 'not on iPhone yet', so 🔨) goal 82 M4: GTK's print dialog (GtkPrintDialog printing the PDF file) and save dialog opened for real on the hidden screen (GDK_DEBUG=no-portals) and closed; the Mac's print panel (PDFKit) and NSSavePanel seen modal and aborted (MOJOUI_ASK_CLOSE_MS), its NSSharingServicePicker shown; the file picker's own dialog is answered by the answer: step (M2); Linux 'share' shows the file in the file manager (no share sheet there); full screen built, not driven.
 - Pictures and files pasted (PASTE_FILE: a clipboard picture as a PNG, files copied in the file manager): goal 82 M2: a picture on the clipboard pasted on GTK (GdkTexture → PNG) and the Mac (NSPasteboard PNG/TIFF → PNG); files copied in a file manager (GdkFileList, Finder's file URLs) built, not driven; opt-in per canvas (takes_paste_files).
 - Media store (mojoui.mediastore: pictures by SHA-256 in media/, the web app's rules: as they came, or 1400 px JPEG/PNG): goal 82 M2: the web app opens pnote's notes file and media/ and shows the pictures in place (SSIM 0.986); a picture kept as it came has the web's very name; a re-encoded one has the web's kind and size (its bytes differ: another encoder); decoding is mojoui.picture's (ffmpeg on Linux, ImageIO on the Mac), on a thread when a canvas opens, on the UI thread when one is added. The document side (goal 82 M3: put_media, read_media, data URLs both ways by media_store.py's rules; tests/test_mediafiles) was mojoui.mediafiles, folded in at the integration (D-8902); is_picture_file routes one drop target (D-8903).
 - JPEG encoder (mojoui.jpeg, plain Mojo: the same bytes on every platform): baseline, 4:2:0, libjpeg's quality scale and Annex K tables; PSNR equal to libjpeg's at quality 85 (tests/test_jpeg.py); not run on the Mac yet (its M2 pictures were small enough to be kept as they came).
@@ -395,7 +405,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Breadcrumbs` | `mojoui/breadcrumbs.mojo` | Button, Icon, Text, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | agentchat, agenttiles, console, consolekit, omx, stage |
 | `Chip · Badge` | `mojoui/chip.mojo` | Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
 | `ClipGrid (clips to tap, compare and pick: a poster, a title, a badge, a pick toggle; goal 71)` | `mojoui/clipgrid.mojo` | Image, Text, Button with an icon, Grid, Card | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | clips, omxplorer |
-| `Confirm` | `mojoui/confirm.mojo` | Button, Timers | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | consolekit |
+| `Confirm` | `mojoui/confirm.mojo` | Button, Timers | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | consolekit |
 | `Skeleton` | `mojoui/skeleton.mojo` | VStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, consolekit, omx, stage |
 | `Markdown` | `mojoui/markdown.mojo` | Paragraph, Text, VStack, HStack, Card, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
 | `Sparkline` | `mojoui/sparkline.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, agenttiles, console, consolekit, omx, stage, widgets |
@@ -534,12 +544,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 245 | 16 | 0 |
-| Web | 182 | 53 | 26 |
-| Android | 19 | 100 | 142 |
-| Mac (AppKit) | 17 | 215 | 29 |
-| iPhone (UIKit) | 0 | 177 | 84 |
-| Agent (MCP) | 67 | 79 | 115 |
+| Linux (GTK) | 248 | 16 | 2 |
+| Web | 185 | 53 | 28 |
+| Android | 23 | 102 | 141 |
+| Mac (AppKit) | 21 | 215 | 30 |
+| iPhone (UIKit) | 13 | 173 | 80 |
+| Agent (MCP) | 67 | 80 | 119 |
 
 ## Inside one app, not components yet (the debt)
 

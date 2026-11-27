@@ -1519,7 +1519,7 @@ def touch_point(view: Int, touches: Int) -> CGPoint:
 
 def on_canvas_touches_began[A: App](view: Int, cmd: Int, touches: Int, event: Int) abi("C"):
     """(Soak Mission × omxcode) A finger lands on a canvas: PRESS at once, as GTK and the web send it on contact. Upstream
-    sent nothing until a pan began, so press-and-hold (hold to reveal, hold to confirm) couldn't be built on iPhone."""
+    sent nothing until a pan began, so press-and-hold (a hold that shows a secret, a hold to confirm) couldn't be built on iPhone."""
     var t = from_tag(view)
     if t[0] == 0:
         return

@@ -39,11 +39,11 @@ COMPONENTS = [
 # Which examples each platform's checks actually run (docs/goals/*-check.py): GTK and the web run every
 # example; the Android checks (goal 7) drive these on the emulator; Mac and iPhone only build and sign.
 RUN_ON = {
-    "Linux (GTK)": ["hello", "gallery", "todo", "gpu", "kitchen", "expenses", "layout", "lens", "analytics", "workbook", "mxstudio", "omxplorer", "themes", "kit", "httpcheck", "consolekit", "console", "widgets", "agentchat", "media", "sketch", "jot", "dictate", "keeper", "traycheck", "clips", "ribbon", "stage", "pnote"],  # (pnote: goal 74 M6/M7 and goal 79 run it headless; stage: goal 77 M7a, docs/goals/77-stage-check.py; ribbon: goal 76 M1; clips: goal 71 M2; keeper, traycheck: goal 45; dictate: goal 43; jot: goal 42; sketch: goal 40; media: goal 39 M2/M11 run it headless; widgets: goal 34 M3, WebKitGTK views; agentchat: goal 35)
-    "Web": ["hello", "gallery", "todo", "gpu", "kitchen", "expenses", "layout", "lens", "analytics", "workbook", "mxstudio", "omxplorer", "themes", "kit", "httpcheck", "consolekit", "console", "widgets", "agentchat", "jot", "clips", "ribbon", "stage"],  # (stage: goal 77 M7a, headless Chromium; ribbon: goal 76 M1; clips: goal 71 M2, docs/goals/71/clipgrid_web.py; kit: goal 18 runs it on GTK and the web; jot: goal 42 M3's web proof)
-    "Android": ["hello", "gallery", "layout", "lens", "todo"],
+    "Linux (GTK)": ["hello", "gallery", "todo", "gpu", "kitchen", "expenses", "layout", "lens", "analytics", "workbook", "mxstudio", "omxplorer", "themes", "kit", "httpcheck", "consolekit", "console", "widgets", "agentchat", "media", "sketch", "jot", "dictate", "keeper", "traycheck", "clips", "ribbon", "stage", "pnote", "phonecheck"],  # (phonecheck: goal 84 M4; pnote: goal 74 M6/M7 and goal 79 run it headless; stage: goal 77 M7a, docs/goals/77-stage-check.py; ribbon: goal 76 M1; clips: goal 71 M2; keeper, traycheck: goal 45; dictate: goal 43; jot: goal 42; sketch: goal 40; media: goal 39 M2/M11 run it headless; widgets: goal 34 M3, WebKitGTK views; agentchat: goal 35)
+    "Web": ["hello", "gallery", "todo", "gpu", "kitchen", "expenses", "layout", "lens", "analytics", "workbook", "mxstudio", "omxplorer", "themes", "kit", "httpcheck", "consolekit", "console", "widgets", "agentchat", "jot", "clips", "ribbon", "stage", "phonecheck"],  # (phonecheck: goal 84 M4, 390×844; stage: goal 77 M7a, headless Chromium; ribbon: goal 76 M1; clips: goal 71 M2, docs/goals/71/clipgrid_web.py; kit: goal 18 runs it on GTK and the web; jot: goal 42 M3's web proof)
+    "Android": ["hello", "gallery", "layout", "lens", "todo", "phonecheck"],  # (phonecheck: goal 84 M4A, adb long-presses on the emulator)
     "Mac (AppKit)": [],
-    "iPhone (UIKit)": [],
+    "iPhone (UIKit)": ["phonecheck"],  # (goal 84 M4M: the iOS Simulator on the owner's Mac, driven by MOJOUI_TEST through UIKit's own host, its screenshots read back)
     "Agent (MCP)": ["kit", "omxplorer", "widgets", "ribbon"],  # (ribbon: goal 76 M1, its hidden tabs' tools; widgets: goal 34b M0, the agent attached to the web and GTK hosts)
 }
 
@@ -93,8 +93,8 @@ FEATURES = [
     ("Submenus, checked, disabled and danger items", "Submenu(…), Item(checked=, disabled=, danger=)", r"mui-danger|mi-danger|danger", "omxplorer"),
     ("Tooltips", ".tooltip(text)", r"node\.tip|data-tip|\"tip\"", "omxplorer"),
     ("Icon toggle shown pressed", "Button(style=ICON_ON)", r"\bICON_ON\b", "omxplorer"),
-    ("HTTP requests (effects; replies as Events)", "mojoui.http: Request.get/post_json · App.requests() · comptime HTTP", r"schedule_effects|mod\.poll", "httpcheck"),
-    ("Timers", "App.every() -> [Every(ms, msg)]", r"schedule_effects|mod\.poll", "httpcheck"),
+    ("HTTP requests (effects; replies as Events)", "mojoui.http: Request.get/post_json · App.requests() · comptime HTTP", r"schedule_effects|mod\.poll|android_effects", "httpcheck"),
+    ("Timers", "App.every() -> [Every(ms, msg)]", r"schedule_effects|mod\.poll|android_effects", "httpcheck"),
     ("Scroll pinned to its end", "Scroll(…, pinned=True)", r"on_pin_changed|data-pin|follow_ends", "consolekit"),
     ("SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5)", "Database(path) · prepare(sql).bind/step · begin/commit", r"(?!)", "jot"),
     ("Save dialog", "FileSaver(title, on_save, suggested=)", r"gtk_file_dialog_save|/save/\{sid\}", "jot"),
@@ -124,6 +124,12 @@ FEATURES = [
     ("JPEG encoder (mojoui.jpeg, plain Mojo: the same bytes on every platform)", "encode_jpeg(pixels, w, h, quality)", r"(?!)", "pnote"),
     ("Vector PDF (mojoui.pdfwriter: a Painter; shapes as paths, words from their glyph outlines with ToUnicode, pictures)", "PdfPainter().page(w_pt, h_pt) · any Painter calls · save(path)", r"(?!)", "pnote"),
     ("Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column)", "focus_shortcut(name, mods) · focus_view(…) · count_words(text)", r"(?!)", "pnote"),
+    # goal 84: phone foundations (examples/phonecheck)
+    ("Bottom tab bar (mojoui.tabbar: equal tabs, 56 pt, from Buttons: no host change)", "TabBar(titles, icons, selected, first_msg)", r"\bBUTTON\b", "phonecheck"),
+    ("Press and hold (mojoui.hold: every host's PRESS/RELEASE/TAP order read one way; CANCEL when the system takes the touch)", "Hold().gesture(e.number, now_ns()) → HOLD_BEGAN · HOLD_ENDED (held_ms) · HOLD_CANCELLED", r"\bPRESS\b", "phonecheck"),
+    ("Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)", "SystemAsks.haptic(style): light, medium, heavy, success, warning, error", r"(?!)", "phonecheck"),
+    ("Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)", "write_file(path, bytes) · write_text(path, text) · ensure_dir(path) -> Bool", r"(?!)", "phonecheck"),
+    ("HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)", "the same Request; Apple builds send through AppleTransport", r"(?!)", "phonecheck"),
 ]
 
 # Library features no host draws (pure Mojo over a C library): their state per host, set by hand from what ran
@@ -149,7 +155,13 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            "Desktop sign-in (mojoui.signin: system browser + loopback redirect, PKCE; RFC 8252)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            "Open in the system browser (an effect: App.opens, mojoui.browser)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            # goal 82 A (docs/goals/82-check.py M1, M2, M4; states as those runs left them, NOTES say what each drove)
-           "System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
+           "System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "🔨"},
+           # goal 84 (examples/phonecheck; docs/goals/84-check.py M4, M4A, M4M)
+           "HTTP requests (effects; replies as Events)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
+           "Timers": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
+           "Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)": {"iPhone (UIKit)": "✅"},
+           "Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
+           "HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)": {"Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
            "Pictures and files pasted (PASTE_FILE: a clipboard picture as a PNG, files copied in the file manager)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            "Media store (mojoui.mediastore: pictures by SHA-256 in media/, the web app's rules: as they came, or 1400 px JPEG/PNG)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            "JPEG encoder (mojoui.jpeg, plain Mojo: the same bytes on every platform)": {"Linux (GTK)": "✅", "Mac (AppKit)": "🔨"},
@@ -450,7 +462,23 @@ UNPROVEN = {("Linux (GTK)", "File picker"): "the checks hand the path in with th
 
 
 # What a reader should know about a feature row beyond its cells (limits, not states).
-NOTES = {"File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread)":
+NOTES = {"HTTP requests (effects; replies as Events)":
+             "goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but "
+             "only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the "
+             "iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and "
+             "the web as before (httpcheck) and phonecheck's local server",
+         "Timers": "goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host "
+                   "polled the runtime before (the acid test's bug 3, D-9007)",
+         "Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)":
+             "goal 84: the generators are called on the iOS Simulator (it has no taptic engine: nothing to feel there; a phone is the "
+             "owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it",
+         "Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)":
+             "goal 84: Mojo 1.2's own file API doesn't compile for iOS (get_errno); these call creat/write/mkdir through dlsym. "
+             "phonecheck's 120×80 PNG is written and read back valid on GTK and the web, written on the iOS Simulator, the Mac and Android",
+         "HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)":
+             "goal 84 (D-9005): one ephemeral session per process with a delegate class registered once; the Mac probe "
+             "(tests/http_apple_probe.mojo) measures what a request keeps. stream() delivers SSE at the end, not piece by piece",
+         "File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread)":
              "goal 82 M7: a write to a file its writer keeps open (SQLite's WAL) is heard in under 2 ms (tests/test_filewatch: in place, "
              "a rename onto the name, a second SQLite connection's commits; others in the folder not counted). Linux: inotify IN_MODIFY on "
              "the files' folders; the Mac: kqueue EVFILT_VNODE on each file and its folder (FSEvents reports an open file's writes only "
@@ -499,7 +527,8 @@ NOTES = {"File watch (mojoui.filewatch: any write to a few files, a WAL kept ope
                         "page downloads it; the Mac's NSSavePanel and NSOpenPanel come through mojoui.systemask (goal 82), not yet behind "
                         "the FileSaver/FilePicker buttons",
          "System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen)":
-             "goal 82 M4: GTK's print dialog (GtkPrintDialog printing the PDF file) and save dialog opened for real on the hidden screen "
+             "(iPhone, goal 84: share only, a UIActivityViewController with an iPad popover anchor, shown on the iOS Simulator; pick, save "
+             "and print answer 'not on iPhone yet', so 🔨) goal 82 M4: GTK's print dialog (GtkPrintDialog printing the PDF file) and save dialog opened for real on the hidden screen "
              "(GDK_DEBUG=no-portals) and closed; the Mac's print panel (PDFKit) and NSSavePanel seen modal and aborted (MOJOUI_ASK_CLOSE_MS), "
              "its NSSharingServicePicker shown; the file picker's own dialog is answered by the answer: step (M2); Linux 'share' shows the "
              "file in the file manager (no share sheet there); full screen built, not driven",

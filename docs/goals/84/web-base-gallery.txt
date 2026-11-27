@@ -1,0 +1,17 @@
+LABEL: Components
+LABEL: Type your name below
+FIELD: 
+BUTTON: Reset
+TOGGLE: Notifications=off
+LABEL: Notifications are off
+LABEL: Text size
+DROPDOWN: Medium
+LABEL: Volume 30
+SLIDER: 30
+PROGRESS: 30
+IMAGE: 120x40
+LABEL: 1,111.11
+LABEL: 8,888.88
+LABEL: Figures one width in a theme that says so (tnum)
+BUTTON: Say hello (0)
+PAGE: 390x844 in 390x844

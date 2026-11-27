@@ -1,0 +1,5 @@
+LABEL: mojo-ui · hello
+LABEL: Tap Greet
+BUTTON: Greet
+LABEL: Every line of this app is Mojo.
+PAGE: 390x844 in 390x844

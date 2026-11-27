@@ -211,7 +211,7 @@ struct Main(App):
             var held = self.holds[C_REVEAL].down
             rect(surface, 0, 0, w, h, rgba(20, 60, 140) if held else rgba(36, 40, 56), 16 * s)
             if held:
-                self.font.draw(surface, "AGENT 042 · TARGET 117", w / 2, h / 2, 20 * s, rgba(255, 255, 255), MEDIUM, CENTRE)
+                self.font.draw(surface, "SECRET CODE 4217", w / 2, h / 2, 20 * s, rgba(255, 255, 255), MEDIUM, CENTRE)
             else:
                 for k in range(3):
                     rect(surface, 24 * s, (40 + 30 * Float64(k)) * s, w - 48 * s, 16 * s, rgba(10, 10, 14), 4 * s)
