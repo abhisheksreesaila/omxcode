@@ -30,6 +30,7 @@ from mojoui.canvas import Surface
 from mojoui.clock import now_ns
 from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN
 from mojoui.hold import CANCEL
+from mojoui.devicefile import write_file
 from mojoui.hosts.apple_canvas import CGPoint, CGRect, cfunc, cg_image, AppleCanvas
 from mojoui.hosts.objc import (
     cls, sel, msg, new, ns_string, ns_data, ns_array, ns_number, ns_date, date_text, sf_symbol, from_ns, constrain, prefer,
@@ -155,6 +156,12 @@ struct UIKitHost[A: App](Movable):
     var toast_claimed: Bool
     var commands: Int  # NSArray of UIKeyCommands for the screen's shortcuts (the root controller returns it)
     var fx_due: Int  # when the effectsDue: call is set for (µs, now_ns clock), -1: none (Soak Mission × omxcode)
+    var steps: List[String]  # MOJOUI_TEST: the steps, run one by one on testStep: (goal 84 M2)
+    var step_at: Int
+    var lift_node: Int  # a holdat: step's canvas, lifted on the next testStep: (-1: none)
+    var lift_x: Float64
+    var lift_y: Float64
+    var lift_ms: Int
 
     def __init__(out self):
         Self.A.init_shared()
@@ -182,6 +189,12 @@ struct UIKitHost[A: App](Movable):
         self.toast_claimed = False
         self.commands = 0
         self.fx_due = -1
+        self.steps = List[String]()
+        self.step_at = 0
+        self.lift_node = -1
+        self.lift_x = 0
+        self.lift_y = 0
+        self.lift_ms = 0
 
     def ink(self) -> Int:
         return ui_color(self.pal.ink) if self.skinned else msg(cls("UIColor"), "labelColor")
@@ -761,7 +774,9 @@ struct UIKitHost[A: App](Movable):
                 ref cn = self.rt.shown.nodes[c]
                 if cn.grows:  # flex-grow: lowest hugging priority along the stack
                     _ = msg(child, "setContentHuggingPriority:forAxis:", Float32(1), 1 if vertical else 0)
-                if cn.fills and node.align_items != STRETCH:  # stretch across: the stack minus its padding
+                # stretch across: the stack minus its padding. A Scroll spans its column too, as on GTK and the web (D-502): it
+                # sat at its preferred 320 pt in the middle of a 402 pt phone, its content with it (goal 84, D-9009)
+                if (cn.fills or (vertical and cn.kind == SCROLL)) and node.align_items != STRETCH:
                     var side = "widthAnchor" if vertical else "heightAnchor"
                     var inset = Float64(2 * (node.pad_h if vertical else node.pad_v))
                     _ = msg(msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset), "setActive:", 1)
@@ -909,6 +924,7 @@ struct UIKitHost[A: App](Movable):
         (UIActivityViewController over the file, e.g. a PNG for Instagram Stories or Photos) and the taptic engine
         (UIImpactFeedbackGenerator / UINotificationFeedbackGenerator). Pick/save/print aren't built for iPhone yet: the
         app hears why."""
+        print("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""), flush=True)  # (as GTK and AppKit print it)
         if a.kind == ASK_HAPTIC:
             if a.title == "success" or a.title == "warning" or a.title == "error":
                 var n = new("UINotificationFeedbackGenerator")
@@ -947,6 +963,186 @@ struct UIKitHost[A: App](Movable):
             return
         var d = self.rt.dispatch(Event(message, text, 0))
         self.apply(d, self_addr)
+
+    # ---------- MOJOUI_TEST: the steps drive UIKit's own host (goal 84 M2, D-9008) ----------
+    # GTK's words (tap:Label[@n], pressat:K=fx,fy, liftat:K=fx,fy, holdat:K=fx,fy,ms, wait:ms, shot:/path.png, tags:[prefix],
+    # quit), so one step list drives GTK, the web and an iPhone or the Simulator (simctl: SIMCTL_CHILD_MOJOUI_TEST=…). A tap
+    # is the button's own action (sendActionsForControlEvents:, as a finger's touch-up-inside); a canvas step enters where
+    # touchesBegan:/touchesEnded: enter (PRESS, then RELEASE, plus the tap recognizer's TAP for a lift under 300 ms):
+    # synthesizing a UITouch needs private API. After each step, every Text and Button as UIKit shows it now:
+    # `VIEW: <kind> <tag> "<words>" x,y wxh` (points, in the window).
+
+    def test_say(self, line: String):
+        print(line, flush=True)
+
+    def view_rect(self, w: Int) -> CGRect:
+        var b = msg[CGRect](w, "bounds")
+        return msg[CGRect](w, "convertRect:toView:", b.x, b.y, b.width, b.height, 0)
+
+    def rect_text(self, r: CGRect) -> String:
+        return String(Int(r.x + 0.5)) + "," + String(Int(r.y + 0.5)) + " " + String(Int(r.width + 0.5)) + "x" + String(Int(r.height + 0.5))
+
+    def dump_views(self):
+        _ = msg(self.window, "layoutIfNeeded")  # (a screen just rebuilt has no frames until Auto Layout runs)
+        for k in range(min(len(self.rt.shown.nodes), len(self.widgets))):
+            ref n = self.rt.shown.nodes[k]
+            var w = self.widgets[k]
+            if w == 0 or (n.kind != TEXT and n.kind != BUTTON):
+                continue
+            var words = String("")
+            if msg[Int8](w, "respondsToSelector:", sel("configuration")) != 0 and msg(w, "configuration") != 0:
+                words = from_ns(msg(msg(w, "configuration"), "title"))  # (a configured UIButton's title lives there)
+            elif msg[Int8](w, "respondsToSelector:", sel("currentTitle")) != 0:
+                words = from_ns(msg(w, "currentTitle"))
+            elif msg[Int8](w, "respondsToSelector:", sel("text")) != 0:
+                words = from_ns(msg(w, "text"))
+            self.test_say("VIEW: " + ("text" if n.kind == TEXT else "button") + " " + (n.name if n.name != "" else "-") + " \"" + words + "\" " + self.rect_text(self.view_rect(w)))
+
+    def dump_tags(self, prefix: String):
+        _ = msg(self.window, "layoutIfNeeded")
+        for k in range(min(len(self.rt.shown.nodes), len(self.widgets))):
+            var name = self.rt.shown.nodes[k].name
+            if name == "" or not name.startswith(prefix) or self.widgets[k] == 0:
+                continue
+            self.test_say("TAG: " + name + " " + self.rect_text(self.view_rect(self.widgets[k])))
+
+    def test_canvas(self, key: String) -> Int:
+        """A canvas by its tag, or by its number among the canvases: its index in self.canvases, -1 if there's none."""
+        for k in range(len(self.canvases)):
+            if self.rt.shown.nodes[self.canvases[k].node].name == key:
+                return k
+        try:
+            var n = Int(key)
+            return n if 0 <= n < len(self.canvases) else -1
+        except:
+            return -1
+
+    def test_point(self, k: Int, fx: String, fy: String) -> CGPoint:
+        var b = msg[CGRect](self.canvases[k].view, "bounds")
+        return CGPoint(b.width * Float64(test_int(fx)) / 1000.0, b.height * Float64(test_int(fy)) / 1000.0)
+
+    def test_lift(mut self, self_addr: Int):
+        var node = self.lift_node
+        self.lift_node = -1
+        self.canvas_send(node, RELEASE, self.lift_x, self.lift_y, 0, 0, 1, self_addr)
+        if self.lift_ms < 300:
+            self.canvas_send(node, TAP, self.lift_x, self.lift_y, 0, 0, 1, self_addr)
+
+    def shot(self, var path: String):
+        """The window as UIKit shows it (the view hierarchy drawn into a bitmap at the screen's scale), PNG-encoded by mojoui.png;
+        a relative path goes in the app's own tmp folder. `SHOT: <path> <w>x<h>`."""
+        if not path.startswith("/"):
+            var tmp = from_ns(cfunc("NSTemporaryDirectory"))
+            path = tmp + ("" if tmp.endswith("/") else "/") + path
+        var b = msg[CGRect](self.window, "bounds")
+        var scale = msg[Float64](msg(self.window, "screen"), "scale")
+        var w = Int(b.width * scale)
+        var h = Int(b.height * scale)
+        if w <= 0 or h <= 0:
+            self.test_say("TEST: no window to picture")
+            return
+        var px = List[UInt32](length=w * h, fill=0)
+        var space = cfunc("CGColorSpaceCreateDeviceRGB")
+        var ctx = cfunc("CGBitmapContextCreate", Int(px.unsafe_ptr()), w, h, 8, w * 4, space, UInt32(1))  # bytes R, G, B, A (premultiplied last)
+        cfunc[NoneType]("CGContextTranslateCTM", ctx, Float64(0), Float64(h))
+        cfunc[NoneType]("CGContextScaleCTM", ctx, scale, -scale)  # (UIKit's top-left origin, in points)
+        # (drawViewHierarchyInRect: is the render server's own picture: Liquid Glass buttons and canvases included, which a
+        # layer's renderInContext: leaves out on iOS 26+; that one only when the snapshot fails)
+        cfunc[NoneType]("UIGraphicsPushContext", ctx)
+        var drawn = msg[Int8](self.window, "drawViewHierarchyInRect:afterScreenUpdates:", b.x, b.y, b.width, b.height, 1)
+        cfunc[NoneType]("UIGraphicsPopContext")
+        if drawn == 0:
+            _ = msg(msg(self.window, "layer"), "renderInContext:", ctx)
+        cfunc[NoneType]("CGContextRelease", ctx)
+        cfunc[NoneType]("CGColorSpaceRelease", space)
+        var png = encode_png(px, w, h)
+        if write_file(path, Span(png)):
+            self.test_say("SHOT: " + path + " " + String(w) + "x" + String(h))
+        else:
+            self.test_say("TEST: couldn't write " + path)
+
+    def run_step(mut self, step: String, self_addr: Int) -> Float64:
+        """One step; the seconds to wait before the next."""
+        var vr = test_split(step, ":")
+        var verb = vr[0]
+        var rest = vr[1]
+        if verb == "wait" or verb == "pause":
+            return Float64(test_int(rest)) / 1000.0
+        if verb == "tap":
+            var t = test_split(rest, "@")
+            var want = test_int(t[1])
+            var seen = 0
+            for i in range(min(len(self.rt.shown.nodes), len(self.widgets))):
+                ref n = self.rt.shown.nodes[i]
+                if n.kind == BUTTON and (n.text == t[0] or n.name == t[0]):
+                    if seen == want:
+                        var w = self.widgets[i]
+                        if w != 0 and msg[Int8](w, "respondsToSelector:", sel("sendActionsForControlEvents:")) != 0:
+                            _ = msg(w, "sendActionsForControlEvents:", TOUCH_UP_INSIDE)  # (the button's own target and action)
+                        else:
+                            self.send(i, False, "", 0, self_addr)
+                        return 0.8
+                    seen += 1
+            self.test_say("TEST: no button " + rest)
+            return 0.3
+        if verb == "pressat" or verb == "liftat" or verb == "holdat":
+            var kv = test_split(rest, "=")
+            var k = self.test_canvas(kv[0])
+            if k < 0:
+                self.test_say("TEST: no canvas " + kv[0])
+                return 0.3
+            var a = test_split(kv[1], ",")
+            var b = test_split(a[1], ",")
+            var at = self.test_point(k, a[0], b[0])
+            var node = self.canvases[k].node
+            if verb == "liftat":
+                self.lift_node = node
+                self.lift_x = at.x
+                self.lift_y = at.y
+                self.lift_ms = 1000  # (a lift after other steps: no tap recognizer)
+                self.test_lift(self_addr)
+                return 0.8
+            self.canvas_send(node, PRESS, at.x, at.y, 0, 0, 1, self_addr)
+            if verb == "holdat":
+                self.lift_node = node
+                self.lift_x = at.x
+                self.lift_y = at.y
+                self.lift_ms = test_int(b[1])
+                return Float64(self.lift_ms) / 1000.0
+            return 0.3
+        if verb == "shot":
+            self.shot(rest)
+            return 0.3
+        if verb == "tags":
+            self.dump_tags(rest)
+            return 0.1
+        if verb == "quit":
+            self.step_at = len(self.steps)
+            return 0.1
+        self.test_say("TEST: unknown step " + step)
+        return 0.1
+
+    def test_step(mut self, self_addr: Int):
+        if self.lift_node >= 0:  # (a holdat: step's finger comes up now, then the next step)
+            self.test_lift(self_addr)
+            self.dump_views()
+            self.test_next(0.8, self_addr)
+            return
+        if self.step_at >= len(self.steps):
+            self.test_say("TEST: done, " + String(len(self.steps)) + " steps")
+            cfunc[NoneType]("exit", Int32(0))
+            return
+        var step = self.steps[self.step_at]
+        self.step_at += 1
+        self.test_say("STEP " + String(self.step_at) + ": " + step)
+        var wait = self.run_step(step, self_addr)
+        if self.lift_node < 0:
+            self.dump_views()
+        self.test_next(wait, self_addr)
+
+    def test_next(mut self, seconds: Float64, self_addr: Int):
+        var modes = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
+        _ = msg(self.target, "performSelector:withObject:afterDelay:inModes:", sel("testStep:"), ns_number(self_addr), seconds, modes)
 
     def apply(mut self, d: Diff, self_addr: Int):
         var morph = self.rt.take_transition()
@@ -1362,6 +1558,26 @@ def on_effects_due[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     host[].apply(d, addr)
 
 
+def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
+    """The next MOJOUI_TEST step (goal 84)."""
+    var addr = msg(number, "longLongValue")
+    host_at[A](addr)[].test_step(addr)
+
+
+def test_split(s: String, sep: String) -> Tuple[String, String]:
+    var i = s.find(sep)
+    if i < 0:
+        return (s, String(""))
+    return (String(s[byte=:i]), String(s[byte = i + sep.byte_length() :]))
+
+
+def test_int(s: String) -> Int:
+    try:
+        return Int(s)
+    except:
+        return 0
+
+
 def on_canvas_double[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
     var t = from_tag(view)
     var at = msg[CGPoint](recognizer, "locationInView:", view)
@@ -1697,6 +1913,13 @@ def scene_will_connect[A: App](delegate: Int, cmd: Int, scene: Int, session: Int
     _ = msg(host[].window, "setRootViewController:", controller)
     _ = msg(host[].window, "makeKeyAndVisible")
     host[].schedule_effects(addr)  # (what the starting state asked for: requests sent from __init__, timers; Soak Mission × omxcode)
+    var steps = from_ns(msg(msg(msg(cls("NSProcessInfo"), "processInfo"), "environment"), "objectForKey:", ns_string("MOJOUI_TEST")))
+    if steps != "":  # (MOJOUI_TEST: the steps run by themselves, then the app exits; goal 84)
+        for part in steps.split(";"):
+            if String(part) != "":
+                host[].steps.append(String(part))
+        print("TEST: " + String(len(host[].steps)) + " steps", flush=True)
+        host[].test_next(1.5, addr)
 
 
 def run[A: App](argc: c_int, argv: Int) -> c_int:
@@ -1729,6 +1952,7 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "toastTimeout:", on_toast_timeout[A], "v@:@")
     add_method(scene_delegate, "boardPan:", on_board_pan[A], "v@:@")
     add_method(scene_delegate, "effectsDue:", on_effects_due[A], "v@:@")
+    add_method(scene_delegate, "testStep:", on_test_step[A], "v@:@")
     add_protocol(scene_delegate, "UIPopoverPresentationControllerDelegate")
     add_method(scene_delegate, "tableView:numberOfRowsInSection:", on_row_count[A], "q@:@q")
     add_method(scene_delegate, "tableView:cellForRowAtIndexPath:", on_row_cell[A], "@@:@@")
