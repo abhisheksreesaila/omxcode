@@ -10494,7 +10494,7 @@ def on_activate[A: App](gapp: Int, host_addr: Int) abi("C"):
         external_call["gtk_window_set_resizable", NoneType](host[].window, c_int(0))
         var title = String("mojoui test window (closes by itself)")
         external_call["gtk_window_set_title", NoneType](host[].window, title.as_c_string_span())
-    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0  # (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
+    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0 or getenv("MOJOUI_TEST").find("tags:") >= 0  # (tags: bounds exist only on a shown window, goal 84) (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
     if not testing or shoots:
         startup_mark("present")
         external_call["gtk_window_present", NoneType](host[].window)

@@ -348,8 +348,8 @@ struct AndroidHost[A: App](Movable):
         var weight = 0.0
         if n.w != 0:
             w = self.dp(n.w)
-        elif (n.fills and vertical) or (parent.align_items == STRETCH and vertical) or n.kind == SCROLL and vertical:
-            w = MATCH
+        elif (n.fills and vertical) or (parent.align_items == STRETCH and vertical) or n.kind == SCROLL and vertical or parent.kind == SCROLL:
+            w = MATCH  # (a Scroll's content spans it, as GTK's scrolled window gives its child the width: goal 84, D-9006)
         elif n.grows and not vertical:
             w = 0
             weight = 1

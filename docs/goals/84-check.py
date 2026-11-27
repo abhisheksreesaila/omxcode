@@ -336,7 +336,7 @@ def m2():
     # (b) web vs GTK: phonecheck's unfilled VStack of filling canvases, measured on both
     widths = {}
     for host, fn in (("gtk", gtk_run), ("web", web_run)):
-        r, out = fn("phonecheck", "wait:800;tags:reveal" + (";quit" if host == "gtk" else ""), {"PHONECHECK_URL": "http://127.0.0.1:9/"})
+        r, out = fn("phonecheck", "wait:2000;tags:reveal" + (";quit" if host == "gtk" else ""), {"PHONECHECK_URL": "http://127.0.0.1:9/"})  # (2 s: a loaded machine lays the first screen out late)
         if r is None:
             problems.append(f"{host}: {out}")
             continue
@@ -678,15 +678,24 @@ def m4a():
         ad.step("tap:Share", scale)
         time.sleep(0.8)
         ls = labels()
-        if not any(l.startswith("Wrote ") for l in ls) and not any("not on Android yet" in l for l in ls):
-            problems.append(f"Files: {ls}")
+        written = [l for l in ls if l.endswith("phonecheck.png") and l.startswith("/")]
+        if not written:
+            problems.append(f"no PNG path shown after Write PNG: {ls}")
+        else:  # (the file itself, read out of the app's own folder: a debug build lets run-as cat it)
+            pulled = OUT / "android-phonecheck.png"
+            pulled.write_bytes(subprocess.run([ad.ADB, "exec-out", "run-as", "dev.mojoui.phonecheck", "cat", written[0]], capture_output=True).stdout)
+            ok, why = png_ok(pulled, 120, 80)
+            if not ok:
+                problems.append("the PNG written on Android: " + why)
+        if not any(l == "Share: not on Android yet: share" for l in ls):
+            problems.append(f"the share ask wasn't answered: {ls}")
         Path(SHOTS / "android-files.png").write_bytes(subprocess.run([ad.ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
         log = ad.adb("logcat", "-d", "-s", "mojoui:*", timeout=60)
         if "ASK: haptic" not in log:
             problems.append("no ASK: haptic in logcat")
         facts.append(f"Android {ad.adb('shell', 'getprop', 'ro.build.version.release').strip()}: reveal {w:.0f} dp; 1.5 s long-press revealed and re-sealed; "
                      f"quick tap refused; 1.3 s press confirmed once; Tick {tick} (effects loop); {reply[0] if reply else ''}; "
-                     f"Files: {[l for l in ls if l.startswith(('Wrote', 'Share'))]}")
+                     f"PNG {written[0] if written else '?'} (120×80, valid), share answered 'not on Android yet'")
     finally:
         ad.adb("shell", "am", "force-stop", "dev.mojoui.phonecheck")
         if started:
@@ -703,17 +712,19 @@ MAC_STEPS = "wait:2500;tap:Net;wait:3500;tap:Files;tap:Write PNG;tap:Buzz;wait:1
 
 SIM_SCRIPT = r"""set -u
 cd ~/{dir}
-unzip -oq PhonecheckMojo-sim.zip
+mkdir -p sim && unzip -oq -d sim PhonecheckMojo-sim.zip  # (its own folder: the Mac's zip holds a PhonecheckMojo.app too)
 UDID=$(xcrun simctl list devices booted | grep -o '[0-9A-F-]\{{36\}}' | head -1)
 BOOTED=1
 if [ -z "$UDID" ]; then BOOTED=0; UDID=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -o '[0-9A-F-]\{{36\}}'); xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b >/dev/null; fi
 echo "SIM: $(xcrun simctl list devices | grep "$UDID" | sed 's/^ *//')"
-xcrun simctl install "$UDID" PhonecheckMojo.app
+xcrun simctl install "$UDID" sim/PhonecheckMojo.app
 : > sim-out.txt; : > sim-err.txt
 SIMCTL_CHILD_MOJOUI_TEST='{steps}' xcrun simctl launch --terminate-running-process --stdout="$PWD/sim-out.txt" --stderr="$PWD/sim-err.txt" "$UDID" com.mojoui.phonecheck
 for i in $(seq 1 90); do grep -q 'TEST: done' sim-out.txt && break; sleep 1; done
 sleep 1
-xcrun simctl uninstall "$UDID" com.mojoui.phonecheck
+mkdir -p simshots && find simshots -name '*.png' -delete
+grep '^SHOT: ' sim-out.txt | awk '{{print $2}}' | while read -r f; do cp "$f" simshots/; done
+xcrun simctl uninstall "$UDID" com.mojoui.phonecheck  # (its container, and the pictures in it, go with it: copied out first)
 [ "$BOOTED" = 1 ] || xcrun simctl shutdown "$UDID"
 cat sim-out.txt
 echo "--- stderr"; tail -5 sim-err.txt
@@ -721,10 +732,10 @@ echo "--- stderr"; tail -5 sim-err.txt
 
 MAC_SCRIPT = r"""set -u
 cd ~/{dir}
-unzip -oq PhonecheckMojo-mac.zip
+mkdir -p mac && unzip -oq -d mac PhonecheckMojo-mac.zip
 mkdir -p report
 before=$(ls -d ~/Desktop/omxcode-report-* 2>/dev/null | wc -l)
-env MOJOUI_TEST='{steps}' MOJOUI_REPORT_DIR="$PWD/report" MOJOUI_ASK_DRY=1 PHONECHECK_OUT="$PWD/macout" ./PhonecheckMojo.app/Contents/MacOS/PhonecheckMojo > mac-out.txt 2>&1 &
+env MOJOUI_TEST='{steps}' MOJOUI_REPORT_DIR="$PWD/report" MOJOUI_ASK_DRY=1 PHONECHECK_OUT="$PWD/macout" ./mac/PhonecheckMojo.app/Contents/MacOS/PhonecheckMojo > mac-out.txt 2>&1 &
 pid=$!
 for i in $(seq 1 60); do kill -0 $pid 2>/dev/null || break; sleep 1; done
 kill $pid 2>/dev/null
@@ -757,7 +768,7 @@ def m4m():
         shutil.rmtree(got, ignore_errors=True)
         got.mkdir(parents=True)
         for path, _, _ in shots:
-            scp([f"{MAC}:{path}"], str(got) + "/")
+            scp([f"{MAC}:{MAC_DIR}/simshots/{Path(path).name}"], str(got) + "/")
         r = ssh("bash -s", 300, stdin=MAC_SCRIPT.format(dir=MAC_DIR, steps=MAC_STEPS))
         mac = r.stdout + r.stderr
         (OUT / "m4m-mac.txt").write_text(mac)
