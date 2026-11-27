@@ -23,10 +23,12 @@ Darwin `__error()` / bionic `__errno()`; `_darwin()` and `MOJOUI_ANDROID` where 
 - `http_apple` keeps nothing per request: one session per process, a delegate class registered once, each task's reply as an
   associated object (D-9005). Measured on the M4 by `tests/http_apple_probe.mojo` (malloc in use after 8 s): see M2M.
 - A `Scroll`'s stack content spans the scroll on the web, Android and UIKit, as on GTK (D-502, D-9006, D-9009). phonecheck's
-  canvas was 112 px of 390 on the web before, 111 dp on Android, 288 of 402 pt on the iPhone; now 358 px, 379 dp, 370 pt.
-  hello, layout and gallery's web pages are identical to the base's.
+  canvas measured 112 px of 390 on the web with the base's `web.py`, 111 dp on Android and 288 of 402 pt on the iPhone
+  during development (the before-runs aren't committed); now 358 px, 379 dp and 370 pt, read by `scripts/check 84` M2, M4A
+  and M4M on every run. hello, layout and gallery's web pages are identical to the base's (`docs/goals/84/web-base-*`, M2).
 - UIKit's `MOJOUI_TEST` driver (D-9008): GTK's step words, `VIEW:` dumps of what UIKit shows, `shot:` through
-  `drawViewHierarchyInRect:` (the app's own pictures match `simctl io screenshot`, Liquid Glass buttons included).
+  `drawViewHierarchyInRect:` (compared by eye with `simctl io screenshot` during development: Liquid Glass buttons and
+  canvases show, which `renderInContext:` left out).
 
 **Found here, fixed** (beyond the acid test's list):
 - Android never polled the runtime either: no HTTP reply or timer reached an Android app (D-9007). MojoActivity's Handler now

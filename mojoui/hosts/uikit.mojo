@@ -997,6 +997,9 @@ struct UIKitHost[A: App](Movable):
             elif msg[Int8](w, "respondsToSelector:", sel("text")) != 0:
                 words = from_ns(msg(w, "text"))
             self.test_say("VIEW: " + ("text" if n.kind == TEXT else "button") + " " + (n.name if n.name != "" else "-") + " \"" + words + "\" " + self.rect_text(self.view_rect(w)))
+        var shown = msg(msg(self.window, "rootViewController"), "presentedViewController")
+        if shown != 0:  # (what UIKit presents over the app: a share sheet, an alert; its class, as UIKit names it)
+            self.test_say("PRESENTED: " + from_ns(msg(msg(shown, "class"), "description")))
 
     def dump_tags(self, prefix: String):
         _ = msg(self.window, "layoutIfNeeded")

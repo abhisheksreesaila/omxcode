@@ -470,28 +470,31 @@ def m2m():
             return "BLOCKED", "Mac unreachable (copy failed)"
         hang = "import socket; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 8766)); s.listen(256); held = []\nwhile True: held.append(s.accept()[0])"
         r = ssh(f"cd {MAC_DIR} && (python3 -m http.server 8765 --bind 127.0.0.1 -d www >/dev/null 2>&1 & echo $! > srv.pid) && "
-                f"(python3 -c \"{hang}\" >/dev/null 2>&1 & echo $! > hang.pid) && sleep 1.5 && "
-                f"PROBE_N=200 PROBE_HANG_URL=http://127.0.0.1:8766/ PROBE_REFUSED_URL=http://127.0.0.1:8767/ ./http_apple_probe; "
-                f"kill $(cat srv.pid) $(cat hang.pid) 2>/dev/null; true", 900)
+                f"(ulimit -n 4096; python3 -c \"{hang}\" >/dev/null 2>&1 & echo $! > hang.pid) && sleep 1.5 && "
+                f"PROBE_N=1000 PROBE_HANG_URL=http://127.0.0.1:8766/ PROBE_REFUSED_URL=http://127.0.0.1:8767/ ./http_apple_probe; "
+                f"kill $(cat srv.pid) $(cat hang.pid) 2>/dev/null; true", 1800)
     (OUT / "probe.txt").write_text(r.stdout + r.stderr)
     f = {m[0]: int(m[1]) for m in re.findall(r"^FACT (\S+) (-?\d+)", r.stdout, re.M)}
     problems = []
-    if f.get("new_ok", 0) < 200 or f.get("old_ok", 0) < 200:
-        problems.append(f"not every GET answered 200 (new {f.get('new_ok')}, old {f.get('old_ok')}): {tail(r.stdout + r.stderr)}")
-    kept = {k: f.get(k, 1 << 30) for k in ("new_bytes_per_request", "new_again_bytes_per_request", "timed_out_bytes_per_request",
-                                          "NSURLError_bytes_per_request", "burst_bytes_per_request")}
-    worst = max(kept.values())  # (the worst of every run: a leak in any one of them counts, goal 84 review)
+    # (each case: three rounds after a warm-up of its own kind, the median of the rounds per request; the worst case counts)
+    want_ok = {"base_ok": 3000, "base_timeout_ok": 300, "base_refused_ok": 300, "base_burst_ok": 1200, "new_ok": 3000, "old_block_ok": 3000, "timeout_ok": 300, "refused_ok": 300, "burst_ok": 1200}
+    bad_ok = {k: f.get(k, 0) for k, v in want_ok.items() if f.get(k, 0) != v}
+    if bad_ok:
+        problems.append(f"requests that didn't go as they should (want {want_ok}): {bad_ok}: {tail(r.stdout + r.stderr)}")
+    # (beyond the control: the same shared session driven with nothing of ours allocated per request keeps Foundation's own
+    # task bookkeeping; the transport is judged by what it keeps beyond that, D-9017)
+    base = f.get("base_bytes_per_request", 1 << 30)
+    control = {"new": "base", "timeout": "base_timeout", "refused": "base_refused", "burst": "base_burst"}
+    kept = {k: f.get(f"{k}_bytes_per_request", 1 << 30) - f.get(f"{c}_bytes_per_request", 1 << 30) for k, c in control.items()}
+    worst = max(kept.values())
     if worst > LEAK_NEW_MAX:
-        problems.append(f"the new transport kept up to {worst} bytes a request (want ≤ {LEAK_NEW_MAX}): {kept}")
-    for k, want in (("timeout_ok", 50), ("refused_ok", 50), ("burst_ok", 200)):
-        if f.get(k, 0) != want:
-            problems.append(f"{k} {f.get(k, 0)} of {want}")
-    if f.get("old_block_bytes_per_request", 0) < LEAK_OLD_MIN:
-        problems.append(f"the old block's leak didn't show ({f.get('old_block_bytes_per_request')} bytes a request): the probe can't tell")
-    said = (f"kept per request after 8 s, new transport: {kept['new_bytes_per_request']} / {kept['new_again_bytes_per_request']} B (200 GETs twice), "
-            f"{kept['timed_out_bytes_per_request']} B (50 timeouts, cancelled), {kept['NSURLError_bytes_per_request']} B (50 refused), "
-            f"{kept['burst_bytes_per_request']} B (200 concurrent, {f.get('burst_ok')} OK); the acid test's: {f.get('old_bytes_per_request')} B "
-            f"(session + block each), its block alone {f.get('old_block_bytes_per_request')} B")
+        problems.append(f"the new transport kept up to {worst} bytes a request beyond its control (want ≤ {LEAK_NEW_MAX}): {kept}")
+    if f.get("old_block_bytes_per_request", 0) - base < LEAK_OLD_MIN:
+        problems.append(f"the old block's leak didn't show beyond the control ({f.get('old_block_bytes_per_request')} vs {base}): the probe can't tell")
+    rounds = {k: re.search(rf"^FACT {k}_rounds (\S+)", r.stdout, re.M) for k in ("base", "new", "old_block", "base_timeout", "timeout", "base_refused", "refused", "base_burst", "burst")}
+    said = ("bytes kept per request after 8 s, median of 3 rounds (rounds): "
+            + ", ".join(f"{k} {f.get(k + '_bytes_per_request')} ({m[1] if m else '?'})" for k, m in rounds.items())
+            + f"; beyond each control: {kept}; the acid test's session + block per request: {f.get('old_bytes_per_request')}")
     return ("FAIL" if problems else "PASS"), "; ".join(problems) or said
 
 
@@ -748,6 +751,7 @@ UDID=$(xcrun simctl list devices booted | grep -o '[0-9A-F-]\{{36\}}' | head -1)
 BOOTED=1
 if [ -z "$UDID" ]; then BOOTED=0; UDID=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -o '[0-9A-F-]\{{36\}}'); xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b >/dev/null; fi
 echo "SIM: $(xcrun simctl list devices | grep "$UDID" | sed 's/^ *//')"
+echo "MACLOAD: $(uptime | sed 's/^ *//')"
 xcrun simctl install "$UDID" sim/PhonecheckMojo.app
 : > sim-out.txt; : > sim-err.txt
 SIMCTL_CHILD_MOJOUI_TEST='{steps}' xcrun simctl launch --terminate-running-process --stdout="$PWD/sim-out.txt" --stderr="$PWD/sim-err.txt" "$UDID" com.mojoui.phonecheck
@@ -822,12 +826,16 @@ def m4m():
         notes = re.findall(r'^VIEW: text note "([^"]*)"', sim, re.M)
         if not notes or notes[-1] != "Share: shown":  # (the tap set "Sharing…": the answer must land after it, D-9008 review)
             p.append(f"the share's answer didn't land last: note {notes[-1:] or '?'}")
-        if (got / "share.png").exists() and (got / "files.png").exists():  # (the sheet dims the app behind it)
-            from PIL import Image, ImageStat
+        if not re.search(r"^PRESENTED: UIActivityViewController", sim, re.M):  # (UIKit's own word that the sheet is up)
+            p.append("UIKit presented no UIActivityViewController")
+        if (got / "share.png").exists() and (got / "files.png").exists():  # (and the picture: the sheet covers the lower screen;
+            from PIL import Image, ImageChops, ImageStat  # iOS 27 sheets don't dim the app, so brightness says nothing)
             with Image.open(got / "files.png") as a, Image.open(got / "share.png") as b:
-                la, lb = ImageStat.Stat(a.convert("L")).mean[0], ImageStat.Stat(b.convert("L")).mean[0]
-            if lb > la * 0.9:
-                p.append(f"no share sheet over the app (brightness {lb:.0f} vs {la:.0f})")
+                box = (0, int(a.height * 0.6), a.width, int(a.height * 0.9))
+                d = ImageChops.difference(a.convert("L").crop(box), b.convert("L").crop(box))
+                changed = sum(d.point(lambda v: 255 if v > 30 else 0).histogram()[255:]) / (d.width * d.height)
+            if changed < 0.05:  # (a white sheet over a white app: count the pixels that changed, not the mean)
+                p.append(f"the lower screen didn't change under the share sheet ({changed:.1%} of its pixels)")
         else:
             p.append("no files/share pictures")
         for f in sorted(got.glob("*.png")):
