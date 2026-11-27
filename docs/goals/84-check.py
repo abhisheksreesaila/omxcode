@@ -681,9 +681,12 @@ def m4a():
         written = [l for l in ls if l.endswith("phonecheck.png") and l.startswith("/")]
         if not written:
             problems.append(f"no PNG path shown after Write PNG: {ls}")
-        else:  # (the file itself, read out of the app's own folder: a debug build lets run-as cat it)
+        else:  # (the file itself, read out of the app's private folder: run-as for a debuggable build, else the emulator's su)
             pulled = OUT / "android-phonecheck.png"
-            pulled.write_bytes(subprocess.run([ad.ADB, "exec-out", "run-as", "dev.mojoui.phonecheck", "cat", written[0]], capture_output=True).stdout)
+            got = subprocess.run([ad.ADB, "exec-out", "run-as", "dev.mojoui.phonecheck", "cat", written[0]], capture_output=True).stdout
+            if not got.startswith(b"\x89PNG"):
+                got = subprocess.run([ad.ADB, "exec-out", "su", "0", "cat", written[0]], capture_output=True).stdout
+            pulled.write_bytes(got)
             ok, why = png_ok(pulled, 120, 80)
             if not ok:
                 problems.append("the PNG written on Android: " + why)

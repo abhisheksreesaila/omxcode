@@ -1,0 +1,62 @@
+# Goal 84 report: phone foundations, the first real iPhone and Android runtime (2026-11-27)
+
+Base b03d81c9 (goal 82), branch `goal-84-phone-foundations`, worktree `../mojo-ui-apple-test`. Contract: `docs/goals/84.md`.
+Proof: `scripts/check 84` (`docs/goals/84-check.py`). Decisions D-9001–D-9014.
+
+| Milestone | Result | Evidence |
+|---|---|---|
+__TABLE__
+
+__REVIEW__
+
+## What landed
+
+**The acid test's 14 fixes** (splash `docs/omxcode-iphone-experiment.md`), applied as its patch (D-9001): UIKit's effects loop
+(`schedule_effects`/`effectsDue:` in the common run-loop modes), PRESS/CANCEL/RELEASE touches, the retained `keyCommands`
+(the iOS 27 launch crash), system asks (share sheet with an iPad anchor, haptics); `http_apple` (NSURLSession from Mojo);
+Darwin `__error()` / bionic `__errno()`; `_darwin()` and `MOJOUI_ANDROID` where Mojo 1.2 calls iOS "not macOS" and Android
+"not Linux"; `devicefile` (creat/write/mkdir through dlsym); Android PRESS/CANCEL/RELEASE; `mac_rt` and fuller `.tbd` stubs
+(Linux-to-Mac linking for canvas apps again); `hold`, `tabbar`, `haptic()`; GTK `pressat:`/`liftat:`/`holdat:` and
+`Text.align(START)`. `scripts/build.sh` gained the `sim` target and passes `-D MOJOUI_APPLE_HTTP` on Apple targets (D-9003).
+
+**Paper cuts fixed** (M2):
+- `http_apple` keeps nothing per request: one session per process, a delegate class registered once, each task's reply as an
+  associated object (D-9005). Measured on the M4 by `tests/http_apple_probe.mojo` (malloc in use after 8 s): see M2M.
+- A `Scroll`'s stack content spans the scroll on the web, Android and UIKit, as on GTK (D-502, D-9006, D-9009). phonecheck's
+  canvas was 112 px of 390 on the web before, 111 dp on Android, 288 of 402 pt on the iPhone; now 358 px, 379 dp, 370 pt.
+  hello, layout and gallery's web pages are identical to the base's.
+- UIKit's `MOJOUI_TEST` driver (D-9008): GTK's step words, `VIEW:` dumps of what UIKit shows, `shot:` through
+  `drawViewHierarchyInRect:` (the app's own pictures match `simctl io screenshot`, Liquid Glass buttons included).
+
+**Found here, fixed** (beyond the acid test's list):
+- Android never polled the runtime either: no HTTP reply or timer reached an Android app (D-9007). MojoActivity's Handler now
+  runs the effects; phonecheck's clock ticks on the emulator.
+- The web and Android hosts dropped every system ask (D-9007, D-9011): the web prints them and turns a share into a
+  download; Android logs them and answers a share "not on Android yet".
+- `mac_rt` and `no_gpu_rt` exported the same symbol, so `mojo precompile mojoui` failed (D-9002).
+- A `tags:` step on three hosts (D-9010); `drive.py` hold steps (D-9012).
+
+## Symbol audit (KGEN)
+The iPhone and Simulator objects still name only the four Modular runtime functions `mojo_rt.mojo` stands in for
+(`KGEN_CompilerRT_AlignedAlloc`, `AlignedFree`, `GetStackTrace`, `fprintf`): goal 84 added none. The Linux-made Mac object
+names 15 (Metal 2D's device context, argv, cores, Tracy), all defined by `mac_rt` + `no_gpu_rt` + `mojo_rt`. phonecheck's
+iPhone binary imports 32 system symbols, the Mac's 64; every one is listed by our `.tbd` stubs (0 unresolved; the stubs are
+our own, so the Simulator and Mac runs are the real-SDK evidence).
+
+## Screenshots (`docs/goals/84/`)
+- GTK and the web, 390×844: `{gtk,web}-{held,sealed,confirm,net,files}.png`
+- iOS Simulator (iPhone 18 Pro, iOS 27.2), the app's own UIKit pictures: `sim-{held,sealed,confirm,net,files,share}.png`
+- Android emulator (Android 16): `android-{start,held,files}.png`
+
+## Limits (honest)
+- Nothing ran on a physical iPhone; the Simulator ran UIKit's real host, but a step enters at the host's touch handlers, not
+  through a finger (synthesizing a `UITouch` needs private API). The Simulator has no taptic engine: the haptic generators
+  are called, nothing can be felt.
+- Android has no TLS: phonecheck's `https://` GET is refused there (the refusal reaching `update()` proves the reply path).
+- `http_apple.stream()` still delivers SSE at the end, not piece by piece.
+- The libc lint fails at the base in files this goal leaves alone (D-9014); goal 84 adds no finding.
+- AppKit wasn't driven with holds (its run proves HTTPS, timers and file writes through the Linux-made build).
+
+## Next
+Goals 85–87 drafted: `docs/goals/85-draft.md` (mojoui.camera: AVCaptureSession, CameraX), `86-draft.md` (mojoui.passkey:
+ASAuthorizationController, Credential Manager), `87-draft.md` (mojoui.push + StoreKit 2).
