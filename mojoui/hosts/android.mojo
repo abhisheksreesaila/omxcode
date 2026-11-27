@@ -20,6 +20,7 @@ from mojoui.view import (
 )
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_FRAMES
 from mojoui.app import App, Event, Runtime, budget_from_env
+from mojoui.clock import now_ns
 from mojoui.canvas import Surface
 from mojoui.hosts.jni import Jni, fbits, log, utf16_length
 
@@ -436,6 +437,11 @@ struct AndroidHost[A: App](Movable):
         self.tick_soon()
 
     def apply(mut self, d: Diff):
+        for a in self.rt.take_asks():  # (goal 84: taken, so they never pile up; logged as the desktop hosts print them)
+            log("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""))
+            if a.msg != 0:  # (a share sheet, file pickers: not on Android yet; the app hears why)
+                var e = self.rt.dispatch(Event(a.msg, "not on Android yet: " + a.kind_name(), 0))
+                self.apply(e)
         if d.rebuild:
             self.show()
             return
@@ -693,6 +699,26 @@ def android_frame[A: App](env: Int, addr: Int, nanos: Int):
     var host = host_at[A](addr)
     host[].jni.env = env
     host[].frame(nanos)
+
+
+def android_effects[A: App](env: Int, addr: Int) -> Int:
+    """(goal 84, D-9007) The runtime's due effects (HTTP replies, App.every ticks) to update(), the screen patched; µs
+    until the next is due (-1: none). MojoActivity's Handler calls it when wakeIn said so. Upstream's Android host never
+    polled the runtime, so no HTTP reply or timer ever reached an Android app."""
+    if addr == 0:
+        return -1
+    var host = host_at[A](addr)
+    host[].jni.env = env
+    var now = now_ns() // 1000
+    var d = host[].rt.poll(now)
+    host[].apply(d)
+    return host[].rt.wake_in(now_ns() // 1000)
+
+
+def android_wake_in[A: App](env: Int, addr: Int) -> Int:
+    if addr == 0:
+        return -1
+    return host_at[A](addr)[].rt.wake_in(now_ns() // 1000)
 
 
 def android_row[A: App](env: Int, addr: Int, view: Int, index: Int) -> Int:

@@ -4,5 +4,5 @@ targets:         [ arm64-ios ]
 install-name:    '/usr/lib/libSystem.B.dylib'
 exports:
   - targets:         [ arm64-ios ]
-    symbols:         [ _dlsym, _dup, _fclose, _fdopen, _fflush, _memcpy, _memmove, _memset, _bzero, _strlen, _write, _posix_memalign, _free, _sin, _cos, ___sincos_stret, _clock_gettime_nsec_np, _memset_pattern16, _access, _close, _creat, _mkdir, _getenv, _setenv, _getpid, _newlocale, _strtod_l, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_release ]
+    symbols:         [ _dlsym, _dup, _fclose, _fdopen, _fflush, _memcpy, _memmove, _memset, _bzero, _strlen, _write, _posix_memalign, _free, _sin, _cos, ___sincos_stret, _clock_gettime_nsec_np, _memset_pattern16, _access, _close, _creat, _mkdir, _getenv, _setenv, _getpid, _newlocale, _strtod_l, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_time, _dispatch_release ]
 ...

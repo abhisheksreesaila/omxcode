@@ -9730,6 +9730,14 @@ def run_step[A: App](host_addr: Int, step: String):
         pump()
     elif verb == "regions":  # regions:/path.json: the window's regions (mojoui.regions) in the window's pixels, as [{"name", "x", "y", "w", "h"}]
         write_regions(host[], rest)
+    elif verb == "tags":  # tags: (or tags:PREFIX) every tagged view's bounds in the window, `TAG: <tag> x,y wxh` (goal 84: the web and UIKit print the same)
+        pump()
+        for k in range(min(len(host[].rt.shown.nodes), len(host[].widgets))):
+            var name = host[].rt.shown.nodes[k].name
+            if name == "" or not name.startswith(rest) or host[].widgets[k] == 0:
+                continue
+            var b = widget_rect(host[], host[].widgets[k])
+            print("TAG: " + name + " " + String(Int(b[0] + 0.5)) + "," + String(Int(b[1] + 0.5)) + " " + String(Int(b[2] + 0.5)) + "x" + String(Int(b[3] + 0.5)), flush=True)
     elif verb == "say":  # say:TAG[@n]: what the n-th view tagged TAG says now (@-1: the last): its tooltip, else its words
         var ts = split_at(rest, "@")
         var tag = ts[0]

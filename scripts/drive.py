@@ -104,7 +104,9 @@ DUMP = """() => { const mojouiRect = e => {  // (a view whose parts join its row
 # The host's own log lines the checks read, forwarded from the server's output to the run's (goal 41 M1): the watchdog's
 # SLOW:, shared data, links and peeks, lanes, jobs, the player's and cursor's clocks, frame gaps. (Not every ^[A-Z]+:
 # line: uvicorn's INFO: and TRACE: would drown them.)
-HOST_LINE = re.compile(r"^(SHARED|SLOW|LINK|PEEK|LANE|JOB|PLAYER|CURSOR|GAPS|A11Y|A11Y UNNAMED): ")
+HOST_LINE = re.compile(r"^(SHARED|SLOW|LINK|PEEK|LANE|JOB|PLAYER|CURSOR|GAPS|A11Y|A11Y UNNAMED|ASK"
+                       + "".join("|" + re.escape(p) for p in os.environ.get("DRIVE_LINES", "").split(",") if p) + r"): ")
+# (DRIVE_LINES=PHONECHECK,…: an app's own log prefixes forwarded too, goal 84; ASK: the system asks, as GTK prints them)
 
 
 def free_port():
@@ -346,7 +348,7 @@ def step(page, s):
                 page.wait_for_timeout(30)
             elif part:
                 page.keyboard.type(part.replace("⏎", "\n"), delay=30)
-    elif verb in ("drag", "dragat", "doubletap", "zoom", "frames", "tapat", "shifttapat"):  # canvas steps: real mouse input on the canvas
+    elif verb in ("drag", "dragat", "doubletap", "zoom", "frames", "tapat", "shifttapat", "holdat", "pressat", "liftat"):  # canvas steps: real mouse input on the canvas
         k, _, arg = rest.partition("=")
         canvas = canvas_at(page, k)
         box = canvas.bounding_box()
@@ -354,6 +356,18 @@ def step(page, s):
         if verb == "doubletap":  # a double click at (x, y) thousandths of the canvas
             fx, fy = (int(v) / 1000 for v in arg.split(","))
             page.mouse.dblclick(box["x"] + fx * box["width"], box["y"] + fy * box["height"])
+        elif verb in ("holdat", "pressat", "liftat"):  # as GTK's (goal 84): holdat:K=fx,fy,ms a press held ms, then lifted
+            # without moving (the page's pointerup: TAP); pressat:K=fx,fy a press left down (other steps run meanwhile);
+            # liftat:K=fx,fy its lift
+            parts = [int(v) for v in arg.split(",")]
+            x, y = box["x"] + parts[0] / 1000 * box["width"], box["y"] + parts[1] / 1000 * box["height"]
+            if verb != "liftat":
+                page.mouse.move(x, y)
+                page.mouse.down()
+            if verb == "holdat":
+                page.wait_for_timeout(parts[2] if len(parts) > 2 else 500)
+            if verb != "pressat":
+                page.mouse.up()
         elif verb == "tapat" or verb == "shifttapat":  # a click at (x, y) thousandths of the canvas (shifttapat: with Shift held)
             fx, fy = (int(v) / 1000 for v in arg.split(","))
             if verb == "shifttapat":
@@ -432,6 +446,10 @@ def step(page, s):
                 break
         else:
             raise ValueError(f"no file picker takes {rest}")
+    elif verb == "tags":  # tags: (or tags:PREFIX) every tagged view's box, `TAG: <tag> x,y wxh`, as GTK's and UIKit's step (goal 84)
+        boxes = page.evaluate("(p) => [...document.querySelectorAll('#mojoui-root [data-tag]')].filter(e => e.dataset.tag.startsWith(p)).map(e => "
+                              "{ const b = e.getBoundingClientRect(); return 'TAG: ' + e.dataset.tag + ' ' + Math.round(b.x) + ',' + Math.round(b.y) + ' ' + Math.round(b.width) + 'x' + Math.round(b.height); })", rest)
+        return "\n".join(boxes)
     elif verb == "regions":  # regions:/path.json: the page's regions (mojoui/regions.mojo's roles, read from data-tag) in its pixels
         Path(rest).write_text(json.dumps(page.evaluate(REGIONS)) + "\n")
     elif verb == "shot":  # shot:/path.png: a picture now, mid-run (as the GTK step)

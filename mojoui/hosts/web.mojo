@@ -22,7 +22,7 @@ from mojoui.clock import now_ns
 from mojoui.uijobs import wake_pipe
 from mojoui.pygil import python_hosted, gil_release, gil_restore
 from mojoui.geometry import register_rects, SLOT_RECT_HOST
-from mojoui.json import Json, J_ARRAY, J_OBJECT
+from mojoui.json import Json, J_ARRAY, J_OBJECT, json_string
 from mojoui.shared import put_shared
 from std.ffi import c_int
 
@@ -394,6 +394,18 @@ def web_hosted[A: App](handle: Int, documents: String, public: Bool):
 def web_take_download[A: App](handle: Int) -> String:
     """App.take_download: a file or folder the app made for the person to keep ("" for none); web.py sends it."""
     return session_at[A](handle)[].app.take_download()
+
+
+def web_asks[A: App](handle: Int) -> String:
+    """(goal 84) The system asks the app made since the last call (mojoui.systemask), as JSON [{"kind", "title", "path"}]:
+    web.py prints each as the desktop hosts do (`ASK: <kind> <title>`) and hands a share's file to the page as a download
+    (the browser's own share). Taken, so they never pile up in a long session."""
+    var out = String("[")
+    var n = 0
+    for a in session_at[A](handle)[].take_asks():
+        out += ("," if n > 0 else "") + '{"kind": ' + json_string(a.kind_name()) + ', "title": ' + json_string(a.title) + ', "path": ' + json_string(a.path) + "}"
+        n += 1
+    return out + "]"
 
 
 def web_wake_fd() -> Int:

@@ -1635,7 +1635,11 @@ def render(s, i, sid):
     if n["grows"] and not (n["w"] and parent_kind(s, i) == HSTACK) and not (n["h"] and parent_kind(s, i) == VSTACK):
         # (a view with a fixed size along its stack never takes spare room there, as on GTK)
         css.append("flex:1 1 0;min-width:0" + (";min-height:0" if n["kind"] == SCROLL else ""))  # grow from zero, so a growing field never pushes its row onto two lines (and a growing scroll scrolls rather than push the page)
-    if n["fills"]:
+    # A stack that is a Scroll's content spans the scroll, as GTK's GtkScrolledWindow gives its child the whole width: the
+    # web centred it at its content's width, so a VStack of filling Canvases (no own width) was 0 px wide here and the
+    # full width on GTK (the Soak Mission acid test, goal 84 M2, D-9006). Its own align still places its children.
+    spans_scroll = n["kind"] in (VSTACK, HSTACK) and not n["w"] and parent_kind(s, i) == SCROLL
+    if n["fills"] or spans_scroll:
         css.append("align-self:stretch")
         if n["max_w"]:
             css.append("width:100%;margin-inline:auto")  # min(max, available), centred, as GTK's clamp does
@@ -2607,6 +2611,11 @@ def make_app(module_dir):
             got = mod.take_download(s.handle)
             if got:
                 deliver(sid, s, got)
+        if hasattr(mod, "asks"):  # (goal 84: the system asks, printed as the desktop hosts print them; a share is a download here)
+            for a in json.loads(mod.asks(s.handle)):
+                print(f"ASK: {a['kind']} {a['title']}" + (f" {a['path']}" if a["path"] else ""), flush=True)
+                if a["kind"] == "share" and a["path"]:
+                    deliver(sid, s, a["path"])
         if hasattr(mod, "commands"):  # (widget commands the update asked for: sent with the next answer, cmds_mark)
             taken = json.loads(mod.commands(s.handle))
             if taken:
