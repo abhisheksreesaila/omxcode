@@ -4,8 +4,8 @@
 # block from objc.data_block, which lives forever), and prints how much malloc'd memory each left behind:
 #   FACT new_bytes_per_request <n>   FACT old_bytes_per_request <n>   (malloc_zone_statistics' size_in_use, all zones)
 # Then the risky paths (goal 84 review), each with what it kept per request: 100 GETs to PROBE_HANG_URL (a server that
-# accepts and never answers: each times out at 300 ms and is cancelled), 100 to PROBE_REFUSED_URL (nothing listening), and a
-# burst of 400 (each after a warm-up of its own kind) on the global concurrent queue (dispatch_apply_f): FACT timeout_ok / refused_ok / burst_ok and *_bytes_per_request.
+# accepts and never answers: each times out at 300 ms and is cancelled), 400 to PROBE_REFUSED_URL (nothing listening), and a
+# burst of 1600 (each after a warm-up of its own kind) on the global concurrent queue (dispatch_apply_f): FACT timeout_ok / refused_ok / burst_ok and *_bytes_per_request.
 # Env: PROBE_URL (default http://127.0.0.1:8765/), PROBE_N (200; the check asks 1000), PROBE_WARM (20), PROBE_HANG_URL, PROBE_REFUSED_URL.
 
 from std.ffi import external_call, c_int
@@ -227,7 +227,7 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
     print("PROBE: " + String(n) + " GETs a round of " + url, flush=True)
     var config = msg(cls("NSURLSessionConfiguration"), "ephemeralSessionConfiguration")
     var one = msg(msg(cls("NSURLSession"), "sessionWithConfiguration:", config), "retain")
-    var slots = List[Int](length=max(n, 400), fill=0)
+    var slots = List[Int](length=max(n, 1600), fill=0)
     var at = Int(slots.unsafe_ptr())
     var sem = external_call["dispatch_semaphore_create", Int](0)
     var cell = unsafe_alloc[Int](1)  # (made once, kept: the control allocates nothing per request)
@@ -242,17 +242,17 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
         run_case("timeout", 2, hang, 100, one, at)
     var refused = getenv("PROBE_REFUSED_URL", "")
     if refused != "":
-        run_case("refused", 3, refused, 100, one, at)
-    run_case("burst", 4, url, 400, one, at)
+        run_case("refused", 3, refused, 400, one, at)
+    run_case("burst", 4, url, 1600, one, at)
     # the controls for the three risky paths: the same requests with nothing of ours allocated per request
     if hang != "":
         run_case("base_timeout", 6, hang, 100, one, at, block, sem)
     if refused != "":
-        run_case("base_refused", 7, refused, 100, one, at, block, sem)
-    var statuses = List[Int](length=400, fill=0)
-    var blocks = List[Int](length=400, fill=0)
-    var sems = List[Int](length=400, fill=0)
-    for i in range(400):  # (made once, before every round: a block and a semaphore per slot)
+        run_case("base_refused", 7, refused, 400, one, at, block, sem)
+    var statuses = List[Int](length=1600, fill=0)
+    var blocks = List[Int](length=1600, fill=0)
+    var sems = List[Int](length=1600, fill=0)
+    for i in range(1600):  # (made once, before every round: a block and a semaphore per slot)
         sems[i] = external_call["dispatch_semaphore_create", Int](0)
         var c = unsafe_alloc[Int](1)
         c.unsafe_write(sems[i])
@@ -262,7 +262,7 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
     ctx[1] = Int(blocks.unsafe_ptr())
     ctx[2] = Int(sems.unsafe_ptr())
     ctx[3] = one
-    run_case("base_burst", 8, url, 400, one, at, Int(ctx.unsafe_ptr()), 0)
+    run_case("base_burst", 8, url, 1600, one, at, Int(ctx.unsafe_ptr()), 0)
     _ = len(statuses)
     _ = len(blocks)
     _ = len(sems)

@@ -477,7 +477,7 @@ def m2m():
     f = {m[0]: int(m[1]) for m in re.findall(r"^FACT (\S+) (-?\d+)", r.stdout, re.M)}
     problems = []
     # (each case: three rounds after a warm-up of its own kind, the median of the rounds per request; the worst case counts)
-    want_ok = {"base_ok": 3000, "base_timeout_ok": 300, "base_refused_ok": 300, "base_burst_ok": 1200, "new_ok": 3000, "old_block_ok": 3000, "timeout_ok": 300, "refused_ok": 300, "burst_ok": 1200}
+    want_ok = {"base_ok": 3000, "base_timeout_ok": 300, "base_refused_ok": 1200, "base_burst_ok": 4800, "new_ok": 3000, "old_block_ok": 3000, "timeout_ok": 300, "refused_ok": 1200, "burst_ok": 4800}
     bad_ok = {k: f.get(k, 0) for k, v in want_ok.items() if f.get(k, 0) != v}
     if bad_ok:
         problems.append(f"requests that didn't go as they should (want {want_ok}): {bad_ok}: {tail(r.stdout + r.stderr)}")
