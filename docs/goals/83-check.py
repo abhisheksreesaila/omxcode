@@ -82,8 +82,8 @@ def mac_ok():
     return "" if r.returncode == 0 else f"the Mac ({host}) doesn't answer over SSH (asleep? ping it, then caffeinate)"
 
 
-def mac_test(test, modules, envs=(), files=(), build=False, timeout=2400):
-    env = {"MAC_SSH": MAC, "MAC_SSH_DIR": MAC_DIR}
+def mac_test(test, modules, envs=(), files=(), build=False, timeout=2400, include=""):
+    env = {"MAC_SSH": MAC, "MAC_SSH_DIR": MAC_DIR, "MAC_TEST_I": include}
     if build:
         env["MAC_TEST_BUILD"] = "1"
     cmd = ["scripts/mac-swift-test", test, modules] + list(envs) + (["--"] + list(files) if files else [])
@@ -319,7 +319,7 @@ def mac_compare():
     (ROOT / "build/g83").mkdir(parents=True, exist_ok=True)
     return mac_test("docs/goals/83/compare_sfspeech.mojo", "core",
                     envs=["SPEECH2_FOLDER={data}", "SPEECH2_CLIPS=" + ",".join(CLIPS), "MOJOUI_SPEECH_ASK=0"],
-                    files=_clip_files() + [str(stage_82c())], timeout=2400)
+                    files=_clip_files() + [str(stage_82c())], timeout=2400, include="{data}")
 
 
 def stage_82c():

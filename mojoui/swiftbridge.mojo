@@ -167,6 +167,21 @@ def swift_text1(name: String, a: String) -> String:
     return ""
 
 
+def swift_text_n(name: String, n: Int) -> String:
+    """A bridge function of shape f(n, out, cap) -> needed: its text."""
+    var cap = 256
+    for _ in range(4):
+        var buf = List[UInt8](length=cap, fill=0)
+        var need = swift_call(name, n, Int(buf.unsafe_ptr()), cap)
+        if need < 0:
+            return ""
+        if need <= cap:
+            buf.resize(need, 0)
+            return String(unsafe_from_utf8=buf)
+        cap = need
+    return ""
+
+
 def swift_version() -> Int:
     return swift_call("omx_bridge_version")
 
@@ -197,6 +212,39 @@ struct SwiftEvent(Copyable, Movable):
     var text: String
 
 
+comptime _GONE = "the Swift job is gone"
+
+
+def swift_events(handle: Int, mut buf: List[UInt8]) -> List[SwiftEvent]:
+    """Pops every event stream `handle` has queued, in order, through `buf` (grown when an event needs more room). A
+    handle Swift doesn't know (freed, never made) gives one EV_ERROR saying so; EV_END is the last of a finished one."""
+    var out = List[SwiftEvent]()
+    if handle <= 0:
+        return out^
+    if len(buf) == 0:
+        buf = List[UInt8](length=1024, fill=0)
+    var len_cell = List[Int](length=1, fill=0)
+    while True:
+        var kind = swift_call("omx_next", handle, Int(buf.unsafe_ptr()), len(buf), Int(len_cell.unsafe_ptr()))
+        if kind == EV_TOO_SMALL:
+            buf = List[UInt8](length=len_cell[0] + 256, fill=0)
+            continue
+        if kind == EV_NONE:
+            break
+        if kind == EV_UNKNOWN or kind < 0:
+            out.append(SwiftEvent(EV_ERROR, _GONE))
+            break
+        var n = len_cell[0]
+        var bytes = List[UInt8](capacity=n)
+        for i in range(n):
+            bytes.append(buf[i])
+        out.append(SwiftEvent(kind, String(unsafe_from_utf8=bytes)))
+        if kind == EV_END:
+            break
+    _ = len(len_cell)
+    return out^
+
+
 struct SwiftStream(Movable):
     """An async Swift job's events. Free it (free()) when done: Swift holds its Task and events until then."""
     var handle: Int  # 0: none (couldn't start)
@@ -210,31 +258,17 @@ struct SwiftStream(Movable):
 
     def poll(mut self) -> List[SwiftEvent]:
         """Every event queued since the last poll, in order (the last one EV_END when the job is finished)."""
-        var out = List[SwiftEvent]()
         if self.handle == 0 or self.ended:
-            return out^
-        var len_cell = List[Int](length=1, fill=0)
-        while True:
-            var kind = swift_call("omx_next", self.handle, Int(self._buf.unsafe_ptr()), len(self._buf), Int(len_cell.unsafe_ptr()))
-            if kind == EV_TOO_SMALL:
-                self._buf = List[UInt8](length=len_cell[0] + 256, fill=0)
-                continue
-            if kind == EV_NONE:
-                break
-            if kind == EV_UNKNOWN:
-                self.ended = True
-                out.append(SwiftEvent(EV_ERROR, "the Swift job is gone"))
-                break
-            var n = len_cell[0]
-            var bytes = List[UInt8](capacity=n)
-            for i in range(n):
-                bytes.append(self._buf[i])
-            out.append(SwiftEvent(kind, String(unsafe_from_utf8=bytes)))
-            if kind == EV_END:
-                self.ended = True
-                break
-        _ = len(len_cell)
+            return List[SwiftEvent]()
+        var out = swift_events(self.handle, self._buf)
+        if len(out) > 0 and (out[len(out) - 1].kind == EV_END or out[len(out) - 1].text == _GONE):
+            self.ended = True
         return out^
+
+    def __deinit__(deinit self):
+        """Dropped without free(): the Swift side lets go too (its Task cancelled, its events dropped)."""
+        if self.handle != 0:
+            _ = swift_call("omx_free", self.handle)
 
     def cancel(mut self):
         if self.handle != 0:

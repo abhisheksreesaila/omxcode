@@ -1,0 +1,10 @@
+# goal 83 M3: swiftdemo's Speech card: Play clip feeds $SWIFTDEMO_CLIP (an 8.1 s LibriSpeech clip) to Apple's speech
+# analyser as a microphone would; partial words while it plays, then the final text
+wait:1500
+say:speech-state
+tap:Play clip
+wait:5000
+say:speech-text
+wait:9000
+say:speech-state
+say:speech-text
