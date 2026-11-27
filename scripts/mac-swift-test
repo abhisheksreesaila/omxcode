@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Run a Mojo test that uses the Swift bridge on the owner's Mac (goal 83): the sources over, the bridge's dylib built
+# there (scripts/swift_bridge.sh, the modules named), then `pixi run mojo run -I . <test>` with OMX_SWIFT_LIB pointing at
+# it. Output printed and kept in build/mac-ssh/swift-<test>-<time>.txt.
+#   MAC_SSH=user@host scripts/mac-swift-test <test.mojo> "<modules>" [VAR=value …] [-- data files…]
+# MAC_TEST_BUILD=1 builds the test (mojo build) and runs the binary instead of `mojo run`. `{data}` in a value is the Mac's
+# folder with the data files, `{src}` its copy of the sources. Holds ~/.cache/omx-mac.lock (this box) for the whole run
+# unless OMX_MAC_LOCKED=1 says the caller does. Its own folder on the Mac: ~/$MAC_SSH_DIR (default omxcode-g83).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [ "${OMX_MAC_LOCKED:-0}" != 1 ]; then
+  mkdir -p "$HOME/.cache"
+  exec env OMX_MAC_LOCKED=1 flock -w 5400 "$HOME/.cache/omx-mac.lock" "$0" "$@"
+fi
+test=$1 modules=$2
+shift 2
+envs=()
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
+[ "${1:-}" = "--" ] && shift
+host=${MAC_SSH:?set MAC_SSH=user@host (the Mac to run on)}
+key=${MAC_SSH_KEY:-$HOME/.ssh/edx_mac}
+ssh_=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=10 "$host")
+remote=${MAC_SSH_DIR:-omxcode-g83}
+mkdir -p build/mac-ssh
+out=build/mac-ssh/swift-$(basename "$test" .mojo)-$(date +%Y%m%d-%H%M%S).txt
+tar -czf build/mac-ssh/swift-src.tar.gz --exclude=__pycache__ pixi.toml pixi.lock mojoui themes vendor tests fonts bridge/swift scripts/swift_bridge.sh
+"${ssh_[@]}" "mkdir -p $remote/data"
+scp -q -i "$key" build/mac-ssh/swift-src.tar.gz "$@" "$host:$remote/data/"
+printf '%s\n' ${envs[@]+"${envs[@]}"} > build/mac-ssh/swift-env.txt
+scp -q -i "$key" build/mac-ssh/swift-env.txt "$host:$remote/data/"
+"${ssh_[@]}" BUILD="${MAC_TEST_BUILD:-0}" MODS="'${modules:-core}'" bash -s -- "$remote" "$test" <<'EOF' | tee "$out"
+set -uo pipefail
+cd ~/"$1" && tar -xzf data/swift-src.tar.gz
+export PATH=$HOME/.pixi/bin:$PATH
+pixi install > install.txt 2>&1 || { tail -20 install.txt; exit 1; }
+mkdir -p build
+bash scripts/swift_bridge.sh build/libomxswift.dylib $MODS > build/swift.txt 2>&1 || { tail -40 build/swift.txt; echo "exit 1 (swift)"; exit 0; }
+cat build/swift.txt
+export OMX_SWIFT_LIB=$PWD/build/libomxswift.dylib
+while IFS= read -r kv; do
+  [ -n "$kv" ] || continue
+  kv=${kv//\{data\}/$PWD/data}
+  kv=${kv//\{src\}/$PWD}
+  export "$kv"
+done < data/swift-env.txt
+if [ "${BUILD:-0}" = 1 ]; then
+  bin=build/$(basename "$2" .mojo)
+  pixi run mojo build -I . -I vendor -o "$bin" "$2" > build/test-build.txt 2>&1 || { grep -A6 "error" build/test-build.txt | head -30; echo "exit 1 (build)"; exit 0; }
+  "$bin" 2>&1 | tail -40
+  echo "exit ${PIPESTATUS[0]}"
+  exit 0
+fi
+pixi run mojo run -I . "$2" 2>&1 | grep -v "warning:\|^\s*\^\|~~~\|note: \|^Imported from\|^Included from\|^\s*ptr$\|^\s*[a-zA-Z_].*\.unsafe_ptr()\|^<unknown>"
+echo "exit ${PIPESTATUS[0]}"
+EOF
+echo "$out"

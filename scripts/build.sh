@@ -211,6 +211,26 @@ companions_mac() {  # companions_mac <app>: on a Mac, examples/$EX/companions bu
   for so in "$fw"/*.so "$fw"/*.dylib "$1/Contents/MacOS"/*; do [ -f "$so" ] && codesign --force --sign - "$so" 2>/dev/null || true; done
 }
 
+swift_bridge_mac() {  # swift_bridge_mac <app>: examples/$EX/swift's modules in the Swift bridge's library, in Contents/Frameworks
+  # (goal 83, mojoui.swiftbridge opens it at run time); on a Mac only (Xcode's swiftc): elsewhere the app says "no Swift bridge"
+  [ -f "examples/$EX/swift" ] || return 0
+  bash scripts/swift_bridge.sh "$1/Contents/Frameworks/libomxswift.dylib" $(bash scripts/swift_bridge.sh --modules-of "$EX")
+}
+
+plist_extra() {  # plist_extra <Info.plist>: examples/$EX/Info.extra.plist's lines (one <key>…</key><value/> per line) before
+  # the last </dict>, each key only when the template lacks it (a permission's reason, an app's own setting; goal 83)
+  local extra="examples/$EX/Info.extra.plist" line k
+  [ -f "$extra" ] || return 0
+  : > "$1.add"
+  while IFS= read -r line; do
+    case "$line" in *"<key>"*) ;; *) continue ;; esac
+    k=$(printf '%s' "$line" | sed 's/.*<key>\([^<]*\)<\/key>.*/\1/')
+    grep -q "<key>$k</key>" "$1" || printf '%s\n' "$line" >> "$1.add"
+  done < "$extra"
+  awk -v add="$1.add" '/<\/dict>/ {last=NR} {lines[NR]=$0} END {for (i=1;i<=NR;i++) {if (i==last) {while ((getline l < add) > 0) print l} print lines[i]}}' "$1" > "$1.new"
+  mv "$1.new" "$1"; rm -f "$1.add"
+}
+
 build_mac() {
   local out="build/$EX/mac"; mkdir -p "$out"
   local app="$out/$NAME.app"
@@ -253,7 +273,9 @@ build_mac() {
       -platform_version macos 14.0 26.0 -o "$app/Contents/MacOS/$NAME" "$out"/*.o apple/sdk/macos/*.tbd
     companions_mac "$app"
   fi
+  swift_bridge_mac "$app"
   plist apple/mac/Info.plist "$app/Contents/Info.plist"
+  plist_extra "$app/Contents/Info.plist"
   mkdir -p "$app/Contents/Resources/fonts"; cp mojoui/hosts/static/fonts/*.ttf "$app/Contents/Resources/fonts/"
   [ -d fonts ] && cp -R fonts/* "$app/Contents/Resources/fonts/"  # (mojoui.fonttext's faces, OFL, with their licences: goal 79)
   # Its JavaScript (docs/js.md, goal 34b M2): each WebComponent runs in a WKWebView loading the web's own bundles, built

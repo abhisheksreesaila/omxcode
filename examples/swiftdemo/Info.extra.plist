@@ -1,0 +1,3 @@
+<!-- Lines added to the app's Info.plist (scripts/build.sh plist_extra): one key per line, skipped when the template has it -->
+	<key>NSMicrophoneUsageDescription</key><string>The microphone is used only while you hold Listen; no audio is kept.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Your words are recognised on this Mac (on-device); only the text is kept.</string>

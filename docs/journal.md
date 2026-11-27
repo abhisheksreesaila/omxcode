@@ -2078,3 +2078,7 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 
 ## 2026-11-26 goal 79 (continuation 35)
 - After the 15:27 stop: no empty objects. D-8102 (83d3518c), judge_test. Gaps 89/90 shelved. Typing table: Linux 600 typing max close; Mac ahead everywhere (its gaps below the refresh since D-8099). Mac locked at 16:15: no race.
+
+## 2026-11-26 goal 83 — Swift bridge
+- Worktree ../mojo-ui-g83 from origin/main 902c5a7a; no empty objects. Read goal-82-c's aisettings/jam/dictation/applespeech (not edited). Mac 27.2.1, Swift 6.4.2; checked FoundationModels and Speech swiftinterfaces on the Mac before designing (GenerationSchema is Codable; SpeechAnalyzer + SpeechTranscriber).
+- M1: the bridge worked on the first Mac run (hello, 5-part stream, 300 streams → live 0 / 0 bytes). One fix: an empty modules argument vanished through ssh (now an env var, default "core"). `#if swift(>=6.4)` reads the language mode (5), not the compiler: `#if compiler(>=6.4)`. swiftdemo on the Mac: 5 parts + final over 5 Swift wakes, no timer. Main has no Mac Microphone (82-c builds it): M3's demo will capture inside Swift.
