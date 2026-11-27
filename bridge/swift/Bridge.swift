@@ -234,3 +234,12 @@ public func omx_demo_echo(_ text: Int, _ len: Int, _ times: Int) -> Int {
         s.push(EV_FINAL, String(repeating: t, count: max(times, 0)))
     }
 }
+
+/// Runs the main thread's run loop for `ms` milliseconds (call it on the main thread): what an app's run loop does
+/// between events. For a program with no app (a test): frameworks that finish their work on the main queue need it.
+@_cdecl("omx_pump")
+public func omx_pump(_ ms: Int) -> Int {
+    guard Thread.isMainThread else { return -1 }
+    _ = CFRunLoopRunInMode(CFRunLoopMode.defaultMode, Double(max(ms, 0)) / 1000.0, false)
+    return 0
+}

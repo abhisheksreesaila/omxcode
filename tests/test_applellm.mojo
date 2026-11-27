@@ -5,7 +5,7 @@
 from std.testing import assert_equal, assert_true
 from std.sys import CompilationTarget
 from mojoui.applellm import AppleLlmCall, apple_llm_why, ASK_RUNNING, ASK_DONE, ASK_FAILED, APPLE_PROVIDER
-from mojoui.swiftbridge import swift_live, swift_wake
+from mojoui.swiftbridge import swift_live, swift_wake, swift_pump
 from mojoui.clock import now_ns
 from mojoui import libc
 
@@ -16,7 +16,7 @@ def ms_since(t0: Int) -> Int:
 
 def finish(mut c: AppleLlmCall, limit_s: Float64 = 90) -> Int:
     while c.poll() == ASK_RUNNING and c.seconds() < limit_s:
-        _ = libc.usleep(5000)
+        swift_pump(5)
     return c.state
 
 
@@ -33,6 +33,7 @@ def main() raises:
         assert_equal(c.poll(), ASK_FAILED)
         print("applellm: unavailable here (" + c.error + ")")
         return
+    swift_pump(1500)  # (a program with no app: the framework settles on the main queue, as it would in an app's run loop)
     var why = apple_llm_why()
     if why != "":
         print("applellm: BLOCKED", why)
@@ -67,13 +68,13 @@ def main() raises:
     var c = AppleLlmCall.start("", "Write a 600-word story about a lighthouse keeper and a storm.")
     var waited = now_ns()
     while c.poll() == ASK_RUNNING and c.parts == 0 and Float64(now_ns() - waited) / 1e9 < 60:
-        _ = libc.usleep(5000)
+        swift_pump(5)
     var parts_then = c.parts
     var tc = now_ns()
     c.cancel()
     var live = swift_live()
     while live != 0 and Float64(now_ns() - tc) / 1e9 < 5:
-        _ = libc.usleep(5000)
+        swift_pump(5)
         live = swift_live()
     print("FACT cancel_s", Float64(now_ns() - tc) / 1e9)
     print("FACT cancel_live", live)

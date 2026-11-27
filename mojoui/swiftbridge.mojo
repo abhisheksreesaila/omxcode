@@ -201,6 +201,13 @@ def swift_pending_bytes() -> Int:
     return swift_call("omx_pending_bytes")
 
 
+def swift_pump(ms: Int):
+    """In a program with no app (a test): runs the main run loop for `ms` (frameworks that finish work on the main queue
+    need it), else sleeps. An app never calls it: its host's run loop is already turning."""
+    if swift_call("omx_pump", ms) != 0:
+        _ = libc.usleep(ms * 1000)
+
+
 def swift_wake(on: Bool) -> Int:
     """Whether events wake the AppKit host (on by default); returns how many wakes were sent so far."""
     return swift_call("omx_set_wake", 1 if on else 0)

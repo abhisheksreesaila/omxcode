@@ -5,6 +5,9 @@
 #   On-device   Apple's language model (mojoui.applellm): Ask streams its answer into the card. No key, no network.
 #   Listen      Apple's speech analyser (mojoui.applespeech2): the microphone captured in Swift, partial words as you
 #               speak, the final text when you stop; Play clip feeds a recording ($SWIFTDEMO_CLIP) as a microphone would.
+#   Translate   on-device translation (mojoui.appletranslate) of the card's sentence, English → Spanish.
+#   Intents     "Add note" / "Search notes" for Shortcuts, Spotlight and Siri (examples/swiftdemo/Intents.swift, answered
+#               here in update()); the two buttons perform them in-process, as the system would.
 # Build: scripts/build.sh swiftdemo mac (on a Mac: examples/swiftdemo/swift lists the modules the library carries).
 
 from std.os import getenv
@@ -16,6 +19,8 @@ from mojoui.applespeech2 import analyzer_begin, analyzer_listen, analyzer_feed, 
 from mojoui.speech import PARTIAL, FINAL
 from mojoui.audio import load_wav, RATE
 from mojoui.clock import now_ns
+from mojoui.appletranslate import Translation, translate_why
+from mojoui.appleintents import intents_listen, intents_next, intent_reply, intent_run, intents_in_bundle
 
 comptime STREAM = 1
 comptime ASK = 2
@@ -25,6 +30,9 @@ comptime LISTEN = 5
 comptime STOP_LISTEN = 6
 comptime PLAY_CLIP = 7
 comptime CLIP_TICK = 8
+comptime TRANSLATE = 9
+comptime RUN_ADD = 10
+comptime RUN_SEARCH = 11
 comptime WOKE = 90  # App.jobs_message: Swift queued an event
 
 
@@ -44,6 +52,15 @@ struct Main(App):
     var clip_t0: Int
     var clip_fed: Int
     var clip_on: Bool
+    var tr: Translation
+    var tr_state: String
+    var notes: List[String]
+    var intents_state: String
+    var intents_meta: String
+    var run_add: SwiftStream
+    var run_search: SwiftStream
+    var intent_add: String
+    var intent_search: String
 
     def __init__(out self):
         var why = swift_why()
@@ -64,6 +81,18 @@ struct Main(App):
         self.clip_t0 = 0
         self.clip_fed = 0
         self.clip_on = False
+        self.tr = Translation()
+        var tw = translate_why()
+        self.tr_state = "idle" if tw == "" else "unavailable: " + tw
+        self.notes = ["Call the plumber", "Pick up the parcel"]
+        var iw = intents_listen()
+        self.intents_state = "listening" if iw == "" else "unavailable: " + iw
+        var names = intents_in_bundle()
+        self.intents_meta = ", ".join(names) if len(names) > 0 else "none in this bundle"
+        self.run_add = SwiftStream(0)
+        self.run_search = SwiftStream(0)
+        self.intent_add = ""
+        self.intent_search = ""
 
     def title(self) -> String:
         return "Swift demo"
@@ -76,7 +105,36 @@ struct Main(App):
             return [Every(30, CLIP_TICK)]  # (only while a recording plays: it stands in for a microphone's pace)
         return List[Every]()
 
+    def _answer(mut self, kind: String, text: String) -> String:
+        """An intent's request, answered from the app's own notes."""
+        if kind == "add":
+            if text == "":
+                return "Nothing to add."
+            self.notes.append(text)
+            return "Added “" + text + "” (" + String(len(self.notes)) + " notes)."
+        if kind == "search":
+            var found = List[String]()
+            for n in self.notes:
+                if text.lower() in n.lower():
+                    found.append(n)
+            return ("Found: " + "; ".join(found)) if len(found) > 0 else "No notes match “" + text + "”."
+        return "This app has no intent '" + kind + "'."
+
     def _poll_all(mut self):
+        for r in intents_next():
+            _ = intent_reply(r.id, self._answer(r.kind, r.text))
+        for e in self.run_add.poll():
+            if e.kind == EV_FINAL or e.kind == EV_ERROR:
+                self.intent_add = e.text
+        for e in self.run_search.poll():
+            if e.kind == EV_FINAL or e.kind == EV_ERROR:
+                self.intent_search = e.text
+        if self.tr.state == ASK_RUNNING:
+            var ts = self.tr.poll()
+            if ts == ASK_DONE:
+                self.tr_state = self.tr.answer
+            elif ts == ASK_FAILED:
+                self.tr_state = "failed: " + self.tr.error
         for e in self.stream.poll():
             if e.kind == EV_PART:
                 self.ticks += e.text
@@ -164,6 +222,18 @@ struct Main(App):
                     self.clip_on = False
                     self.speech_state = "finishing"
             self._poll_all()
+        elif event.message == TRANSLATE:
+            self.tr.cancel()
+            self.tr = Translation.start("en", "es", "Good morning! Thank you for your help, my friend.")
+            self.tr_state = "translating" if self.tr.state == ASK_RUNNING else "unavailable: " + self.tr.error
+        elif event.message == RUN_ADD:
+            self.run_add.free()
+            self.intent_add = "…"
+            self.run_add = intent_run("add", "Buy oat milk")
+        elif event.message == RUN_SEARCH:
+            self.run_search.free()
+            self.intent_search = "…"
+            self.run_search = intent_run("search", "milk")
         elif event.message == WOKE:
             self.wakes += 1
             self._poll_all()
@@ -196,6 +266,17 @@ struct Main(App):
                 HStack(Button("Listen", on_tap=LISTEN, style=PROMINENT), Button("Stop", on_tap=STOP_LISTEN), Button("Play clip", on_tap=PLAY_CLIP),
                        Text(self.speech_state).tag("speech-state"), spacing=12),
                 Text(self.speech_text if self.speech_text != "" else "–").tag("speech-text"),
+            ),
+            Card(
+                Text("Translate (on-device, English → Spanish)", style=CAPTION),
+                HStack(Button("Translate", on_tap=TRANSLATE), Text(self.tr_state).tag("translate-text"), spacing=12),
+            ),
+            Card(
+                Text("App Intents (Shortcuts, Spotlight, Siri)", style=CAPTION),
+                Text(self.intents_state + " · declared: " + self.intents_meta).tag("intents-meta"),
+                HStack(Button("Run “Add note”", on_tap=RUN_ADD), Text(self.intent_add if self.intent_add != "" else "–").tag("intent-add"), spacing=12),
+                HStack(Button("Run “Search notes”", on_tap=RUN_SEARCH), Text(self.intent_search if self.intent_search != "" else "–").tag("intent-search"), spacing=12),
+                Text("; ".join(self.notes)).tag("notes"),
             ),
             spacing=14,
         )
