@@ -113,6 +113,16 @@ def png_ok(path, w=None, h=None):
     return True, f"{ihdr[0]}x{ihdr[1]}"
 
 
+def small(src, dst, scale=1.0):
+    """A copy for docs/goals/84, PNG-compressed (mojoui.png stores its pixels uncompressed: 12 MB a Simulator picture)."""
+    from PIL import Image
+    with Image.open(src) as im:
+        im = im.convert("RGB")
+        if scale != 1.0:
+            im = im.resize((int(im.width * scale), int(im.height * scale)))
+        im.save(dst, optimize=True)
+
+
 def pixel(path, x, y):
     from PIL import Image
     with Image.open(path) as im:
@@ -458,20 +468,30 @@ def m2m():
         ssh(f"mkdir -p {MAC_DIR}/www && echo hello-g84 > {MAC_DIR}/www/index.html")
         if scp([str(exe)], f"{MAC}:{MAC_DIR}/").returncode != 0:
             return "BLOCKED", "Mac unreachable (copy failed)"
-        r = ssh(f"cd {MAC_DIR} && (python3 -m http.server 8765 --bind 127.0.0.1 -d www >/dev/null 2>&1 & echo $! > srv.pid) && sleep 1.5 && "
-                f"PROBE_N=200 ./http_apple_probe; kill $(cat srv.pid) 2>/dev/null; true", 900)
+        hang = "import socket; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 8766)); s.listen(256); held = []\nwhile True: held.append(s.accept()[0])"
+        r = ssh(f"cd {MAC_DIR} && (python3 -m http.server 8765 --bind 127.0.0.1 -d www >/dev/null 2>&1 & echo $! > srv.pid) && "
+                f"(python3 -c \"{hang}\" >/dev/null 2>&1 & echo $! > hang.pid) && sleep 1.5 && "
+                f"PROBE_N=200 PROBE_HANG_URL=http://127.0.0.1:8766/ PROBE_REFUSED_URL=http://127.0.0.1:8767/ ./http_apple_probe; "
+                f"kill $(cat srv.pid) $(cat hang.pid) 2>/dev/null; true", 900)
     (OUT / "probe.txt").write_text(r.stdout + r.stderr)
     f = {m[0]: int(m[1]) for m in re.findall(r"^FACT (\S+) (-?\d+)", r.stdout, re.M)}
     problems = []
     if f.get("new_ok", 0) < 200 or f.get("old_ok", 0) < 200:
         problems.append(f"not every GET answered 200 (new {f.get('new_ok')}, old {f.get('old_ok')}): {tail(r.stdout + r.stderr)}")
-    new = min(f.get("new_bytes_per_request", 1 << 30), f.get("new_again_bytes_per_request", 1 << 30))
-    if new > LEAK_NEW_MAX:
-        problems.append(f"the new transport kept {new} bytes a request (want ≤ {LEAK_NEW_MAX})")
+    kept = {k: f.get(k, 1 << 30) for k in ("new_bytes_per_request", "new_again_bytes_per_request", "timed_out_bytes_per_request",
+                                          "NSURLError_bytes_per_request", "burst_bytes_per_request")}
+    worst = max(kept.values())  # (the worst of every run: a leak in any one of them counts, goal 84 review)
+    if worst > LEAK_NEW_MAX:
+        problems.append(f"the new transport kept up to {worst} bytes a request (want ≤ {LEAK_NEW_MAX}): {kept}")
+    for k, want in (("timeout_ok", 50), ("refused_ok", 50), ("burst_ok", 200)):
+        if f.get(k, 0) != want:
+            problems.append(f"{k} {f.get(k, 0)} of {want}")
     if f.get("old_block_bytes_per_request", 0) < LEAK_OLD_MIN:
         problems.append(f"the old block's leak didn't show ({f.get('old_block_bytes_per_request')} bytes a request): the probe can't tell")
-    said = (f"200 GETs each, kept per request after 8 s: new {f.get('new_bytes_per_request')} / {f.get('new_again_bytes_per_request')} B, "
-            f"old (session + block per request) {f.get('old_bytes_per_request')} B, old block alone {f.get('old_block_bytes_per_request')} B")
+    said = (f"kept per request after 8 s, new transport: {kept['new_bytes_per_request']} / {kept['new_again_bytes_per_request']} B (200 GETs twice), "
+            f"{kept['timed_out_bytes_per_request']} B (50 timeouts, cancelled), {kept['NSURLError_bytes_per_request']} B (50 refused), "
+            f"{kept['burst_bytes_per_request']} B (200 concurrent, {f.get('burst_ok')} OK); the acid test's: {f.get('old_bytes_per_request')} B "
+            f"(session + block each), its block alone {f.get('old_block_bytes_per_request')} B")
     return ("FAIL" if problems else "PASS"), "; ".join(problems) or said
 
 
@@ -612,9 +632,9 @@ def m4a():
     if not apk.exists():
         return "FAIL", "no phonecheck APK (M1)"
     others = run(["pgrep", "-fa", "qemu-system"], 10).stdout.strip()
-    started = not others
-    if others and "-avd mojoui" not in others:
-        return "BLOCKED", "another emulator runs (not AVD mojoui): not disturbed"
+    if others:  # (one this check didn't start belongs to another run: never installed on, never killed)
+        return "BLOCKED", "an emulator is already running (another run's): not disturbed"
+    started = True
     problems, facts = [], []
     try:
         r, out = ad.android_run("phonecheck", "", shot=str(SHOTS / "android-start.png"))
@@ -650,6 +670,14 @@ def m4a():
         hold(reveal, 1500, SHOTS / "android-held.png")
         if "Sealed again" not in labels():
             problems.append(f"after a 1.5 s long-press: {labels()}")
+        x1, y1, x2, y2 = reveal["bounds"]  # (device pixels, as the screencap)
+        held_px = pixel(SHOTS / "android-held.png", x1 + 12, (y1 + y2) / 2)
+        if not (held_px[2] > 110 and held_px[2] > held_px[0] + 60):
+            problems.append(f"mid-press the card isn't the revealed blue: {held_px}")
+        Path(SHOTS / "android-sealed.png").write_bytes(subprocess.run([ad.ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        sealed_px = pixel(SHOTS / "android-sealed.png", x1 + 12, (y1 + y2) / 2)
+        if sealed_px[2] >= 100:
+            problems.append(f"after the press the card is still blue: {sealed_px}")
         ad.step("tap:Confirm", scale)
         confirm = box("confirm")
         if confirm is None:
@@ -791,8 +819,19 @@ def m4m():
             p += judge_shots(held, sealed, t["reveal"], scale)
         else:
             p.append("the simulator's held/sealed pictures didn't come back")
+        notes = re.findall(r'^VIEW: text note "([^"]*)"', sim, re.M)
+        if not notes or notes[-1] != "Share: shown":  # (the tap set "Sharing…": the answer must land after it, D-9008 review)
+            p.append(f"the share's answer didn't land last: note {notes[-1:] or '?'}")
+        if (got / "share.png").exists() and (got / "files.png").exists():  # (the sheet dims the app behind it)
+            from PIL import Image, ImageStat
+            with Image.open(got / "files.png") as a, Image.open(got / "share.png") as b:
+                la, lb = ImageStat.Stat(a.convert("L")).mean[0], ImageStat.Stat(b.convert("L")).mean[0]
+            if lb > la * 0.9:
+                p.append(f"no share sheet over the app (brightness {lb:.0f} vs {la:.0f})")
+        else:
+            p.append("no files/share pictures")
         for f in sorted(got.glob("*.png")):
-            shutil.copyfile(f, SHOTS / f"sim-{f.name}")
+            small(f, SHOTS / f"sim-{f.name}", 0.5)
         problems += [f"sim: {x}" for x in p]
         dev = re.search(r"^SIM: (.*)$", sim, re.M)
         m = re.search(r"PHONECHECK: http (\d+) (\d+) bytes", sim)

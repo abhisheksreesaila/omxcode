@@ -92,6 +92,10 @@ No app changes: apps only see `Request`, `Http` and the reply `Event`. tests/tes
 - iPhone and Android: not wired yet (out of goal 33's bounds). An app there gets no replies.
 
 ## Limits today
+- **Apple builds (`-D MOJOUI_APPLE_HTTP`, NSURLSession: `mojoui/http_apple.mojo`, goal 84):** `stream()` hands the events over
+  only when the whole reply has arrived, and a request's `timeout` bounds the whole exchange (the socket and Flare transports
+  bound the longest silence). A long-lived stream (an LLM's SSE) on iPhone or a Linux-made Mac build is cut at its timeout
+  and its events are lost: give it a long timeout, or wait for piece-by-piece delivery from the delegate's `didReceiveData:`.
 
 IPv4 and `localhost` only (IPv6 literals are refused), no TLS, no redirects followed, no keep-alive, a 256 MB cap
 (streams: per error body).

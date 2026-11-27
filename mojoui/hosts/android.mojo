@@ -348,8 +348,10 @@ struct AndroidHost[A: App](Movable):
         var weight = 0.0
         if n.w != 0:
             w = self.dp(n.w)
-        elif (n.fills and vertical) or (parent.align_items == STRETCH and vertical) or n.kind == SCROLL and vertical or parent.kind == SCROLL:
-            w = MATCH  # (a Scroll's content spans it, as GTK's scrolled window gives its child the width: goal 84, D-9006)
+        elif (n.fills and vertical) or (parent.align_items == STRETCH and vertical) or n.kind == SCROLL and vertical:
+            w = MATCH
+        elif parent.kind == SCROLL and (n.kind == VSTACK or n.kind == HSTACK):
+            w = MATCH  # (a stack that is a Scroll's content spans it, as GTK's scrolled window gives its child the width; only stacks, as on the web: goal 84, D-9006)
         elif n.grows and not vertical:
             w = 0
             weight = 1
@@ -437,11 +439,17 @@ struct AndroidHost[A: App](Movable):
         self.tick_soon()
 
     def apply(mut self, d: Diff):
-        for a in self.rt.take_asks():  # (goal 84: taken, so they never pile up; logged as the desktop hosts print them)
+        """The change on screen first, then the system asks it made: taken (so they never pile up), logged as the desktop
+        hosts print them, and one that wants an answer hears "not on Android yet", applied after the change that asked
+        (goal 84 review: the answer is the newer change)."""
+        self.apply_diff(d)
+        for a in self.rt.take_asks():
             log("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""))
-            if a.msg != 0:  # (a share sheet, file pickers: not on Android yet; the app hears why)
+            if a.msg != 0:
                 var e = self.rt.dispatch(Event(a.msg, "not on Android yet: " + a.kind_name(), 0))
                 self.apply(e)
+
+    def apply_diff(mut self, d: Diff):
         if d.rebuild:
             self.show()
             return
@@ -650,6 +658,9 @@ struct AndroidHost[A: App](Movable):
                     self.apply(d)
                 var e = self.rt.gesture(node, RELEASE, px, py, 0, 0, 1)  # (a drag ends, as on GTK)
                 self.apply(e)
+        elif action == 1:  # the last finger up after another lifted first (a pinch): the gesture still ends, so a hold
+            var e = self.rt.gesture(node, RELEASE, px, py, 0, 0, 1)  # that began on PRESS can't stay down (goal 84 review)
+            self.apply(e)
         elif action == 3:  # the system took the touch: CANCEL (a hold acts on nothing, mojoui.hold), then RELEASE
             var c = self.rt.gesture(node, CANCEL, px, py, 0, 0, 1)
             self.apply(c)

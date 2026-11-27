@@ -1145,12 +1145,17 @@ struct UIKitHost[A: App](Movable):
         _ = msg(self.target, "performSelector:withObject:afterDelay:inModes:", sel("testStep:"), ns_number(self_addr), seconds, modes)
 
     def apply(mut self, d: Diff, self_addr: Int):
+        """The change on screen first, then the system asks it made (an ask's answer is a newer change: applied after,
+        never under, the one that asked; goal 84 review)."""
+        self.apply_diff(d, self_addr)
+        for a in self.rt.take_asks():
+            self.ask(a, self_addr)
+
+    def apply_diff(mut self, d: Diff, self_addr: Int):
         var morph = self.rt.take_transition()
         if morph > 0 and self.root != 0:  # (a view transition: the screen's layer crossfades into what this change makes)
             layer_fade(msg(self.root, "layer"), morph)
         self.schedule_effects(self_addr)  # (every event comes through here: what it asked for gets its poll)
-        for a in self.rt.take_asks():
-            self.ask(a, self_addr)
         if d.rebuild:
             self.show(self_addr)
             return
@@ -1517,11 +1522,20 @@ def touch_point(view: Int, touches: Int) -> CGPoint:
     return msg[CGPoint](msg(touches, "anyObject"), "locationInView:", view)
 
 
+def all_fingers(view: Int, touches: Int, event: Int) -> Bool:
+    """Whether `touches` are every finger on this view now: the first to land (PRESS) or the last to lift (RELEASE). A
+    second finger landing or lifting mid-hold sends nothing, so it can't end a hold early (goal 84 review)."""
+    var on_view = msg(event, "touchesForView:", view) if event != 0 else 0
+    return on_view == 0 or msg(on_view, "count") <= msg(touches, "count")
+
+
 def on_canvas_touches_began[A: App](view: Int, cmd: Int, touches: Int, event: Int) abi("C"):
     """(Soak Mission × omxcode) A finger lands on a canvas: PRESS at once, as GTK and the web send it on contact. Upstream
     sent nothing until a pan began, so press-and-hold (a hold that shows a secret, a hold to confirm) couldn't be built on iPhone."""
     var t = from_tag(view)
     if t[0] == 0:
+        return
+    if not all_fingers(view, touches, event):
         return
     var at = touch_point(view, touches)
     host_at[A](t[0])[].canvas_send(t[1], PRESS, at.x, at.y, 0, 0, 1, t[0])
@@ -1533,6 +1547,8 @@ def on_canvas_touches_ended[A: App](view: Int, cmd: Int, touches: Int, event: In
     var t = from_tag(view)
     if t[0] == 0:
         return
+    if not all_fingers(view, touches, event):
+        return
     var at = touch_point(view, touches)
     host_at[A](t[0])[].canvas_send(t[1], RELEASE, at.x, at.y, 0, 0, 1, t[0])
 
@@ -1542,6 +1558,8 @@ def on_canvas_touches_cancelled[A: App](view: Int, cmd: Int, touches: Int, event
     (mojoui.hold), then RELEASE for apps that only know RELEASE."""
     var t = from_tag(view)
     if t[0] == 0:
+        return
+    if not all_fingers(view, touches, event):
         return
     var at = touch_point(view, touches)
     host_at[A](t[0])[].canvas_send(t[1], CANCEL, at.x, at.y, 0, 0, 1, t[0])

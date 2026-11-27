@@ -160,19 +160,25 @@ struct AppleTransport(Transport):
                 _ = msg(r, "setValue:forHTTPHeaderField:", ns_string(v), ns_string(req.env_names[i]))
         if req.body.byte_length() > 0:
             _ = msg(r, "setHTTPBody:", msg(cls("NSData"), "dataWithBytes:length:", Int(req.body.unsafe_ptr()), req.body.byte_length()))
+        var session = _session()
+        var task = msg(session, "dataTaskWithRequest:", r) if session != 0 else 0
+        if task == 0:  # (no session or no task: nothing will ever signal, so fail now rather than wait out the timeout)
+            external_call["objc_autoreleasePoolPop", NoneType](pool)
+            return Response.failed("NSURLSession made no task for " + req.url)
         var sem = external_call["dispatch_semaphore_create", Int](0)
         var reply = unsafe_alloc[_Reply](1)
         reply.unsafe_write(_Reply(sem))
-        var task = msg(_session(), "dataTaskWithRequest:", r)
         cfunc[NoneType]("objc_setAssociatedObject", task, sel("mojo_reply"), ns_number(Int(reply)), RETAIN_NONATOMIC)
         _ = msg(task, "resume")
         # (the whole exchange within the request's timeout: then the task is cancelled, and its completion, which always
-        # comes, wakes us again)
-        var within = external_call["dispatch_time", UInt64](UInt64(0), Int64(max(req.timeout_ms, 1)) * 1_000_000)
+        # comes, wakes us again; a reply that landed just after the deadline is kept. At most a day: no overflow)
+        var ms = min(max(req.timeout_ms, 1), 86_400_000)
+        var within = external_call["dispatch_time", UInt64](UInt64(0), Int64(ms) * 1_000_000)
         if external_call["dispatch_semaphore_wait", Int](sem, within) != 0:
             _ = msg(task, "cancel")
             _ = external_call["dispatch_semaphore_wait", Int](sem, UInt64(FOREVER))
-            reply[].error = "timed out after " + String(req.timeout_ms) + " ms"
+            if reply[].status == 0:  # (cancelled before any reply: its error is NSURLErrorCancelled; say why instead)
+                reply[].error = "timed out after " + String(req.timeout_ms) + " ms"
         external_call["dispatch_release", NoneType](sem)
         var got = reply.unsafe_take_pointee()
         reply.unsafe_free()

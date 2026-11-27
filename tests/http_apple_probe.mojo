@@ -3,7 +3,10 @@
 # through AppleTransport (the delegate class, D-9005) and through a copy of the acid test's first version (a completion
 # block from objc.data_block, which lives forever), and prints how much malloc'd memory each left behind:
 #   FACT new_bytes_per_request <n>   FACT old_bytes_per_request <n>   (malloc_zone_statistics' size_in_use, all zones)
-# Env: PROBE_URL (default http://127.0.0.1:8765/), PROBE_N (200), PROBE_WARM (20).
+# Then the risky paths (goal 84 review), each with what it kept per request: 50 GETs to PROBE_HANG_URL (a server that
+# accepts and never answers: each times out at 300 ms and is cancelled), 50 to PROBE_REFUSED_URL (nothing listening), and a
+# burst of 200 on the global concurrent queue (dispatch_apply_f): FACT timeout_ok / refused_ok / burst_ok and *_bytes_per_request.
+# Env: PROBE_URL (default http://127.0.0.1:8765/), PROBE_N (200), PROBE_WARM (20), PROBE_HANG_URL, PROBE_REFUSED_URL.
 
 from std.ffi import external_call, c_int
 from std.memory import Pointer
@@ -11,7 +14,7 @@ from std.memory.alloc import unsafe_alloc
 from std.os import getenv
 from mojoui.http import Request, Response
 from mojoui.http_apple import AppleTransport
-from mojoui.hosts.objc import cls, msg, ns_string, from_ns, data_block, block_data, pool_push
+from mojoui.hosts.objc import cls, msg, ns_string, from_ns, data_block, block_data, pool_push, fn_address
 from mojoui.hosts.apple_canvas import cfunc
 
 
@@ -63,6 +66,26 @@ def old_send(url: String, shared: Int = 0) -> Int:
     reply.unsafe_free()
     external_call["objc_autoreleasePoolPop", NoneType](pool)
     return got.status
+
+
+def burst_one(ctx: Int, i: Int) abi("C"):
+    """dispatch_apply_f's work: one GET of PROBE_URL, its status into slot i of the caller's buffer (one slot each: no race)."""
+    var status = new_send(getenv("PROBE_URL", "http://127.0.0.1:8765/"))
+    Pointer[Int, MutUntrackedOrigin](unsafe_from_address=ctx + 8 * i)[] = status
+
+
+def failing(url: String, n: Int, timeout_ms: Int, want: String) -> Int:
+    """n GETs that must fail with `want` in their error; the count that did, and FACT lines for what they kept."""
+    var ok = 0
+    settle()
+    var before = in_use()
+    for _ in range(n):
+        var resp = AppleTransport.send(Request.get(0, url).timeout(timeout_ms))
+        if resp.status == 0 and want in resp.error:
+            ok += 1
+    settle()
+    print("FACT " + want.replace(" ", "_") + "_bytes_per_request " + String((in_use() - before) // n), flush=True)
+    return ok
 
 
 def new_send(url: String) -> Int:
@@ -130,6 +153,25 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
         _ = old_send(url, one)
     settle()
     print("FACT old_block_bytes_per_request " + String((in_use() - b0) // n), flush=True)
+    var hang = getenv("PROBE_HANG_URL", "")
+    if hang != "":
+        print("FACT timeout_ok " + String(failing(hang, 50, 300, "timed out")), flush=True)
+    var refused = getenv("PROBE_REFUSED_URL", "")
+    if refused != "":
+        print("FACT refused_ok " + String(failing(refused, 50, 5000, "NSURLError")), flush=True)
+    var slots = List[Int](length=200, fill=0)
+    settle()
+    var b1 = in_use()
+    var queue = cfunc("dispatch_get_global_queue", 0, 0)
+    cfunc[NoneType]("dispatch_apply_f", 200, queue, Int(slots.unsafe_ptr()), fn_address(burst_one))
+    settle()
+    var burst_ok = 0
+    for i in range(200):
+        if slots[i] == 200:
+            burst_ok += 1
+    _ = len(slots)
+    print("FACT burst_ok " + String(burst_ok), flush=True)
+    print("FACT burst_bytes_per_request " + String((in_use() - b1) // 200), flush=True)
     _ = fresh + old
     print("http_apple_probe: ok", flush=True)
     return 0

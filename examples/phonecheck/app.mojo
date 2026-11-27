@@ -142,6 +142,7 @@ struct Main(App):
         elif m == SHARE:
             if self.png != "":
                 self.sys.share(SHARED, self.png, "Share the picture")
+                self.note = "Sharing…"  # (the answer must land after this: the host applies the tap's change first)
                 say("share " + self.png)
         elif m == SHARED:
             self.note = "Share: " + event.text
