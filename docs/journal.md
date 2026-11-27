@@ -2087,3 +2087,5 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - M2 Mac: still "model not ready" from a test and from the app; the system log says `assistantd … isOkayToHaveAsset: False` (macOS declines to fetch the model: Apple Intelligence's own state). BLOCKED on the owner.
 - M5: LanguageAvailability hung without a main run loop → swift_pump (D-8810); then "supported" for every pair: no packs downloaded. BLOCKED.
 - M4: metadata from swiftc const values + appintentsmetadataprocessor on the first try (actions: AddNoteIntent, SearchNotesIntent); in-process perform → inbox → update() → reply works in swiftdemo. PASS 20:4x.
+- M6: docs/swift-bridge.md with both pnote diffs inline (proven: D-8812); components matrix rows (Swift bridge, Apple on-device model, Apple speech analyser, App Intents, On-device translation). First M6 run failed on "build line" (the guide only had examples/<app>/swift): added pnote's own files section. PASS.
+- 82-c dictation test + analyzer: crash bisected to a three-way interaction (D-8813), ~40 min, time-boxed.
