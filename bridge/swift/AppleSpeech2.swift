@@ -229,7 +229,18 @@ func speech2Mic(_ input: Speech2Input, _ format: AVAudioFormat, _ cont: AsyncStr
         node.removeTap(onBus: 0)
         return "the microphone didn't start: \(error.localizedDescription)"
     }
-    input.lock.withLock { input.engine = engine }
+    // (the session may have been ended or freed while the permission prompt or the start ran: then stop it here, or the
+    // microphone would stay open with nothing to stop it)
+    let lateEnd: Bool = input.lock.withLock {
+        if input.ended { return true }
+        input.engine = engine
+        return false
+    }
+    if lateEnd {
+        node.removeTap(onBus: 0)
+        engine.stop()
+        return "the session ended before the microphone started"
+    }
     return nil
 }
 #endif

@@ -85,6 +85,7 @@ def main() raises:
     var final_sum = 0.0
     var audio_s = 0.0
     var burst_s = 0.0
+    var min_partials = 1 << 30
     for c in clips:
         var clip = String(c)
         var samples = load_wav(folder + "/" + clip + ".wav")
@@ -115,8 +116,8 @@ def main() raises:
                 ended = True
                 end_ns = now_ns()
             var got = analyzer_poll(a[0])
-            if got[1] != "":
-                print("applespeech2: BLOCKED", got[1])
+            if got[1] != "":  # (a language model missing is the Mac's state: BLOCKED; anything else stopping it is a failure)
+                print(("applespeech2: BLOCKED " if "isn't on this Mac yet" in got[1] or "has no model for" in got[1] else "applespeech2: FAIL ") + got[1])
                 analyzer_free(a[0])
                 return
             for e in got[0]:
@@ -138,6 +139,10 @@ def main() raises:
         errors += e[0]
         words += e[1]
         partials += clip_partials
+        min_partials = min(min_partials, clip_partials)
+        if first < 0:
+            print("applespeech2: FAIL no partial words before the final for", clip)
+            return
         first_sum += first
         final_sum += final_ms
         audio_s += seconds
@@ -159,6 +164,7 @@ def main() raises:
     var n = len(clips)
     print("FACT analyzer_wer", errors, words)
     print("FACT analyzer_partials", partials)
+    print("FACT analyzer_min_clip_partials", min_partials)
     print("FACT analyzer_first_ms", Int(first_sum / Float64(n) * 1000))
     print("FACT analyzer_final_ms", Int(final_sum / Float64(n)))
     print("FACT analyzer_rtf", burst_s / audio_s)

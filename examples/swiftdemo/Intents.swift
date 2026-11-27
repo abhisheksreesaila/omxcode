@@ -11,7 +11,7 @@ struct AddNoteIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let answer = await omxIntentAsk("add", text)
-        omxIntentLast["add"] = answer
+        omxIntentKeep("add", answer)
         return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))
     }
 }
@@ -23,7 +23,7 @@ struct SearchNotesIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let answer = await omxIntentAsk("search", query)
-        omxIntentLast["search"] = answer
+        omxIntentKeep("search", answer)
         return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))
     }
 }
@@ -40,11 +40,11 @@ func omxIntentsRegister() {
     omxIntentRunners["add"] = { text in
         let i = AddNoteIntent(); i.text = text
         _ = try? await i.perform()
-        return omxIntentLast["add"] ?? ""  // (an IntentResult's value can't be read back: perform() keeps its answer)
+        return omxIntentLast("add")  // (an IntentResult's value can't be read back: perform() keeps its answer)
     }
     omxIntentRunners["search"] = { text in
         let i = SearchNotesIntent(); i.query = text
         _ = try? await i.perform()
-        return omxIntentLast["search"] ?? ""
+        return omxIntentLast("search")
     }
 }

@@ -100,6 +100,8 @@ def translation_status(source: String, target: String, wait_s: Float64 = 10) -> 
             if e.kind == EV_FINAL or e.kind == EV_ERROR:
                 s.free()
                 return e.text
-        swift_pump(5)
+        if not swift_pump(5):  # (inside an app: it can't wait here; Translation.start's error says the same thing)
+            s.free()
+            return "translation_status waits for its answer: in an app, start a Translation and read its error"
     s.free()
     return "no answer about " + source + " → " + target

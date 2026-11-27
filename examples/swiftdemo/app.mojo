@@ -126,9 +126,11 @@ struct Main(App):
         for e in self.run_add.poll():
             if e.kind == EV_FINAL or e.kind == EV_ERROR:
                 self.intent_add = e.text
+                self.run_add.free()
         for e in self.run_search.poll():
             if e.kind == EV_FINAL or e.kind == EV_ERROR:
                 self.intent_search = e.text
+                self.run_search.free()
         if self.tr.state == ASK_RUNNING:
             var ts = self.tr.poll()
             if ts == ASK_DONE:

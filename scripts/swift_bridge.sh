@@ -34,8 +34,12 @@ for m in "$@"; do
   esac
 done
 mkdir -p "$(dirname "$out")"
-intents=0
-for m in "$@"; do [ "$m" = intents ] && intents=1; done
+intents=0 appswift=0
+for m in "$@"; do [ "$m" = intents ] && intents=1; case "$m" in *.swift) appswift=1 ;; esac; done
+if [ $intents = 1 ] && [ $appswift = 0 ]; then
+  echo "swift bridge: 'intents' needs the app's own intents file after it (e.g. examples/<app>/Intents.swift, defining omxIntentsRegister; copy examples/swiftdemo/Intents.swift)" >&2
+  exit 2
+fi
 tmp=$(mktemp -d)
 consts=()
 if [ $intents = 1 ]; then  # (App Intents' metadata: the compiler's constant values, as Xcode gathers them)

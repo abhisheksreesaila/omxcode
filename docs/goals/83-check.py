@@ -280,10 +280,11 @@ def m3_mac():
         return "BLOCKED", re.search(r"applespeech2: BLOCKED.*", out).group(0)
     m = re.search(r"^FACT analyzer_wer (\d+) (\d+)", out, re.M)
     parts = re.search(r"^FACT analyzer_partials (\d+)", out, re.M)
+    each = re.search(r"^FACT analyzer_min_clip_partials (\d+)", out, re.M)  # (review: partials before the final on EVERY clip)
     if not m or "applespeech2: ok" not in out:
         return "FAIL", tail(out)
     rate = int(m.group(1)) / max(int(m.group(2)), 1)
-    if rate > WER_MAX or not parts or int(parts.group(1)) < 1:
+    if rate > WER_MAX or not parts or int(parts.group(1)) < 1 or not each or int(each.group(1)) < 1:
         return "FAIL", f"WER {rate:.3f}, partials {parts and parts.group(1)} :: " + tail(out)
     facts = dict(re.findall(r"^FACT (\S+) (.*)$", out, re.M))
     # the comparison: goal 82-c's SFSpeechRecognizer engine on the same clips (reported, not a bar)
@@ -403,6 +404,20 @@ def m6():
     miss = [k for k, rx in need.items() if not re.search(rx, t)]
     if miss:
         return "FAIL", "swift-bridge.md lacks: " + ", ".join(miss)
+    # (review: the guide's pnote diffs must still apply to goal 82-c's files, not only be fenced as diffs)
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        arch = subprocess.run(["git", "archive", BRANCH_82C, "mojoui/aisettings.mojo", "mojoui/dictation.mojo"], cwd=ROOT, capture_output=True)
+        if arch.returncode != 0:
+            return "BLOCKED", f"no {BRANCH_82C} to apply the pnote diffs to"
+        subprocess.run(["tar", "-x", "-C", tmp], input=arch.stdout, check=True)
+        subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+        for d in ("docs/goals/83/pnote-aisettings.diff", "docs/goals/83/pnote-dictation.diff"):
+            if (ROOT / d).read_text().strip() not in t:
+                return "FAIL", f"{d} isn't the diff in swift-bridge.md"
+            ap = subprocess.run(["git", "apply", "--check", str(ROOT / d)], cwd=tmp, capture_output=True, text=True)
+            if ap.returncode != 0:
+                return "FAIL", f"{d} doesn't apply to {BRANCH_82C}: {ap.stderr.strip()[:200]}"
     comp = (ROOT / "docs/components.md").read_text()
     lack = [n for n in ("swiftbridge", "applellm", "applespeech2") if n not in comp]
     if lack:
@@ -410,7 +425,7 @@ def m6():
     r = sh(["pixi", "run", "python", "scripts/components.py", "--check"], 300, cores=False)
     if r.returncode != 0:
         return "FAIL", "components.py --check: " + tail(r.stdout + r.stderr)
-    return "PASS", f"docs/swift-bridge.md ({len(t.splitlines())} lines) has every part; components matrix current"
+    return "PASS", f"docs/swift-bridge.md ({len(t.splitlines())} lines) has every part; both pnote diffs apply to {BRANCH_82C}; components matrix current"
 
 
 MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6}

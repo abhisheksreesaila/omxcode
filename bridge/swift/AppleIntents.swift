@@ -49,7 +49,16 @@ public func omxIntentAsk(_ kind: String, _ text: String, timeout: Double = 10) a
 /// The app's file registers how to perform each of its intents in-process (for omx_intent_run), and each perform() keeps
 /// its last answer here (an IntentResult's value can't be read back).
 public var omxIntentRunners: [String: (String) async -> String] = [:]
-public var omxIntentLast: [String: String] = [:]
+var intentLast: [String: String] = [:]
+
+/// perform() keeps its answer for omx_intent_run (perform() calls may run at once: under the inbox's lock).
+public func omxIntentKeep(_ kind: String, _ answer: String) {
+    intentInbox.lock.withLock { intentLast[kind] = answer }
+}
+
+public func omxIntentLast(_ kind: String) -> String {
+    return intentInbox.lock.withLock { intentLast[kind] ?? "" }
+}
 
 @_cdecl("omx_intents_listen")
 public func omx_intents_listen(_ on: Int) -> Int {

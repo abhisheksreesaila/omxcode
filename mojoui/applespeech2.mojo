@@ -19,7 +19,7 @@
 
 from std.os import getenv
 from mojoui.speech import SpeechEvent, PARTIAL, FINAL
-from mojoui.swiftbridge import swift_why, swift_call, swift_has, swift_events, SwiftEvent, EV_SNAP, EV_PART, EV_FINAL, EV_ERROR, EV_END
+from mojoui.swiftbridge import swift_why, swift_call, swift_has, swift_events, swift_gone, SwiftEvent, EV_SNAP, EV_PART, EV_FINAL, EV_ERROR, EV_END
 from mojoui.clock import now_ns
 
 comptime ANALYZER_ENGINE = "analyzer"  # mojoui.dictation's engine name for this one ("analyzer" or "analyzer:<locale>")
@@ -97,6 +97,8 @@ def analyzer_poll(slot: Int) -> Tuple[List[SpeechEvent], String]:
         elif e.kind == EV_FINAL:
             out.append(SpeechEvent(FINAL, e.text, 0.0, 0, now))
         elif e.kind == EV_ERROR:
+            if swift_gone(e):  # (a session already freed: nothing more to say)
+                break
             why = e.text
             out.append(SpeechEvent(FINAL, String(""), 0.0, 0, now))  # (an error ends the session, as apple_poll's does)
     return (out^, why^)

@@ -201,11 +201,16 @@ def swift_pending_bytes() -> Int:
     return swift_call("omx_pending_bytes")
 
 
-def swift_pump(ms: Int):
+def swift_pump(ms: Int) -> Bool:
     """In a program with no app (a test): runs the main run loop for `ms` (frameworks that finish work on the main queue
-    need it), else sleeps. An app never calls it: its host's run loop is already turning."""
-    if swift_call("omx_pump", ms) != 0:
+    need it), else sleeps. Inside an app it does nothing and returns False (a nested run loop would re-enter update()
+    through jobsEnded:): an app polls from update() instead."""
+    var r = swift_call("omx_pump", ms)
+    if r == -2:
+        return False
+    if r != 0:
         _ = libc.usleep(ms * 1000)
+    return True
 
 
 def swift_wake(on: Bool) -> Int:
@@ -220,6 +225,11 @@ struct SwiftEvent(Copyable, Movable):
 
 
 comptime _GONE = "the Swift job is gone"
+
+
+def swift_gone(e: SwiftEvent) -> Bool:
+    """The event swift_events gives for a handle Swift no longer knows (freed, or never made)."""
+    return e.kind == EV_ERROR and e.text == _GONE
 
 
 def swift_events(handle: Int, mut buf: List[UInt8]) -> List[SwiftEvent]:

@@ -240,6 +240,7 @@ public func omx_demo_echo(_ text: Int, _ len: Int, _ times: Int) -> Int {
 @_cdecl("omx_pump")
 public func omx_pump(_ ms: Int) -> Int {
     guard Thread.isMainThread else { return -1 }
+    if NSApp != nil { return -2 }  // (inside an app: never a nested run loop, it would re-enter update() through jobsEnded:)
     _ = CFRunLoopRunInMode(CFRunLoopMode.defaultMode, Double(max(ms, 0)) / 1000.0, false)
     return 0
 }
