@@ -137,8 +137,8 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | ❌ | ❌ | 🔨 | ❌ |
 | Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included) | `write_file(path, bytes) · write_text(path, text) · ensure_dir(path) -> Bool` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process) | `the same Request; Apple builds send through AppleTransport` | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads ) | `read_text(path) -> String · read_bytes(path) -> List[UInt8] · data_dir(app) -> String` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it) | `log(text)` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads ) | `read_text(path) -> String · read_bytes(path) -> List[UInt8] · data_dir(app) -> String` | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ |
+| App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it) | `log(text)` | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ |
 
 - File picker (Linux (GTK)): 🔨 though a check runs it: the checks hand the path in with the pick: step; GTK's own dialog isn't driven.
 - Canvas: pen pressure (Linux (GTK)): 🔨 though a check runs it: only injected pressure ran (the stroke: test step sets it where GDK's pressure axis is read); no real pen yet.
@@ -146,8 +146,8 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - File drop from outside the app (Linux (GTK)): 🔨 though a check runs it: the dropfile: step builds a real GdkFileList and emits the GtkDropTarget's drop signal; a drag from a real file manager isn't driven headless.
 - File drop from outside the app (Web): 🔨 though a check runs it: drive.py's dropfile: dispatches a drop event carrying a File (no OS drag).
 - Quit hook (Web): 🔨 though a check runs it: the session's App.closing runs when it's evicted or the server stops (tried by hand: a SIGINT); no check runs it, and closing a tab doesn't end its session.
-- Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads ): goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it.
-- App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it): goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read.
+- Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads ): goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it; GTK and the web read it back after a second launch (88 M3), the iOS Simulator from the container's Library/Application Support after a relaunch (88 M4).
+- App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it): goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read; 88 M4 reads trips' lines back from the iOS Simulator's unified log (log show); a physical iPhone is 88 M5.
 - HTTP requests (effects; replies as Events): goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and the web as before (httpcheck) and phonecheck's local server.
 - Timers: goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host polled the runtime before (the acid test's bug 3, D-9007).
 - Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator): goal 84: 🔨 on the iPhone: the generators are called on the iOS Simulator, which has no taptic engine (nothing can be felt or read back there; a phone is the owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it.
@@ -549,10 +549,10 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
 | Linux (GTK) | 250 | 16 | 2 |
-| Web | 185 | 53 | 30 |
+| Web | 187 | 53 | 28 |
 | Android | 23 | 102 | 143 |
 | Mac (AppKit) | 21 | 215 | 32 |
-| iPhone (UIKit) | 12 | 174 | 82 |
+| iPhone (UIKit) | 14 | 174 | 80 |
 | Agent (MCP) | 67 | 80 | 121 |
 
 ## Inside one app, not components yet (the debt)

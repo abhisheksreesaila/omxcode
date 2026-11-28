@@ -2144,3 +2144,6 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - First GTK run: everything centred (unfilled stacks centre their children): `.fill()` on rows. The route drew grey: MapView colours only the "flown so far" part; added `MapView.planned()` (D-9108).
 - Checker premise wrong: it counted "saturated" pixels for the route, but omxqua's accent is its near-black ink. Same bar, right colour (D-9107).
 - One compile error on the way: `String.split()` gives StringSpans; `Text()` wants a String.
+- Simulator (owner's M4, iPhone 18 Pro, iOS 27.2), first run: weather "timed out after 15000 ms" on the fresh install, yet the relaunch's request answered in ~160 ms. Thought the test driver blocked replies: wrong, the session's delegate queue isn't the main thread. Five more fresh installs all answered 200: once in six (D-9111).
+- Unified log read 0 lines though `log show` by hand found them: macOS `wc -l` pads its number and the checker's regex wanted one space. Checker parsing fixed; the bar (≥ 3 lines in the unified log) unchanged.
+- The UIKit pictures showed what the checks don't measure: rows centred, captions near-invisible, `circle` as a dashed question mark. Fixed in the host, not the app (D-9110); goal 84's M1 and M4M re-run: PASS.

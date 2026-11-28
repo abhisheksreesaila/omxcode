@@ -221,6 +221,8 @@ def sf_symbol(name: String) -> String:
     if name == "gear": return "gearshape"
     if name == "plus": return "plus"
     if name == "check": return "checkmark"
+    if name == "circle": return "circle"  # (an unticked item beside a ticked one, goal 88)
+    if name == "square": return "square"
     if name == "calendar": return "calendar"
     if name == "search": return "magnifyingglass"
     if name == "heart": return "heart.fill"

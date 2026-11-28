@@ -281,7 +281,10 @@ xcrun simctl terminate "$UDID" {bundle} 2>/dev/null
 SIMCTL_CHILD_MOJOUI_TEST='{relaunch}' xcrun simctl launch --terminate-running-process --stdout="$PWD/run2.txt" --stderr="$PWD/run2.txt" "$UDID" {bundle}
 for i in $(seq 1 60); do grep -q 'TEST: done' run2.txt && break; sleep 1; done
 sleep 2
-xcrun simctl spawn "$UDID" log show --start "$START" --style compact --predicate 'process == "TripsMojo"' 2>/dev/null | grep 'TRIPS:' > unified.txt
+for i in $(seq 1 15); do  # (the Simulator's log store takes a few seconds to hold what an app just logged)
+  xcrun simctl spawn "$UDID" log show --start "$START" --style compact --predicate 'process == "TripsMojo"' 2>/dev/null | grep 'TRIPS:' > unified.txt
+  [ "$(wc -l < unified.txt)" -ge 3 ] && break; sleep 2
+done
 xcrun simctl uninstall "$UDID" {bundle}
 [ "$BOOTED" = 1 ] || xcrun simctl shutdown "$UDID"
 echo "=== RUN1"; cat run1.txt
@@ -330,7 +333,7 @@ def m4():
     ready = [s for s in say_lines(run2) if s.startswith("ready ")]
     if not ready or f"packed=1/{ITEMS}" not in ready[0]:
         p.append(f"the second launch didn't restore 1/{ITEMS} packed: {ready[:1]}")
-    u = re.search(r"=== UNIFIED (\d+)", sim)
+    u = re.search(r"=== UNIFIED\s+(\d+)", sim)  # (macOS wc -l pads its number)
     if not u or int(u[1]) < 3:
         p.append(f"applog lines in the Simulator's unified log: {u[1] if u else 0} (want ≥ 3)")
     for f in sorted(got.glob("*.png")):

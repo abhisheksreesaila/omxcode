@@ -355,7 +355,11 @@ struct UIKitHost[A: App](Movable):
             if self.skinned:
                 _ = msg(w, "setFont:", skin_font("Inter-SemiBold" if node.style == TITLE or node.style == HEADLINE else "Inter-Regular",
                                                  Float64(20 if node.style == TITLE else (15 if node.style == HEADLINE else (12 if node.style == CAPTION else 13)))))
-                _ = msg(w, "setTextColor:", ui_color(self.pal.ink3 if node.style == CAPTION else self.pal.ink2))
+                _ = msg(w, "setTextColor:", ui_color(self.pal.ink2 if node.style == CAPTION else self.pal.ink))  # (the words in the ink, captions in the second ink, as GTK and the web: ink2/ink3 read washed out on a phone, goal 88)
+            if node.w > 0 or node.align_items == START:  # a text given a width is a row's column; Text(…).align(START) reads from the leading edge (GTK's rule, goal 88)
+                _ = msg(w, "setTextAlignment:", 4)  # NSTextAlignmentNatural: left, or right in a right-to-left language
+            elif node.align_items == END:
+                _ = msg(w, "setTextAlignment:", 2)  # NSTextAlignmentRight
             if node.value == TONE_WARN:
                 _ = msg(w, "setTextColor:", ui_color(self.pal.warn) if self.skinned else msg(cls("UIColor"), "systemOrangeColor"))
             elif node.value == TONE_GOOD:
@@ -368,6 +372,8 @@ struct UIKitHost[A: App](Movable):
             shown = w
         elif node.kind == BUTTON:
             w = make_button(node.text, node.style, node.hint, self.skinned, self.pal)
+            if node.align_items == START and node.style != ICON_ONLY and node.style != ICON_ON:  # its content at the leading edge (a list's row; GTK's rule, goal 88)
+                _ = msg(w, "setContentHorizontalAlignment:", 4)  # UIControlContentHorizontalAlignmentLeading
             self.wire(w, i, self_addr, "tap:", TOUCH_UP_INSIDE)
             shown = w
         elif node.kind == FIELD:

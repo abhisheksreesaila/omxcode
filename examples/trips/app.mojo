@@ -285,7 +285,7 @@ struct Main(App):
         var names = materialize[ITEMS]()
         for k in range(len(names)):
             items.append(Button(names[k], on_tap=ITEM_BASE + k, style=PLAIN if self.packed[k] else SUBTLE,
-                                icon="check" if self.packed[k] else "circle").fill().tag("item-" + String(k + 1)))
+                                icon="check" if self.packed[k] else "circle").align(START).fill().tag("item-" + String(k + 1)))
         items.append(Text("Saved on this phone.", style=CAPTION).align(START).fill())
         return VStack(items, spacing=8)
 
