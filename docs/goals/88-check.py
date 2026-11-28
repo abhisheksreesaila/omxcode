@@ -202,15 +202,18 @@ def judge_flow(out, weather_numbers=True):
     return p
 
 
-def map_has_route(path, rect, scale):
-    """Accent-coloured pixels inside the map's rect: the route is drawn (omxqua's accent is a saturated ink, not grey)."""
+ACCENT_LIGHT = (0x0B, 0x0B, 0x0D)  # omxqua's light accent is its ink (themes/omxqua.mojo, omxqua_palette; D-9107)
+
+
+def map_has_route(path, rect, scale, accent=ACCENT_LIGHT):
+    """Pixels of the theme's accent inside the map's rect: the route is drawn in it (MapView.planned). The ground, grid,
+    rings and labels are other tones (ink2, line, raised), so the accent's pixels are the route's strokes."""
     from PIL import Image
     with Image.open(path) as im:
         im = im.convert("RGB")
         x0, y0, w, h = [int(v * scale) for v in rect]
         box = im.crop((x0, y0, x0 + w, y0 + h)).resize((max(w // 2, 1), max(h // 2, 1)))
-        coloured = sum(1 for (r, g, b) in box.getdata() if max(r, g, b) - min(r, g, b) > 60)
-    return coloured
+        return sum(1 for px in box.getdata() if max(abs(px[i] - accent[i]) for i in range(3)) <= 40)
 
 
 def m3():

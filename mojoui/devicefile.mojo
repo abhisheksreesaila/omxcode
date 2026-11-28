@@ -1,4 +1,4 @@
-# mojoui.devicefile (Soak Mission × omxcode): write a file and make a folder on every target, iPhone included. Mojo
+# mojoui.devicefile (Soak Mission × omxcode): write and read a file and make a folder on every target, iPhone included. Mojo
 # 1.2's own file API (std.io open/write) and std.os.mkdir don't compile for iOS: they read errno through get_errno, which
 # the standard library refuses on that target. These call libc directly and answer with a Bool instead of raising.
 # creat() rather than open(): open's mode is a variadic argument, and arm64 Apple passes variadic arguments on the stack,
@@ -6,7 +6,8 @@
 
 from std.ffi import external_call, c_int
 from std.memory import Pointer
-from mojoui.libc import write_fd, close, _sym
+from mojoui.libc import write_fd, read_fd, close, _sym, _darwin
+from mojoui.shared import environment
 
 
 def _path_mode(name: String, path: String, mode: Int) -> Int:
@@ -56,3 +57,47 @@ def write_file(path: String, data: Span[UInt8, _]) -> Bool:
 
 def write_text(path: String, text: String) -> Bool:
     return write_file(path, text.as_bytes())
+
+
+def read_bytes(path: String) -> List[UInt8]:
+    """The file's bytes; empty when it's missing or unreadable (goal 88: a saved checklist read back on the phone).
+    open(path, O_RDONLY): the mode is the variadic argument and O_RDONLY needs none, so the two fixed arguments travel
+    in registers on every target."""
+    var out = List[UInt8]()
+    var fd = _path_mode("open", path, 0)  # (O_RDONLY is 0 on Linux, bionic and Darwin)
+    if fd < 0:
+        return out^
+    var chunk = List[UInt8](length=16384, fill=0)
+    while True:
+        var n = read_fd(fd, Int(chunk.unsafe_ptr()), len(chunk))
+        if n <= 0:
+            break
+        for i in range(n):
+            out.append(chunk[i])
+    _ = close(fd)
+    return out^
+
+
+def read_text(path: String) -> String:
+    """The file as text (invalid UTF-8 replaced); "" when it's missing or empty."""
+    var b = read_bytes(path)
+    if len(b) == 0:
+        return ""
+    return String(from_utf8_lossy=Span(b))
+
+
+def data_dir(app: String) -> String:
+    """Where an app keeps its own files (goal 88): `$HOME/Library/Application Support/<app>` on the Mac and the iPhone
+    (on the iPhone $HOME is the app's container, so this is kept across launches and backed up, unlike tmp/);
+    `$XDG_DATA_HOME/<app>` or `$HOME/.local/share/<app>` on Linux and the web's server; `$TMPDIR/<app>` when there is no
+    HOME (Android's app processes). Not made: call ensure_dir before writing."""
+    var home = environment("HOME", "")
+    if _darwin() and home != "":
+        return home + "/Library/Application Support/" + app
+    var xdg = environment("XDG_DATA_HOME", "")
+    if xdg != "":
+        return xdg + "/" + app
+    if home != "" and home != "/":
+        return home + "/.local/share/" + app
+    var tmp = environment("TMPDIR", "/tmp")
+    return (String(tmp[byte=0:tmp.byte_length() - 1]) if tmp.endswith("/") else tmp) + "/" + app

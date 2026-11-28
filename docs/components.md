@@ -137,6 +137,8 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | ❌ | ❌ | 🔨 | ❌ |
 | Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included) | `write_file(path, bytes) · write_text(path, text) · ensure_dir(path) -> Bool` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process) | `the same Request; Apple builds send through AppleTransport` | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads ) | `read_text(path) -> String · read_bytes(path) -> List[UInt8] · data_dir(app) -> String` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it) | `log(text)` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 - File picker (Linux (GTK)): 🔨 though a check runs it: the checks hand the path in with the pick: step; GTK's own dialog isn't driven.
 - Canvas: pen pressure (Linux (GTK)): 🔨 though a check runs it: only injected pressure ran (the stroke: test step sets it where GDK's pressure axis is read); no real pen yet.
@@ -144,6 +146,8 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - File drop from outside the app (Linux (GTK)): 🔨 though a check runs it: the dropfile: step builds a real GdkFileList and emits the GtkDropTarget's drop signal; a drag from a real file manager isn't driven headless.
 - File drop from outside the app (Web): 🔨 though a check runs it: drive.py's dropfile: dispatches a drop event carrying a File (no OS drag).
 - Quit hook (Web): 🔨 though a check runs it: the session's App.closing runs when it's evicted or the server stops (tried by hand: a SIGINT); no check runs it, and closing a tab doesn't end its session.
+- Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads ): goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it.
+- App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it): goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read.
 - HTTP requests (effects; replies as Events): goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and the web as before (httpcheck) and phonecheck's local server.
 - Timers: goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host polled the runtime before (the acid test's bug 3, D-9007).
 - Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator): goal 84: 🔨 on the iPhone: the generators are called on the iOS Simulator, which has no taptic engine (nothing can be felt or read back there; a phone is the owner's test); GTK, AppKit and the web print `ASK: haptic <style>`, Android logs it.
@@ -487,7 +491,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Geo (a nadir camera's pixels on the map from a pose log, haversine, georeferenced VideoTable rows, places joined across frames, names along the route)` | `mojoui/geo.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | media, omxplorer |
 | `Inspection (defects on assets with a size-class severity, two inspections compared, worse assets, the next flight's waypoints)` | `mojoui/inspection.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | media, omxplorer |
 | `Video jobs (analyze with a registered analyzer, make a reel from a table's flag, as background jobs with progress; rows as a table, lookups that find their key)` | `mojoui/videojobs.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | media, omxplorer |
-| `MapView (a route, places and findings on a small offline map, north up, metres to scale, the playhead as a dot)` | `mojoui/mapview.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, agenttiles, omx, omxplorer, pnote, stage |
+| `MapView (a route, places and findings on a small offline map, north up, metres to scale, the playhead as a dot)` | `mojoui/mapview.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, agenttiles, omx, omxplorer, pnote, stage, trips |
 | `Track cards (a recording's log beside its video: a line chart whose cursor follows the playhead, tap to seek; the route's map)` | `mojoui/trackcard.mojo` | Board: drag, resize, snap, Canvas, Card, Segmented, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | omxplorer |
 | `Inspection tables (places as a table, two inspections compared from their tables, the next flight plan, map marks)` | `mojoui/inspection_tables.mojo` |  | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | — |
 | `PdfSource (a PDF's pages as RGBA pictures at any dpi, page sizes in points, points ↔ pixels; its text layer for checks)` | `mojoui/pdfsource.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
@@ -544,12 +548,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 248 | 16 | 2 |
-| Web | 185 | 53 | 28 |
-| Android | 23 | 102 | 141 |
-| Mac (AppKit) | 21 | 215 | 30 |
-| iPhone (UIKit) | 12 | 174 | 80 |
-| Agent (MCP) | 67 | 80 | 119 |
+| Linux (GTK) | 250 | 16 | 2 |
+| Web | 185 | 53 | 30 |
+| Android | 23 | 102 | 143 |
+| Mac (AppKit) | 21 | 215 | 32 |
+| iPhone (UIKit) | 12 | 174 | 82 |
+| Agent (MCP) | 67 | 80 | 121 |
 
 ## Inside one app, not components yet (the debt)
 

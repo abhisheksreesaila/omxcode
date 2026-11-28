@@ -7,6 +7,7 @@
 #   map.mark(52.0103, 5.1204, "P02", MARK_PLACE)          # a place: a ring and its name
 #   map.mark(52.0103, 5.1204, "", MARK_FINDING, 3)        # a finding: a dot sized by its level (1…5)
 #   map.at(52.0105, 5.1207)                               # the dot: where the recording is now
+#   map.planned()                                         # a route to follow (a trip): all of it in the accent
 #   draw():  map.draw(surface, font, palette)             # fits the route and the marks to the canvas
 #   map.describe()                                        # for an agent: the route's extent, the marks, the dot
 #
@@ -44,6 +45,7 @@ struct MapView(Copyable, Movable):
     var dot_lon: Float64
     var has_dot: Bool
     var upto: Int  # route points flown so far (the dot's place along it): drawn in the accent
+    var plan: Bool  # a route to follow, not a record (goal 88: a trip's walk): all of it in the accent
 
     def __init__(out self, var lats: List[Float64], var lons: List[Float64]):
         self.lats = lats^
@@ -53,6 +55,11 @@ struct MapView(Copyable, Movable):
         self.dot_lon = 0
         self.has_dot = False
         self.upto = 0
+        self.plan = False
+
+    def planned(mut self):
+        """Draw the whole route in the accent: a plan to follow (a trip), where no part is 'flown so far'."""
+        self.plan = True
 
     def mark(mut self, lat: Float64, lon: Float64, label: String, kind: Int = MARK_PLACE, level: Int = 1):
         self.marks.append(MapMark(lat, lon, label, kind, level))
@@ -136,7 +143,7 @@ struct MapView(Copyable, Movable):
         var prev = self.to_xy(p, self.lats[0], self.lons[0])
         for i in range(1, len(self.lats)):
             var q = self.to_xy(p, self.lats[i], self.lons[i])
-            var flown = self.has_dot and i < self.upto
+            var flown = self.plan or (self.has_dot and i < self.upto)
             line(s, prev[0], prev[1], q[0], q[1], (3.0 if flown else 2.0) * k, pal.accent if flown else pal.accent_tint)
             prev = q
         # places first (rings and names), findings over them (dots by level)

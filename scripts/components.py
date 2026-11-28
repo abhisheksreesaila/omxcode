@@ -130,6 +130,9 @@ FEATURES = [
     ("Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)", "SystemAsks.haptic(style): light, medium, heavy, success, warning, error", r"(?!)", "phonecheck"),
     ("Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)", "write_file(path, bytes) · write_text(path, text) · ensure_dir(path) -> Bool", r"(?!)", "phonecheck"),
     ("HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)", "the same Request; Apple builds send through AppleTransport", r"(?!)", "phonecheck"),
+    # goal 88: a travel app on a real iPhone (examples/trips)
+    ("Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")", "read_text(path) -> String · read_bytes(path) -> List[UInt8] · data_dir(app) -> String", r"(?!)", "trips"),
+    ("App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)", "log(text)", r"(?!)", "trips"),
 ]
 
 # Library features no host draws (pure Mojo over a C library): their state per host, set by hand from what ran
@@ -166,7 +169,10 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            "Media store (mojoui.mediastore: pictures by SHA-256 in media/, the web app's rules: as they came, or 1400 px JPEG/PNG)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            "JPEG encoder (mojoui.jpeg, plain Mojo: the same bytes on every platform)": {"Linux (GTK)": "✅", "Mac (AppKit)": "🔨"},
            "Vector PDF (mojoui.pdfwriter: a Painter; shapes as paths, words from their glyph outlines with ToUnicode, pictures)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
-           "Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"}}
+           "Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
+           # goal 88 (tests/test_devicefile; docs/goals/88-check.py M3, M4, M5 raise the rest as they run)
+           "Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": {"Linux (GTK)": "✅"},
+           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅"}}
 
 # Composites a check runs on a host where no example in RUN_ON[host] reaches them (RUN_ON's Mac list is empty: the Mac
 # checks run single apps over scripts/mac-ssh): (module, host) → the check that runs it there. Set by hand and narrow:
@@ -462,7 +468,9 @@ UNPROVEN = {("Linux (GTK)", "File picker"): "the checks hand the path in with th
 
 
 # What a reader should know about a feature row beyond its cells (limits, not states).
-NOTES = {"HTTP requests (effects; replies as Events)":
+NOTES = {"Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": "goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it",
+         "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": "goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read",
+         "HTTP requests (effects; replies as Events)":
              "goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but "
              "only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the "
              "iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and "
