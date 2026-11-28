@@ -430,9 +430,11 @@ def m5t():
         problems.append("scripts/iphone-trips has no name-stripping sed")
     else:
         import subprocess
-        out = subprocess.run(["sed", "-E", m[1]], input=RAW_LINE + "\n", capture_output=True, text=True).stdout
-        if "Ada" in out or not out.startswith("Nov 28 10:00:01 iPhone TripsMojo(Foundation)[812]"):
-            problems.append(f"the wizard's sed leaves the device name or breaks the line: {out!r}")
+        for raw, want in ((RAW_LINE, "Nov 28 10:00:01 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: ready"),
+                          ("Dec  3 09:05:01 Ada Lovelace's iPhone 15 TripsMojo[123] <Notice>: TRIPS: tab Map", "Dec  3 09:05:01 iPhone TripsMojo[123] <Notice>: TRIPS: tab Map")):
+            out = subprocess.run(["sed", "-E", m[1]], input=raw + "\n", capture_output=True, text=True).stdout
+            if "Ada" in out or not out.startswith(want):
+                problems.append(f"the wizard's sed leaves the device name or breaks the line: {out!r}")
     return ("FAIL" if problems else "PASS"), "; ".join(problems) or "a good log passes; a failed crash read, a crash, no relaunch, a failed forecast, a missing tab and a non-iPhone fail; the wizard's sed strips the device name"
 
 

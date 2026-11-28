@@ -1,7 +1,7 @@
 # Goal 88 report: a real travel app on a real iPhone (2026-11-28)
 
 Base 8b8f0653 (goal 84), branch `goal-88-iphone-trips`, worktree `../mojo-ui-g88`. Contract: `docs/goals/88.md`.
-Proof: `scripts/check 88` (`docs/goals/88-check.py`). Decisions D-9101–D-9111.
+Proof: `scripts/check 88` (`docs/goals/88-check.py`). Decisions D-9101–D-9113.
 
 **The question (owner):** can omxcode make a travel app that runs on a real iPhone, independent of GitAway's web code?
 **Answer so far:** yes on everything a machine can prove alone (Linux, the web, the iOS Simulator through UIKit's real
@@ -14,7 +14,8 @@ host with real HTTPS). The physical phone is one owner step away (M5); nothing f
 | M3 GTK and the web, 390×844 | PASS | four equal tabs (97–98 px, 56 tall), 3 days and 9 stops, the map 358 px wide with its route in the accent, the weather's numbers exactly the served ones, packing restored on a second launch |
 | M4 iOS Simulator (owner's M4, iPhone 18 Pro, iOS 27.2) | PASS | real `api.open-meteo.com` 200 with 3 days (17/12, 19/12, 16/10 °C), map 370 pt, packing restored after relaunch from the container's Library/Application Support, 10 applog lines read back from the unified log, 4 UIKit screenshots |
 | M5 The owner's physical iPhone | BLOCKED | owner: plug the iPhone into this Linux PC by USB, unlock it, run `scripts/iphone-trips` (Apple ID sign-in once, then tap through the four tabs) |
-| M6 Report and review | PASS when the reviewer line below says PASS | this report, EXPERIMENTS.md, D-9101–D-9111 |
+| M5T M5's parser on fixtures (added after review) | PASS | a good phone log passes, six bad ones fail, the wizard strips the phone's name |
+| M6 Report and review | PASS | this report, EXPERIMENTS.md, D-9101–D-9113, reviewer below |
 
 ![The app on the iOS Simulator: Days, Map, Weather, Packing](88/sim-strip.png)
 
@@ -44,4 +45,4 @@ stops, photos), sign-in on the phone (goal 86's passkeys, needs a paid Apple dev
 (`mojoui.tripmap` exists; on iPhone it needs a tile fetch through NSURLSession and testing), photos (goal 85's camera),
 and push for invites (goal 87). Android needs TLS first (goal 84's limit).
 
-Reviewer: pending
+Reviewer: PASS (a fresh reviewer, round 2, over 8b8f0653..ec4d203f; round 1 NEEDS WORK: the phone log kept the device name and a failed crash read counted as 0, fixed in D-9112, D-9113)

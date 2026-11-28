@@ -290,7 +290,7 @@ stage "Save and judge"
   echo "CRASHES: $CRASHES"
   # each line as idevicesyslog prints it, the phone's name (often a person's name) replaced by "iPhone":
   # "Nov 28 00:10:01 <device name> TripsMojo(Foundation)[1234] <Notice>: TRIPS: …" → "Nov 28 00:10:01 iPhone TripsMojo(…"
-  grep 'TRIPS:' "$RAW" | sed -E 's/^([A-Z][a-z]{2} +[0-9]+ [0-9:]+) .* (TripsMojo[([])/\1 iPhone \2/' || true
+  grep 'TRIPS:' "$RAW" | sed -E 's/^([A-Z][a-z]{2} +[0-9]+ [0-9:]+) .* (TripsMojo(\([^)]*\))?\[[0-9]+\] <)/\1 iPhone \2/' || true
 } > "$LOG"
 say "Saved $LOG (no device name, Apple ID or phone number in it)."
 scripts/check 88 M5 || true
