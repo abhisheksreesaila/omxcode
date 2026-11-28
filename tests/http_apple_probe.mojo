@@ -5,7 +5,7 @@
 #   FACT new_bytes_per_request <n>   FACT old_bytes_per_request <n>   (malloc_zone_statistics' size_in_use, all zones)
 # Then the risky paths (goal 84 review), each with what it kept per request: 100 GETs to PROBE_HANG_URL (a server that
 # accepts and never answers: each times out at 300 ms and is cancelled), 400 to PROBE_REFUSED_URL (nothing listening), and a
-# burst of 1600 (each after a warm-up of its own kind) on the global concurrent queue (dispatch_apply_f): FACT timeout_ok / refused_ok / burst_ok and *_bytes_per_request.
+# burst of 3200, five rounds (each after a warm-up of its own kind) on the global concurrent queue (dispatch_apply_f): FACT timeout_ok / refused_ok / burst_ok and *_bytes_per_request.
 # Env: PROBE_URL (default http://127.0.0.1:8765/), PROBE_N (200; the check asks 1000), PROBE_WARM (20), PROBE_HANG_URL, PROBE_REFUSED_URL.
 
 from std.ffi import external_call, c_int
@@ -150,10 +150,6 @@ def base_burst_one(ctx: Int, i: Int) abi("C"):
     Pointer[Int, MutUntrackedOrigin](unsafe_from_address=statuses + 8 * i)[] = base_send(getenv("PROBE_URL", "http://127.0.0.1:8765/"), one, b, sm)
 
 
-def median3(a: Int, b: Int, c: Int) -> Int:
-    return max(min(a, b), min(max(a, b), c))
-
-
 def round_of(kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 0, sem: Int = 0) -> Tuple[Int, Int]:
     """One round of a case, after the run loop settles: (requests that went as they should, bytes kept per request).
     kind: 0 GETs through AppleTransport, 1 the acid test's block on one shared session, 2 timeouts (cancelled), 3 refused,
@@ -190,16 +186,26 @@ def round_of(kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 
     return (ok, (in_use() - before) // n)
 
 
-def run_case(name: String, kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 0, sem: Int = 0):
+def median(var xs: List[Int]) -> Int:
+    sort(xs)
+    return xs[len(xs) // 2]
+
+
+def run_case(name: String, kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 0, sem: Int = 0, rounds: Int = 3):
     """Three rounds after a warm-up of the same kind; the median of the rounds is what a request keeps (a real leak shows in
     every round, noise flips sign: goal 84 review)."""
     _ = round_of(kind, url, max(n // 10, 5), one, slots, block, sem)  # (warm-up: one-time growth isn't per request)
-    var r1 = round_of(kind, url, n, one, slots, block, sem)
-    var r2 = round_of(kind, url, n, one, slots, block, sem)
-    var r3 = round_of(kind, url, n, one, slots, block, sem)
-    print("FACT " + name + "_ok " + String(r1[0] + r2[0] + r3[0]), flush=True)
-    print("FACT " + name + "_rounds " + String(r1[1]) + "," + String(r2[1]) + "," + String(r3[1]), flush=True)
-    print("FACT " + name + "_bytes_per_request " + String(median3(r1[1], r2[1], r3[1])), flush=True)
+    var oks = 0
+    var kept = List[Int]()
+    var said = String("")
+    for k in range(rounds):
+        var r = round_of(kind, url, n, one, slots, block, sem)
+        oks += r[0]
+        kept.append(r[1])
+        said += ("," if k > 0 else "") + String(r[1])
+    print("FACT " + name + "_ok " + String(oks), flush=True)
+    print("FACT " + name + "_rounds " + said, flush=True)
+    print("FACT " + name + "_bytes_per_request " + String(median(kept^)), flush=True)
 
 
 @export("mojo_entry")
@@ -213,14 +219,14 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
     print("PROBE: " + String(n) + " GETs a round of " + url, flush=True)
     var config = msg(cls("NSURLSessionConfiguration"), "ephemeralSessionConfiguration")
     var one = msg(msg(cls("NSURLSession"), "sessionWithConfiguration:", config), "retain")
-    var slots = List[Int](length=max(n, 1600), fill=0)
+    var slots = List[Int](length=max(n, 3200), fill=0)
     var at = Int(slots.unsafe_ptr())
     var sem = external_call["dispatch_semaphore_create", Int](0)
     var cell = unsafe_alloc[Int](1)  # (made once, kept: the control allocates nothing per request)
     cell.unsafe_write(sem)
     var block = data_block(_base_done, "v32@?0@8@16@24", Int(cell))
-    run_case("base", 5, url, n, one, at, block, sem)
-    run_case("new", 0, url, n, one, at)
+    run_case("base", 5, url, n, one, at, block, sem, rounds=5)  # (five rounds: three swung ±35 B a request)
+    run_case("new", 0, url, n, one, at, rounds=5)
     run_case("old_block", 1, url, n, one, at)
     _ = measure(url, n, 20, True)  # (the acid test's whole way, a session and a block per request: one round, for scale)
     var hang = getenv("PROBE_HANG_URL", "")
@@ -229,16 +235,16 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
     var refused = getenv("PROBE_REFUSED_URL", "")
     if refused != "":
         run_case("refused", 3, refused, 400, one, at)
-    run_case("burst", 4, url, 1600, one, at)
+    run_case("burst", 4, url, 3200, one, at, rounds=5)  # (five rounds of 3,200: its rounds swung ±30 B at 1,600)
     # the controls for the three risky paths: the same requests with nothing of ours allocated per request
     if hang != "":
         run_case("base_timeout", 6, hang, 100, one, at, block, sem)
     if refused != "":
         run_case("base_refused", 7, refused, 400, one, at, block, sem)
-    var statuses = List[Int](length=1600, fill=0)
-    var blocks = List[Int](length=1600, fill=0)
-    var sems = List[Int](length=1600, fill=0)
-    for i in range(1600):  # (made once, before every round: a block and a semaphore per slot)
+    var statuses = List[Int](length=3200, fill=0)
+    var blocks = List[Int](length=3200, fill=0)
+    var sems = List[Int](length=3200, fill=0)
+    for i in range(3200):  # (made once, before every round: a block and a semaphore per slot)
         sems[i] = external_call["dispatch_semaphore_create", Int](0)
         var c = unsafe_alloc[Int](1)
         c.unsafe_write(sems[i])
@@ -248,7 +254,7 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
     ctx[1] = Int(blocks.unsafe_ptr())
     ctx[2] = Int(sems.unsafe_ptr())
     ctx[3] = one
-    run_case("base_burst", 8, url, 1600, one, at, Int(ctx.unsafe_ptr()), 0)
+    run_case("base_burst", 8, url, 3200, one, at, Int(ctx.unsafe_ptr()), 0, rounds=5)
     _ = len(statuses)
     _ = len(blocks)
     _ = len(sems)
