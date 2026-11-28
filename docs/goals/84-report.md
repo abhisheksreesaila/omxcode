@@ -5,9 +5,22 @@ Proof: `scripts/check 84` (`docs/goals/84-check.py`). Decisions D-9001–D-9018.
 
 | Milestone | Result | Evidence |
 |---|---|---|
-__TABLE__
+| M1 Land the fixes, build every target | PASS | `tests/test_hold.mojo` 8/8; decisions lint; libc lint: 0 findings in the 17 mojoui files touched; `mojo precompile mojoui`; `scripts/build.sh hello\|phonecheck linux\|web\|mac\|ios\|sim\|android` 12/12; iOS/sim imports 32, Mac 64, 0 unresolved against `apple/sdk/*.tbd`; runtime symbols all stood in; APK has both ABIs and the new JNI exports |
+| M2 Paper cuts | PASS | `http_apple`: one session, a delegate registered once, no block or session per request (source); the reveal canvas 358 px on GTK and the web at 390 (was 112 px on the web); hello/layout/gallery web pages and hello/layout/gallery/todo geometry identical to the base's; GTK hello and layout up; UIKit `MOJOUI_TEST` driver |
+| M2M Mac leak probe | PASS | owner's M4, malloc in use 8 s after each round, median of 5 rounds, beyond a control that allocates nothing of ours: 1,000 GETs 4 B, 200 timeouts (our cancel path) 24 B, 400 refusals 7 B, 3,200 concurrent 4 B per request (bar 40 B); the acid test's block ~190 B beyond its control |
+| M3 phonecheck | PASS | 262 lines, no game words; TabBar, Hold (reveal, 0.6 s confirm, cancel), Http + `App.every`, devicefile PNG, haptic, share; six platforms |
+| M4 GTK + web, 390×844 | PASS | same `MOJOUI_TEST` steps: reveal while held (blue pixels) and re-sealed, a ~100 ms tap refused, a 0.9 s hold confirmed once at ~0.6 s, HTTP 200, the clock ticking, a valid 120×80 PNG, tabs equal (97–98 px, 56 tall) |
+| M4A Android emulator | PASS | Android 16: a 1.5 s adb long-press revealed (pixels) and re-sealed, a tap refused, a 1.3 s press confirmed once, the clock ticking (the new effects loop), the PNG written in the app's cache and read back valid, share answered "not on Android yet"; goal 7's Android M2–M5 (hello, gallery, todo, layout vs GTK) still pass |
+| M4M owner's Mac | PASS | iOS Simulator (iPhone 18 Pro, iOS 27.2) driven by `SIMCTL_CHILD_MOJOUI_TEST` through UIKit's host: reveal/seal (pixels from the app's own screenshots), refused tap, confirm at ~605 ms, `https://example.com` 200 via NSURLSession, ticking clock, PNG, share sheet presented (UIKit's `PRESENTED:` and the picture) and answered "shown"; the Linux-made AppKit build: https 200, ticks, PNG, nothing left on the Desktop |
+| M5 Docs and review | PASS | components.md current (iPhone ✅ for Text, Button, VStack, HStack, Scroll, Canvas, TabBar, press and hold, timers, HTTP, device files, NSURLSession; haptics 🔨), EXPERIMENTS.md, D-9001–D-9022, this report, goals 85–87 drafted |
 
-__REVIEW__
+Reviewer: PASS (a fresh `reviewer` subagent over b03d81c9..HEAD, round 3, after two NEEDS WORK rounds; its should-fixes and
+two follow-up reviews of the changes after it, both PASS, are in D-9015 and D-9018–D-9022). Rounds 1 and 2 found the asks applied
+under the change that made them, Android's Scroll span reaching non-stacks, a second finger ending a hold, a timeout probe that
+never reached our cancel path, text-only web goldens and an unanchored reviewer check; each was fixed and re-proved.
+
+Not fixed (stated): no physical iPhone; no TLS on Android; multi-finger rules not driven; drawing apps not run on the Simulator;
+the web's asks unanswered; `http_apple.stream()` not piece by piece; two narrow share races (D-9022).
 
 ## What landed
 
@@ -22,7 +35,7 @@ Darwin `__error()` / bionic `__errno()`; `_darwin()` and `MOJOUI_ANDROID` where 
 **Paper cuts fixed** (M2):
 - `http_apple` keeps no memory of its own per request: one session per process, a delegate class registered once, each
   task's reply as an associated object (D-9005). Measured on the M4 by `tests/http_apple_probe.mojo` (D-9017: malloc in use
-  8 s after each round, five rounds a case, beyond a control that allocates nothing of ours): see M2M. Its floor is ~40 B a
+  8 s after each round, five rounds a case (three for the old block), beyond a control that allocates nothing of ours): see M2M. Its floor is ~40 B a
   request, so it rules out the acid test's ~155 B block, not an object of a few dozen bytes.
 - A `Scroll`'s stack content spans the scroll on the web, Android and UIKit, as on GTK (D-502, D-9006, D-9009). phonecheck's
   canvas measured 112 px of 390 on the web with the base's `web.py`, 111 dp on Android and 288 of 402 pt on the iPhone

@@ -963,7 +963,7 @@ struct UIKitHost[A: App](Movable):
                 self.answer(a.msg, "no window to show it on", self_addr)
                 return
             # (answered from the presentation's completion: a share sheet presents asynchronously, once its remote view is ready,
-            # so presentedViewController is still empty here; a refused presentation never completes, and says nothing)
+            # so presentedViewController is still empty here; a refused presentation never completes: shareTimeout: answers it)
             if self.share_msg != 0:  # (a share still waiting: displaced, it hears so rather than nothing)
                 var waiting = self.share_msg
                 self.share_msg = 0
