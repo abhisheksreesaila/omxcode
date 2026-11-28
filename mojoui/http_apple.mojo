@@ -179,7 +179,7 @@ struct AppleTransport(Transport):
         if external_call["dispatch_semaphore_wait", Int](sem, within) != 0:
             _ = msg(task, "cancel")
             _ = external_call["dispatch_semaphore_wait", Int](sem, UInt64(FOREVER))
-            if reply[].status == 0:  # (cancelled before any reply: its error is NSURLErrorCancelled; say why instead)
+            if reply[].status == 0 and (reply[].error == "" or "(NSURLError -999)" in reply[].error):  # (our cancel: say why; a real error that landed first stays)
                 reply[].error = "timed out after " + String(req.timeout_ms) + " ms"
         external_call["dispatch_release", NoneType](sem)
         var got = reply.unsafe_take_pointee()

@@ -57,7 +57,9 @@ our own, so the Simulator and Mac runs are the real-SDK evidence).
   through a finger (synthesizing a `UITouch` needs private API). The Simulator has no taptic engine: the haptic generators
   are called, nothing can be felt.
 - Android has no TLS: phonecheck's `https://` GET is refused there (the refusal reaching `update()` proves the reply path).
-- `http_apple.stream()` still delivers SSE at the end, not piece by piece.
+- `http_apple.stream()` still delivers SSE at the end, not piece by piece, and on Apple a stream's timeout bounds the whole
+  exchange (30 s by default), not its longest silence: a long SSE reply is cut there and its partial body dropped
+  (docs/http.md, Limits). Long streams on iPhone need a long timeout until `didReceiveData:` delivers pieces.
 - The libc lint fails at the base in files this goal leaves alone (D-9014); goal 84 adds no finding.
 - The multi-finger rules (UIKit's first/last finger, Android's late finger-up and ACTION_CANCEL, UIKit's touchesCancelled)
   aren't driven by any step: simctl and `adb shell input` have no second finger. The owner's phone test.

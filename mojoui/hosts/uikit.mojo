@@ -156,6 +156,9 @@ struct UIKitHost[A: App](Movable):
     var toast_claimed: Bool
     var commands: Int  # NSArray of UIKeyCommands for the screen's shortcuts (the root controller returns it)
     var fx_due: Int  # when the effectsDue: call is set for (µs, now_ns clock), -1: none (Soak Mission × omxcode)
+    var answering: Bool  # answering a system ask: one its answer makes isn't answered (goal 84 review)
+    var share_msg: Int  # the share ask waiting for UIKit to finish presenting its sheet (0: none)
+    var presented: Int  # the presentation's completion block, made once per host: answers share_msg "shown"
     var steps: List[String]  # MOJOUI_TEST: the steps, run one by one on testStep: (goal 84 M2)
     var step_at: Int
     var lift_node: Int  # a holdat: step's canvas, lifted on the next testStep: (-1: none)
@@ -189,6 +192,9 @@ struct UIKitHost[A: App](Movable):
         self.toast_claimed = False
         self.commands = 0
         self.fx_due = -1
+        self.answering = False
+        self.share_msg = 0
+        self.presented = 0
         self.steps = List[String]()
         self.step_at = 0
         self.lift_node = -1
@@ -776,7 +782,7 @@ struct UIKitHost[A: App](Movable):
                     _ = msg(child, "setContentHuggingPriority:forAxis:", Float32(1), 1 if vertical else 0)
                 # stretch across: the stack minus its padding. A Scroll spans its column too, as on GTK and the web (D-502): it
                 # sat at its preferred 320 pt in the middle of a 402 pt phone, its content with it (goal 84, D-9009)
-                if (cn.fills or (vertical and cn.kind == SCROLL)) and node.align_items != STRETCH:
+                if (cn.fills or (vertical and cn.kind == SCROLL and cn.w == 0 and cn.max_w == 0)) and node.align_items != STRETCH:
                     var side = "widthAnchor" if vertical else "heightAnchor"
                     var inset = Float64(2 * (node.pad_h if vertical else node.pad_v))
                     _ = msg(msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset), "setActive:", 1)
@@ -954,20 +960,23 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(sheet, "release")
                 self.answer(a.msg, "no window to show it on", self_addr)
                 return
-            _ = msg(top, "presentViewController:animated:completion:", sheet, 1, 0)
-            var up = msg(top, "presentedViewController") == sheet  # (UIKit took it: refused while another presentation runs)
+            # (answered from the presentation's completion: a share sheet presents asynchronously, once its remote view is ready,
+            # so presentedViewController is still empty here; a refused presentation never completes, and says nothing)
+            self.share_msg = a.msg
+            _ = msg(top, "presentViewController:animated:completion:", sheet, 1, self.presented)
             _ = msg(sheet, "release")  # (presenting retains it; ours came from alloc/init)
-            self.answer(a.msg, "shown" if up else "couldn't be shown now", self_addr)
             return
         if a.kind == ASK_FULLSCREEN:
             return
         self.answer(a.msg, "not on iPhone yet: " + a.kind_name(), self_addr)
 
     def answer(mut self, message: Int, text: String, self_addr: Int):
-        if message == 0:
+        if message == 0 or self.answering:  # (an answer that asks again isn't answered: no endless loop, as on Android)
             return
+        self.answering = True
         var d = self.rt.dispatch(Event(message, text, 0))
         self.apply(d, self_addr)
+        self.answering = False
 
     # ---------- MOJOUI_TEST: the steps drive UIKit's own host (goal 84 M2, D-9008) ----------
     # GTK's words (tap:Label[@n], pressat:K=fx,fy, liftat:K=fx,fy, holdat:K=fx,fy,ms, wait:ms, shot:/path.png, tags:[prefix],
@@ -1584,6 +1593,15 @@ def on_effects_due[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     host[].apply(d, addr)
 
 
+def on_share_presented[A: App](block: Int) abi("C"):
+    """UIKit finished presenting the share sheet: the share ask hears "shown" (goal 84 review)."""
+    var addr = block_data(block)
+    var host = host_at[A](addr)
+    var m = host[].share_msg
+    host[].share_msg = 0
+    host[].answer(m, "shown", addr)
+
+
 def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     """The next MOJOUI_TEST step (goal 84)."""
     var addr = msg(number, "longLongValue")
@@ -1929,6 +1947,7 @@ def scene_will_connect[A: App](delegate: Int, cmd: Int, scene: Int, session: Int
     host[].target = delegate
     host[].choose = global_block(on_choose[A], "v16@?0@8")  # void (^)(UIAction *)
     host[].pick = global_block(on_pick_item[A], "v16@?0@8")
+    host[].presented = data_block(on_share_presented[A], "v8@?0", addr)  # void (^)(void), once per host
     register_fonts()
     host[].window = msg(msg(cls("UIWindow"), "alloc"), "initWithWindowScene:", scene)  # kept for the app's life
     _ = msg(host[].window, "setTag:", addr)  # (the root controller finds its host through it: keyCommands)
