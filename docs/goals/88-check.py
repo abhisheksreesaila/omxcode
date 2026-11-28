@@ -159,10 +159,11 @@ def m2():
 def flow_steps(shots, host):
     d = f"{shots}/{host}"
     return ("wait:1500;tags:;" f"shot:{d}-days.png;tap:Map;wait:500;tags:map;shot:{d}-map.png;"
-            f"tap:Weather;wait:2500;shot:{d}-weather.png;tap:Packing;tap:Passport;wait:300;shot:{d}-packing.png;quit")
+            f"tap:Weather;wait:2500;shot:{d}-weather.png;tap:Packing;tap:Passport;wait:300;shot:{d}-packing.png")  # (no quit: the web driver has none; GTK ends with the steps)
 
 
-RELAUNCH_STEPS = "wait:1500;quit"
+RELAUNCH_STEPS = "wait:1500"
+SIM_RELAUNCH = "wait:1500;quit"  # (UIKit stays open until told)
 
 
 def judge_flow(out, weather_numbers=True):
@@ -303,7 +304,7 @@ def m4():
         g84.ssh(f"mkdir -p {MAC_DIR}")
         if g84.scp([str(sim_zip)], f"{g84.MAC}:{MAC_DIR}/").returncode != 0:
             return "BLOCKED", "Mac unreachable (copy failed)"
-        r = g84.ssh("bash -s", 600, stdin=SIM_SCRIPT.format(dir=MAC_DIR, steps=SIM_STEPS, relaunch=RELAUNCH_STEPS, bundle=BUNDLE))
+        r = g84.ssh("bash -s", 600, stdin=SIM_SCRIPT.format(dir=MAC_DIR, steps=SIM_STEPS, relaunch=SIM_RELAUNCH, bundle=BUNDLE))
         sim = r.stdout + r.stderr
         (OUT / "m4-sim.txt").write_text(sim)
         got = OUT / "sim"
