@@ -4,6 +4,14 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-11-28: Goal 88: a real travel app on a real iPhone (branch goal-88-iphone-trips, from 8b8f0653)
+- **Setup.** Owner: "do an iPhone app independent of everything and see if it's even able to." `examples/trips`: one sample trip (Lisbon, 3 days, 9 stops) on four tabs (Days, Map, Weather from Open-Meteo, Packing saved on the device), 304 lines, omxqua.
+- **Worked.** `scripts/check 88`: M1–M4 PASS. GTK and the web at 390×844 (weather numbers exact against a stand-in, packing restored on a second launch); the iOS Simulator on the owner's M4 through UIKit's host: real `api.open-meteo.com` 200, packing restored after relaunch, the app's lines read back from the Simulator's unified log. iPhone binary: 36 imports, 0 unresolved.
+- **New in mojoui.** `applog` (print + NSLog, so a physical phone's console shows an app), `devicefile.read_text`/`read_bytes`/`data_dir`, `MapView.planned()`; UIKit follows GTK's text rules (D-9110).
+- **Broke, then fixed.** Rows centred and captions near-invisible on UIKit (the checks passed; the pictures caught it); the checker assumed omxqua's accent was a colour (it's the ink, D-9107) and misread macOS's padded `wc -l`.
+- **KGEN / symbol audit.** trips' iPhone object needs the same 4 runtime stand-ins (`KGEN_CompilerRT_AlignedAlloc`, `AlignedFree`, `GetStackTrace`, `fprintf`): no new KGEN symbol.
+- **Not done.** The physical iPhone (M5: owner runs `scripts/iphone-trips`); one unexplained forecast timeout in six fresh Simulator installs (D-9111). Report: docs/goals/88-report.md.
+
 ## 2026-11-27: Goal 84: phone foundations, the first real iPhone and Android runtime (branch goal-84-phone-foundations, from b03d81c9)
 - **Setup.** The Soak Mission acid test (splash, `docs/omxcode-iphone-experiment.md`) built a 1,609-line phone app on omxcode and needed 14 framework fixes to run on iPhone and Android at all. This goal lands them (its patch, D-9001), fixes what it left, and proves every phone foundation with `examples/phonecheck` on six targets: `scripts/check 84`.
 - **Worked.** `scripts/build.sh hello|phonecheck linux|web|mac|ios|sim|android`: 12/12. The **first UIKit run driven by `MOJOUI_TEST`**: phonecheck in the iOS Simulator (iPhone 18 Pro, iOS 27.2, the owner's M4, `SIMCTL_CHILD_MOJOUI_TEST`) through UIKit's own host: the card revealed while held and sealed after (pixels read from the app's own screenshots), a 102 ms tap refused, a 0.9 s hold confirmed at ~0.6 s with the finger down, `https://example.com` 200 through the Mojo NSURLSession transport, the `App.every` clock ticking, a PNG written, the share sheet shown, 6 UIKit screenshots back. Android emulator: adb long-presses reveal and confirm, a tap is refused, the clock ticks, the PNG is written in the app's cache. GTK and the web at 390×844: the same steps, the same facts.
