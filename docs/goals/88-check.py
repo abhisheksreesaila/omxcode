@@ -353,7 +353,11 @@ def m5():
     if not log.exists():
         return "BLOCKED", ("owner: plug the iPhone into this Linux PC by USB, unlock it, then run `scripts/iphone-trips` "
                            "and follow it (Apple ID sign-in once, then tap through the four tabs)")
-    text = log.read_text(errors="replace")
+    return judge_phone(log.read_text(errors="replace"))
+
+
+def judge_phone(text):
+    """M5's verdict on a phone log (scripts/iphone-trips' format); M5T runs it on fixtures first."""
     problems = []
     dev = re.search(r"^DEVICE: (.*)$", text, re.M)
     if not dev or "iPhone" not in dev[1]:
@@ -388,6 +392,50 @@ def m5():
     return ("FAIL" if problems else "PASS"), "; ".join(problems) or facts
 
 
+# ---------------------------------------------------------------- M5T: M5's parser on fixtures (added after review, D-9112)
+
+PHONE_OK = """DEVICE: iPhone17,2 iOS 26.1
+WHEN: 2026-11-28T10:00:00-08:00
+CRASHES: 0
+Nov 28 10:00:01 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: ready days=3 stops=9 packed=0/8
+Nov 28 10:00:02 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: weather 200 days=3 17/12 19/12 16/10
+Nov 28 10:00:05 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: tab Map
+Nov 28 10:00:06 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: map drawn stops=9 1110x900
+Nov 28 10:00:09 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: tab Weather
+Nov 28 10:00:12 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: tab Packing
+Nov 28 10:00:13 iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: packed 1/8 saved (Passport)
+Nov 28 10:00:30 iPhone TripsMojo(Foundation)[845] <Notice>: TRIPS: restored 1/8 from /var/mobile/Containers/Data/Application/X/Library/Application Support/trips/packing.txt
+Nov 28 10:00:30 iPhone TripsMojo(Foundation)[845] <Notice>: TRIPS: ready days=3 stops=9 packed=1/8
+"""
+RAW_LINE = "Nov 28 10:00:01 Ada's iPhone TripsMojo(Foundation)[812] <Notice>: TRIPS: ready days=3 stops=9 packed=0/8"
+
+
+def m5t():
+    problems = []
+    v, why = judge_phone(PHONE_OK)
+    if v != "PASS":
+        problems.append(f"a good log judged {v}: {why}")
+    for name, bad in (("crash read failed", PHONE_OK.replace("CRASHES: 0", "CRASHES: unknown")),
+                      ("a crash", PHONE_OK.replace("CRASHES: 0", "CRASHES: 1")),
+                      ("no relaunch", "\n".join(l for l in PHONE_OK.splitlines() if "[845]" not in l)),
+                      ("weather failed", PHONE_OK.replace("weather 200 days=3 17/12 19/12 16/10", "weather failed 0 timed out after 15000 ms")),
+                      ("a tab missing", PHONE_OK.replace("TRIPS: tab Map", "TRIPS: tab Days")),
+                      ("not a phone", PHONE_OK.replace("DEVICE: iPhone17,2", "DEVICE: iPad14,1"))):
+        if judge_phone(bad)[0] != "FAIL":
+            problems.append(f"{name}: not failed")
+    # the wizard's own name-stripping sed, as scripts/iphone-trips runs it
+    src = (ROOT / "scripts/iphone-trips").read_text()
+    m = re.search(r"sed -E '([^']+)'", src)
+    if not m:
+        problems.append("scripts/iphone-trips has no name-stripping sed")
+    else:
+        import subprocess
+        out = subprocess.run(["sed", "-E", m[1]], input=RAW_LINE + "\n", capture_output=True, text=True).stdout
+        if "Ada" in out or not out.startswith("Nov 28 10:00:01 iPhone TripsMojo(Foundation)[812]"):
+            problems.append(f"the wizard's sed leaves the device name or breaks the line: {out!r}")
+    return ("FAIL" if problems else "PASS"), "; ".join(problems) or "a good log passes; a failed crash read, a crash, no relaunch, a failed forecast, a missing tab and a non-iPhone fail; the wizard's sed strips the device name"
+
+
 # ---------------------------------------------------------------- M6
 
 def m6():
@@ -414,7 +462,7 @@ def m6():
     return ("FAIL" if problems else "PASS"), "; ".join(problems) or f"report with reviewer PASS, EXPERIMENTS.md, {len(ids)} decisions"
 
 
-ALL = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6}
+ALL = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5T": m5t, "M5": m5, "M6": m6}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

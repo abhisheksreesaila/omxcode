@@ -34,5 +34,7 @@ def main() raises:
     var xdg = environment("XDG_DATA_HOME", "")
     var want = (xdg + "/trips") if xdg != "" else (environment("HOME", "") + "/.local/share/trips")
     ok = check("data_dir on Linux", d == want, d) and ok
-    log("APPLOG: a line % with a percent")  # (Linux: printed only; the % survives untouched)
+    log("APPLOG: printed only on Linux (a % kept)")  # (no assertion: NSLog is Apple-only; goal 88 M4 reads it back from the Simulator's unified log)
     print("DEVICEFILE TESTS PASS" if ok else "DEVICEFILE TESTS FAIL")
+    if not ok:
+        raise Error("devicefile tests failed")

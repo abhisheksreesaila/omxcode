@@ -255,7 +255,7 @@ pause "Press Enter when the app is installed and trusted"
 
 stage "Use it (this PC is reading the phone's console)"
 : > "$RAW"
-idevicesyslog --process TripsMojo > "$RAW" 2>&1 &
+idevicesyslog --no-colors --process TripsMojo > "$RAW" 2>&1 &
 SYSLOG_PID=$!
 trap 'kill $SYSLOG_PID 2>/dev/null || true' EXIT
 say "On the iPhone, open 'TripsMojo', then:"
@@ -274,8 +274,12 @@ pause
 
 stage "Crash reports"
 CR=$(mktemp -d)
-idevicecrashreport -e -k "$CR" >/dev/null 2>&1 || warn "couldn't read crash reports (counted as unknown)"
-CRASHES=$(find "$CR" -iname 'TripsMojo*' | wc -l)
+if idevicecrashreport -e -k "$CR" >/dev/null 2>&1; then
+  CRASHES=$(find "$CR" -iname 'TripsMojo*' | wc -l | tr -d ' ')
+else
+  CRASHES=unknown  # (a failed read is not "no crashes": the checker fails on it)
+  warn "couldn't read crash reports: plug the phone back in and re-run this stage"
+fi
 say "TripsMojo crash reports on the phone: $CRASHES"
 pause
 
@@ -284,7 +288,9 @@ stage "Save and judge"
   echo "DEVICE: $(ideviceinfo -k ProductType 2>/dev/null) iOS $(ideviceinfo -k ProductVersion 2>/dev/null)"
   echo "WHEN: $(date -Iseconds)"
   echo "CRASHES: $CRASHES"
-  grep 'TRIPS:' "$RAW" || true
+  # each line as idevicesyslog prints it, the phone's name (often a person's name) replaced by "iPhone":
+  # "Nov 28 00:10:01 <device name> TripsMojo(Foundation)[1234] <Notice>: TRIPS: …" → "Nov 28 00:10:01 iPhone TripsMojo(…"
+  grep 'TRIPS:' "$RAW" | sed -E 's/^([A-Z][a-z]{2} +[0-9]+ [0-9:]+) .* (TripsMojo[([])/\1 iPhone \2/' || true
 } > "$LOG"
 say "Saved $LOG (no device name, Apple ID or phone number in it)."
 scripts/check 88 M5 || true

@@ -172,7 +172,7 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            "Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            # goal 88 (tests/test_devicefile; docs/goals/88-check.py M3, M4, M5 raise the rest as they run)
            "Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": {"Linux (GTK)": "✅", "Web": "✅", "iPhone (UIKit)": "✅"},
-           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅", "Web": "✅", "iPhone (UIKit)": "✅"}}
+           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅", "Web": "✅", "iPhone (UIKit)": "🔨"}}
 
 # Composites a check runs on a host where no example in RUN_ON[host] reaches them (RUN_ON's Mac list is empty: the Mac
 # checks run single apps over scripts/mac-ssh): (module, host) → the check that runs it there. Set by hand and narrow:
@@ -469,7 +469,7 @@ UNPROVEN = {("Linux (GTK)", "File picker"): "the checks hand the path in with th
 
 # What a reader should know about a feature row beyond its cells (limits, not states).
 NOTES = {"Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": "goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it; GTK and the web read it back after a second launch (88 M3), the iOS Simulator from the container's Library/Application Support after a relaunch (88 M4)",
-         "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": "goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read; 88 M4 reads trips' lines back from the iOS Simulator's unified log (log show); a physical iPhone is 88 M5",
+         "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": "goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read; 88 M4 reads trips' lines back from the iOS Simulator's unified log (log show); 🔨 on the iPhone until a physical phone's console shows them (88 M5)",
          "HTTP requests (effects; replies as Events)":
              "goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but "
              "only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the "

@@ -1,8 +1,9 @@
 # mojoui.devicefile (Soak Mission × omxcode): write and read a file and make a folder on every target, iPhone included. Mojo
 # 1.2's own file API (std.io open/write) and std.os.mkdir don't compile for iOS: they read errno through get_errno, which
 # the standard library refuses on that target. These call libc directly and answer with a Bool instead of raising.
-# creat() rather than open(): open's mode is a variadic argument, and arm64 Apple passes variadic arguments on the stack,
-# so a non-variadic call would hand it garbage permissions.
+# Writing uses creat() rather than open(): open's mode is a variadic argument, and arm64 Apple passes variadic arguments
+# on the stack, so a non-variadic call would hand it garbage permissions. Reading may call open(path, O_RDONLY) through
+# the same non-variadic pointer: both are fixed arguments (registers on every target) and O_RDONLY reads no mode.
 
 from std.ffi import external_call, c_int
 from std.memory import Pointer
