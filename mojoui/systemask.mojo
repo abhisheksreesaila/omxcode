@@ -8,6 +8,8 @@
 #   sys.save_file(SAVED, "Save the PDF", "Note.pdf")                        → Event(SAVED, text=path); the app writes it
 #   sys.print_pdf(PRINTED, "/tmp/note.pdf", "Garden plan")                  → Event(PRINTED, text="printed" | "cancelled" | why it failed)
 #   sys.share(SHARED, "/tmp/note.png")                                       → Event(SHARED, text="shown" | why not)
+#                                                                             (iPhone: "shown" once the sheet is up; "couldn't be shown now" if
+#                                                                             UIKit hasn't presented it 5 s later or another share displaced it)
 #   sys.full_screen(True)                                                    (no answer)
 #   sys.haptic("light" | "medium" | "heavy" | "success" | "warning")         (no answer; a tap felt on a phone: UIKit's
 #                                                                             UIImpactFeedbackGenerator; other hosts print it)

@@ -159,6 +159,7 @@ struct UIKitHost[A: App](Movable):
     var answering: Bool  # answering a system ask: one its answer makes isn't answered (goal 84 review)
     var share_msg: Int  # the share ask waiting for UIKit to finish presenting its sheet (0: none)
     var presented: Int  # the presentation's completion block, made once per host: answers share_msg "shown"
+    var share_ns: Int  # when share_msg was asked (now_ns): unpresented 5 s later, it hears "couldn't be shown now"
     var steps: List[String]  # MOJOUI_TEST: the steps, run one by one on testStep: (goal 84 M2)
     var step_at: Int
     var lift_node: Int  # a holdat: step's canvas, lifted on the next testStep: (-1: none)
@@ -195,6 +196,7 @@ struct UIKitHost[A: App](Movable):
         self.answering = False
         self.share_msg = 0
         self.presented = 0
+        self.share_ns = 0
         self.steps = List[String]()
         self.step_at = 0
         self.lift_node = -1
@@ -962,7 +964,14 @@ struct UIKitHost[A: App](Movable):
                 return
             # (answered from the presentation's completion: a share sheet presents asynchronously, once its remote view is ready,
             # so presentedViewController is still empty here; a refused presentation never completes, and says nothing)
+            if self.share_msg != 0:  # (a share still waiting: displaced, it hears so rather than nothing)
+                var waiting = self.share_msg
+                self.share_msg = 0
+                self.answer(waiting, "couldn't be shown now", self_addr)
             self.share_msg = a.msg
+            self.share_ns = Int(now_ns())
+            var modes = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
+            _ = msg(self.target, "performSelector:withObject:afterDelay:inModes:", sel("shareTimeout:"), ns_number(self_addr), Float64(5), modes)
             _ = msg(top, "presentViewController:animated:completion:", sheet, 1, self.presented)
             _ = msg(sheet, "release")  # (presenting retains it; ours came from alloc/init)
             return
@@ -1602,6 +1611,16 @@ def on_share_presented[A: App](block: Int) abi("C"):
     host[].answer(m, "shown", addr)
 
 
+def on_share_timeout[A: App](target: Int, cmd: Int, number: Int) abi("C"):
+    """A share sheet not presented 5 s after it was asked (UIKit refused it): the ask hears so, never nothing."""
+    var addr = msg(number, "longLongValue")
+    var host = host_at[A](addr)
+    if host[].share_msg != 0 and Int(now_ns()) - host[].share_ns >= 4_900_000_000:
+        var m = host[].share_msg
+        host[].share_msg = 0
+        host[].answer(m, "couldn't be shown now", addr)
+
+
 def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     """The next MOJOUI_TEST step (goal 84)."""
     var addr = msg(number, "longLongValue")
@@ -1998,6 +2017,7 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "boardPan:", on_board_pan[A], "v@:@")
     add_method(scene_delegate, "effectsDue:", on_effects_due[A], "v@:@")
     add_method(scene_delegate, "testStep:", on_test_step[A], "v@:@")
+    add_method(scene_delegate, "shareTimeout:", on_share_timeout[A], "v@:@")
     add_protocol(scene_delegate, "UIPopoverPresentationControllerDelegate")
     add_method(scene_delegate, "tableView:numberOfRowsInSection:", on_row_count[A], "q@:@q")
     add_method(scene_delegate, "tableView:cellForRowAtIndexPath:", on_row_cell[A], "@@:@@")

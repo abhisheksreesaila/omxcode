@@ -498,8 +498,8 @@ def m2m():
     (OUT / "probe.txt").write_text(r.stdout + r.stderr)
     f = {m[0]: int(m[1]) for m in re.findall(r"^FACT (\S+) (-?\d+)", r.stdout, re.M)}
     problems = []
-    # (each case: three rounds after a warm-up of its own kind, the median of the rounds per request; the worst case counts)
-    want_ok = {"base_ok": 5000, "base_timeout_ok": 300, "base_refused_ok": 1200, "base_burst_ok": 16000, "new_ok": 5000, "old_block_ok": 3000, "timeout_ok": 300, "refused_ok": 1200, "burst_ok": 16000}
+    # (each case: 5 rounds after a warm-up of its own kind (D-9021), the median of the rounds per request; the worst case counts)
+    want_ok = {"base_ok": 5000, "base_timeout_ok": 1000, "base_refused_ok": 2000, "base_burst_ok": 16000, "new_ok": 5000, "old_block_ok": 3000, "timeout_ok": 1000, "refused_ok": 2000, "burst_ok": 16000}
     bad_ok = {k: f.get(k, 0) for k, v in want_ok.items() if f.get(k, 0) != v}
     if bad_ok:
         problems.append(f"requests that didn't go as they should (want {want_ok}): {bad_ok}: {tail(r.stdout + r.stderr)}")
@@ -516,7 +516,7 @@ def m2m():
     if f.get("old_block_bytes_per_request", 0) - base < LEAK_OLD_MIN:
         problems.append(f"the old block's leak didn't show beyond the control ({f.get('old_block_bytes_per_request')} vs {base}): the probe can't tell")
     rounds = {k: re.search(rf"^FACT {k}_rounds (\S+)", r.stdout, re.M) for k in ("base", "new", "old_block", "base_timeout", "timeout", "base_refused", "refused", "base_burst", "burst")}
-    said = ("bytes kept per request after 8 s, median of the rounds (5 for the GETs and the bursts, 3 for the rest): "
+    said = ("bytes kept per request after 8 s, median of 5 rounds (3 for the old block): "
             + ", ".join(f"{k} {f.get(k + '_bytes_per_request')} ({m[1] if m else '?'})" for k, m in rounds.items())
             + f"; beyond each control: {kept}; the acid test's session + block per request: {f.get('old_bytes_per_request')}")
     return ("FAIL" if problems else "PASS"), "; ".join(problems) or said

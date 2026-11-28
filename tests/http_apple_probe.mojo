@@ -3,8 +3,8 @@
 # through AppleTransport (the delegate class, D-9005) and through a copy of the acid test's first version (a completion
 # block from objc.data_block, which lives forever), and prints how much malloc'd memory each left behind:
 #   FACT new_bytes_per_request <n>   FACT old_bytes_per_request <n>   (malloc_zone_statistics' size_in_use, all zones)
-# Then the risky paths (goal 84 review), each with what it kept per request: 100 GETs to PROBE_HANG_URL (a server that
-# accepts and never answers: each times out at 300 ms and is cancelled), 400 to PROBE_REFUSED_URL (nothing listening), and a
+# Then the risky paths (goal 84 review), each with what it kept per request: 200 GETs to PROBE_HANG_URL (a server that
+# accepts and never answers: each times out at 100 ms and is cancelled), 400 to PROBE_REFUSED_URL (nothing listening), and a
 # burst of 3200, five rounds (each after a warm-up of its own kind) on the global concurrent queue (dispatch_apply_f): FACT timeout_ok / refused_ok / burst_ok and *_bytes_per_request.
 # Env: PROBE_URL (default http://127.0.0.1:8765/), PROBE_N (200; the check asks 1000), PROBE_WARM (20), PROBE_HANG_URL, PROBE_REFUSED_URL.
 
@@ -175,9 +175,9 @@ def round_of(kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 
             elif kind == 5:
                 ok += base_send(url, one, block, sem) // 200
             elif kind == 6 or kind == 7:
-                ok += base_send(url, one, block, sem, 300 if kind == 6 else 0) // 200
+                ok += base_send(url, one, block, sem, 100 if kind == 6 else 0) // 200
             else:
-                var resp = AppleTransport.send(Request.get(0, url).timeout(300 if kind == 2 else 5000))
+                var resp = AppleTransport.send(Request.get(0, url).timeout(100 if kind == 2 else 5000))
                 # (our own timeout's words, not Foundation's "The request timed out.": the cancel path is the one tested;
                 # a refusal is NSURLErrorCannotConnectToHost)
                 if resp.status == 0 and (("timed out after" in resp.error) if kind == 2 else ("NSURLError -1004" in resp.error)):
@@ -192,7 +192,7 @@ def median(var xs: List[Int]) -> Int:
 
 
 def run_case(name: String, kind: Int, url: String, n: Int, one: Int, slots: Int, block: Int = 0, sem: Int = 0, rounds: Int = 3):
-    """Three rounds after a warm-up of the same kind; the median of the rounds is what a request keeps (a real leak shows in
+    """`rounds` rounds (3, or 5 for the noisiest cases) after a warm-up of the same kind; the median of the rounds is what a request keeps (a real leak shows in
     every round, noise flips sign: goal 84 review)."""
     _ = round_of(kind, url, max(n // 10, 5), one, slots, block, sem)  # (warm-up: one-time growth isn't per request)
     var oks = 0
@@ -231,16 +231,16 @@ def entry(argc: c_int, argv: Int) abi("C") -> c_int:
     _ = measure(url, n, 20, True)  # (the acid test's whole way, a session and a block per request: one round, for scale)
     var hang = getenv("PROBE_HANG_URL", "")
     if hang != "":
-        run_case("timeout", 2, hang, 100, one, at)
+        run_case("timeout", 2, hang, 200, one, at, rounds=5)  # (200 at 100 ms, five rounds: 100 at 300 ms swung ±60 B)
     var refused = getenv("PROBE_REFUSED_URL", "")
     if refused != "":
-        run_case("refused", 3, refused, 400, one, at)
+        run_case("refused", 3, refused, 400, one, at, rounds=5)
     run_case("burst", 4, url, 3200, one, at, rounds=5)  # (five rounds of 3,200: its rounds swung ±30 B at 1,600)
     # the controls for the three risky paths: the same requests with nothing of ours allocated per request
     if hang != "":
-        run_case("base_timeout", 6, hang, 100, one, at, block, sem)
+        run_case("base_timeout", 6, hang, 200, one, at, block, sem, rounds=5)
     if refused != "":
-        run_case("base_refused", 7, refused, 400, one, at, block, sem)
+        run_case("base_refused", 7, refused, 400, one, at, block, sem, rounds=5)
     var statuses = List[Int](length=3200, fill=0)
     var blocks = List[Int](length=3200, fill=0)
     var sems = List[Int](length=3200, fill=0)

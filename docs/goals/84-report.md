@@ -22,7 +22,7 @@ Darwin `__error()` / bionic `__errno()`; `_darwin()` and `MOJOUI_ANDROID` where 
 **Paper cuts fixed** (M2):
 - `http_apple` keeps no memory of its own per request: one session per process, a delegate class registered once, each
   task's reply as an associated object (D-9005). Measured on the M4 by `tests/http_apple_probe.mojo` (D-9017: malloc in use
-  8 s after each round, three rounds a case, beyond a control that allocates nothing of ours): see M2M. Its floor is ~40 B a
+  8 s after each round, five rounds a case, beyond a control that allocates nothing of ours): see M2M. Its floor is ~40 B a
   request, so it rules out the acid test's ~155 B block, not an object of a few dozen bytes.
 - A `Scroll`'s stack content spans the scroll on the web, Android and UIKit, as on GTK (D-502, D-9006, D-9009). phonecheck's
   canvas measured 112 px of 390 on the web with the base's `web.py`, 111 dp on Android and 288 of 402 pt on the iPhone
