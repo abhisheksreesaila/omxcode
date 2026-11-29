@@ -164,7 +164,7 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            # goal 82 A (docs/goals/82-check.py M1, M2, M4; states as those runs left them, NOTES say what each drove)
            "System dialogs asked from update (mojoui.systemask: file picker, save dialog, print a PDF, share, full screen)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "🔨"},
            # goal 84 (examples/phonecheck; docs/goals/84-check.py M4, M4A, M4M)
-           "HTTP requests (effects; replies as Events)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
+           "HTTP requests (effects; replies as Events)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
            "Timers": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
            "Haptics (SystemAsks.haptic: UIImpactFeedbackGenerator / UINotificationFeedbackGenerator)": {"iPhone (UIKit)": "🔨"},
            "Device files (mojoui.devicefile: write a file, make folders, iPhone and Android included)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "Mac (AppKit)": "✅", "iPhone (UIKit)": "✅"},
@@ -176,10 +176,10 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            "Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            # goal 88 (tests/test_devicefile; docs/goals/88-check.py M3, M4, M5 raise the rest as they run)
            "Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": {"Linux (GTK)": "✅", "Web": "✅", "iPhone (UIKit)": "✅"},
-           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "iPhone (UIKit)": "🔨"},
+           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "iPhone (UIKit)": "🔨"},
            # goal 89 (tests/test_location, test_android_wire; docs/goals/89-check.py M4G, M4A, M4S raise the rest as they run)
-           "Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "iPhone (UIKit)": "🔨"},
-           "HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)": {"Android": "🔨"},
+           "Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "✅", "iPhone (UIKit)": "✅"},
+           "HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)": {"Android": "✅"},
            "Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused)": {"Android": "🔨"}}
 
 # Composites a check runs on a host where no example in RUN_ON[host] reaches them (RUN_ON's Mac list is empty: the Mac
@@ -480,7 +480,8 @@ NOTES = {"Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationM
              "goal 89 (D-9203–D-9206): one fix per ask, not a stream. MOJOUI_TEST_LOCATION is answered by the Runtime on every host "
              "(GTK's ✅ is that and its honest refusal: no desktop location service, GeoClue out of scope); the web's ✅ is the browser's "
              "navigator.geolocation in headless Chromium with a granted fix (DRIVE_GEO); Android's LocationManager with `adb emu geo fix`, "
-             "the iPhone's CoreLocation with `simctl location`, raised by 89 M4A and M4S; the Mac answers 'not yet'",
+             "the iPhone's CoreLocation with `simctl location` on the iOS Simulator (89 M4A, M4S: the runtime permission dialog tapped on "
+             "Android, simctl privacy on the Simulator); no real GPS in a hand yet; the Mac answers 'not yet'",
          "HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)":
              "goal 89 (D-9201, D-9202): the worker attaches to the VM (MOJOUI_JNI from JNI_OnLoad), calls MojoActivity.http and detaches; "
              "the whole exchange within the request's timeout; stream() hands SSE over at the end (as on Apple); http:// stays on sockets. "
@@ -491,8 +492,8 @@ NOTES = {"Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationM
 "Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": "goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it; GTK and the web read it back after a second launch (88 M3), the iOS Simulator from the container's Library/Application Support after a relaunch (88 M4)",
          "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": "goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read; 88 M4 reads trips' lines back from the iOS Simulator's unified log (log show); 🔨 on the iPhone until a physical phone's console shows them (88 M5)",
          "HTTP requests (effects; replies as Events)":
-             "goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but "
-             "only a refusal ran (phonecheck asks https://, which the socket transport can't do: no TLS on Android yet), so 🔨; the "
+             "goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007); goal 89: Android sends https:// through "
+             "the OS's HttpURLConnection (mojoui.http_android) and 89 M4A reads trips' real Open-Meteo forecast on the emulator; the "
              "iPhone (iOS Simulator) and the Mac (the Linux-made AppKit build) GET https://example.com through NSURLSession; GTK and "
              "the web as before (httpcheck) and phonecheck's local server",
          "Timers": "goal 84: App.every ticks on Android (emulator: the clock counts) and on the iPhone (iOS Simulator), where neither host "

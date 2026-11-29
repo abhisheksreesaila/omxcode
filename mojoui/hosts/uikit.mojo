@@ -171,6 +171,9 @@ struct UIKitHost[A: App](Movable):
     var loc_msg: Int  # the locate ask waiting for CoreLocation (0: none)
     var loc_ns: Int  # when it was asked (now_ns): unanswered 20 s later, it hears so
     var loc_requested: Bool  # requestLocation sent for loc_msg
+    var later_msgs: List[Int]  # locate answers, given on the next run-loop turn (answer_located)
+    var later_texts: List[String]
+    var later_numbers: List[Int]
 
     def __init__(out self):
         Self.A.init_shared()
@@ -212,6 +215,9 @@ struct UIKitHost[A: App](Movable):
         self.loc_msg = 0
         self.loc_ns = 0
         self.loc_requested = False
+        self.later_msgs = List[Int]()
+        self.later_texts = List[String]()
+        self.later_numbers = List[Int]()
 
     def ink(self) -> Int:
         return ui_color(self.pal.ink) if self.skinned else msg(cls("UIColor"), "labelColor")
@@ -1011,12 +1017,12 @@ struct UIKitHost[A: App](Movable):
             _ = cfunc("dlopen", Int(path.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
             _ = path  # (keep-alive: read by address)
         if cls("CLLocationManager") == 0:
-            self.answer(message, "no CoreLocation on this device", self_addr)
+            self.answer_located(message, "no CoreLocation on this device", 0, self_addr)
             return
         if self.loc_msg != 0:  # (one ask at a time: the waiting one hears so, never nothing)
             var waiting = self.loc_msg
             self.loc_msg = 0
-            self.answer(waiting, "another location ask took over", self_addr)
+            self.answer_located(waiting, "another location ask took over", 0, self_addr)
         if self.loc_manager == 0:
             self.loc_manager = msg(msg(cls("CLLocationManager"), "alloc"), "init")
             cfunc[NoneType]("objc_setAssociatedObject", self.loc_manager, sel("mojo_host"), ns_number(self_addr), 1)  # RETAIN_NONATOMIC
@@ -1052,7 +1058,17 @@ struct UIKitHost[A: App](Movable):
         if m == 0:
             return
         print("LOCATE: " + ("fix " if ok else "failed ") + text, flush=True)
-        self.answer(m, text, self_addr, 1 if ok else 0)
+        self.answer_located(m, text, 1 if ok else 0, self_addr)
+
+    def answer_located(mut self, message: Int, text: String, number: Int, self_addr: Int):
+        """A locate's answer, always on the next run-loop turn: some are known while the change that asked is still being
+        applied (no CoreLocation, a refused permission, a superseded ask), and none may re-enter it or be dropped by the
+        answering guard (goal 89 review; Android posts its answers to the looper the same way)."""
+        self.later_msgs.append(message)
+        self.later_texts.append(text)
+        self.later_numbers.append(number)
+        var modes = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
+        _ = msg(self.target, "performSelector:withObject:afterDelay:inModes:", sel("answerLater:"), ns_number(self_addr), Float64(0), modes)
 
     def answer(mut self, message: Int, text: String, self_addr: Int, number: Int = 0):
         if message == 0 or self.answering:  # (an answer that asks again isn't answered: no endless loop, as on Android)
@@ -1739,6 +1755,17 @@ def on_loc_fail[A: App](target: Int, cmd: Int, manager: Int, error: Int) abi("C"
     host_at[A](addr)[].located("location permission denied" if code == 1 else why + " (CLError " + String(code) + ")", False, addr)
 
 
+def on_answer_later[A: App](target: Int, cmd: Int, number: Int) abi("C"):
+    """Locate answers held while another answer was applied (UIKitHost.answer_located), in order."""
+    var addr = msg(number, "longLongValue")
+    var host = host_at[A](addr)
+    while len(host[].later_msgs) > 0 and not host[].answering:
+        var m = host[].later_msgs.pop(0)
+        var t = host[].later_texts.pop(0)
+        var n = host[].later_numbers.pop(0)
+        host[].answer(m, t, addr, n)
+
+
 def on_locate_timeout[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     """A locate unanswered 20 s after it was asked: the app hears so, never nothing."""
     var addr = msg(number, "longLongValue")
@@ -2144,7 +2171,8 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "effectsDue:", on_effects_due[A], "v@:@")
     add_method(scene_delegate, "testStep:", on_test_step[A], "v@:@")
     add_method(scene_delegate, "shareTimeout:", on_share_timeout[A], "v@:@")
-    add_method(scene_delegate, "locateTimeout:", on_locate_timeout[A], "v@:@")  # (goal 89: CLLocationManagerDelegate)
+    add_method(scene_delegate, "locateTimeout:", on_locate_timeout[A], "v@:@")
+    add_method(scene_delegate, "answerLater:", on_answer_later[A], "v@:@")  # (goal 89: CLLocationManagerDelegate)
     add_method(scene_delegate, "locationManagerDidChangeAuthorization:", on_loc_auth[A], "v@:@")
     add_method(scene_delegate, "locationManager:didUpdateLocations:", on_loc_update[A], "v@:@@")
     add_method(scene_delegate, "locationManager:didFailWithError:", on_loc_fail[A], "v@:@@")

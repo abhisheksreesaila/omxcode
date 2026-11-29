@@ -475,6 +475,8 @@ def m4a():
         for e, t in jobs:
             if run(["bash", "scripts/build.sh", e, t], 1800).returncode != 0:
                 problems.append(f"couldn't build {e} for {t}")
+        import headless
+        headless.ensure()  # (goal 7's M3/M4 compare against GTK runs: the headless display, as gtk_run makes it)
         g7 = _load("goal7", ROOT / "docs/goals/07-check.py")
         for name in ("m2", "m3", "m4", "m5"):
             try:

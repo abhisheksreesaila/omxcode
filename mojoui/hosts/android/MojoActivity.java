@@ -161,7 +161,9 @@ public final class MojoActivity extends Activity implements View.OnClickListener
      *  a provider's current fix within 20 s, else the freshest last-known one, else why not. One ask at a time: a newer one
      *  takes over and the waiting one hears so. */
     private int locateMsg = 0;
+    private int locateSeq = 0;  // (each ask's own number: a superseded ask's late callback never answers a newer one)
     private CancellationSignal locateCancel;
+    private LocationListener locateListener;  // (API 29's requestSingleUpdate: removed when the ask ends)
     private final Runnable locateTimeout = new Runnable() { public void run() { gaveUp(); } };
     static final int LOCATE_REQUEST = 89;
     static final long LOCATE_MS = 20000;
@@ -207,20 +209,21 @@ public final class MojoActivity extends Activity implements View.OnClickListener
             if (last != null) located(last, null); else located(null, "location is turned off");
             return;
         }
-        final int asked = locateMsg;
+        final int asked = ++locateSeq;
         fx.removeCallbacks(locateTimeout);
         fx.postDelayed(locateTimeout, LOCATE_MS);
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 locateCancel = new CancellationSignal();
-                lm.getCurrentLocation(provider, locateCancel, getMainExecutor(), l -> { if (asked == locateMsg) gotFix(l); });
+                lm.getCurrentLocation(provider, locateCancel, getMainExecutor(), l -> { if (asked == locateSeq && locateMsg != 0) gotFix(l); });
             } else {
-                lm.requestSingleUpdate(provider, new LocationListener() {  // (all four methods: API 29 has no defaults)
-                    public void onLocationChanged(Location l) { if (asked == locateMsg) gotFix(l); }
+                locateListener = new LocationListener() {  // (all four methods: API 29 has no defaults)
+                    public void onLocationChanged(Location l) { if (asked == locateSeq && locateMsg != 0) gotFix(l); }
                     public void onStatusChanged(String p, int s, Bundle b) {}
                     public void onProviderEnabled(String p) {}
                     public void onProviderDisabled(String p) {}
-                }, Looper.getMainLooper());
+                };
+                lm.requestSingleUpdate(provider, locateListener, Looper.getMainLooper());
             }
         } catch (SecurityException e) {
             located(null, "location permission denied");
@@ -236,27 +239,38 @@ public final class MojoActivity extends Activity implements View.OnClickListener
 
     private void gaveUp() {
         if (locateMsg == 0) return;
-        if (locateCancel != null) locateCancel.cancel();
         LocationManager lm = getSystemService(LocationManager.class);
         Location last = lm != null ? lastKnown(lm) : null;
         if (last != null) located(last, null); else located(null, "no location fix within " + (LOCATE_MS / 1000) + " s");
     }
 
+    /** The ask ends: its request cancelled, its listener removed, and the answer posted to the looper, never given inline
+     *  (locate() may end an ask while Mojo is still applying the change that asked: no re-entry into the host). */
     private void located(Location l, String why) {
-        int msg = locateMsg;
+        final int msg = locateMsg;
         locateMsg = 0;
+        locateSeq++;
+        if (locateCancel != null) locateCancel.cancel();
         locateCancel = null;
-        fx.removeCallbacks(locateTimeout);
-        if (msg == 0 || host == 0) return;
-        if (l != null) {
-            String fix = String.format(Locale.ROOT, "%.6f,%.6f,%.1f", l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 0f);
-            Log.i(TAG, "LOCATE: fix " + l.getProvider() + " " + fix);
-            answer(host, msg, fix, 1);
-        } else {
-            Log.i(TAG, "LOCATE: failed " + why);
-            answer(host, msg, why, 0);
+        if (locateListener != null) {
+            LocationManager lm = getSystemService(LocationManager.class);
+            if (lm != null) lm.removeUpdates(locateListener);
+            locateListener = null;
         }
-        soon();
+        fx.removeCallbacks(locateTimeout);
+        if (msg == 0) return;
+        final String text;
+        final int ok;
+        if (l != null) {
+            text = String.format(Locale.ROOT, "%.6f,%.6f,%.1f", l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 0f);
+            ok = 1;
+            Log.i(TAG, "LOCATE: fix " + l.getProvider() + " " + text);
+        } else {
+            text = why;
+            ok = 0;
+            Log.i(TAG, "LOCATE: failed " + why);
+        }
+        fx.post(() -> { if (host != 0) { answer(host, msg, text, ok); soon(); } });
     }
 
     /** mojoui.http_android's transport (goal 89): one request on the caller's thread (a Mojo worker attached to the VM,
@@ -276,11 +290,12 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         HttpURLConnection c = null;
         final AtomicBoolean late = new AtomicBoolean(false);
+        final AtomicBoolean settled = new AtomicBoolean(false);  // (the reply read, or the deadline hit: whichever is first wins)
         ScheduledFuture<?> deadline = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             final HttpURLConnection cc = c;
-            deadline = deadlines.schedule(() -> { late.set(true); cc.disconnect(); }, timeoutMs, TimeUnit.MILLISECONDS);
+            deadline = deadlines.schedule(() -> { if (settled.compareAndSet(false, true)) { late.set(true); cc.disconnect(); } }, timeoutMs, TimeUnit.MILLISECONDS);
             c.setConnectTimeout(timeoutMs);
             c.setReadTimeout(timeoutMs);
             c.setUseCaches(false);
@@ -289,6 +304,8 @@ public final class MojoActivity extends Activity implements View.OnClickListener
             String[] h = headers.split("\n", -1);
             for (int i = 0; i + 1 < h.length; i += 2) c.setRequestProperty(h[i], h[i + 1]);
             if (body != null && body.length > 0) {
+                if (method.equals("GET") || method.equals("HEAD"))  // (setDoOutput would quietly make it a POST)
+                    throw new IllegalArgumentException("a " + method + " request can't carry a body");
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(body.length);
                 try (OutputStream o = c.getOutputStream()) { o.write(body); }
@@ -305,6 +322,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 in.close();
             }
+            settled.compareAndSet(false, true);  // (read in time: a deadline firing now changes nothing)
         } catch (SocketTimeoutException e) {
             status = 0;
             why = "timed out after " + timeoutMs + " ms";

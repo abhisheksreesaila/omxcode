@@ -185,13 +185,19 @@ struct AndroidTransport(Transport):
         var activity_class = handles[1]
         if vm == 0 or activity_class == 0:
             return Response.failed("no Java VM to send https through (MOJOUI_JNI unset: JNI_OnLoad didn't run)")
+        # (a thread Java already knows (the UI thread, when an app calls Backend.send directly) keeps its env and is never
+        # detached: ART aborts on detaching a thread with Java frames. Only a thread this call attached is detached.)
         var got = List[Int](length=1, fill=0)  # (JNI writes the env here: a buffer, never a local's address)
-        var rc = _slot[c_int](vm, VM_ATTACH, Int(got.unsafe_ptr()), 0)
+        var attached = False
+        if _slot[c_int](vm, VM_GET_ENV, Int(got.unsafe_ptr()), c_int(JNI_VERSION)) != 0 or got[0] == 0:
+            got[0] = 0
+            if _slot[c_int](vm, VM_ATTACH, Int(got.unsafe_ptr()), 0) != 0 or got[0] == 0:
+                return Response.failed("couldn't attach the request's thread to the Java VM")
+            attached = True
         var env = got[0]
-        if rc != 0 or env == 0:
-            return Response.failed("couldn't attach the request's thread to the Java VM")
         var out = AndroidTransport._call(env, activity_class, req)
-        _ = _slot[c_int](vm, VM_DETACH)
+        if attached:
+            _ = _slot[c_int](vm, VM_DETACH)
         return out^
 
     @staticmethod
@@ -206,9 +212,17 @@ struct AndroidTransport(Transport):
         var headers = _jstring(env, header_block(req))
         var body = 0
         var n = req.body.byte_length()
-        if n > 0:
+        var short = _threw(env) or method == 0 or url == 0 or headers == 0
+        if n > 0 and not short:
             body = _slot(env, NEW_BYTE_ARRAY, Int32(n))
-            _slot[NoneType](env, SET_BYTE_ARRAY_REGION, body, Int32(0), Int32(n), Int(req.body.unsafe_ptr()))
+            short = _threw(env) or body == 0
+            if not short:
+                _slot[NoneType](env, SET_BYTE_ARRAY_REGION, body, Int32(0), Int32(n), Int(req.body.unsafe_ptr()))
+        if short:  # (an allocation failed: no JNI call with an exception pending)
+            for local in [method, url, headers, body]:
+                if local != 0:
+                    _slot[NoneType](env, DELETE_LOCAL_REF, local)
+            return Response.failed("Java ran out of memory building the request")
         var args = List[Int]()  # (jvalues: 8 bytes each; the int's in the low half)
         args.append(method)
         args.append(url)
