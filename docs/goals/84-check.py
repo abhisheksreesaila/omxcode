@@ -291,7 +291,7 @@ def m2_mac_engines():
     w = re.search(r"^engines wer: (\d+) / (\d+)", out, re.M)
     if "engines: ok" not in out or "engines default: analyzer" not in out or not w:
         return "FAIL", "Mac with the analyser: " + tail(out)
-    out2 = mac_swift("tests/test_dictation_engines.mojo", "llm speech", ["ENGINES_EXPECT=fallback", "OMX_SWIFT_LIB=/nonexistent/libomxswift.dylib",
+    out2 = mac_swift("tests/test_dictation_engines.mojo", "llm speech", ["ENGINES_EXPECT=fallback", "OMX_SWIFT_LIB=off",
                                                                             "MOJOUI_SPEECH_ASK=0", f"ENGINES_CLIP={{data}}/{clip}.wav"], files)
     if out2 is None:
         return "BLOCKED", "the Mac didn't answer"
@@ -326,7 +326,7 @@ def m2_mac_pnote():
     steps = ["window:1440x900", "wait:2500", f"tapat:desk={mic}", f"wait:{int(at * 1000) + 1500}", f"tapat:desk={mic}", "wait:4000", "render:desk={out}/page.png"]
     env = {"PNOTE_DB": "{data}/g84-m2.db", "PNOTE_FIRST": str(page), "OMX_CONFIG": "{data}/cfg-g84-m2-" + str(int(time.time())),
            "PNOTE_VOICE_SOURCE": "file:{data}/g84-m2-two.wav@0.00"}
-    out, rep, e, blocked = mac_pnote("m2", steps, env, [d / "g84-m2.db", two], fetch="g84-m2.db")
+    out, rep, e, blocked = mac_pnote("m2", steps, env, [d / "g84-m2.db", two], fetch="g84-m2.db g84-m2.db-wal g84-m2.db-shm")  # (the WAL too: the words may still be there)
     if e:
         return ("BLOCKED" if blocked else "FAIL"), "Mac pnote: " + e
     fetched = rep / "out" / "g84-m2.db"

@@ -70,6 +70,8 @@ def _c_str_of(addr: Int) -> String:
 def swift_lib_paths() -> List[String]:
     var out = List[String]()
     var env = getenv("OMX_SWIFT_LIB", "")
+    if env == "off":  # (goal 84: no bridge at all, as on an older Mac: the fallbacks are tried)
+        return out^
     if env != "":
         out.append(env)
     var here = libc.exe_dir()
@@ -119,6 +121,8 @@ def swift_why() -> String:
                 _ = _addr_call(dlopen, Int(path.as_c_string_span().unsafe_ptr()), Int32(_RTLD_NOW | _RTLD_GLOBAL))
                 _ = path.byte_length()
                 return "the Swift bridge didn't load: " + _c_str_of(_addr_call(_dl("dlerror")))
+        if getenv("OMX_SWIFT_LIB", "") == "off":
+            return "the Swift bridge is turned off (OMX_SWIFT_LIB=off)"
         return "this build has no Swift bridge (" + LIB_NAME + "; build the app on a Mac with examples/<app>/swift)"
 
 
