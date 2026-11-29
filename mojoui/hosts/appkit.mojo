@@ -10,6 +10,7 @@ from std.ffi import c_int, external_call
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 
+from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.browser import open_url as browser_open_url
 from mojoui.graphemes import typed_text
 from mojoui.view import FIELD_SECRET, IME_COMMIT, IME_PREEDIT, PASTE, HOVER
@@ -4481,9 +4482,10 @@ def pasted_picture() -> String:
         data = msg(rep, "representationUsingType:properties:", 4, msg(cls("NSDictionary"), "dictionary"))  # (NSBitmapImageFileTypePNG)
         if data == 0:
             return ""
-    var dir = from_ns(cfunc("NSTemporaryDirectory"))
-    var path = (dir if dir.endswith("/") else dir + "/") + "mojoui-paste-" + String(Int(now_ns())) + ".png"
-    if (msg(data, "writeToFile:atomically:", ns_string(path), 1) & 0xFF) == 0:
+    var path = paste_png_path()  # (goal 84: a private 0700 folder per user, mojoui.pastefile; the app releases it once copied)
+    if path == "":
+        return ""
+    if (msg(data, "writeToFile:atomically:", ns_string(path), 1) & 0xFF) == 0 or not written_paste(path):
         return ""
     return path
 

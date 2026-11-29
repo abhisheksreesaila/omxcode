@@ -41,6 +41,10 @@ Answer exactly in this shape (up to 12 edits in all):
   {"op": "ghost", "parent_id": "<node id>", "text": "keyword", "why": "short reason"}
 ]}"""
 
+# (goal 84) The same shape as a JSON Schema, for a brain with guided generation instead of a "JSON only" mode (Apple's
+# on-device model: BrainCall.start(…, schema=JAM_SCHEMA)); parse_jam judges the answer exactly as any other.
+comptime JAM_SCHEMA = '{"type": "object", "properties": {"edits": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {"op": {"type": "string", "enum": ["add_branch", "react", "ghost"]}, "parent_id": {"type": "string"}, "node_id": {"type": "string"}, "text": {"type": "string"}, "emoji": {"type": "string"}, "id": {"type": "string"}, "vote": {"type": "string", "enum": ["up", "down"]}, "reason": {"type": "string"}, "why": {"type": "string"}}, "required": ["op"]}}}, "required": ["edits"]}'
+
 
 @fieldwise_init
 struct JamEdit(Copyable, Movable):

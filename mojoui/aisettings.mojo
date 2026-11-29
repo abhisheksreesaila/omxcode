@@ -20,10 +20,11 @@
 from std.os import getenv, makedirs
 from std.os.path import isdir, isfile
 from mojoui.json import Json, json_string, J_STRING, J_OBJECT
-from mojoui.secrets import SecretStore
+from mojoui.secrets import SecretStore, SecretPresence, KEY_UNKNOWN, KEY_SAVED, KEY_NONE, KEY_FAILED
 from mojoui.process import Process, file_tail
 from mojoui.clock import now_ns
 from mojoui import libc
+from mojoui.applellm import AppleLlmCall, APPLE_PROVIDER, APPLE_LABEL
 
 comptime SETTINGS_FILE = "ai-settings.json"
 comptime KEYCHAIN_SERVICE = "Personal Note AI"
@@ -129,8 +130,8 @@ struct AiSettings(Copyable, Movable):
 
     def validate(mut self) raises:
         """The web's validate(): each field checked, the provider and model one of the known ones."""
-        if self.provider != "claude-code" and self.provider != "azure" and self.provider != "openai":
-            raise Error("Pick Claude Code, Azure OpenAI or an OpenAI-compatible service.")
+        if self.provider != "claude-code" and self.provider != "azure" and self.provider != "openai" and self.provider != APPLE_PROVIDER:
+            raise Error("Pick Claude Code, Azure OpenAI, an OpenAI-compatible service or Apple on-device.")
         if self.claude_model != "sonnet" and self.claude_model != "haiku" and self.claude_model != "opus":
             raise Error("The Claude model must be sonnet, haiku or opus.")
         self.endpoint = check_url(self.endpoint, "Azure endpoint")
@@ -142,8 +143,8 @@ struct AiSettings(Copyable, Movable):
             self.api_version = DEFAULT_API_VERSION
 
     def is_local(self) -> Bool:
-        """An OpenAI-compatible server on this computer (no key needed, nothing leaves)."""
-        return self.provider == "openai" and _loopback(_host_of(self.base_url))
+        """An OpenAI-compatible server on this computer, or Apple's on-device model (no key needed, nothing leaves)."""
+        return (self.provider == "openai" and _loopback(_host_of(self.base_url))) or self.provider == APPLE_PROVIDER
 
     def label(self) -> String:
         """The provider in a few words, for a settings row."""
@@ -151,6 +152,8 @@ struct AiSettings(Copyable, Movable):
             return "Claude Code"
         if self.provider == "azure":
             return "Azure OpenAI"
+        if self.provider == APPLE_PROVIDER:
+            return APPLE_LABEL
         return "Local model" if self.is_local() else "OpenAI-compatible"
 
     def json(self) -> String:
@@ -220,7 +223,15 @@ def save_key(key: String) raises:
 
 
 def has_key() -> Bool:
+    """Asks the store and waits for it (up to 10 s, an unlock prompt): for an action the person took (Save), never for a
+    screen's rebuild; a screen uses key_state."""
     return key_store().has(KEYCHAIN_ACCOUNT)
+
+
+def key_state(mut p: SecretPresence) -> Int:
+    """Whether the key is saved, as known now, without waiting (goal 84): KEY_SAVED, KEY_NONE, KEY_FAILED or KEY_UNKNOWN
+    while the store is asked on a thread (the host is woken when it answers; p.poll() then says it changed)."""
+    return p.ask(key_store(), KEYCHAIN_ACCOUNT)
 
 
 def forget_key() raises:
@@ -297,6 +308,7 @@ struct BrainCall(Movable):
     var log: String
     var folder: String  # the call's own private folder (0700): its output, removed when read
     var _proc: List[Process]
+    var apple: AppleLlmCall  # provider "apple": Apple's on-device model through the Swift bridge (mojoui.applellm)
 
     def __init__(out self):
         self.state = ASK_FAILED
@@ -307,9 +319,10 @@ struct BrainCall(Movable):
         self.log = ""
         self.folder = ""
         self._proc = List[Process]()
+        self.apple = AppleLlmCall()
 
     @staticmethod
-    def start(s: AiSettings, system: String, user: String) -> BrainCall:
+    def start(s: AiSettings, system: String, user: String, schema: String = "") -> BrainCall:
         """Asks the chosen brain (returns at once). A call that can't start is ASK_FAILED with the web's words in `error`."""
         var c = BrainCall()
         var replay = getenv("MOJOUI_BRAIN_REPLAY", "")
@@ -320,6 +333,12 @@ struct BrainCall(Movable):
                 c.state = ASK_DONE
             except:
                 c.error = "The recorded reply couldn't be read."
+            return c^
+        if s.provider == APPLE_PROVIDER:  # (on this Mac: no key, no folder, no child process)
+            c.kind = APPLE_PROVIDER
+            c.apple = AppleLlmCall.start(system, user, schema)  # (a JSON Schema guides its answer: the other providers' json_object)
+            c.state = c.apple.state
+            c.error = c.apple.error
             return c^
         var base = getenv("TMPDIR", "/tmp") + "/mojoui-brain-" + String(libc.getpid()) + "-" + String(now_ns())
         try:
@@ -388,6 +407,11 @@ struct BrainCall(Movable):
     def poll(mut self) -> Int:
         if self.state != ASK_RUNNING:
             return self.state
+        if self.kind == APPLE_PROVIDER:
+            self.state = self.apple.poll()
+            self.answer = self.apple.answer
+            self.error = self.apple.error
+            return self.state
         if self._proc[0].running():
             if self.seconds() > Float64(TIMEOUT_S + 5):
                 _ = self._proc[0].stop(500)
@@ -438,6 +462,8 @@ struct BrainCall(Movable):
             _ = external_rmdir(self.folder)
 
     def cancel(mut self):
+        if self.kind == APPLE_PROVIDER:
+            self.apple.cancel()
         if self.state == ASK_RUNNING and len(self._proc) > 0:
             self._proc[0].begin_stop()
         self.state = ASK_FAILED

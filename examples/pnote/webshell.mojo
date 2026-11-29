@@ -49,11 +49,14 @@ from mojoui.glyphwarm import GlyphWarm
 from mojoui.scenewarm import SceneWarm
 from mojoui.objectlayer import reading_text
 from mojoui.docstore import as_it_is
-from mojoui.dictation import PressToTalk, DictationText, Dictation, use_python_env, TALK_START, TALK_STOP, PARAKEET
+from mojoui.dictation import PressToTalk, DictationText, Dictation, use_python_env, TALK_START, TALK_STOP, PARAKEET, RECOGNISER, default_engine
+from mojoui.applespeech2 import is_analyzer_engine, analyzer_why, ANALYZER_ENGINE
 from mojoui.notesshell import draw_mic_button, draw_listening_ring, draw_toast2, draw_jam_island
 from mojoui.settingswin import SettingsForm, FormRow, ROW_CHOICE, ROW_FIELD, ROW_SECRET, ROW_NOTE, ROW_BUTTONS, ROW_STATUS
-from mojoui.aisettings import AiSettings, BrainCall, save_settings, has_key, forget_key, find_claude, key_store, ASK_RUNNING, ASK_DONE, ASK_FAILED
-from mojoui.jam import JAM_SYSTEM, parse_jam, apply_jam, jam_prompt, jam_ghosts, is_jam, answer_ghost, start_jam, JamEdits
+from mojoui.aisettings import AiSettings, BrainCall, save_settings, has_key, forget_key, find_claude, key_store, key_state, ASK_RUNNING, ASK_DONE, ASK_FAILED
+from mojoui.secrets import SecretPresence, KEY_SAVED, KEY_NONE, KEY_UNKNOWN
+from mojoui.applellm import APPLE_PROVIDER, APPLE_LABEL, apple_llm_why
+from mojoui.jam import JAM_SYSTEM, JAM_SCHEMA, parse_jam, apply_jam, jam_prompt, jam_ghosts, is_jam, answer_ghost, start_jam, JamEdits
 from mojoui.agentedit import merge_text, changed_span
 from mojoui.files import config_dir
 from mojoui.dictation import model_on_disk
@@ -86,6 +89,7 @@ from mojoui.pdfwriter import PdfPainter, PT_PER_PX
 from mojoui.scene import SurfacePainter
 from mojoui.canvas import Surface
 from mojoui.mediastore import encode_png_small
+from mojoui.pastefile import release_paste
 
 comptime MSG_PRINTED = 15  # (goal 82) the print dialog closed (app.mojo routes these: numbers past every one there, scripts/msgs.py reads them)
 comptime MSG_SAVED_AS = 16  # the save dialog chose where the PDF or PNG goes
@@ -314,6 +318,17 @@ comptime TOAST_UNCLEAR = 2
 comptime TOAST_VOICE = 82  # (goal 82 M5) yes to the speech model's download
 comptime TOAST_AGENT = 83  # (goal 82 M6) an agent's edit: Undo (and Show, the second action)
 comptime AI_TEST_SYSTEM = 'You are a connection check. Answer with JSON only: {"ok": true}'
+
+
+def provider_of(choice: Int) -> String:
+    """Settings → AI's choice pill to its provider (0 Claude Code, 1 Azure, 2 and 3 OpenAI-compatible, 4 Apple on-device)."""
+    if choice == 0:
+        return "claude-code"
+    if choice == 1:
+        return "azure"
+    if choice == 4:
+        return APPLE_PROVIDER
+    return "openai"
 comptime SETTINGS_PAGES = ["Appearance", "Writing", "AI", "Plugins", "Voice", "Search by meaning", "X bookmarks", "Locked notes", "Advanced"]
 comptime JAM_NOTHING = "Nothing to jam on yet: hold the mic and talk."
 
@@ -590,6 +605,7 @@ struct WebShell(Movable):
     var adv_form: SettingsForm  # (goal 82 integration) Settings → Advanced: backup, Markdown, Import backup (the web's portability actions)
     var ai_draft: AiSettings  # the AI page's choices while edited
     var pending_key: String  # a key typed into the AI page, until Save (never anywhere else)
+    var ai_key: SecretPresence  # (goal 84) whether a key is saved, asked on a thread and kept: a rebuild never waits for the keyring
     var ai_calls: List[BrainCall]  # a brain call in flight (0 or 1): the AI page's Test, or a jam turn
     var ai_call_for: String  # "test" | "jam"
     var jam_said: List[String]  # a jam's finished sentences not sent yet
@@ -605,7 +621,7 @@ struct WebShell(Movable):
         self.db_path = db_path
         self.talk = PressToTalk()
         self.dictated = DictationText()
-        self.ears = Dictation(environment("PNOTE_VOICE_SOURCE", ""), read_setting("pnote", "voice_engine", PARAKEET), read_setting("pnote", "models_dir", ""))
+        self.ears = Dictation(environment("PNOTE_VOICE_SOURCE", ""), read_setting("pnote", "voice_engine", default_engine()), read_setting("pnote", "models_dir", ""))
         self.voice_t0 = 0
         self.settings_page = 0
         self.ai_form = SettingsForm()
@@ -613,6 +629,7 @@ struct WebShell(Movable):
         self.adv_form = SettingsForm()
         self.ai_draft = AiSettings.load(config_dir("pnote"))
         self.pending_key = ""
+        self.ai_key = SecretPresence()
         self.ai_calls = List[BrainCall]()
         self.ai_call_for = ""
         self.jam_said = List[String]()
@@ -3495,6 +3512,8 @@ struct WebShell(Movable):
             if i >= 0 and self.notes[i].kind != "canvas":
                 self.say("Pictures go on a canvas note")
             print("PNOTE PICTURE: refused " + String(len(paths)) + ": " + ("no note open" if i < 0 else ("a locked note" if self.notes[i].secure else "not a canvas")), flush=True)
+            for p in paths:  # (goal 84: a pasted picture's file goes either way; a person's own file is never touched)
+                _ = release_paste(p)
             return
         if self.focus.on:
             self.leave_focus()
@@ -3521,6 +3540,8 @@ struct WebShell(Movable):
                 self.save_state = ""
                 self.say(String(e))
                 print("PNOTE PICTURE: refused " + paths[k] + ": " + String(e), flush=True)
+            if release_paste(paths[k]):  # (goal 84: copied into the media store, or refused: a pasted picture's own file goes)
+                print("PNOTE PICTURE: paste file released", flush=True)
         if len(made) == 0:
             return
         self.tools.set_tool("select", layer, self.view, self.win_w, self.win_h, self.cols, self.rows)
@@ -4877,7 +4898,26 @@ struct WebShell(Movable):
         elif self.settings_page == 8:
             self.build_adv_form("")
 
+    def key_landed(mut self) -> Bool:
+        """(goal 84) The keyring's answer came back (its thread woke the host): the AI page's key row and buttons follow."""
+        if not self.ai_key.poll() or self.settings_page != 2:
+            return False
+        var f = self.ai_form.row("key")
+        if f < 0:
+            return False
+        var saved = self.ai_key.state == KEY_SAVED
+        self.ai_form.rows[f].value = ("Saved in " + key_store().where()) if saved else String("")
+        var b = self.ai_form.row("actions")
+        if b >= 0:
+            var buttons: List[String] = ["Save", "Test"]
+            if saved:
+                buttons.append("Remove key")
+            self.ai_form.rows[b].options = buttons^
+        return True
+
     def ai_provider_index(self) -> Int:
+        if self.ai_draft.provider == APPLE_PROVIDER:  # (goal 84: the fifth choice, a Mac's own model)
+            return 4
         if self.ai_draft.provider == "claude-code":
             return 0
         if self.ai_draft.provider == "azure":
@@ -4890,7 +4930,13 @@ struct WebShell(Movable):
         var f = SettingsForm()
         var d = self.ai_draft.copy()
         var which = self.ai_provider_index()
-        f.rows.append(FormRow(ROW_CHOICE, "provider", "Use", "", "", ["Claude Code", "Azure OpenAI", "OpenAI-compatible", "Local model"], which))
+        var choices: List[String] = ["Claude Code", "Azure OpenAI", "OpenAI-compatible", "Local model"]
+        comptime if CompilationTarget.is_macos():
+            choices.append(APPLE_LABEL)  # (goal 84: Apple's on-device model, through the Swift bridge)
+        else:
+            if which == 4:  # (a settings file from a Mac: shown, with why it can't answer here; never offered otherwise)
+                choices.append(APPLE_LABEL)
+        f.rows.append(FormRow(ROW_CHOICE, "provider", "Use", "", "", choices, which))
         if which == 0:
             var models: List[String] = ["sonnet", "haiku", "opus"]
             var at = 0
@@ -4900,6 +4946,9 @@ struct WebShell(Movable):
             f.rows.append(FormRow(ROW_CHOICE, "claude-model", "Model", "", "", ["Sonnet (balanced)", "Haiku (fastest)", "Opus (deepest)"], at))
             f.rows.append(FormRow(ROW_NOTE, "claude-note", "", "Claude Code is installed here. It uses your own sign-in; nothing else is needed." if find_claude() != ""
                                   else "Claude Code was not found on this computer. Install it and sign in, or pick another service."))
+        elif which == 4:
+            var why = apple_llm_why()
+            f.rows.append(FormRow(ROW_NOTE, "apple-note", "", "Apple's on-device model answers on this Mac: no key, no account, nothing leaves it." if why == "" else why))
         elif which == 1:
             f.rows.append(FormRow(ROW_FIELD, "endpoint", "Endpoint", d.endpoint, "https://name.openai.azure.com"))
             f.rows.append(FormRow(ROW_FIELD, "deployment", "Deployment", d.deployment, "deployment name"))
@@ -4910,11 +4959,12 @@ struct WebShell(Movable):
             f.rows.append(FormRow(ROW_FIELD, "model", "Model", d.model, "model name"))
             if which == 3:
                 f.rows.append(FormRow(ROW_NOTE, "local-note", "", "A model served on this computer (max serve, omxconsole, llama.cpp): no key, nothing leaves it."))
-        var saved = has_key()
-        if which != 0:  # (a local server may take a key too: the web shows the key for any OpenAI-compatible address)
+        var keyed = which != 0 and which != 4  # (a local server may take a key too: the web shows the key for any OpenAI-compatible address)
+        var saved = keyed and key_state(self.ai_key) == KEY_SAVED  # (goal 84: never waits for the keyring; a landing redraws, key_landed)
+        if keyed:
             f.rows.append(FormRow(ROW_SECRET, "key", "API key", ("Saved in " + key_store().where()) if saved else String(""), "paste the key"))
         var buttons: List[String] = ["Save", "Test"]
-        if saved and which != 0:
+        if saved:
             buttons.append("Remove key")
         f.rows.append(FormRow(ROW_BUTTONS, "actions", "", "", "", buttons))
         f.rows.append(FormRow(ROW_STATUS, "status", "", status))
@@ -4925,7 +4975,7 @@ struct WebShell(Movable):
         """The page's fields into the draft."""
         ref f = self.ai_form
         var which = f.rows[f.row("provider")].chosen
-        self.ai_draft.provider = "claude-code" if which == 0 else ("azure" if which == 1 else "openai")
+        self.ai_draft.provider = provider_of(which)
         if f.row("claude-model") >= 0:
             var models: List[String] = ["sonnet", "haiku", "opus"]
             self.ai_draft.claude_model = models[f.rows[f.row("claude-model")].chosen]
@@ -4942,8 +4992,16 @@ struct WebShell(Movable):
 
     def build_voice_form(mut self, status: String):
         var f = SettingsForm()
-        comptime if CompilationTarget.is_macos():
-            f.rows.append(FormRow(ROW_NOTE, "engine", "", "Apple's on-device speech recognition: nothing to download, nothing leaves this Mac."))
+        comptime if CompilationTarget.is_macos():  # (goal 84: the speech analyser first, the recogniser as the fallback)
+            var analyser = is_analyzer_engine(self.ears.engine)
+            f.rows.append(FormRow(ROW_CHOICE, "mac-engine", "Engine", "", "", ["Speech analyser", "Speech recogniser"], 0 if analyser else 1))
+            var why = analyzer_why()
+            if analyser and why == "":
+                f.rows.append(FormRow(ROW_NOTE, "engine", "", "Apple's on-device speech analyser: nothing to download, nothing leaves this Mac. It asks only for the microphone."))
+            elif analyser:
+                f.rows.append(FormRow(ROW_NOTE, "engine", "", why + ". The speech recogniser listens instead."))
+            else:
+                f.rows.append(FormRow(ROW_NOTE, "engine", "", "Apple's on-device speech recognition: nothing to download, nothing leaves this Mac. It asks for the microphone and for Speech Recognition."))
         else:
             var where = self.ears.models_dir if self.ears.models_dir != "" else hf_hub_cache()
             f.rows.append(FormRow(ROW_NOTE, "engine", "", "Parakeet TDT 0.6B on this computer's GPU, in the app itself. The words stay here; no audio is kept."))
@@ -4983,6 +5041,14 @@ struct WebShell(Movable):
                 self.pick_import()
             return
         if self.settings_page == 4:
+            if hit.startswith("choice:mac-engine:"):  # (goal 84) the Mac's engine, kept for next time
+                var e = String(ANALYZER_ENGINE) if self.voice_form.rows[self.voice_form.row("mac-engine")].chosen == 0 else String(RECOGNISER)
+                if not self.ears.busy():
+                    self.ears.engine = e
+                write_setting("pnote", "voice_engine", e)
+                print("PNOTE VOICE: engine " + e, flush=True)
+                self.build_voice_form("Saved.")
+                return
             if hit == "button:voice-actions:0" or hit == "field-done:models-dir":
                 var d = String(self.voice_form.value("models-dir").strip())
                 write_setting("pnote", "models_dir", d)
@@ -4995,7 +5061,7 @@ struct WebShell(Movable):
         if hit.startswith("choice:provider:"):
             self.ai_from_form()
             var which = self.ai_form.rows[self.ai_form.row("provider")].chosen
-            self.ai_draft.provider = "claude-code" if which == 0 else ("azure" if which == 1 else "openai")
+            self.ai_draft.provider = provider_of(which)
             if which == 3 and not self.ai_draft.is_local():
                 self.ai_draft.base_url = "http://127.0.0.1:8000/v1"
             elif which == 2 and self.ai_draft.is_local():
@@ -5008,10 +5074,13 @@ struct WebShell(Movable):
         if hit == "button:actions:0":  # Save
             self.ai_from_form()
             try:
+                var typed = self.pending_key != ""
                 var dropped = save_settings(self.ai_draft, config_dir("pnote"), self.pending_key)
                 self.pending_key = ""
+                if typed or dropped:  # (what the save did to the key is known: no lookup needed)
+                    self.ai_key.set(typed)
                 self.build_ai_form("Saved. Key removed because the address changed: paste the key for the new one." if dropped else "Saved.")
-                print("PNOTE AI: saved provider=" + self.ai_draft.provider + " key=" + ("saved" if has_key() else "none"), flush=True)
+                print("PNOTE AI: saved provider=" + self.ai_draft.provider + " key=" + ("saved" if has_key() else "none"), flush=True)  # (a log line after the person's own Save: may wait)
             except e:
                 self.pending_key = ""
                 self.build_ai_form(String(e), True)
@@ -5027,6 +5096,7 @@ struct WebShell(Movable):
         elif hit == "button:actions:2":  # Remove key
             try:
                 forget_key()
+                self.ai_key.set(False)
                 self.build_ai_form("Key removed.")
             except e:
                 self.build_ai_form("The key could not be removed: " + String(e), True)
@@ -5050,6 +5120,12 @@ struct WebShell(Movable):
             if self.settings_page == 2:
                 self.ai_form.say("status", words, st != ASK_DONE)
             print("PNOTE AI: test " + words, flush=True)
+            if st == ASK_DONE:  # (goal 84: what answered, for a check; the first words only)
+                var said = String(answer.strip())
+                var cut = min(said.byte_length(), 160)
+                while cut < said.byte_length() and (said.as_bytes()[cut] & 0xC0) == 0x80:
+                    cut -= 1
+                print("PNOTE AI: answer provider=" + self.ai_draft.provider + " " + String(said[byte = 0 : cut]).replace("\n", " "), flush=True)
             return True
         if st != ASK_DONE:
             self.jam_fault = why
@@ -5134,7 +5210,7 @@ struct WebShell(Movable):
             self.jam_fault = String(e)
             return
         self.jam_retried = False
-        self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user))
+        self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user, JAM_SCHEMA))
         self.ai_call_for = "jam"
         print("PNOTE JAM: asked words=" + said, flush=True)
         _ = self.ai_tick()
@@ -5148,7 +5224,7 @@ struct WebShell(Movable):
             if not self.jam_retried:
                 self.jam_retried = True
                 self.jam_user += "\n\nYour last answer was rejected: " + String(e) + " Answer again, fixing that. JSON only."
-                self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user))
+                self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user, JAM_SCHEMA))
                 self.ai_call_for = "jam"
                 return
             self.jam_fault = String(e)

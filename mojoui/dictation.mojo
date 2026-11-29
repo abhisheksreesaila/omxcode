@@ -29,6 +29,7 @@ from std.memory.alloc import alloc, Layout
 from mojoui.audio import Microphone, RATE
 from mojoui.speech import SpeechEvent, PARTIAL, FINAL, SpeechModel, SpeechStream
 from mojoui.applespeech import apple_begin, apple_feed, apple_end, apple_poll, apple_free
+from mojoui.applespeech2 import analyzer_begin, analyzer_feed, analyzer_end, analyzer_poll, analyzer_free, is_analyzer_engine, analyzer_locale, analyzer_why, ANALYZER_ENGINE
 from mojoui.clock import now_ns
 from mojoui.hfcache import hf_hub_cache
 from mojoui import libc
@@ -41,8 +42,24 @@ comptime PARTIAL_EVERY_MS = 400  # Linux: words still being said, at most this o
 comptime FINISH_NS = 4_000_000_000  # after stop(), the last words have this long to arrive (the web's finishTimer)
 
 comptime PARAKEET = "parakeet"
+comptime RECOGNISER = "recogniser"  # macOS: Apple's SFSpeechRecognizer in the Mac's own language (a locale, "en-GB", picks another)
 comptime PARAKEET_REPO = "istupakov/parakeet-tdt-0.6b-v3-onnx"  # (where onnx_asr fetches it from)
 comptime WHISPER_REPO = "openai/whisper-large-v3-turbo"
+
+
+def default_engine() -> String:
+    """The engine an app starts with (goal 84). Linux: Parakeet. macOS: Apple's speech analyser when this Mac has it (macOS
+    26+, the app's Swift bridge built with `speech`): fed by the app's own microphone it needs only the microphone's
+    permission, not Speech Recognition's; otherwise Apple's speech recogniser (both permissions)."""
+    comptime if CompilationTarget.is_macos():
+        return String(ANALYZER_ENGINE) if analyzer_why() == "" else String(RECOGNISER)
+    else:
+        return String(PARAKEET)
+
+
+def recogniser_locale(engine: String) -> String:
+    """macOS's recogniser takes a locale: the default names (RECOGNISER, and PARAKEET from a Linux setting) mean the Mac's own."""
+    return String("") if engine == RECOGNISER or engine == PARAKEET or engine == "" else engine
 
 
 struct PressToTalk(Copyable, Movable):
@@ -192,10 +209,14 @@ struct Dictation(Movable):
     var _model: Int  # (an address: Linux SpeechModel / SpeechStream on the heap; 0 until first used)
     var _stream: Int
     var _apple: Int  # macOS: the AppleSpeech session (0 when none)
+    var _analyzer: Bool  # macOS: _apple is a SpeechAnalyzer session (engine "analyzer[:locale]", mojoui.applespeech2)
 
     def __init__(out self, source: String = "", engine: String = PARAKEET, models_dir: String = ""):
         self.source = source
         self.engine = engine
+        comptime if CompilationTarget.is_macos():
+            if engine == PARAKEET:  # (Linux's model name, the default argument: a Mac has its own default, goal 84)
+                self.engine = default_engine()
         self.models_dir = models_dir
         self.download_ok = False
         self.why = ""
@@ -206,6 +227,7 @@ struct Dictation(Movable):
         self._model = 0
         self._stream = 0
         self._apple = 0
+        self._analyzer = False
 
     def repo(self) -> String:
         return PARAKEET_REPO if self.engine == PARAKEET else self.engine
@@ -261,7 +283,16 @@ struct Dictation(Movable):
                 self.mic.stop()
                 return False
         elif CompilationTarget.is_macos():
-            var a = apple_begin(self.engine)
+            self._analyzer = is_analyzer_engine(self.engine)
+            var a: Tuple[Int, String]
+            if self._analyzer:
+                a = analyzer_begin(analyzer_locale(self.engine))
+                if a[0] == 0:  # (goal 84: no analyser here, an older macOS: Apple's recogniser instead, in the same language)
+                    print("mojoui: speech analyser unavailable (" + a[1] + "): the speech recogniser instead", flush=True)
+                    self._analyzer = False
+                    a = apple_begin(analyzer_locale(self.engine))
+            else:
+                a = apple_begin(recogniser_locale(self.engine))
             if a[0] == 0:
                 self.why = a[1]
                 self.mic.stop()
@@ -290,7 +321,10 @@ struct Dictation(Movable):
                     pass
         elif CompilationTarget.is_macos():
             if self._apple != 0:
-                apple_end(self._apple)
+                if self._analyzer:
+                    analyzer_end(self._apple)
+                else:
+                    apple_end(self._apple)
 
     def cancel(mut self):
         """Ends at once and drops the words still being heard (switching notes)."""
@@ -306,7 +340,10 @@ struct Dictation(Movable):
                 self._stream = 0
         elif CompilationTarget.is_macos():
             if self._apple != 0:
-                apple_free(self._apple)
+                if self._analyzer:
+                    analyzer_free(self._apple)
+                else:
+                    apple_free(self._apple)
                 self._apple = 0
 
     def _hand_over(mut self) -> Bool:
@@ -328,7 +365,10 @@ struct Dictation(Movable):
                 return False
             var got = self.mic.read(self.since)
             if len(got) > 0:
-                apple_feed(self._apple, got)
+                if self._analyzer:
+                    analyzer_feed(self._apple, got)
+                else:
+                    apple_feed(self._apple, got)
                 self.since += len(got)
             return True
         else:
@@ -371,10 +411,16 @@ struct Dictation(Movable):
             if self.state == _LISTENING:
                 _ = self._hand_over()
             if self._apple != 0:
-                var p = apple_poll(self._apple)
-                out = p[0].copy()
-                if p[1] != "":
-                    self.why = p[1]
+                if self._analyzer:
+                    var p = analyzer_poll(self._apple)
+                    out = p[0].copy()
+                    if p[1] != "":
+                        self.why = p[1]
+                else:
+                    var p = apple_poll(self._apple)
+                    out = p[0].copy()
+                    if p[1] != "":
+                        self.why = p[1]
         if self.state == _FINISHING:
             var done = now_ns() > self.finish_by
             for e in out:

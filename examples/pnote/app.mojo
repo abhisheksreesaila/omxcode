@@ -866,8 +866,9 @@ struct Main(App):
                 _ = self.web[0].import_path(event.text)
                 self.version += 1
                 return
-            if m == JOBS_WAKE:  # (the notes file was written: mojoui.filewatch woke the host)
-                if self.web[0].file_event():
+            if m == JOBS_WAKE:  # (the notes file was written: mojoui.filewatch woke the host; goal 84: or the keyring answered)
+                var landed = self.web[0].key_landed()
+                if self.web[0].file_event() or landed:
                     self.version += 1
                 return
             if m == WARM_TICK:

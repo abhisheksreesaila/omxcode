@@ -8,6 +8,7 @@
 # (type/submit/enter/holdtext find a field by its hint, else by its tag: type:link=fleet.episode = telemetry.episode.)
 # (tap:X finds the button titled X, else the one tagged X: the name an agent calls it by; else an Image(on_tap) tagged X.)
 
+from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.look import look_gtk_css
 from mojoui.procstat import proc_age_ms, rss_mb
 from std.ffi import external_call, c_int, c_char, c_uint
@@ -7213,13 +7214,6 @@ def on_paste_read[A: App](clipboard: Int, result: Int, host_addr: Int) abi("C"):
 
 
 
-def paste_png_path() -> String:
-    """A fresh file for a pasted picture: <tmp>/mojoui-paste-<pid>-<n>.png (the app copies what it keeps)."""
-    var tmp = c_str(external_call["g_get_tmp_dir", Int]())
-    var n = Int(external_call["g_get_monotonic_time", Int64]())
-    return tmp + "/mojoui-paste-" + String(_getpid()) + "-" + String(n) + ".png"
-
-
 def on_paste_texture[A: App](clipboard: Int, result: Int, host_addr: Int) abi("C"):
     """(goal 82) The clipboard's picture, read for a paste: written as a PNG, its path to the canvas as PASTE_FILE."""
     var host = host_at[A](host_addr)
@@ -7230,10 +7224,14 @@ def on_paste_texture[A: App](clipboard: Int, result: Int, host_addr: Int) abi("C
     var ci = host[].paste_canvas()
     if tex == 0:
         return
-    var path = paste_png_path()
+    var path = paste_png_path()  # (goal 84: a private 0700 folder per user, mojoui.pastefile; the app releases it once copied)
+    if path == "":
+        external_call["g_object_unref", NoneType](tex)
+        print("mojoui: the pasted picture couldn't be written: no private folder for it", flush=True)
+        return
     var ok = external_call["gdk_texture_save_to_png", c_int](tex, path.as_c_string_span())
     external_call["g_object_unref", NoneType](tex)
-    if ok == 0:
+    if ok == 0 or not written_paste(path):
         print("mojoui: the pasted picture couldn't be written to " + path, flush=True)
         return
     print("PASTE: picture " + path, flush=True)
