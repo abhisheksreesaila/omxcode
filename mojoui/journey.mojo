@@ -271,7 +271,7 @@ struct Journey(Copyable, Movable):
                 var it = JourneyItem(Int(String(parts[1])), Int(String(parts[2])), Int(String(parts[3])), Int(String(parts[4])),
                                      String(parts[9]), String(parts[10]), Int(String(parts[5])), String(parts[6]) == "1",
                                      String(parts[7]) == "1", String(parts[8]) == "1")
-                if it.day >= 1 and 0 <= it.start <= LAST_START and it.minutes > 0:
+                if it.day >= 1 and 0 <= it.start <= LAST_START and it.minutes > 0 and it.start + it.minutes <= 24 * 60:
                     j.items.append(it)
                 else:
                     return Journey()

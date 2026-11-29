@@ -95,6 +95,8 @@ def main() raises:
     var cut = dated.to_text()
     ok = check("a file without its end line is refused whole", len(Journey.from_text(String(cut[byte = 0 : cut.find("end|")])).items) == 0) and ok
     ok = check("a file whose count doesn't match is refused", len(Journey.from_text(cut.replace("end|6", "end|7")).items) == 0) and ok
+    ok = check("an item running past midnight is refused (review round 2)", len(Journey.from_text("journey 1\nitem|1|1|1410|60|0|0|0|0|late|\nend|1\n").items) == 0
+               and len(Journey.from_text("journey 1\nitem|1|1|1380|60|0|0|0|0|ends at midnight|\nend|1\n").items) == 1) and ok
     var nx = day1()
     ok = check("what's next at 11:50 on day 1 is Santa Luzia (the castle has ended, bookings skipped)", nx.next_open(1, 11 * 60 + 50) == nx.index_of(3)) and ok
     nx.stamp(nx.index_of(3))

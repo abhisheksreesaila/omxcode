@@ -703,14 +703,27 @@ def m3a():
     def log():
         return ad.adb("logcat", "-d", "-s", "mojoui:*", timeout=60)
 
+    def in_front():
+        out = ad.adb("shell", "dumpsys", "activity", "activities", timeout=60)
+        return any(f"{PKG}/dev.mojoui.MojoActivity" in l for l in out.splitlines() if "topResumedActivity" in l)
+
     def launch():
         ad.adb("logcat", "-c")
         ad.adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.mojoui.MojoActivity", timeout=120)
+        ready = False
         for _ in range(60):
             if "TRIPS: ready" in log():
-                return True
+                ready = True
+                break
             time.sleep(0.5)
-        return False
+        # (a freshly booted emulator's launcher can finish starting after the app and cover it: the first M3A run's taps
+        # met the home screen. Bring the app back to the front, as a person would, before any tap; the app isn't restarted)
+        for _ in range(20):
+            if in_front():
+                break
+            ad.adb("shell", "am", "start", "-n", f"{PKG}/dev.mojoui.MojoActivity", timeout=60)
+            time.sleep(1)
+        return ready and in_front()
 
     try:
         ad.ensure_emulator()

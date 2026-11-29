@@ -211,7 +211,10 @@ struct Main(App):
     def restore(mut self):
         var text = read_text(self.folder + "/packing.txt")
         self.packed = read_checks(self.folder + "/packing.txt", materialize[ITEMS]())
-        var saved = Journey.from_text(read_text(self.folder + "/plan.txt"))
+        var raw = read_text(self.folder + "/plan.txt")
+        var saved = Journey.from_text(raw)
+        if raw != "" and len(saved.items) == 0:  # (never silent: an older format or a file cut short starts from the sample)
+            log("TRIPS: plan.txt unreadable (an older format or cut short): the sample's plan instead")
         if len(saved.items) > 0 and saved.start_day >= 0 and saved.start_day + 3 > self.clock.start_day:  # (the trip isn't over)
             self.clock.start_day = saved.start_day
             self.plan = saved^
