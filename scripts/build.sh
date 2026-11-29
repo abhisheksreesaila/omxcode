@@ -153,8 +153,10 @@ build_android() {  # a signed APK: the app + mojoui as libmojoui.so (arm64 phone
   # Manifest → base APK, then the dex and the libraries, aligned and signed
   local pkg="dev.mojoui.$EX"
   sed -e "s/__PACKAGE__/$pkg/" -e "s/__LABEL__/$NAME/" mojoui/hosts/android/AndroidManifest.xml > "$out/AndroidManifest.xml"
+  # the framework's fonts (Inter, JetBrains Mono, Geist with their OFL licences) as assets: a theme's type on Android (goal 91)
+  rm -rf "$out/assets"; mkdir -p "$out/assets/fonts"; cp mojoui/hosts/static/fonts/* "$out/assets/fonts/"
   "$bt/aapt2" link --manifest "$out/AndroidManifest.xml" -I "$jar" --min-sdk-version 29 --target-sdk-version 36 \
-    --version-code 1 --version-name 0.1 -o "$out/base.apk"
+    --version-code 1 --version-name 0.1 -A "$out/assets" -o "$out/base.apk"
   (cd "$out/dex" && zip -q ../base.apk classes.dex)
   (cd "$out" && zip -q -r base.apk lib)
   "$bt/zipalign" -f -p 4 "$out/base.apk" "$out/aligned.apk"

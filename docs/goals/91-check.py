@@ -68,7 +68,7 @@ def m1():
     problems, facts = [], []
     src = (ROOT / "mojoui/hosts/android.mojo").read_text()
     java = (ROOT / "mojoui/hosts/android/MojoActivity.java").read_text()
-    for want, why in (("look", "reads the theme's Look"), ("paint_role", "paints a role's box"), ("icon_pixels", "draws Lucide icons"),
+    for want, why in (("look", "reads the theme's Look"), ("paint_role", "paints a role's box"), ("from mojoui.strokeicon import", "draws Lucide icons (mojoui.strokeicon, D-9404)"),
                       ("appearance", "tells the app light or dark")):
         if want not in src:
             problems.append(f"android.mojo doesn't {why} ({want})")
@@ -76,6 +76,7 @@ def m1():
         problems.append("MojoActivity loads no font from the APK's assets")
     for ex in ("trips", "hello", "phonecheck"):
         apk = g84.artifact(ex, "android")
+        r = None
         if not (os.environ.get("G91_NOBUILD") == "1" and apk.exists()):
             r = run(["bash", "scripts/build.sh", ex, "android"], 2400)
             if r.returncode != 0 or not apk.exists():
@@ -83,6 +84,9 @@ def m1():
                 continue
         with zipfile.ZipFile(apk) as z:
             names = z.namelist()
+        logtxt = (r.stdout + r.stderr) if r is not None else ""
+        if "fsincos" in logtxt:  # (added after the first build, D-9403: the build goes on, the sin/cos pair comes out wrong)
+            problems.append(f"{ex} android: 'no libcall available for fsincos' ({logtxt.count('fsincos')} times)")
         if ex == "trips":
             fonts = [n for n in names if n.startswith("assets/fonts/") and n.endswith(".ttf")]
             if not any("Inter" in f for f in fonts) or not any("JetBrainsMono" in f for f in fonts):

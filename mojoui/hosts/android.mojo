@@ -16,8 +16,11 @@ from mojoui.view import (
     TEXT, BUTTON, VSTACK, HSTACK, SPACER, FIELD, TOGGLE, DROPDOWN, SLIDER, PROGRESS, DIVIDER, SCROLL, IMAGE,
     SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, PARAGRAPH, PAN, ZOOM, TAP, PRESS, RELEASE,
     START, CENTER, END, STRETCH, BETWEEN, AUTO, Node,
-    TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE,
+    TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE, SUBTLE, ICON_ONLY, ICON_ON, TOOL, TOOL_ON, as_tool,
+    TONE_WARN, TONE_GOOD, TONE_ACCENT, TONE_STRONG, CARD, CARD_WARN, CARD_GOOD,
 )
+from mojoui.theme import Look, Palette, mix
+from mojoui.strokeicon import icon_rgba
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_FRAMES
 from mojoui.app import App, Event, Runtime, budget_from_env
 from mojoui.clock import now_ns
@@ -38,7 +41,14 @@ comptime BOTTOM = 80
 comptime CENTER_H = 1
 comptime CENTER_V = 16
 comptime CENTERED = 17
+comptime GRAVITY_START = 8388611  # Gravity.START (left, or right in a right-to-left language)
+comptime GRAVITY_END = 8388613
 comptime OPTION_IDS = 1_000_000  # option j of a radio group has id OPTION_IDS + j (never a node's id)
+
+
+def argb(c: UInt32) -> Int:
+    """A mojoui colour (RGBA, R in the low byte) as Android's ARGB int (0: transparent)."""
+    return Int(((c & 0xFF000000) | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)).cast[DType.int32]())
 
 
 struct DroidCanvas(Copyable, Movable):
@@ -84,6 +94,10 @@ struct AndroidHost[A: App](Movable):
     var focus: Int  # text field to keep focused across the next rebuild (-1: none)
     var canvases: List[DroidCanvas]
     var ticking: Bool  # a frame callback is posted
+    var skinned: Bool  # (goal 91) the theme paints native views (Theme.paint_native): its palette, look and fonts
+    var look: Look  # the theme's type scale and surfaces: a tagged view paints its role, as UIKit (D-9306) and GTK do
+    var pal: Palette
+    var parents: List[Int]  # each node's parent (-1: the root): the type and ink a label inherits from a role around it
 
     def __init__(out self, env: Int, activity: Int):
         Self.A.init_shared()
@@ -101,6 +115,19 @@ struct AndroidHost[A: App](Movable):
         self.density = self.jni.float_field(metrics, "android/util/DisplayMetrics", "density")
         self.jni.drop(metrics)
         self.jni.drop(res)
+        self.skinned = False
+        self.look = Look.none()
+        self.pal = Palette.plain()
+        self.parents = List[Int]()
+        # (goal 91) the system's light or dark before the first screen, as UIKit's scene does (D-9307)
+        _ = self.rt.appearance(self.jni.call_bool(self.activity, ACTIVITY, "isDark", "()Z"))
+        self.load_theme()
+
+    def load_theme(mut self):
+        var theme = self.rt.app.theme()
+        self.pal = theme.palette.copy()
+        self.look = theme.look.copy()
+        self.skinned = theme.paint_native
 
     def dp(self, points: Int) -> Int:
         return Int(Float64(points) * self.density + 0.5)
@@ -129,13 +156,239 @@ struct AndroidHost[A: App](Movable):
     def view_of(mut self, class_name: String) -> Int:
         return self.jni.new(class_name, CONTEXT, [self.activity])
 
+    # ---------- the theme's look on Android (goal 91, D-9401) ----------
+    # The Android host painted none of a theme: every card was a bare LinearLayout, every button Android's grey one, every
+    # icon its name in a TextView (goal 90's screenshots). Now, as on UIKit (D-9306): the page in the palette's page colour;
+    # a tagged view whose role draws a box gets its fill, corners, ring or outline, one shadow (elevation), padding, least
+    # height and hairlines; a label takes the type scale, then the nearest role's font, size, weight, ink and tracking; a
+    # button wearing a role takes its fill, ring, ink, type and padding; icons are Lucide from mojoui.strokeicon. Mojo picks
+    # every value; MojoActivity's chrome/face/styleText/paintBox/styleButton apply them. An unskinned theme: Android's look.
+
+    def role(self, i: Int) -> Int:
+        if not self.skinned or i < 0 or i >= len(self.rt.shown.nodes):
+            return -1
+        ref n = self.rt.shown.nodes[i]
+        return self.look.surface(n.name) if n.name != "" else -1
+
+    def boxed(self, k: Int) -> Bool:
+        ref sf = self.look.surfaces[k]
+        return (sf.fill != 0 or sf.radius_top > 0 or sf.pad_top >= 0 or len(sf.shadows) > 0 or sf.outline != 0 or sf.line_top != 0
+                or sf.line_bottom != 0 or sf.min_height > 0)
+
+    def text_role(self, i: Int) -> Int:
+        var p = i
+        while p >= 0:
+            var k = self.role(p)
+            if k >= 0:
+                ref sf = self.look.surfaces[k]
+                if sf.font != "" or sf.font_size > 0 or sf.ink != 0 or sf.font_weight > 0:
+                    return k
+            p = self.parents[p] if p < len(self.parents) else -1
+        return -1
+
+    def role_ink(self, i: Int) -> UInt32:
+        var p = i
+        while p >= 0:
+            var k = self.role(p)
+            if k >= 0 and self.look.surfaces[k].ink != 0:
+                return self.look.surfaces[k].ink
+            p = self.parents[p] if p < len(self.parents) else -1
+        return 0
+
+    def ring_of(self, k: Int) -> Tuple[UInt32, Float64]:
+        """Role k's ring (a 0-blur spread shadow, CSS's 0 0 0 1px) or its outline: (colour, width in dp)."""
+        ref sf = self.look.surfaces[k]
+        if sf.outline != 0:
+            return (sf.outline, Float64(sf.outline_w))
+        for sh in sf.shadows:
+            if sh.blur == 0 and sh.spread > 0:
+                return (sh.color, Float64(sh.spread))
+        return (UInt32(0), 0.0)
+
+    def lift_of(self, k: Int) -> Tuple[Float64, UInt32]:
+        """Role k's widest soft shadow as Android elevation: (dp, the shadow's colour). Android draws one shadow per view,
+        lit from above; CSS's blur is about four times an elevation's dp."""
+        var blur = -1
+        var color = UInt32(0)
+        for sh in self.look.surfaces[k].shadows:
+            if not sh.inset and sh.blur > 0 and sh.blur > blur:
+                blur = sh.blur
+                color = sh.color
+        return ((min(Float64(blur) / 4.0, 12.0), color) if blur > 0 else (0.0, UInt32(0)))
+
+    def paint_role(mut self, v: Int, k: Int, pad: Bool):
+        var sf = self.look.surfaces[k].copy()
+        var ring = self.ring_of(k)
+        var lift = self.lift_of(k)
+        _ = self.jni.call(self.activity, ACTIVITY, "paintBox", "(Landroid/view/View;IFIFZFIII)V",
+                          [v, argb(sf.fill), fbits(Float64(max(sf.radius_top, sf.radius_bottom, 0))), argb(ring[0]), fbits(ring[1]),
+                           1 if sf.dashed else 0, fbits(lift[0]), argb(lift[1]), argb(sf.line_top), argb(sf.line_bottom)])
+        if pad and sf.pad_top >= 0:
+            var left = sf.pad_left if sf.pad_left >= 0 else sf.pad_x
+            var right = sf.pad_right if sf.pad_right >= 0 else sf.pad_x
+            _ = self.jni.call(v, "android/view/View", "setPadding", "(IIII)V", [self.dp(max(left, 0)), self.dp(sf.pad_top), self.dp(max(right, 0)), self.dp(max(sf.pad_bottom, 0))])
+        if sf.min_height > 0:
+            _ = self.jni.call(v, "android/view/View", "setMinimumHeight", "(I)V", [self.dp(sf.min_height)])
+
+    def text_gravity(self, node: Node) -> Int:
+        """GTK's and UIKit's rule (goal 88): a text given a width, or .align(START), reads from the leading edge."""
+        if node.w > 0 or node.align_items == START:
+            return GRAVITY_START | CENTER_V
+        if node.align_items == END:
+            return GRAVITY_END | CENTER_V
+        return CENTERED
+
+    def style_label(mut self, v: Int, i: Int, node: Node):
+        ref ts = self.look.type
+        var style = node.style
+        var size = ts.title if style == TITLE else (ts.headline if style == HEADLINE else (ts.caption if style == CAPTION else ts.body))
+        var weight = 600 if style == TITLE or style == HEADLINE else 400
+        var ink = ts.ink_of(self.pal, style == CAPTION)
+        var family = ts.family
+        var tracking = 0.0
+        var one_line = False
+        var k = self.text_role(i)
+        if k >= 0:
+            ref sf = self.look.surfaces[k]
+            if sf.font_size > 0:
+                size = sf.font_size
+            if sf.font_weight > 0:
+                weight = sf.font_weight
+            if sf.font != "":
+                family = sf.font
+            tracking = sf.tracking
+            one_line = sf.one_line
+        var up = self.role_ink(i)
+        if up != 0:
+            ink = up
+        if node.value == TONE_WARN:
+            ink = self.pal.warn
+        elif node.value == TONE_GOOD:
+            ink = self.pal.good
+        elif node.value == TONE_ACCENT:
+            ink = self.pal.accent
+        elif node.value == TONE_STRONG:
+            ink = self.pal.ink
+            weight = max(weight, 600)
+        var fam = self.jni.string(family)
+        _ = self.jni.call(self.activity, ACTIVITY, "styleText", "(Landroid/widget/TextView;Ljava/lang/String;IFIFZI)V",
+                          [v, fam, weight, fbits(size), argb(ink), fbits(tracking), 1 if one_line else 0, self.text_gravity(node)])
+        self.jni.drop(fam)
+
+    def icon_bitmap(mut self, name: String, dp: Int, ink: UInt32) -> Int:
+        """A Lucide icon (mojoui.strokeicon, the stroke the web draws) as an Android Bitmap, dp × dp at this density."""
+        var side = max(self.dp(dp), 1)
+        var px = icon_rgba(name, side, ink, 2.0)
+        var ints = List[Int32](length=len(px), fill=0)
+        for k in range(len(px)):
+            ints[k] = Int32(px[k].cast[DType.int32]())
+        var arr = self.jni.ints(ints)
+        var bmp = self.jni.call(self.activity, ACTIVITY, "bitmapOf", "([III)Landroid/graphics/Bitmap;", [arr, side, side])
+        self.jni.drop(arr)
+        return bmp
+
+    def style_button(mut self, b: Int, i: Int, node: Node):
+        """A button in the theme: its role's box and type when it wears one, else the theme's own for its style."""
+        var style = node.style
+        var own = self.role(i)
+        var fill = UInt32(0)
+        var radius = Float64(self.look.controls.button_radius if self.look.controls.button_radius > 0 else 10)
+        var ring = (UInt32(0), 0.0)
+        var ink = self.pal.ink
+        var family = self.look.type.family
+        var weight = 500
+        var size = self.look.type.body
+        var pad_v = 8.0
+        var pad_h = 14.0
+        var min_h = 40.0
+        var lift = (0.0, UInt32(0))
+        var icon_ink = UInt32(0)
+        var glyph = self.look.controls.glyph if self.look.controls.glyph > 0 else 18
+        var top = style == TOOL or style == TOOL_ON
+        if own >= 0 and self.boxed(own):
+            ref sf = self.look.surfaces[own]
+            fill = sf.fill
+            radius = Float64(max(sf.radius_top, sf.radius_bottom, 0))
+            ring = self.ring_of(own)
+            ink = sf.ink if sf.ink != 0 else self.pal.ink
+            if sf.font != "":
+                family = sf.font
+            if sf.font_weight > 0:
+                weight = sf.font_weight
+            if sf.font_size > 0:
+                size = sf.font_size
+            if sf.pad_top >= 0:
+                pad_v = Float64(sf.pad_top)
+                pad_h = Float64(sf.pad_x if sf.pad_x >= 0 else 14)
+            if sf.min_height > 0:
+                min_h = Float64(sf.min_height)
+            if sf.icon_size > 0:
+                glyph = sf.icon_size
+            icon_ink = sf.icon_ink
+            lift = self.lift_of(own)
+        elif top:  # a tool, a tab bar's tab: its icon above a small title, no box; the chosen one in the ink
+            ink = self.pal.ink if style == TOOL_ON else self.pal.ink2
+            size = self.look.controls.tool_font if self.look.controls.tool_font > 0 else 11.0
+            weight = 600 if style == TOOL_ON else 500
+            pad_v = 6
+            pad_h = 4
+            min_h = 44
+            glyph = 22
+        elif style == PROMINENT:
+            fill = self.pal.accent
+            ink = self.pal.accent_ink
+            weight = 600
+        elif style == DESTRUCTIVE:
+            fill = self.pal.card
+            ring = (self.pal.line, 1.0)
+            ink = self.pal.bad
+        elif style == SUBTLE or style == ICON_ONLY:
+            pass
+        elif style == ICON_ON:
+            fill = self.pal.raised
+        else:  # PLAIN: a quiet card-coloured button with a hairline ring
+            fill = self.pal.card
+            ring = (self.pal.line, 1.0)
+        var bmp = 0
+        if node.hint != "":
+            bmp = self.icon_bitmap(node.hint, glyph, icon_ink if icon_ink != 0 else ink)
+        if (style == ICON_ONLY or style == ICON_ON) and node.hint != "":
+            self.set_text(b, "")  # (its title is its accessible name: the content description below)
+            pad_h = pad_v
+        var fam = self.jni.string(family)
+        _ = self.jni.call(self.activity, ACTIVITY, "styleButton",
+                          "(Landroid/widget/Button;IFIFILjava/lang/String;IFFFFLandroid/graphics/Bitmap;FZFI)V",
+                          [b, argb(fill), fbits(radius), argb(ring[0]), fbits(ring[1]), argb(ink), fam, weight, fbits(size),
+                           fbits(pad_v), fbits(pad_h), fbits(min_h), bmp, fbits(Float64(glyph)), 1 if top else 0, fbits(lift[0]), argb(lift[1])])
+        self.jni.drop(fam)
+        if bmp != 0:
+            self.jni.drop(bmp)
+        if node.align_items == START and style != ICON_ONLY and style != ICON_ON:
+            _ = self.jni.call(b, "android/widget/TextView", "setGravity", "(I)V", [GRAVITY_START | CENTER_V])
+        if (style == ICON_ONLY or style == ICON_ON) and min_h > 0:  # (an icon button: as wide as it is high, as UIKit's)
+            _ = self.jni.call(b, "android/widget/TextView", "setMinWidth", "(I)V", [self.dp(Int(min_h))])
+            _ = self.jni.call(b, "android/widget/TextView", "setPadding", "(IIII)V", [0, 0, 0, 0])
+            _ = self.jni.call(b, "android/widget/TextView", "setGravity", "(I)V", [CENTERED])
+
+    def set_icon(mut self, v: Int, i: Int, name: String, size: Int):
+        var up = self.role_ink(i)
+        var bmp = self.icon_bitmap(name, size if size > 0 else 24, up if up != 0 else self.pal.ink)
+        _ = self.jni.call(v, "android/widget/ImageView", "setImageBitmap", "(Landroid/graphics/Bitmap;)V", [bmp])
+        self.jni.drop(bmp)
+        self.describe(v, name)
+
     # ---------- building ----------
 
     def build(mut self, i: Int) -> Int:
         """Creates the Android view for node i (and its children); returns a local reference."""
         var node = self.rt.shown.nodes[i].copy()
+        node.style = as_tool(node.style) if node.kind == BUTTON else node.style  # (inline tools: drawn as tools here, as UIKit)
         var v: Int
-        if node.kind == TEXT or node.kind == PARAGRAPH or node.kind == ICON or node.kind == DATE or node.kind == ALERT:  # (a Paragraph: its plain words; its runs' looks: not yet)
+        var shown = 0  # what goes into the parent when it isn't v itself (a label wearing a box)
+        if node.kind == ICON:  # (goal 91) a Lucide icon, never its name in words
+            v = self.view_of("android/widget/ImageView")
+            self.set_icon(v, i, node.text, node.size)
+        elif node.kind == TEXT or node.kind == PARAGRAPH or node.kind == DATE or node.kind == ALERT:  # (a Paragraph: its plain words; its runs' looks: not yet)
             v = self.view_of("android/widget/TextView")
             var look = "TextAppearance_DeviceDefault_Small" if node.style == CAPTION else (
                 "TextAppearance_DeviceDefault_Large" if node.style == TITLE or node.style == HEADLINE else "TextAppearance_DeviceDefault")
@@ -157,8 +410,23 @@ struct AndroidHost[A: App](Movable):
                 _ = self.jni.call(v, "android/widget/TextView", "setMaxWidth", "(I)V", [self.dp(node.max_w)])
                 if node.fills:  # fill + max width: exactly the max (when there's room), like the other hosts
                     _ = self.jni.call(v, "android/widget/TextView", "setMinWidth", "(I)V", [self.dp(node.max_w)])
+            _ = self.jni.call(v, "android/widget/TextView", "setGravity", "(I)V", [self.text_gravity(node)])
+            if self.skinned and not self.look.is_none():
+                self.style_label(v, i, node)
+            elif self.skinned:
+                _ = self.jni.call(v, "android/widget/TextView", "setTextColor", "(I)V", [argb(self.pal.ink2 if node.style == CAPTION else self.pal.ink)])
             if node.kind == ALERT:  # (alerts come in a later goal)
                 _ = self.jni.call(v, "android/view/View", "setVisibility", "(I)V", [8])
+            var own = self.role(i)
+            if own >= 0 and self.boxed(own):  # a label wearing a box (a kind's tag, a pill): it sits in a box that wears it
+                if max(self.look.surfaces[own].radius_top, self.look.surfaces[own].radius_bottom) >= 100:
+                    _ = self.jni.call(v, "android/widget/TextView", "setMaxLines", "(I)V", [1])
+                var box = self.view_of("android/widget/LinearLayout")
+                _ = self.jni.call(box, "android/widget/LinearLayout", "setGravity", "(I)V", [CENTERED])
+                _ = self.jni.call(box, "android/view/ViewGroup", "addView", "(Landroid/view/View;)V", [v])
+                self.paint_role(box, own, True)
+                self.describe(box, node.name)
+                shown = box
         elif node.kind == BUTTON:
             v = self.view_of("android/widget/Button")
             self.set_text(v, node.text)
@@ -170,6 +438,8 @@ struct AndroidHost[A: App](Movable):
                 self.jni.drop(tint)
             elif node.style == DESTRUCTIVE:
                 _ = self.jni.call(v, "android/widget/TextView", "setTextColor", "(I)V", [0xFFFF453A])
+            if self.skinned and not self.look.is_none():  # (goal 91) the theme's button: its role's, else its style's
+                self.style_button(v, i, node)
             self.listen(v, "android/view/View", "setOnClickListener", "android/view/View$OnClickListener")
         elif node.kind == FIELD or node.kind == TEXTAREA:
             v = self.view_of("android/widget/EditText")
@@ -304,15 +574,32 @@ struct AndroidHost[A: App](Movable):
                 _ = self.jni.call(v, "android/view/ViewGroup", "addView", "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V", [child, params])
                 self.jni.drop(params)
                 self.jni.drop(child)
+            var own = self.role(i)
+            var card_role = self.look.surface("card") if self.skinned and vertical and node.style == CARD else -1
+            if own >= 0 and self.boxed(own):  # (goal 91: a tagged stack paints its role: a card, a pass, the tab bar)
+                self.paint_role(v, own, node.pad_v == 0 and node.pad_h == 0)
+            elif card_role >= 0:
+                self.paint_role(v, card_role, False)
+            elif self.skinned and vertical and node.style != 0:  # a Card without a theme card: a raised panel
+                var tint = self.pal.card
+                if node.style == CARD_WARN:
+                    tint = mix(self.pal.card, self.pal.warn, 0.09)
+                elif node.style == CARD_GOOD:
+                    tint = mix(self.pal.card, self.pal.good, 0.08)
+                _ = self.jni.call(self.activity, ACTIVITY, "paintBox", "(Landroid/view/View;IFIFZFIII)V",
+                                  [v, argb(tint), fbits(12), argb(self.pal.line), fbits(1), 0, fbits(0), 0, 0, 0])
         if node.kind != NAVBAR:
             _ = self.jni.call(v, "android/view/View", "setId", "(I)V", [i + 1])
         if node.pad_v != 0 or node.pad_h != 0:
             _ = self.jni.call(v, "android/view/View", "setPadding", "(IIII)V", [self.dp(node.pad_h), self.dp(node.pad_v), self.dp(node.pad_h), self.dp(node.pad_v)])
         if node.min_w != 0:
             _ = self.jni.call(v, "android/view/View", "setMinimumWidth", "(I)V", [self.dp(node.min_w)])
-        if node.name != "" and node.kind != SLIDER and node.kind != PROGRESS and node.kind != IMAGE:
+        if node.name != "" and node.kind != SLIDER and node.kind != PROGRESS and node.kind != IMAGE and node.kind != ICON:
             self.describe(v, node.name)
         self.widgets[i] = self.jni.keep(v)
+        if shown != 0:  # (its box goes in the parent; the label stays the node's widget, for patches)
+            self.jni.drop(v)
+            return shown
         return v
 
     def gravity(self, node: Node, vertical: Bool) -> Int:
@@ -403,10 +690,20 @@ struct AndroidHost[A: App](Movable):
             self.jni.forget(c.bitmap)
         self.widgets = List[Int](length=len(self.rt.shown.nodes), fill=0)
         self.canvases = List[DroidCanvas]()
+        self.load_theme()
+        self.parents = List[Int](length=len(self.rt.shown.nodes), fill=-1)
+        for k in range(len(self.rt.shown.nodes)):
+            for c in self.rt.shown.nodes[k].children:
+                if 0 <= c < len(self.parents):
+                    self.parents[c] = k
+        if self.skinned:  # (goal 91) the page colour behind everything, no action bar, the bars' icons readable on it
+            _ = self.jni.call(self.activity, ACTIVITY, "chrome", "(IZ)V", [argb(self.pal.page), 0 if self.pal.dark else 1])
         var root = self.build(0)
         var full = self.rt.shown.nodes[0].grows or self.rt.shown.nodes[0].fills
         if full:  # the screen fills the window
             var frame = self.view_of("android/widget/FrameLayout")  # takes the system bars' insets (as padding),
+            if self.skinned:
+                _ = self.jni.call(frame, "android/view/View", "setBackgroundColor", "(I)V", [argb(self.pal.page)])
             _ = self.jni.call(frame, "android/view/View", "setFitsSystemWindows", "(Z)V", [1])  # keeping the root's own padding
             _ = self.jni.call(frame, "android/view/ViewGroup", "addView", "(Landroid/view/View;)V", [root])
             _ = self.jni.call(self.activity, "android/app/Activity", "setContentView", "(Landroid/view/View;)V", [frame])
@@ -426,6 +723,8 @@ struct AndroidHost[A: App](Movable):
             self.add_flexible_space(holder)
             var scroll = self.view_of("android/widget/ScrollView")
             _ = self.jni.call(scroll, "android/widget/ScrollView", "setFillViewport", "(Z)V", [1])
+            if self.skinned:
+                _ = self.jni.call(scroll, "android/view/View", "setBackgroundColor", "(I)V", [argb(self.pal.page)])
             _ = self.jni.call(scroll, "android/view/View", "setFitsSystemWindows", "(Z)V", [1])  # Android 15+ draws edge to edge
             _ = self.jni.call(scroll, "android/view/ViewGroup", "addView", "(Landroid/view/View;)V", [holder])
             _ = self.jni.call(self.activity, "android/app/Activity", "setContentView", "(Landroid/view/View;)V", [scroll])
@@ -472,7 +771,9 @@ struct AndroidHost[A: App](Movable):
             var kind = self.rt.shown.nodes[p.node].kind
             if v == 0:
                 continue
-            if p.op == SET_TEXT and (kind == TEXT or kind == BUTTON or kind == TOGGLE or kind == ICON or kind == DATE):
+            if p.op == SET_TEXT and kind == ICON:
+                self.set_icon(v, p.node, p.text, self.rt.shown.nodes[p.node].size)
+            elif p.op == SET_TEXT and (kind == TEXT or kind == BUTTON or kind == TOGGLE or kind == DATE):
                 self.set_text(v, p.text)
             elif p.op == SET_TEXT and (kind == FIELD or kind == TEXTAREA):
                 var current = self.jni.call(v, "android/widget/TextView", "getText", "()Ljava/lang/CharSequence;")
@@ -748,6 +1049,18 @@ def android_answer[A: App](env: Int, addr: Int, msg: Int, text: Int, number: Int
     var t = host[].jni.text(text)
     var d = host[].rt.dispatch(Event(msg, t, number, error="" if number != 0 else t))
     host[].apply(d)
+
+
+def android_appearance[A: App](env: Int, addr: Int, dark: Int):
+    """(goal 91) The system switched light/dark (uiMode is in the manifest's configChanges, so the activity stays): the
+    app hears it, then the screen is rebuilt in the theme's other colours."""
+    if addr == 0:
+        return
+    var host = host_at[A](addr)
+    host[].jni.env = env
+    log("APPEARANCE: " + ("dark" if dark != 0 else "light"))
+    _ = host[].rt.appearance(dark != 0)
+    host[].show()
 
 
 def android_wake_in[A: App](env: Int, addr: Int) -> Int:

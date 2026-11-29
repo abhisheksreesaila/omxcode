@@ -11,6 +11,8 @@ from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 from std.math import sqrt, cos, sin, atan2, pi
 from mojoui.lucide_nodes import lucide_node
+from mojoui.icons_data import lucide_svg
+from mojoui.maths import cos_apart
 from mojoui.shared import get_shared, put_shared
 from mojoui.scene import Painter
 from mojoui.bitmap import Bitmap, make_bitmap
@@ -129,7 +131,7 @@ def _arc(mut out: List[Float64], x0: Float64, y0: Float64, rx_in: Float64, ry_in
         _seg(out, x0, y0, x1, y1)
         return
     var phi = phi_deg * pi / 180
-    var cp = cos(phi)
+    var cp = cos_apart(phi)
     var sp = sin(phi)
     var dx = (x0 - x1) / 2
     var dy = (y0 - y1) / 2
@@ -162,8 +164,8 @@ def _arc(mut out: List[Float64], x0: Float64, y0: Float64, rx_in: Float64, ry_in
     var py = y0
     for k in range(1, n + 1):
         var t = t1 + dt * Float64(k) / Float64(n)
-        var x = cx + rx * cos(t) * cp - ry * sin(t) * sp
-        var y = cy + rx * cos(t) * sp + ry * sin(t) * cp
+        var x = cx + rx * cos_apart(t) * cp - ry * sin(t) * sp
+        var y = cy + rx * cos_apart(t) * sp + ry * sin(t) * cp
         if k == n:
             x = x1
             y = y1
@@ -300,11 +302,61 @@ def _attr_text(el: String, key: String) -> String:
     return String(el[byte=start:end]) if end >= 0 else String(el[byte=start:])
 
 
+def svg_spec(svg: String) -> String:
+    """A Lucide SVG (mojoui.icons_data: `<path d='…' /> <rect width='18' …/>`) in lucide_nodes' form (`path d=…|rect
+    width=18 …`): each element's attributes as k=v, a path's d or a polyline's points last (its spaces run to the end)."""
+    var out = List[String]()
+    var b = svg.as_bytes()
+    var i = 0
+    var n = len(b)
+    while i < n:
+        if b[i] != UInt8(ord("<")):
+            i += 1
+            continue
+        var j = i + 1
+        while j < n and b[j] != UInt8(ord(" ")) and b[j] != UInt8(ord(">")) and b[j] != UInt8(ord("/")):
+            j += 1
+        var tag = String(svg[byte=i + 1:j])
+        var close = svg.find(">", j)
+        if close < 0:
+            break
+        if tag != "svg" and tag != "" and not tag.startswith("/"):
+            var body = String(svg[byte=j:close])
+            var plain = String("")
+            var tail = String("")
+            var k = 0
+            while True:
+                var eq = body.find("='", k)
+                if eq < 0:
+                    break
+                var ks = eq
+                while ks > 0 and body.as_bytes()[ks - 1] != UInt8(ord(" ")):
+                    ks -= 1
+                var key = String(body[byte=ks:eq])
+                var ve = body.find("'", eq + 2)
+                if ve < 0:
+                    break
+                var value = String(body[byte=eq + 2:ve])
+                if key == "d" or key == "points":
+                    tail = " " + key + "=" + value
+                elif key != "class" and key != "fill" and key != "stroke":
+                    plain += " " + key + "=" + value
+                k = ve + 1
+            out.append(tag + plain + tail)
+        i = close + 1
+    var spec = String("")
+    for k in range(len(out)):
+        spec += ("|" if k > 0 else "") + out[k]
+    return spec
+
+
 def icon_segments(name: String) -> List[Float64]:
     """An icon's outline as line segments: a Lucide name, or an icon's own elements in the same form (a name holding
     "=": `path d=M5 3l6 16…|rect x=4 …`, a 24 × 24 box), so an app's own icons go through the same stroker."""
     var out = List[Float64]()
     var spec = name if "=" in name else lucide_node(name)
+    if spec == "" and "=" not in name:  # (Personal Note's set lacks it: the full set GTK and the web draw, goal 91)
+        spec = svg_spec(lucide_svg(name))
     for el in spec.split("|"):
         var e = String(el)
         if e.startswith("path "):
@@ -320,7 +372,7 @@ def icon_segments(name: String) -> List[Float64]:
             for k in range(n):
                 var a0 = 2 * pi * Float64(k) / Float64(n)
                 var a1 = 2 * pi * Float64(k + 1) / Float64(n)
-                _seg(out, cx + rx * cos(a0), cy + ry * sin(a0), cx + rx * cos(a1), cy + ry * sin(a1))
+                _seg(out, cx + rx * cos_apart(a0), cy + ry * sin(a0), cx + rx * cos_apart(a1), cy + ry * sin(a1))
         elif e.startswith("rect "):
             var x = _attr(e, "x")
             var y = _attr(e, "y")
@@ -385,6 +437,13 @@ def icon_pixels(name: String, size_dev: Int, color: UInt32, stroke: Float64) -> 
     c[].store.append(IconImage(size_dev, make_bitmap(px^, size_dev, size_dev)))
     c[].images[key] = len(c[].store) - 1
     return len(c[].store) - 1
+
+
+def icon_rgba(name: String, size_dev: Int, color: UInt32, stroke: Float64 = 2.0) -> List[UInt32]:
+    """The icon's pixels (size_dev × size_dev, RGBA, R in the low byte, straight alpha): for hosts that show them as a
+    native image (Android's Bitmaps, goal 91)."""
+    var i = icon_pixels(name, size_dev, color, stroke)
+    return _cache()[].store[i].px[].levels[0].copy()
 
 
 def draw_icon[P: Painter](mut p: P, name: String, x: Float64, y: Float64, size: Float64, k: Float64, color: UInt32, stroke: Float64 = 2.0):

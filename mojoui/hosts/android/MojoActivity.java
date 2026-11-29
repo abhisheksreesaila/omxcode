@@ -4,8 +4,21 @@
 package dev.mojoui;
 
 import android.Manifest;
+import android.app.ActionBar;
 import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -29,6 +42,7 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -56,6 +70,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     static native long effects(long host);  // runs the runtime's due effects (HTTP replies, App.every ticks): µs to the next, -1 none
     static native long wakeIn(long host);   // µs until the runtime next needs a turn, -1 none (goal 84)
     static native void answer(long host, int msg, String text, int number);  // a system ask answered (goal 89: locate)
+    static native void appearance(long host, boolean dark);  // the system switched light/dark (goal 91: uiMode is in configChanges)
 
     // The runtime's effects on the main looper, as UIKit's effectsDue: (goal 84, D-9007): after every call into Mojo that may
     // have asked for a request or a timer, one delayed run is set for when it's due (an earlier need replaces a later one)
@@ -79,6 +94,10 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         try { android.system.Os.setenv("XDG_DATA_HOME", getFilesDir().getAbsolutePath(), true); } catch (Exception e) { Log.w(TAG, "no XDG_DATA_HOME: " + e); }
         host = create(this);
         soon();
+    }
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (host != 0) { appearance(host, isDark()); soon(); }
     }
     @Override protected void onDestroy() { fx.removeCallbacks(fxRun); fx.removeCallbacks(locateTimeout); destroy(host); host = 0; super.onDestroy(); }
 
@@ -345,6 +364,131 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         System.arraycopy(top, 0, all, 0, top.length);
         System.arraycopy(rest, 0, all, top.length, rest.length);
         return all;
+    }
+
+
+    // ---------- the theme's look on Android (goal 91): Mojo picks every value from the theme's Look; these apply them ----------
+
+    /** The system is in dark mode. */
+    public boolean isDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private float px(float dp) { return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, getResources().getDisplayMetrics()); }
+
+    /** A themed window: no action bar, the page colour behind everything (the system bars included), their icons dark on a light page. */
+    public void chrome(int page, boolean lightPage) {
+        ActionBar bar = getActionBar();
+        if (bar != null) bar.hide();
+        getWindow().getDecorView().setBackgroundColor(page);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (c != null) c.setSystemBarsAppearance(lightPage ? both : 0, both);
+        }
+    }
+
+    private final HashMap<String, Typeface> faces = new HashMap<>();
+
+    /** The theme's font at a weight: a face bundled in the APK's assets/fonts (Inter 400/500/600, JetBrains Mono 400/700), else the system's sans at that weight. */
+    public Typeface face(String family, int weight) {
+        String key = family + "@" + weight;
+        Typeface t = faces.get(key);
+        if (t != null) return t;
+        String file = null;
+        if (family.equals("Inter")) file = weight >= 600 ? "Inter-SemiBold.ttf" : (weight >= 500 ? "Inter-Medium.ttf" : "Inter-Regular.ttf");
+        else if (family.equals("JetBrains Mono")) file = weight >= 600 ? "JetBrainsMono-Bold.ttf" : "JetBrainsMono-Regular.ttf";
+        else if (family.equals("Geist")) file = "Geist-Variable.ttf";
+        else if (family.equals("Geist Mono")) file = "GeistMono-Variable.ttf";
+        try { if (file != null) t = Typeface.createFromAsset(getAssets(), "fonts/" + file); } catch (Exception e) { Log.w(TAG, "no font " + file + ": " + e); }
+        if (t != null && file.contains("Variable") && Build.VERSION.SDK_INT >= 28) t = Typeface.create(t, weight, false);
+        if (t == null) t = Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.SANS_SERIF, weight, false) : (weight >= 600 ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        if (t != null && weight >= 700 && family.equals("Inter")) t = Typeface.create(t, Typeface.BOLD);  // (no Inter Bold bundled: SemiBold made bolder)
+        faces.put(key, t);
+        return t;
+    }
+
+    /** Words in the theme's type: face, size (dp, as iOS points), ink, letter spacing (dp), one line or wrapping, gravity. */
+    public void styleText(TextView t, String family, int weight, float size, int ink, float tracking, boolean oneLine, int gravity) {
+        t.setTypeface(face(family, weight));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+        t.setTextColor(ink);
+        t.setLetterSpacing(size > 0 ? tracking / size : 0);
+        t.setIncludeFontPadding(false);
+        t.setLineSpacing(0, 1.15f);
+        if (oneLine) { t.setMaxLines(1); t.setEllipsize(TextUtils.TruncateAt.END); }
+        t.setGravity(gravity);
+    }
+
+    private GradientDrawable shape(int fill, float radius, int ring, float ringW, boolean dashed) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(px(radius));  // (GradientDrawable clamps a pill's 999 to half the view's height)
+        if (ring != 0 && ringW > 0) {
+            if (dashed) g.setStroke((int) Math.max(1, px(ringW)), ring, px(6), px(4));
+            else g.setStroke((int) Math.max(1, px(ringW)), ring);
+        }
+        return g;
+    }
+
+    /** A role's box on a view: fill, corners, ring or outline, one soft shadow (elevation in the shadow's colour), hairlines along its top or bottom. */
+    public void paintBox(View v, int fill, float radius, int ring, float ringW, boolean dashed, float elevation, int shadow, int lineTop, int lineBottom) {
+        Drawable bg = shape(fill, radius, ring, ringW, dashed);
+        if (lineTop != 0 || lineBottom != 0) {
+            GradientDrawable top = new GradientDrawable(); top.setColor(lineTop != 0 ? lineTop : Color.TRANSPARENT);
+            GradientDrawable bottom = new GradientDrawable(); bottom.setColor(lineBottom != 0 ? lineBottom : Color.TRANSPARENT);
+            LayerDrawable l = new LayerDrawable(new Drawable[] { top, bottom, bg });
+            int hair = (int) Math.max(1, px(1) / 2);  // (a hairline: one device pixel at least)
+            l.setLayerInset(0, 0, 0, 0, 0);
+            l.setLayerInset(1, 0, 0, 0, 0);
+            l.setLayerInset(2, 0, lineTop != 0 ? hair : 0, 0, lineBottom != 0 ? hair : 0);
+            if (lineTop == 0) l.setLayerInset(0, 0, 0, 0, 0);
+            bg = l;
+        }
+        v.setBackground(bg);
+        if (elevation > 0) {
+            v.setElevation(px(elevation));
+            if (Build.VERSION.SDK_INT >= 28 && shadow != 0) { v.setOutlineSpotShadowColor(shadow); v.setOutlineAmbientShadowColor(shadow); }
+        }
+    }
+
+    /** RGBA pixels (R in the low byte, Mojo's Surface order) → an ARGB Bitmap. */
+    public Bitmap bitmapOf(int[] rgba, int w, int h) {
+        int[] argb = new int[w * h];
+        for (int k = 0; k < w * h; k++) {
+            int c = rgba[k];
+            argb[k] = (c & 0xFF000000) | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        }
+        return Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /** A button in the theme: its background (fill, corners, ring; a ripple in its ink when pressed), words, padding, least
+     *  height, and its icon above (a tool, a tab) or before its words. fill 0: no box, only the ripple. */
+    public void styleButton(Button b, int fill, float radius, int ring, float ringW, int ink, String family, int weight, float size,
+                            float padV, float padH, float minH, Bitmap icon, float iconDp, boolean iconTop, float elevation, int shadow) {
+        b.setAllCaps(false);
+        b.setStateListAnimator(null);
+        GradientDrawable g = shape(fill, radius, ring, ringW, false);
+        GradientDrawable mask = shape(0xFF000000, radius, 0, 0, false);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf((ink & 0x00FFFFFF) | 0x24000000), g, mask));
+        b.setTypeface(face(family, weight));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+        b.setTextColor(ink);
+        b.setIncludeFontPadding(false);
+        b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setMinHeight(0); b.setMinimumHeight((int) px(minH));
+        b.setPadding((int) px(padH), (int) px(padV), (int) px(padH), (int) px(padV));
+        if (icon != null) {
+            BitmapDrawable d = new BitmapDrawable(getResources(), icon);
+            int side = (int) px(iconDp);
+            d.setBounds(0, 0, side, side);
+            if (iconTop) b.setCompoundDrawables(null, d, null, null); else b.setCompoundDrawables(d, null, null, null);
+            b.setCompoundDrawablePadding((int) px(iconTop ? 3 : 8));
+        }
+        if (elevation > 0) {
+            b.setElevation(px(elevation));
+            if (Build.VERSION.SDK_INT >= 28 && shadow != 0) { b.setOutlineSpotShadowColor(shadow); b.setOutlineAmbientShadowColor(shadow); }
+        }
     }
 
     static String oneLine(String s) { return s == null ? "" : s.replace('\r', ' ').replace('\n', ' '); }

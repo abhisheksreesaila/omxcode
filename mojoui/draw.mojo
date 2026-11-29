@@ -5,6 +5,7 @@
 from std.math import sqrt, exp, sin, cos
 from mojoui.canvas import Surface
 from mojoui.theme import Shadow
+from mojoui.maths import cos_apart
 
 
 def blend(d: UInt32, color: UInt32, cov: Float64) -> UInt32:
@@ -296,7 +297,7 @@ def gradient_rect(mut s: Surface, x: Float64, y: Float64, w: Float64, h: Float64
         return
     var t = angle_deg * 3.141592653589793 / 180.0
     var gx = sin(t)
-    var gy = -cos(t)
+    var gy = -cos_apart(t)  # (kept apart from the sin above for Android, D-9403)
     var length = abs(w * gx) + abs(h * gy)
     var cx0 = x + w / 2
     var cy0 = y + h / 2

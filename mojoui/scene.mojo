@@ -20,6 +20,7 @@ from mojoui.shadow import draw_shadow, shadow_reach
 from mojoui.text import Font, REGULAR, LEFT
 from mojoui.clock import now_ns
 from mojoui.shared import serial
+from mojoui.maths import cos_apart
 from mojoui.fonttext import TextStyle, shape, draw_run, Clip, run_x
 
 comptime OP_RECT = 1  # x, y, w, h, radius, hole (D-7973: > 0 the middle, inside the box shrunk by it, may be left out)
@@ -54,7 +55,7 @@ def corner_rect(x: Float64, y: Float64, w: Float64, h: Float64, tl: Float64, tr:
         var n = max(2, Int(r * 0.6) + 2)
         for s in range(n + 1):
             var a = starts[c] + 0.5 * 3.141592653589793 * Float64(s) / Float64(n)
-            out.append(cxs[c] + r * cos(a))
+            out.append(cxs[c] + r * cos_apart(a))
             out.append(cys[c] + r * sin(a))
     return out^
 
@@ -333,7 +334,7 @@ def stroke_outline(pts: List[Float64], width: Float64) -> List[Float64]:
         starts.append(py)
         for q in range(DISC + 1):
             var a = 6.283185307179586 * Float64(q) / DISC
-            out.append(px + hw * cos(a))
+            out.append(px + hw * cos_apart(a))
             out.append(py + hw * sin(a))
     var k = len(starts) // 2 - 2
     while k >= 0:  # (back along the same way)

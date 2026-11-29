@@ -11,6 +11,7 @@
 # Only sin, cos and asin are called (acos and tan are written from them): the iPhone binary keeps the imports it had.
 
 from std.math import sin, cos, asin, pi, floor
+from mojoui.maths import cos_apart  # (a cos beside a sin of the same angle: kept apart for Android, D-9403)
 
 comptime SUN_NORMAL = 0
 comptime SUN_POLAR_NIGHT = 1  # the sun stays below the horizon all day
@@ -89,15 +90,15 @@ def sun_times(lat: Float64, lon: Float64, y: Int, m: Int, d: Int, utc_offset_min
     var omega = 125.04 - 1934.136 * t
     var app_long = true_long - 0.00569 - 0.00478 * sin(omega * RAD)
     var obliq0 = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60.0) / 60.0
-    var obliq = obliq0 + 0.00256 * cos(omega * RAD)
+    var obliq = obliq0 + 0.00256 * cos_apart(omega * RAD)
     var decl = asin(sin(obliq * RAD) * sin(app_long * RAD))
     var half = obliq * RAD / 2
-    var vy = (sin(half) / cos(half)) ** 2
-    var eq_time = 4.0 / RAD * (vy * sin(2 * l0 * RAD) - 2 * ecc * sin(anom * RAD) + 4 * ecc * vy * sin(anom * RAD) * cos(2 * l0 * RAD)
+    var vy = (sin(half) / cos_apart(half)) ** 2
+    var eq_time = 4.0 / RAD * (vy * sin(2 * l0 * RAD) - 2 * ecc * sin(anom * RAD) + 4 * ecc * vy * sin(anom * RAD) * cos_apart(2 * l0 * RAD)
                                - 0.5 * vy * vy * sin(4 * l0 * RAD) - 1.25 * ecc * ecc * sin(2 * anom * RAD))
     var noon = 720.0 - 4.0 * lon - eq_time + Float64(utc_offset_min)
     var phi = lat * RAD
-    var x = cos(90.833 * RAD) / (cos(phi) * cos(decl)) - (sin(phi) / cos(phi)) * (sin(decl) / cos(decl))
+    var x = cos(90.833 * RAD) / (cos_apart(phi) * cos_apart(decl)) - (sin(phi) / cos_apart(phi)) * (sin(decl) / cos_apart(decl))
     var n = Int(noon + 0.5)
     if x > 1.0:
         return SunTimes(n, n, n, SUN_POLAR_NIGHT)

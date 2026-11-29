@@ -2,7 +2,7 @@
 # MojoActivity.java (the framework's one Java file) loads it and calls these native methods;
 # JNI finds them by name (Java_<package>_<class>_<method>).
 from app import Main
-from mojoui.hosts.android import android_create, android_event, android_touch, android_frame, android_row, android_destroy, android_effects, android_wake_in, android_answer
+from mojoui.hosts.android import android_create, android_event, android_touch, android_frame, android_row, android_destroy, android_effects, android_wake_in, android_answer, android_appearance
 from mojoui.http_android import remember_vm
 
 
@@ -41,6 +41,11 @@ def jni_wake_in(env: Int, cls: Int, host: Int) abi("C") -> Int:
 @export("Java_dev_mojoui_MojoActivity_answer")
 def jni_answer(env: Int, cls: Int, host: Int, msg: Int32, text: Int, number: Int32) abi("C"):
     android_answer[Main](env, host, Int(msg), text, Int(number))
+
+
+@export("Java_dev_mojoui_MojoActivity_appearance")
+def jni_appearance(env: Int, cls: Int, host: Int, dark: UInt8) abi("C"):
+    android_appearance[Main](env, host, Int(dark))
 
 
 @export("Java_dev_mojoui_MojoActivity_row")
