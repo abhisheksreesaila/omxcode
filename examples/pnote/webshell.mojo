@@ -4848,6 +4848,7 @@ struct WebShell(Movable):
         self.dictated.start(before)
         self.voice_t0 = clock_us()
         print("PNOTE VOICE: listening kind=" + self.notes[i].kind, flush=True)
+        print("PNOTE VOICE: engine " + self.ears.engine_used(), flush=True)  # (goal 84: which engine listens, after any fallback)
 
     def voice_tick(mut self) -> Bool:
         """From the app's timer while dictating: the words that are ready, into the note."""

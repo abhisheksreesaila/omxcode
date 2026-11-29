@@ -27,7 +27,9 @@ def _symlink(target: String, link: String) -> Int:
 def main() raises:
     var scratch = getenv("PASTE_TEST_DIR", "")
     assert_true(scratch != "", "PASTE_TEST_DIR names a scratch folder")
+    makedirs(scratch, exist_ok=True)
     var uid = owner_and_mode(scratch)[0]
+    assert_true(uid >= 0, "the scratch folder can be read")
 
     # 1. under $XDG_RUNTIME_DIR when it is private
     var run = scratch + "/run"

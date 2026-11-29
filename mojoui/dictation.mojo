@@ -229,6 +229,14 @@ struct Dictation(Movable):
         self._apple = 0
         self._analyzer = False
 
+    def engine_used(self) -> String:
+        """The engine listening now (after start()): macOS says "analyzer" or "recogniser" (the fallback when the analyser
+        couldn't start); Linux its model's name."""
+        comptime if CompilationTarget.is_macos():
+            return String(ANALYZER_ENGINE) if self._analyzer else String(RECOGNISER)
+        else:
+            return self.engine
+
     def repo(self) -> String:
         return PARAKEET_REPO if self.engine == PARAKEET else self.engine
 
