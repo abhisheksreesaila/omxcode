@@ -20,6 +20,10 @@
 # A canvas that draws progress while held asks for frames (Canvas(on_frame=…) while h.down) and reads h.ms(now_ns()).
 
 from mojoui.view import PRESS, RELEASE, TAP
+from mojoui.canvas import Surface
+from mojoui.draw import rect, line, with_alpha
+from mojoui.text import Font, MEDIUM, CENTRE
+from mojoui.theme import Palette, mix
 
 comptime HOLD_NONE = 0  # nothing changed (a stray end, a pan)
 comptime HOLD_BEGAN = 1
@@ -85,3 +89,119 @@ struct Hold(Copyable, Movable):
     def cancel(mut self):
         self.down = False
         self.fired = False
+
+
+# ---- HoldStamp: press and hold to stamp something done (goal 90 M1H) ----
+# A pill that fills under the thumb: a press starts it (the app buzzes light), at `full_ms` with the finger still down it
+# stamps once (the app buzzes success), a shorter tap is refused (nothing done: no stamp from a pocket's brush), and a
+# touch the system takes does nothing. The app keeps one per control, asks for display frames while it's held, and draws
+# it with draw():
+#
+#   var stamp = HoldStamp(500)
+#   on_gesture:  var r = self.stamp.gesture(e.number, now_ns())   STAMP_BEGAN → haptic light · STAMP_DONE → stamp it,
+#                haptic success · STAMP_REFUSED → "hold a little longer"
+#   on_frame:    if self.stamp.frame(now_ns()) == STAMP_DONE: …   (the threshold crossed while held)
+#   view:        Canvas(C, v, on_gesture=G, on_frame=F if self.stamp.holding() else NO_MSG)
+#   draw():      self.stamp.draw(surface, font, palette, "Hold to stamp visited", "Visited", done, now_ns())
+
+
+comptime STAMP_NONE = 0
+comptime STAMP_BEGAN = 1  # a press started it
+comptime STAMP_DONE = 2  # held long enough: stamped (once per hold)
+comptime STAMP_REFUSED = 3  # let go too soon
+comptime STAMP_CANCELLED = 4  # the system took the touch
+
+
+struct HoldStamp(Copyable, Movable):
+    var hold: Hold
+    var full_ms: Int
+    var orphan: Bool  # a stamp just finished its hold early: the finger's own lift may still come, without its press
+
+    def __init__(out self, full_ms: Int = 500):
+        self.hold = Hold()
+        self.full_ms = full_ms
+        self.orphan = False
+
+    def gesture(mut self, kind: Int, now_ns: Int) -> Int:
+        if kind == PRESS:
+            self.orphan = False
+        var r = self.hold.gesture(kind, now_ns)
+        if r == HOLD_BEGAN:
+            return STAMP_BEGAN
+        if r == HOLD_CANCELLED:
+            return STAMP_CANCELLED
+        if r == HOLD_ENDED:
+            if self.orphan and self.hold.held_ms == 0:  # (the stamped hold's lift, arriving after it ended: GTK's TAP)
+                self.orphan = False
+                return STAMP_NONE
+            if self.hold.fired:  # (stamped while held: the lift only ends it)
+                return STAMP_NONE
+            if self.hold.held_ms >= self.full_ms:  # (a host whose frames didn't come in time: the lift decides)
+                self.hold.fired = True
+                return STAMP_DONE
+            return STAMP_REFUSED
+        return STAMP_NONE
+
+    def frame(mut self, now_ns: Int) -> Int:
+        """A display frame while held: STAMP_DONE the first time the hold reaches full_ms (the finger still down). The hold
+        ends there (goal 90): a stamp usually changes the screen under the finger, so its lift may never reach this control
+        (a rebuilt view, a stale node); the next press always starts a new hold, and the old lift, if it comes, does nothing."""
+        if self.hold.down and not self.hold.fired and self.hold.ms(now_ns) >= self.full_ms:
+            self.hold.fired = True
+            self.hold.down = False
+            self.hold.ended_ns = now_ns
+            self.hold.held_ms = self.hold_ms_at(now_ns)
+            self.orphan = True
+            return STAMP_DONE
+        return STAMP_NONE
+
+    def hold_ms_at(self, now_ns: Int) -> Int:
+        return (now_ns - self.hold.since_ns) // 1_000_000
+
+    def holding(self) -> Bool:
+        """Held and not yet stamped: the control wants display frames."""
+        return self.hold.down and not self.hold.fired
+
+    def progress(self, now_ns: Int) -> Float64:
+        if self.hold.down and self.hold.fired:
+            return 1.0
+        return self.hold.progress(now_ns, self.full_ms)
+
+    def cancel(mut self):
+        self.hold.cancel()
+
+    def draw(self, mut s: Surface, font: Font, pal: Palette, label: String, done_label: String, done: Bool, now_ns: Int,
+             fill: UInt32 = 0, done_fill: UInt32 = 0):
+        """The control: a pill track (the card's quiet step), filled left to right in `fill` (the accent: the action ink)
+        as it's held, its words over it (the fill's own ink where it's filled); stamped (`done`), the whole pill in
+        `done_fill` (the palette's good) with a tick and `done_label`."""
+        var k = s.scale
+        var w = Float64(s.width)
+        var h = Float64(s.height)
+        var r = h / 2
+        var ink_fill = fill if fill != 0 else pal.accent
+        var on_fill = pal.accent_ink if fill == 0 else UInt32(0xFFFFFFFF)
+        s.fill(pal.card)
+        if done:
+            var g = done_fill if done_fill != 0 else pal.good
+            rect(s, 0, 0, w, h, g, r)
+            var tw = font.measure(done_label, 16 * k, MEDIUM)
+            var cx = w / 2 - tw / 2 - 10 * k
+            var cy = h / 2
+            line(s, cx - 6 * k, cy, cx - 2 * k, cy + 4 * k, 2.4 * k, UInt32(0xFFFFFFFF))
+            line(s, cx - 2 * k, cy + 4 * k, cx + 5 * k, cy - 4.5 * k, 2.4 * k, UInt32(0xFFFFFFFF))
+            font.draw(s, done_label, w / 2 + 8 * k, h / 2 + 5.8 * k, 16 * k, UInt32(0xFFFFFFFF), MEDIUM, CENTRE)
+            return
+        var track = mix(pal.card, pal.ink, 0.07)
+        rect(s, 0, 0, w, h, track, r)
+        var p = self.progress(now_ns)
+        var fw = max(w * p, h if p > 0 else 0.0)
+        if fw > 0:
+            rect(s, 0, 0, fw, h, ink_fill, r)
+        font.draw(s, label, w / 2, h / 2 + 5.8 * k, 16 * k, pal.ink, MEDIUM, CENTRE)
+        if fw > 0:  # (the words over the filled part in the fill's own ink: drawn again, held to the filled width)
+            var keep = s.clip_x1
+            s.clip_x1 = min(Int(fw), s.width)
+            rect(s, 0, 0, fw, h, ink_fill, r)
+            font.draw(s, label, w / 2, h / 2 + 5.8 * k, 16 * k, on_fill, MEDIUM, CENTRE)
+            s.clip_x1 = keep

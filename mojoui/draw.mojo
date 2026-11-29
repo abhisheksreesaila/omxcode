@@ -320,3 +320,25 @@ def _lerp_rgba(a: UInt32, b: UInt32, t: Float64) -> UInt32:
         var vb = Float64(Int((b >> sh) & 0xFF))
         out |= UInt32(Int(va + (vb - va) * t + 0.5)) << sh
     return out
+
+
+def round_corners(mut s: Surface, r: Float64, bg: UInt32, x: Float64 = 0, y: Float64 = 0, w: Float64 = -1, h: Float64 = -1):
+    """Rounds the corners of a drawn rectangle (the whole surface unless x, y, w, h say otherwise; pixels): `bg` painted
+    outside a radius-r quarter circle in each corner, anti-aliased (a map's ground, a strip's sky inside a card)."""
+    var ww = Float64(s.width) if w < 0 else w
+    var hh = Float64(s.height) if h < 0 else h
+    var ri = Int(r + 1)
+    for dy in range(ri):
+        for dx in range(ri):
+            var fx = r - (Float64(dx) + 0.5)
+            var fy = r - (Float64(dy) + 0.5)
+            if fx <= 0 or fy <= 0:
+                continue
+            var cov = min(max(sqrt(fx * fx + fy * fy) - r + 0.5, 0.0), 1.0)
+            if cov <= 0:
+                continue
+            for corner in range(4):
+                var px = Int(x) + dx if corner % 2 == 0 else Int(x + ww) - 1 - dx
+                var py = Int(y) + dy if corner < 2 else Int(y + hh) - 1 - dy
+                if s.inside(px, py):
+                    s.set(px, py, blend(s.get(px, py), bg, cov))

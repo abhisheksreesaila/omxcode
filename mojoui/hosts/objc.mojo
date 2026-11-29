@@ -347,6 +347,10 @@ def sf_symbol(name: String) -> String:
     if name == "calendar-days": return "calendar"
     if name == "sun-medium": return "sun.max"
     if name == "brain": return "brain"
+    if name == "info": return "info.circle"  # (goal 90: icons the Pocket Companion wears)
+    if name == "utensils": return "fork.knife"
+    if name == "landmark": return "building.columns"
+    if name == "clock": return "clock"
     return "questionmark.square.dashed"
 
 

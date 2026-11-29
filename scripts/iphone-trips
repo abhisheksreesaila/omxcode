@@ -203,11 +203,11 @@ run_wizard() {
 TOTAL_STAGES=7
 cd "$(dirname "$0")/.."
 IPA="build/trips/ios/TripsMojo.ipa"
-LOG="docs/goals/88/iphone-log.txt"
-RAW="build/g88/iphone-raw.txt"
-mkdir -p docs/goals/88 build/g88
+LOG="docs/goals/90/iphone-log.txt"
+RAW="build/g90/iphone-raw.txt"
+mkdir -p docs/goals/90 build/g90
 
-banner "Goal 88: the Lisbon trip app (all Mojo) on your iPhone"
+banner "Goal 90: GitAway's Pocket Companion (all Mojo) on your iPhone"
 
 stage "The app"
 if [[ -f "$IPA" ]]; then
@@ -258,13 +258,15 @@ stage "Use it (this PC is reading the phone's console)"
 idevicesyslog --no-colors --process TripsMojo > "$RAW" 2>&1 &
 SYSLOG_PID=$!
 trap 'kill $SYSLOG_PID 2>/dev/null || true' EXIT
-say "On the iPhone, open 'TripsMojo', then:"
-step "Look at Days (the three days and nine stops)."
-step "Tap Map: the walk around Lisbon with numbered stops."
-step "Tap Weather: Lisbon's next three days, live over your phone's own network."
-step "Tap Packing and tick one or two things."
+say "On the iPhone, open 'TripsMojo' (it follows your phone's light or dark mode), then:"
+step "Today: tap the round location button (allow While Using): your distance to the next stop."
+step "Today: press and hold 'Hold to stamp visited' for half a second: it fills under your thumb and buzzes. (A quick tap does nothing.)"
+step "Plan: tap a stop on the road or in the list, then +15m: it moves a quarter hour with a tick."
+step "Plan: tap the booked hotel check-in and try +15m: a warning buzz (booked times are locked). Then tap '+ Coffee'."
+step "Map: tap a numbered pin: its card shows the walk from you."
+step "Pack: tick one or two things."
 step "Now close the app fully: swipe up from the bottom, hold, and flick the app away."
-step "Open it again and tap Packing: what you ticked should still be ticked."
+step "Open it again: your stamp, the moved stop, the coffee and the ticks should all still be there."
 pause "Press Enter when you've done all of that"
 sleep 2
 kill $SYSLOG_PID 2>/dev/null || true
@@ -293,7 +295,7 @@ stage "Save and judge"
   grep 'TRIPS:' "$RAW" | sed -E 's/^([A-Z][a-z]{2} +[0-9]+ [0-9:]+) .* (TripsMojo(\([^)]*\))?\[[0-9]+\] <)/\1 iPhone \2/' || true
 } > "$LOG"
 say "Saved $LOG (no device name, Apple ID or phone number in it)."
-scripts/check 88 M5 || true
+scripts/check 90 M5P || pixi run python docs/goals/90-check.py M5P || true  # (scripts/check refuses while another project holds the GPU)
 note "Tell Claude it's done; it reads $LOG."
 pause "Press Enter to finish"
 

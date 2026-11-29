@@ -92,7 +92,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Themes on top (themes/, or yours) | `def theme(self) -> Theme` | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 |
 | Sentence with tappable words | `Sentence([Word(…)]) · Button(style=TOKEN)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | Inspector pages | `NavRow(…) · InspectorPage(…) (made of buttons and stacks)` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ |
-| Light and dark from the system | `def appearance(mut self, dark)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
+| Light and dark from the system | `def appearance(mut self, dark)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
 | Shared data per process | `App.init_shared()` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 |
 | Toolbar button (icon over label) | `Button(style=TOOL / TOOL_ON)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | File picker | `FilePicker(title, on_pick)` | 🔨 | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -142,6 +142,15 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION) | `sys.locate(msg) → Event(msg, "lat,lon,acc", 1) or (why, 0) · Fix.from_event · metres · walk_minutes · distance_text · nearest` | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store) | `the same Request; Android builds send https:// through AndroidTransport, http:// on sockets` | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | 🔨 | ❌ | ❌ | ❌ |
+| UIKit theme roles (a tagged view paints its role from the theme's Look: fill, corners, ring, shadow, padding, type; Card() as `card`; App.appearance from the system's light or dark) | `any .tag(role) the theme shapes · Theme.paint_native · App.appearance(dark)` | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| GitAway V2 Stage theme (themes/gitaway_v2: light and slate night, the kinds' colours, the map's and the sky's tokens, the pocket-* roles) | `gitaway_v2(dark) · gitaway_kinds(dark) · gitaway_map(dark) · gitaway_journey(dark) · gitaway_weather(dark)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Pocket kit (mojoui.pocket: a phone companion's parts wearing pocket-* roles) | `PocketCard · FocusCard · KindTag · PillRow · StatusPill · PassCard · KeyValue · Callout · CheckRow · ProgressSummary · SectionLabel · PocketButton · CtaButton · IconButton · ActionRow` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Map pins you tap (mojoui.mapview: MapView.hit_test, numbered pins pushed apart, a schematic ground with water, the selected pin's bubble) | `map.pin(lat, lon, number, label, tone, state) · map.pins(w, h) · map.hit_test(x, y, w, h) -> Int · map.inks(MapInks(land, water, road)) · map.water(lats, lons)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Journey planning (mojoui.journey: a day's items with locks, nudges, quick adds and a saved text; JourneyStrip: daylight, hourly weather, the road) | `Journey(items).nudge(k, 15) · quick_add(day, title, note, kind, minutes, after) · stamp(k) · to_text() / from_text() · JourneyStrip(items, tones, sun).hit_test(x, y, w, h)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Sunrise and sunset on the device (mojoui.sun: NOAA's equations, polar night and midnight sun said as such; dates and durations in words) | `sun_times(lat, lon, y, m, d, utc_offset_min) · clock_text · date_label · weekday_name · duration_text · civil_from_days` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Weather forecast (mojoui.forecast: Open-Meteo's daily and hourly forecast, rain windows, WMO codes in words and icons) | `forecast_url(lat, lon, first_day, n_days) · Forecast.parse(text) · hours(day) · rain_from(day, minute) · wet_day() · sky(code) · sky_icon(code)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Hold to stamp (mojoui.hold.HoldStamp: a press buzzes, half a second stamps with the finger still down, a short tap refused, a pill that fills) | `HoldStamp(500).gesture(e.number, now_ns()) → STAMP_BEGAN · STAMP_DONE · STAMP_REFUSED · frame(now) · draw(surface, font, palette, label, done_label, done, now)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
+| Checklists kept on the device (mojoui.devicefile.read_checks / write_checks: one name=1|0 line per item) | `read_checks(path, names) -> List[Bool] · write_checks(path, names, ticks) -> Bool · ticked(ticks) · count_ticked(ticks)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
 
 - File picker (Linux (GTK)): 🔨 though a check runs it: the checks hand the path in with the pick: step; GTK's own dialog isn't driven.
 - Canvas: pen pressure (Linux (GTK)): 🔨 though a check runs it: only injected pressure ran (the stroke: test step sets it where GDK's pressure axis is read); no real pen yet.
@@ -149,6 +158,9 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - File drop from outside the app (Linux (GTK)): 🔨 though a check runs it: the dropfile: step builds a real GdkFileList and emits the GtkDropTarget's drop signal; a drag from a real file manager isn't driven headless.
 - File drop from outside the app (Web): 🔨 though a check runs it: drive.py's dropfile: dispatches a drop event carrying a File (no OS drag).
 - Quit hook (Web): 🔨 though a check runs it: the session's App.closing runs when it's evicted or the server stops (tried by hand: a SIGINT); no check runs it, and closing a tab doesn't end its session.
+- UIKit theme roles (a tagged view paints its role from the theme's Look: fill, corners, ring, shadow, padding, type; Card() as `card`; App.appearance from the system's light or dark): goal 90 (D-9306, D-9307): GTK and the web have written a theme's Look as CSS since goal 32, AppKit painted it on layers; UIKit read only the palette, which is why goal 89's iPhone screens were flat. Now a role's box (fill, continuous corners with pills clamped after layout, a 0-blur ring as the border, the widest shadow, padding, least height) and its type (the type scale, then the nearest role's font, size, weight, ink, tracking) reach UIKit; a lone grower in a row takes the free room and its siblings hug. 90 M3S reads the stage, a card and the pass back from Simulator pictures in light and dark. Not yet: line heights, dashed outlines, inset highlights.
+- Map pins you tap (mojoui.mapview: MapView.hit_test, numbered pins pushed apart, a schematic ground with water, the selected pin's bubble): goal 90: pins are numbered discs in their kind's colour (visited: a tick; selected: raised, haloed, its name in a bubble), pushed apart pairwise until none overlap (a leader back to the true place), and hit_test answers for where a pin is drawn (a 44 pt target). tests/test_mapview; 90 M3G/M3S tap a pin at the coordinates the app reports. Offline and schematic: no tiles.
+- Hold to stamp (mojoui.hold.HoldStamp: a press buzzes, half a second stamps with the finger still down, a short tap refused, a pill that fills): goal 90: the stamp ends its hold the moment it fires, because a stamp usually changes the screen under the finger and the lift may never reach the control (a stale node); that hold's lift is ignored and the next press starts afresh (tests/test_hold). Haptics on a real phone not felt yet (no phone in a hand).
 - Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION): goal 89 (D-9203–D-9206): one fix per ask, not a stream. MOJOUI_TEST_LOCATION is answered by the Runtime on every host (GTK's ✅ is that and its honest refusal: no desktop location service, GeoClue out of scope); the web's ✅ is the browser's navigator.geolocation in headless Chromium with a granted fix (DRIVE_GEO); Android's LocationManager with `adb emu geo fix`, the iPhone's CoreLocation with `simctl location` on the iOS Simulator (89 M4A, M4S: the runtime permission dialog tapped on Android, simctl privacy on the Simulator); no real GPS in a hand yet; the Mac answers 'not yet'.
 - HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store): goal 89 (D-9201, D-9202): the worker attaches to the VM (MOJOUI_JNI from JNI_OnLoad), calls MojoActivity.http and detaches; the whole exchange within the request's timeout; stream() hands SSE over at the end (as on Apple); http:// stays on sockets. tests/test_android_wire reads the reply's wire format on Linux; 89 M4A GETs api.open-meteo.com on the emulator.
 - Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused): goal 89: logged `HAPTIC: <style> view=<performed> vibrator=<has one>`; the emulator's view says it performed, but nothing can be felt there, so 🔨 until a phone is in a hand.
@@ -554,12 +566,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 251 | 16 | 4 |
-| Web | 188 | 53 | 30 |
-| Android | 27 | 102 | 142 |
-| Mac (AppKit) | 21 | 215 | 35 |
-| iPhone (UIKit) | 14 | 175 | 82 |
-| Agent (MCP) | 67 | 80 | 124 |
+| Linux (GTK) | 259 | 16 | 5 |
+| Web | 196 | 53 | 31 |
+| Android | 27 | 110 | 143 |
+| Mac (AppKit) | 21 | 215 | 44 |
+| iPhone (UIKit) | 23 | 176 | 81 |
+| Agent (MCP) | 67 | 80 | 133 |
 
 ## Inside one app, not components yet (the debt)
 

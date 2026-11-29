@@ -21,7 +21,7 @@ from mojoui.view import (
     TONE_WARN, TONE_GOOD, TONE_STRONG, TONE_ACCENT, CARD, CARD_WARN, CARD_GOOD,
 )
 from mojoui.menus import CHECKED, DISABLED, DANGER
-from mojoui.theme import Palette, Theme, mix
+from mojoui.theme import Palette, Theme, mix, Look
 from mojoui.a11y import explicit_name
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE
 from mojoui.png import encode_png
@@ -56,6 +56,20 @@ def ui_color(c: UInt32) -> Int:
     """A UIColor from a palette colour (R in the low byte)."""
     return msg(cls("UIColor"), "colorWithRed:green:blue:alpha:", Float64(Int(c & 255)) / 255.0, Float64(Int((c >> 8) & 255)) / 255.0,
                Float64(Int((c >> 16) & 255)) / 255.0, Float64(1))
+
+
+def ui_rgba(c: UInt32) -> Int:
+    """A UIColor with the colour's own alpha (a look's hairline: black at 8 %)."""
+    return msg(cls("UIColor"), "colorWithRed:green:blue:alpha:", Float64(Int(c & 255)) / 255.0, Float64(Int((c >> 8) & 255)) / 255.0,
+               Float64(Int((c >> 16) & 255)) / 255.0, Float64(Int((c >> 24) & 255)) / 255.0)
+
+
+def look_face(family: String, weight: Int, size: Float64) -> Int:
+    """A registered face for a look's family and weight: JetBrains Mono Regular or Bold for a mono, else Inter Regular,
+    Medium or SemiBold (the faces the app bundles, D-155; a family that isn't bundled, Geist, draws in Inter)."""
+    if "Mono" in family:
+        return skin_font("JetBrainsMono-Bold" if weight >= 600 else "JetBrainsMono-Regular", size)
+    return skin_font("Inter-SemiBold" if weight >= 600 else ("Inter-Medium" if weight >= 500 else "Inter-Regular"), size)
 
 
 def skin_font(name: String, size: Float64) -> Int:
@@ -174,6 +188,9 @@ struct UIKitHost[A: App](Movable):
     var later_msgs: List[Int]  # locate answers, given on the next run-loop turn (answer_located)
     var later_texts: List[String]
     var later_numbers: List[Int]
+    var look: Look  # (goal 90) the theme's type scale and surfaces: a tagged view paints its role, as GTK, the web and the Mac do
+    var parents: List[Int]  # each node's parent (-1: the root): the type a label inherits from a role around it
+    var rounds: List[Tuple[Int, Int]]  # (view, its role's corner radius): clamped to half the laid-out size (a pill's 999)
 
     def __init__(out self):
         Self.A.init_shared()
@@ -218,6 +235,9 @@ struct UIKitHost[A: App](Movable):
         self.later_msgs = List[Int]()
         self.later_texts = List[String]()
         self.later_numbers = List[Int]()
+        self.look = theme.look.copy()
+        self.parents = List[Int]()
+        self.rounds = List[Tuple[Int, Int]]()
 
     def ink(self) -> Int:
         return ui_color(self.pal.ink) if self.skinned else msg(cls("UIColor"), "labelColor")
@@ -359,6 +379,187 @@ struct UIKitHost[A: App](Movable):
             _ = msg(actions, "addObject:", action)
         return msg(cls("UIMenu"), "menuWithTitle:children:", ns_string(""), actions)
 
+    # ---------- the theme's look on UIKit (goal 90 M1T, D-9306) ----------
+    # GTK and the web write a theme's Look as CSS, AppKit paints it on layers; UIKit painted none of it, so every role
+    # (a card, a pill, a pass, a kind's tag) was a bare stack on the page (goal 89's plain screens). Now: a tagged view
+    # whose role draws a box gets its fill, corners (continuous; a pill's 999 clamped to half its laid-out size), its ring
+    # (a 0-blur shadow: the layer's border), its widest shadow, its padding and least height; a label takes the type
+    # scale's size and ink for its style, then the font, size, weight, ink and tracking of the nearest role around it
+    # (CSS inheritance); a button wearing a role takes its fill, ring, ink, type, padding and height.
+
+    def role(self, i: Int) -> Int:
+        """Node i's own role in the look (-1: none, an unskinned host, or no look)."""
+        if not self.skinned or i < 0 or i >= len(self.rt.shown.nodes):
+            return -1
+        ref n = self.rt.shown.nodes[i]
+        return self.look.surface(n.name) if n.name != "" else -1
+
+    def boxed(self, k: Int) -> Bool:
+        """A role that draws a box (a fill, corners, a ring or a shadow, padding, a hairline), not only words."""
+        ref sf = self.look.surfaces[k]
+        return (sf.fill != 0 or sf.radius_top > 0 or sf.pad_top >= 0 or len(sf.shadows) > 0 or sf.outline != 0 or sf.line_top != 0
+                or sf.line_bottom != 0 or sf.min_height > 0)
+
+    def text_role(self, i: Int) -> Int:
+        """The role whose type a label at node i wears: its own, else the nearest above it that sets a font, a size, a
+        weight or an ink (AppKit's text_look)."""
+        var p = i
+        while p >= 0:
+            var k = self.role(p)
+            if k >= 0:
+                ref sf = self.look.surfaces[k]
+                if sf.font != "" or sf.font_size > 0 or sf.ink != 0 or sf.font_weight > 0:
+                    return k
+            p = self.parents[p] if p < len(self.parents) else -1
+        return -1
+
+    def role_ink(self, i: Int) -> UInt32:
+        """The ink node i's words or icon inherit from the roles around it (0: none)."""
+        var p = i
+        while p >= 0:
+            var k = self.role(p)
+            if k >= 0 and self.look.surfaces[k].ink != 0:
+                return self.look.surfaces[k].ink
+            p = self.parents[p] if p < len(self.parents) else -1
+        return 0
+
+    def paint_role(mut self, w: Int, k: Int, pad: Bool):
+        """Role k's surface on view w: fill, corners, ring or outline, its widest shadow, hairlines, its padding (a
+        stack's layout margins) when `pad`, its least height."""
+        var sf = self.look.surfaces[k].copy()
+        var layer = msg(w, "layer")
+        if sf.fill != 0:
+            _ = msg(w, "setBackgroundColor:", ui_rgba(sf.fill))
+        var radius = max(sf.radius_top, sf.radius_bottom)
+        if radius > 0:
+            _ = msg(layer, "setCornerRadius:", Float64(min(radius, 22)))  # (provisional: fix_rounds clamps it to the laid-out size)
+            _ = msg(layer, "setCornerCurve:", ns_string("continuous"))  # kCACornerCurveContinuous: Apple's squircle corners
+            self.rounds.append((w, radius))
+        var blur = -1
+        for sh in sf.shadows:
+            if sh.blur == 0 and sh.spread > 0:  # a ring (CSS's 0 0 0 1px): the layer's border
+                _ = msg(layer, "setBorderWidth:", Float64(sh.spread))
+                _ = msg(layer, "setBorderColor:", msg(ui_rgba(sh.color), "CGColor"))
+            elif not sh.inset and sh.blur > blur:  # (a layer has one shadow: the widest)
+                blur = sh.blur
+                _ = msg(layer, "setShadowColor:", msg(ui_color(sh.color), "CGColor"))
+                _ = msg(layer, "setShadowOpacity:", Float32(Float64(Int((sh.color >> 24) & 255)) / 255.0))
+                _ = msg(layer, "setShadowRadius:", Float64(sh.blur) / 2.0)  # (CSS blur is about twice a layer's radius)
+                _ = msg(layer, "setShadowOffset:", Float64(0), Float64(sh.y))
+        if sf.outline != 0:
+            _ = msg(layer, "setBorderWidth:", Float64(sf.outline_w))
+            _ = msg(layer, "setBorderColor:", msg(ui_rgba(sf.outline), "CGColor"))
+        if pad and sf.pad_top >= 0:
+            var left = sf.pad_left if sf.pad_left >= 0 else sf.pad_x
+            var right = sf.pad_right if sf.pad_right >= 0 else sf.pad_x
+            _ = msg(w, "setLayoutMargins:", Float64(sf.pad_top), Float64(left), Float64(sf.pad_bottom), Float64(right))
+            _ = msg(w, "setLayoutMarginsRelativeArrangement:", 1)
+        if sf.min_height > 0:
+            _ = msg(msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(sf.min_height)), "setActive:", 1)
+        for edge in range(2):  # hairlines along its top or bottom edge (a list's rows, the tab bar)
+            var color = sf.line_top if edge == 0 else sf.line_bottom
+            if color == 0:
+                continue
+            var hair = new("UIView")
+            _ = msg(hair, "setBackgroundColor:", ui_rgba(color))
+            _ = msg(hair, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+            _ = msg(w, "addSubview:", hair)
+            for anchor in [String("leadingAnchor"), String("trailingAnchor"), String("topAnchor") if edge == 0 else String("bottomAnchor")]:
+                _ = msg(msg(msg(hair, anchor), "constraintEqualToAnchor:", msg(w, anchor)), "setActive:", 1)
+            constrain(hair, "heightAnchor", Float64(1) / msg[Float64](msg(cls("UIScreen"), "mainScreen"), "scale"))
+
+    def fix_rounds(self):
+        """Each painted corner at most half its view's laid-out size (CSS clamps a pill's 999; a layer draws a star past it)."""
+        for r in self.rounds:
+            var b = msg[CGRect](r[0], "bounds")
+            var half = min(b.width, b.height) / 2
+            if half > 0:
+                _ = msg(msg(r[0], "layer"), "setCornerRadius:", min(Float64(r[1]), half))
+
+    def style_label(self, l: Int, i: Int, style: Int):
+        """A label in the look's type: its style's size, weight and ink (the type scale), then the font, size, weight,
+        ink and tracking of the nearest role around it (text_role, role_ink)."""
+        ref ts = self.look.type
+        var bold = style == TITLE or style == HEADLINE
+        var size = ts.title if style == TITLE else (ts.headline if style == HEADLINE else (ts.caption if style == CAPTION else ts.body))
+        var weight = 600 if bold else 400
+        var ink = ts.ink_of(self.pal, style == CAPTION)
+        var family = ts.family
+        var tracking = 0.0
+        var one_line = False
+        var k = self.text_role(i)
+        if k >= 0:
+            ref sf = self.look.surfaces[k]
+            if sf.font_size > 0:
+                size = sf.font_size
+            if sf.font_weight > 0:
+                weight = sf.font_weight
+            if sf.font != "":
+                family = sf.font
+            tracking = sf.tracking
+            one_line = sf.one_line
+        var up = self.role_ink(i)
+        if up != 0:
+            ink = up
+        var font = look_face(family, weight, size)
+        _ = msg(l, "setFont:", font)
+        _ = msg(l, "setTextColor:", ui_rgba(ink))
+        if tracking != 0:  # (letter spacing: an attributed string's kern)
+            var attrs = msg(cls("NSMutableDictionary"), "dictionary")
+            _ = msg(attrs, "setObject:forKey:", font, ns_string("NSFont"))
+            _ = msg(attrs, "setObject:forKey:", ui_rgba(ink), ns_string("NSColor"))
+            _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", tracking), ns_string("NSKern"))
+            var shown = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", msg(l, "text"), attrs)
+            _ = msg(l, "setAttributedText:", shown)
+            _ = msg(shown, "release")
+        if one_line:
+            _ = msg(l, "setNumberOfLines:", 1)
+            _ = msg(l, "setLineBreakMode:", 4)  # NSLineBreakByTruncatingTail
+
+    def style_button(mut self, b: Int, i: Int, k: Int):
+        """A button wearing role k: its fill (a capsule for a pill), ring, ink, type, side padding and least height."""
+        var sf = self.look.surfaces[k].copy()
+        var config = msg(msg(b, "configuration"), "copy")
+        var bg = msg(msg(cls("UIBackgroundConfiguration"), "clearConfiguration"), "copy")
+        _ = msg(bg, "setBackgroundColor:", ui_rgba(sf.fill) if sf.fill != 0 else msg(cls("UIColor"), "clearColor"))
+        var radius = max(sf.radius_top, sf.radius_bottom)
+        for sh in sf.shadows:
+            if sh.blur == 0 and sh.spread > 0:
+                _ = msg(bg, "setStrokeColor:", ui_rgba(sh.color))
+                _ = msg(bg, "setStrokeWidth:", Float64(sh.spread))
+        if radius >= 100:
+            _ = msg(config, "setCornerStyle:", 4)  # UIButtonConfigurationCornerStyleCapsule
+        else:
+            _ = msg(config, "setCornerStyle:", -1)  # fixed: the background's own radius
+            _ = msg(bg, "setCornerRadius:", Float64(max(radius, 0)))
+        _ = msg(config, "setBackground:", bg)
+        _ = msg(bg, "release")
+        var ink = sf.ink if sf.ink != 0 else self.pal.ink
+        _ = msg(config, "setBaseForegroundColor:", ui_rgba(ink))
+        ref n = self.rt.shown.nodes[i]
+        var style = n.style
+        if style != ICON_ONLY and style != ICON_ON and n.text != "":
+            var attrs = msg(cls("NSMutableDictionary"), "dictionary")
+            var size = sf.font_size if sf.font_size > 0 else self.look.type.body
+            _ = msg(attrs, "setObject:forKey:", look_face(sf.font if sf.font != "" else self.look.type.family, sf.font_weight if sf.font_weight > 0 else 500, size), ns_string("NSFont"))
+            _ = msg(attrs, "setObject:forKey:", ui_rgba(ink), ns_string("NSColor"))
+            var title = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(n.text), attrs)
+            _ = msg(config, "setAttributedTitle:", title)
+            _ = msg(title, "release")
+        if sf.icon_ink != 0 and n.hint != "":  # (its icon in a colour of its own: a ticked row's tick in the good colour)
+            var image = msg(cls("UIImage"), "systemImageNamed:", ns_string(sf_symbol(n.hint)))
+            _ = msg(config, "setImage:", msg(image, "imageWithTintColor:renderingMode:", ui_rgba(sf.icon_ink), 1))  # UIImageRenderingModeAlwaysOriginal
+        if sf.pad_top >= 0:
+            var side = Float64(sf.pad_x if sf.pad_x >= 0 else 14)
+            _ = msg(config, "setContentInsets:", Float64(sf.pad_top), side, Float64(sf.pad_bottom), side)  # NSDirectionalEdgeInsets
+        _ = msg(b, "setConfiguration:", config)
+        _ = msg(config, "release")
+        if sf.min_height > 0:
+            _ = msg(msg(msg(b, "heightAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(sf.min_height)), "setActive:", 1)
+            if style == ICON_ONLY or style == ICON_ON:  # (an icon button wearing a round role: as wide as it is high)
+                constrain(b, "widthAnchor", Float64(sf.min_height))
+                constrain(b, "heightAnchor", Float64(sf.min_height))
+
     def build(mut self, i: Int, self_addr: Int) -> Int:
         var node = self.rt.shown.nodes[i].copy()  # copy: building children mutates self
         node.style = as_tool(node.style) if node.kind == BUTTON else node.style  # (inline tools: drawn as tools here)
@@ -367,7 +568,9 @@ struct UIKitHost[A: App](Movable):
         var shown: Int  # what goes into the parent (usually w itself)
         if node.kind == TEXT or node.kind == PARAGRAPH:  # (a Paragraph: its plain words in a wrapping label; its runs' looks: not yet)
             w = label(node.text, node.style)
-            if self.skinned:
+            if self.skinned and not self.look.is_none():  # (goal 90: the look's type scale and the roles around it)
+                self.style_label(w, i, node.style)
+            elif self.skinned:
                 _ = msg(w, "setFont:", skin_font("Inter-SemiBold" if node.style == TITLE or node.style == HEADLINE else "Inter-Regular",
                                                  Float64(20 if node.style == TITLE else (15 if node.style == HEADLINE else (12 if node.style == CAPTION else 13)))))
                 _ = msg(w, "setTextColor:", ui_color(self.pal.ink2 if node.style == CAPTION else self.pal.ink))  # (the words in the ink, captions in the second ink, as GTK and the web: ink2/ink3 read washed out on a phone, goal 88)
@@ -385,8 +588,22 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(w, "setTextColor:", self.ink())
                 _ = msg(w, "setFont:", skin_font("Inter-SemiBold", Float64(13)) if self.skinned else msg(cls("UIFont"), "boldSystemFontOfSize:", Float64(17)))
             shown = w
+            var own = self.role(i)
+            if own >= 0 and self.boxed(own):  # a label wearing a box (a kind's tag, a chip): it sits in a padded stack that wears it
+                if max(self.look.surfaces[own].radius_top, self.look.surfaces[own].radius_bottom) >= 100:  # (a pill's words: one line, never squeezed)
+                    _ = msg(w, "setNumberOfLines:", 1)
+                    _ = msg(w, "setContentCompressionResistancePriority:forAxis:", Float32(1000), 0)
+                var box = new("UIStackView")
+                _ = msg(box, "setAxis:", 0)
+                _ = msg(box, "setAlignment:", 3)
+                _ = msg(box, "addArrangedSubview:", w)
+                self.paint_role(box, own, True)
+                shown = box
         elif node.kind == BUTTON:
             w = make_button(node.text, node.style, node.hint, self.skinned, self.pal)
+            var own = self.role(i)
+            if own >= 0 and self.boxed(own):  # (goal 90: a pill, the main action, a row to tick)
+                self.style_button(w, i, own)
             if node.align_items == START and node.style != ICON_ONLY and node.style != ICON_ON:  # its content at the leading edge (a list's row; GTK's rule, goal 88)
                 _ = msg(w, "setContentHorizontalAlignment:", 4)  # UIControlContentHorizontalAlignmentLeading
             self.wire(w, i, self_addr, "tap:", TOUCH_UP_INSIDE)
@@ -445,6 +662,9 @@ struct UIKitHost[A: App](Movable):
         elif node.kind == PROGRESS:
             w = msg(msg(cls("UIProgressView"), "alloc"), "initWithProgressViewStyle:", 0)
             _ = msg(w, "setProgress:animated:", Float32(node.value) / 100.0, 0)
+            if self.skinned:  # (the theme's: the accent on its line)
+                _ = msg(w, "setProgressTintColor:", ui_color(self.pal.accent))
+                _ = msg(w, "setTrackTintColor:", ui_color(self.pal.line_strong))
             if not sized:  # (the app sized it: its settings decide)
                 prefer(w, "widthAnchor", Float64(260))
             shown = w
@@ -560,6 +780,9 @@ struct UIKitHost[A: App](Movable):
             var config = msg(cls("UIImageSymbolConfiguration"), "configurationWithPointSize:", Float64(node.size))
             var image = msg(cls("UIImage"), "systemImageNamed:withConfiguration:", ns_string(sf_symbol(node.text)), config)
             w = msg(msg(cls("UIImageView"), "alloc"), "initWithImage:", image)
+            if self.skinned:  # (its ink: the role's around it, else the theme's: never the system tint's blue)
+                var up = self.role_ink(i)
+                _ = msg(w, "setTintColor:", ui_rgba(up if up != 0 else self.pal.ink))
             shown = w
         elif node.kind == GRID:
             w = new("UIStackView")
@@ -772,7 +995,13 @@ struct UIKitHost[A: App](Movable):
             if node.pad_v != 0 or node.pad_h != 0:  # padding = the stack's own layout margins
                 _ = msg(w, "setLayoutMargins:", Float64(node.pad_v), Float64(node.pad_h), Float64(node.pad_v), Float64(node.pad_h))
                 _ = msg(w, "setLayoutMarginsRelativeArrangement:", 1)
-            if vertical and node.style != 0:  # a Card: a raised panel (tinted for a warning or a success)
+            var own = self.role(i)
+            var card_role = self.look.surface("card") if self.skinned and vertical and node.style == CARD else -1
+            if own >= 0 and self.boxed(own):  # (goal 90: a tagged stack paints its role: a card, a pass, a pill's box)
+                self.paint_role(w, own, node.pad_v == 0 and node.pad_h == 0)
+            elif card_role >= 0:  # a Card() as the theme's card (Card pads itself)
+                self.paint_role(w, card_role, False)
+            elif vertical and node.style != 0:  # a Card: a raised panel (tinted for a warning or a success)
                 var tint = self.pal.card if self.skinned else UInt32(0)
                 if node.style == CARD_WARN:
                     tint = mix(self.pal.card, self.pal.warn, 0.09)
@@ -787,8 +1016,18 @@ struct UIKitHost[A: App](Movable):
                 if self.skinned:
                     _ = msg(w, "setBackgroundColor:", ui_color(self.pal.chrome))
             var grows = False
+            var spacers = False
+            var growers = 0
             for c in node.children:
                 grows = grows or self.rt.shown.nodes[c].grows
+                spacers = spacers or self.rt.shown.nodes[c].kind == SPACER
+                growers += 1 if self.rt.shown.nodes[c].grows else 0
+            var inset_h = Float64(2 * node.pad_h)  # (what a filled child gives up across the stack: its own padding, or its role's)
+            var inset_v = Float64(2 * node.pad_v)
+            if own >= 0 and self.boxed(own) and node.pad_v == 0 and node.pad_h == 0 and self.look.surfaces[own].pad_top >= 0:
+                ref rs = self.look.surfaces[own]
+                inset_h = Float64((rs.pad_left if rs.pad_left >= 0 else rs.pad_x) + (rs.pad_right if rs.pad_right >= 0 else rs.pad_x))
+                inset_v = Float64(rs.pad_top + rs.pad_bottom)
             if node.justify_items == BETWEEN:
                 _ = msg(w, "setDistribution:", 3)  # UIStackViewDistributionEqualSpacing
             else:
@@ -799,15 +1038,40 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(w, "addArrangedSubview:", lead)
             for c in node.children:
                 var child = self.build(c, self_addr)
-                _ = msg(w, "addArrangedSubview:", child)
                 ref cn = self.rt.shown.nodes[c]
+                if cn.grows and not vertical and growers == 1 and (cn.kind == BUTTON or cn.kind == TEXT or cn.kind == PARAGRAPH):
+                    # (goal 90) a row's growing words go in a plain holder view: UIStackView caps every wrapping text it holds at
+                    # 1/N of the row ('UISV-text-width-disambiguation', priority 952), so a title beside a time and a tag stayed
+                    # at a third of its row however much room was free (the layout: step showed the cap)
+                    # (several growers keep UIStackView's own sharing: its 1/N caps are what make a tab bar's tabs equal)
+                    var holder = new("UIView")
+                    _ = msg(child, "setContentCompressionResistancePriority:forAxis:", Float32(740), 0)  # (the grower wraps before its neighbours squeeze)
+                    _ = msg(child, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+                    _ = msg(holder, "addSubview:", child)
+                    for anchor in ["topAnchor", "bottomAnchor", "leadingAnchor", "trailingAnchor"]:
+                        _ = msg(msg(msg(child, anchor), "constraintEqualToAnchor:", msg(holder, anchor)), "setActive:", 1)
+                    child = holder
+                _ = msg(w, "addArrangedSubview:", child)
                 if cn.grows:  # flex-grow: lowest hugging priority along the stack
                     _ = msg(child, "setContentHuggingPriority:forAxis:", Float32(1), 1 if vertical else 0)
+                    if not vertical and growers == 1:  # (goal 90) the one grower of a row takes the free room: a weak pull to the row's
+                        # width (above its hugging, below everything else). UIKit kept a row's title button at its own 99 pt and
+                        # stretched a tag or an icon beside it instead
+                        var pull = msg(msg(child, "widthAnchor"), "constraintEqualToAnchor:", msg(w, "widthAnchor"))
+                        _ = msg(pull, "setPriority:", Float32(2))
+                        _ = msg(pull, "setActive:", 1)
+                elif not vertical and cn.kind != SPACER and (grows or spacers) and cn.w == 0:
+                    # (goal 90) a row's other children keep their own width, the free room going to what grows or a spacer:
+                    # a weak pull to zero (above the default hugging, below content compression). Without it UIKit stretched a
+                    # kind's tag or an icon across a row while the title beside it wrapped
+                    var hug = msg(msg(child, "widthAnchor"), "constraintEqualToConstant:", Float64(0))
+                    _ = msg(hug, "setPriority:", Float32(260))
+                    _ = msg(hug, "setActive:", 1)
                 # stretch across: the stack minus its padding. A Scroll spans its column too, as on GTK and the web (D-502): it
                 # sat at its preferred 320 pt in the middle of a 402 pt phone, its content with it (goal 84, D-9009)
                 if (cn.fills or (vertical and cn.kind == SCROLL and cn.w == 0 and cn.max_w == 0)) and node.align_items != STRETCH:
                     var side = "widthAnchor" if vertical else "heightAnchor"
-                    var inset = Float64(2 * (node.pad_h if vertical else node.pad_v))
+                    var inset = inset_h if vertical else inset_v
                     _ = msg(msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset), "setActive:", 1)
             if node.justify_items == CENTER and not grows:
                 var trail = flexible_spacer(vertical)
@@ -878,6 +1142,13 @@ struct UIKitHost[A: App](Movable):
             self.theme_key = theme.key()
             self.pal = theme.palette.copy()
             self.skinned = theme.paint_native
+            self.look = theme.look.copy()
+        self.parents = List[Int](length=len(self.rt.shown.nodes), fill=-1)
+        for k in range(len(self.rt.shown.nodes)):
+            for c in self.rt.shown.nodes[k].children:
+                if 0 <= c < len(self.parents):
+                    self.parents[c] = k
+        self.rounds = List[Tuple[Int, Int]]()
         if self.skinned:
             _ = msg(self.view, "setBackgroundColor:", ui_color(self.pal.page))
             _ = msg(self.window, "setOverrideUserInterfaceStyle:", 2 if self.pal.dark else 1)
@@ -895,6 +1166,8 @@ struct UIKitHost[A: App](Movable):
             pin_edges(self.root, self.view)
         else:
             pin_center(self.root, self.view)
+        _ = msg(self.view, "layoutIfNeeded")  # (the rounded roles' corners need their sizes: also after every later layout)
+        self.fix_rounds()
         if self.toast != 0 and not self.toast_claimed:  # the new screen has no toast: the old one goes
             _ = msg(self.toast, "removeFromSuperview")
             self.toast = 0
@@ -1202,6 +1475,22 @@ struct UIKitHost[A: App](Movable):
                     seen += 1
             self.test_say("TEST: no button " + rest)
             return 0.3
+        if verb == "tapat":  # (goal 90) tapat:K=fx,fy: a finger down and up at once: PRESS, RELEASE and the recognizer's TAP
+            var kt = test_split(rest, "=")
+            var kc = self.test_canvas(kt[0])
+            if kc < 0:
+                self.test_say("TEST: no canvas " + kt[0])
+                return 0.3
+            var xy = test_split(kt[1], ",")
+            var pt = self.test_point(kc, xy[0], xy[1])
+            var cnode = self.canvases[kc].node
+            self.canvas_send(cnode, PRESS, pt.x, pt.y, 0, 0, 1, self_addr)
+            self.lift_node = cnode
+            self.lift_x = pt.x
+            self.lift_y = pt.y
+            self.lift_ms = 60
+            self.test_lift(self_addr)
+            return 0.8
         if verb == "pressat" or verb == "liftat" or verb == "holdat":
             var kv = test_split(rest, "=")
             var k = self.test_canvas(kv[0])
@@ -1227,6 +1516,24 @@ struct UIKitHost[A: App](Movable):
                 self.lift_ms = test_int(b[1])
                 return Float64(self.lift_ms) / 1000.0
             return 0.3
+        if verb == "layout":  # (goal 90) layout:<button title or tag>: the constraints that size it across (`LAYOUT: …`), for a layout that looks wrong
+            _ = msg(self.window, "layoutIfNeeded")
+            for i in range(min(len(self.rt.shown.nodes), len(self.widgets))):
+                ref n = self.rt.shown.nodes[i]
+                if (n.text == rest or n.name == rest) and self.widgets[i] != 0:
+                    var v = self.widgets[i]
+                    while v != 0:
+                        var cs = msg(v, "constraintsAffectingLayoutForAxis:", 0)
+                        self.test_say("LAYOUT: " + from_ns(msg(msg(v, "class"), "description")) + " " + self.rect_text(self.view_rect(v))
+                                      + " hug=" + String(msg[Float32](v, "contentHuggingPriorityForAxis:", 0)) + " resist=" + String(msg[Float32](v, "contentCompressionResistancePriorityForAxis:", 0)))
+                        for k in range(msg(cs, "count")):
+                            self.test_say("LAYOUT:   " + from_ns(msg(msg(cs, "objectAtIndex:", k), "description")))
+                        v = msg(v, "superview") if v != self.root else 0
+                        if v == self.root:
+                            break
+                    return 0.2
+            self.test_say("TEST: no view " + rest)
+            return 0.2
         if verb == "shot":
             self.shot(rest)
             return 0.3
@@ -1295,6 +1602,8 @@ struct UIKitHost[A: App](Movable):
             elif p.op == SET_TEXT:
                 if node.kind == TEXT:
                     _ = msg(w, "setText:", ns_string(p.text))
+                    if self.skinned and not self.look.is_none() and w != 0:  # (its role's type again: a kern lives in the attributed text)
+                        self.style_label(w, p.node, node.style)
                 elif node.kind == FIELD:
                     if from_ns(msg(w, "text")) != p.text:  # don't fight the typist
                         _ = msg(w, "setText:", ns_string(p.text))
@@ -1486,8 +1795,8 @@ def make_button(title: String, style: Int, icon: String = "", skinned: Bool = Fa
     elif skinned and style == PROMINENT:
         _ = msg(config, "setBaseBackgroundColor:", ui_color(pal.accent))
         _ = msg(config, "setBaseForegroundColor:", ui_color(pal.accent_ink))
-    elif skinned and style != TOOL_ON and style != ICON_ON:
-        _ = msg(config, "setBaseForegroundColor:", ui_color(pal.ink))
+    elif skinned and style != TOOL_ON and style != ICON_ON:  # (an unchosen tool, a tab bar's other tabs: the second ink; goal 90)
+        _ = msg(config, "setBaseForegroundColor:", ui_color(pal.ink2 if style == TOOL else pal.ink))
         if style == 0:
             _ = msg(config, "setBaseBackgroundColor:", ui_color(pal.card))
     var b = msg(cls("UIButton"), "buttonWithConfiguration:primaryAction:", config, 0)
@@ -1889,6 +2198,29 @@ def on_shortcut[A: App](target: Int, cmd: Int, command: Int) abi("C"):
         host[].send(node, False, "", 0, host_addr)
 
 
+def on_root_layout[A: App](controller: Int, cmd: Int) abi("C"):
+    """(goal 90) viewDidLayoutSubviews: the roles' corners clamped to their new sizes (a pill is round at any height)."""
+    var window = msg(msg(controller, "view"), "window")
+    if window == 0:
+        return
+    var addr = msg(window, "tag")
+    if addr != 0:
+        host_at[A](addr)[].fix_rounds()
+
+
+def on_system_appearance[A: App](target: Int, cmd: Int, scene: Int, previous: Int) abi("C"):
+    """(goal 90) The system went dark or light (the window scene's trait change): App.appearance, then the screen."""
+    var n = cfunc("objc_getAssociatedObject", scene, sel("mojo_host"))
+    if n == 0:
+        return
+    var addr = msg(n, "longLongValue")
+    var dark = msg(msg(scene, "traitCollection"), "userInterfaceStyle") == 2  # UIUserInterfaceStyleDark
+    print("APPEARANCE: " + ("dark" if dark else "light"), flush=True)
+    var host = host_at[A](addr)
+    var d = host[].rt.appearance(dark)
+    host[].apply(d, addr)
+
+
 def on_root_key_commands[A: App](controller: Int, cmd: Int) abi("C") -> Int:
     """The root view controller's keyCommands: the screen's shortcuts (the window's tag says which host)."""
     var window = msg(msg(controller, "view"), "window")
@@ -2126,6 +2458,15 @@ def scene_will_connect[A: App](delegate: Int, cmd: Int, scene: Int, session: Int
     var controller = new("MojoViewController")
     host[].view = msg(controller, "view")
     _ = msg(host[].view, "setBackgroundColor:", msg(cls("UIColor"), "systemBackgroundColor"))
+    # (goal 90, D-9307) the system's light or dark, from the window scene (the window's own style is overridden to the
+    # theme's: it can't say), told before the first screen and again whenever it changes (iOS 17's trait registration)
+    var dark = msg(msg(scene, "traitCollection"), "userInterfaceStyle") == 2
+    print("APPEARANCE: " + ("dark" if dark else "light"), flush=True)
+    _ = host[].rt.appearance(dark)
+    cfunc[NoneType]("objc_setAssociatedObject", scene, sel("mojo_host"), ns_number(addr), 1)  # RETAIN_NONATOMIC
+    if cls("UITraitUserInterfaceStyle") != 0 and msg[Int8](scene, "respondsToSelector:", sel("registerForTraitChanges:withTarget:action:")) != 0:
+        var traits = msg(cls("NSArray"), "arrayWithObject:", cls("UITraitUserInterfaceStyle"))
+        _ = msg(scene, "registerForTraitChanges:withTarget:action:", traits, delegate, sel("systemAppearance:previous:"))
     host[].show(addr)
     _ = msg(host[].window, "setRootViewController:", controller)
     _ = msg(host[].window, "makeKeyAndVisible")
@@ -2172,7 +2513,8 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "testStep:", on_test_step[A], "v@:@")
     add_method(scene_delegate, "shareTimeout:", on_share_timeout[A], "v@:@")
     add_method(scene_delegate, "locateTimeout:", on_locate_timeout[A], "v@:@")
-    add_method(scene_delegate, "answerLater:", on_answer_later[A], "v@:@")  # (goal 89: CLLocationManagerDelegate)
+    add_method(scene_delegate, "answerLater:", on_answer_later[A], "v@:@")
+    add_method(scene_delegate, "systemAppearance:previous:", on_system_appearance[A], "v@:@@")  # (goal 90: the window scene's trait change)  # (goal 89: CLLocationManagerDelegate)
     add_method(scene_delegate, "locationManagerDidChangeAuthorization:", on_loc_auth[A], "v@:@")
     add_method(scene_delegate, "locationManager:didUpdateLocations:", on_loc_update[A], "v@:@@")
     add_method(scene_delegate, "locationManager:didFailWithError:", on_loc_fail[A], "v@:@@")
@@ -2202,6 +2544,7 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     # the root view controller: its keyCommands are the screen's shortcuts (menu items that declare one)
     var controller = new_class("MojoViewController", "UIViewController")
     add_method(controller, "keyCommands", on_root_key_commands[A], "@@:")
+    add_method(controller, "viewDidLayoutSubviews", on_root_layout[A], "v@:")
     add_method(controller, "canBecomeFirstResponder", can_become_first_responder, "B@:")
     register_class(controller)
     return external_call["UIApplicationMain", c_int](argc, argv, 0, ns_string("MojoAppDelegate"))

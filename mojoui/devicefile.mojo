@@ -102,3 +102,36 @@ def data_dir(app: String) -> String:
         return home + "/.local/share/" + app
     var tmp = environment("TMPDIR", "/tmp")
     return (String(tmp[byte=0:tmp.byte_length() - 1]) if tmp.endswith("/") else tmp) + "/" + app
+
+
+def read_checks(path: String, names: List[String]) -> List[Bool]:
+    """A checklist kept on the device (goal 90; goal 88's packing.txt): one `name=1` or `name=0` line per item; the items
+    named in `names` come back ticked or not (missing or unreadable: none ticked)."""
+    var ticks = List[Bool](length=len(names), fill=False)
+    for line in read_text(path).split("\n"):
+        for k in range(len(names)):
+            if String(line) == names[k] + "=1":
+                ticks[k] = True
+    return ticks^
+
+
+def write_checks(path: String, names: List[String], ticks: List[Bool]) -> Bool:
+    """read_checks' file: one `name=1|0` line per item, its folder made first."""
+    var text = String("")
+    for k in range(min(len(names), len(ticks))):
+        text += names[k] + ("=1\n" if ticks[k] else "=0\n")
+    var cut = path.rfind("/")
+    return (cut <= 0 or ensure_dir(String(path[byte=0:cut]))) and write_text(path, text)
+
+
+def count_ticked(ticks: List[Bool]) -> Int:
+    var n = 0
+    for t in ticks:
+        if t:
+            n += 1
+    return n
+
+
+def ticked(ticks: List[Bool]) -> String:
+    """How many are ticked, "3/8"."""
+    return String(count_ticked(ticks)) + "/" + String(len(ticks))
