@@ -1,0 +1,31 @@
+mojoui/applespeech.mojo	_ = cfunc("dlopen", Int(c.unsafe_ptr()), Int32(2 | 8))
+mojoui/audio.mojo	_ = cfunc("dlopen", Int(c.unsafe_ptr()), Int32(2 | 8))
+mojoui/avmedia.mojo	_ = cfunc("dlopen", Int(c.unsafe_ptr()), Int32(2 | 8))  # (through dlsym: other modules declare dlopen with their own signature)
+mojoui/fonttext.mojo	var bp = bytes.unsafe_ptr()
+mojoui/fonttext.mojo	var bp = bytes.unsafe_ptr()
+mojoui/frame_gpu.mojo	ctx.enqueue_copy(dst_buf=buf, src_ptr=host.unsafe_ptr())
+mojoui/frame_gpu.mojo	ctx.enqueue_copy(dst_buf=dprog, src_ptr=prog.unsafe_ptr())
+mojoui/frame_gpu.mojo	ctx.enqueue_copy(dst_buf=dflt, src_ptr=flt.unsafe_ptr())
+mojoui/frame_gpu.mojo	dprog.unsafe_ptr(), Int32(len(key) // 2), Int32(len(value) // 2),
+mojoui/frame_gpu.mojo	dflt.unsafe_ptr(), Int32(len(ranges)),
+mojoui/gpu.mojo	light.unsafe_ptr(), image.unsafe_ptr(), Int32(total), Int32(words), grid_dim=ceildiv(total, 256), block_dim=256,
+mojoui/libc.mojo	if Pointer(to=raw).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(buf.unsafe_ptr()), Int(size.unsafe_ptr())) != 0:
+mojoui/notes.mojo	var src = floats.unsafe_ptr().bitcast[UInt8]()
+mojoui/videotable.mojo	var rp = UnsafePointer[Int32, MutAnyOrigin](unsafe_from_address=Int(words.unsafe_ptr()))
+examples/consoled/views.mojo	_ = Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> Int]()[](Int(t.unsafe_ptr()), Int(tm.unsafe_ptr()))
+tests/test_canvas_blend.mojo	var sb = Surface(Int(none.unsafe_ptr()), w, h, 1.0)
+tests/test_canvas_blend.mojo	var sl = Surface(Int(buf.unsafe_ptr()), w, h, 1.0)
+tests/test_canvas_blend.mojo	var so = Surface(Int(ob.unsafe_ptr()), w, h, 1.0)
+tests/test_canvas_blend.mojo	var s2 = Surface(Int(b2.unsafe_ptr()), 64, 64, 1.0)
+tests/test_canvas_present.mojo	var s6 = Surface(Int(b6.unsafe_ptr()), 64, 32, 1.0)
+tests/test_findlike.mojo	_ = det.detect(UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(warm.unsafe_ptr())), video.width,
+tests/test_grid_keys.mojo	var s = Surface(Int(px.unsafe_ptr()), w, h, 1.0)
+tests/test_maxrt.mojo	var src = raw.unsafe_ptr().bitcast[Float32]()
+tests/test_notesshell.mojo	var sp = SurfacePainter(Surface(Int(px.unsafe_ptr()), w, h, 1.0))
+tests/test_saveattack.mojo	_ = external_call["setrlimit", c_int](c_int(1), Int(lim.unsafe_ptr()))
+tests/test_scene.mojo	var s = Surface(Int(buf.unsafe_ptr()), 40, 40, 1.0)
+tests/test_scene.mojo	var s2 = Surface(Int(buf2.unsafe_ptr()), 40, 40, 1.0)
+tests/test_scene.mojo	var s = Surface(Int(buf.unsafe_ptr()), 40, 40, 1.0)
+tests/test_textembed.mojo	var ref_v = raw.unsafe_ptr().bitcast[Float32]()
+tests/test_viewsnap.mojo	assert_true(not rle_decode(Int(enc.unsafe_ptr()), len(enc), Int(short.unsafe_ptr()), n + 1), "a wrong length is refused")
+tests/test_visionmodel.mojo	var on_dev = det.detect_on_device(Int(dev.unsafe_ptr()), w, h, prompts, 0.15)

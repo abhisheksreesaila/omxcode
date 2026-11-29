@@ -25,6 +25,26 @@ def _wait(mut c: BrainCall, limit_s: Float64) -> Int:
     return st
 
 
+def _enum(j: Json, field: Int) raises -> List[String]:
+    """A schema field's "enum" list, as text (raises when the field or its enum is missing)."""
+    if field < 0:
+        raise Error("the field is missing")
+    var e = j.get(field, "enum")
+    if e < 0:
+        raise Error("the field has no enum")
+    var out = List[String]()
+    for k in range(j.size(e)):
+        out.append(j.text(j.at(e, k)))
+    return out^
+
+
+def _joined(xs: List[String]) -> String:
+    var out = String("")
+    for i in range(len(xs)):
+        out += ("," if i > 0 else "") + xs[i]
+    return out
+
+
 def main() raises:
     var s = AiSettings()
     s.provider = APPLE_PROVIDER
@@ -34,7 +54,17 @@ def main() raises:
     _ = Json.parse(JAM_SCHEMA)  # (the schemas are JSON)
     var schema = jam_schema(MAP)
     var sj = Json.parse(schema)
-    assert_true(schema.find('"food"') > 0 and schema.find('"n12"') > 0, "the map's ids and the new ids are the anchors")
+    var props = sj.get(sj.get(sj.get(sj.get(0, "properties"), "edits"), "items"), "properties")
+    var fresh = List[String]()
+    for k in range(1, 13):
+        fresh.append("n" + String(k))
+    var anchors: List[String] = ["root", "food", "sights"]
+    for f in fresh:
+        anchors.append(f)
+    # (review of goal 84: the right list on the right field, by value, not by finding a word somewhere in the text)
+    assert_equal(_joined(_enum(sj, sj.get(props, "parent_id"))), _joined(anchors), "parent_id: the map's own ids, then n1…n12")
+    assert_equal(_joined(_enum(sj, sj.get(props, "node_id"))), _joined(anchors), "node_id: the map's own ids, then n1…n12")
+    assert_equal(_joined(_enum(sj, sj.get(props, "id"))), _joined(fresh), "id: only the new ids n1…n12, never one of the map's")
     assert_equal(jam_schema("not json"), String(JAM_SCHEMA), "an unreadable map: the open schema")
     _ = sj.kind(0)
     var why = apple_llm_why()

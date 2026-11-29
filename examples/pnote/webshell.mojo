@@ -53,7 +53,7 @@ from mojoui.dictation import PressToTalk, DictationText, Dictation, use_python_e
 from mojoui.applespeech2 import is_analyzer_engine, analyzer_why, ANALYZER_ENGINE
 from mojoui.notesshell import draw_mic_button, draw_listening_ring, draw_toast2, draw_jam_island
 from mojoui.settingswin import SettingsForm, FormRow, ROW_CHOICE, ROW_FIELD, ROW_SECRET, ROW_NOTE, ROW_BUTTONS, ROW_STATUS
-from mojoui.aisettings import AiSettings, BrainCall, save_settings, has_key, forget_key, find_claude, key_store, key_state, ASK_RUNNING, ASK_DONE, ASK_FAILED
+from mojoui.aisettings import AiSettings, BrainCall, save_settings, forget_key, find_claude, key_store, key_state, ASK_RUNNING, ASK_DONE, ASK_FAILED
 from mojoui.secrets import SecretPresence, KEY_SAVED, KEY_NONE, KEY_UNKNOWN
 from mojoui.applellm import APPLE_PROVIDER, APPLE_LABEL, apple_llm_why
 from mojoui.jam import JAM_SYSTEM, jam_schema, parse_jam, apply_jam, jam_prompt, jam_ghosts, is_jam, answer_ghost, start_jam, JamEdits
@@ -4893,6 +4893,7 @@ struct WebShell(Movable):
                 self.settings_page = k
         if self.settings_page == 2:
             self.ai_draft = AiSettings.load(config_dir("pnote"))
+            self.ai_key.forget_answer()  # (goal 84 review: each visit asks the keyring again, off the UI thread, so a failed or stale answer never sticks for the session)
             self.build_ai_form("")
         elif self.settings_page == 4:
             self.build_voice_form("")
@@ -4994,7 +4995,7 @@ struct WebShell(Movable):
     def build_voice_form(mut self, status: String):
         var f = SettingsForm()
         comptime if CompilationTarget.is_macos():  # (goal 84: the speech analyser first, the recogniser as the fallback)
-            var analyser = is_analyzer_engine(self.ears.engine)
+            var analyser = is_analyzer_engine(read_setting("pnote", "voice_engine", self.ears.engine) if self.ears.busy() else self.ears.engine)  # (goal 84 review: a choice made mid-dictation shows as chosen)
             f.rows.append(FormRow(ROW_CHOICE, "mac-engine", "Engine", "", "", ["Speech analyser", "Speech recogniser"], 0 if analyser else 1))
             var why = analyzer_why()
             if analyser and why == "":
@@ -5081,9 +5082,11 @@ struct WebShell(Movable):
                 if typed or dropped:  # (what the save did to the key is known: no lookup needed)
                     self.ai_key.set(typed)
                 self.build_ai_form("Saved. Key removed because the address changed: paste the key for the new one." if dropped else "Saved.")
-                print("PNOTE AI: saved provider=" + self.ai_draft.provider + " key=" + ("saved" if has_key() else "none"), flush=True)  # (a log line after the person's own Save: may wait)
+                var st = self.ai_key.state
+                print("PNOTE AI: saved provider=" + self.ai_draft.provider + " key=" + ("saved" if st == KEY_SAVED else ("none" if st == KEY_NONE else "unknown")), flush=True)  # (goal 84 review: the known answer, no second keyring trip)
             except e:
                 self.pending_key = ""
+                self.ai_key.forget_answer()  # (the key may have been saved before the settings file failed: ask again)
                 self.build_ai_form(String(e), True)
                 print("PNOTE AI: refused " + String(e), flush=True)
         elif hit == "button:actions:1":  # Test

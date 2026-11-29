@@ -32,7 +32,7 @@ Decisions D-8920–D-8936; journal "goal 84"; results in docs/goals/84/ (result.
 | 84 M4 keyring | PASS | PASS (unit) | a keyring stuck 60 s: Settings → AI open + 3 rebuilds 6.8 s vs 7.0 s with one that answers, asked once, answer landed as Remove key; unit: frames ≤ 2.4 ms late over a 10 s stuck lookup; real Secret Service and a throwaway keychain |
 | 82 INTEG | BLOCKED | BLOCKED | Linux drop: testscreen refused by scripts/gpu-free (see below); Mac: "the Mac's screen is locked" (mac81 clock) |
 | 82 M5 voice | BLOCKED | BLOCKED | Linux engine/pnote need the GPU (gpu-free no); Mac: SFSpeechRecognizer permission, unchanged since goal 82 (the analyser path is 84 M2) |
-| 82 M6 AI | secrets, jam, ai PASS; pnote BLOCKED | secrets PASS | `ai` failed on the first rerun (goal 83's sentence), fixed (D-8936), PASS; pnote part: testscreen refused by gpu-free |
+| 82 M6 AI | secrets, jam PASS; ai PASS after D-8936 (its rerun output: the review's run of test_ai's rules part); pnote not run | secrets PASS | the recorded rerun (docs/goals/84/rerun-82.txt) says FAIL: `ai` (goal 83's sentence, fixed by D-8936) and pnote as a checker error, because gpu-free refused its window (GPU 0 held by another project), so the pnote part never ran |
 | 83 M1 bridge | PASS | PASS | 5 parts over Swift wakes, 300 streams → 0 live |
 | 83 M3 SpeechAnalyzer | PASS | PASS | WER 1/86, first words 698 ms; SFSpeech comparison BLOCKED (permission) |
 | 79 PACKAGE | PASS | – | installer property, 43 mutants, the package in a scratch folder |
