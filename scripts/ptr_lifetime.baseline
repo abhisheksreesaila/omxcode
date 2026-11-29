@@ -9,9 +9,7 @@ mojoui/frame_gpu.mojo	ctx.enqueue_copy(dst_buf=dflt, src_ptr=flt.unsafe_ptr())
 mojoui/frame_gpu.mojo	dprog.unsafe_ptr(), Int32(len(key) // 2), Int32(len(value) // 2),
 mojoui/frame_gpu.mojo	dflt.unsafe_ptr(), Int32(len(ranges)),
 mojoui/gpu.mojo	light.unsafe_ptr(), image.unsafe_ptr(), Int32(total), Int32(words), grid_dim=ceildiv(total, 256), block_dim=256,
-mojoui/libc.mojo	if Pointer(to=raw).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(buf.unsafe_ptr()), Int(size.unsafe_ptr())) != 0:
 mojoui/notes.mojo	var src = floats.unsafe_ptr().bitcast[UInt8]()
-mojoui/videotable.mojo	var rp = UnsafePointer[Int32, MutAnyOrigin](unsafe_from_address=Int(words.unsafe_ptr()))
 examples/consoled/views.mojo	_ = Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> Int]()[](Int(t.unsafe_ptr()), Int(tm.unsafe_ptr()))
 tests/test_canvas_blend.mojo	var sb = Surface(Int(none.unsafe_ptr()), w, h, 1.0)
 tests/test_canvas_blend.mojo	var sl = Surface(Int(buf.unsafe_ptr()), w, h, 1.0)

@@ -456,7 +456,9 @@ def exe_path() -> String:
             return ""
         var size = List[UInt32](length=1, fill=4096)
         var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=f)
-        if Pointer(to=raw).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(buf.unsafe_ptr()), Int(size.unsafe_ptr())) != 0:
+        var rc = Pointer(to=raw).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(buf.unsafe_ptr()), Int(size.unsafe_ptr()))
+        _ = size  # (the call writes the size back: keep it alive through the call; scripts/ptr_lifetime.py)
+        if rc != 0:
             return ""
         while n < 4096 and buf[n] != 0:
             n += 1

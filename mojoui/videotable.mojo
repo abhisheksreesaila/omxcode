@@ -1069,6 +1069,7 @@ def measure_cpu(pixels: UnsafePointer[UInt32, MutAnyOrigin], prev: UnsafePointer
             cells.counts[i] = t[0]
             cells.stats[i] = t[1]
             cells.means[i] = t[2]
+    _ = words  # (rp points into words: it lives through the loop; scripts/ptr_lifetime.py)
 
 
 trait Progress(Movable):

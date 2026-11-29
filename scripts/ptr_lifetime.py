@@ -14,6 +14,7 @@ not in it fails, and `--all` prints every finding.
 """
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 DEF = re.compile(r"^(\s*)def\s")
@@ -86,8 +87,12 @@ def scan(path):
                 rest = c[m.end():]
                 if re.search(r"\b" + re.escape(name) + r"\b", rest):
                     continue  # (named again later on the same line)
-                if in_loop_after_decl(lines, start, i, name):
-                    continue
+                ind_i = len(lines[i]) - len(lines[i].lstrip())
+                nk = next((k for k in range(i + 1, end) if code(lines[k]).strip()), None)
+                nxt = code(lines[nk]).strip() if nk is not None and len(lines[nk]) - len(lines[nk].lstrip()) >= ind_i else ""  # (the same block's next line)
+                leaves = c.strip().startswith("return") or nxt.startswith(("break", "return"))
+                if not leaves and in_loop_after_decl(lines, start, i, name):
+                    continue  # (a line that leaves the loop gets no next pass: not exempt)
                 later = any(re.search(r"\b" + re.escape(name) + r"\b", code(lines[k])) for k in range(i + 1, end))
                 if not later:
                     found.append(f"{path}:{i + 1}: `{name}.unsafe_ptr()` and no later use of `{name}`: it may be freed before the address is used (add `_ = {name}` after the call)")
@@ -100,24 +105,32 @@ BASELINE = Path(__file__).with_name("ptr_lifetime.baseline")
 def main(args):
     show_all = "--all" in args
     args = [a for a in args if a != "--all"]
-    known = set()
+    known = Counter()
     if BASELINE.exists() and not show_all:
-        known = {tuple(l.split("\t", 1)) for l in BASELINE.read_text().splitlines() if "\t" in l}
+        known = Counter(tuple(l.split("\t", 1)) for l in BASELINE.read_text().splitlines() if "\t" in l)
     roots = [Path(a) for a in args] or [Path(p) for p in ("mojoui", "examples", "tests", "hosts")]
     files = []
     for r in roots:
         files += [r] if r.is_file() else sorted(r.rglob("*.mojo"))
     found = [f for p in files for f in scan(p)]
     new = []
+    left = Counter(known)  # (counted: two known copies of a line excuse two, not any number)
     for f in found:
         path, line = f.split(":", 2)[:2]
         text = Path(path).read_text(errors="ignore").splitlines()[int(line) - 1].strip()
-        if (path, text) not in known:
+        if left[(path, text)] > 0:
+            left[(path, text)] -= 1
+        else:
             new.append(f)
+    scanned = {str(p) for p in files}
+    stale = [k for k, n in left.items() if n > 0 and k[0] in scanned]  # (fixed cases leave the baseline: it only shrinks)
     for f in new:
         print(f)
-    print(f"ptr_lifetime: {len(new)} new finding(s), {len(found) - len(new)} known (scripts/ptr_lifetime.baseline), {len(files)} files")
-    return 1 if new else 0
+    for path, text in stale:
+        print(f"{path}: fixed, so remove it from scripts/ptr_lifetime.baseline (the baseline only shrinks): {text}")
+    label = "finding(s)" if show_all else "new finding(s)"
+    print(f"ptr_lifetime: {len(new)} {label}, {len(found) - len(new)} known, {len(stale)} stale baseline entr(ies), {len(files)} files")
+    return 1 if new or stale else 0
 
 
 if __name__ == "__main__":

@@ -4893,7 +4893,8 @@ struct WebShell(Movable):
                 self.settings_page = k
         if self.settings_page == 2:
             self.ai_draft = AiSettings.load(config_dir("pnote"))
-            self.ai_key.forget_answer()  # (goal 84 review: each visit asks the keyring again, off the UI thread, so a failed or stale answer never sticks for the session)
+            if not self.ai_key.asking():  # (re-review: a lookup still out is kept, so flipping pages never piles up keyring children)
+                self.ai_key.forget_answer()  # (goal 84 review: each visit asks the keyring again, off the UI thread, so a failed or stale answer never sticks for the session)
             self.build_ai_form("")
         elif self.settings_page == 4:
             self.build_voice_form("")
