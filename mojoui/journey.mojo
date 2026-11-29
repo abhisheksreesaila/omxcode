@@ -20,7 +20,8 @@ from mojoui.canvas import Surface
 from mojoui.draw import rect, line, circle, with_alpha, round_corners
 from mojoui.text import Font, MEDIUM, REGULAR, LEFT, CENTRE, RIGHT
 from mojoui.theme import Palette, mix, luminance
-from mojoui.sun import SunTimes, SUN_NORMAL, SUN_POLAR_NIGHT, SUN_MIDNIGHT_SUN, clock_text
+from mojoui.sun import SunTimes, SUN_NORMAL, SUN_POLAR_NIGHT, SUN_MIDNIGHT_SUN, clock_text, civil_from_days, date_label, weekday_name
+from mojoui.clock import wall_seconds
 
 comptime SNAP = 15  # minutes: a nudge and a quick add land on quarter hours
 comptime LAST_START = 23 * 60 + 45
@@ -28,6 +29,37 @@ comptime NUDGE_OK = 0
 comptime NUDGE_LOCKED = 1  # a booking: its time is the booking's
 comptime NUDGE_EDGE = 2  # it would leave the day
 comptime NUDGE_NONE = 3  # no such item
+comptime NUDGE_CLASH = 4  # it would sit on a booking (a flight, a check-in): bookings keep their time
+
+
+@fieldwise_init
+struct TripClock(Copyable, Movable, ImplicitlyCopyable):
+    """A trip's calendar (goal 90): its day 1 (days since 1970) and its clock's offset from UTC (minutes), so "now" and
+    "which day" are the place's, not the phone's (wall_seconds: $MOJOUI_NOW pins it in checks)."""
+
+    var start_day: Int
+    var offset_min: Int
+
+    def local_seconds(self) -> Int:
+        return Int(wall_seconds()) + self.offset_min * 60
+
+    def now_min(self) -> Int:
+        """Minutes after the place's midnight."""
+        return (self.local_seconds() % 86400) // 60
+
+    def today(self, days: Int) -> Int:
+        """Which of a `days`-day trip's days it is now: 1…days; 0 before it, days + 1 after."""
+        return min(max(self.local_seconds() // 86400 - self.start_day + 1, 0), days + 1)
+
+    def date(self, day: Int) -> Tuple[Int, Int, Int]:
+        return civil_from_days(self.start_day + day - 1)
+
+    def label(self, day: Int) -> String:
+        """Day `day` as "Fri 4 Dec"."""
+        return date_label(self.start_day + day - 1)
+
+    def weekday(self, day: Int) -> String:
+        return weekday_name(self.start_day + day - 1)
 
 
 def snap15(minutes: Int) -> Int:
@@ -72,12 +104,15 @@ def _clean(text: String) -> String:
 
 struct Journey(Copyable, Movable):
     var items: List[JourneyItem]
+    var start_day: Int  # the trip's day 1 as days since 1970 (-1: not said): saved with it, so day numbers keep their dates
 
     def __init__(out self):
         self.items = List[JourneyItem]()
+        self.start_day = -1
 
-    def __init__(out self, var items: List[JourneyItem]):
+    def __init__(out self, var items: List[JourneyItem], start_day: Int = -1):
         self.items = items^
+        self.start_day = start_day
         self.sort()
 
     def sort(mut self):
@@ -119,9 +154,22 @@ struct Journey(Copyable, Movable):
         var start = snap15(self.items[k].start + delta)
         if start < 0 or start > LAST_START or start + self.items[k].minutes > 24 * 60:
             return NUDGE_EDGE
+        for ref other in self.items:  # (planned stops may overlap each other, the person's call; never a booking)
+            if other.locked and other.day == self.items[k].day and other.id != self.items[k].id and start < other.end() and other.start < start + self.items[k].minutes:
+                return NUDGE_CLASH
         self.items[k].start = start
         self.sort()
         return NUDGE_OK
+
+    def next_open(self, day: Int, minute: Int) -> Int:
+        """What's next at `minute` on trip day `day`: the first planned (not booked) item not yet visited that hasn't ended
+        by then, that day or a later one; -1 when everything is done."""
+        for k in range(len(self.items)):
+            ref it = self.items[k]
+            if it.locked or it.visited or it.day < day or (it.day == day and it.end() < minute):
+                continue
+            return k
+        return -1
 
     def stamp(mut self, k: Int, visited: Bool = True):
         if 0 <= k < len(self.items):
@@ -182,22 +230,41 @@ struct Journey(Copyable, Movable):
         return n
 
     def to_text(self) -> String:
-        """One line per item: `item|id|day|start|minutes|kind|locked|visited|added|title|note` under a `journey 1` line."""
+        """One line per item: `item|id|day|start|minutes|kind|locked|visited|added|title|note` under a `journey 1` line,
+        the trip's first day as `start|<days since 1970>`, and an `end|<items>` line last (from_text refuses a file without
+        it, or with another count: a half-written file never replaces a whole plan)."""
         var out = String("journey 1\n")
+        if self.start_day >= 0:
+            out += "start|" + String(self.start_day) + "\n"
         for ref it in self.items:
             out += ("item|" + String(it.id) + "|" + String(it.day) + "|" + String(it.start) + "|" + String(it.minutes) + "|" + String(it.kind)
                     + "|" + ("1" if it.locked else "0") + "|" + ("1" if it.visited else "0") + "|" + ("1" if it.added else "0")
                     + "|" + _clean(it.title) + "|" + _clean(it.note) + "\n")
+        out += "end|" + String(len(self.items)) + "\n"
         return out^
 
     @staticmethod
     def from_text(text: String) -> Journey:
-        """The items to_text() wrote (lines that don't read are skipped); an empty Journey for anything else."""
+        """The items to_text() wrote, and its first day; an empty Journey for anything else, a file without its end line or
+        one whose item count doesn't match it (cut short), or one with a line that doesn't read."""
         var j = Journey()
         if not text.startswith("journey 1"):
             return j^
+        var ended = -1
         for raw in text.split("\n"):
             var parts = String(raw).split("|")
+            if len(parts) == 2 and String(parts[0]) == "start":
+                try:
+                    j.start_day = Int(String(parts[1]))
+                except:
+                    return Journey()
+                continue
+            if len(parts) == 2 and String(parts[0]) == "end":
+                try:
+                    ended = Int(String(parts[1]))
+                except:
+                    return Journey()
+                continue
             if len(parts) != 11 or String(parts[0]) != "item":
                 continue
             try:
@@ -206,8 +273,12 @@ struct Journey(Copyable, Movable):
                                      String(parts[7]) == "1", String(parts[8]) == "1")
                 if it.day >= 1 and 0 <= it.start <= LAST_START and it.minutes > 0:
                     j.items.append(it)
+                else:
+                    return Journey()
             except:
-                continue
+                return Journey()
+        if ended != len(j.items):
+            return Journey()
         j.sort()
         return j^
 

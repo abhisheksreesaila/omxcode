@@ -17,7 +17,8 @@ Prints "Mn: PASS|FAIL|BLOCKED  why" per milestone.
   M4R  goals 84 (M1) and 88 (M1 M2 M3 M5T) still pass
   M5   report with the reviewer's PASS, EXPERIMENTS.md, decisions D-9201…
 
-Written from docs/goals/89.md before any milestone was judged; never edited to make one pass (add, don't weaken). Reuses
+Goal 90 (D-9302) replaced examples/trips' screens: this goal's M3–M4S judged the old ones and are superseded by goal 90's
+M2–M3A; the rest still runs (90 M3R). Written from docs/goals/89.md before any milestone was judged; never edited to make one pass (add, don't weaken). Reuses
 goal 84's helpers (Mach-O and APK audits, the Mac lock, GTK and web drivers) and goal 88's (trips' flow, its judge, the
 weather stand-in). A Mac that doesn't answer is BLOCKED (Mac unreachable), never a PASS; so is an emulator another run owns.
 G89_NOBUILD=1: M3 reuses builds whose stamp matches examples/trips/app.mojo.

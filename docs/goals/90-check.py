@@ -85,6 +85,17 @@ class WeatherServer(g84.LocalServer):
     BODY = json.dumps(WEATHER).encode()
 
 
+# a second stand-in: rain on day 1 from 13:00 to 16:00 (80 %), for Today's heads-up on the Up Next card (added after the
+# first M3G runs: the contract's "a rain heads-up from the forecast" wasn't driven by a run with rain on the day shown)
+RAIN = json.loads(json.dumps(WEATHER))
+RAIN["hourly"]["precipitation_probability"] = [80 if (d == 0 and 13 <= h < 16) else 10 for d in range(3) for h in range(24)]
+RAIN["daily"]["precipitation_probability_max"] = [80, 10, 10]
+
+
+class RainServer(g84.LocalServer):
+    BODY = json.dumps(RAIN).encode()
+
+
 def mojo_test(path, banner, least):
     r = run(["pixi", "run", "mojo", "run", "-I", ".", path], 900)
     passes = len(re.findall(r"^PASS ", r.stdout, re.M))
@@ -130,7 +141,9 @@ def m1m():
 def m1j():
     def api():
         src = (ROOT / "mojoui/journey.mojo").read_text() + (ROOT / "mojoui/sun.mojo").read_text()
-        return [f"journey/sun lack {w}" for w in ("struct JourneyStrip", "def nudge(", "def quick_add(", "def to_text(", "def from_text(", "def hit_test(", "def sun_times(") if w not in src]
+        p = [f"journey/sun lack {w}" for w in ("struct JourneyStrip", "def nudge(", "def quick_add(", "def to_text(", "def from_text(", "def hit_test(", "def sun_times(") if w not in src]
+        p += mojo_test("tests/test_forecast.mojo", "FORECAST TESTS PASS", 10)[0]  # (review round 1: the rain window, the offset)
+        return p
     return test_milestone("M1J", api)
 
 
@@ -177,7 +190,7 @@ def m2():
     if drawn:
         problems.append(f"the app draws for itself: {sorted(set(drawn))}")
     for want in ('TabBar(materialize[TAB_NAMES]()', "gitaway_v2(", "HoldStamp(", "JourneyStrip(", ".hit_test(", "Journey(", "PassCard(", "FocusCard(",
-                 "PillRow(", "StatusPill(", "Callout(", "CheckRow(", "self.sys.locate(", "self.sys.haptic(", "write_text(", "read_text(", ".quick_add(",
+                 "PillRow(", "StatusPill(", "Callout(", "CheckRow(", "self.sys.locate(", "self.sys.haptic(", "write_text_atomic(", "write_checks(", "read_text(", ".quick_add(",
                  ".nudge(", "sun_times(", "Forecast.parse(", "map.water(", "map.pin("):
         if want not in code:
             problems.append(f"no {want}")
@@ -242,6 +255,22 @@ def flow_steps(d):
 
 def pin_steps(d, at):
     return f"wait:1500;tap:Locate me;wait:800;tap:Map;wait:1000;tapat:map={at[0]},{at[1]};wait:600;tags:;shot:{d}-map-selected.png"
+
+
+NEXT_DAY = str(int(NOW) + 86400)  # 2026-12-05 11:50: the trip's day 2
+
+
+def judge_next_day(out):
+    """A launch the next day (review round 1): the saved plan keeps its dates, so Santa Luzia's stamp stays on day 1 and
+    what's next is day 2's (Jerónimos ended at 11:30: Pastéis de Belém, 12:00, id 7)."""
+    p = []
+    said = say_lines(out)
+    ready = [s for s in said if s.startswith("ready ")]
+    if not ready or "visited=1" not in ready[0] or "today=2 next=7" not in ready[0]:
+        p.append(f"the next day's launch: {ready[:1]} (want the stamp kept, today=2, next=7)")
+    if not any(s.startswith("restored plan items=13") for s in said):
+        p.append("the next day's launch didn't restore the plan")
+    return p
 
 
 def far_steps(d):
@@ -395,6 +424,9 @@ def m3g():
             r2, out2 = fn("trips", pin_steps(d, pin or (0, 0)), env)
             (OUT / f"m3g-{host}-relaunch.txt").write_text(out2 or "")
             p += judge_relaunch(out2 or "") if r2 is not None else [f"relaunch: {out2}"]
+            r7, out7 = fn("trips", "wait:1500", dict(env, MOJOUI_NOW=NEXT_DAY))  # (the same data, a day later)
+            (OUT / f"m3g-{host}-next-day.txt").write_text(out7 or "")
+            p += judge_next_day(out7 or "") if r7 is not None else [f"next day: {out7}"]
             r3, out3 = fn("trips", far_steps(d), dict(env, MOJOUI_TEST_LOCATION=PARIS_ENV, TRIPS_DATA=str(work / f"{host}-far")))
             (OUT / f"m3g-{host}-far.txt").write_text(out3 or "")
             p += judge_far(out3 or "") if r3 is not None else [f"far: {out3}"]
@@ -420,9 +452,40 @@ def m3g():
                 p.append(f"dark: {out4}")
             else:
                 p += judge_tokens(work / f"{host}-dark-today.png", tags(out4), 1.0, True, f"{host} dark")
+            with RainServer() as wet:  # Today's rain heads-up (Up Next 12:30, rain from 13:00) and Pack's reminder for the day
+                wet_env = dict(env, TRIPS_WEATHER_URL=wet.url, TRIPS_DATA=str(work / f"{host}-rain"))
+                r5, out5 = fn("trips", f"wait:1500;tags:;shot:{d}-rain-today.png", wet_env)  # (GTK lists the words of its last screen only)
+                r6, out6 = fn("trips", f"wait:1500;tap:Pack;wait:500;shot:{d}-rain-pack.png", wet_env)
+            (OUT / f"m3g-{host}-rain.txt").write_text((out5 or "") + "\n#####\n" + (out6 or ""))
+            if r5 is None or r6 is None:
+                p.append(f"rain: {out5 if r5 is None else out6}")
+            else:
+                if "Rain likely from 13:00 (80%): take the jacket" not in out5:
+                    p.append("no rain heads-up on the Up Next card when the forecast has rain from 13:00 that day")
+                if not re.search(r"Rain on \w{3}: pack the rain jacket", out6):
+                    p.append("Pack's weather-smart reminder didn't name the rainy day")
             for f in sorted(work.glob(f"{host}-*.png")):
                 shutil.copyfile(f, SHOTS / f.name)
             problems += [f"{host}: {x}" for x in p]
+            if host == "web":  # the browser's own navigator.geolocation (no MOJOUI_TEST_LOCATION): a granted fix at Santa Luzia
+                geo_env = {k: v for k, v in env.items() if k != "MOJOUI_TEST_LOCATION"}
+                geo_env["TRIPS_DATA"] = str(work / "web-geo")
+                old_geo = os.environ.get("DRIVE_GEO")
+                old_loc = os.environ.pop("MOJOUI_TEST_LOCATION", None)
+                os.environ["DRIVE_GEO"] = "38.7118,-9.1302,8"
+                try:
+                    r8, out8 = fn("trips", "wait:1500;tap:Locate me;wait:2000;tags:", geo_env)
+                finally:
+                    if old_geo is None:
+                        os.environ.pop("DRIVE_GEO", None)
+                    else:
+                        os.environ["DRIVE_GEO"] = old_geo
+                    if old_loc is not None:
+                        os.environ["MOJOUI_TEST_LOCATION"] = old_loc
+                (OUT / "m3g-web-geolocation.txt").write_text(out8 or "")
+                geo = [s for s in say_lines(out8 or "") if s.startswith("located 38.7118")]
+                if r8 is None or not geo or "near Alfama" not in geo[-1] or "ASK: locate To show" not in (out8 or ""):
+                    p.append(f"navigator.geolocation didn't answer the ask with Santa Luzia's fix: {geo[-1:] or tail(out8 or '')}")
             said = say_lines(out)
             add = next((s for s in said if s.startswith("added id=100")), "?")
             facts.append(f"{host}: located near Alfama, a refused tap then a stamp at {re.findall(r'stamped id=3 visited ms=(\d+)', out)[:1]} ms, "
@@ -527,6 +590,7 @@ def m3s():
     shutil.rmtree(got, ignore_errors=True)
     got.mkdir(parents=True)
     logs = {}
+    sim_now = str(int(time.time()) // 86400 * 86400 + 11 * 3600 + 50 * 60)  # (today, 11:50 UTC: the real forecast covers it)
     with g84.MacLock():
         if not g84.mac_up():
             return "BLOCKED", "Mac unreachable"
@@ -543,11 +607,11 @@ def m3s():
             return "FAIL", "sim: couldn't prepare the Simulator: " + tail(info, 600)
         try:
             def launch(name, steps, appearance=""):
-                r = g84.ssh("bash -s", 600, stdin=SIM_RUN.format(dir=MAC_DIR, udid=udid[1], name=name, now=NOW, steps=steps, bundle=BUNDLE,
+                r = g84.ssh("bash -s", 600, stdin=SIM_RUN.format(dir=MAC_DIR, udid=udid[1], name=name, now=sim_now, steps=steps, bundle=BUNDLE,
                                                                 appearance=(f'xcrun simctl ui "$UDID" appearance {appearance}' if appearance else "")))
                 logs[name] = r.stdout + r.stderr
                 return logs[name]
-            light = launch("light", SIM_LIGHT)
+            light = launch("light", SIM_LIGHT)  # (MOJOUI_NOW: today at 11:50 UTC, below: Open-Meteo answers only near today)
             pin = pins_of(say_lines(light), "map").get(PIN_ID, (0, 0))
             launch("pin", SIM_PIN.format(fx=pin[0], fy=pin[1]))
             launch("dark", SIM_DARK, "dark")
@@ -666,8 +730,36 @@ def m3a():
         for t in TAB_NAMES[1:] + ["Today"]:
             ad.step(f"tap:{t}", scale)
             time.sleep(0.8)
-            (SHOTS / f"android-{t.lower()}.png").write_bytes(subprocess.run([ad.ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+            raw = OUT / f"android-{t.lower()}.png"
+            raw.write_bytes(subprocess.run([ad.ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+            small(raw, SHOTS / raw.name, 0.5)
         tabs = re.findall(r"TRIPS: tab (\w+)", log())
+        # Android's own location (review round 1: goal 89 M4A proved it; this goal re-proves it on the new screens):
+        # `adb emu geo fix` at the castle, Locate me, the runtime permission dialog answered as a person would
+        ad.adb("emu", "geo", "fix", "-9.1335", "38.7139")
+        ad.step("tap:Locate me", scale)
+        dialog = ""
+        for _ in range(20):
+            allow = [n for n in ad.nodes(ad.dump(), inside_content=False)
+                     if n["cls"].endswith("Button") and re.search(r"While using the app|Only this time|^Allow$", n["text"], re.I)]
+            if allow:
+                dialog = allow[0]["text"]
+                ad.tap(allow[0])
+                break
+            if "LOCATE: fix" in log() or "LOCATE: failed" in log():
+                break
+            time.sleep(0.5)
+        for _ in range(60):
+            ad.adb("emu", "geo", "fix", "-9.1335", "38.7139")
+            if "TRIPS: located" in log() or "TRIPS: locate failed" in log():
+                break
+            time.sleep(0.5)
+        located = re.findall(r"TRIPS: (located .*)", log())
+        if not located or "near Alfama" not in located[-1]:
+            problems.append(f"no LocationManager fix near Alfama: {located[-1:] or re.findall(r'(LOCATE: .*|TRIPS: locat.*)', log())[-3:]}")
+        haptics = re.findall(r"HAPTIC: (\w+) view=(\w+)", log())
+        if "medium" not in [h[0] for h in haptics]:
+            problems.append(f"no HAPTIC: medium line for locating: {haptics}")
         if [t for t in TAB_NAMES[1:] if t not in tabs]:
             problems.append(f"tabs opened on Android: {tabs}")
         ad.step("tap:Pack", scale)
@@ -675,6 +767,8 @@ def m3a():
         time.sleep(0.8)
         if "TRIPS: packed 1/8 saved" not in log():
             problems.append("ticking Passport didn't save on Android")
+        if "light" not in [h[0] for h in re.findall(r"HAPTIC: (\w+) view=(\w+)", log())]:  # (before the relaunch clears the log)
+            problems.append("no HAPTIC: light line for packing")
         ad.adb("shell", "am", "force-stop", PKG)
         time.sleep(1)
         if not launch():
@@ -684,8 +778,14 @@ def m3a():
             if not ready or "packed=1/8" not in ready[-1]:
                 problems.append(f"the relaunch didn't restore the packing: {ready[-1:]}")
         facts.append(f"Android {ad.adb('shell', 'getprop', 'ro.build.version.release').strip()}: {weather[-1] if weather else 'no weather'}, "
-                     f"tabs {tabs}, packing restored after a force-stop")
+                     f"tabs {tabs}, LocationManager '{located[-1] if located else '?'}' (dialog '{dialog}' tapped), HAPTIC lines, packing restored after a force-stop")
+    except Exception as e:  # (a step that can't find its button: the app isn't in front; keep what the device said)
+        problems.append(f"{type(e).__name__}: {e}")
     finally:
+        try:
+            (OUT / "m3a-logcat.txt").write_text(ad.adb("logcat", "-d", timeout=60))
+        except Exception:
+            pass
         ad.adb("shell", "am", "force-stop", PKG)
         ad.adb("emu", "kill", timeout=60)
     return ("FAIL" if problems else "PASS"), "; ".join(problems or facts)

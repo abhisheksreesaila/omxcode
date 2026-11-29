@@ -1583,9 +1583,11 @@ struct UIKitHost[A: App](Movable):
         if d.rebuild:
             self.show(self_addr)
             return
+        var worded = False
         for p in d.patches:
             var w = self.widgets[p.node]
             ref node = self.rt.shown.nodes[p.node]
+            worded = worded or p.op == SET_TEXT
             if p.op == SET_TEXT and node.kind == TEXTAREA:
                 if from_ns(msg(w, "text")) != p.text:  # don't fight the typist
                     _ = msg(w, "setText:", ns_string(p.text))
@@ -1631,6 +1633,9 @@ struct UIKitHost[A: App](Movable):
         for k in range(len(self.rt.shown.nodes)):
             if self.rt.shown.nodes[k].kind == LAZYLIST and self.widgets[k] != 0:
                 _ = msg(self.widgets[k], "reloadData")
+        if worded and len(self.rounds) > 0:  # (words that changed may change a pill's height: its corners follow, goal 90)
+            _ = msg(self.window, "layoutIfNeeded")
+            self.fix_rounds()
         self.wake()
 
     # ---------- canvases ----------

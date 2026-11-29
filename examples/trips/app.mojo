@@ -19,15 +19,15 @@ from mojoui.text import Font
 from mojoui.theme import Theme, ThemePair
 from mojoui.http import Http, Request
 from mojoui.shared import environment
-from mojoui.devicefile import ensure_dir, write_text, read_text, data_dir, read_checks, write_checks, ticked, count_ticked
+from mojoui.devicefile import read_text, data_dir, read_checks, write_checks, write_text_atomic, ticked, count_ticked
 from mojoui.applog import log
 from mojoui.clock import now_ns, wall_seconds
 from mojoui.tabbar import TabBar
 from mojoui.systemask import SystemAsks, SystemAsk
-from mojoui.location import Fix, metres, distance_text, grouped
+from mojoui.location import Fix, metres, distance_text, short_distance, grouped
 from mojoui.mapview import MapView, PIN_PLAIN, PIN_VISITED, PIN_SELECTED
-from mojoui.journey import Journey, JourneyItem, JourneyStrip, NUDGE_OK, NUDGE_LOCKED
-from mojoui.sun import sun_times, clock_text, civil_from_days, date_label, weekday_name, duration_text
+from mojoui.journey import Journey, JourneyItem, JourneyStrip, TripClock, NUDGE_OK, NUDGE_LOCKED, NUDGE_CLASH
+from mojoui.sun import sun_times, clock_text, duration_text, eu_offset_min
 from mojoui.forecast import Forecast, forecast_url, sky, sky_icon, degrees
 from mojoui.hold import HoldStamp, STAMP_BEGAN, STAMP_DONE, STAMP_REFUSED, STAMP_CANCELLED
 from mojoui.pocket import (PocketCard, FocusCard, KindTag, PillRow, StatusPill, PassCard, KeyValue, Callout, CheckRow, ProgressSummary,
@@ -127,11 +127,12 @@ struct Main(App):
     var add_at: Int  # a minute tapped on the road (-1: none)
     var stamp: HoldStamp
     var stamped: Int  # the last stamped item's id
+    var holding_id: Int  # the stop the hold began on (it's the one stamped, whatever is next by then)
     var vers: List[Int]  # each canvas's version
     var sizes: List[Float64]  # each canvas's last drawn width and height (points)
     var logged: List[Int]  # the version whose pins were last logged, per canvas
     var note: String
-    var start_days: Int  # the trip's first day (days since 1970: today)
+    var clock: TripClock  # day 1 (kept in plan.txt: day numbers keep their dates) and Lisbon's offset (the EU rule offline, Open-Meteo's online)
 
     def __init__(out self):
         self.http = Http()
@@ -139,7 +140,7 @@ struct Main(App):
         self.fix = Fix.failed("")
         self.locating = False
         self.tab = 0
-        self.plan = Journey(sample())
+        self.plan = Journey(sample())  # (its start day: set below, once the trip's today is known)
         self.packed = List[Bool](length=len(materialize[ITEMS]()), fill=False)
         self.wx = Forecast()
         self.weather_note = "Loading the forecast…"
@@ -155,16 +156,19 @@ struct Main(App):
         self.add_at = -1
         self.stamp = HoldStamp(500)
         self.stamped = -1
+        self.holding_id = -1
         self.vers = [0, 0, 0]
         self.sizes = [358.0, 400.0, 358.0, 152.0, 358.0, 56.0]
         self.logged = [-1, -1, -1]
         self.note = ""
-        self.start_days = Int(wall_seconds()) // 86400
+        self.clock = TripClock(0, eu_offset_min(Int(wall_seconds()), 0))
+        self.clock.start_day = self.clock.local_seconds() // 86400  # (Lisbon's today: a new sample trip starts on it)
+        self.plan.start_day = self.clock.start_day
         self.restore()
         var next = self.up_next()
         self.selected = self.plan.items[next].id if next >= 0 else -1  # (Plan and Map open on what's next)
         log("TRIPS: ready days=3 stops=" + String(self.plan.count()) + " bookings=" + String(self.plan.count(locked=True)) + self.plan_text()
-            + " packed=" + self.packed_text())
+            + " packed=" + self.packed_text() + " today=" + String(self.today()) + " next=" + String(self.selected))
         self.fetch()
 
     def title(self) -> String:
@@ -190,20 +194,10 @@ struct Main(App):
     # ---- the clock: the trip's days are today and the next two (in the trip's own time zone)
 
     def now_min(self) -> Int:
-        return ((Int(wall_seconds()) + self.wx.offset_min * 60) % 86400) // 60
+        return self.clock.now_min()
 
     def today(self) -> Int:
-        """Which trip day it is now (1…3; 0 before, 4 after)."""
-        return min(max((Int(wall_seconds()) + self.wx.offset_min * 60) // 86400 - self.start_days + 1, 0), 4)
-
-    def date(self, day: Int) -> Tuple[Int, Int, Int]:
-        return civil_from_days(self.start_days + day - 1)
-
-    def day_label(self, day: Int) -> String:
-        return date_label(self.start_days + day - 1)
-
-    def short_day(self, day: Int) -> String:
-        return weekday_name(self.start_days + day - 1)
+        return self.clock.today(3)
 
     # ---- the plan, saved on the device: plan.txt (Journey.to_text) and packing.txt (`name=0|1` lines)
 
@@ -218,20 +212,25 @@ struct Main(App):
         var text = read_text(self.folder + "/packing.txt")
         self.packed = read_checks(self.folder + "/packing.txt", materialize[ITEMS]())
         var saved = Journey.from_text(read_text(self.folder + "/plan.txt"))
-        if len(saved.items) > 0:
+        if len(saved.items) > 0 and saved.start_day >= 0 and saved.start_day + 3 > self.clock.start_day:  # (the trip isn't over)
+            self.clock.start_day = saved.start_day
             self.plan = saved^
             log("TRIPS: restored plan items=" + String(len(self.plan.items)) + self.plan_text() + " from " + self.folder + "/plan.txt")
+        elif len(saved.items) > 0:
+            log("TRIPS: the saved trip ended; the sample starts again today")
         if text != "":
             log("TRIPS: restored " + self.packed_text() + " from " + self.folder + "/packing.txt")
 
     def save(mut self) -> Bool:
-        return write_checks(self.folder + "/packing.txt", materialize[ITEMS](), self.packed) and write_text(self.folder + "/plan.txt", self.plan.to_text())
+        var packed = write_checks(self.folder + "/packing.txt", materialize[ITEMS](), self.packed)  # (makes the folder too)
+        var planned = write_text_atomic(self.folder + "/plan.txt", self.plan.to_text())  # (both, each whole or not at all)
+        return packed and planned
 
     # ---- the forecast: the trip's three days, daily and hourly (Open-Meteo over HTTPS)
 
     def fetch(mut self):
         var url = environment("TRIPS_WEATHER_URL", "")
-        self.http.send(Request.get(GOT_WEATHER, url if url != "" else forecast_url(38.72, -9.14, self.start_days, 3)).timeout(15_000))
+        self.http.send(Request.get(GOT_WEATHER, url if url != "" else forecast_url(38.72, -9.14, self.clock.start_day, 3)).timeout(15_000))
 
     def got_weather(mut self, event: Event):
         if event.error != "" or event.number != 200:
@@ -245,6 +244,8 @@ struct Main(App):
             log("TRIPS: weather failed 200 unreadable " + String(e))
             return
         self.weather_note = "Open-Meteo · live"
+        if self.wx.has_offset:
+            self.clock.offset_min = self.wx.offset_min
         self.vers[C_STRIP] += 1
         var line = "TRIPS: weather 200 days=" + String(len(self.wx.days))
         for d in self.wx.days:
@@ -284,7 +285,8 @@ struct Main(App):
         var p = self.where_of(id)
         if not p[2]:
             return ""
-        return distance_text(metres(self.fix.lat, self.fix.lon, p[0], p[1]))
+        var m = metres(self.fix.lat, self.fix.lon, p[0], p[1])
+        return distance_text(m) if m < 10_000 else short_distance(m)
 
     def located(mut self, event: Event):
         self.locating = False
@@ -305,24 +307,17 @@ struct Main(App):
         if not self.near():
             return grouped(Int(self.closest()[0] / 1000 + 0.5)) + " km from Lisbon"
         var k = self.up_next()
-        return "Near " + self.closest()[1] + (" · " + String(self.walk(self.plan.items[k].id).split(" · ")[0]) + " to next stop" if k >= 0 else String(""))
+        var p = self.where_of(self.plan.items[k].id) if k >= 0 else (0.0, 0.0, False)
+        return "Near " + self.closest()[1] + (" · " + short_distance(metres(self.fix.lat, self.fix.lon, p[0], p[1])) + " to next stop" if k >= 0 and p[2] else String(""))
 
     # ---- what's next, and stamping it
 
     def up_next(self) -> Int:
-        """The first unvisited planned stop that hasn't ended yet today, else the next day's first; -1 when all are done."""
-        var today = self.today()
-        var now = self.now_min()
-        for k in range(len(self.plan.items)):
-            ref it = self.plan.items[k]
-            if it.locked or it.visited or it.day < today or (it.day == today and it.end() < now):
-                continue
-            return k
-        return -1
+        return self.plan.next_open(self.today(), self.now_min())
 
     def do_stamp(mut self, ms: Int):
-        var k = self.up_next()
-        if k < 0:
+        var k = self.plan.index_of(self.holding_id)  # (the stop the hold began on)
+        if k < 0 or self.plan.items[k].visited:
             return
         var id = self.plan.items[k].id
         self.plan.stamp(k)
@@ -346,8 +341,8 @@ struct Main(App):
                 + (" saved" if self.save() else " save failed"))
         else:
             self.sys.haptic("warning")
-            self.note = "Booked times are locked" if code == NUDGE_LOCKED else "That would leave the day"
-            log("TRIPS: " + ("locked refused id=" if code == NUDGE_LOCKED else "edge refused id=") + String(self.selected))
+            self.note = "Booked times are locked" if code == NUDGE_LOCKED else ("That would sit on a booking" if code == NUDGE_CLASH else "That would leave the day")
+            log("TRIPS: " + ("locked refused id=" if code == NUDGE_LOCKED else ("clash refused id=" if code == NUDGE_CLASH else "edge refused id=")) + String(self.selected))
         self.vers[C_STRIP] += 1
         self.vers[C_MAP] += 1
 
@@ -360,7 +355,7 @@ struct Main(App):
         self.add_at = -1
         if id < 0:
             self.sys.haptic("warning")
-            self.note = "No room left on " + self.short_day(day)
+            self.note = "No room left on " + self.clock.weekday(day)
             log("TRIPS: add refused day=" + String(day))
             return
         self.selected = id
@@ -412,6 +407,8 @@ struct Main(App):
             var r = self.stamp.gesture(event.number, now_ns())
             self.vers[C_STAMP] += 1
             if r == STAMP_BEGAN:
+                var k = self.up_next()
+                self.holding_id = self.plan.items[k].id if k >= 0 else -1
                 self.sys.haptic("light")
                 log("TRIPS: stamp held")
             elif r == STAMP_DONE:
@@ -503,8 +500,8 @@ struct Main(App):
         var items = List[JourneyItem]()
         for k in self.plan.day_items(day):
             items.append(self.plan.items[k])
-        var c = self.date(day)
-        var s = JourneyStrip(items^, gitaway_kind_solids(self.dark), sun_times(LAT, LON, c[0], c[1], c[2], self.wx.offset_min))
+        var c = self.clock.date(day)
+        var s = JourneyStrip(items^, gitaway_kind_solids(self.dark), sun_times(LAT, LON, c[0], c[1], c[2], self.clock.offset_min))
         var hours = self.wx.hours(day)
         s.weather(hours[0].copy(), hours[1].copy())
         s.select(self.selected)
@@ -552,7 +549,7 @@ struct Main(App):
 
     def today_view(self) -> View:
         var items = List[View]()
-        items.append(self.header("Lisbon", self.day_label(1) + " – " + self.day_label(3) + " · Day " + String(max(min(self.today(), 3), 1)) + " of 3"))
+        items.append(self.header("Lisbon", self.clock.label(1) + " – " + self.clock.label(3) + " · Day " + String(max(min(self.today(), 3), 1)) + " of 3"))
         items.append(HStack(StatusPill("map-pin", self.where_text()), Spacer(), IconButton("Locate me", LOCATE, "map-pin"), spacing=8).align(CENTER).fill())
         if self.stamped >= 0 and self.plan.index_of(self.stamped) >= 0:
             items.append(Callout("check", "Stamped: " + self.plan.items[self.plan.index_of(self.stamped)].title, "good"))
@@ -562,14 +559,14 @@ struct Main(App):
             card.append(Text("All stamped. Enjoy Lisbon.").align(START).fill().tag("pocket-headline"))
         else:
             ref it = self.plan.items[k]
-            var when = ("Today" if it.day == self.today() else self.short_day(it.day)) + " " + clock_text(it.start)
+            var when = ("Today" if it.day == self.today() else self.clock.weekday(it.day)) + " " + clock_text(it.start)
             card.append(HStack(KindTag("Up next", "next"), self.kind_tag(it.kind), Spacer(), Text(when).tag("pocket-time"), spacing=6).align(CENTER).fill())
             card.append(Text(it.title).align(START).fill().tag("pocket-headline"))
             card.append(Text(it.note).align(START).fill().tag("pocket-sub"))
             if self.near():
                 card.append(KeyValue("Walk", self.walk(it.id)))
             card.append(KeyValue("When", clock_text(it.start) + " – " + clock_text(it.end()) + (" · in " + duration_text(it.start - self.now_min()) if it.day == self.today() and it.start > self.now_min() else "")))
-            var r = self.wx.rain_from(it.day, it.start - 60)
+            var r = self.wx.rain_from(it.day, it.start - 60, it.end())
             if r[0] >= 0:
                 card.append(Callout("umbrella", "Rain likely from " + clock_text(r[0] * 60) + " (" + String(r[1]) + "%): take the jacket", "rain"))
             card.append(Canvas(C_STAMP, self.vers[C_STAMP], on_gesture=STAMP_G, on_frame=FRAME if self.stamp.holding() else NO_MSG)
@@ -578,14 +575,14 @@ struct Main(App):
             card.append(Text(self.note).align(START).fill().tag("pocket-sub"))
         items.append(FocusCard(card^))
         items.append(SectionLabel("Passes · offline"))
-        items.append(PassCard("plane", "Flight", "Booked", "TP 1325 · Paris → Lisbon", [self.day_label(1) + " · lands 07:40 · Terminal 1", "Seat 14C · 1 bag"], "Booking", "K7Q2XM"))
-        items.append(PassCard("home", "Stay", "Booked", "AlmaLusa Baixa/Chiado", ["Check-in " + self.short_day(1) + " 15:00 · 2 nights", "Praça do Município 21"], "Confirmation", "HB-48213"))
+        items.append(PassCard("plane", "Flight", "Booked", "TP 1325 · Paris → Lisbon", [self.clock.label(1) + " · lands 07:40 · Terminal 1", "Seat 14C · 1 bag"], "Booking", "K7Q2XM"))
+        items.append(PassCard("home", "Stay", "Booked", "AlmaLusa Baixa/Chiado", ["Check-in " + self.clock.weekday(1) + " 15:00 · 2 nights", "Praça do Município 21"], "Confirmation", "HB-48213"))
         items.append(SectionLabel("Three days of weather"))
         var wx = List[View]()
         for i in range(len(self.wx.days)):
             var d = self.wx.days[i]
             var ic = sky_icon(d.code)
-            wx.append(HStack(Text(self.short_day(i + 1)).width(44).tag("pocket-time"), HStack(Icon(ic[0], 20), spacing=0).tag("pocket-wx-" + ic[1]),
+            wx.append(HStack(Text(self.clock.weekday(i + 1)).width(44).tag("pocket-time"), HStack(Icon(ic[0], 20), spacing=0).tag("pocket-wx-" + ic[1]),
                              Text(sky(d.code) + (" · " + String(d.rain) + "% rain" if d.rain >= 30 else "")).align(START).grow().tag("pocket-sub"),
                              Text(degrees(d.high) + " / " + degrees(d.low)).tag("pocket-time"), spacing=10).align(CENTER).fill())
         wx.append(Text(self.weather_note).align(START).fill().tag("pocket-time-quiet"))
@@ -625,9 +622,9 @@ struct Main(App):
         items.append(self.header("Plan", "Lisbon · 3 days · tap, nudge, add"))
         var pills = List[String]()
         for d in range(1, 4):
-            pills.append("Day " + String(d) + " · " + self.short_day(d))
+            pills.append("Day " + String(d) + " · " + self.clock.weekday(d))
         items.append(PillRow(pills, self.day - 1, DAY_BASE))
-        var head = self.day_label(self.day)
+        var head = self.clock.label(self.day)
         if self.day <= len(self.wx.days):
             head += " · " + sky(self.wx.days[self.day - 1].code) + " " + degrees(self.wx.days[self.day - 1].high)
         items.append(PocketCard([Text(head).align(START).fill().tag("pocket-time"),
@@ -664,7 +661,7 @@ struct Main(App):
         var wet = self.wx.wet_day()
         var cold = self.wx.coldest()
         if wet >= 0:
-            top.append(Callout("umbrella", "Rain on " + self.short_day(wet + 1) + ": pack the rain jacket", "rain"))
+            top.append(Callout("umbrella", "Rain on " + self.clock.weekday(wet + 1) + ": pack the rain jacket", "rain"))
         if cold <= 10:
             top.append(Callout("info", "Cool evenings (" + degrees(cold) + "): pack a warm layer", "info"))
         items.append(PocketCard(top^, spacing=12))

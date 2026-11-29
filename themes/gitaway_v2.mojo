@@ -214,10 +214,10 @@ def pocket_roles(p: Palette) -> List[Surface]:
     for k in range(len(kinds)):  # (.td-tag in a kind's colours: a pill, 0 .75rem, 700 .8125rem)
         out.append(styled(role("pocket-kind-" + names[k], kinds[k].tint, R_PILL, 3, 10), 12.5, 600, kinds[k].ink))
     var pill = role("pocket-pill", p.card, R_PILL, 0, 14, [Shadow(0, 0, 1, line_a(dark, 0.16 if not dark else 0.18), False)])
-    pill.min_height = 36
+    pill.min_height = TARGET
     out.append(styled(pill^, 14.5, 600, p.ink))
     var pill_on = role("pocket-pill-on", cta, R_PILL, 0, 14)
-    pill_on.min_height = 36
+    pill_on.min_height = TARGET
     out.append(styled(pill_on^, 14.5, 600, on_cta))
     out.append(styled(role("pocket-status", p.card, R_PILL, 7, 12, [Shadow(0, 0, 1, line_a(dark, 0.08 if not dark else 0.10), False)]), 14, 600, p.ink))
     var btn = role("pocket-btn", card2, R_PILL, 0, 14, [Shadow(0, 0, 1, line_a(dark, 0.16 if not dark else 0.18), False)])  # (.td-btn)
@@ -257,7 +257,7 @@ def pocket_roles(p: Palette) -> List[Surface]:
     out.append(styled(icon^, 15, 600, p.ink))
     out.append(styled(role("pocket-kind-next", cta, R_PILL, 3, 10), 12.5, 600, on_cta))  # (.td-tag.is-next: the action ink; KindTag("Up next", "next"))
     var link = role("pocket-link", 0, 0, 0, 0)  # (a row's title you tap: words only, a thumb's height)
-    link.min_height = 40
+    link.min_height = TARGET
     out.append(styled(link^, 16, 500, p.ink))
     out.append(role("pocket-row", 0, 14, 4, 8))
     out.append(role("pocket-row-on", card2, 14, 4, 8))  # (the chosen row: the card's quiet step)

@@ -4,7 +4,7 @@
 # horizon). A day with no sunrise or no sunset says so (polar night, midnight sun) instead of inventing times.
 #
 #   var s = sun_times(38.72, -9.14, 2026, 12, 4, 0)      # Lisbon, UTC+0 in December
-#   s.rise_min, s.set_min                                # 458, 793: 07:38 and 13:13… minutes after local midnight
+#   s.rise_min, s.set_min                                # 459, 1035: 07:39 and 17:15, minutes after local midnight
 #   s.kind                                               # SUN_NORMAL, SUN_POLAR_NIGHT or SUN_MIDNIGHT_SUN
 #   clock_text(s.rise_min)                               # "07:38"
 #
@@ -134,3 +134,19 @@ def duration_text(minutes: Int) -> String:
     if minutes < 60:
         return String(max(minutes, 0)) + " min"
     return String(minutes // 60) + " h" + (" " + String(minutes % 60) + " min" if minutes % 60 != 0 else "")
+
+
+def last_sunday(y: Int, m: Int) -> Int:
+    """The last Sunday of month m in year y, as days since 1970."""
+    var last = days_from_civil(y + 1, 1, 1) - 1 if m == 12 else days_from_civil(y, m + 1, 1) - 1
+    var c = civil_from_days(last)
+    return last - (weekday(c[0], c[1], c[2]) + 1) % 7
+
+
+def eu_offset_min(utc_seconds: Int, standard_min: Int) -> Int:
+    """A European clock's offset from UTC at that moment: `standard_min` (Lisbon and London 0, Paris 60), plus 60 in
+    summer time, from the last Sunday of March to the last Sunday of October, both at 01:00 UTC (EU Directive 2000/84)."""
+    var y = civil_from_days(utc_seconds // 86400)[0]
+    var start = last_sunday(y, 3) * 86400 + 3600
+    var end = last_sunday(y, 10) * 86400 + 3600
+    return standard_min + (60 if start <= utc_seconds < end else 0)

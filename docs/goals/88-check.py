@@ -12,7 +12,8 @@ Prints "Mn: PASS|FAIL|BLOCKED  why" per milestone.
   M5  the owner's physical iPhone: judges docs/goals/88/iphone-log.txt, written by scripts/iphone-trips while the owner taps
   M6  report with the reviewer's PASS, EXPERIMENTS.md, decisions D-9101…
 
-Written from docs/goals/88.md before any milestone was judged; never edited to make one pass (add, don't weaken). Reuses
+Goal 90 (D-9302) replaced examples/trips' screens: this goal's M2–M4 judged the old ones and are superseded by goal 90's
+M2–M3A; the rest still runs (90 M3R). Written from docs/goals/88.md before any milestone was judged; never edited to make one pass (add, don't weaken). Reuses
 goal 84's helpers (docs/goals/84-check.py: builds' Mach-O audit, the Mac lock, GTK and web drivers). A Mac that doesn't
 answer is BLOCKED (Mac unreachable), never a PASS.
 G88_NOBUILD=1: M2 reuses builds whose stamp matches examples/trips/app.mojo.

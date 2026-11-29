@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / "mojoui" / "hosts" / "static" / "fonts"  # the app's own fonts (D-155), never the system's
-TEXT = "".join(chr(c) for c in range(32, 127)) + "·×–—…€£°▲▼ƒ"
+TEXT = "".join(chr(c) for c in range(32, 127)) + "·×–—…€£°▲▼ƒ" + "".join(chr(c) for c in range(0xC0, 0x100) if c not in (0xD7, 0xF7))  # (goal 90: Latin-1's letters, "Belém", "São", "Praça" on a map)
 DIGITS = "0123456789$€£.,%+-−KMBk "
 FACES = [("REGULAR", "Inter-Regular.ttf", 26, TEXT), ("MEDIUM", "Inter-Medium.ttf", 26, TEXT),
          ("DISPLAY", "Inter-SemiBold.ttf", 64, DIGITS),

@@ -5,7 +5,7 @@
 #   var f = Forecast.parse(event.text)        (raises on an unreadable answer)
 #   f.days[0].high, .low, .code, .rain        a day's high and low (°C), its WMO code, its most likely rain (%; -1 unknown)
 #   f.hours(1)                                day 1's 24 hourly temperatures and rain chances (empty lists when not given)
-#   f.rain_from(1, 13 * 60)                   the first hour on day 1 from 13:00 with rain ≥ 50 % (its %), or (-1, 0)
+#   f.rain_from(1, 13 * 60, 15 * 60)          the first hour on day 1 from 13:00 to 15:00 with rain ≥ 50 % (its %), or (-1, 0)
 #   f.offset_min                              the place's clock ahead of UTC (timezone=auto's utc_offset_seconds)
 #   sky(code), sky_icon(code)                 "Partly cloudy"; ("cloud-sun", "sun"): an icon and which colour it wears
 #
@@ -28,12 +28,14 @@ struct Forecast(Copyable, Movable):
     var temps: List[Float64]  # hourly, from the first day's midnight
     var rain: List[Int]  # hourly precipitation probability, %
     var offset_min: Int
+    var has_offset: Bool  # the answer said the place's offset (utc_offset_seconds)
 
     def __init__(out self):
         self.days = List[ForecastDay]()
         self.temps = List[Float64]()
         self.rain = List[Int]()
         self.offset_min = 0
+        self.has_offset = False
 
     @staticmethod
     def parse(text: String) raises -> Forecast:
@@ -44,6 +46,7 @@ struct Forecast(Copyable, Movable):
         var off = j.get(0, "utc_offset_seconds")
         if off >= 0:
             f.offset_min = j.number(off) // 60
+            f.has_offset = True
         var highs = j.get(daily, "temperature_2m_max")
         for i in range(j.size(highs)):
             f.days.append(ForecastDay(j.real(j.at(highs, i)), j.real(j.at(j.get(daily, "temperature_2m_min"), i)),
@@ -64,9 +67,10 @@ struct Forecast(Copyable, Movable):
                 r.append(self.rain[h])
         return (t^, r^)
 
-    def rain_from(self, day: Int, minute: Int) -> Tuple[Int, Int]:
-        """The first hour on day `day` at or after `minute` with rain ≥ 50 %: (hour, %); (-1, 0) when there's none."""
-        for h in range(max(minute, 0) // 60, 24):
+    def rain_from(self, day: Int, minute: Int, until: Int = 24 * 60) -> Tuple[Int, Int]:
+        """The first hour on day `day` from `minute` to `until` (minutes; the end of the day when not given) with rain
+        ≥ 50 %: (hour, %); (-1, 0) when there's none. A stop's heads-up asks about its own hours, not the evening's."""
+        for h in range(max(minute, 0) // 60, min((max(until, 0) + 59) // 60, 24)):
             var k = (day - 1) * 24 + h
             if 0 <= k < len(self.rain) and self.rain[k] >= 50:
                 return (h, self.rain[k])

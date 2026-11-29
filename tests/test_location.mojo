@@ -4,7 +4,7 @@
 # on the mean sphere 111,195 m; half the earth's circumference 20,015 km.
 
 from std.os import setenv
-from mojoui.location import Fix, metres, walk_minutes, distance_text, nearest, decimals, grouped, test_fix
+from mojoui.location import Fix, metres, walk_minutes, distance_text, nearest, decimals, grouped, test_fix, short_distance
 from mojoui.systemask import SystemAsks, ASK_LOCATE
 
 
@@ -65,6 +65,10 @@ def main() raises:
     sys.locate(7)
     var asks = sys.take()
     ok = check("sys.locate is a locate ask", len(asks) == 1 and asks[0].kind == ASK_LOCATE and asks[0].msg == 7 and asks[0].kind_name() == "locate") and ok
+    # (goal 90) a distance on its own, for "Near Alfama · 140 m to next stop"
+    ok = check("short distance: 42 m, 140 m, 1.4 km, 15 km, 1,453 km", short_distance(42) == "42 m" and short_distance(138) == "140 m"
+               and short_distance(1420) == "1.4 km" and short_distance(15_200) == "15 km" and short_distance(1_453_400) == "1,453 km",
+               short_distance(138) + " " + short_distance(15_200)) and ok
     print("LOCATION TESTS PASS" if ok else "LOCATION TESTS FAIL")
     if not ok:
         raise Error("location tests failed")

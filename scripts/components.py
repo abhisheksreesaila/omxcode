@@ -504,7 +504,9 @@ NOTES = {"UIKit theme roles (a tagged view paints its role from the theme's Look
              "(GTK's ✅ is that and its honest refusal: no desktop location service, GeoClue out of scope); the web's ✅ is the browser's "
              "navigator.geolocation in headless Chromium with a granted fix (DRIVE_GEO); Android's LocationManager with `adb emu geo fix`, "
              "the iPhone's CoreLocation with `simctl location` on the iOS Simulator (89 M4A, M4S: the runtime permission dialog tapped on "
-             "Android, simctl privacy on the Simulator); no real GPS in a hand yet; the Mac answers 'not yet'",
+             "Android, simctl privacy on the Simulator); no real GPS in a hand yet; the Mac answers 'not yet'. Goal 90 re-proves it on the "
+             "new trips screens: 90 M3A (LocationManager through the permission dialog), M3G (Chromium's navigator.geolocation), M3S "
+             "(CoreLocation from simctl location)",
          "HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)":
              "goal 89 (D-9201, D-9202): the worker attaches to the VM (MOJOUI_JNI from JNI_OnLoad), calls MojoActivity.http and detaches; "
              "the whole exchange within the request's timeout; stream() hands SSE over at the end (as on Apple); http:// stays on sockets. "

@@ -160,6 +160,15 @@ def distance_text(m: Float64) -> String:
     return grouped(Int(m / 1000 + 0.5)) + " km away"
 
 
+def short_distance(m: Float64) -> String:
+    """How far, without the walk (goal 90): "40 m", "140 m" (tens), "1.4 km", "15 km", "1,453 km"."""
+    if m < 1000:
+        return String(Int(m / 10 + 0.5) * 10 if m >= 100 else Int(m + 0.5)) + " m"
+    if m < 10_000:
+        return decimals(m / 1000, 1) + " km"
+    return grouped(Int(m / 1000 + 0.5)) + " km"
+
+
 def nearest(lats: List[Float64], lons: List[Float64], lat: Float64, lon: Float64) -> Int:
     """The index of the point nearest (lat, lon) on the ground; -1 for no points."""
     var best = -1

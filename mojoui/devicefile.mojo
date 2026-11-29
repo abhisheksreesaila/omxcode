@@ -60,6 +60,23 @@ def write_text(path: String, text: String) -> Bool:
     return write_file(path, text.as_bytes())
 
 
+def write_text_atomic(path: String, text: String) -> Bool:
+    """write_text, all or nothing (goal 90): the text goes to `path`.tmp, then rename() puts it in place, so a phone that
+    kills the app mid-write keeps the whole old file, never half a new one."""
+    var tmp = path + ".tmp"
+    if not write_text(tmp, text):
+        return False
+    var f = _sym("rename")
+    if f == 0:
+        return False
+    var a = tmp
+    var b = path
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(a.as_c_string_span().unsafe_ptr()), Int(b.as_c_string_span().unsafe_ptr())))
+    _ = a  # (keep-alive: read by address)
+    _ = b
+    return rc == 0
+
+
 def read_bytes(path: String) -> List[UInt8]:
     """The file's bytes; empty when it's missing or unreadable (goal 88: a saved checklist read back on the phone).
     open(path, O_RDONLY): the mode is the variadic argument and O_RDONLY needs none, so the two fixed arguments travel
@@ -121,7 +138,7 @@ def write_checks(path: String, names: List[String], ticks: List[Bool]) -> Bool:
     for k in range(min(len(names), len(ticks))):
         text += names[k] + ("=1\n" if ticks[k] else "=0\n")
     var cut = path.rfind("/")
-    return (cut <= 0 or ensure_dir(String(path[byte=0:cut]))) and write_text(path, text)
+    return (cut <= 0 or ensure_dir(String(path[byte=0:cut]))) and write_text_atomic(path, text)
 
 
 def count_ticked(ticks: List[Bool]) -> Int:

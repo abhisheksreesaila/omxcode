@@ -3,9 +3,10 @@
 # 2026-06-21 (BST, UTC+60) 04:43 and 21:21; Tromsø (69.65 N) has polar night on 2026-12-04 and the midnight sun on
 # 2026-06-21. Dates: 2026-12-04 is a Friday, 20,791 days after 1970-01-01.
 
-from mojoui.sun import sun_times, clock_text, days_from_civil, civil_from_days, weekday, SUN_NORMAL, SUN_POLAR_NIGHT, SUN_MIDNIGHT_SUN
-from mojoui.journey import (Journey, JourneyItem, JourneyStrip, JourneyInks, snap15, snap15_up, NUDGE_OK, NUDGE_LOCKED, NUDGE_EDGE,
-                            NUDGE_NONE, PIN_R)
+from std.os import setenv
+from mojoui.sun import sun_times, clock_text, days_from_civil, civil_from_days, weekday, SUN_NORMAL, SUN_POLAR_NIGHT, SUN_MIDNIGHT_SUN, eu_offset_min, last_sunday
+from mojoui.journey import (Journey, JourneyItem, JourneyStrip, JourneyInks, TripClock, snap15, snap15_up, NUDGE_OK, NUDGE_LOCKED, NUDGE_EDGE,
+                            NUDGE_NONE, NUDGE_CLASH, PIN_R)
 from mojoui.theme import Palette
 from mojoui.canvas import Surface
 from mojoui.text import Font
@@ -86,6 +87,39 @@ def main() raises:
                and len(Journey.from_text("journey 1\nitem|1|1|bad|30|0|0|0|0|t|n\n").items) == 0) and ok
     ok = check("a title with | is kept readable", Journey.from_text(Journey([JourneyItem(1, 1, 60, 30, "a|b", "", 0, False, False, False)]).to_text()).items[0].title == "a/b") and ok
 
+    # (review round 1) the trip's first day kept with it; a file cut short refused; what's next; bookings keep their room
+    var dated = day1()
+    dated.start_day = 20791
+    var back2 = Journey.from_text(dated.to_text())
+    ok = check("the trip's first day round-trips with its plan", back2.start_day == 20791 and len(back2.items) == 6) and ok
+    var cut = dated.to_text()
+    ok = check("a file without its end line is refused whole", len(Journey.from_text(String(cut[byte = 0 : cut.find("end|")])).items) == 0) and ok
+    ok = check("a file whose count doesn't match is refused", len(Journey.from_text(cut.replace("end|6", "end|7")).items) == 0) and ok
+    var nx = day1()
+    ok = check("what's next at 11:50 on day 1 is Santa Luzia (the castle has ended, bookings skipped)", nx.next_open(1, 11 * 60 + 50) == nx.index_of(3)) and ok
+    nx.stamp(nx.index_of(3))
+    nx.stamp(nx.index_of(5))
+    ok = check("with day 1 done, what's next is day 2's first", nx.next_open(1, 11 * 60 + 50) == nx.index_of(6)) and ok
+    ok = check("on day 2 the day before is skipped", nx.next_open(2, 9 * 60) == nx.index_of(6) and nx.next_open(3, 0) == -1) and ok
+    var cl = day1()
+    var se = cl.index_of(5)
+    _ = cl.nudge(se, -15)
+    _ = cl.nudge(cl.index_of(5), -15)
+    ok = check("a nudge onto a booking is refused (Sé 15:30 can't move to 15:15 over the check-in)", cl.nudge(cl.index_of(5), -15) == NUDGE_CLASH
+               and cl.items[cl.index_of(5)].start == 15 * 60 + 30, clock_text(cl.items[cl.index_of(5)].start)) and ok
+    _ = setenv("MOJOUI_NOW", "1796385000", True)  # (2026-12-04 11:50 UTC)
+    var tc = TripClock(20791, 0)
+    ok = check("the trip clock: day 1 at 11:50, Fri 4 Dec", tc.today(3) == 1 and tc.now_min() == 11 * 60 + 50 and tc.label(1) == "Fri 4 Dec" and tc.weekday(3) == "Sun") and ok
+    ok = check("the next day it's day 2; after the trip, day 4; before it, 0", TripClock(20790, 0).today(3) == 2 and TripClock(20788, 0).today(3) == 4
+               and TripClock(20792, 0).today(3) == 0) and ok
+    ok = check("a clock 60 min ahead (Paris) reads 12:50", TripClock(20791, 60).now_min() == 12 * 60 + 50) and ok
+    ok = check("EU summer time 2026: from 29 Mar 01:00 UTC to 25 Oct 01:00 UTC", last_sunday(2026, 3) == days_from_civil(2026, 3, 29)
+               and last_sunday(2026, 10) == days_from_civil(2026, 10, 25) and eu_offset_min(days_from_civil(2026, 3, 29) * 86400 + 3599, 0) == 0
+               and eu_offset_min(days_from_civil(2026, 3, 29) * 86400 + 3600, 0) == 60 and eu_offset_min(days_from_civil(2026, 10, 25) * 86400 + 3599, 0) == 60
+               and eu_offset_min(days_from_civil(2026, 10, 25) * 86400 + 3600, 0) == 0 and eu_offset_min(1796385000, 0) == 0 and eu_offset_min(1796385000, 60) == 60) and ok
+    var face = Font()
+    ok = check("the canvas font draws Latin-1's letters (Belém, São, Praça), not their bare letters", face.regular.find(0xE9) >= 0 and face.medium.find(0xE3) >= 0
+               and face.medium.find(0xE7) >= 0 and face.measure("Belém", 26) > face.measure("Belm", 26)) and ok
     # the strip: pins where taps find them, the minute under a tap on the road
     var day = List[JourneyItem]()
     for i in j.day_items(1):
