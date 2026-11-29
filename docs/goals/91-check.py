@@ -171,7 +171,7 @@ def judge_screen(ad, dark, shots_prefix, scale):
         f = fill_of(plan, ctas[0]["bounds"])
         if not near(f, CTA_FILL[dark], PASS_TOL):
             p.append(f"the main action's fill {f}, want {CTA_FILL[dark]} ±{PASS_TOL}")
-    words = sorted({n["text"].strip() for t in dumps for n in dumps[t] if n["text"].strip().lower() in ICON_WORDS})
+    words = sorted({n["text"].strip() for t in dumps for n in dumps[t] if n["text"].strip() in ICON_WORDS})  # (exact: icon names are lowercase ids; the label "Map" is words, D-9406)
     if words:
         p.append(f"icon names shown as words: {words}")
     titles = [n for n in ns if n["text"].strip() == "Lisbon"]
