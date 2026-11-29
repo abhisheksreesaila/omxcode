@@ -131,7 +131,7 @@ struct AiSettings(Copyable, Movable):
     def validate(mut self) raises:
         """The web's validate(): each field checked, the provider and model one of the known ones."""
         if self.provider != "claude-code" and self.provider != "azure" and self.provider != "openai" and self.provider != APPLE_PROVIDER:
-            raise Error("Pick Claude Code, Azure OpenAI, an OpenAI-compatible service or Apple on-device.")
+            raise Error("Pick Claude Code, Azure OpenAI or an OpenAI-compatible service.")  # (the web's words, kept: goal 82's parity test pins them, D-8936)
         if self.claude_model != "sonnet" and self.claude_model != "haiku" and self.claude_model != "opus":
             raise Error("The Claude model must be sonnet, haiku or opus.")
         self.endpoint = check_url(self.endpoint, "Azure endpoint")
