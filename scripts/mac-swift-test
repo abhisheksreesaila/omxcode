@@ -25,7 +25,7 @@ ssh_=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=10 "$host")
 remote=${MAC_SSH_DIR:-omxcode-g83}
 mkdir -p build/mac-ssh
 out=build/mac-ssh/swift-$(basename "$test" .mojo)-$(date +%Y%m%d-%H%M%S).txt
-tar -czf build/mac-ssh/swift-src.tar.gz --exclude=__pycache__ pixi.toml pixi.lock mojoui themes vendor tests fonts bridge/swift scripts/swift_bridge.sh docs/goals/83 $(ls -d docs/goals/84 2>/dev/null)
+tar -czf build/mac-ssh/swift-src.tar.gz --exclude=__pycache__ pixi.toml pixi.lock mojoui themes vendor tests fonts bridge/swift scripts/swift_bridge.sh docs/goals/83 $(ls -d docs/goals/100 2>/dev/null)
 "${ssh_[@]}" "mkdir -p $remote/data"
 scp -q -i "$key" build/mac-ssh/swift-src.tar.gz "$@" "$host:$remote/data/"
 printf '%s\n' ${envs[@]+"${envs[@]}"} > build/mac-ssh/swift-env.txt

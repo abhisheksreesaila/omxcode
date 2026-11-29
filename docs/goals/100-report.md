@@ -1,7 +1,7 @@
 # Goal 84 report: the Swift bridge in Personal Note, private paste files, the keyring off the UI thread (2026-11-29)
 
 Branch `goal-84` from origin/main b03d81c9 (goal 82), goal 83 (`goal-83-swift-bridge` 5c6e6bc8) merged in. Not pushed.
-Decisions D-8920–D-8936; journal "goal 84"; results in docs/goals/84/ (result.txt, rerun-82.txt, rerun-83.txt).
+Decisions D-8920–D-8936; journal "goal 84"; results in docs/goals/100/ (result.txt, rerun-82.txt, rerun-83.txt).
 
 ## What was done
 
@@ -32,7 +32,7 @@ Decisions D-8920–D-8936; journal "goal 84"; results in docs/goals/84/ (result.
 | 84 M4 keyring | PASS | PASS (unit) | a keyring stuck 60 s: Settings → AI open + 3 rebuilds 6.8 s vs 7.0 s with one that answers, asked once, answer landed as Remove key; unit: frames ≤ 2.4 ms late over a 10 s stuck lookup; real Secret Service and a throwaway keychain |
 | 82 INTEG | BLOCKED | BLOCKED | Linux drop: testscreen refused by scripts/gpu-free (see below); Mac: "the Mac's screen is locked" (mac81 clock) |
 | 82 M5 voice | BLOCKED | BLOCKED | Linux engine/pnote need the GPU (gpu-free no); Mac: SFSpeechRecognizer permission, unchanged since goal 82 (the analyser path is 84 M2) |
-| 82 M6 AI | secrets, jam PASS; ai PASS after D-8936 (its rerun output: the review's run of test_ai's rules part); pnote not run | secrets PASS | the recorded rerun (docs/goals/84/rerun-82.txt) says FAIL: `ai` (goal 83's sentence, fixed by D-8936) and pnote as a checker error, because gpu-free refused its window (GPU 0 held by another project), so the pnote part never ran |
+| 82 M6 AI | secrets, jam PASS; ai PASS after D-8936 (its rerun output: the review's run of test_ai's rules part); pnote not run | secrets PASS | the recorded rerun (docs/goals/100/rerun-82.txt) says FAIL: `ai` (goal 83's sentence, fixed by D-8936) and pnote as a checker error, because gpu-free refused its window (GPU 0 held by another project), so the pnote part never ran |
 | 83 M1 bridge | PASS | PASS | 5 parts over Swift wakes, 300 streams → 0 live |
 | 83 M3 SpeechAnalyzer | PASS | PASS | WER 1/86, first words 698 ms; SFSpeech comparison BLOCKED (permission) |
 | 79 PACKAGE | PASS | – | installer property, 43 mutants, the package in a scratch folder |
@@ -56,7 +56,7 @@ need a rerun when the GPU is free: `scripts/check 82 INTEG M5 M6`.
 ## D-8813 (goal 82-c's test_dictation crashing with the analyser)
 
 Still crashes on the merged tree (built binary, 3/3): SIGSEGV in tcmalloc under the main thread's next allocation during the
-first session. Bisected (D-8935, docs/goals/84/probe_d8813.mojo): needs `load_wav` in main *and* the analyser; clean with no
+first session. Bisected (D-8935, docs/goals/100/probe_d8813.mojo): needs `load_wav` in main *and* the analyser; clean with no
 load, the same bytes read, one big allocation, or the same growth without a file; the file microphone alone after load_wav
 (no Swift) is clean; pnote's real path and tests/test_dictation_engines are clean. GuardMalloc doesn't fire and a Mojo list's
 buffer is in no malloc zone, so the damaged block is Mojo's own heap; every bridge write into Mojo memory is bounded. lldb is
@@ -82,6 +82,6 @@ refused over SSH and Mojo's ASan doesn't link on macOS, so it stops here. It doe
 1. Nothing is required for this goal's work.
 2. To close goal 82's blocked reruns: when the `mojoui-voice` service isn't holding GPU 0 (or once you raise gpu-free's limit for
    it), run `scripts/check 82 INTEG M5 M6`; INTEG's Mac half needs the Mac unlocked.
-3. Optional, D-8813: at the Mac's keyboard, run `docs/goals/84/probe_d8813.mojo` (MODE=loadwav) under lldb for a symbolized
+3. Optional, D-8813: at the Mac's keyboard, run `docs/goals/100/probe_d8813.mojo` (MODE=loadwav) under lldb for a symbolized
    stack (SSH sessions can't debug).
 4. Optional: Speech Recognition for pnote is now only needed if you pick "Speech recogniser" in Settings → Voice.

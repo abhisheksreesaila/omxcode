@@ -85,7 +85,7 @@ Both diffs below are in (mojoui/aisettings.mojo, mojoui/dictation.mojo), plus wh
   listens. Settings → Voice on the Mac has an Engine choice. pnote's own microphone still needs the Microphone permission;
   the analyser needs no Speech Recognition permission.
 - **`OMX_SWIFT_LIB=off`** turns the bridge off in a process (to exercise the fallbacks on a Mac).
-- Checks: `scripts/check 84` (docs/goals/84-check.py, docs/goals/84-report.md).
+- Checks: `scripts/check 100` (docs/goals/100-check.py, docs/goals/100-report.md).
 
 ## Personal Note's files for M2 and M3
 

@@ -1,7 +1,7 @@
-"""Milestone checker for goal 84 (docs/goals/84.md): the Swift bridge borrowed into pnote, and two goal 82 review fixes.
+"""Milestone checker for goal 100, first numbered 84 (docs/goals/100.md): the Swift bridge borrowed into pnote, and two goal 82 review fixes.
 Prints "Mn: PASS|FAIL|BLOCKED  why" per milestone.
 
-    scripts/check 84 [M1 M2 M3 M4]        (M2.mac_pnote: one part only)
+    scripts/check 100 [M1 M2 M3 M4]        (M2.mac_pnote: one part only)
 
 M1  Apple on-device AI in pnote: provider "apple" in Settings → AI (Mac only; hidden on Linux, shown with its reason when a
     Mac's settings file names it); real calls on the Mac: Test, and a Jam turn guided by JAM_SCHEMA; pnote's own Test.
