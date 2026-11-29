@@ -145,6 +145,11 @@ def getpid() -> Int:
     return Int(external_call["getpid", Int32]())
 
 
+def proc_pidinfo(pid: Int, flavor: Int, arg: UInt64, buffer: Int, size: Int) -> Int:
+    """Darwin's libproc call (the AppKit host's process age and resident memory); Flare declares none. Bytes written, or ≤ 0."""
+    return Int(external_call["proc_pidinfo", c_int](c_int(pid), c_int(flavor), arg, buffer, c_int(size)))
+
+
 def clock_gettime(clock: Int, ts: Int) -> Int:
     """`ts`: the address of two Ints (seconds, nanoseconds)."""
     return Int(external_call["clock_gettime", c_int](c_int(clock), Pointer[Int, MutUntrackedOrigin](unsafe_from_address=ts)))

@@ -28,7 +28,8 @@ from mojoui.png import encode_png
 from mojoui.app import App, Event, Runtime
 from mojoui.canvas import Surface
 from mojoui.clock import now_ns
-from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN
+from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN, ASK_LOCATE
+from mojoui.location import Fix
 from mojoui.hold import CANCEL
 from mojoui.devicefile import write_file
 from mojoui.hosts.apple_canvas import CGPoint, CGRect, cfunc, cg_image, AppleCanvas
@@ -166,6 +167,10 @@ struct UIKitHost[A: App](Movable):
     var lift_x: Float64
     var lift_y: Float64
     var lift_ms: Int
+    var loc_manager: Int  # (goal 89) the CLLocationManager, made on the first sys.locate (0: none yet)
+    var loc_msg: Int  # the locate ask waiting for CoreLocation (0: none)
+    var loc_ns: Int  # when it was asked (now_ns): unanswered 20 s later, it hears so
+    var loc_requested: Bool  # requestLocation sent for loc_msg
 
     def __init__(out self):
         Self.A.init_shared()
@@ -203,6 +208,10 @@ struct UIKitHost[A: App](Movable):
         self.lift_x = 0
         self.lift_y = 0
         self.lift_ms = 0
+        self.loc_manager = 0
+        self.loc_msg = 0
+        self.loc_ns = 0
+        self.loc_requested = False
 
     def ink(self) -> Int:
         return ui_color(self.pal.ink) if self.skinned else msg(cls("UIColor"), "labelColor")
@@ -983,13 +992,73 @@ struct UIKitHost[A: App](Movable):
             return
         if a.kind == ASK_FULLSCREEN:
             return
+        if a.kind == ASK_LOCATE:
+            self.locate(a.msg, self_addr)
+            return
         self.answer(a.msg, "not on iPhone yet: " + a.kind_name(), self_addr)
 
-    def answer(mut self, message: Int, text: String, self_addr: Int):
+    # ---------- sys.locate: CoreLocation (goal 89, D-9205) ----------
+    # One CLLocationManager per host, made on the first ask, the scene delegate its delegate (it carries the host's address as
+    # an associated object). Authorization when in use: asked when not yet determined (the Info.plist's
+    # NSLocationWhenInUseUsageDescription is the reason shown), refused → "location permission denied"; granted → one
+    # requestLocation, whose locationManager:didUpdateLocations: or :didFailWithError: answers. 20 s without either: why not.
+    # CoreLocation isn't linked into the app: it's loaded (dlopen through dlsym) on the first ask, so apps that never ask
+    # don't carry it and the iPhone binary's imports don't change.
+
+    def locate(mut self, message: Int, self_addr: Int):
+        if cls("CLLocationManager") == 0:
+            var path = String("/System/Library/Frameworks/CoreLocation.framework/CoreLocation")
+            _ = cfunc("dlopen", Int(path.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
+            _ = path  # (keep-alive: read by address)
+        if cls("CLLocationManager") == 0:
+            self.answer(message, "no CoreLocation on this device", self_addr)
+            return
+        if self.loc_msg != 0:  # (one ask at a time: the waiting one hears so, never nothing)
+            var waiting = self.loc_msg
+            self.loc_msg = 0
+            self.answer(waiting, "another location ask took over", self_addr)
+        if self.loc_manager == 0:
+            self.loc_manager = msg(msg(cls("CLLocationManager"), "alloc"), "init")
+            cfunc[NoneType]("objc_setAssociatedObject", self.loc_manager, sel("mojo_host"), ns_number(self_addr), 1)  # RETAIN_NONATOMIC
+            _ = msg(self.loc_manager, "setDesiredAccuracy:", Float64(10))  # kCLLocationAccuracyNearestTenMeters
+            _ = msg(self.loc_manager, "setDelegate:", self.target)
+        self.loc_msg = message
+        self.loc_requested = False
+        self.loc_ns = Int(now_ns())
+        var status = Int(msg[Int32](self.loc_manager, "authorizationStatus"))
+        print("LOCATE: asked (authorization " + String(status) + ")", flush=True)
+        var modes = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
+        _ = msg(self.target, "performSelector:withObject:afterDelay:inModes:", sel("locateTimeout:"), ns_number(self_addr), Float64(20), modes)
+        self.locate_go(status, self_addr)
+
+    def locate_go(mut self, status: Int, self_addr: Int):
+        """The next step for the waiting ask, given CLAuthorizationStatus (0 not determined, 1 restricted, 2 denied, 3 always,
+        4 when in use). Also called by locationManagerDidChangeAuthorization:, which CoreLocation sends when the manager is
+        made and after the person answers the dialog."""
+        if self.loc_msg == 0 or self.loc_requested:
+            return
+        if status == 0:
+            _ = msg(self.loc_manager, "requestWhenInUseAuthorization")
+        elif status == 1 or status == 2:
+            self.located("location permission denied", False, self_addr)
+        else:
+            self.loc_requested = True
+            _ = msg(self.loc_manager, "requestLocation")
+
+    def located(mut self, text: String, ok: Bool, self_addr: Int):
+        var m = self.loc_msg
+        self.loc_msg = 0
+        self.loc_requested = False
+        if m == 0:
+            return
+        print("LOCATE: " + ("fix " if ok else "failed ") + text, flush=True)
+        self.answer(m, text, self_addr, 1 if ok else 0)
+
+    def answer(mut self, message: Int, text: String, self_addr: Int, number: Int = 0):
         if message == 0 or self.answering:  # (an answer that asks again isn't answered: no endless loop, as on Android)
             return
         self.answering = True
-        var d = self.rt.dispatch(Event(message, text, 0))
+        var d = self.rt.dispatch(Event(message, text, number))
         self.apply(d, self_addr)
         self.answering = False
 
@@ -1627,6 +1696,57 @@ def on_share_timeout[A: App](target: Int, cmd: Int, number: Int) abi("C"):
         host[].answer(m, "couldn't be shown now", addr)
 
 
+def _loc_host(manager: Int) -> Int:
+    """The host a CLLocationManager belongs to (its associated mojo_host number; 0: not ours)."""
+    var n = cfunc("objc_getAssociatedObject", manager, sel("mojo_host"))
+    return msg(n, "longLongValue") if n != 0 else 0
+
+
+def on_loc_auth[A: App](target: Int, cmd: Int, manager: Int) abi("C"):
+    """locationManagerDidChangeAuthorization: (goal 89): the waiting ask's next step."""
+    var addr = _loc_host(manager)
+    if addr != 0:
+        host_at[A](addr)[].locate_go(Int(msg[Int32](manager, "authorizationStatus")), addr)
+
+
+def on_loc_update[A: App](target: Int, cmd: Int, manager: Int, locations: Int) abi("C"):
+    """locationManager:didUpdateLocations: (goal 89): the newest fix answers. Its coordinate is a struct of two doubles;
+    read through KVC as an NSValue and copied out (getValue:size:), so no struct crosses the FFI by value."""
+    var addr = _loc_host(manager)
+    if addr == 0 or host_at[A](addr)[].loc_msg == 0:
+        return
+    var loc = msg(locations, "lastObject")
+    if loc == 0:
+        return
+    var value = msg(loc, "valueForKey:", ns_string("coordinate"))
+    var c = List[Float64](length=2, fill=0)
+    if value != 0:
+        _ = msg(value, "getValue:size:", Int(c.unsafe_ptr()), 16)
+    var lat = c[0]
+    var lon = c[1]
+    _ = c  # (keep-alive: written by address)
+    var acc = msg[Float64](loc, "horizontalAccuracy")
+    host_at[A](addr)[].located(Fix.at(lat, lon, max(acc, 0.0)).text(), True, addr)
+
+
+def on_loc_fail[A: App](target: Int, cmd: Int, manager: Int, error: Int) abi("C"):
+    """locationManager:didFailWithError: (goal 89): why not (kCLErrorDenied: the permission)."""
+    var addr = _loc_host(manager)
+    if addr == 0:
+        return
+    var code = msg(error, "code") if error != 0 else -1
+    var why = from_ns(msg(error, "localizedDescription")) if error != 0 else String("no location")
+    host_at[A](addr)[].located("location permission denied" if code == 1 else why + " (CLError " + String(code) + ")", False, addr)
+
+
+def on_locate_timeout[A: App](target: Int, cmd: Int, number: Int) abi("C"):
+    """A locate unanswered 20 s after it was asked: the app hears so, never nothing."""
+    var addr = msg(number, "longLongValue")
+    var host = host_at[A](addr)
+    if host[].loc_msg != 0 and Int(now_ns()) - host[].loc_ns >= 19_900_000_000:
+        host[].located("no location fix within 20 s", False, addr)
+
+
 def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     """The next MOJOUI_TEST step (goal 84)."""
     var addr = msg(number, "longLongValue")
@@ -2024,6 +2144,10 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "effectsDue:", on_effects_due[A], "v@:@")
     add_method(scene_delegate, "testStep:", on_test_step[A], "v@:@")
     add_method(scene_delegate, "shareTimeout:", on_share_timeout[A], "v@:@")
+    add_method(scene_delegate, "locateTimeout:", on_locate_timeout[A], "v@:@")  # (goal 89: CLLocationManagerDelegate)
+    add_method(scene_delegate, "locationManagerDidChangeAuthorization:", on_loc_auth[A], "v@:@")
+    add_method(scene_delegate, "locationManager:didUpdateLocations:", on_loc_update[A], "v@:@@")
+    add_method(scene_delegate, "locationManager:didFailWithError:", on_loc_fail[A], "v@:@@")
     add_protocol(scene_delegate, "UIPopoverPresentationControllerDelegate")
     add_method(scene_delegate, "tableView:numberOfRowsInSection:", on_row_count[A], "q@:@q")
     add_method(scene_delegate, "tableView:cellForRowAtIndexPath:", on_row_cell[A], "@@:@@")

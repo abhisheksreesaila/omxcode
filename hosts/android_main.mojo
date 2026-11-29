@@ -2,7 +2,8 @@
 # MojoActivity.java (the framework's one Java file) loads it and calls these native methods;
 # JNI finds them by name (Java_<package>_<class>_<method>).
 from app import Main
-from mojoui.hosts.android import android_create, android_event, android_touch, android_frame, android_row, android_destroy, android_effects, android_wake_in
+from mojoui.hosts.android import android_create, android_event, android_touch, android_frame, android_row, android_destroy, android_effects, android_wake_in, android_answer
+from mojoui.http_android import remember_vm
 
 
 @export("Java_dev_mojoui_MojoActivity_create")
@@ -37,6 +38,11 @@ def jni_wake_in(env: Int, cls: Int, host: Int) abi("C") -> Int:
     return android_wake_in[Main](env, host)
 
 
+@export("Java_dev_mojoui_MojoActivity_answer")
+def jni_answer(env: Int, cls: Int, host: Int, msg: Int32, text: Int, number: Int32) abi("C"):
+    android_answer[Main](env, host, Int(msg), text, Int(number))
+
+
 @export("Java_dev_mojoui_MojoActivity_row")
 def jni_row(env: Int, cls: Int, host: Int, view: Int32, index: Int32) abi("C") -> Int:
     return android_row[Main](env, host, Int(view), Int(index))
@@ -49,5 +55,7 @@ def jni_destroy(env: Int, cls: Int, host: Int) abi("C"):
 
 @export("JNI_OnLoad")
 def jni_on_load(vm: Int, reserved: Int) abi("C") -> Int32:
-    """Android calls this when the library loads: the JNI version we use (1.6)."""
+    """Android calls this when the library loads: the JNI version we use (1.6). The VM and the MojoActivity class are kept
+    for request workers here, where the app's class loader is the caller's (mojoui.http_android, goal 89)."""
+    _ = remember_vm(vm)
     return Int32(0x00010006)

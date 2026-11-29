@@ -133,6 +133,10 @@ FEATURES = [
     # goal 88: a travel app on a real iPhone (examples/trips)
     ("Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")", "read_text(path) -> String · read_bytes(path) -> List[UInt8] · data_dir(app) -> String", r"(?!)", "trips"),
     ("App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)", "log(text)", r"(?!)", "trips"),
+    # goal 89: native phone sensors and Android parity (examples/trips as the Pocket Companion)
+    ("Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION)", "sys.locate(msg) → Event(msg, \"lat,lon,acc\", 1) or (why, 0) · Fix.from_event · metres · walk_minutes · distance_text · nearest", r"(?!)", "trips"),
+    ("HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)", "the same Request; Android builds send https:// through AndroidTransport, http:// on sockets", r"(?!)", "trips"),
+    ("Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused)", "SystemAsks.haptic(style): light, medium, heavy, success, warning, error", r"(?!)", "trips"),
 ]
 
 # Library features no host draws (pure Mojo over a C library): their state per host, set by hand from what ran
@@ -172,7 +176,11 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            "Focus mode rules (mojoui.focusmode; PageSheet.focus: words only, a 680 px column)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
            # goal 88 (tests/test_devicefile; docs/goals/88-check.py M3, M4, M5 raise the rest as they run)
            "Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": {"Linux (GTK)": "✅", "Web": "✅", "iPhone (UIKit)": "✅"},
-           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅", "Web": "✅", "iPhone (UIKit)": "🔨"}}
+           "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "iPhone (UIKit)": "🔨"},
+           # goal 89 (tests/test_location, test_android_wire; docs/goals/89-check.py M4G, M4A, M4S raise the rest as they run)
+           "Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION)": {"Linux (GTK)": "✅", "Web": "✅", "Android": "🔨", "iPhone (UIKit)": "🔨"},
+           "HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)": {"Android": "🔨"},
+           "Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused)": {"Android": "🔨"}}
 
 # Composites a check runs on a host where no example in RUN_ON[host] reaches them (RUN_ON's Mac list is empty: the Mac
 # checks run single apps over scripts/mac-ssh): (module, host) → the check that runs it there. Set by hand and narrow:
@@ -468,7 +476,19 @@ UNPROVEN = {("Linux (GTK)", "File picker"): "the checks hand the path in with th
 
 
 # What a reader should know about a feature row beyond its cells (limits, not states).
-NOTES = {"Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": "goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it; GTK and the web read it back after a second launch (88 M3), the iOS Simulator from the container's Library/Application Support after a relaunch (88 M4)",
+NOTES = {"Location (SystemAsks.locate + mojoui.location: CoreLocation, LocationManager, navigator.geolocation; MOJOUI_TEST_LOCATION)":
+             "goal 89 (D-9203–D-9206): one fix per ask, not a stream. MOJOUI_TEST_LOCATION is answered by the Runtime on every host "
+             "(GTK's ✅ is that and its honest refusal: no desktop location service, GeoClue out of scope); the web's ✅ is the browser's "
+             "navigator.geolocation in headless Chromium with a granted fix (DRIVE_GEO); Android's LocationManager with `adb emu geo fix`, "
+             "the iPhone's CoreLocation with `simctl location`, raised by 89 M4A and M4S; the Mac answers 'not yet'",
+         "HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store)":
+             "goal 89 (D-9201, D-9202): the worker attaches to the VM (MOJOUI_JNI from JNI_OnLoad), calls MojoActivity.http and detaches; "
+             "the whole exchange within the request's timeout; stream() hands SSE over at the end (as on Apple); http:// stays on sockets. "
+             "tests/test_android_wire reads the reply's wire format on Linux; 89 M4A GETs api.open-meteo.com on the emulator",
+         "Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused)":
+             "goal 89: logged `HAPTIC: <style> view=<performed> vibrator=<has one>`; the emulator's view says it performed, but nothing "
+             "can be felt there, so 🔨 until a phone is in a hand",
+"Read a device file (mojoui.devicefile.read_text: libc through dlsym, iPhone-safe; missing reads "")": "goal 88: tests/test_devicefile (write, read back, missing, empty, 64 KB) on Linux; trips reads its packing list with it; GTK and the web read it back after a second launch (88 M3), the iOS Simulator from the container's Library/Application Support after a relaunch (88 M4)",
          "App log on the device console (mojoui.applog.log: print, and NSLog on Apple so a physical iPhone's console shows it)": "goal 88: on a physical iPhone an app's standard output goes nowhere; NSLog (called with the line as its format, % doubled, no varargs) reaches the unified log that idevicesyslog and Console.app read; 88 M4 reads trips' lines back from the iOS Simulator's unified log (log show); 🔨 on the iPhone until a physical phone's console shows them (88 M5)",
          "HTTP requests (effects; replies as Events)":
              "goal 84: Android's host polls the runtime now (MojoActivity's Handler, D-9007) and a reply reaches update() there, but "

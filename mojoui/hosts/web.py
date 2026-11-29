@@ -1329,7 +1329,7 @@ class SessionRequests:
 
     EXEMPT = ("static", "assets", "health", "wait", "push", "bye", "download", "img", "favicon.ico", "")  # (no session work, or a few a tab holds)
     # (the routes that name a session, but the exempt ones; any other path, /dev/… on a public copy, gets its own answer)
-    ROUTES = ("e", "w", "frame", "pending", "resize", "save", "reply", "appearance", "describe", "dropfile", "jslog", "rows", "spot", "upload", "rects")
+    ROUTES = ("e", "w", "frame", "pending", "resize", "save", "reply", "answer", "appearance", "describe", "dropfile", "jslog", "rows", "spot", "upload", "rects")
 
     def __init__(self, app, alive):
         self.app, self.alive, self.open, self.lock = app, alive, {}, threading.Lock()
@@ -2616,6 +2616,10 @@ def make_app(module_dir):
                 print(f"ASK: {a['kind']} {a['title']}" + (f" {a['path']}" if a["path"] else ""), flush=True)
                 if a["kind"] == "share" and a["path"]:
                     deliver(sid, s, a["path"])
+                if a["kind"] == "locate" and a.get("msg"):  # (goal 89: the page asks navigator.geolocation; /answer brings it back)
+                    s.locates = getattr(s, "locates", set()) | {int(a["msg"])}
+                    s.system_seq = getattr(s, "system_seq", 0) + 1
+                    s.commands.append({"system": "locate", "sseq": s.system_seq, "msg": int(a["msg"])})
         if hasattr(mod, "commands"):  # (widget commands the update asked for: sent with the next answer, cmds_mark)
             taken = json.loads(mod.commands(s.handle))
             if taken:
@@ -3190,6 +3194,24 @@ def make_app(module_dir):
             d = json.loads(mod.reply(s.handle, seq, data, error[:500]))
             if d.get("ignored"):
                 return ""
+            if s.pending:
+                d, s.pending = merge(s.pending, d), None
+            s.nodes = json.loads(mod.view(s.handle))
+            return changes(s, sid, d)
+
+    @app.post("/answer/{sid}")
+    def system_answer(sid: str, msg: int = 0, text: str = "", number: int = 0):
+        """(goal 89) The page's answer to a system ask (a locate: navigator.geolocation's "lat,lon,acc" with number 1, or why
+        not with 0), once per ask: a message the app didn't ask a locate with is ignored."""
+        s = sessions.get(sid)
+        if s is None or not hasattr(mod, "answer"):
+            return ""
+        with s.lock:
+            if s.closed or msg not in getattr(s, "locates", set()):
+                return ""
+            s.locates.discard(msg)
+            print(f"LOCATE: {'fix' if number == 1 else 'failed'} {text[:200]}", flush=True)
+            d = json.loads(mod.answer(s.handle, msg, text[:500], 1 if number == 1 else 0))
             if s.pending:
                 d, s.pending = merge(s.pending, d), None
             s.nodes = json.loads(mod.view(s.handle))

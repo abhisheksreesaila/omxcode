@@ -10,7 +10,8 @@ from mojoui.theme import Theme
 from mojoui.http import Request
 from mojoui.effects import Every, Timer, InFlight, start, Backend, POLL_US
 from mojoui.webcomponent import Command, is_event_name, is_widget_tag
-from mojoui.systemask import SystemAsk
+from mojoui.systemask import SystemAsk, ASK_LOCATE
+from mojoui.location import Fix, test_fix
 from mojoui.json import Json, json_string
 from mojoui.embed import is_web_url
 from mojoui.clock import now_ns
@@ -437,8 +438,7 @@ struct Runtime[A: App](Movable):
             if not kept:
                 next.append(Timer(w.ms, w.msg))
         self.timers = next^
-        for a in self.app.asks():
-            self.asks_out.append(a.copy())
+        self._collect_asks()
         for url in self.app.opens():
             if is_web_url(url):
                 self.opens_out.append(url)
@@ -463,6 +463,19 @@ struct Runtime[A: App](Movable):
                 self.commands_out.append(c^)
             elif c.reply != NO_MSG:
                 self.undeliverable.append(Event(c.reply, "", 0, id=c.id, error=problem, name=c.name))
+
+    def _collect_asks(mut self):
+        """The app's system asks into the host's outbox, but a locate while MOJOUI_TEST_LOCATION is set: the Runtime answers
+        that one itself at the next poll, on every host alike, with no permission dialog (goal 89, D-9204)."""
+        for a in self.app.asks():
+            if a.kind == ASK_LOCATE and a.msg != 0:
+                var given = test_fix()
+                if given != "":
+                    var f = Fix.parse(given)
+                    print("ASK: locate (MOJOUI_TEST_LOCATION) " + (f.text() if f.ok else f.error), flush=True)
+                    self.undeliverable.append(Event(a.msg, f.text() if f.ok else f.error, 1 if f.ok else 0, error="" if f.ok else f.error))
+                    continue
+            self.asks_out.append(a.copy())
 
     def take_transition(mut self) -> Int:
         """The view transition the app asked for since the host last took it (ms; 0: none), once: the host snapshots the
@@ -673,8 +686,7 @@ struct Runtime[A: App](Movable):
         """The screen again after state changed outside update() (e.g. in draw(), a bench step): the system dialogs and pages
         it asked for meanwhile go out too (D-8915: a share asked from a bench step waited for the next update, and with no
         timer left in pnote, never came)."""
-        for a in self.app.asks():
-            self.asks_out.append(a.copy())
+        self._collect_asks()
         for url in self.app.opens():
             if is_web_url(url):
                 self.opens_out.append(url)

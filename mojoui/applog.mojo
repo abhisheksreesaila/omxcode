@@ -8,13 +8,22 @@
 # NSLog is variadic; it is called with the whole line as its format and no further arguments (no `%` survives: each is
 # doubled), so arm64 Apple's rule that variadic arguments go on the stack never comes into play. Looked up with dlsym
 # (Foundation is already loaded by every Apple host), so nothing new is linked; a build without Foundation just prints.
+# On Android (-D MOJOUI_ANDROID, goal 89) an app's standard output goes nowhere either: the line goes to logcat (tag
+# `mojoui`, `adb logcat -s mojoui`), as the Android host's own lines do.
 
+from std.ffi import external_call, c_int
 from std.memory import Pointer
+from std.sys import is_defined
 from mojoui.libc import _darwin, _sym
 
 
 def log(text: String):
     print(text, flush=True)
+    comptime if is_defined["MOJOUI_ANDROID"]():
+        var tag = String("mojoui")
+        var t = text
+        _ = external_call["__android_log_write", c_int](c_int(4), tag.as_c_string_span(), t.as_c_string_span())  # INFO
+        return
     if not _darwin():
         return
     var f = _sym("NSLog")

@@ -23,6 +23,7 @@ from mojoui.app import App, Event, Runtime, budget_from_env
 from mojoui.clock import now_ns
 from mojoui.canvas import Surface
 from mojoui.hosts.jni import Jni, fbits, log, utf16_length
+from mojoui.systemask import ASK_HAPTIC, ASK_LOCATE
 
 comptime ACTIVITY = "dev/mojoui/MojoActivity"
 comptime CONTEXT = "(Landroid/content/Context;)V"
@@ -447,6 +448,14 @@ struct AndroidHost[A: App](Movable):
         self.apply_diff(d)
         for a in self.rt.take_asks():
             log("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""))
+            if a.kind == ASK_HAPTIC:  # (goal 89: performHapticFeedback / VibrationEffect, MojoActivity.haptic)
+                var style = self.jni.string(a.title)
+                _ = self.jni.call(self.activity, ACTIVITY, "haptic", "(Ljava/lang/String;)V", [style])
+                self.jni.drop(style)
+                continue
+            if a.kind == ASK_LOCATE:  # (goal 89: LocationManager; answered later through MojoActivity.answer → android_answer)
+                _ = self.jni.call(self.activity, ACTIVITY, "locate", "(I)V", [a.msg])
+                continue
             if a.msg != 0 and not self.answering:  # (an answer that asks again is logged, not answered: no endless loop)
                 self.answering = True
                 var e = self.rt.dispatch(Event(a.msg, "not on Android yet: " + a.kind_name(), 0))
@@ -728,6 +737,17 @@ def android_effects[A: App](env: Int, addr: Int) -> Int:
     var d = host[].rt.poll(now)
     host[].apply(d)
     return host[].rt.wake_in(now_ns() // 1000)
+
+
+def android_answer[A: App](env: Int, addr: Int, msg: Int, text: Int, number: Int):
+    """(goal 89) A system ask answered later by MojoActivity (a location fix or why not): to update(), the screen patched."""
+    if addr == 0 or msg == 0:
+        return
+    var host = host_at[A](addr)
+    host[].jni.env = env
+    var t = host[].jni.text(text)
+    var d = host[].rt.dispatch(Event(msg, t, number, error="" if number != 0 else t))
+    host[].apply(d)
 
 
 def android_wake_in[A: App](env: Int, addr: Int) -> Int:

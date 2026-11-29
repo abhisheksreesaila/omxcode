@@ -405,9 +405,17 @@ def web_asks[A: App](handle: Int) -> String:
     var out = String("[")
     var n = 0
     for a in session_at[A](handle)[].take_asks():
-        out += ("," if n > 0 else "") + '{"kind": ' + json_string(a.kind_name()) + ', "title": ' + json_string(a.title) + ', "path": ' + json_string(a.path) + "}"
+        out += ("," if n > 0 else "") + '{"kind": ' + json_string(a.kind_name()) + ', "title": ' + json_string(a.title) + ', "path": ' + json_string(a.path) + ', "msg": ' + String(a.msg) + "}"
         n += 1
     return out + "]"
+
+
+def web_answer[A: App](handle: Int, msg: Int, text: String, number: Int) -> String:
+    """(goal 89) A system ask answered by the page (a locate: navigator.geolocation's fix, "lat,lon,acc" with number 1, or why
+    not with 0) through update(); what changed. Only a message the app asked a locate with is taken (web.py keeps them)."""
+    var rt = session_at[A](handle)
+    var d = rt[].dispatch(Event(msg, text, number, error="" if number != 0 else text))
+    return diff_to_json(d, rt[].shown, rt[].take_transition())
 
 
 def web_wake_fd() -> Int:

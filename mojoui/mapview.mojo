@@ -7,6 +7,7 @@
 #   map.mark(52.0103, 5.1204, "P02", MARK_PLACE)          # a place: a ring and its name
 #   map.mark(52.0103, 5.1204, "", MARK_FINDING, 3)        # a finding: a dot sized by its level (1…5)
 #   map.at(52.0105, 5.1207)                               # the dot: where the recording is now
+#   map.at(38.7139, -9.1335, fit=True)                    # the phone's own position (goal 89): fitted into the map with the route
 #   map.planned()                                         # a route to follow (a trip): all of it in the accent
 #   draw():  map.draw(surface, font, palette)             # fits the route and the marks to the canvas
 #   map.describe()                                        # for an agent: the route's extent, the marks, the dot
@@ -46,6 +47,7 @@ struct MapView(Copyable, Movable):
     var has_dot: Bool
     var upto: Int  # route points flown so far (the dot's place along it): drawn in the accent
     var plan: Bool  # a route to follow, not a record (goal 88: a trip's walk): all of it in the accent
+    var fit_dot: Bool  # the dot is part of the fitted extent (goal 89: the phone's position near a trip)
 
     def __init__(out self, var lats: List[Float64], var lons: List[Float64]):
         self.lats = lats^
@@ -56,6 +58,7 @@ struct MapView(Copyable, Movable):
         self.has_dot = False
         self.upto = 0
         self.plan = False
+        self.fit_dot = False
 
     def planned(mut self):
         """Draw the whole route in the accent: a plan to follow (a trip), where no part is 'flown so far'."""
@@ -64,11 +67,13 @@ struct MapView(Copyable, Movable):
     def mark(mut self, lat: Float64, lon: Float64, label: String, kind: Int = MARK_PLACE, level: Int = 1):
         self.marks.append(MapMark(lat, lon, label, kind, level))
 
-    def at(mut self, lat: Float64, lon: Float64, upto: Int = -1):
-        """The dot (where the recording is now); `upto`: how many route points lead up to it (-1: the nearest one's)."""
+    def at(mut self, lat: Float64, lon: Float64, upto: Int = -1, fit: Bool = False):
+        """The dot (where the recording is now); `upto`: how many route points lead up to it (-1: the nearest one's);
+        `fit`: the map's extent takes the dot in too (a person standing just outside the route stays on the map)."""
         self.dot_lat = lat
         self.dot_lon = lon
         self.has_dot = True
+        self.fit_dot = fit
         if upto >= 0:
             self.upto = upto
         else:
@@ -80,7 +85,7 @@ struct MapView(Copyable, Movable):
                     self.upto = i + 1
 
     def bounds(self) -> Tuple[Float64, Float64, Float64, Float64]:
-        """lat_lo, lat_hi, lon_lo, lon_hi over the route and the marks."""
+        """lat_lo, lat_hi, lon_lo, lon_hi over the route and the marks (and the dot, when it's fitted)."""
         var a = 1e300
         var b = -1e300
         var c = 1e300
@@ -95,6 +100,11 @@ struct MapView(Copyable, Movable):
             b = max(b, m.lat)
             c = min(c, m.lon)
             d = max(d, m.lon)
+        if self.has_dot and self.fit_dot:
+            a = min(a, self.dot_lat)
+            b = max(b, self.dot_lat)
+            c = min(c, self.dot_lon)
+            d = max(d, self.dot_lon)
         if a > b:
             return (0.0, 0.0, 0.0, 0.0)
         return (a, b, c, d)

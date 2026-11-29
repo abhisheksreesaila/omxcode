@@ -380,7 +380,7 @@
   document.addEventListener('DOMContentLoaded', settle);
 
   // ---- commands from the app: #mojoui-cmds holds the newest (seq numbers only grow within a page) ----
-  let lastSeq = 0;
+  let lastSeq = 0, lastSystem = 0;
   function runCommands() {
     const box = document.getElementById('mojoui-cmds');
     runList(box ? parse(box.dataset.cmds || '[]', []) : []);
@@ -388,10 +388,25 @@
   function runList(list) {
     if (!Array.isArray(list)) return;
     for (const c of list) {
+      if (c && c.system) {  // (goal 89: a system ask the page answers itself, numbered apart from the widgets' commands)
+        if (Number(c.sseq) > lastSystem) { lastSystem = Number(c.sseq); system(c); }
+        continue;
+      }
       if (!c || !(Number(c.seq) > lastSeq)) continue;
       lastSeq = Number(c.seq);
       run(c);
     }
+  }
+  // sys.locate on the web: the browser's own navigator.geolocation (its permission prompt), answered to /answer as
+  // "lat,lon,accuracy" (number 1) or why not (number 0), once. (goal 89, mojoui.location)
+  function system(c) {
+    const answer = (text, number) => { queue.push({ path: 'answer', values: { msg: c.msg, text, number } }); flush(); };
+    if (c.system !== 'locate') return;
+    if (!navigator.geolocation) { answer('this browser has no geolocation', 0); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => answer(`${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)},${(p.coords.accuracy || 0).toFixed(1)}`, 1),
+      e => answer(e && e.code === 1 ? 'location permission denied' : String((e && e.message) || 'no location fix'), 0),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
   }
   async function run(c) {
     let data = null, error = '';

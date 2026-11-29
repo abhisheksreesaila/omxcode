@@ -1,16 +1,19 @@
-# trips: a travel app on a phone (goal 88, the iPhone acid test). One sample trip, no backend: Lisbon, 3 days, 9 stops.
-# Four tabs on a TabBar:
-#   Days     each day's stops (time, place, note)
-#   Map      the route and numbered stops on mojoui.mapview (offline: no tiles, no network)
+# trips: GitAway's Pocket Companion on a phone (goal 88, the iPhone acid test; goal 89, native sensors on iPhone and
+# Android). One sample trip, no backend: Lisbon, 3 days, 9 stops. Four tabs on a TabBar:
+#   Days     each day's stops (time, place, note); Locate me (mojoui.location: CoreLocation, LocationManager, the browser)
+#            says the nearest stop and each stop's metres and walking minutes, or honestly how far away you are; a stop
+#            tapped is ticked off (a haptic)
+#   Map      the route and numbered stops on mojoui.mapview (offline: no tiles, no network), your live dot when you're near
 #   Weather  the trip's three-day forecast, live from Open-Meteo over HTTPS (NSURLSession on Apple)
 #   Packing  a checklist saved on the device (mojoui.devicefile), still ticked after the app is closed and opened again
-# The same file on Linux (GTK), the web, the iOS Simulator and the iPhone. What happens is logged as `TRIPS: …` lines with
+# Haptics (sys.haptic: UIKit's feedback generators, Android's performHapticFeedback) on packing, locating and stops.
+# The same file on Linux (GTK), the web, the iOS Simulator, the iPhone and Android. What happens is logged as `TRIPS: …` lines with
 # mojoui.applog, which a physical iPhone's console shows (docs/goals/88-check.py reads them on every host).
 # Env: TRIPS_WEATHER_URL (default Open-Meteo for Lisbon), TRIPS_DATA (default devicefile.data_dir("trips")).
 
 from std.math import round
 from mojoui import App, Event, View, VStack, HStack, Text, Button, Canvas, Scroll, TITLE, HEADLINE, CAPTION
-from mojoui.view import START, PLAIN, SUBTLE
+from mojoui.view import START, PLAIN, SUBTLE, ICON_ONLY, ICON_ON
 from mojoui.canvas import Surface
 from mojoui.text import Font
 from mojoui.theme import Theme
@@ -21,12 +24,18 @@ from mojoui.devicefile import ensure_dir, write_text, read_text, data_dir
 from mojoui.applog import log
 from mojoui.mapview import MapView, MARK_PLACE
 from mojoui.tabbar import TabBar
+from mojoui.systemask import SystemAsks, SystemAsk
+from mojoui.location import Fix, metres, distance_text, nearest
 from themes.omxqua import omxqua
 
 comptime TAB_BASE = 100  # + 0…3
 comptime ITEM_BASE = 200  # + 0…7: a packing item tapped
 comptime GOT_WEATHER = 10
 comptime RETRY = 11
+comptime LOCATE = 12
+comptime LOCATED = 13
+comptime STOP_BASE = 300  # + 0…8: a stop tapped (ticked off)
+comptime NEAR_M = 20_000.0  # nearer than this to a stop: distances per stop and the dot on the map; beyond: just how far
 comptime C_MAP = 0
 comptime TAB_NAMES: List[String] = ["Days", "Map", "Weather", "Packing"]
 comptime ITEMS: List[String] = ["Passport", "Phone charger", "Walking shoes", "Sunscreen", "Rain jacket", "Plug adapter (type F)",
@@ -102,6 +111,10 @@ struct Day(Copyable, Movable, ImplicitlyCopyable):
 struct Main(App):
     comptime HTTP = True
     var http: Http
+    var sys: SystemAsks
+    var fix: Fix
+    var locating: Bool
+    var done: List[Bool]
     var tab: Int
     var stops: List[Stop]
     var packed: List[Bool]
@@ -117,8 +130,12 @@ struct Main(App):
 
     def __init__(out self):
         self.http = Http()
+        self.sys = SystemAsks()
+        self.fix = Fix.failed("")
+        self.locating = False
         self.tab = 0
         self.stops = lisbon()
+        self.done = List[Bool](length=len(self.stops), fill=False)
         self.packed = List[Bool](length=len(materialize[ITEMS]()), fill=False)
         self.days = List[Day]()
         self.weather_note = "Loading the forecast…"
@@ -151,6 +168,9 @@ struct Main(App):
 
     def requests(mut self) -> List[Request]:
         return self.http.take()
+
+    def asks(mut self) -> List[SystemAsk]:
+        return self.sys.take()
 
     # ---- packing, kept in a small text file: one `name=0|1` line per item
 
@@ -214,6 +234,46 @@ struct Main(App):
             line += " " + degrees(d.high) + "/" + degrees(d.low)
         log(line)
 
+    # ---- where you are (mojoui.location)
+
+    def near(self) -> Bool:
+        return self.fix.ok and self.nearest_m() <= NEAR_M
+
+    def nearest_stop(self) -> Int:
+        var lats = List[Float64]()
+        var lons = List[Float64]()
+        for s in self.stops:
+            lats.append(s.lat)
+            lons.append(s.lon)
+        return nearest(lats, lons, self.fix.lat, self.fix.lon)
+
+    def nearest_m(self) -> Float64:
+        var k = self.nearest_stop()
+        return metres(self.fix.lat, self.fix.lon, self.stops[k].lat, self.stops[k].lon) if k >= 0 else 1e300
+
+    def located(mut self, event: Event):
+        self.locating = False
+        self.fix = Fix.from_event(event.text, event.number)
+        self.map_version += 1
+        if not self.fix.ok:
+            self.sys.haptic("warning")
+            log("TRIPS: locate failed " + self.fix.error)
+            return
+        self.sys.haptic("success")
+        var k = self.nearest_stop()
+        log("TRIPS: located " + self.fix.text() + " nearest=" + String(k + 1) + " m=" + String(Int(self.nearest_m() + 0.5))
+            + (" near" if self.near() else " far"))
+
+    def where_text(self) -> String:
+        if self.locating:
+            return "Finding you…"
+        if not self.fix.ok:
+            return "Tap Locate me to see how far each stop is." if self.fix.error == "" else "Couldn't find you (" + self.fix.error + ")"
+        var k = self.nearest_stop()
+        if not self.near():
+            return "Lisbon is " + distance_text(self.nearest_m())
+        return "Nearest: " + String(k + 1) + ". " + self.stops[k].name + " · " + distance_text(self.nearest_m())
+
     def update(mut self, event: Event):
         var m = event.message
         if m >= TAB_BASE and m < TAB_BASE + 4:
@@ -222,7 +282,20 @@ struct Main(App):
         elif m >= ITEM_BASE and m < ITEM_BASE + len(self.packed):
             var k = m - ITEM_BASE
             self.packed[k] = not self.packed[k]
+            self.sys.haptic("light")
             log("TRIPS: packed " + self.packed_text() + (" saved" if self.save() else " save failed") + " (" + materialize[ITEMS]()[k] + ")")
+        elif m >= STOP_BASE and m < STOP_BASE + len(self.stops):
+            var k = m - STOP_BASE
+            self.done[k] = not self.done[k]
+            self.sys.haptic("success" if self.done[k] else "light")
+            log("TRIPS: stop " + String(k + 1) + (" done" if self.done[k] else " undone"))
+        elif m == LOCATE:
+            self.locating = True
+            self.sys.haptic("medium")
+            self.sys.locate(LOCATED, "To show how far you are from your stops")
+            log("TRIPS: locating")
+        elif m == LOCATED:
+            self.located(event)
         elif m == GOT_WEATHER:
             self.got_weather(event)
         elif m == RETRY:
@@ -241,23 +314,35 @@ struct Main(App):
         map.planned()
         for i in range(len(self.stops)):
             map.mark(self.stops[i].lat, self.stops[i].lon, String(i + 1), MARK_PLACE)
+        if self.near():
+            map.at(self.fix.lat, self.fix.lon, fit=True)
         map.draw(surface, self.font, self.theme().palette)
         if not self.map_logged:
             self.map_logged = True
             log("TRIPS: map drawn stops=" + String(len(self.stops)) + " " + String(surface.width) + "x" + String(surface.height))
+        if self.near():
+            log("TRIPS: map dot " + self.fix.text())
 
     # ---- the views
 
     def days_view(self) -> View:
         var items = List[View]()
+        items.append(HStack(Button("Locate me", on_tap=LOCATE, icon="map-pin"), Text(self.where_text(), style=CAPTION).align(START).grow().tag("here"),
+                            spacing=10).fill())
         var day = 0
         for i in range(len(self.stops)):
             var s = self.stops[i]
             if s.day != day:
                 day = s.day
                 items.append(Text(day_title(day), style=HEADLINE).align(START).fill().padding(8, 0).tag("day-" + String(day)))
+            var note = s.note
+            if self.near():
+                note += " · " + distance_text(metres(self.fix.lat, self.fix.lon, s.lat, s.lon))
             items.append(HStack(Text(s.time, style=CAPTION).width(52),
-                                VStack(Text(String(i + 1) + ". " + s.name).align(START).fill(), Text(s.note, style=CAPTION).align(START).fill(), spacing=2).fill().grow(),
+                                VStack(Text(String(i + 1) + ". " + s.name).align(START).fill(),
+                                       Text(note, style=CAPTION).align(START).fill().tag("note-" + String(i + 1)), spacing=2).fill().grow(),
+                                Button("Visited " + String(i + 1), on_tap=STOP_BASE + i, style=ICON_ON if self.done[i] else ICON_ONLY,
+                                       icon="check" if self.done[i] else "circle"),
                                 spacing=10).fill().tag("stop-" + String(i + 1)))
         return VStack(items, spacing=12)
 
@@ -265,7 +350,10 @@ struct Main(App):
         var items = List[View]()
         items.append(Text("The route, in the order you walk it", style=CAPTION).align(START).fill())
         items.append(Canvas(C_MAP, self.map_version).fill().height(300).label("Map of the trip's nine stops.").tag("map"))
-        items.append(Text("Belém is the cluster to the west; Alfama, Baixa and Bairro Alto to the east.", style=CAPTION).align(START).fill())
+        var where = String("Belém is the cluster to the west; Alfama, Baixa and Bairro Alto to the east.")
+        if self.fix.ok:
+            where = ("The dot is you: " + self.where_text().replace("Nearest: ", "nearest ")) if self.near() else (self.where_text() + ": you're not on this map.")
+        items.append(Text(where, style=CAPTION).align(START).fill().tag("map-note"))
         return VStack(items, spacing=12)
 
     def weather_view(self) -> View:

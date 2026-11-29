@@ -5,7 +5,8 @@
 #
 # The transport is chosen at build time (D-321): `Backend` below. Adding flare (TLS, HTTP/2–3) is a FlareTransport in its
 # own file and one more branch here (-D MOJOUI_FLARE); no app changes (docs/http.md). Apple builds (-D MOJOUI_APPLE_HTTP)
-# use NSURLSession (mojoui/http_apple.mojo) for everything.
+# use NSURLSession (mojoui/http_apple.mojo) for everything; Android builds (-D MOJOUI_ANDROID) send https:// through the OS's
+# HttpURLConnection (mojoui/http_android.mojo, goal 89) and http:// on sockets.
 
 from std.atomic import Atomic
 from std.ffi import external_call, c_int
@@ -34,6 +35,9 @@ struct AutoTransport(Transport):
         comptime if is_defined["MOJOUI_APPLE_HTTP"]():  # (iPhone and Mac: NSURLSession for http and https; the socket
             from mojoui.http_apple import AppleTransport  # transport doesn't compile for iOS: get_errno, Soak Mission × omxcode)
             return AppleTransport.send(req)
+        elif is_defined["MOJOUI_ANDROID"]():  # (Android: https through the OS's HttpURLConnection, http on sockets; goal 89)
+            from mojoui.http_android import AndroidTransport
+            return AndroidTransport.send(req)
         else:
             comptime if is_defined["MOJOUI_FLARE"]():
                 from mojoui.http_flare import FlareTransport
@@ -46,6 +50,9 @@ struct AutoTransport(Transport):
         comptime if is_defined["MOJOUI_APPLE_HTTP"]():
             from mojoui.http_apple import AppleTransport
             return AppleTransport.stream(req, sink)
+        elif is_defined["MOJOUI_ANDROID"]():
+            from mojoui.http_android import AndroidTransport
+            return AndroidTransport.stream(req, sink)
         else:
             comptime if is_defined["MOJOUI_FLARE"]():
                 from mojoui.http_flare import FlareTransport

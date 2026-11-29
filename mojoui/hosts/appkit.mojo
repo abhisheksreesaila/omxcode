@@ -14,7 +14,8 @@ from mojoui.browser import open_url as browser_open_url
 from mojoui.graphemes import typed_text
 from mojoui.view import FIELD_SECRET, IME_COMMIT, IME_PREEDIT, PASTE, HOVER
 from mojoui.view import PASTE_FILE
-from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN
+from mojoui import libc
+from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE
 from mojoui.shared import put_shared, get_shared
 
 comptime SLOT_MAC_IME = 238  # (D-7979) mojoui.shared slot: 1 when the canvas class is an NSTextInputClient (bridge/mac_ime.m)
@@ -3781,6 +3782,9 @@ struct AppKitHost[A: App](Movable):
         print("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""), flush=True)
         if a.msg != 0:
             self.ask_msg = a.msg
+        if a.kind == ASK_LOCATE:  # (goal 89: CoreLocation is built for the iPhone; the Mac's isn't yet: the app hears why)
+            self.ask_answer(a.msg, "no location on the Mac yet", self_addr)
+            return
         if env("MOJOUI_ASK_DRY") == "1" and a.kind != ASK_FULLSCREEN:
             return
         self.asks_pending.append(a.copy())
@@ -4594,7 +4598,7 @@ def process_age_ms() -> Float64:
     """How long ago this process started (ms): its start time from proc_pidinfo (PROC_PIDTBSDINFO's pbi_start_tvsec and
     _tvusec at bytes 120 and 128 of struct proc_bsdinfo) against the wall clock; -1 when it can't be read."""
     var buf = List[UInt64](length=17, fill=0)  # (136 bytes)
-    var n = external_call["proc_pidinfo", c_int](c_int(external_call["getpid", c_int]()), c_int(3), UInt64(0), Int(buf.unsafe_ptr()), c_int(136))
+    var n = libc.proc_pidinfo(libc.getpid(), 3, UInt64(0), Int(buf.unsafe_ptr()), 136)
     if Int(n) < 136:
         return -1.0
     var tv = List[Int](length=2, fill=0)
@@ -4607,7 +4611,7 @@ def process_age_ms() -> Float64:
 def rss_mb() -> Float64:
     """This process's resident memory (MB): proc_pidinfo's PROC_PIDTASKINFO (pti_resident_size, bytes 8–16)."""
     var buf = List[UInt64](length=12, fill=0)  # (struct proc_taskinfo: 96 bytes)
-    var n = external_call["proc_pidinfo", c_int](c_int(external_call["getpid", c_int]()), c_int(4), UInt64(0), Int(buf.unsafe_ptr()), c_int(96))
+    var n = libc.proc_pidinfo(libc.getpid(), 4, UInt64(0), Int(buf.unsafe_ptr()), 96)
     if Int(n) < 96:
         return -1.0
     return Float64(Int(buf[1])) / 1048576.0

@@ -48,7 +48,7 @@ from mojoui.json import json_string
 from mojoui.view import NO_MSG, HOLD_MS, is_file_saver
 from mojoui.view import FIELD_SECRET
 from mojoui.view import PASTE_FILE
-from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN
+from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE
 from mojoui.libc import getpid as _getpid
 from mojoui.hosts.gtk_webview import (
     WebViews, Inbound, webviews_at, start as webviews_start, new_view, send as webview_send, probe as webview_probe, drop as webview_drop,
@@ -5316,6 +5316,10 @@ struct GtkHost[A: App](Movable):
                 external_call["gtk_window_fullscreen", NoneType](self.window)
             else:
                 external_call["gtk_window_unfullscreen", NoneType](self.window)
+            return
+        if a.kind == ASK_LOCATE:  # (goal 89: no desktop location service here, GeoClue is out of scope: the app hears why;
+            # MOJOUI_TEST_LOCATION is answered by the Runtime before an ask reaches a host)
+            self.answer(a.msg, "no location service on this desktop (MOJOUI_TEST_LOCATION=lat,lon gives one)", self_addr)
             return
         if getenv("MOJOUI_ASK_DRY") == "1":
             return

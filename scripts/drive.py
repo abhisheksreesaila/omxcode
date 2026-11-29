@@ -537,6 +537,11 @@ def web_run(module_dir, steps, shot=None, viewport=(900, 900), tabs=1, rects=Non
             scheme = {"color_scheme": color_scheme} if color_scheme else {}
             if reduced_motion:
                 scheme["reduced_motion"] = "reduce"
+            geo = os.environ.get("DRIVE_GEO", "")  # (goal 89: "lat,lon[,acc]": the browser's navigator.geolocation answers it, permission granted)
+            if geo:
+                g = [float(v) for v in geo.split(",")]
+                scheme["geolocation"] = {"latitude": g[0], "longitude": g[1], "accuracy": g[2] if len(g) > 2 else 10}
+                scheme["permissions"] = ["geolocation"]
             page = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]}, **scheme)
             others = [browser.new_page(viewport={"width": viewport[0], "height": viewport[1]}, **scheme) for _ in range(tabs - 1)]
             for other in others:
