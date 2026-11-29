@@ -42,6 +42,49 @@ _spec.loader.exec_module(C)  # (goal 82's helpers: seed_db, wer, clip_seconds, c
 CLIPS = C.CLIPS
 
 
+GUI = QUIET + ["scripts/testscreen"]  # (set_gui: Xvfb with software drawing when another project holds the GPU)
+GUI_WHERE = "the hidden Hyprland screen"
+
+
+def set_gui():
+    """The hidden Hyprland screen draws on the GPU, so scripts/testscreen refuses while another project's GPU job runs
+    (scripts/gpu-free). Then the windows go to a private Xvfb display drawn by the CPU only (scripts/headless.py: cairo,
+    GL and Vulkan off; MOJOUI_GPU2D=0 and no CUDA device here), which touches no GPU (D-8931). No Xvfb: no GUI runs."""
+    global GUI, GUI_WHERE
+    if subprocess.run([str(ROOT / "scripts" / "gpu-free")], capture_output=True).returncode == 0:
+        return True
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import headless
+    if not headless.ensure():
+        return False
+    os.environ.update({"MOJOUI_GPU2D": "0", "CUDA_VISIBLE_DEVICES": "", "MOJOUI_TESTSCREEN": "0"})
+    GUI = QUIET
+    GUI_WHERE = "a private Xvfb display (CPU drawing; another project holds the GPU)"
+    return True
+
+
+def seed_db(db, cfg):
+    """goal 82's seed_db (a page "Dictation" ending in "Notes:", and the first canvas) through this checker's GUI runner."""
+    for f in [db, Path(str(db) + "-wal"), Path(str(db) + "-shm")]:
+        f.unlink(missing_ok=True)
+    shutil.rmtree(cfg, ignore_errors=True)
+    cfg.mkdir(parents=True)
+    env = dict(os.environ, PNOTE_DB=str(db), OMX_CONFIG=str(cfg), PNOTE_DIR=str(cfg), MOJOUI_TEST="wait:300;quit:")
+    r = run(GUI + [str(APP)], 300, env=env)
+    if not db.exists():
+        raise RuntimeError("pnote made no notes file: " + tail(r.stdout + r.stderr))
+    con = sqlite3.connect(db)
+    md = "# Dictation\n\nNotes:"
+    content = json.dumps({"version": 1, "markdown": md, "ink": {"marks": [], "drawings": []}})
+    cur = con.execute("INSERT INTO notes (resource_id, note_type, title, content, content_format) VALUES ('res_g84page', 'page', 'Dictation', ?, 'page')", (content,))
+    con.execute("INSERT INTO note_search (note_id, title, body) VALUES (?, 'Dictation', ?)", (cur.lastrowid, md))
+    con.commit()
+    page = cur.lastrowid
+    canvas = con.execute("SELECT id FROM notes WHERE note_type = 'canvas'").fetchone()[0]
+    con.close()
+    return page, canvas
+
+
 def run(cmd, timeout=3600, env=None):
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=env)
 
@@ -96,19 +139,28 @@ def mac_pnote(tag, steps, env, data, nobuild=False, fetch=""):
 
 
 def pnote_linux(tag, db, cfg, first, steps, extra=None, timeout=600):
+    if GUI == QUIET:  # (Xvfb: with no compositor pnote draws only when a step asks for a picture, and its boxes, which taps
+        drawn = []    # hit, come from its last drawing; so a picture after each wait, the same for every run compared: D-8931)
+        for st in steps:
+            if st.startswith("quit"):
+                drawn.append(f"render:desk={OUT / ('xv-' + tag + '.png')}")
+            drawn.append(st)
+            if st.startswith("wait:") or st.startswith("window:"):
+                drawn.append(f"render:desk={OUT / ('xv-' + tag + '.png')}")
+        steps = drawn
     boxes = OUT / f"{tag}.boxes.json"
     boxes.unlink(missing_ok=True)
     env = dict(os.environ, PNOTE_DB=str(db), PNOTE_FIRST=str(first), OMX_CONFIG=str(cfg), PNOTE_DIR=str(cfg), PNOTE_BOXES=str(boxes),
                MOJOUI_TEST=";".join(steps), MOJOUI_AI_SERVICE="omxcode g84 check", **(extra or {}))
     t0 = time.time()
-    r = run(QUIET + ["scripts/testscreen", str(APP)], timeout, env=env)
+    r = run(GUI + [str(APP)], timeout, env=env)
     secs = time.time() - t0
     log = r.stdout + r.stderr
     (OUT / f"{tag}.log").write_text(log)
     return log, (json.loads(boxes.read_text()) if boxes.exists() else {}), secs
 
 
-OPEN_SETTINGS = ["wait:1500", "key:desk=ctrl+k", "wait:400", "typekeys:desk=Open settings", "wait:300", "typekeys:desk=⏎", "wait:800"]
+OPEN_SETTINGS = ["window:1440x900", "wait:1500", "key:desk=ctrl+k", "wait:400", "typekeys:desk=Open settings", "wait:300", "typekeys:desk=⏎", "wait:800"]
 
 
 def ai_settings(cfg, provider, base_url=""):
@@ -119,7 +171,7 @@ def ai_settings(cfg, provider, base_url=""):
 def fresh(name):
     """A scratch notes file made by pnote (seed_db: a page "Dictation" ending in "Notes:" and the first canvas)."""
     db, cfg = OUT / f"{name}.db", OUT / f"{name}-cfg"
-    page, canvas = C.seed_db(db, cfg)
+    page, canvas = seed_db(db, cfg)
     return db, cfg, page, canvas
 
 
@@ -192,7 +244,7 @@ def m1_mac_pnote():
     _, bx, _ = pnote_linux("m1-mac-boxes", db, cfg, page, OPEN_SETTINGS + ["quit:"])
     ai_item = C.center(bx, ".sw-item:AI")
     env = {"PNOTE_DB": "{data}/g84-m1.db", "PNOTE_FIRST": str(page), "OMX_CONFIG": "{data}", "PNOTE_BOXES": "{out}/boxes.json"}
-    first = ["window:1440x900", "wait:2500"] + OPEN_SETTINGS[1:] + [f"tapat:desk={ai_item}", "wait:1000"]
+    first = ["window:1440x900", "wait:2500"] + OPEN_SETTINGS[2:] + [f"tapat:desk={ai_item}", "wait:1000"]
     out, rep, e, blocked = mac_pnote("m1-a", first, env, [d / "g84-m1.db", d / "ai-settings.json"])
     if e:
         return ("BLOCKED" if blocked else "FAIL"), "Mac pnote: " + e
@@ -353,7 +405,7 @@ def m3_linux_pnote():
     pic = OUT / "m3-pasted.png"
     png(pic)
     before = set(Path("/tmp").glob("mojoui-paste-*.png"))
-    log, _, _ = pnote_linux("m3-paste", db, cfg, canvas, ["wait:2500", f"clipboardimage:{pic}", "key:desk=Escape", "key:desk=ctrl+v", "wait:2500", "quit:"],
+    log, _, _ = pnote_linux("m3-paste", db, cfg, canvas, ["window:1440x900", "wait:2500", f"clipboardimage:{pic}", "key:desk=Escape", "key:desk=ctrl+v", "wait:2500", "quit:"],
                             {"XDG_RUNTIME_DIR": str(run_dir)})
     pasted = re.search(r"^PASTE: picture (\S+)", log, re.M)
     placed = re.findall(r"^PNOTE PICTURE: (media/\S+) (\d+)x(\d+)", log, re.M)
@@ -483,6 +535,9 @@ MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
+    if not set_gui():
+        print("GUI: no hidden screen and no Xvfb: the GUI parts will fail", flush=True)
+    print(f"GUI runs on {GUI_WHERE}", flush=True)
     for name in sys.argv[1:] or list(MILESTONES):
         part = None
         if "." in name:
