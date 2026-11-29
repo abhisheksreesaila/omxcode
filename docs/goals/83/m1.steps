@@ -1,0 +1,9 @@
+# goal 83 M1: the Swift bridge in examples/swiftdemo on the Mac: a plain Swift call (hello), an async Swift job streamed
+# back (Stream: five parts, then the final), each update brought by Swift waking the host (the app has no timer)
+wait:1500
+say:hello
+tap:Stream
+wait:2500
+say:ticks
+say:ticks-final
+say:wakes

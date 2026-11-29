@@ -17,7 +17,7 @@ ssh_=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=10 "$host")
 mkdir -p build/mac-ssh dist
 src=build/mac-ssh/package-src.tar.gz
 tar -czf "$src" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/web_assets.py scripts/package.sh \
-    LICENSE mojoui themes hosts "examples/$app" apple vendor fonts bridge/mac_ime.m
+    LICENSE mojoui themes hosts "examples/$app" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh
 "${ssh_[@]}" "mkdir -p $remote/data"
 scp -q -i "$key" "$src" "$host:$remote/data/"
 "${ssh_[@]}" bash -s -- "$app" "$remote" <<'REMOTE'

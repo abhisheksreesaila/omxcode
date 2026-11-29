@@ -1122,6 +1122,11 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Jam brain (map edits) | `mojoui.jam: JAM_SYSTEM, jam_prompt(map, said, waiting), parse_jam(reply, map) -> JamEdits (add_branch / react / ghost, refused whole in the web's words), apply_jam, answer_ghost, start_jam, is_jam` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
 | Agent edit take-back | `mojoui.agentedit: merge_text(after, now, before) -> Optional (three-way, refuses when the person changed those words), changed_span(before, after)` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
 | Language model in process | `mojoui.llm: Llm(gguf, gpu).chat(messages, tools) -> id, poll(id) -> TEXT / REASONING / TOOL_CALLS / DONE events, cancel(id); two sequences; prompt cache (llama.cpp library through bridge/llm_shim.cpp)` | ✅ | ❌ | ❌ | ❌ | ❌ | — |
+| Swift bridge | `mojoui.swiftbridge: swift_why(), swift_call(name, ints…), swift_text1, SwiftStream(handle).poll() -> PART/SNAP/FINAL/ERROR/END, free(); libomxswift.dylib from examples/<app>/swift (scripts/swift_bridge.sh)` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
+| Apple on-device model | `mojoui.applellm: AppleLlmCall.start(system, user, schema="") / poll() -> ASK_* / partial / answer / error / cancel(); apple_llm_why(); goal 82's BrainCall shape, provider "apple"` | ❌ | ❌ | ❌ | 🔨 | ❌ | — |
+| Apple speech analyser | `mojoui.applespeech2: analyzer_begin/feed/end/poll/free (goal 82's apple_* shape: PARTIAL/FINAL SpeechEvents), analyzer_listen (microphone in Swift); engine "analyzer"` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
+| App Intents | `mojoui.appleintents: intents_listen(), intents_next() -> IntentRequest(id, kind, text), intent_reply(id, answer), intent_run(kind, text), intents_in_bundle(); the app's own Intents.swift` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
+| On-device translation | `mojoui.appletranslate: Translation.start(source, target, text) / poll() -> ASK_* / answer / error; translation_status(source, target); installed language packs only` | ❌ | ❌ | ❌ | 🔨 | ❌ | — |
 | Speaker | `mojoui.speaker: Speaker().play(samples, rate), stop() (barge-in), playing(), first_ns(); 24 kHz mono on its own thread` | ✅ | ✅ | ❌ | 🔨 | ❌ | — |
 | Voice (text to speech) | `mojoui.voice: Voice().say(text), poll()/pump(speaker), cancel(); Kokoro-82M in process, clause by clause` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
 | Speech model: Parakeet | `mojoui.speech: SpeechModel("parakeet") (Parakeet TDT 0.6B v3 int8, onnx_asr, GPU), same transcribe()/SpeechStream` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
@@ -1186,6 +1191,31 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - Language model in process (Android): not built.
 - Language model in process (Mac (AppKit)): not built (llama.cpp has Metal; the shim is untried there).
 - Language model in process (iPhone (UIKit)): not built.
+- Swift bridge (Linux (GTK)): Apple's frameworks: every call says "macOS only" (tests/test_swiftbridge).
+- Swift bridge (Web): Apple's frameworks.
+- Swift bridge (Android): Apple's frameworks.
+- Swift bridge (Mac (AppKit)): docs/goals/83-check.py M1: tests/test_swiftbridge on the M4 (300 streams freed → 0 live, 0 bytes; a 200 KB event; stale handles), swiftdemo streamed over Swift's wakes.
+- Swift bridge (iPhone (UIKit)): not built (the dylib is macOS-only).
+- Apple on-device model (Linux (GTK)): Apple's frameworks: start() fails with the reason (tests/test_applellm).
+- Apple on-device model (Web): Apple's frameworks.
+- Apple on-device model (Android): Apple's frameworks.
+- Apple on-device model (Mac (AppKit)): built and loaded on the M4; its model answers "not ready" there (Apple Intelligence's state; docs/goals/83-check.py M2 BLOCKED), so no answer has been streamed yet.
+- Apple on-device model (iPhone (UIKit)): not built.
+- Apple speech analyser (Linux (GTK)): Apple's frameworks: begin says why (tests/test_applespeech2).
+- Apple speech analyser (Web): Apple's frameworks.
+- Apple speech analyser (Android): Apple's frameworks.
+- Apple speech analyser (Mac (AppKit)): docs/goals/83-check.py M3: four LibriSpeech clips as a microphone, WER 1/86, first words ~0.7 s, final ~0.2 s after the end, 38x real time; swiftdemo's Play clip 0/24.
+- Apple speech analyser (iPhone (UIKit)): not built.
+- App Intents (Linux (GTK)): Apple's frameworks.
+- App Intents (Web): Apple's frameworks.
+- App Intents (Android): Apple's frameworks.
+- App Intents (Mac (AppKit)): docs/goals/83-check.py M4: swiftdemo's bundle declares AddNoteIntent and SearchNotesIntent; both performed in-process reach update() and answer; the Shortcuts listing is the owner's look.
+- App Intents (iPhone (UIKit)): not built.
+- On-device translation (Linux (GTK)): Apple's frameworks: start() fails with the reason (tests/test_appletranslate).
+- On-device translation (Web): Apple's frameworks.
+- On-device translation (Android): Apple's frameworks.
+- On-device translation (Mac (AppKit)): built; on the M4 it answers which packs are there (none downloaded yet: docs/goals/83-check.py M5 BLOCKED), no translation run yet.
+- On-device translation (iPhone (UIKit)): not built.
 - Speaker (Linux (GTK)): tests/test_voice: heard on a PulseAudio null sink's monitor, silent 25 ms after stop().
 - Speaker (Web): tests/test_web_audio.py: the browser's AudioContext plays it gap-free (440 Hz at the right level), stop() flushes the page in 16 ms.
 - Speaker (Android): not built.

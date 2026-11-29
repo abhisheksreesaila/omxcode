@@ -1,0 +1,2 @@
+# the Swift bridge modules this app borrows (scripts/swift_bridge.sh; goal 83); a .swift path is the app's own Swift
+llm speech translate intents examples/swiftdemo/Intents.swift
