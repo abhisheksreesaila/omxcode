@@ -58,10 +58,10 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 
 | Feature | API | Linux (GTK) | Web | Android | Mac (AppKit) | iPhone (UIKit) | Agent (MCP) |
 |---|---|---|---|---|---|---|---|
-| Button with an icon | `Button(icon=…)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 |
-| Card tones | `Card(tone=CARD_WARN / CARD_GOOD)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
+| Button with an icon | `Button(icon=…)` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 |
+| Card tones | `Card(tone=CARD_WARN / CARD_GOOD)` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ |
 | Text tones | `Text(…).tone(TONE_WARN…)` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Quiet buttons | `style=SUBTLE / ICON_ONLY` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
+| Quiet buttons | `style=SUBTLE / ICON_ONLY` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ |
 | Lucide icon set | `Button(icon="table")…` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | In-place editor | `TextField(…).focused()` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
 | Secret field | `TextField(…).secret(), OutlinedField(secret=True): masked as typed, only its length in dumps and to agents` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 |
@@ -89,10 +89,10 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Canvas: click-through (shows only) | `Canvas(…).passthrough()` | ✅ | ❌ | ❌ | 🔨 | 🔨 | ❌ |
 | Canvas: see-through and pressable | `Canvas(…).see_through(): its alpha kept while it takes presses (the perched mascot)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
 | Overlay islands | `Overlay(base, *islands) + .pin(h, v)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 |
-| Themes on top (themes/, or yours) | `def theme(self) -> Theme` | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 |
+| Themes on top (themes/, or yours) | `def theme(self) -> Theme` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 |
 | Sentence with tappable words | `Sentence([Word(…)]) · Button(style=TOKEN)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | Inspector pages | `NavRow(…) · InspectorPage(…) (made of buttons and stacks)` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ |
-| Light and dark from the system | `def appearance(mut self, dark)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
+| Light and dark from the system | `def appearance(mut self, dark)` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ |
 | Shared data per process | `App.init_shared()` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 |
 | Toolbar button (icon over label) | `Button(style=TOOL / TOOL_ON)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | File picker | `FilePicker(title, on_pick)` | 🔨 | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -100,7 +100,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Canvas: right-click | `on_gesture: SECONDARY (event.x, y)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
 | Submenus, checked, disabled and danger items | `Submenu(…), Item(checked=, disabled=, danger=)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
 | Tooltips | `.tooltip(text)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ |
-| Icon toggle shown pressed | `Button(style=ICON_ON)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ✅ |
+| Icon toggle shown pressed | `Button(style=ICON_ON)` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ |
 | HTTP requests (effects; replies as Events) | `mojoui.http: Request.get/post_json · App.requests() · comptime HTTP` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Timers | `App.every() -> [Every(ms, msg)]` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Scroll pinned to its end | `Scroll(…, pinned=True)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
@@ -143,6 +143,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | HTTPS on Android (mojoui.http_android: the OS's HttpURLConnection through JNI from the request's worker; its TLS and trust store) | `the same Request; Android builds send https:// through AndroidTransport, http:// on sockets` | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Haptics on Android (SystemAsks.haptic: performHapticFeedback, VibrationEffect when the view's is refused) | `SystemAsks.haptic(style): light, medium, heavy, success, warning, error` | ❌ | ❌ | 🔨 | ❌ | ❌ | ❌ |
 | UIKit theme roles (a tagged view paints its role from the theme's Look: fill, corners, ring, shadow, padding, type; Card() as `card`; App.appearance from the system's light or dark) | `any .tag(role) the theme shapes · Theme.paint_native · App.appearance(dark)` | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Android theme roles (a tagged view paints its role from the theme's Look: fill, corners, ring, shadow as elevation, padding, type; the theme's fonts in the APK; Lucide icons; App.appearance from the system's light or dark) | `any .tag(role) the theme shapes · Theme.paint_native · App.appearance(dark)` | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | GitAway V2 Stage theme (themes/gitaway_v2: light and slate night, the kinds' colours, the map's and the sky's tokens, the pocket-* roles) | `gitaway_v2(dark) · gitaway_kinds(dark) · gitaway_map(dark) · gitaway_journey(dark) · gitaway_weather(dark)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
 | Pocket kit (mojoui.pocket: a phone companion's parts wearing pocket-* roles) | `PocketCard · FocusCard · KindTag · PillRow · StatusPill · PassCard · KeyValue · Callout · CheckRow · ProgressSummary · SectionLabel · PocketButton · CtaButton · IconButton · ActionRow` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
 | Map pins you tap (mojoui.mapview: MapView.hit_test, numbered pins pushed apart, a schematic ground with water, the selected pin's bubble) | `map.pin(lat, lon, number, label, tone, state) · map.pins(w, h) · map.hit_test(x, y, w, h) -> Int · map.inks(MapInks(land, water, road)) · map.water(lats, lons)` | ✅ | ✅ | 🔨 | ❌ | ✅ | ❌ |
@@ -158,6 +159,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - File drop from outside the app (Linux (GTK)): 🔨 though a check runs it: the dropfile: step builds a real GdkFileList and emits the GtkDropTarget's drop signal; a drag from a real file manager isn't driven headless.
 - File drop from outside the app (Web): 🔨 though a check runs it: drive.py's dropfile: dispatches a drop event carrying a File (no OS drag).
 - Quit hook (Web): 🔨 though a check runs it: the session's App.closing runs when it's evicted or the server stops (tried by hand: a SIGINT); no check runs it, and closing a tab doesn't end its session.
+- Android theme roles (a tagged view paints its role from the theme's Look: fill, corners, ring, shadow as elevation, padding, type; the theme's fonts in the APK; Lucide icons; App.appearance from the system's light or dark): goal 91 (D-9401–D-9405): the Android host read no theme (goal 90's Android screens: grey buttons, icon names as words). Now Mojo picks every value from the Look and MojoActivity applies it: GradientDrawable boxes (a pill's 999 clamped by Android), a ring as the stroke, the widest shadow as elevation in its colour, padding, least height, hairlines; the type scale and the nearest role's type through Inter/JetBrains Mono shipped in assets/fonts; buttons per role or style with a ripple; Lucide icons from mojoui.strokeicon (the full set through svg_spec); the page under the system bars; light/dark from uiMode, live. 91 M2/M3 read the page, a pass and the main action back from emulator screenshots. Not yet: line heights, inset highlights, the press spring (Android's ripple instead).
 - UIKit theme roles (a tagged view paints its role from the theme's Look: fill, corners, ring, shadow, padding, type; Card() as `card`; App.appearance from the system's light or dark): goal 90 (D-9306, D-9307): GTK and the web have written a theme's Look as CSS since goal 32, AppKit painted it on layers; UIKit read only the palette, which is why goal 89's iPhone screens were flat. Now a role's box (fill, continuous corners with pills clamped after layout, a 0-blur ring as the border, the widest shadow, padding, least height) and its type (the type scale, then the nearest role's font, size, weight, ink, tracking) reach UIKit; a lone grower in a row takes the free room and its siblings hug. 90 M3S reads the stage, a card and the pass back from Simulator pictures in light and dark. Not yet: line heights, dashed outlines, inset highlights.
 - Map pins you tap (mojoui.mapview: MapView.hit_test, numbered pins pushed apart, a schematic ground with water, the selected pin's bubble): goal 90: pins are numbered discs in their kind's colour (visited: a tick; selected: raised, haloed, its name in a bubble), pushed apart pairwise until none overlap (a leader back to the true place), and hit_test answers for where a pin is drawn (a 44 pt target). tests/test_mapview; 90 M3G/M3S tap a pin at the coordinates the app reports. Offline and schematic: no tiles.
 - Hold to stamp (mojoui.hold.HoldStamp: a press buzzes, half a second stamps with the finger still down, a short tap refused, a pill that fills): goal 90: the stamp ends its hold the moment it fires, because a stamp usually changes the screen under the finger and the lift may never reach the control (a stale node); that hold's lift is ignored and the next press starts afresh (tests/test_hold). Haptics on a real phone not felt yet (no phone in a hand).
@@ -408,7 +410,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `ChartView` | `mojoui/chartview.mojo` | Canvas, Canvas: pan, zoom, tap | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | agentchat, agenttiles, dashboard, maccheck, media, mxstudio, omx, omxplorer, stage, workbook |
 | `KpiView` | `mojoui/kpi.mojo` | Card tones, Text tones, Canvas | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | agentchat, agenttiles, dashboard, mxstudio, omx, omxplorer, stage |
 | `FindingCard` | `mojoui/finding.mojo` | Card tones, Text tones, Quiet buttons | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | mxstudio |
-| `Inspector` | `mojoui/inspector.mojo` | Segmented, Dropdown, Toggle, Card, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | omxplorer, ribbon |
+| `Inspector` | `mojoui/inspector.mojo` | Segmented, Dropdown, Toggle, Card, Quiet buttons | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer, ribbon |
 | `Toolbar · FormulaBar · StatusBar` | `mojoui/sheetchrome.mojo` | Toolbar button (icon over label), TextField, Text | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | kit, maccheck |
 | `Format toggles (Bold, Italic, Align…)` | `mojoui/sheetchrome.mojo` | Icon toggle shown pressed, Lucide icon set, Tooltips, Divider | 🔨 | 🔨 | ❌ | 🔨 | ❌ | ❌ | maccheck |
 | `Bottom tabs, renamed in place` | `mojoui/sheetchrome.mojo` | Button, In-place editor, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | maccheck, omxplorer |
@@ -423,15 +425,15 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Report page (KPI and chart tiles, filters)` | `mojoui/reportpage.mojo` | Grid, Card, Dropdown, Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | omxplorer |
 | `CodeBlock` | `mojoui/codeblock.mojo` | Text, Button with an icon, Clipboard, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | agentchat, agenttiles, console, consolekit, omx, stage |
 | `LogView` | `mojoui/logview.mojo` | Scroll, Text, Scroll pinned to its end | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | console, consolekit |
-| `Timeline` | `mojoui/timeline.mojo` | Text, Icon, ProgressBar, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
-| `Breadcrumbs` | `mojoui/breadcrumbs.mojo` | Button, Icon, Text, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | agentchat, agenttiles, console, consolekit, omx, stage |
-| `Chip · Badge` | `mojoui/chip.mojo` | Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
-| `ClipGrid (clips to tap, compare and pick: a poster, a title, a badge, a pick toggle; goal 71)` | `mojoui/clipgrid.mojo` | Image, Text, Button with an icon, Grid, Card | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | clips, omxplorer |
+| `Timeline` | `mojoui/timeline.mojo` | Text, Icon, ProgressBar, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
+| `Breadcrumbs` | `mojoui/breadcrumbs.mojo` | Button, Icon, Text, Quiet buttons | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | agentchat, agenttiles, console, consolekit, omx, stage |
+| `Chip · Badge` | `mojoui/chip.mojo` | Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
+| `ClipGrid (clips to tap, compare and pick: a poster, a title, a badge, a pick toggle; goal 71)` | `mojoui/clipgrid.mojo` | Image, Text, Button with an icon, Grid, Card | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | clips, omxplorer |
 | `Confirm` | `mojoui/confirm.mojo` | Button, Timers | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | consolekit |
-| `Skeleton` | `mojoui/skeleton.mojo` | VStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, consolekit, omx, stage |
-| `Markdown` | `mojoui/markdown.mojo` | Paragraph, Text, VStack, HStack, Card, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
+| `Skeleton` | `mojoui/skeleton.mojo` | VStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, consolekit, omx, stage |
+| `Markdown` | `mojoui/markdown.mojo` | Paragraph, Text, VStack, HStack, Card, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, consolekit, omx, stage |
 | `Sparkline` | `mojoui/sparkline.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, agenttiles, console, consolekit, omx, stage, widgets |
-| `Disclosure (a section that folds: a quiet header with a chevron, its body while open)` | `mojoui/disclosure.mojo` | Button with an icon, Quiet buttons, VStack | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | agentchat, agenttiles, omx, stage |
+| `Disclosure (a section that folds: a quiet header with a chevron, its body while open)` | `mojoui/disclosure.mojo` | Button with an icon, Quiet buttons, VStack | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | agentchat, agenttiles, omx, stage |
 | `VideoSource (a video file as RGBA frames: open, next, seek, read)` | `mojoui/video.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, media, omx, omxplorer, pnote |
 | `Player (a video with play/pause, a frame-accurate scrubber, the time; Space and arrows)` | `mojoui/player.mojo` | Canvas, Canvas frames (animation), Canvas: pan, zoom, tap, Canvas: keys (focus on press), Quiet buttons, Card | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | media, omxplorer |
 | `TimeSeries (numbers over time, the row nearest a time) and the line chart's time cursor` | `mojoui/timeseries.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | media, omxplorer |
@@ -482,21 +484,21 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Island card (a title island opened into a card of actions)` | `mojoui/islandcard.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Settings window (sectioned nav, search, pane; skin cards)` | `mojoui/settingswin.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Table cards (more tables on a page: a DataGrid each, Export CSV, close; SQL over the page's tables by name)` | `mojoui/tablecard.mojo` | Board: drag, resize, snap, Canvas, Card, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | omxplorer |
-| `App shell (bar, brand, nav links, page card)` | `mojoui/shell.mojo` | Text, Button, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agenttiles, console, dashboard |
-| `Page header (icon square, pill tabs, segments, tab header)` | `mojoui/header.mojo` | Text, Button, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Sidebar (heads, rows to pick, chips when compact)` | `mojoui/sidebar.mojo` | Text, Button, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console, pnote |
-| `Cards and panels (head, body, foot, stat tiles, facts)` | `mojoui/panel.mojo` | Text, Button, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Marks (hue and signal dots, status marks, hued icons)` | `mojoui/marks.mojo` | Text, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Words (quiet, strong, mono lines, hints)` | `mojoui/words.mojo` | Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Buttons (flat, primary, small looks, text actions, links, Back)` | `mojoui/buttons.mojo` | Button, Button with an icon, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Lists (split view, count line, name cells, selection bar)` | `mojoui/lists.mojo` | Text, Button, VStack, HStack, Divider, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Document (markdown and code cells, outline, three columns)` | `mojoui/document.mojo` | Text, Button, Scroll, Card, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Beacon (the one thing happening now)` | `mojoui/beacon.mojo` | Canvas, Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
+| `App shell (bar, brand, nav links, page card)` | `mojoui/shell.mojo` | Text, Button, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agenttiles, console, dashboard |
+| `Page header (icon square, pill tabs, segments, tab header)` | `mojoui/header.mojo` | Text, Button, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Sidebar (heads, rows to pick, chips when compact)` | `mojoui/sidebar.mojo` | Text, Button, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console, pnote |
+| `Cards and panels (head, body, foot, stat tiles, facts)` | `mojoui/panel.mojo` | Text, Button, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Marks (hue and signal dots, status marks, hued icons)` | `mojoui/marks.mojo` | Text, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Words (quiet, strong, mono lines, hints)` | `mojoui/words.mojo` | Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Buttons (flat, primary, small looks, text actions, links, Back)` | `mojoui/buttons.mojo` | Button, Button with an icon, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Lists (split view, count line, name cells, selection bar)` | `mojoui/lists.mojo` | Text, Button, VStack, HStack, Divider, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Document (markdown and code cells, outline, three columns)` | `mojoui/document.mojo` | Text, Button, Scroll, Card, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Beacon (the one thing happening now)` | `mojoui/beacon.mojo` | Canvas, Text, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
 | `Copy (copy row, labeled value, code panel, secret)` | `mojoui/copy.mojo` | Text, Button, Icon, VStack, HStack, Clipboard, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | console |
-| `Fields (search box, outlined field, filter chips, short field)` | `mojoui/fields.mojo` | TextField, Button, Text, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Search results (result rows, source badges, suggestions)` | `mojoui/results.mojo` | Text, Button, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
-| `Meter (meter, usage bar, chart rows)` | `mojoui/meter.mojo` | Text, ProgressBar, Canvas, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, omx, stage |
-| `Feedback (note, warning, empty state)` | `mojoui/feedback.mojo` | Text, Button, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | console |
+| `Fields (search box, outlined field, filter chips, short field)` | `mojoui/fields.mojo` | TextField, Button, Text, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Search results (result rows, source badges, suggestions)` | `mojoui/results.mojo` | Text, Button, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
+| `Meter (meter, usage bar, chart rows)` | `mojoui/meter.mojo` | Text, ProgressBar, Canvas, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, console, omx, stage |
+| `Feedback (note, warning, empty state)` | `mojoui/feedback.mojo` | Text, Button, Icon, VStack, HStack, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | console |
 | `GenUi (UI from an agent's data: 38 catalogued components, validated, drawn natively, previewed while it streams)` | `mojoui/genui.mojo` | Card, Text, Paragraph, Table, Canvas, Button, TextField, TextArea, Toggle, Checkbox, Segmented, Dropdown, Slider, Radio, DatePicker, Tabs, Grid, ProgressBar, Icon, VStack, HStack, Divider, Spacer | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ | agentchat, agenttiles, omx, stage |
 | `AgentChat (a chat on an AG-UI agent: streaming Markdown, tool stages, approvals, interrupts, suggestions, Stop, Retry, Regenerate; panel, sidebar or popup)` | `mojoui/agentchat.mojo` | Scroll pinned to its end, Card, Text, Button, TextField, Icon, Overlay, Clipboard, Arrive on a spring | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | agentchat |
 | `Rows (a DataGrid's source over plain rows of text)` | `mojoui/rowsource.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | agentchat, agenttiles, omx, stage |
@@ -536,14 +538,14 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Time lane (a log linked by time drawn under its video on the video's clock; the playhead its cursor; tap to seek)` | `mojoui/timelane.mojo` | Canvas, Canvas: pan, zoom, tap | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer |
 | `Spring (a value that settles like a spring, stepped by display frames)` | `mojoui/spring.mojo` | Canvas frames (animation) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | agentchat, agenttiles, livetiles, omx, omxplorer, pnote, stage |
 | `Video card work (Analyze / Make a reel / Edit for media cards: one analysis path, progress on the card, the editor given its rows)` | `mojoui/videocard.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
-| `Document set (a folder of PDFs as one card: page through files, the fields to read as labels (data), Read → a table of fields per file; a linked row shows its file with the chosen field marked)` | `mojoui/documentset.mojo` | Canvas, Canvas: pan, zoom, tap, Card, TextField, Dropdown, Quiet buttons, ProgressBar | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | omxplorer |
+| `Document set (a folder of PDFs as one card: page through files, the fields to read as labels (data), Read → a table of fields per file; a linked row shows its file with the chosen field marked)` | `mojoui/documentset.mojo` | Canvas, Canvas: pan, zoom, tap, Card, TextField, Dropdown, Quiet buttons, ProgressBar | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer |
 | `Folder jobs (a folder opened and read off the UI thread: OCR every page, fields by geometry, the fields' table card)` | `mojoui/documentjobs.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Ask → SQL (JOIN LINKED: the joins the sheet's key links imply; an answer's lineage, so its rows follow like its source's; questions taught with their SQL)` | `mojoui/asksql.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Pack PDF (a title and pages of blocks: facts, words, a table, a PDF page or a video frame with boxes marked; HTML printed to PDF by Chromium)` | `mojoui/packpdf.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Telemetry lanes (many channels of a recording as stacked lanes on one clock: families from column names, one cursor with a dot and value per channel, event marks, spec lines; Raw/Smoothed on a track card)` | `mojoui/telemetrychart.mojo` | Canvas, Canvas: pan, zoom, tap | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer |
 | `Signal steps (unwrap angles, centred smoothing, on/off steps with hysteresis, peaks, a chart's span)` | `mojoui/signal.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Export pack (per item a PDF and a video clip, faces blurred, a caption burned in: one job)` | `mojoui/pack.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
-| `Stage (one screen for a counter or a tablet: a top bar, the passive left, the raised stage and its chat bar in the centre, the live right; the sides shaded; a phone stacks it; clock, labels, cards, Live rows that keep their widget and ease in when a tile leaves the stage, avatars with the active one ringed, pills)` | `mojoui/stage.mojo` | Text, Button, Icon, TextField, VStack, HStack, Scroll, Canvas, Themes on top (themes/, or yours) | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 | omx, stage |
+| `Stage (one screen for a counter or a tablet: a top bar, the passive left, the raised stage and its chat bar in the centre, the live right; the sides shaded; a phone stacks it; clock, labels, cards, Live rows that keep their widget and ease in when a tile leaves the stage, avatars with the active one ringed, pills)` | `mojoui/stage.mojo` | Text, Button, Icon, TextField, VStack, HStack, Scroll, Canvas, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | omx, stage |
 
 Run by a check of its own on that host (not through RUN_ON's examples):
 
@@ -566,12 +568,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 259 | 16 | 5 |
-| Web | 196 | 53 | 31 |
-| Android | 27 | 110 | 143 |
-| Mac (AppKit) | 21 | 215 | 44 |
-| iPhone (UIKit) | 23 | 176 | 81 |
-| Agent (MCP) | 67 | 80 | 133 |
+| Linux (GTK) | 259 | 16 | 6 |
+| Web | 196 | 53 | 32 |
+| Android | 28 | 140 | 113 |
+| Mac (AppKit) | 21 | 215 | 45 |
+| iPhone (UIKit) | 23 | 176 | 82 |
+| Agent (MCP) | 67 | 80 | 134 |
 
 ## Inside one app, not components yet (the debt)
 

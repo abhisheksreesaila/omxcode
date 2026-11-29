@@ -72,6 +72,9 @@ def m1():
                       ("appearance", "tells the app light or dark")):
         if want not in src:
             problems.append(f"android.mojo doesn't {why} ({want})")
+    r = run(["pixi", "run", "mojo", "run", "-I", ".", "tests/test_strokeicon.mojo"], 900)  # (added after review, D-9407)
+    if "STROKEICON TESTS PASS" not in r.stdout:
+        problems.append("tests/test_strokeicon: " + tail(r.stdout + r.stderr))
     if "createFromAsset" not in java:
         problems.append("MojoActivity loads no font from the APK's assets")
     for ex in ("trips", "hello", "phonecheck"):
@@ -273,7 +276,13 @@ def m3():
 
 def m4():
     problems, facts = [], []
+    import headless  # (goal 84's M4A runs goal 7's GTK comparisons: they need the display a full run had started, D-9407)
+    headless.ensure()
     for goal, ms in (("84", ["M4A"]), ("90", ["M3A"]), ("88", ["M1"])):
+        for _ in range(60):  # (the previous check's emulator may still be shutting down: theirs refuse to share one)
+            if emulator_free():
+                break
+            time.sleep(2)
         r = run(["pixi", "run", "python", f"docs/goals/{goal}-check.py", *ms], 5400)
         for line in (r.stdout or "").splitlines():
             m = re.match(r"^(M\w+): (PASS|FAIL|BLOCKED)\b(.*)", line)

@@ -353,7 +353,7 @@ struct AndroidHost[A: App](Movable):
         if node.hint != "":
             bmp = self.icon_bitmap(node.hint, glyph, icon_ink if icon_ink != 0 else ink)
         if (style == ICON_ONLY or style == ICON_ON) and node.hint != "":
-            self.set_text(b, "")  # (its title is its accessible name: the content description below)
+            self.set_text(b, "")
             pad_h = pad_v
         var fam = self.jni.string(family)
         _ = self.jni.call(self.activity, ACTIVITY, "styleButton",
@@ -375,7 +375,8 @@ struct AndroidHost[A: App](Movable):
         var bmp = self.icon_bitmap(name, size if size > 0 else 24, up if up != 0 else self.pal.ink)
         _ = self.jni.call(v, "android/widget/ImageView", "setImageBitmap", "(Landroid/graphics/Bitmap;)V", [bmp])
         self.jni.drop(bmp)
-        self.describe(v, name)
+        ref n = self.rt.shown.nodes[i]
+        self.describe(v, n.name if n.name != "" else name)  # (its tag when it has one: the tests' hook, as every other view)
 
     # ---------- building ----------
 
@@ -394,7 +395,6 @@ struct AndroidHost[A: App](Movable):
                 "TextAppearance_DeviceDefault_Large" if node.style == TITLE or node.style == HEADLINE else "TextAppearance_DeviceDefault")
             _ = self.jni.call(v, "android/widget/TextView", "setTextAppearance", "(I)V", [self.jni.static_int("android/R$style", look)])
             self.set_text(v, node.text)
-            _ = self.jni.call(v, "android/widget/TextView", "setGravity", "(I)V", [CENTERED])
             var size = 16.0
             if node.style == TITLE:
                 size = 28.0
@@ -596,6 +596,8 @@ struct AndroidHost[A: App](Movable):
             _ = self.jni.call(v, "android/view/View", "setMinimumWidth", "(I)V", [self.dp(node.min_w)])
         if node.name != "" and node.kind != SLIDER and node.kind != PROGRESS and node.kind != IMAGE and node.kind != ICON:
             self.describe(v, node.name)
+        if node.kind == BUTTON and self.skinned and not self.look.is_none() and node.hint != "" and (node.style == ICON_ONLY or node.style == ICON_ON):
+            self.describe(v, node.text)  # (it shows only its icon: its title is its accessible name, as UIKit's label; D-9408)
         self.widgets[i] = self.jni.keep(v)
         if shown != 0:  # (its box goes in the parent; the label stays the node's widget, for patches)
             self.jni.drop(v)
@@ -773,6 +775,9 @@ struct AndroidHost[A: App](Movable):
                 continue
             if p.op == SET_TEXT and kind == ICON:
                 self.set_icon(v, p.node, p.text, self.rt.shown.nodes[p.node].size)
+            elif p.op == SET_TEXT and kind == BUTTON and self.skinned and not self.look.is_none() and self.rt.shown.nodes[p.node].hint != "" and (
+                    self.rt.shown.nodes[p.node].style == ICON_ONLY or self.rt.shown.nodes[p.node].style == ICON_ON):
+                self.describe(v, p.text)  # (an icon button shows no words: its title is its accessible name, as at build)
             elif p.op == SET_TEXT and (kind == TEXT or kind == BUTTON or kind == TOGGLE or kind == DATE):
                 self.set_text(v, p.text)
             elif p.op == SET_TEXT and (kind == FIELD or kind == TEXTAREA):

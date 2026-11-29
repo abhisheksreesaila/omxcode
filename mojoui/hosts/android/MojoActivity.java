@@ -434,15 +434,16 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     /** A role's box on a view: fill, corners, ring or outline, one soft shadow (elevation in the shadow's colour), hairlines along its top or bottom. */
     public void paintBox(View v, int fill, float radius, int ring, float ringW, boolean dashed, float elevation, int shadow, int lineTop, int lineBottom) {
         Drawable bg = shape(fill, radius, ring, ringW, dashed);
-        if (lineTop != 0 || lineBottom != 0) {
-            GradientDrawable top = new GradientDrawable(); top.setColor(lineTop != 0 ? lineTop : Color.TRANSPARENT);
-            GradientDrawable bottom = new GradientDrawable(); bottom.setColor(lineBottom != 0 ? lineBottom : Color.TRANSPARENT);
-            LayerDrawable l = new LayerDrawable(new Drawable[] { top, bottom, bg });
-            int hair = (int) Math.max(1, px(1) / 2);  // (a hairline: one device pixel at least)
-            l.setLayerInset(0, 0, 0, 0, 0);
-            l.setLayerInset(1, 0, 0, 0, 0);
-            l.setLayerInset(2, 0, lineTop != 0 ? hair : 0, 0, lineBottom != 0 ? hair : 0);
-            if (lineTop == 0) l.setLayerInset(0, 0, 0, 0, 0);
+        if (lineTop != 0 || lineBottom != 0) {  // (one layer per hairline, its own edge's height: a tab bar's top rule, a row's bottom rule)
+            int hair = (int) Math.max(1, px(1) / 2);
+            java.util.ArrayList<Drawable> layers = new java.util.ArrayList<>();
+            layers.add(bg);
+            if (lineTop != 0) { GradientDrawable t = new GradientDrawable(); t.setColor(lineTop); layers.add(t); }
+            if (lineBottom != 0) { GradientDrawable b = new GradientDrawable(); b.setColor(lineBottom); layers.add(b); }
+            LayerDrawable l = new LayerDrawable(layers.toArray(new Drawable[0]));
+            int k = 1;
+            if (lineTop != 0) { l.setLayerGravity(k, Gravity.TOP | Gravity.FILL_HORIZONTAL); l.setLayerHeight(k, hair); k++; }
+            if (lineBottom != 0) { l.setLayerGravity(k, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL); l.setLayerHeight(k, hair); }
             bg = l;
         }
         v.setBackground(bg);

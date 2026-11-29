@@ -141,7 +141,8 @@ def step(s, scale):
     verb, _, rest = s.partition(":")
     if verb == "tap":
         title, _, nth = rest.partition("@")
-        button = find("Button", lambda n: n["text"] == title, int(nth or 0))  # (waits for a late screen)
+        # (by its words; an icon-only button shows none, so by its accessible name, as a screen reader finds it: goal 91, D-9408)
+        button = find("Button", lambda n: n["text"] == title or (n["text"] == "" and n["desc"] == title), int(nth or 0))  # (waits for a late screen)
         before = [n["text"] for n in nodes(dump())]
         tap(button)
         landed(before)

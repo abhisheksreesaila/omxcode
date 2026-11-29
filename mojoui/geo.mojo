@@ -19,6 +19,7 @@
 
 from std.math import sin, cos, sqrt, pi, asin, atan2
 from mojoui.timeseries import TimeSeries
+from mojoui.maths import cos_apart
 from mojoui.videotable import VideoTable
 
 comptime EARTH_M = 6371008.8  # mean earth radius (haversine)
@@ -65,8 +66,8 @@ struct NadirCamera(Copyable, Movable, ImplicitlyCopyable):
         var right = (px - Float64(self.width) / 2) * g
         var fwd = (Float64(self.height) / 2 - py) * g
         var h = _rad(pose.heading_deg)
-        var east = right * cos(h) + fwd * sin(h)
-        var north = -right * sin(h) + fwd * cos(h)
+        var east = right * cos_apart(h) + fwd * sin(h)  # (cos_apart: kept apart from sin for Android, D-9403)
+        var north = -right * sin(h) + fwd * cos_apart(h)
         return (pose.lat + north / self.m_per_deg_lat, pose.lon + east / self.m_per_deg_lon)
 
     def to_pixel(self, pose: Pose, lat: Float64, lon: Float64) -> Tuple[Float64, Float64]:
@@ -75,8 +76,8 @@ struct NadirCamera(Copyable, Movable, ImplicitlyCopyable):
         var north = (lat - pose.lat) * self.m_per_deg_lat
         var east = (lon - pose.lon) * self.m_per_deg_lon
         var h = _rad(pose.heading_deg)
-        var right = east * cos(h) - north * sin(h)
-        var fwd = east * sin(h) + north * cos(h)
+        var right = east * cos_apart(h) - north * sin(h)
+        var fwd = east * sin(h) + north * cos_apart(h)
         return (right / g + Float64(self.width) / 2, Float64(self.height) / 2 - fwd / g)
 
 

@@ -4,6 +4,12 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-11-29: Goal 91: Android wears the theme (branch goal-91-android-look, from 9114b428)
+- **Setup.** Owner: "style it for android." Goal 90's trips ran on the Android emulator unstyled (grey buttons, centred text, icon names as words). The Android host gains UIKit's theme-role painting (D-9306): Mojo picks values from the Look, MojoActivity applies them.
+- **Worked.** `scripts/check 91` M1–M3 PASS: fonts in the APK, Lucide icons, roles painted; light and dark on the emulator read back from screenshots (page #F5F5F7 / #161618, the pass and the main action in their fills, an icon on every tab, the title at the left), with the flow intact (weather 200, tabs, a stamp).
+- **Broke, then fixed.** `no libcall available for fsincos`: a fused sin/cos the Android target can't lower; the build succeeds and the pair comes out wrong. It made goal 90's Android sunrise wrong (05:52, no arc). Writing cos as sin(x+π/2) got folded back; an out-of-line cos (`mojoui.maths.cos_apart`) fixed it; the IR named `sun_times` (D-9403). Icons missing from Personal Note's Lucide subset drew blank: strokeicon now reads the full set (D-9405).
+- **Not done.** No physical Android phone; the press spring is Android's ripple. Report: docs/goals/91-report.md.
+
 ## 2026-11-29: Goal 90: the flagship iPhone-first GitAway Pocket Companion (main, from f17f034c)
 - **Setup.** Owner, after goal 89's pictures: "looks basic: it proved the point rather than building the real app"; "don't confuse mobile apps with web apps"; iPhone-first, GitAway's exact V2 Stage look, planning as the phone's #1 tool. `examples/trips` became a four-tab companion (Today, Plan, Map, Pack); everything it needed went into `mojoui/` and `themes/` first. Contract `docs/goals/90.md`, proof `docs/goals/90-check.py` (run directly: the GPU guard refuses while dictation holds GPU 0, D-9212).
 - **Why goal 89 looked plain.** UIKit drew no theme roles at all: GTK and the web got a theme's Look as CSS, the Mac as layers, the iPhone only the palette. Now UIKit paints roles (fill, continuous corners, rings, shadows, padding, type) and follows the system's light or dark (D-9306, D-9307).
