@@ -56,7 +56,7 @@ from mojoui.settingswin import SettingsForm, FormRow, ROW_CHOICE, ROW_FIELD, ROW
 from mojoui.aisettings import AiSettings, BrainCall, save_settings, has_key, forget_key, find_claude, key_store, key_state, ASK_RUNNING, ASK_DONE, ASK_FAILED
 from mojoui.secrets import SecretPresence, KEY_SAVED, KEY_NONE, KEY_UNKNOWN
 from mojoui.applellm import APPLE_PROVIDER, APPLE_LABEL, apple_llm_why
-from mojoui.jam import JAM_SYSTEM, JAM_SCHEMA, parse_jam, apply_jam, jam_prompt, jam_ghosts, is_jam, answer_ghost, start_jam, JamEdits
+from mojoui.jam import JAM_SYSTEM, jam_schema, parse_jam, apply_jam, jam_prompt, jam_ghosts, is_jam, answer_ghost, start_jam, JamEdits
 from mojoui.agentedit import merge_text, changed_span
 from mojoui.files import config_dir
 from mojoui.dictation import model_on_disk
@@ -5211,7 +5211,7 @@ struct WebShell(Movable):
             self.jam_fault = String(e)
             return
         self.jam_retried = False
-        self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user, JAM_SCHEMA))
+        self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user, jam_schema(self.jam_doc)))
         self.ai_call_for = "jam"
         print("PNOTE JAM: asked words=" + said, flush=True)
         _ = self.ai_tick()
@@ -5225,7 +5225,7 @@ struct WebShell(Movable):
             if not self.jam_retried:
                 self.jam_retried = True
                 self.jam_user += "\n\nYour last answer was rejected: " + String(e) + " Answer again, fixing that. JSON only."
-                self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user, JAM_SCHEMA))
+                self.ai_calls.append(BrainCall.start(AiSettings.load(config_dir("pnote")), JAM_SYSTEM, self.jam_user, jam_schema(self.jam_doc)))
                 self.ai_call_for = "jam"
                 return
             self.jam_fault = String(e)

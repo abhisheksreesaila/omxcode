@@ -225,10 +225,13 @@ def m1_mac_brain():
     if "applebrain: unavailable" in out:
         return "BLOCKED", "the Mac's model can't answer: " + re.search(r"applebrain: unavailable.*", out).group(0)
     t = re.search(r"^applebrain test: ([\d.]+) s (.*)$", out, re.M)
-    j = re.search(r"^applebrain jam: ([\d.]+) s (\d+) edits (.*)$", out, re.M)
+    j = re.search(r"^applebrain jam turns: (\d+) / (\d+) accepted, slowest ([\d.]+) s", out, re.M)
+    first = re.search(r"^applebrain jam: [\d.]+ s (\d+) edits (.*)$", out, re.M)
     if "applebrain: ok" not in out or not t or not j:
         return "FAIL", "Mac: " + tail(out)
-    return "PASS", f"Mac, Apple's on-device model through BrainCall: Test answered in {float(t.group(1)):.2f} s ({t.group(2)[:40]}); a Jam turn guided by JAM_SCHEMA in {float(j.group(1)):.2f} s, {j.group(2)} edits mojoui.jam accepted: {j.group(3)[:160]}"
+    return "PASS", (f"Mac, Apple's on-device model through BrainCall: Test answered in {float(t.group(1)):.2f} s ({t.group(2)[:40]}); "
+                    f"{j.group(1)}/{j.group(2)} Jam turns guided by jam_schema(map) passed mojoui.jam's rules, slowest {float(j.group(3)):.1f} s; "
+                    f"the first: {first.group(2)[:140] if first else '?'}")
 
 
 def m1_mac_pnote():

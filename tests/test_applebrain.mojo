@@ -1,7 +1,7 @@
 # pnote's brain with provider "apple" (goal 84): mojoui.aisettings.BrainCall through Apple's on-device model
 # (mojoui.applellm, the Swift bridge). Settings: "apple" is valid, needs no key, counts as local. Linux (and a Mac
 # without the bridge): the call fails at once with a sentence, never a crash. A Mac with the bridge and Apple
-# Intelligence on: Settings → AI's Test ("ping") answers, and a Jam turn guided by JAM_SCHEMA comes back as edits that
+# Intelligence on: Settings → AI's Test ("ping") answers, and a Jam turn guided by jam_schema(map) comes back as edits that
 # mojoui.jam's own parser accepts against the map.
 # Prints `applebrain test: <seconds> s <answer>`, `applebrain jam: <seconds> s <n> edits <wire>`, `applebrain: ok` (or
 # `applebrain: unavailable <why>` and exit 3 when the Mac's model can't answer: Apple Intelligence off, not ready).
@@ -10,7 +10,7 @@ from std.sys import CompilationTarget
 from mojoui.aisettings import AiSettings, BrainCall, ASK_RUNNING, ASK_DONE, ASK_FAILED
 from mojoui.applellm import APPLE_PROVIDER, APPLE_LABEL, apple_llm_why
 from mojoui.swiftbridge import swift_pump
-from mojoui.jam import JAM_SYSTEM, JAM_SCHEMA, jam_prompt, parse_jam
+from mojoui.jam import JAM_SYSTEM, JAM_SCHEMA, jam_schema, jam_prompt, parse_jam
 from mojoui.json import Json
 from mojoui import libc
 
@@ -31,7 +31,12 @@ def main() raises:
     s.validate()  # (no raise: "apple" is one of the known providers)
     assert_true(s.is_local(), "the on-device model counts as local: nothing leaves, no key")
     assert_equal(s.label(), APPLE_LABEL)
-    _ = Json.parse(JAM_SCHEMA)  # (the schema is JSON)
+    _ = Json.parse(JAM_SCHEMA)  # (the schemas are JSON)
+    var schema = jam_schema(MAP)
+    var sj = Json.parse(schema)
+    assert_true(schema.find('"food"') > 0 and schema.find('"n12"') > 0, "the map's ids and the new ids are the anchors")
+    assert_equal(jam_schema("not json"), String(JAM_SCHEMA), "an unreadable map: the open schema")
+    _ = sj.kind(0)
     var why = apple_llm_why()
     comptime if not CompilationTarget.is_macos():
         assert_true(why != "", "Linux says why")
@@ -50,14 +55,32 @@ def main() raises:
     var st = _wait(t, 60)
     assert_equal(st, ASK_DONE, "Test answered: " + t.error)
     print("applebrain test:", t.seconds(), "s", t.answer.strip())
-    var user = jam_prompt(MAP, "we should go to the tram twenty eight and eat pasteis de nata in Belem", List[String]())
-    var j = BrainCall.start(s, JAM_SYSTEM, user, JAM_SCHEMA)
-    st = _wait(j, 90)
-    assert_equal(st, ASK_DONE, "Jam answered: " + j.error)
-    var edits = parse_jam(j.answer, MAP)  # (raises with the web's words when an edit breaks a rule)
-    assert_true(len(edits.edits) > 0, "at least one edit: " + j.answer)
-    print("applebrain jam:", j.seconds(), "s", len(edits.edits), "edits", edits.wire())
-    var c = BrainCall.start(s, JAM_SYSTEM, user, JAM_SCHEMA)
+    var said: List[String] = [
+        "we should go to the tram twenty eight and eat pasteis de nata in Belem",
+        "I want a day trip to Sintra and the Pena palace, maybe Cascais beach too",
+        "for food grilled sardines and a fado dinner in Alfama",
+        "the Gulbenkian museum and the tile museum sound good",
+        "we need a hotel near Baixa and a Lisboa card for transport",
+    ]
+    var accepted = 0
+    var worst = 0.0
+    for k in range(len(said)):  # (five turns: a model's answer varies, so one lucky answer proves little)
+        var user = jam_prompt(MAP, said[k], List[String]())
+        var j = BrainCall.start(s, JAM_SYSTEM, user, schema)
+        st = _wait(j, 90)
+        assert_equal(st, ASK_DONE, "Jam answered: " + j.error)
+        worst = max(worst, j.seconds())
+        try:
+            var edits = parse_jam(j.answer, MAP)  # (raises with the web's words when an edit breaks a rule)
+            if len(edits.edits) > 0:
+                accepted += 1
+            print("applebrain jam:", j.seconds(), "s", len(edits.edits), "edits", edits.wire())
+        except e:
+            print("applebrain jam refused:", j.seconds(), "s", String(e), "|", j.answer)
+    print("applebrain jam turns:", accepted, "/", len(said), "accepted, slowest", worst, "s")
+    assert_equal(accepted, len(said), "every guided Jam turn passes mojoui.jam's rules")
+    var user = jam_prompt(MAP, said[0], List[String]())
+    var c = BrainCall.start(s, JAM_SYSTEM, user, schema)
     _ = swift_pump(50)
     c.cancel()
     assert_equal(c.state, ASK_FAILED, "a cancelled call is over")

@@ -285,6 +285,36 @@ def parse_jam(raw: String, map_doc: String) raises -> JamEdits:
     return out^
 
 
+def jam_schema(map_doc: String) -> String:
+    """(goal 84) JAM_SCHEMA with the ids filled in from the map: parent_id and node_id one of the map's own ids or the new
+    ids n1…n12 an answer may give its branches, id one of those new ids. Guided generation then can't name a node that
+    doesn't exist (Apple's model invented "tram_28" with the open schema, and parse_jam refused the whole answer); the
+    answer is still judged by parse_jam (a new id used before it is made is refused as any brain's). JAM_SCHEMA when the
+    map can't be read."""
+    var ids = List[String]()
+    try:
+        var m = Json.parse(map_doc)
+        var nodes = m.get(0, "nodes")
+        if nodes >= 0 and m.kind(nodes) == J_ARRAY:
+            for k in range(m.size(nodes)):
+                ids.append(_id_text(m, m.get(m.at(nodes, k), "id")))
+    except:
+        return String(JAM_SCHEMA)
+    if len(ids) == 0:
+        return String(JAM_SCHEMA)
+    var fresh = String("")
+    for k in range(1, MAX_EDITS + 1):
+        fresh += (", " if k > 1 else "") + json_string("n" + String(k))
+    var known = String("")
+    for i in range(len(ids)):
+        known += (", " if i > 0 else "") + json_string(ids[i])
+    var anchor = '{"type": "string", "enum": [' + known + ", " + fresh + "]}"
+    return ('{"type": "object", "properties": {"edits": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {'
+            + '"op": {"type": "string", "enum": ["add_branch", "react", "ghost"]}, "parent_id": ' + anchor + ', "node_id": ' + anchor
+            + ', "text": {"type": "string"}, "emoji": {"type": "string"}, "id": {"type": "string", "enum": [' + fresh + ']}'
+            + ', "vote": {"type": "string", "enum": ["up", "down"]}, "reason": {"type": "string"}, "why": {"type": "string"}}, "required": ["op"]}}}, "required": ["edits"]}')
+
+
 def jam_prompt(map_doc: String, transcript: String, waiting: List[String]) raises -> String:
     """The user message for the brain (build_user_prompt): the map's outline, the suggestions still waiting, the words."""
     var m = Json.parse(map_doc)
