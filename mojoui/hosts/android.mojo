@@ -367,8 +367,12 @@ struct AndroidHost[A: App](Movable):
             _ = self.jni.call(b, "android/widget/TextView", "setGravity", "(I)V", [GRAVITY_START | CENTER_V])
         if (style == ICON_ONLY or style == ICON_ON) and min_h > 0:  # (an icon button: as wide as it is high, as UIKit's)
             _ = self.jni.call(b, "android/widget/TextView", "setMinWidth", "(I)V", [self.dp(Int(min_h))])
-            _ = self.jni.call(b, "android/widget/TextView", "setPadding", "(IIII)V", [0, 0, 0, 0])
-            _ = self.jni.call(b, "android/widget/TextView", "setGravity", "(I)V", [CENTERED])
+            # (Android draws a leading icon at the left padding, and with no words there's nothing to centre it with: the
+            # padding is half the room the icon leaves, so it sits in the middle of the round button; review round 2)
+            var side = self.dp(max(Int(min_h) - glyph, 0)) // 2
+            _ = self.jni.call(b, "android/widget/TextView", "setCompoundDrawablePadding", "(I)V", [0])
+            _ = self.jni.call(b, "android/widget/TextView", "setPadding", "(IIII)V", [side, 0, 0, 0])
+            _ = self.jni.call(b, "android/widget/TextView", "setGravity", "(I)V", [GRAVITY_START | CENTER_V])
 
     def set_icon(mut self, v: Int, i: Int, name: String, size: Int):
         var up = self.role_ink(i)

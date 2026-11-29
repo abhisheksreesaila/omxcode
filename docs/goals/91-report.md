@@ -1,7 +1,7 @@
 # Goal 91 report: Android wears the theme (2026-11-29)
 
 Base 9114b428 (goal 90), branch `goal-91-android-look`, worktree `../mojo-ui-g91`. Contract: `docs/goals/91.md`.
-Proof: `scripts/check 91` (`docs/goals/91-check.py`). Decisions D-9401–D-9408.
+Proof: `scripts/check 91` (`docs/goals/91-check.py`). Decisions D-9401–D-9409.
 
 **The ask (owner):** "go ahead and style it for android." Goal 90's trips app ran on the Android emulator but looked
 unstyled. The app is unchanged; the Android host learned the theme.
@@ -12,7 +12,7 @@ unstyled. The app is unchanged; the Android host learned the theme.
 | M2 trips on the emulator, light | PASS | page (245,245,247) = #F5F5F7; the flight pass and the main action in #1D1D1F; no icon names as words; the title at the left; an icon on every tab; weather 200, a tab change, a stamp |
 | M3 trips on the emulator, dark | PASS | page (22,22,24) = #161618; the pass #2D2D31, the action #F5F5F7; words lighter than the page |
 | M4 Nothing older broke | PASS | goal 84 M4A (phonecheck on Android, and goal 7's hello/gallery/todo/layout against GTK: unskinned apps unchanged), goal 90 M3A (trips' Android flow: real location, haptics, packing restored after a force-stop), goal 88 M1 |
-| M5 Report and review | PASS | this report, EXPERIMENTS.md, D-9401–D-9408, components.md (new row: Android theme roles ✅), review below |
+| M5 Report and review | PASS (with the review line below) | this report, EXPERIMENTS.md, D-9401–D-9409, components.md (new row: Android theme roles ✅) |
 
 ![Before (goal 90), Android light, Android dark, the iPhone Simulator](91/before-after.png)
 
@@ -49,7 +49,16 @@ its words back; ICON views lost their tag; svg_spec had no test; geo kept a same
 then failed on the checker's own setup: no headless display for goal 7's GTK runs, and one check's emulator still shutting
 down when the next began). All fixed; M4 then found the icon button with no accessible name. M1–M4 re-run: PASS.
 
+## Review round 2 (PASS)
+A fresh reviewer verified each round-1 fix, the hairline layers (API 23 calls, minSdk 29), that `tap:`'s accessible-name
+match can't hit an unintended button (only themed icon-only buttons show no words), and the tag/name trade (D-9408). Its
+should-fixes: the round locate button's icon sat at its left edge (now centred, D-9409); the report read as reviewed before
+it was; no pixel assert pins the hairlines (stated below).
+
 ## Honest limits
+- Hairlines are proven only by a screenshot (the tab bar's 1 px top rule); no check asserts their colour.
+- `scripts/check 91 M2 M3` in one run can fail M3 with "emulator didn't boot": M2 stops its emulator and the next cold
+  boot sometimes takes over five minutes here. Each passes run on its own (the last runs: M2 then M3 separately, PASS).
 - No physical Android phone: the emulator (Android 16, x86_64) only.
 - Android's ripple stands in for omxqua's press spring; line heights and inset highlights aren't painted (as on UIKit).
 - Shadows are Android elevation (one shadow, lit from above), not the CSS shadow's exact blur.
@@ -65,4 +74,4 @@ down when the next began). All fixed; M4 then found the icon button with no acce
 - docs/components.md raises only the new "Android theme roles" row; older rows that are detected from host source
   (Lucide icon set, Text tones) still show Android ❌.
 
-Reviewer: pending
+Reviewer: PASS (a fresh Claude reviewer, round 2, over 9114b428..0b54548d; round 1 NEEDS WORK, fixed in D-9407, D-9408; Neon wasn't available: Antigravity's quota was spent)
