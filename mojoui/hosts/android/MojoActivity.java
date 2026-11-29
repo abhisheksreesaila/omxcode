@@ -167,6 +167,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     private final Runnable locateTimeout = new Runnable() { public void run() { gaveUp(); } };
     static final int LOCATE_REQUEST = 89;
     static final long LOCATE_MS = 20000;
+    static final long LAST_KNOWN_MAX_MS = 10 * 60 * 1000;  // (an older last-known fix isn't "where you are")
 
     public void locate(int msg) {
         if (locateMsg != 0) located(null, "another location ask took over");
@@ -175,6 +176,8 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                 && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             Log.i(TAG, "LOCATE: asking for the permission");
+            fx.removeCallbacks(locateTimeout);  // (the 20 s promise holds while the dialog waits, too: review round 2)
+            fx.postDelayed(locateTimeout, LOCATE_MS);
             requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, LOCATE_REQUEST);
             return;
         }
@@ -193,7 +196,8 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         for (String p : new String[] { LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER }) {
             try {
                 Location l = lm.getLastKnownLocation(p);
-                if (l != null && (best == null || l.getElapsedRealtimeNanos() > best.getElapsedRealtimeNanos())) best = l;
+                boolean fresh = l != null && (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000 <= LAST_KNOWN_MAX_MS;
+                if (fresh && (best == null || l.getElapsedRealtimeNanos() > best.getElapsedRealtimeNanos())) best = l;
             } catch (SecurityException | IllegalArgumentException e) { /* that provider isn't ours to read */ }
         }
         return best;

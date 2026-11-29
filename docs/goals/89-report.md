@@ -48,7 +48,10 @@ Pictures (`docs/goals/89/`): GTK and the web `{gtk,web}-{days,map,map-far,far,we
   an icon; a two-line caption inside a row is clipped; text is centred where GTK and UIKit lead (UIKit got this in
   D-9110, Android hasn't). Functional, not yet at the iPhone's polish.
 - Location is one fix per ask (no tracking); GTK and the Mac have no location (honest answers).
-- Android's `stream()` hands SSE over at the end, as Apple's does.
+- Android's `stream()` hands SSE over at the end, as Apple's does; HttpURLConnection has no PATCH (it comes back as an
+  error); a page reloaded mid-locate leaves the app on "Finding you…" until the next tap.
+- A last-known fix counts only when under 10 minutes old; on Android the 20 s limit also covers an unanswered permission
+  dialog (review round 2).
 - Every Android app's manifest now lists location and vibrate permissions (the template is shared); a per-app list is
   later work.
 - `scripts/check` refused (the resident dictation service holds 4.6 GB of GPU 0); the checker ran directly (D-9212).
@@ -62,4 +65,4 @@ platforms' own location and network stacks with no WebView. What GitAway still n
 API on gitaway.me for trips and stops (the trip is a sample in the source today), sign-in (goal 86's passkeys), map
 tiles on phones (`mojoui.tripmap` exists on the desktop), Android's host polish above, and a run on the owner's phones.
 
-__REVIEWER__
+Reviewer: PASS (a fresh reviewer, round 2, over 0faa03cc..26663ab2; round 1 NEEDS WORK: an unconditional JNI detach, locate answers re-entering or dropped, a superseded Android ask, a body on GET, fixed in D-9216; round 2's two Android should-fixes applied after it, D-9217, M4A re-run PASS)
