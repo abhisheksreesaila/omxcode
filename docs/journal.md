@@ -2150,3 +2150,13 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - 82-c dictation test + analyzer: crash bisected to a three-way interaction (D-8813), ~40 min, time-boxed.
 - Review: round 1 NEEDS WORK (mic stop race, intent-answer lock, nested run loop in apps, looser checks) → fixed (D-8814); full check M1 M3 M4 M6 PASS, M2 M5 BLOCKED; round 2 NEEDS WORK only for M2 unrun. Report docs/goals/83-report.md.
 - Owner enabled Apple Intelligence. M2's first rerun: Mac PASS, Linux TIMEOUT (another session's goal-79 run held the build lock 30+ min; the 600 s limit counts the wait). Linux test alone after the lock: unavailable-here as expected. Full `scripts/check 83 M2` rerun: PASS (first part 1.3 s, guided JSON, swiftdemo). M5 Mac half rerun directly: still no pack installed, BLOCKED (D-8815).
+
+## 2026-11-29 goal 84 — the Swift bridge in pnote, paste files, keyring
+- goal-84 from origin/main b03d81c9; goal 83 merged (conflicts in logs and scripts/check only); diffs from docs/swift-bridge.md applied cleanly.
+- Keyring presence: the test's "woke the pipe" failed until the pollfd list was kept alive past poll() (Mojo frees after last use; the thread did write). Fakes: slow, empty, stuck 30 s; real Secret Service; Mac throwaway keychain.
+- D-8813: reproduced in a built binary; bisected by MODE (loadwav crashes; readbytes/alloc/grow/none clean; mic-only clean); GuardMalloc silent; Mojo heap not a malloc zone; lldb refused over SSH. Time-boxed ~45 min.
+- GPU gate shut all day (mojoui-voice service, 4.6 GB idle on GPU 0): goal 84's GUI parts on Xvfb with CPU drawing; pnote there draws only on render steps (no compositor), so a render after each wait.
+- Apple model on Jam with the open schema invented a node id once → jam_schema(map) with id enums: 5/5.
+- Mac pnote dictation: first fetch of the notes file missed its WAL (words "lost"); fetched with -wal/-shm: WER 0/45.
+- Goal 82 M6 `ai` failed on goal 83's longer refusal sentence; web words restored.
+- Packaged Mac app with steps from a scratch HOME: `$(cat ~/…)` after `HOME=…` read the scratch HOME → no steps, the app ran on and held the Mac lock until stopped. Proved the shipped dylib with test_applebrain instead.
