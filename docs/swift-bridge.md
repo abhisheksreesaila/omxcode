@@ -74,6 +74,19 @@ streams (finished, cancelled mid-way, freed early) leave 0 and 0.
 | Translation | none; uses only downloaded packs | — | "the en → es language pack isn't downloaded (System Settings → General → Language & Region → Translation Languages)" |
 | App Intents | none (Shortcuts lists the app's actions once the app has been opened) | — | — |
 
+## Borrowed into Personal Note (goal 84, 2026-11-29)
+
+Both diffs below are in (mojoui/aisettings.mojo, mojoui/dictation.mojo), plus what the app needed around them:
+- **Settings → AI**: "Apple on-device" is the fifth choice on the Mac (hidden on Linux; shown with `apple_llm_why()` only when
+  a settings file from a Mac says `"apple"`). No key row. Jam asks it with `jam_schema(map)` (mojoui.jam): JAM_SCHEMA with
+  parent/node ids limited to the map's ids and n1…n12, which took the M4's model from a refused answer to 5/5 accepted turns.
+- **Voice**: `mojoui.dictation.default_engine()`: `"analyzer"` when `analyzer_why()` is `""`, else `RECOGNISER`
+  (SFSpeechRecognizer); an analyser that can't begin falls back to the recogniser at `start()`; `engine_used()` says which
+  listens. Settings → Voice on the Mac has an Engine choice. pnote's own microphone still needs the Microphone permission;
+  the analyser needs no Speech Recognition permission.
+- **`OMX_SWIFT_LIB=off`** turns the bridge off in a process (to exercise the fallbacks on a Mac).
+- Checks: `scripts/check 84` (docs/goals/84-check.py, docs/goals/84-report.md).
+
 ## Personal Note's files for M2 and M3
 
 - `examples/pnote/swift`: one line, `llm speech` (the build then bundles `libomxswift.dylib` with Foundation Models and
@@ -339,7 +352,7 @@ the checker reruns the comparison by itself once it is given.
   `scripts/check 83 M2`.
 - **No translation packs** on the M4: System Settings → General → Language & Region → Translation Languages → download
   Spanish, then `scripts/check 83 M5`.
-- **A three-way crash in goal 82-c's test.** goal 82-c's `tests/test_dictation.mojo` on the Mac, with the engine set to
+- **A three-way crash in goal 82-c's test** (goal 84 bisected it further: D-8935; still open). goal 82-c's `tests/test_dictation.mojo` on the Mac, with the engine set to
   `analyzer:en-US`, crashes in tcmalloc (heap corruption) in its first session. Every pair works: `load_wav` + 82-c's Mac
   file microphone (no Swift), that microphone + the analyzer, `load_wav` + the analyzer (tests/test_applespeech2: 8
   sessions), and pnote's real path (`Dictation` + analyzer, no `load_wav`). Repro: docs/goals/83/probe_dict_82c.mojo

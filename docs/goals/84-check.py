@@ -360,7 +360,7 @@ def m2_d8813():
     if w and "dictation: ok" in out:
         return "PASS", f"(informational) test_dictation with the analyser ran: WER {w.group(1)}/{w.group(2)}"
     crash = "tcmalloc" in out or "exit 139" in out
-    return "PASS", "(informational, not judged) test_dictation with the analyser: " + ("still crashes in tcmalloc (D-8813, D-8930)" if crash else tail(out, 200))
+    return "PASS", "(informational, not judged) test_dictation with the analyser: " + ("still crashes in tcmalloc (D-8813, D-8935)" if crash else tail(out, 200))
 
 
 def m2():
