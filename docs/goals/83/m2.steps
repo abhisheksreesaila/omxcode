@@ -1,0 +1,9 @@
+# goal 83 M2: swiftdemo's On-device card: Ask streams Apple's on-device model's answer (no key, no network)
+wait:1500
+say:llm-state
+tap:Ask
+wait:4000
+say:llm-answer
+wait:16000
+say:llm-state
+say:llm-answer

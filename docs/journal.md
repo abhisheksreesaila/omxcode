@@ -2147,3 +2147,26 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Simulator (owner's M4, iPhone 18 Pro, iOS 27.2), first run: weather "timed out after 15000 ms" on the fresh install, yet the relaunch's request answered in ~160 ms. Thought the test driver blocked replies: wrong, the session's delegate queue isn't the main thread. Five more fresh installs all answered 200: once in six (D-9111).
 - Unified log read 0 lines though `log show` by hand found them: macOS `wc -l` pads its number and the checker's regex wanted one space. Checker parsing fixed; the bar (≥ 3 lines in the unified log) unchanged.
 - The UIKit pictures showed what the checks don't measure: rows centred, captions near-invisible, `circle` as a dashed question mark. Fixed in the host, not the app (D-9110); goal 84's M1 and M4M re-run: PASS.
+
+## 2026-11-26 goal 83 — Swift bridge
+- Worktree ../mojo-ui-g83 from origin/main 902c5a7a; no empty objects. Read goal-82-c's aisettings/jam/dictation/applespeech (not edited). Mac 27.2.1, Swift 6.4.2; checked FoundationModels and Speech swiftinterfaces on the Mac before designing (GenerationSchema is Codable; SpeechAnalyzer + SpeechTranscriber).
+- M1: the bridge worked on the first Mac run (hello, 5-part stream, 300 streams → live 0 / 0 bytes). One fix: an empty modules argument vanished through ssh (now an env var, default "core"). `#if swift(>=6.4)` reads the language mode (5), not the compiler: `#if compiler(>=6.4)`. swiftdemo on the Mac: 5 parts + final over 5 Swift wakes, no timer. Main has no Mac Microphone (82-c builds it): M3's demo will capture inside Swift.
+- M2 code: Foundation Models module compiled on the first try; the M4 answers status 3 (Apple Intelligence on, model not ready yet): M2's Mac half waits.
+- M3: SpeechAnalyzer worked on the first run: WER 1/86, rtf 0.022, final 209 ms after end, no permission prompt for fed audio; first partial 3.6 s → 0.68 s with fastResults (D-8805). The SFSpeechRecognizer comparison (82-c's file, staged from its branch) is BLOCKED on Speech Recognition permission, as 82-c's own M5 is. M3 PASS 20:18 (one checker fix, D-8807).
+- M2 Mac: still "model not ready" from a test and from the app; the system log says `assistantd … isOkayToHaveAsset: False` (macOS declines to fetch the model: Apple Intelligence's own state). BLOCKED on the owner.
+- M5: LanguageAvailability hung without a main run loop → swift_pump (D-8810); then "supported" for every pair: no packs downloaded. BLOCKED.
+- M4: metadata from swiftc const values + appintentsmetadataprocessor on the first try (actions: AddNoteIntent, SearchNotesIntent); in-process perform → inbox → update() → reply works in swiftdemo. PASS 20:4x.
+- M6: docs/swift-bridge.md with both pnote diffs inline (proven: D-8812); components matrix rows (Swift bridge, Apple on-device model, Apple speech analyser, App Intents, On-device translation). First M6 run failed on "build line" (the guide only had examples/<app>/swift): added pnote's own files section. PASS.
+- 82-c dictation test + analyzer: crash bisected to a three-way interaction (D-8813), ~40 min, time-boxed.
+- Review: round 1 NEEDS WORK (mic stop race, intent-answer lock, nested run loop in apps, looser checks) → fixed (D-8814); full check M1 M3 M4 M6 PASS, M2 M5 BLOCKED; round 2 NEEDS WORK only for M2 unrun. Report docs/goals/83-report.md.
+- Owner enabled Apple Intelligence. M2's first rerun: Mac PASS, Linux TIMEOUT (another session's goal-79 run held the build lock 30+ min; the 600 s limit counts the wait). Linux test alone after the lock: unavailable-here as expected. Full `scripts/check 83 M2` rerun: PASS (first part 1.3 s, guided JSON, swiftdemo). M5 Mac half rerun directly: still no pack installed, BLOCKED (D-8815).
+
+## 2026-11-29 goal 84 — the Swift bridge in pnote, paste files, keyring
+- goal-84 from origin/main b03d81c9; goal 83 merged (conflicts in logs and scripts/check only); diffs from docs/swift-bridge.md applied cleanly.
+- Keyring presence: the test's "woke the pipe" failed until the pollfd list was kept alive past poll() (Mojo frees after last use; the thread did write). Fakes: slow, empty, stuck 30 s; real Secret Service; Mac throwaway keychain.
+- D-8813: reproduced in a built binary; bisected by MODE (loadwav crashes; readbytes/alloc/grow/none clean; mic-only clean); GuardMalloc silent; Mojo heap not a malloc zone; lldb refused over SSH. Time-boxed ~45 min.
+- GPU gate shut all day (mojoui-voice service, 4.6 GB idle on GPU 0): goal 84's GUI parts on Xvfb with CPU drawing; pnote there draws only on render steps (no compositor), so a render after each wait.
+- Apple model on Jam with the open schema invented a node id once → jam_schema(map) with id enums: 5/5.
+- Mac pnote dictation: first fetch of the notes file missed its WAL (words "lost"); fetched with -wal/-shm: WER 0/45.
+- Goal 82 M6 `ai` failed on goal 83's longer refusal sentence; web words restored.
+- Packaged Mac app with steps from a scratch HOME: `$(cat ~/…)` after `HOME=…` read the scratch HOME → no steps, the app ran on and held the Mac lock until stopped. Proved the shipped dylib with test_applebrain instead.

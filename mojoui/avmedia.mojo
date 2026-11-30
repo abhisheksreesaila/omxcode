@@ -123,6 +123,7 @@ struct AvReader(Copyable, Movable):
             raise Error("VideoSource: not a video (no picture stream found): " + path)
         var err = List[Int](length=1, fill=0)
         self.reader = msg(msg(cls("AVAssetReader"), "alloc"), "initWithAsset:error:", asset, Int(err.unsafe_ptr()))
+        _ = err  # (keeps the error slot alive through the call: Objective-C writes into it; scripts/ptr_lifetime.py)
         if self.reader == 0:
             _pool_pop(pool)
             raise Error("VideoSource: AVFoundation can't read " + path)
@@ -257,6 +258,7 @@ struct AvWriter(Copyable, Movable):
         _ = msg(msg(cls("NSFileManager"), "defaultManager"), "removeItemAtURL:error:", url, 0)  # (AVAssetWriter won't overwrite)
         var err = List[Int](length=1, fill=0)
         self.writer = msg(msg(cls("AVAssetWriter"), "alloc"), "initWithURL:fileType:error:", url, ns_string("public.mpeg-4"), Int(err.unsafe_ptr()))
+        _ = err  # (keeps the error slot alive through the call: Objective-C writes into it; scripts/ptr_lifetime.py)
         if self.writer == 0:
             raise Error("VideoWriter: AVFoundation can't write " + path)
         var keys = msg(cls("NSMutableDictionary"), "dictionary")

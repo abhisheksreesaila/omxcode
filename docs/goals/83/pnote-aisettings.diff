@@ -1,0 +1,91 @@
+--- a/mojoui/aisettings.mojo	2026-11-26 19:11:43.000000000 -0800
++++ b/mojoui/aisettings.mojo	2026-11-26 20:42:15.442518485 -0800
+@@ -24,6 +24,7 @@
+ from mojoui.process import Process, file_tail
+ from mojoui.clock import now_ns
+ from mojoui import libc
++from mojoui.applellm import AppleLlmCall, APPLE_PROVIDER, APPLE_LABEL
+ 
+ comptime SETTINGS_FILE = "ai-settings.json"
+ comptime KEYCHAIN_SERVICE = "Personal Note AI"
+@@ -129,8 +130,8 @@
+ 
+     def validate(mut self) raises:
+         """The web's validate(): each field checked, the provider and model one of the known ones."""
+-        if self.provider != "claude-code" and self.provider != "azure" and self.provider != "openai":
+-            raise Error("Pick Claude Code, Azure OpenAI or an OpenAI-compatible service.")
++        if self.provider != "claude-code" and self.provider != "azure" and self.provider != "openai" and self.provider != APPLE_PROVIDER:
++            raise Error("Pick Claude Code, Azure OpenAI, an OpenAI-compatible service or Apple on-device.")
+         if self.claude_model != "sonnet" and self.claude_model != "haiku" and self.claude_model != "opus":
+             raise Error("The Claude model must be sonnet, haiku or opus.")
+         self.endpoint = check_url(self.endpoint, "Azure endpoint")
+@@ -142,8 +143,8 @@
+             self.api_version = DEFAULT_API_VERSION
+ 
+     def is_local(self) -> Bool:
+-        """An OpenAI-compatible server on this computer (no key needed, nothing leaves)."""
+-        return self.provider == "openai" and _loopback(_host_of(self.base_url))
++        """An OpenAI-compatible server on this computer, or Apple's on-device model (no key needed, nothing leaves)."""
++        return (self.provider == "openai" and _loopback(_host_of(self.base_url))) or self.provider == APPLE_PROVIDER
+ 
+     def label(self) -> String:
+         """The provider in a few words, for a settings row."""
+@@ -151,6 +152,8 @@
+             return "Claude Code"
+         if self.provider == "azure":
+             return "Azure OpenAI"
++        if self.provider == APPLE_PROVIDER:
++            return APPLE_LABEL
+         return "Local model" if self.is_local() else "OpenAI-compatible"
+ 
+     def json(self) -> String:
+@@ -297,6 +300,7 @@
+     var log: String
+     var folder: String  # the call's own private folder (0700): its output, removed when read
+     var _proc: List[Process]
++    var apple: AppleLlmCall  # provider "apple": Apple's on-device model through the Swift bridge (mojoui.applellm)
+ 
+     def __init__(out self):
+         self.state = ASK_FAILED
+@@ -307,6 +311,7 @@
+         self.log = ""
+         self.folder = ""
+         self._proc = List[Process]()
++        self.apple = AppleLlmCall()
+ 
+     @staticmethod
+     def start(s: AiSettings, system: String, user: String) -> BrainCall:
+@@ -321,6 +326,12 @@
+             except:
+                 c.error = "The recorded reply couldn't be read."
+             return c^
++        if s.provider == APPLE_PROVIDER:  # (on this Mac: no key, no folder, no child process)
++            c.kind = APPLE_PROVIDER
++            c.apple = AppleLlmCall.start(system, user)
++            c.state = c.apple.state
++            c.error = c.apple.error
++            return c^
+         var base = getenv("TMPDIR", "/tmp") + "/mojoui-brain-" + String(libc.getpid()) + "-" + String(now_ns())
+         try:
+             makedirs(base, exist_ok=True)
+@@ -388,6 +399,11 @@
+     def poll(mut self) -> Int:
+         if self.state != ASK_RUNNING:
+             return self.state
++        if self.kind == APPLE_PROVIDER:
++            self.state = self.apple.poll()
++            self.answer = self.apple.answer
++            self.error = self.apple.error
++            return self.state
+         if self._proc[0].running():
+             if self.seconds() > Float64(TIMEOUT_S + 5):
+                 _ = self._proc[0].stop(500)
+@@ -438,6 +454,8 @@
+             _ = external_rmdir(self.folder)
+ 
+     def cancel(mut self):
++        if self.kind == APPLE_PROVIDER:
++            self.apple.cancel()
+         if self.state == ASK_RUNNING and len(self._proc) > 0:
+             self._proc[0].begin_stop()
+         self.state = ASK_FAILED

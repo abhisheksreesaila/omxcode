@@ -1,0 +1,12 @@
+# goal 83 M4: swiftdemo's App Intents: the bundle's Metadata.appintents names both intents; "Add note" and "Search notes"
+# performed in-process (as Shortcuts would) go through the bridge's inbox to update() and back
+wait:1500
+say:intents-meta
+say:notes
+tap:Run “Add note”
+wait:2500
+say:intent-add
+say:notes
+tap:Run “Search notes”
+wait:2500
+say:intent-search
