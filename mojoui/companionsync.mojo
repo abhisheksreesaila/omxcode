@@ -372,7 +372,7 @@ struct Snapshot(Movable):
         if plan.start_day != self.start_day() or len(plan.items) == 0:
             return False
         if plan.trip != "":
-            return plan.trip == self.trip_id
+            return plan.trip == self.trip_id.replace("|", "/").replace("\n", " ").replace("\r", " ")  # (as Journey.to_text saved it)
         for ref e in self.events:
             if plan.index_of(e.id) >= 0:
                 return True

@@ -13,7 +13,7 @@ audits found it wrong, local reminders, opt-in foreground proximity.
 | Milestone | Result | Evidence |
 |---|---|---|
 | M1 travelos `GET /api/companion` | PASS | 21 tests (`tests/test_companion_api.py`); travelos's whole suite 4,487 passed; the two page sweeps list it as JSON; committed f828c621 and 049ccc33, master ahead of origin (not pushed) |
-| M2 the phone's feel, in `mojoui/` | PASS | test_companion_sync 50 (travelos's own answers as fixtures), test_journey 52, test_location 33, test_mapview 20; every host's source; components.md current; libc lint clean in the files goal 92 touched |
+| M2 the phone's feel, in `mojoui/` | PASS | test_companion_sync 52 (travelos's own answers as fixtures), test_journey 52, test_location 33, test_mapview 20; every host's source; components.md current; libc lint clean in the files goal 92 touched |
 | M3 `examples/trips` v1.1 | PASS | 1,131 lines, composes only (no drawing calls), every piece it must use in code (not only a comment), no emoji, Heads up in orange |
 | M4B builds | PASS | linux, web, ios, sim, android; iPhone binary 39 imports, 0 unresolved, the same 4 KGEN stand-ins; APK both ABIs; no fused-sincos error |
 | M4G GTK and the web, 390×844 | PASS | the Sample pill; copy, directions (geo:), gitaway.me, tel:112, reminders asked (titled "Sample · …") and answered; a booking opens gitaway.me; add, take out, undo; the Plan page kept at 271 pt (GTK) and 280 pt (web) across a tap, a booking and an add, the Map tab from 0; airport, hotel, stop and far cards; a day-2 launch opens Plan on day 2; Pack's orange heads-up read from the pixels; light and dark tokens |
@@ -128,6 +128,10 @@ found no must-fix. Its three should-fix items and two of its nits were fixed any
   late is posted at boot on purpose (D-9537). A failed resync whose live answer couldn't be kept says "not kept on this phone"
   (D-9538).
 - The 15:00 decision was judged acceptable for v1.1 as long as it stays a follow-up (it does, below).
+
+**Round 3 (a fresh `reviewer` on f9e05746 alone, the fixes made after round 2's PASS): PASS.** Taken from its minor notes: a trip
+id is compared as the plan file saved it (a `|` in an id would never have matched), with tests for that and an empty `trip|`
+line; reminders kept by this goal's first build (never shipped) are dropped at a restart, said in D-9537.
 
 ## Honest limits
 - **No phone in a hand.** The Simulator and the emulator ran everything; a real finger's swipe over a canvas was proved on

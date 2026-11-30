@@ -89,6 +89,7 @@ def main() raises:
     var elsewhere = plan.copy()
     elsewhere.trip = "another-trip"
     ok = check("a plan saved for another trip id isn't this trip's, even with the same events", not lis.owns(elsewhere)) and ok
+    ok = check("an empty `trip|` line reads as no id", Journey.from_text("journey 1\nstart|20791\ntrip|\nend|0\n").trip == "") and ok
     var empty = Snapshot.parse('{"trip_id": "t-empty", "journey": {"title": "Lisbon", "place": "Lisbon", "days": [{"label": "Fri 4", "date": "2026-12-04"}], "events": []}}')
     var mine = Journey([JourneyItem(5, 1, 600, 30, "Coffee break", "Added on your phone", 1, False, False, True)], empty.start_day())
     mine.trip = "t-empty"
@@ -96,6 +97,10 @@ def main() raises:
     unnamed.trip = ""
     ok = check("a trip with nothing on the web yet keeps the stops added on the phone (by its id; an unnamed plan can't claim it)", empty.ok and empty.owns(mine)
                and not empty.owns(unnamed), empty.error) and ok
+    var odd = Snapshot.parse('{"trip_id": "t|1", "journey": {"title": "Lisbon", "place": "Lisbon", "days": [{"label": "Fri 4", "date": "2026-12-04"}], "events": []}}')
+    var odd_plan = mine.copy()
+    odd_plan.trip = "t|1"
+    ok = check("a trip id with a separator still matches its saved plan", odd.owns(Journey.from_text(odd_plan.to_text()))) and ok
     # what doesn't read
     ok = check("not JSON: refused with why", not Snapshot.parse("<html>").ok and Snapshot.parse("<html>").error.startswith("not JSON")) and ok
     ok = check("the web's refusal (401) is said", Snapshot.parse('{"error": "Sign in on gitaway.me first.", "signin": "https://gitaway.me/signin"}').error == "Sign in on gitaway.me first.") and ok
