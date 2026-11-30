@@ -5199,8 +5199,8 @@ struct GtkHost[A: App](Movable):
 
     def canvases_drawn(self) -> Bool:
         """Whether every canvas shows its current version at its current size."""
-        if self.has_pending:
-            return False  # (a rebuild waiting: self.canvases may still hold the old screen's node numbers; review 9 of goal 101)
+        if self.has_pending or self.full_waits:
+            return False  # (a partial or full rebuild waiting: self.canvases may still hold the old screen's node numbers; review 9 of goal 101)
         for ref c in self.canvases:
             if c.node < 0 or c.node >= len(self.rt.shown.nodes):
                 return False
