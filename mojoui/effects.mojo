@@ -67,6 +67,17 @@ struct Every(Copyable, Movable):
         self.msg = msg
 
 
+@fieldwise_init
+struct Wake(Copyable, Movable):
+    """(goal 101 review 4) A deadline an app wants (App.wakes): `msg` once, when mojoui.clock.now_ns() reaches `at_ns`. Matched
+    by msg alone: listing a later (or earlier) deadline moves it, listing the same one again does nothing, and one that was
+    delivered isn't delivered again for the same deadline. Nothing is polled until it is due: a deadline that moves with
+    every key doesn't wake the host on every key (Every with a changing interval did: a new Timer is polled at once)."""
+
+    var at_ns: Int
+    var msg: Int
+
+
 struct Timer(Copyable, Movable):
     var ms: Int
     var msg: Int

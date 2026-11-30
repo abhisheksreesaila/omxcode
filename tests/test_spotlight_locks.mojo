@@ -15,6 +15,7 @@ from mojoui.sqlite import Database
 from mojoui.json import Json, json_string
 from mojoui.clock import now_ns
 from mojoui import libc
+from std.ffi import external_call, c_int
 
 
 def pic(k: Int) -> String:
@@ -24,6 +25,15 @@ def pic(k: Int) -> String:
         x = x * 6364136223846793005 + 1442695040888963407
         h += String(Int(x >> 60) & 15) if Int(x >> 60) & 15 < 10 else String(chr(87 + (Int(x >> 60) & 15)))
     return h + ".png"
+
+
+def max_rss_mb() -> Int:
+    """The process's peak resident memory (getrusage; bytes on a Mac)."""
+    var ru = List[Int](length=18, fill=0)
+    _ = external_call["getrusage", c_int](c_int(0), Int(ru.unsafe_ptr()))  # RUSAGE_SELF
+    var v = ru[4]
+    _ = len(ru)
+    return v // (1024 * 1024) if CompilationTarget.is_macos() else v // 1024
 
 
 def run(req: String, mut cache: PictureText, mut puts: Int, mut worst_ms: Float64, mut failed: Int, start_k: Int) raises -> Tuple[Int, String]:
@@ -81,9 +91,9 @@ def main() raises:
         assert_true(cache.put(pic(k), "picturedword" + String(k) + " on a screenshot"), "setup put")
     var domain = "notes-locktest" + String(libc.getpid())
     var scope = "lt" + String(libc.getpid())
-    var sql = String("SELECT id, revision, title, 'Page', IFNULL((SELECT body FROM note_search WHERE note_id = notes.id), ''), content FROM notes WHERE secure = 0")
-    var req = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope) + ',"wipe":true,"remove":[],"db":' + json_string(notes)
-               + ',"sql":' + json_string(sql) + ',"pictures":' + json_string(dir + "/pictures.db") + ',"max_text":65536}')
+    var sql = String("SELECT id, revision, title, 'Page', IFNULL((SELECT body FROM note_search WHERE note_id = notes.id), ''), content FROM notes WHERE secure = 0 AND id > ?1 ORDER BY id LIMIT ?2")
+    var req = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope) + ',"wipe":true,"all":true,"ids":[],"pictures":[],"remove":[],"db":' + json_string(notes)
+               + ',"sql":' + json_string(sql) + ',"pictures_db":' + json_string(dir + "/pictures.db") + ',"max_text":65536,"page":100}')
     var puts = 0
     var worst = 0.0
     var failed = 0
@@ -103,13 +113,55 @@ def main() raises:
     assert_true(puts > 50, "put() ran beside the syncs")
     assert_equal(failed, 0, "no put() dropped its words")
     assert_true(worst < 100, "no put() waited on the sync's lock (slowest " + String(worst) + " ms)")
+    # 1,500 new pictures at once (review 4, D-8982): Swift finds the notes holding them in one paged pass (a set, no SQL from names)
+    var names = String("")
+    for k in range(1500):
+        names += ("," if k > 0 else "") + json_string(pic(k))
+    var req3 = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope) + ',"wipe":false,"all":false,"ids":[],"pictures":[' + names + '],"remove":[],"db":'
+                + json_string(notes) + ',"sql":' + json_string(sql) + ',"pictures_db":' + json_string(dir + "/pictures.db") + ',"max_text":65536,"page":100}')
+    var r3 = run(req3, cache, puts, worst, failed, 90000)
+    assert_equal(r3[0], EV_FINAL, "1,500 pictures: " + r3[1])
+    var j3 = Json.parse(r3[1])
+    print("spotlight locks: 1,500 new pictures → " + String(j3.size(j3.get(0, "indexed"))) + " notes holding them indexed in one pass")
+    assert_equal(j3.size(j3.get(0, "indexed")), 1500)
     # a query that fails at row 700: an ERROR, never a partial FINAL
-    var bad = String("SELECT id, revision, title, 'Page', '', CASE WHEN id = 700 THEN abs(-9223372036854775807 - 1) ELSE content END FROM notes")
-    var req2 = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope) + ',"wipe":false,"remove":[],"db":' + json_string(notes)
-                + ',"sql":' + json_string(bad) + ',"pictures":"","max_text":65536}')
+    var bad = String("SELECT id, revision, title, 'Page', '', CASE WHEN id = 700 THEN abs(-9223372036854775807 - 1) ELSE content END FROM notes WHERE id > ?1 ORDER BY id LIMIT ?2")
+    var req2 = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope) + ',"wipe":false,"all":true,"ids":[],"pictures":[],"remove":[],"db":' + json_string(notes)
+                + ',"sql":' + json_string(bad) + ',"pictures_db":"","max_text":65536,"page":100}')
     var r2 = run(req2, cache, puts, worst, failed, 50000)
     print("spotlight locks: a query failing at row 700 → " + ("ERROR " if r2[0] == EV_ERROR else "kind " + String(r2[0]) + " ") + r2[1])
     assert_equal(r2[0], EV_ERROR, "a failed read is an ERROR")
+    # a picture file that can't be opened is an ERROR too (review 4, finding 4)
+    var req4 = req3.replace(json_string(dir + "/pictures.db"), json_string(dir + "/no-such-dir/pictures.db"))
+    var r4 = run(req4, cache, puts, worst, failed, 95000)
+    print("spotlight locks: an unopenable pictures file → " + ("ERROR " if r4[0] == EV_ERROR else "kind " + String(r4[0]) + " ") + r4[1])
+    assert_equal(r4[0], EV_ERROR, "a pictures file that can't be opened is an ERROR")
+    # a large library (review 4, D-8983): 6,000 notes of 40 KB; pages keep the memory to a page (round 3 held every row)
+    var big = dir + "/big.db"
+    var bdb = Database(big)
+    bdb.exec("PRAGMA journal_mode = WAL")
+    bdb.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, revision INTEGER, title TEXT, note_type TEXT, secure INTEGER, content TEXT)")
+    bdb.exec("CREATE TABLE note_search (note_id INTEGER, body TEXT)")
+    var chunk = String("")
+    while chunk.byte_length() < 40_000:
+        chunk += "large library words for the memory test "
+    bdb.begin()
+    for k in range(6000):
+        _ = bdb.run("INSERT INTO notes (id, revision, title, note_type, secure, content) VALUES (?, 1, ?, 'page', 0, '{}')", [String(k + 1), "Big " + String(k)])
+        _ = bdb.run("INSERT INTO note_search (note_id, body) VALUES (?, ?)", [String(k + 1), chunk + String(k)])
+    bdb.commit()
+    var rss0 = max_rss_mb()
+    var req5 = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope + "b") + ',"wipe":false,"all":true,"ids":[],"pictures":[],"remove":[],"db":' + json_string(big)
+                + ',"sql":' + json_string(sql) + ',"pictures_db":"","max_text":65536,"page":100}')
+    var t5 = now_ns()
+    var r5 = run(req5, cache, puts, worst, failed, 99000)
+    var rss1 = max_rss_mb()
+    assert_equal(r5[0], EV_FINAL, "the large library: " + r5[1])
+    var j5 = Json.parse(r5[1])
+    print("spotlight locks: a 6,000-note library (~240 MB of words) indexed in " + String(Float64(now_ns() - t5) / 1e9) + " s; peak memory "
+          + String(rss0) + " → " + String(rss1) + " MB (+" + String(rss1 - rss0) + ")")
+    assert_equal(j5.size(j5.get(0, "indexed")), 6000)
+    assert_true(rss1 - rss0 < 120, "the sync's memory stays near a page, not the library")
     var clean = spotlight_remove(List[String](), domain)
     var t1 = now_ns()
     while not clean.ended and Float64(now_ns() - t1) / 1e9 < 30:

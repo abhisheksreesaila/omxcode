@@ -133,6 +133,8 @@ struct SpotIndex(Movable):
     var started: Bool  # the launch's wipe-and-index landed
     var busy: Bool  # a sync is in flight
     var pictures: List[String]  # picture names waiting for the next sync
+    var pictures_since_ns: Int  # when the oldest of them came (0: none waiting)
+    var picture_set: Dict[String, Int]  # (review 4, D-8986) the same names, for membership without a scan
     var backoff_ns: Int  # the wait after the next refusal
     var retry_at_ns: Int  # no sync before this (a refusal's backoff)
     var refusals: Int
@@ -144,6 +146,8 @@ struct SpotIndex(Movable):
         self.started = False
         self.busy = False
         self.pictures = List[String]()
+        self.pictures_since_ns = 0
+        self.picture_set = Dict[String, Int]()
         self.backoff_ns = 2_000_000_000
         self.retry_at_ns = 0
         self.refusals = 0
@@ -178,16 +182,25 @@ struct SpotIndex(Movable):
             p.pictures = self.pictures.copy()
         return p^
 
-    def sent(mut self, p: SpotPlan):
+    def sent(mut self, p: SpotPlan, now: Int = 0):
         self.busy = True
-        for name in p.pictures:  # (taken by this sync; one landing meanwhile waits for the next)
-            for k in range(len(self.pictures)):
-                if self.pictures[k] == name:
-                    _ = self.pictures.pop(k)
-                    break
+        # (taken by this sync: the plan copied the whole waiting list in order, so it is the list's head; D-8986: no search)
+        var rest = List[String]()
+        for k in range(len(p.pictures), len(self.pictures)):
+            rest.append(self.pictures[k])
+        for name in p.pictures:
+            if name in self.picture_set:
+                try:
+                    _ = self.picture_set.pop(name)
+                except:
+                    pass
+        self.pictures = rest^
+        if len(self.pictures) > 0:
+            self.pictures_since_ns = now
 
-    def landed(mut self, p: SpotPlan, ids: List[String], revisions: List[Int]):
-        """The system took plan `p`; `ids`/`revisions`: what it indexed, as read when it ran."""
+    def landed(mut self, p: SpotPlan, ids: List[String], revisions: List[Int], gone: List[String] = List[String]()):
+        """The system took plan `p`; `ids`/`revisions`: what it indexed, as read when it ran; `gone`: ids it was asked to index but
+        found locked or deleted, and took out (review 4, D-8987)."""
         self.busy = False
         if p.wipe:
             self.held.clear()
@@ -200,6 +213,12 @@ struct SpotIndex(Movable):
                     pass
         for k in range(len(ids)):
             self.held[ids[k]] = revisions[k]
+        for id in gone:
+            if id in self.held:
+                try:
+                    _ = self.held.pop(id)
+                except:
+                    pass
         self.backoff_ns = 2_000_000_000
         self.retry_at_ns = 0  # (review 3: a landing ends any backoff)
         self.refusals = 0
@@ -212,15 +231,24 @@ struct SpotIndex(Movable):
         self.retry_at_ns = now + self.backoff_ns
         self.backoff_ns = min(self.backoff_ns * 2, 300_000_000_000)
         for name in p.pictures:
-            if name not in self.pictures:
-                self.pictures.append(name)
+            self.picture(name, now)
         for id in p.remove:  # (a removal that may not have happened: asked again at the next plan)
             if id not in self.held:
                 self.held[id] = -1
 
-    def picture(mut self, name: String):
-        if name not in self.pictures:
+    def picture(mut self, name: String, now: Int = 0):
+        if name not in self.picture_set:
+            if len(self.pictures) == 0:
+                self.pictures_since_ns = now
             self.pictures.append(name)
+            self.picture_set[name] = 1
+
+    def pictures_due(self, now: Int, reading: Bool) -> Bool:
+        """(review 4, D-8984) Waiting pictures deserve a sync of their own: 50 of them, or the oldest 10 s old, or the reader done.
+        While a long scan goes on, words reach Spotlight every 50 pictures or 10 s, not only at its end."""
+        if len(self.pictures) == 0:
+            return False
+        return len(self.pictures) >= 50 or now - self.pictures_since_ns >= 10_000_000_000 or not reading
 
 
 def spotlight_sync(request_json: String) -> SwiftStream:

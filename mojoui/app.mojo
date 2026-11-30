@@ -8,7 +8,7 @@ from mojoui.canvas import Surface
 from mojoui.scene import Scene
 from mojoui.theme import Theme
 from mojoui.http import Request
-from mojoui.effects import Every, Timer, InFlight, start, Backend, POLL_US
+from mojoui.effects import Every, Timer, Wake, InFlight, start, Backend, POLL_US
 from mojoui.webcomponent import Command, is_event_name, is_widget_tag
 from mojoui.systemask import SystemAsk
 from mojoui.actions import Actions
@@ -274,6 +274,12 @@ trait App(Movable, Deinitable):
         count), from the first poll after it appears until the app stops listing it. Asked after every update()."""
         return List[Every]()
 
+    def wakes(self) -> List[Wake]:
+        """(goal 101 review 4) Deadlines the app wants now: Wake(at_ns, msg) sends `msg` once when mojoui.clock.now_ns() reaches
+        at_ns. Matched by msg: a moved deadline moves the wake (no poll until it's due), the same one listed again is ignored,
+        one delivered isn't delivered again. Asked after every update(). The default: none."""
+        return List[Wake]()
+
     def commands(mut self) -> List[Command]:
         """The widget commands asked for since the runtime last looked (after every update()): keep a
         mojoui.webcomponent.Widgets outbox and return its take(). Each answer comes back to update() as an Event."""
@@ -348,6 +354,8 @@ struct Runtime[A: App](Movable):
     var inflight: List[InFlight]  # HTTP requests out on their workers
     var undeliverable: List[Event]  # replies made without sending (an app with HTTP = False), handed over at the next poll
     var timers: List[Timer]
+    var wake_list: List[Wake]  # (App.wakes) the deadlines armed now
+    var woke: List[Wake]  # the last deadline delivered, per msg (not delivered twice)
     var commands_out: List[Command]  # widget commands for the host to take (take_commands)
     var opens_out: List[String]  # pages for the host to open in the browser (take_opens)
     var asks_out: List[SystemAsk]  # (goal 82) system dialogs for the host to open (take_asks)
@@ -372,6 +380,8 @@ struct Runtime[A: App](Movable):
         self.inflight = List[InFlight]()
         self.undeliverable = List[Event]()
         self.timers = List[Timer]()
+        self.wake_list = List[Wake]()
+        self.woke = List[Wake]()
         self.commands_out = List[Command]()
         self.opens_out = List[String]()
         self.asks_out = List[SystemAsk]()
@@ -445,6 +455,15 @@ struct Runtime[A: App](Movable):
             if not kept:
                 next.append(Timer(w.ms, w.msg))
         self.timers = next^
+        var armed = List[Wake]()
+        for w in self.app.wakes():  # (deadlines: matched by msg alone; nothing to start, so nothing is polled until due)
+            var done = False
+            for d in self.woke:
+                if d.msg == w.msg and d.at_ns == w.at_ns:
+                    done = True
+            if not done:
+                armed.append(w.copy())
+        self.wake_list = armed^
         for a in self.app.asks():
             self.asks_out.append(a.copy())
         for url in self.app.opens():
@@ -577,7 +596,7 @@ struct Runtime[A: App](Movable):
 
     def busy(self) -> Bool:
         """Requests are out or timers run: the host should keep polling (wake_in)."""
-        return len(self.inflight) > 0 or len(self.undeliverable) > 0 or len(self.timers) > 0
+        return len(self.inflight) > 0 or len(self.undeliverable) > 0 or len(self.timers) > 0 or len(self.wake_list) > 0
 
     def wake_in(self, now_us: Int) -> Int:
         """Microseconds until the host should poll() again; -1: nothing to wait for (until the next event)."""
@@ -591,6 +610,20 @@ struct Runtime[A: App](Movable):
                 return 0
             var w = max(t.due_us() - now_us, 0)
             best = w if best < 0 else min(best, w)
+        var wk = self.wake_wait_us()
+        if wk >= 0:
+            best = wk if best < 0 else min(best, wk)
+        return best
+
+    def wake_wait_us(self) -> Int:
+        """Microseconds until the next App.wakes deadline (-1: none), on mojoui.clock's own clock."""
+        var best = -1
+        if len(self.wake_list) == 0:
+            return best
+        var now = now_ns()
+        for w in self.wake_list:
+            var us = max(w.at_ns - now, 0) // 1000
+            best = us if best < 0 else min(best, us)
         return best
 
     def timer_wake_in(self, now_us: Int) -> Int:
@@ -600,6 +633,9 @@ struct Runtime[A: App](Movable):
         for t in self.timers:
             var w = 0 if t.start_us < 0 else max(t.due_us() - now_us, 0)
             best = w if best < 0 else min(best, w)
+        var wk = self.wake_wait_us()
+        if wk >= 0:
+            best = wk if best < 0 else min(best, wk)
         return best
 
     def poll(mut self, now_us: Int) -> Diff:
@@ -649,10 +685,30 @@ struct Runtime[A: App](Movable):
             if t.start_us >= 0 and now_us >= t.due_us():
                 t.count = (now_us - t.start_us) // (t.ms * 1000)  # (a host that slept past several ticks: one event, the count jumps)
                 due.append((t.msg, t.count))
+        var now_w = now_ns()
+        var due_w = List[Wake]()
+        for w in self.wake_list:
+            if now_w >= w.at_ns:
+                due_w.append(w.copy())
         var before = self.changes
         var only_timers = not changed
         for d in due:
             self._update(Event(d[0], "", d[1]))
+            self.take_effects()
+            changed = True
+        for w in due_w:  # (each deadline once: remembered so the app listing it again doesn't deliver it again)
+            var kept = List[Wake]()
+            for d in self.woke:
+                if d.msg != w.msg:
+                    kept.append(d.copy())
+            kept.append(w.copy())
+            self.woke = kept^
+            var still = List[Wake]()
+            for x in self.wake_list:
+                if x.msg != w.msg or x.at_ns != w.at_ns:
+                    still.append(x.copy())
+            self.wake_list = still^
+            self._update(Event(w.msg, "", 1))
             self.take_effects()
             changed = True
         if not changed:

@@ -11,6 +11,7 @@
 # Linux: PictureReader says why (vision_why) and reads nothing; PictureText still keeps and finds what is in it.
 
 from mojoui.sqlite import Database, fts_prefix_query
+from std.collections import Dict
 from mojoui.applevision import vision_why, picture_text
 from mojoui.swiftbridge import SwiftStream, EV_FINAL, EV_ERROR
 from mojoui.clock import wall_seconds, now_ns
@@ -74,6 +75,19 @@ struct PictureText(Movable):
             _ = self.db[0].rollback_quiet()
             print("PICTURE TEXT: " + name + " not kept (" + String(e) + "): read again later", flush=True)
             return False
+
+    def known_names(self) -> Dict[String, Int]:
+        """Every picture read already, in one query (review 4, D-8989: a scan of thousands asks once, not once a picture)."""
+        var out = Dict[String, Int]()
+        if len(self.db) == 0:
+            return out^
+        try:
+            var q = self.db[0].prepare("SELECT name FROM pictures_read")
+            while q.step():
+                out[q.text(0)] = 1
+        except:
+            pass
+        return out^
 
     def words_of(self, name: String) -> String:
         if len(self.db) == 0:
@@ -144,6 +158,20 @@ struct PictureReader(Movable):
             return
         self.paths.append(path)
         self.names.append(name)
+
+    def want_many(mut self, cache: PictureText, paths: List[String], names: List[String]):
+        """want() for a whole folder: the read ones known from one query."""
+        if self.why != "":
+            return
+        var known = cache.known_names()
+        var queued = Dict[String, Int]()
+        for n in self.names:
+            queued[n] = 1
+        for k in range(len(names)):
+            if names[k] not in known and names[k] not in queued and names[k] != self.now_name:
+                self.paths.append(paths[k])
+                self.names.append(names[k])
+                queued[names[k]] = 1
 
     def busy(self) -> Bool:
         return self.now_name != "" or len(self.names) > 0 or len(self.later_names) > 0

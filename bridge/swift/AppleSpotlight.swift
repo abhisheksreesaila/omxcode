@@ -128,21 +128,34 @@ func omxSqlText(_ st: OpaquePointer?, _ i: Int32) -> String {
     return String(cString: p)
 }
 
-func omxPictureNames(_ content: String) -> [String] {
+func omxPictureNamesIn(_ p: UnsafePointer<UInt8>, _ count: Int) -> [String] {
+    // ("media/<name>" in a note's content, scanned in place: no copy of a 12 MB canvas, no allocation per byte; review 4)
     var out: [String] = []
-    let u = Array(content.utf8)
-    let key = Array("media/".utf8)
+    let key: [UInt8] = Array("media/".utf8)
     var i = 0
-    while i + key.count <= u.count {
-        if u[i] == key[0] && Array(u[i..<(i + key.count)]) == key {
+    while i + key.count <= count {
+        if p[i] == 109 && p[i + 1] == 101 && p[i + 2] == 100 && p[i + 3] == 105 && p[i + 4] == 97 && p[i + 5] == 47 {  // "media/"
             var k = i + key.count
             let start = k
-            while k < u.count && k - start < 80 && ((u[k] >= 48 && u[k] <= 57) || (u[k] >= 65 && u[k] <= 90) || (u[k] >= 97 && u[k] <= 122) || u[k] == 46) { k += 1 }
-            if k - start > 64, let name = String(bytes: u[start..<k], encoding: .utf8), !out.contains(name) { out.append(name) }
+            while k < count && k - start < 80 && ((p[k] >= 48 && p[k] <= 57) || (p[k] >= 65 && p[k] <= 90) || (p[k] >= 97 && p[k] <= 122) || p[k] == 46) { k += 1 }
+            if k - start > 64 {
+                let name = String(decoding: UnsafeBufferPointer(start: p + start, count: k - start), as: UTF8.self)
+                if !out.contains(name) { out.append(name) }
+            }
             i = k
         } else { i += 1 }
     }
     return out
+}
+
+func omxPictureNames(_ content: String) -> [String] {
+    var c = content
+    return c.withUTF8 { b in b.count == 0 ? [] : omxPictureNamesIn(b.baseAddress!, b.count) }
+}
+
+func omxColumnPictureNames(_ st: OpaquePointer?, _ col: Int32) -> [String] {
+    guard let raw = sqlite3_column_text(st, col) else { return [] }
+    return omxPictureNamesIn(raw, Int(sqlite3_column_bytes(st, col)))
 }
 
 func omxCap(_ s: String, _ max: Int) -> String {
@@ -154,6 +167,61 @@ func omxCap(_ s: String, _ max: Int) -> String {
 }
 
 struct OmxSyncRow { let id: Int; let rev: Int; let title: String; let kind: String; var text: String; let pictures: [String] }
+
+/// (goal 101 review 4, D-8983) One page of notes after `after` (keyset: `?1` = the last id, `?2` = the page size), the database
+/// opened read-only and closed again before returning: (the rows that match, the last id read, rows read) or an error.
+func omxReadPage(_ path: String, _ sql: String, after: Int, page: Int, maxText: Int, matches: (Int, [String]) -> Bool) -> ([OmxSyncRow], Int, Int, String?) {
+    var db: OpaquePointer? = nil
+    guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return ([], after, 0, "the notes file didn't open read-only") }
+    defer { sqlite3_close(db) }
+    sqlite3_busy_timeout(db, 2000)
+    var st: OpaquePointer? = nil
+    guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return ([], after, 0, "the sync's query failed: \(String(cString: sqlite3_errmsg(db)))") }
+    defer { sqlite3_finalize(st) }
+    sqlite3_bind_int64(st, 1, Int64(after))
+    sqlite3_bind_int64(st, 2, Int64(page))
+    var rows: [OmxSyncRow] = []
+    var last = after, n = 0
+    var rc = sqlite3_step(st)
+    while rc == SQLITE_ROW {
+        let id = Int(sqlite3_column_int64(st, 0))
+        last = max(last, id)
+        n += 1
+        let names = omxColumnPictureNames(st, 5)
+        if matches(id, names) {
+            rows.append(OmxSyncRow(id: id, rev: Int(sqlite3_column_int64(st, 1)), title: omxSqlText(st, 2), kind: omxSqlText(st, 3),
+                                   text: omxCap(omxSqlText(st, 4), maxText), pictures: names))
+        }
+        rc = sqlite3_step(st)
+    }
+    if rc != SQLITE_DONE { return ([], after, n, "the notes file couldn't be read whole (SQLite \(rc): \(String(cString: sqlite3_errmsg(db))))") }
+    return (rows, last, n, nil)
+}
+
+/// The words of the rows' pictures from the pictures file (opened read-only and closed before returning); nil, or why not.
+func omxAddPictureWords(_ rows: inout [OmxSyncRow], _ path: String, maxText: Int, cancelled: () -> Bool) -> String? {
+    if path.isEmpty || !rows.contains(where: { !$0.pictures.isEmpty }) { return nil }
+    var pics: OpaquePointer? = nil
+    guard sqlite3_open_v2(path, &pics, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(pics); return "the pictures' words file didn't open" }
+    defer { sqlite3_close(pics) }
+    sqlite3_busy_timeout(pics, 2000)
+    var ps: OpaquePointer? = nil
+    guard sqlite3_prepare_v2(pics, "SELECT words FROM picture_text WHERE name = ?", -1, &ps, nil) == SQLITE_OK else {
+        return "the pictures' words couldn't be read: \(String(cString: sqlite3_errmsg(pics)))"
+    }
+    defer { sqlite3_finalize(ps) }
+    for k in rows.indices where !rows[k].pictures.isEmpty {
+        if cancelled() { return "cancelled" }
+        for name in rows[k].pictures {
+            sqlite3_bind_text(ps, 1, name, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            let prc = sqlite3_step(ps)
+            if prc == SQLITE_ROW { rows[k].text = omxCap(rows[k].text + "\n" + omxSqlText(ps, 0), maxText) }
+            sqlite3_reset(ps)  // (the read ends here: no lock kept between lookups)
+            if prc != SQLITE_ROW && prc != SQLITE_DONE { return "the pictures' words couldn't be read (SQLite \(prc): \(String(cString: sqlite3_errmsg(pics))))" }
+        }
+    }
+    return nil
+}
 
 @_cdecl("omx_spotlight_sync")
 public func omx_spotlight_sync(_ j: Int, _ jl: Int) -> Int {
@@ -176,79 +244,65 @@ public func omx_spotlight_sync(_ j: Int, _ jl: Int) -> Int {
             let e: Error? = await withCheckedContinuation { c in index.deleteSearchableItems(withIdentifiers: remove) { c.resume(returning: $0) } }
             if let e = e { s.push(EV_ERROR, "Spotlight didn't remove \(remove.count): \(e.localizedDescription)"); return }
         }
-        if s.isCancelled { return }
-        // (goal 101 review 3, D-8971/D-8972) every row read and both statements and files closed BEFORE anything is awaited:
-        // no read transaction (no SHARED lock) is ever held across a round trip to Spotlight, so the app's writers never wait
-        // on this Task; a step that ends in anything but SQLITE_DONE is an ERROR (BUSY, IOERR, CORRUPT), never a partial FINAL
-        var rows: [OmxSyncRow] = []
-        let sql = cfg["sql"] as? String ?? ""
-        let maxText = cfg["max_text"] as? Int ?? 65536
-        if !sql.isEmpty, let path = cfg["db"] as? String {
-            var db: OpaquePointer? = nil
-            guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-                s.push(EV_ERROR, "the notes file didn't open read-only"); sqlite3_close(db); return
-            }
-            sqlite3_busy_timeout(db, 2000)
-            var st: OpaquePointer? = nil
-            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else {
-                let why = String(cString: sqlite3_errmsg(db)); sqlite3_close(db)
-                s.push(EV_ERROR, "the sync's query failed: \(why)"); return
-            }
-            var rc = sqlite3_step(st)
-            while rc == SQLITE_ROW {
-                if s.isCancelled { sqlite3_finalize(st); sqlite3_close(db); return }
-                rows.append(OmxSyncRow(id: Int(sqlite3_column_int64(st, 0)), rev: Int(sqlite3_column_int64(st, 1)), title: omxSqlText(st, 2),
-                                       kind: omxSqlText(st, 3), text: omxCap(omxSqlText(st, 4), maxText), pictures: omxPictureNames(omxSqlText(st, 5))))
-                rc = sqlite3_step(st)
-            }
-            let why = String(cString: sqlite3_errmsg(db))
-            sqlite3_finalize(st)
-            sqlite3_close(db)
-            if rc != SQLITE_DONE { s.push(EV_ERROR, "the notes file couldn't be read whole (SQLite \(rc): \(why))"); return }
-            if let pp = cfg["pictures"] as? String, !pp.isEmpty, rows.contains(where: { !$0.pictures.isEmpty }) {
-                var pics: OpaquePointer? = nil
-                if sqlite3_open_v2(pp, &pics, SQLITE_OPEN_READONLY, nil) == SQLITE_OK {
-                    sqlite3_busy_timeout(pics, 2000)
-                    var ps: OpaquePointer? = nil
-                    if sqlite3_prepare_v2(pics, "SELECT words FROM picture_text WHERE name = ?", -1, &ps, nil) == SQLITE_OK {
-                        for k in rows.indices where !rows[k].pictures.isEmpty {
-                            for name in rows[k].pictures {
-                                sqlite3_bind_text(ps, 1, name, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-                                let prc = sqlite3_step(ps)
-                                if prc == SQLITE_ROW { rows[k].text = omxCap(rows[k].text + "\n" + omxSqlText(ps, 0), maxText) }
-                                sqlite3_reset(ps)  // (the read ends here: no lock kept between lookups)
-                                if prc != SQLITE_ROW && prc != SQLITE_DONE {
-                                    let w = String(cString: sqlite3_errmsg(pics)); sqlite3_finalize(ps); sqlite3_close(pics)
-                                    s.push(EV_ERROR, "the pictures' words couldn't be read (SQLite \(prc): \(w))"); return
-                                }
-                            }
-                        }
-                    }
-                    sqlite3_finalize(ps)
-                }
-                sqlite3_close(pics)
-            }
-        }
+        // (goal 101 review 4, D-8983) pages of ~100 notes by keyset: read and close both files, then flush that page to Spotlight,
+        // then the next page; memory stays at a page, no lock is held across an await. A note is indexed when the request
+        // names all, names its id, or one of its own pictures is in the set of new pictures (D-8982: a set, never SQL).
         var indexed: [[Int]] = []
-        var batch: [CSSearchableItem] = []
-        for (k, r) in rows.enumerated() {
-            let a = CSSearchableItemAttributeSet(contentType: UTType.text)
-            a.title = r.title
-            a.textContent = r.text
-            a.contentDescription = String(r.text.prefix(300))
-            a.kind = r.kind
-            batch.append(CSSearchableItem(uniqueIdentifier: scope + ":" + String(r.id), domainIdentifier: domain, attributeSet: a))
-            indexed.append([r.id, r.rev])
-            if batch.count >= 100 || k == rows.count - 1 {
+        var read = 0
+        let sql = cfg["sql"] as? String ?? ""
+        if !sql.isEmpty, let path = cfg["db"] as? String {
+            let all = cfg["all"] as? Bool ?? false
+            let ids = Set((cfg["ids"] as? [Int]) ?? [])
+            let picSet = Set((cfg["pictures"] as? [String]) ?? [])
+            let picsPath = cfg["pictures_db"] as? String ?? ""
+            let maxText = cfg["max_text"] as? Int ?? 65536
+            let pageSize = max(1, cfg["page"] as? Int ?? 100)
+            var after = Int(Int64.min)
+            while true {
                 if s.isCancelled { return }
-                let items = batch
-                batch = []
-                let e: Error? = await withCheckedContinuation { c in index.indexSearchableItems(items) { c.resume(returning: $0) } }
-                if let e = e { s.push(EV_ERROR, "Spotlight didn't take the items: \(e.localizedDescription)"); return }
+                let (rowsRead, last, n, err) = omxReadPage(path, sql, after: after, page: pageSize, maxText: maxText) { id, names in
+                    all || ids.contains(id) || (!picSet.isEmpty && names.contains(where: { picSet.contains($0) }))
+                }
+                if let e = err { s.push(EV_ERROR, e); return }
+                read += n
+                var rows = rowsRead
+                if let e = omxAddPictureWords(&rows, picsPath, maxText: maxText, cancelled: { s.isCancelled }) {
+                    if e != "cancelled" { s.push(EV_ERROR, e) }
+                    return
+                }
+                if !rows.isEmpty {
+                    if s.isCancelled { return }
+                    var items: [CSSearchableItem] = []
+                    for r in rows {
+                        let a = CSSearchableItemAttributeSet(contentType: UTType.text)
+                        a.title = r.title
+                        a.textContent = r.text
+                        a.contentDescription = String(r.text.prefix(300))
+                        a.kind = r.kind
+                        items.append(CSSearchableItem(uniqueIdentifier: scope + ":" + String(r.id), domainIdentifier: domain, attributeSet: a))
+                        indexed.append([r.id, r.rev])
+                    }
+                    let e: Error? = await withCheckedContinuation { c in index.indexSearchableItems(items) { c.resume(returning: $0) } }
+                    if let e = e { s.push(EV_ERROR, "Spotlight didn't take the items: \(e.localizedDescription)"); return }
+                }
+                if n < pageSize { break }
+                after = last
             }
         }
         if s.isCancelled { return }
-        let out: [String: Any] = ["indexed": indexed, "removed": remove.count, "wiped": wipe]
+        // (review 4, D-8987) ids asked for but not indexed (locked or deleted by the time this read them): taken out, so an older
+        // version of a note locked meanwhile never stays searchable
+        var gone: [Int] = []
+        if !(cfg["all"] as? Bool ?? false) {
+            let done = Set(indexed.map { $0[0] })
+            gone = ((cfg["ids"] as? [Int]) ?? []).filter { !done.contains($0) }
+            if !gone.isEmpty {
+                let e: Error? = await withCheckedContinuation { c in index.deleteSearchableItems(withIdentifiers: gone.map { scope + ":" + String($0) }) { c.resume(returning: $0) } }
+                if let e = e { s.push(EV_ERROR, "Spotlight didn't remove \(gone.count) locked or deleted: \(e.localizedDescription)"); return }
+            }
+        }
+        if s.isCancelled { return }
+        let out: [String: Any] = ["indexed": indexed, "removed": remove.count, "gone": gone, "wiped": wipe, "read": read]
         if let d = try? JSONSerialization.data(withJSONObject: out), let t = String(data: d, encoding: .utf8) { s.push(EV_FINAL, t) }
         else { s.push(EV_ERROR, "the sync's answer couldn't be written") }
     }

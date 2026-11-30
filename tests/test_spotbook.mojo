@@ -93,6 +93,43 @@ def main() raises:
     var names = media_names('{"nodes":[{"file":"media/' + sha + '.png"},{"file":"media/' + sha + '.png"},{"file":"media/short.png"},{"x":"media/' + sha + '.jpg"}]}')
     assert_equal(names, [sha + ".png", sha + ".jpg"])
     assert_equal(len(media_names("no pictures")), 0)
+    # pictures batched while a long scan goes on (review 4, D-8984): a sync every 50 pictures or 10 s, or when the reader is done
+    var bx = SpotIndex("5")
+    assert_false(bx.pictures_due(0, True), "none waiting")
+    for k in range(49):
+        bx.picture("p" + String(k) + ".png", 1_000)
+    assert_false(bx.pictures_due(2_000, True), "49 while reading: not yet")
+    assert_true(bx.pictures_due(2_000, False), "the reader done: due")
+    assert_true(bx.pictures_due(1_000 + 10_000_000_000, True), "the oldest 10 s old: due")
+    bx.picture("p49.png", 3_000)
+    assert_true(bx.pictures_due(3_000, True), "50: due")
+    # 1,500 pictures in one plan; a refusal keeps every one for the next (no SQL limit any more: Swift checks a set)
+    var many_pics = SpotIndex("6")
+    many_pics.started = True
+    for k in range(1500):
+        many_pics.picture("q" + String(k) + ".png", 0)
+    var pp = many_pics.plan(List[SpotLive]())
+    assert_equal(len(pp.pictures), 1500)
+    many_pics.sent(pp, 5)
+    assert_equal(len(many_pics.pictures), 0)
+    many_pics.refused(pp, 5)
+    assert_equal(len(many_pics.pictures), 1500, "a refusal keeps them all")
+    many_pics.retry_at_ns = 0
+    var pp2 = many_pics.plan(List[SpotLive]())
+    many_pics.sent(pp2, 6)
+    many_pics.landed(pp2, List[String](), List[Int]())
+    assert_equal(len(many_pics.pictures), 0, "a landing takes them")
+    # gone: an id Swift was asked to index but found locked or deleted leaves the held list (review 4, D-8987)
+    var gx = SpotIndex("8")
+    gx.started = True
+    gx.held["4"] = 1
+    var gl = List[SpotLive]()
+    gl.append(SpotLive("4", 2, False))
+    var gp = gx.plan(gl)
+    assert_equal(gp.index, ["4"])
+    gx.sent(gp, 0)
+    gx.landed(gp, List[String](), List[Int](), ["4"])
+    assert_true("4" not in gx.held, "taken out by the sync: not held")
     # one process owns a notes file's Spotlight domain (review 3, D-8975): a second taker is refused until the first lets go
     var lock = getenv("TMPDIR", "/tmp") + "/test-spot-owner-" + String(libc.getpid()) + ".lock"
     var a = take_owner_lock(lock)
@@ -103,4 +140,4 @@ def main() raises:
     assert_true(b >= 0, "free again once the first let go")
     _ = libc.close(b)
     _ = libc.unlink(lock)
-    print("spotindex: launch wipe, changes, lock and delete, refusal and backoff (ended by a landing), pictures during a sync, new launch, scope, picture names, owner lock: ok")
+    print("spotindex: launch wipe, changes, lock and delete, refusal and backoff (ended by a landing), pictures during a sync, new launch, scope, picture names, owner lock, picture batching, 1,500 pictures: ok")

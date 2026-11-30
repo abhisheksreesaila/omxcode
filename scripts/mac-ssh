@@ -24,6 +24,7 @@ shift 2
 host=${MAC_SSH:?set MAC_SSH=user@host (the Mac to run on)}
 key=${MAC_SSH_KEY:-$HOME/.ssh/edx_mac}
 ssh_=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=10 "$host")
+scp_=(scp -q -i "$key" -o BatchMode=yes -o ConnectTimeout=10)  # (goal 101 review 4: never wait on a prompt or a dead link)
 remote=${MAC_SSH_DIR:-omxcode-g54}  # (the folder its pixi environment was made in: pixi environments can't move)
 stamp=$(date +%Y%m%d-%H%M%S)
 out=build/mac-ssh/$app-$stamp
@@ -33,7 +34,7 @@ tar -czf "$out/src.tar.gz" --exclude=__pycache__ pixi.toml pixi.lock scripts/bui
 "${ssh_[@]}" "mkdir -p $remote/data && find $remote/data -maxdepth 1 -type f \\( -name '*.db-wal' -o -name '*.db-shm' \\) -exec rm -f {} +"  # (a database copied in fresh must not meet the last run's write-ahead log: SQLite would apply it)
 grep -v '^#' "$steps_file" | paste -sd';' - | sed 's/;;*/;/g; s/^;//; s/;$//' > "$out/steps.txt"  # (a file: ssh's remote shell would split the steps at each ;)
 { [ -z "${MAC_ENV:-}" ] || echo "$MAC_ENV" | tr ',' '\n'; } > "$out/env.txt"  # (a file too: an empty argument vanishes through ssh, a space splits one)
-scp -q -i "$key" "$out/src.tar.gz" "$out/steps.txt" "$out/env.txt" "$@" "$host:$remote/data/"
+"${scp_[@]}" "$out/src.tar.gz" "$out/steps.txt" "$out/env.txt" "$@" "$host:$remote/data/"
 rc=0
 "${ssh_[@]}" APP_DEFAULTS="${MAC_APP_DEFAULTS:-0}" NOBUILD="${MAC_NOBUILD:-0}" QUIET="${MAC_QUIET:-1}" FETCH="'${MAC_FETCH:-}'" bash -s -- "$app" "$remote" "${MAC_SETTINGS:-}" <<'EOF' | tee "$out/run.txt" || rc=$?
 set -uo pipefail
@@ -89,15 +90,19 @@ last=$( (ls -td "$repdir"/*/ 2>/dev/null || true) | head -1)
 [ -n "$last" ] && [ "$last" != "$before" ] || { echo "no new report in $repdir"; exit 1; }
 echo "REPORT: $last"
 EOF
-for _ in 1 2 3; do  # (the app's whole output, FRAMEBENCH lines and all; tried three times: one blip lost a 70-run guard, goal 101)
-    scp -q -i "$key" "$host:$remote/stdout.txt" "$out/stdout.txt" 2>/dev/null && break
-    sleep 5
-done
+if grep -q '^MACLOAD:' "$out/run.txt"; then  # (the app was started: its whole output must come back, FRAMEBENCH lines and all;
+    got=0                                    # three tries, as one blip lost a 70-run guard; a build that failed has none to fetch)
+    for _ in 1 2 3; do
+        if "${scp_[@]}" "$host:$remote/stdout.txt" "$out/stdout.txt"; then got=1; break; fi
+        sleep 5
+    done
+    [ $got = 1 ] || { echo "mac-ssh: the app ran but its stdout.txt didn't come back after 3 tries" >&2; exit 1; }
+fi
 [ "$rc" = 0 ] || exit "$rc"
 report=$(sed -n 's/^REPORT: //p' "$out/run.txt" | tail -1)
 [ -n "$report" ] || { echo "no report: $out/run.txt"; exit 1; }
-scp -q -i "$key" -r "$host:${report// /\\ }*" "$out/"
+"${scp_[@]}" -r "$host:${report// /\\ }*" "$out/" || { echo "mac-ssh: the report didn't come back" >&2; exit 1; }
 outd=$(sed -n 's/^OUTDIR: //p' "$out/run.txt" | tail -1)
-[ -z "$outd" ] || scp -q -i "$key" -r "$host:$outd" "$out/out" 2>/dev/null || true  # ({out}: the files the steps wrote)
+[ -z "$outd" ] || "${scp_[@]}" -r "$host:$outd" "$out/out" 2>/dev/null || true  # ({out}: the files the steps wrote; often none)
 rm -f "$out/src.tar.gz"
 echo "$out"

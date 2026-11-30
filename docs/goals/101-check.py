@@ -238,8 +238,29 @@ def m1_genapple():
     return ("PASS" if t.returncode == 0 and "gen_apple: ok" in t.stdout else "FAIL"), " · ".join(l for l in t.stdout.splitlines() if ":" in l)[-600:]
 
 
+def m1_wakes():
+    """(review 4, D-8981) App.wakes: no 0 ms wake during a second of keys, one delivery after the pause, none twice."""
+    r = run(BUILD + ["pixi", "run", "mojo", "build", "-I", ".", "-I", "vendor", "tests/test_wakes.mojo", "-o", str(OUT / "test_wakes")], 1800)
+    if r.returncode or not (OUT / "test_wakes").exists():
+        return "FAIL", "test_wakes didn't build: " + tail(r.stdout + r.stderr, 500)
+    t = run(H.QUIET + [str(OUT / "test_wakes")], 300)
+    return ("PASS" if t.returncode == 0 and ": ok" in t.stdout else "FAIL"), tail(t.stdout + t.stderr, 300)
+
+
+def m1_mac_ssh():
+    """(review 4, D-8990) scripts/mac-ssh against a Mac that doesn't answer: fails, loudly and within its timeouts (never 0, never a hang)."""
+    sf = OUT / "mac-unreachable.steps"
+    sf.write_text("wait:100\nquit\n")
+    t0 = time.time()
+    r = subprocess.run(["scripts/mac-ssh", "pnote", str(sf)], cwd=ROOT, capture_output=True, text=True, timeout=300,
+                       env=dict(os.environ, MAC_SSH="nobody@192.0.2.1", MAC_SSH_DIR="omxcode-g101-unreachable"))
+    secs = time.time() - t0
+    ok = r.returncode != 0 and secs < 90
+    return ("PASS" if ok else "FAIL"), f"exit {r.returncode} after {secs:.0f} s: {tail(r.stdout + r.stderr, 160)}"
+
+
 def m1():
-    return combine([("unit", m1_unit), ("generated", m1_generated), ("spotbook", m1_spotbook), ("gen_apple", m1_genapple)])
+    return combine([("unit", m1_unit), ("generated", m1_generated), ("spotbook", m1_spotbook), ("gen_apple", m1_genapple), ("wakes", m1_wakes), ("mac_ssh", m1_mac_ssh)])
 
 
 # ---------------------------------------------------------------- M2 actions in pnote (Linux and the Mac)

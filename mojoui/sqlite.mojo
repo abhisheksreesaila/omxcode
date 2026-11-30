@@ -117,6 +117,7 @@ struct _Lib(ImplicitlyCopyable, Movable):
     var changes: Int
     var busy_timeout: Int
     var column_blob: Int
+    var total_changes: Int
 
     @staticmethod
     def load() raises -> _Lib:
@@ -129,7 +130,7 @@ struct _Lib(ImplicitlyCopyable, Movable):
             _dlsym(h, "sqlite3_column_type"), _dlsym(h, "sqlite3_column_int64"), _dlsym(h, "sqlite3_column_double"),
             _dlsym(h, "sqlite3_column_text"), _dlsym(h, "sqlite3_column_bytes"), _dlsym(h, "sqlite3_errmsg"), _dlsym(h, "sqlite3_exec"),
             _dlsym(h, "sqlite3_last_insert_rowid"), _dlsym(h, "sqlite3_changes"), _dlsym(h, "sqlite3_busy_timeout"),
-            _dlsym(h, "sqlite3_column_blob"),
+            _dlsym(h, "sqlite3_column_blob"), _dlsym(h, "sqlite3_total_changes"),
         )
         if lib.open_v2 == 0 or lib.column_bytes == 0 or lib.prepare_v2 == 0 or lib.bind_double == 0 or lib.busy_timeout == 0:
             raise Error("sqlite: the SQLite library is missing functions")
@@ -430,6 +431,13 @@ struct Database(Copyable, Movable):
     def changes(self) -> Int:
         """Rows the last INSERT, UPDATE or DELETE changed."""
         return Int(_fn[_F_P](self.lib.changes)(self.db))
+
+    def total_changes(self) -> Int:
+        """(goal 101 review 4) Rows every write on this connection has changed since it opened: a number that moves on any
+        write, whichever code made it (a funnel for "did we write?")."""
+        if self.lib.total_changes == 0:
+            return 0
+        return Int(_fn[_F_P](self.lib.total_changes)(self.db))
 
     def count(self, sql: String) raises -> Int:
         """The first column of the first row of a query with no values ("SELECT count(*) FROM notes")."""
