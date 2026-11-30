@@ -1189,7 +1189,8 @@ struct GtkHost[A: App](Movable):
         """Arms one GLib timeout for when the runtime next has something to hand over (a reply, a timer's tick):
         Runtime.wake_in. An earlier need replaces a later timeout; nothing to wait for arms nothing."""
         var now = Int(external_call["g_get_monotonic_time", Int64]())
-        var w = self.rt.wake_in(now)
+        var both = self.rt.wake_and_timer_in(now)  # (one reading of the clock for both: review 5)
+        var w = both[0]
         if w < 0:
             return
         var due = now + w
@@ -1200,7 +1201,7 @@ struct GtkHost[A: App](Movable):
         self.fx_due = due
         # A timer's tick at the default priority (they're far apart, and late ticks are wrong ticks); the few-ms polls
         # for replies below GTK's redraw (120), so they never starve the frames (D-323)
-        var prio = G_PRIORITY_DEFAULT if self.rt.timer_wake_in(now) == w else G_PRIORITY_DEFAULT_IDLE
+        var prio = G_PRIORITY_DEFAULT if both[1] == w else G_PRIORITY_DEFAULT_IDLE
         self.fx_source = Int(external_call["g_timeout_add_full", c_uint](c_int(prio), c_uint((w + 999) // 1000), on_effects[Self.A], self_addr, Int(0)))
 
     def padding_class(mut self, v: Int, h: Int) -> String:
@@ -9450,6 +9451,23 @@ def run_step[A: App](host_addr: Int, step: String):
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].drag, pressed.as_c_string_span(), at[0], at[1])
             host[].canvases[ci].moved = False
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].click, released.as_c_string_span(), c_int(1), at[0], at[1])
+    elif verb == "tapbox":  # tapbox:K=Name: the app's named box (App.bench_step(canvas, "box:Name") → its centre, px), clicked as tapat: (goal 101 review 5)
+        var bkv = split_at(rest, "=")
+        var bnode = canvas_node(host[], bkv[0])
+        var bci = -1
+        for k in range(len(host[].canvases)):
+            if host[].canvases[k].node == bnode:
+                bci = k
+        if bci < 0:
+            print("TEST: no canvas", bkv[0])
+            return
+        var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + bkv[1])
+        if pt[0] < 0:
+            print("TEST: no box", bkv[1])
+            return
+        var bw = Float64(Int(external_call["gtk_widget_get_width", c_int](host[].canvases[bci].widget)))
+        var bh = Float64(Int(external_call["gtk_widget_get_height", c_int](host[].canvases[bci].widget)))
+        run_step[A](host_addr, "tapat:" + bkv[0] + "=" + String(Int(pt[0] / bw * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bh * 1000.0 + 0.5)))
     elif verb == "drag" or verb == "dragat" or verb == "doubletap" or verb == "zoom" or verb == "wheel" or verb == "frames" or verb == "tapat" or verb == "stroke" or verb == "render":
         var kv = split_at(rest, "=")
         var node = canvas_node(host[], kv[0])

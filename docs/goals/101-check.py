@@ -991,8 +991,95 @@ def m3():
     return combine([("main", m3_main), ("race", m3_race)])
 
 
+def add_page(db, title, md):
+    con = sqlite3.connect(db)
+    cur = con.execute("INSERT INTO notes (resource_id, note_type, title, content, content_format) VALUES (?, 'page', ?, ?, 'page')",
+                      (f"res_{abs(hash(title))}", title, json.dumps({"version": 1, "markdown": md, "ink": {"marks": [], "drawings": []}})))
+    con.execute("INSERT INTO note_search (note_id, title, body) VALUES (?, ?, ?)", (cur.lastrowid, title, md))
+    con.commit()
+    con.close()
+    return cur.lastrowid
+
+
+def m4_untouched():
+    """(review 5, D-8992) No input at all after launch: a picture batch and another program's lock must still reach Spotlight
+    (a second deadline at the same time used to be dropped)."""
+    if build_linux():
+        return "FAIL", "the Linux pnote (it makes the scratch notes file) didn't build"
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    import hashlib
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", (1200, 300), "white")
+    ImageDraw.Draw(im).text((40, 80), "QUOKKAWORD on a screenshot", fill="black", font=ImageFont.truetype(str(ROOT / "mojoui/hosts/static/fonts/Inter-Medium.ttf"), 72))
+    tmp = OUT / "quokka.png"
+    im.save(tmp)
+    name = hashlib.sha256(tmp.read_bytes()).hexdigest() + ".png"
+    shutil.copy(tmp, OUT / name)
+    db, cfg, page, canvas, _ = seed("untouched")
+    pnote_id = add_page(db, "Animals", f"# Animals\n\n![](media/{name})")
+    lock_id = add_page(db, "Lock me", "# Lock me\n\nThe word lockyword is only here.")
+    dbn = "g101-untouched.db"
+    shutil.copy(db, OUT / dbn)
+    if mac_sh(f"mkdir -p ~/{MAC_DIR}/data/media") is None:
+        return "BLOCKED", "the Mac didn't answer"
+    sc = subprocess.run(["flock", "-w", "5400", os.path.expanduser("~/.cache/omx-mac.lock"), "scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                         "-i", os.path.expanduser("~/.ssh/edx_mac"), str(OUT / name), f"{MAC_SSH}:{MAC_DIR}/data/media/"], capture_output=True, text=True, timeout=600)
+    if sc.returncode:
+        return "FAIL", "picture not sent: " + sc.stderr[-200:]
+    scope = scope_of(dbn)
+    sql = (f"UPDATE notes SET secure = 1, revision = revision + 1 WHERE id = {lock_id}; UPDATE workspace_state SET sequence = sequence + 1 WHERE id = 1;")
+    def during(text):
+        return sql if re.search(rf"^PNOTE SPOTQ: lockyword ids .*{scope}:{lock_id}\b", text, re.M) else None
+    out, rep, e, did = mac_live("untouched", ["window:1440x900", "wait:45000"], {"PNOTE_DB": "{data}/" + dbn, "OMX_CONFIG": "{data}/cfg-untouched-" + str(int(time.time())),
+                                "PNOTE_SPOTQ": "quokkaword|lockyword"}, [OUT / dbn], f"{dbn} {dbn}-wal {dbn}-shm", during)
+    if e:
+        return "FAIL", e
+    last = spotq(out)
+    syncs = re.findall(r"^PNOTE SPOTLIGHT: synced notes-\d+: (.*)$", out, re.M)
+    bad = []
+    if f"{scope}:{pnote_id}" not in last.get("quokkaword", []):
+        bad.append(f"the picture's words never reached Spotlight with the app untouched ({last.get('quokkaword')})")
+    if not did or "rc 0" not in did:
+        bad.append(f"the outside lock didn't happen ({did})")
+    elif f"{scope}:{lock_id}" in last.get("lockyword", ["?"]):
+        bad.append(f"the note locked by another program stayed in Spotlight with the app untouched ({last.get('lockyword')})")
+    if bad:
+        return "FAIL", "; ".join(bad) + f" | syncs {syncs} | " + tail(out, 300)
+    return "PASS", (f"no input after launch: {len(syncs)} syncs; a picture's words (Vision) reached Spotlight (“quokkaword” → note {pnote_id}) and a note "
+                    f"locked by another program left it, each by a deadline the app set without input")
+
+
+def m4_undo():
+    """(review 5, D-8993) Delete the open note through its own buttons, let the idle sync take it out of Spotlight, Undo: it's back."""
+    if build_linux():
+        return "FAIL", "the Linux pnote (it makes the scratch notes file) didn't build"
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    db, cfg, page, canvas, _ = seed("undo")
+    uid = add_page(db, "Undo me", "# Undo me\n\nThe word undoqword is only here.")
+    dbn = "g101-undo.db"
+    shutil.copy(db, OUT / dbn)
+    scope = scope_of(dbn)
+    steps = ["window:1440x900", "wait:6000", "tapbox:desk=#share-button", "wait:700", "tapbox:desk=#share-props", "wait:700", "tapbox:desk=#delete-note",
+             "wait:2500", "tapbox:desk=#toast-action", "wait:5000"]
+    out, rep, e, _ = mac_live("undo", steps, {"PNOTE_DB": "{data}/" + dbn, "OMX_CONFIG": "{data}/cfg-undo-" + str(int(time.time())), "PNOTE_FIRST": str(uid),
+                              "PNOTE_PICTURE_TEXT": "off", "PNOTE_SPOTQ": "undoqword"}, [OUT / dbn], "")
+    if e:
+        return "FAIL", e
+    seen = [(f"{scope}:{uid}" in ids.split()) for ids in re.findall(r"^PNOTE SPOTQ: undoqword ids(.*)$", out, re.M)]
+    order = []
+    for x in seen:
+        if not order or order[-1] != x:
+            order.append(x)
+    nobox = re.findall(r"TEST: no box (\S+)", out)
+    if nobox or "PNOTE DELETE: note" in out or order[:3] != [True, False, True]:
+        return "FAIL", f"in Spotlight over the run: {seen} (want present, gone, present); no box {nobox}; deleted for good: {'PNOTE DELETE: note' in out} | {tail(out, 300)}"
+    return "PASS", f"note {uid} in Spotlight → deleted (its own buttons): gone after the idle sync → Undo: back ({seen})"
+
+
 def m4():
-    return combine([("main", m4_main), ("reconcile", m4_reconcile)])
+    return combine([("main", m4_main), ("reconcile", m4_reconcile), ("untouched", m4_untouched), ("undo", m4_undo)])
 
 
 MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "M7": m7, "M8": m8, "GUARD": guard}

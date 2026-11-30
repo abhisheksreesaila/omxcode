@@ -5918,6 +5918,18 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].report.note("TEST: no menu item " + rest)
             return
         host[].send(item, False, "", 0, host_addr)
+    elif verb == "tapbox":  # tapbox:K=Name: the app's named box (App.bench_step(canvas, "box:Name") → its centre, points), clicked as tapat: (goal 101 review 5)
+        var bnode = canvas_node_at(host[], kv[0])
+        var bk = host[].canvas_at(bnode) if bnode >= 0 else -1
+        if bk < 0:
+            host[].report.note("TEST: no canvas " + kv[0])
+            return
+        var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + kv[1])
+        if pt[0] < 0:
+            print("TEST: no box " + kv[1], flush=True)
+            return
+        var bb = msg[CGRect](host[].canvases[bk].view, "bounds")
+        run_step[A](host_addr, "tapat:" + kv[0] + "=" + String(Int(pt[0] / bb.width * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bb.height * 1000.0 + 0.5)))
     elif verb == "tapat" or verb == "dragat" or verb == "drag":  # a canvas's click or drag, in GTK's words (K: the nth canvas, or its tag)
         var node = canvas_node_at(host[], kv[0])
         var k = host[].canvas_at(node) if node >= 0 else -1

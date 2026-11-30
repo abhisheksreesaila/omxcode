@@ -1878,6 +1878,7 @@ struct WebShell(Movable):
         i = self.note_index(self.current)
         var id = self.current
         self.gone_at = i
+        self.spot_touch()  # (review 5, D-8993: gone from the list in memory; written only when the toast goes)
         self.gone = [self.notes.pop(i)]
         self.current = 0
         self.doc.begin(0)
@@ -1895,6 +1896,7 @@ struct WebShell(Movable):
     def undo_delete(mut self):
         if len(self.gone) == 0:
             return
+        self.spot_touch()  # (review 5, D-8993: the note comes back in memory only: no write moves total_changes)
         var rec = self.gone.pop()
         var id = rec.id
         self.notes.insert(min(self.gone_at, len(self.notes)), rec^)
@@ -1911,6 +1913,7 @@ struct WebShell(Movable):
         var why = drop_note(self.dbs[0], rec.id)
         if why != "" and why != "gone":
             print("PNOTE DELETE: failed note " + String(rec.id) + ": " + why, flush=True)
+            self.spot_touch()  # (review 5, D-8993: back in the list, not written)
             self.notes.insert(min(self.gone_at, len(self.notes)), rec^)
             self.list_notes()
             self.say("Couldn’t delete it: " + why)
@@ -4069,6 +4072,11 @@ struct WebShell(Movable):
         board the person uses (pagedesk.BoardTools): pan with the hand, pen, a text box written in the middle of the
         window, an object (or 40 selected) to drag, thirty moves to undo and redo, and a fresh open of the note.
         bench:loading answers (1, nodes left) while an open is still coming in, else (0, 0)."""
+        if name.startswith("box:"):  # (goal 101 review 5: the hosts' tapbox: test step) a named box's centre, (-1, -1): none drawn
+            var r = self.boxes.rect(String(name[byte=4:]))
+            if r[2] <= 0 or r[3] <= 0:
+                return (-1.0, -1.0)
+            return (r[0] + r[2] / 2, r[1] + r[3] / 2)
         if name == "bench:state":  # (goal 82 M1) what focus mode must put back, as one line (checks compare before and after)
             var sel = String("")
             for id in self.board.layer.selected:
@@ -5785,9 +5793,11 @@ struct WebShell(Movable):
         refusal's backoff, whichever is last: App.wakes arms it as a deadline, which moves with every key and is never polled
         before it's due."""
         var check = self.spot_check_due()
-        if not (self.mac_idle or self.spot_wants() or check):
-            return -1
         if self.spot.handle != 0 or self.spot_ix.busy or len(self.dbs) == 0:
+            return -1
+        if not (self.mac_idle or self.spot_wants() or check):
+            if self.spot_why == "" and len(self.spot_ix.pictures) > 0:  # (review 5: 1–49 waiting while the reader works: their 10 s still holds)
+                return max(self.spot_ix.pictures_since_ns + 10_000_000_000, self.warm.touched + 300_000_000, self.spot_ix.retry_at_ns)
             return -1
         var at = max(self.mac_after_ns, self.warm.touched + 300_000_000)
         if not self.mac_idle and not check:

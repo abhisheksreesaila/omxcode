@@ -455,8 +455,19 @@ struct Runtime[A: App](Movable):
             if not kept:
                 next.append(Timer(w.ms, w.msg))
         self.timers = next^
+        # (deadlines: matched by msg alone; nothing to start, so nothing is polled until due. A delivered deadline is spent only
+        # while the app goes on listing that msg at that same time: unlisted, or listed at another time, it is free again, so
+        # the same time listed later fires (goal 101 review 5, D-8992))
+        var listed = self.app.wakes()
+        var spent = List[Wake]()
+        for d in self.woke:
+            for w in listed:
+                if w.msg == d.msg and w.at_ns == d.at_ns:
+                    spent.append(d.copy())
+                    break
+        self.woke = spent^
         var armed = List[Wake]()
-        for w in self.app.wakes():  # (deadlines: matched by msg alone; nothing to start, so nothing is polled until due)
+        for w in listed:
             var done = False
             for d in self.woke:
                 if d.msg == w.msg and d.at_ns == w.at_ns:
@@ -615,16 +626,37 @@ struct Runtime[A: App](Movable):
             best = wk if best < 0 else min(best, wk)
         return best
 
-    def wake_wait_us(self) -> Int:
-        """Microseconds until the next App.wakes deadline (-1: none), on mojoui.clock's own clock."""
+    def wake_wait_us(self, now: Int = -1) -> Int:
+        """Microseconds until the next App.wakes deadline (-1: none), on mojoui.clock's own clock (`now`: a reading already
+        taken), rounded up: a deadline 1–999 ns away is 1 µs, never an early poll (review 5)."""
         var best = -1
         if len(self.wake_list) == 0:
             return best
-        var now = now_ns()
+        var t = now if now >= 0 else now_ns()
         for w in self.wake_list:
-            var us = max(w.at_ns - now, 0) // 1000
+            var us = (max(w.at_ns - t, 0) + 999) // 1000
             best = us if best < 0 else min(best, us)
         return best
+
+    def wake_and_timer_in(self, now_us: Int) -> Tuple[Int, Int]:
+        """(wake_in, timer_wake_in) from one reading of the clock, so a host can tell whether the next wake is a timer's
+        (GTK's priority) without the two disagreeing by the microseconds between two readings (review 5)."""
+        var t = now_ns()
+        var wk = self.wake_wait_us(t)
+        var best = -1
+        var timer = -1
+        if len(self.undeliverable) > 0:
+            best = 0
+        elif len(self.inflight) > 0:
+            best = POLL_US
+        for tm in self.timers:
+            var w = 0 if tm.start_us < 0 else max(tm.due_us() - now_us, 0)
+            timer = w if timer < 0 else min(timer, w)
+        if wk >= 0:
+            timer = wk if timer < 0 else min(timer, wk)
+        if timer >= 0 and best != 0:
+            best = timer if best < 0 else min(best, timer)
+        return (best, timer)
 
     def timer_wake_in(self, now_us: Int) -> Int:
         """Like wake_in, for the timers alone (-1: none): hosts give a timer's poll a higher priority than the
@@ -697,17 +729,23 @@ struct Runtime[A: App](Movable):
             self.take_effects()
             changed = True
         for w in due_w:  # (each deadline once: remembered so the app listing it again doesn't deliver it again)
+            var still = False  # (review 5, D-8994: an update earlier in this poll may have moved or withdrawn it)
+            for x in self.wake_list:
+                if x.msg == w.msg and x.at_ns == w.at_ns:
+                    still = True
+            if not still:
+                continue
             var kept = List[Wake]()
             for d in self.woke:
                 if d.msg != w.msg:
                     kept.append(d.copy())
             kept.append(w.copy())
             self.woke = kept^
-            var still = List[Wake]()
+            var rest = List[Wake]()
             for x in self.wake_list:
                 if x.msg != w.msg or x.at_ns != w.at_ns:
-                    still.append(x.copy())
-            self.wake_list = still^
+                    rest.append(x.copy())
+            self.wake_list = rest^
             self._update(Event(w.msg, "", 1))
             self.take_effects()
             changed = True

@@ -154,6 +154,9 @@ struct PictureReader(Movable):
         self.why = vision_why()
 
     def want(mut self, cache: PictureText, path: String, name: String):
+        if len(cache.db) == 0:  # (review 5, D-8995: nowhere to keep the words: read nothing)
+            self.why = "the pictures' words can't be kept: " + cache.why
+            return
         if self.why != "" or cache.known(name) or name in self.names or name == self.now_name:
             return
         self.paths.append(path)
@@ -161,6 +164,10 @@ struct PictureReader(Movable):
 
     def want_many(mut self, cache: PictureText, paths: List[String], names: List[String]):
         """want() for a whole folder: the read ones known from one query."""
+        if len(cache.db) == 0:  # (review 5, D-8995: nowhere to keep the words: read nothing, and say why)
+            self.why = "the pictures' words can't be kept: " + cache.why
+            print("PICTURE TEXT: " + self.why, flush=True)
+            return
         if self.why != "":
             return
         var known = cache.known_names()
