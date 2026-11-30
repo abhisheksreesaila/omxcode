@@ -4,6 +4,12 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-11-30: goal 101: one action registry; Siri, Shortcuts, Spotlight, text in pictures, Services, translation, Dock, Handoff in pnote (branch goal-101, from 783bd9c9)
+- **Worked.** `mojoui.actions` + `mojoui.actiondesk`: actions declared once (JSON-Schema parameters), calls checked before update(); App Intents and the Services plist generated from it (scripts/gen_apple.sh). `scripts/check 101` M1–M8 PASS (Linux M1–M2, the M4 M2–M8): intents performed in-process, Core Spotlight indexed and read back, a result opens its note, Vision's words found by search (188 ms a picture), the Services call, translation ("Buenos días"), the Dock menu, the current NSUserActivity. Shortcuts' own tool database lists all 7 generated intents for a unique-id copy of the bundle: a dlopen'ed library doesn't hide intents.
+- **Broke, then fixed.** MAC_ENV splits at commas (intent runs as a data file); Vision's first request loads its model (wait 25 s); Spotlight indexing at every start ran beside typing (now at the idle tick, 64 KB a note); a Mojo aliasing error in a String slice.
+- **Blocked / unproven.** linkd refuses an ad-hoc signed app's process ("Unable to get teamId"): Siri/Shortcuts running an intent probably needs a team-signed app. The typing guard reads FAIL on noise on both hosts (Linux on Xvfb, GPU 0 held by another project; the M4 at ±1 ms): rerun when it can resolve 3 %.
+- **Means.** The Mac's free features reach a Mojo app through one registry and a small Swift bridge; signing, not the bridge, is the wall before Siri. Report: docs/goals/101-report.md.
+
 ## 2026-11-29: goal 84: the Swift bridge in pnote, private paste files, the keyring off the UI thread (branch goal-84, from b03d81c9)
 - **Worked.** `docs/goals/100-check.py` M1–M4 PASS on Linux and the M4: Apple on-device AI in pnote (Test 1.4 s in the app; 5/5 schema-guided Jam turns), the speech analyser as the Mac's default engine (pnote dictated 45 words, WER 0, no Speech Recognition permission), pasted pictures in a private 0700 folder and deleted once copied (GTK, AppKit), Settings → AI unaffected by a keyring stuck for 60 s. Goal 83 M1/M3 PASS; goal 82 M6's secrets/jam/ai PASS; goal 79 PACKAGE PASS.
 - **Broke, then fixed.** The open Jam schema let the model invent node ids (now the map's ids as enums); goal 83's refusal sentence broke goal 82's parity test (web words restored); a test freed its pollfd before poll().

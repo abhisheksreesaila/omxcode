@@ -1,0 +1,2 @@
+M1: BLOCKED  the machine wasn't free for a GPU window (gpu-free: NO: process 1147545 is another project's job: /home/abhisheksreesaila/Projects/omx-local/third_party/stable-diffusion.cpp/build/bin/sd-server --li); run again when it is
+M1 (Mac half, run directly: build/g101/g82m1mac.py): PASS  states equal after leaving, counts as the web's, a map refused

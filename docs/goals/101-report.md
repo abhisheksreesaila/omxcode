@@ -1,6 +1,6 @@
 # Goal 101 report: one action registry; Siri, Shortcuts, Spotlight and other free Mac features in Personal Note (2026-11-30)
 
-Branch `goal-101` from origin/main 783bd9c9 (goal 100). Not pushed. Decisions D-8941–D-8955; checks `scripts/check 101`
+Branch `goal-101` from origin/main 783bd9c9 (goal 100). Not pushed. Decisions D-8941–D-8956; checks `scripts/check 101`
 (docs/goals/101-check.py); results in docs/goals/101/.
 
 ## What was built
@@ -26,3 +26,101 @@ Branch `goal-101` from origin/main 783bd9c9 (goal 100). Not pushed. Decisions D-
   CLI's agent_edits rows (agent = "Shortcuts", "Services", …), the open note re-read with goal 82's "… edited this note ·
   Undo · Show", or a toast "Shortcuts added “…” · Open" (D-8948). The notes go into Spotlight (titles, words, their
   pictures' words), opening a result opens the note; the open note is the current NSUserActivity; File → Translate Selection.
+
+## Check table (final tree, 2026-11-30)
+
+| Milestone | Linux | Mac (M4, macOS 27.2.1) | Numbers |
+|---|---|---|---|
+| M1 Registry | PASS | – | tests/test_actions (schema, 12 refusals in words, inbox, desk, last 64 answers kept); Intents.swift (7 intents, 5 phrases) and Info.extra.plist match the registry |
+| M2 Actions in pnote | PASS | PASS | 10 calls through pnote's update(): add (one agent edit), add from text, search, a wrong type and an unknown action refused, open, a missing id refused, new, append to the open page; Linux: Show selected the lines, Undo took them back (agent_edits `undone`) |
+| M3 App Intents | – (hidden: Apple's) | PASS | Metadata.appintents: 7 intents, 5 App Shortcuts; the 4 intents performed in-process answered from update(): "Added “Siri note g101” to Personal Note.", "Added to “Dictation”.", "1 note: Ferry times", "Opened “Ferry times”." |
+| M4 Spotlight + Handoff | – | PASS | notes indexed (3+1+2 items over the run's syncs); CSSearchQuery read id 3 back for a word only in it; a Spotlight result (continueUserActivity) opened note 3; a Handoff activity opened note 2; the open note is the current NSUserActivity; scratch items removed |
+| M5 Text in pictures | – | PASS | a dropped screenshot's words read by Vision in 188 ms (129 ms in another run; the first after a start loads the model, several s); search_notes “zebra” found the canvas: "In a picture: INVOICE ZEBRA 4711 Quarterly report" |
+| M6 Services menu | – | PASS | Info.plist: "New Personal Note from Selection" (NSMessage omxService, port PnoteMojo); the service call made a page from the selection and opened it |
+| M7 Translate | – | PASS | translate_text "Good morning" → "Buenos días"; File → Translate Selection translated the open page (a language pack is now on the Mac) |
+| M8 Dock + Handoff | – | PASS | applicationDockMenu: offers "New note"; choosing it opened one; the current activity followed 6 note changes |
+| GUARD typing rows | FAIL (noise, see below) | FAIL (noise, see below) | goal 82's rows, origin/main 783bd9c9 vs goal 101, alternated |
+| 79 M1 (font widths) | PASS | PASS | Linux worst 0.00 device px, crisp 1.00; Mac worst 0.03 px |
+| 79 KEYS | PASS | PASS | real keys in six apps on Linux; the Mac's key events in kit and pnote; prompt tick p95 0.9 ms (14.4 without the rule) |
+| 82 M1 (focus mode) | BLOCKED | PASS | Linux needs the hidden GPU screen (gpu-free: another project's sd-server on GPU 0); the Mac half run directly: states, counts as the web's |
+| ptr_lifetime | 0 new | – | 29 known, 853 files |
+
+Linux GUI runs went to a private Xvfb display with CPU drawing because scripts/gpu-free refused all day (another project's
+`sd-server` holds GPU 0: D-8951, as D-8937).
+
+### The typing guard, honestly
+
+Goal 82's rows and 3 % bar, unchanged (D-8953, D-8956). **Linux** (Xvfb, cairo, 7 alternated rounds, cores 6-11):
+600 lat_p95 55.1 → 55.4, 600 not warmed 55.2 → 55.2, stress 689.2 → 697.3 (max 903 → 708), page 80.8 → 79.6, but
+**stress not warmed 685.7 → 733.4 (+7.0 %)**; its fastest runs are equal (678.4 vs 677.2) and its slow tail differs
+(782 vs 1249): the load of the other project's job. **Mac** (3 rounds, after D-8954 moved Spotlight to idle time): key to
+frame begun 600 1.8 → 0.6, 600 not warmed 2.8 → 0.7, stress 2.3 → 0.7 ms (better), page equal; **stress gap_p95 2.9 → 3.2
+and stress not warmed lat_p95 1.3 → 1.7 ms** worse; the base binary's own 600 row read 0.5 ms in the first guard and 1.8
+ms in the second. By the rule both are FAIL; I don't believe either is a regression of this goal (its new work runs on
+`App.jobs_message`, at the idle tick and in `open()`, never per key), but that is not proven. Before D-8954 the Mac read
+600 key-to-frame-begun 0.5 → 1.3 ms with Spotlight indexing at every start; that indexing now waits for an idle moment.
+Rerun when it can resolve 3 %: `scripts/check 101 GUARD` with GPU 0 free (Linux on the hidden screen), Mac rounds on a quiet Mac.
+
+## What is proven and what isn't
+
+- **Proven on the Mac without the owner:** every action through pnote's real `update()` on a real notes file; the generated
+  App Intents' own `perform()` reaching it; **Shortcuts' own tool database (read-only) lists all 7 of pnote's generated intents**
+  (`tech.omxlabs.g101test.pnote.AddNoteIntent` … `TranslateTextIntent`, with titles) for a copy of the goal-101 bundle under a
+  unique bundle id, ad-hoc signed, intents in the dlopen'ed bridge (D-8955), so the guide's worry (a dlopen'ed library hides
+  the intents from listing) is answered: it doesn't. Spotlight: macOS's `suggestd` logged "received searchableItems for
+  com.mojoui.pnote", CSSearchQuery reads them back. Services: `pbs -dump` lists the item from the goal-101 bundle.
+- **Not proven:** (1) Siri or Shortcuts *running* an intent: the app's App Intents runtime tries to register with `linkd` and is
+  refused, "Failed to generate bundleIdentity: Unable to get teamId" (launched by SSH and by `open` alike), so a system-started
+  perform probably needs the app signed with an Apple team (Developer ID). (2) The listing under `com.mojoui.pnote` itself:
+  13 bundles with that id are registered on the M4 (other goals' builds) and Shortcuts never picked the new one. (3) A person
+  clicking a Spotlight result, choosing the Services item in another app, the Dock menu by hand, Handoff to a second device:
+  each is driven through the same delegate method by a test step, not by the system. (4) Siri's spoken phrases (the AppShortcuts
+  are in the metadata; their registry is linkd's, which refuses the process as above).
+- The scratch notes were taken out of the Mac's Spotlight at the end (domain removed).
+
+## The registry's API in five lines
+
+```
+var a = Actions("Personal Note"); a.add(Action("add_note", "Add note", "Adds a page note.").text("title", "Title").text("text", "Text", required=False).changes_data().say("Add a note in {app}"))
+a.selection = "add_note_from_text"; a.selection_param = "text"; a.opener = "open_note"; a.opener_param = "id"; a.activity = "com.mojoui.pnote.note"
+def actions(self) -> Actions: return pnote_actions()                       # App.actions(): hosts and transports read it
+for c in take_calls(self.actions()): answer(c, self.perform(c))            # in update() on App.jobs_message (mojoui.actiondesk)
+c.text("title"), c.integer("id"); ActionResult.done(text) / .data(text, json) / .failed(why); a.manifest() → MCP tools next
+```
+
+## Packages
+
+| File | sha256 | Proof |
+|---|---|---|
+| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 9b135ad7bab26e3c36beffbeb4adb50fec8035f7950fe94ef24b51d4b0709e00 | scripts/install_test.sh ok |
+| dist/pnote-mac-arm64.zip (8.5 MB) | ba04b7f59a1699ca8d1f192a5a6e14183bf6e280d162c10133b4d635c5959249 | built on the M4 (scripts/mac-package, ~/omxcode-g101); codesign verifies; holds Contents/Frameworks/libomxswift.dylib, Metadata.appintents (7 intents), Info.plist NSServices (port PnoteMojo = the executable), NSUserActivityTypes, INAlternativeAppNames "Personal Note" |
+
+## What the owner does on the Mac to see each feature
+
+Unzip dist/pnote-mac-arm64.zip, put pnote.app in /Applications, open it once (README: Privacy & Security → Open Anyway).
+1. **Shortcuts:** open Shortcuts, new shortcut, search "Personal Note" or "Add note": the 7 actions. Running one from Shortcuts
+   or Siri ("Add a note in Personal Note") may fail until the app is signed with your Apple team (see "Not proven" 1); if it
+   does, that is the next step, not a bug in the intents.
+2. **Spotlight:** after pnote has been open and idle a few seconds, press ⌘Space and type a word from a note: the note shows under
+   pnote; Enter opens it in pnote.
+3. **Text in pictures:** drop a screenshot on a canvas, wait a second, search a word that is only in the picture (⌘K or Spotlight).
+4. **Services:** select text in any app (TextEdit, Safari) → app menu → Services → "New Personal Note from Selection". If it isn't
+   there: System Settings → Keyboard → Keyboard Shortcuts → Services → Text, tick it (macOS sometimes lists a new app's service only
+   after a log-out).
+5. **Translate:** select words on a page, File → Translate Selection (Spanish; `translate_to` in pnote's settings for another
+   language pack you downloaded).
+6. **Dock:** right-click pnote's Dock icon → New note.
+7. **Handoff:** with a second Mac on the same Apple ID, the open note offers itself in that Mac's Dock (unproven: needs two Macs).
+8. Optional cleanup: delete ~/omxcode-g101/bidtest (the unique-id test copy that Shortcuts lists as "PnoteG101").
+
+## Skipped, and why
+
+- **Widgets, a Share extension, Quick Look previews:** each needs an app extension target (a second bundle inside the app), out
+  of scope; later.
+- **Writing Tools:** possible for pnote's GPU-drawn editor through `NSWritingToolsCoordinator` (AppKit, macOS 15.2+; the M4's
+  SDK headers), but its delegate has 9 required methods (contexts as attributed strings, replace, select, Bézier paths per range
+  for selection and underlines, preview images for its animations): not "almost free"; later (D-8950).
+- **Append to canvases and mind maps:** refused in words; the web's canvas append lays out a text node by its page geometry,
+  not ported (D-8949).
+- **MCP server and CLI:** the next goal; the registry has `manifest()` and the inbox for them (a lock goes in then, D-8944).
+- **Running Siri/Shortcuts end to end:** needs a team-signed app (above).
