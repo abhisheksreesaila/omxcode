@@ -5743,7 +5743,7 @@ struct WebShell(Movable):
         """(a check: PNOTE_SPOTQ=word|word…) Spotlight's index read back, a query a word, each time it settled after a landed sync
         (no call in flight, the pictures read). From mac_tick and the idle step."""
         var words = getenv("PNOTE_SPOTQ", "")
-        if words == "" or self.spot_why != "" or self.reader.busy() or self.spot.handle != 0 or self.spot_ix.busy or len(self.spot_q) > 0 or self.spot_asked_rev == self.spot_rev_seen:
+        if words == "" or self.spot_why != "" or self.reader.busy() or self.spot.handle != 0 or self.spot_ix.busy or len(self.spot_q) > 0 or self.spot_rev_seen == 0 or self.spot_asked_rev == self.spot_rev_seen:
             return
         self.spot_asked_rev = self.spot_rev_seen
         for w in words.split("|"):
