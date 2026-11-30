@@ -861,7 +861,6 @@ struct Main(App):
                     self.version += 1
                 return
             if m == FEED_TICK:  # (another app on the same notes file)
-                self.web[0].spot_touch()  # (goal 101, D-8957: Spotlight synced at the next idle moment)
                 if self.web[0].file_event() or self.web[0].refresh():
                     self.version += 1
                 return
@@ -875,7 +874,6 @@ struct Main(App):
                 return
             if m == JOBS_WAKE:  # (the notes file was written: mojoui.filewatch woke the host; goal 84: or the keyring answered)
                 var landed = self.web[0].key_landed()
-                self.web[0].spot_touch()  # (goal 101, D-8957: a write to the notes file, ours or another's: Spotlight synced at the next idle moment)
                 var acted = self.web[0].take_actions()  # (goal 101: Siri, Shortcuts, the Services and Dock menus, a Spotlight result)
                 var mac = self.web[0].mac_tick()  # (goal 101: Spotlight's index, a picture's words, a translation landed)
                 if self.web[0].file_event() or landed or acted or mac:

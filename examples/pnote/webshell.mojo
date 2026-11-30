@@ -1530,11 +1530,7 @@ struct WebShell(Movable):
     def ready_step(mut self):
         """An idle tick: ≤ 4 ms of glyphs, then a screen's painting (one) or ≤ 4 ms of its text; nothing for 300 ms after
         input. The overlays first, then the newest pages and mind maps: what their first frame would otherwise pay for."""
-        if (self.mac_idle or (self.spot_due and self.spot.handle == 0 and self.spot_stage == 0)) and self.warm.quiet() and now_ns() >= self.mac_after_ns:  # (goal 101, D-8954, D-8957: no input for 300 ms, 3 s after the start)
-            if self.mac_idle:
-                self.mac_idle = False
-                self.scan_pictures()
-            self.spot_sync()
+        if self.mac_idle_step():
             return
         if self.warm.more():
             _ = self.warm.idle_step(4000)
@@ -2009,6 +2005,7 @@ struct WebShell(Movable):
                 changed = True
             if not changed:
                 return False
+            self.spot_touch()  # (goal 101, D-8957: another program changed notes: Spotlight synced when idle)
             var cur = self.current
             var was = self.doc.revision
             self.notes = fresh^
@@ -2068,6 +2065,7 @@ struct WebShell(Movable):
         read now (refresh), or as soon as a save of ours or a gesture is over (App.every asks again in 100 ms). True when the
         screen changes."""
         if self.watch.changed():
+            self.spot_touch()  # (goal 101, D-8957: the notes file was written, by us or another program: Spotlight synced when idle)
             if not self.feed_due:
                 self.feed_at_ns = self.watch.last_ns()
             self.feed_due = True
@@ -2462,6 +2460,7 @@ struct WebShell(Movable):
             self.hide_toast()
             return True
         var before = self.save_state
+        _ = self.mac_idle_step()  # (goal 101: Spotlight's sync also while a toast keeps the idle tick away)
         if self.saving():
             self.land_save(False)
         self.outbox.sync(False)
@@ -5681,7 +5680,7 @@ struct WebShell(Movable):
                     self.spot_due = True
                 elif self.spot_stage > 0:
                     self.spot_next()
-        if self.spot.handle == 0 and self.spot_stage == 0 and not self.spot_due and len(self.spot_q) == 0 and self.spot_asked_rev != self.spot_rev_seen:
+        if self.spot.handle == 0 and self.spot_stage == 0 and len(self.spot_q) == 0 and self.spot_asked_rev != self.spot_rev_seen:
             var words = getenv("PNOTE_SPOTQ", "")  # (a check: the index read back each time it settled after a change)
             if words != "" and self.spot_why == "" and not self.reader.busy():
                 self.spot_asked_rev = self.spot_rev_seen
@@ -5732,6 +5731,18 @@ struct WebShell(Movable):
             else:
                 answer(c, r)
         return shown
+
+    def mac_idle_step(mut self) -> Bool:
+        """(goal 101, D-8954, D-8957) The Mac's background work at an idle moment (no input for 300 ms, 3 s after the start): the
+        pictures' first scan, a Spotlight sync that is due. From the idle tick and from the save/toast tick (which runs instead
+        of it while a toast shows). True when it did something."""
+        if not (self.mac_idle or (self.spot_due and self.spot.handle == 0 and self.spot_stage == 0)) or not self.warm.quiet() or now_ns() < self.mac_after_ns:
+            return False
+        if self.mac_idle:
+            self.mac_idle = False
+            self.scan_pictures()
+        self.spot_sync()
+        return True
 
     def spot_touch(mut self):
         """The notes may have changed (a save, a delete, another app's write): Spotlight is synced at the next idle moment."""
