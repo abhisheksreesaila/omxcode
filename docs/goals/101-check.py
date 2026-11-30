@@ -846,7 +846,7 @@ def guard_linux():
 
 def mac_idle_s():
     """The Mac's seconds since its last keyboard or trackpad input (-1: no answer)."""
-    r = mac_sh('ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"')
+    r = mac_sh(r'ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"')
     try:
         return int(r[1].strip().splitlines()[-1]) if r else -1
     except (ValueError, IndexError):
