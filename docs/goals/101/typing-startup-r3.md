@@ -1,0 +1,4 @@
+- off → on (median of 7): lat_p95 1.7 → 1.6, lat_max 1.7 → 1.6, lat_code_p95 0.8 → 0.8, lat_code_max 0.8 → 0.8, gap_p95 6.2 → 4.8, gap_max 12.9 → 5.1
+- overlap per on-run: first key 8298 ms; sync 3011→still out at the end ms (? notes); 97 pictures 3186→11354 ms | first key 8307 ms; sync 3015→still out at the end ms (? notes); 95 pictures 3263→11415 ms | first key 8300 ms; sync 3013→still out at the end ms (? notes); 96 pictures 3220→11350 ms | first key 8303 ms; sync 3011→still out at the end ms (? notes); 96 pictures 3222→11367 ms | first key 8286 ms; sync 3013→still out at the end ms (? notes); 96 pictures 3172→11336 ms | first key 8307 ms; sync 3017→still out at the end ms (? notes); 94 pictures 3259→11359 ms | first key 8299 ms; sync 3011→still out at the end ms (? notes); 97 pictures 3165→11335 ms
+
+worse than 3 %: none

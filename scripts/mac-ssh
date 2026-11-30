@@ -89,7 +89,10 @@ last=$( (ls -td "$repdir"/*/ 2>/dev/null || true) | head -1)
 [ -n "$last" ] && [ "$last" != "$before" ] || { echo "no new report in $repdir"; exit 1; }
 echo "REPORT: $last"
 EOF
-scp -q -i "$key" "$host:$remote/stdout.txt" "$out/stdout.txt" 2>/dev/null || true  # (the app's whole output, FRAMEBENCH lines and all)
+for _ in 1 2 3; do  # (the app's whole output, FRAMEBENCH lines and all; tried three times: one blip lost a 70-run guard, goal 101)
+    scp -q -i "$key" "$host:$remote/stdout.txt" "$out/stdout.txt" 2>/dev/null && break
+    sleep 5
+done
 [ "$rc" = 0 ] || exit "$rc"
 report=$(sed -n 's/^REPORT: //p' "$out/run.txt" | tail -1)
 [ -n "$report" ] || { echo "no report: $out/run.txt"; exit 1; }
