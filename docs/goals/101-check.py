@@ -1085,8 +1085,10 @@ def m4_undo():
         if not order or order[-1] != x:
             order.append(x)
     nobox = re.findall(r"TEST: no box (\S+)", out)
-    if nobox or "PNOTE DELETE: note" in out or order[:3] != [True, False, True]:
-        return "FAIL", f"in Spotlight over the run: {seen} (want present, gone, present); no box {nobox}; deleted for good: {'PNOTE DELETE: note' in out} | {tail(out, 300)}"
+    for_good = re.search(r"^PNOTE DELETE: note \d+$", out, re.M) is not None  # (the commit's line; "… (held for Undo)" is the held delete, D-8997)
+    held = "(held for Undo)" in out
+    if nobox or for_good or not held or order[:3] != [True, False, True]:
+        return "FAIL", f"in Spotlight over the run: {seen} (want present, gone, present); no box {nobox}; held {held}; deleted for good: {for_good} | {tail(out, 300)}"
     return "PASS", f"note {uid} in Spotlight → deleted (its own buttons): gone after the idle sync → Undo: back ({seen})"
 
 
