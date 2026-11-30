@@ -218,8 +218,14 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        if (code == NOTIFY_REQUEST) {  // (goal 92: the reminders' permission; the alarms are already set either way)
-            Log.i(TAG, "NOTIFY: permission " + (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED ? "granted" : "refused"));
+        if (code == NOTIFY_REQUEST) {  // (goal 92: the reminders' permission: the alarms are set already; the answers held for it go now)
+            final boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            final java.util.ArrayList<Integer> held = new java.util.ArrayList<>(notifyHeld);
+            notifyHeld.clear();
+            notifyWaiting = false;
+            final String text = ok && shows(this) ? "scheduled" : NOTIFY_OFF;
+            Log.i(TAG, "NOTIFY: permission " + (ok ? "granted" : "refused") + " answers=" + held.size());
+            fx.post(() -> { for (int m : held) if (host != 0) answer(host, m, text, ok ? 1 : 0); soon(); });
             return;
         }
         if (code != LOCATE_REQUEST || locateMsg == 0) return;
@@ -544,8 +550,18 @@ public final class MojoActivity extends Activity implements View.OnClickListener
 
     static final String CHANNEL = "mojoui-reminders";
     static final int NOTIFY_REQUEST = 92;
-    static final String REMINDERS = "mojoui-reminders";  // (SharedPreferences: the ids scheduled, so "cancel all" knows them)
-    private boolean askedNotify;
+    static final String REMINDERS = "mojoui-reminders";  // (SharedPreferences "r:<id>": each reminder still to come, for "cancel all" and a restart)
+    static final String NOTIFY_OFF = "notifications are off for this app";
+    static final String NOTIFY_WAIT = "waiting for permission";
+    private boolean askedNotify;  // (asked once a launch: after two refusals Android itself answers at once, with no dialog)
+    private boolean notifyWaiting;  // (the dialog is up)
+    private final java.util.ArrayList<Integer> notifyHeld = new java.util.ArrayList<>();  // (answers held until the person decides)
+
+    static boolean shows(Context c) {
+        boolean granted = Build.VERSION.SDK_INT < 33 || c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        return granted && (nm == null || nm.areNotificationsEnabled());
+    }
 
     static void channel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -558,46 +574,87 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         return PendingIntent.getBroadcast(c, id.hashCode(), i, flags | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** sys.schedule_notify: an alarm (exact when the system grants exact alarms, else a near one) that posts a notification on the
-     *  reminders channel, the app open or not. The permission is asked once on Android 13+ (the alarm is set either way).
-     *  "" when it will show, "waiting for permission" while the dialog is up, or why not. */
-    public String notifyAt(String id, String title, String body, long delayMs) {
-        channel(this);
-        boolean allowed = Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
-        if (!allowed && !askedNotify) {
-            askedNotify = true;
-            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, NOTIFY_REQUEST);
-        }
-        AlarmManager am = getSystemService(AlarmManager.class);
-        if (am == null) return "no alarm service";
-        long wait = Math.max(delayMs, 1000);
-        long at = System.currentTimeMillis() + wait;
+    /** The alarm (exact when the system grants exact alarms, else a near one); true when exact. */
+    static boolean alarm(Context c, String id, String title, String body, long at) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null) return false;
         boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
-        PendingIntent pi = reminder(this, id, title, body, PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi = reminder(c, id, title, body, PendingIntent.FLAG_UPDATE_CURRENT);
         if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-        SharedPreferences p = getSharedPreferences(REMINDERS, MODE_PRIVATE);
-        java.util.Set<String> ids = new java.util.HashSet<>(p.getStringSet("ids", new java.util.HashSet<>()));
-        ids.add(id);
-        p.edit().putStringSet("ids", ids).apply();
-        Log.i(TAG, "NOTIFY: scheduled " + id + " in " + (wait / 1000) + "s exact=" + exact + " permission=" + allowed);
-        return allowed ? "" : (askedNotify ? "waiting for permission" : "notifications are off for this app");
+        return exact;
     }
 
-    /** sys.cancel_notify(id): its alarm and any notification it posted; "" cancels every reminder this app scheduled. */
+    /** sys.schedule_notify: an alarm that posts a notification on the reminders channel, the app open or not, kept in
+     *  SharedPreferences so a restart puts it back (AlarmManager forgets its alarms when the phone restarts; Boot re-sets them).
+     *  The permission is asked once a launch on Android 13+ (the alarm is set either way). "" when it will show, NOTIFY_WAIT
+     *  while the dialog is up (`msg` is answered when the person decides: "scheduled" or NOTIFY_OFF), or why not. */
+    public String notifyAt(String id, String title, String body, long delayMs, int msg) {
+        channel(this);
+        boolean granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        if (!granted && !askedNotify) {
+            askedNotify = true;
+            notifyWaiting = true;
+            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, NOTIFY_REQUEST);
+        }
+        if (getSystemService(AlarmManager.class) == null) return "no alarm service";
+        long wait = Math.max(delayMs, 1000);
+        long at = System.currentTimeMillis() + wait;
+        boolean exact = alarm(this, id, title, body, at);
+        getSharedPreferences(REMINDERS, MODE_PRIVATE).edit().putString("r:" + id, at + "\n" + title + "\n" + body).apply();
+        Log.i(TAG, "NOTIFY: scheduled " + id + " in " + (wait / 1000) + "s exact=" + exact + " permission=" + granted);
+        if (!granted && notifyWaiting) {
+            if (msg != 0) notifyHeld.add(msg);
+            return NOTIFY_WAIT;
+        }
+        return shows(this) ? "" : NOTIFY_OFF;
+    }
+
+    /** sys.cancel_notify(id): its alarm (a notification already posted stays, as on iOS); "" cancels every reminder still to come. */
     public void unnotify(String id) {
         SharedPreferences p = getSharedPreferences(REMINDERS, MODE_PRIVATE);
-        java.util.Set<String> ids = new java.util.HashSet<>(p.getStringSet("ids", new java.util.HashSet<>()));
-        java.util.List<String> gone = id.isEmpty() ? new java.util.ArrayList<>(ids) : java.util.Collections.singletonList(id);
+        java.util.List<String> gone = new java.util.ArrayList<>();
+        if (id.isEmpty()) {
+            for (String k : p.getAll().keySet()) if (k.startsWith("r:")) gone.add(k.substring(2));
+        } else {
+            gone.add(id);
+        }
         AlarmManager am = getSystemService(AlarmManager.class);
-        NotificationManager nm = getSystemService(NotificationManager.class);
+        SharedPreferences.Editor e = p.edit();
         for (String g : gone) {
             PendingIntent pi = reminder(this, g, "", "", PendingIntent.FLAG_NO_CREATE);
             if (pi != null && am != null) { am.cancel(pi); pi.cancel(); }
-            if (nm != null) nm.cancel(g, NOTIFY_REQUEST);
-            ids.remove(g);
+            e.remove("r:" + g);
         }
-        p.edit().putStringSet("ids", ids).apply();
+        e.apply();
         Log.i(TAG, "NOTIFY: cancelled " + (id.isEmpty() ? "all (" + gone.size() + ")" : id));
+    }
+
+    /** After a restart (or an update of the app): the reminders still to come put back. One whose time passed while the phone
+     *  was off is posted now if it is under two hours late, else dropped. */
+    public static final class Boot extends BroadcastReceiver {
+        @Override public void onReceive(Context c, Intent i) {
+            String a = String.valueOf(i.getAction());
+            if (!a.equals(Intent.ACTION_BOOT_COMPLETED) && !a.equals(Intent.ACTION_MY_PACKAGE_REPLACED)) return;
+            SharedPreferences p = c.getSharedPreferences(REMINDERS, MODE_PRIVATE);
+            SharedPreferences.Editor e = p.edit();
+            long now = System.currentTimeMillis();
+            int back = 0, late = 0, dropped = 0;
+            for (java.util.Map.Entry<String, ?> kv : p.getAll().entrySet()) {
+                if (!kv.getKey().startsWith("r:") || !(kv.getValue() instanceof String)) continue;
+                String[] f = ((String) kv.getValue()).split("\n", 3);
+                long at = 0;
+                try { at = Long.parseLong(f[0]); } catch (NumberFormatException x) { at = 0; }
+                if (f.length < 3 || at < now - 2 * 3600_000L) {
+                    e.remove(kv.getKey());
+                    dropped++;
+                    continue;
+                }
+                if (at <= now) late++; else back++;
+                alarm(c, kv.getKey().substring(2), f[1], f[2], Math.max(at, now + 1000));
+            }
+            e.apply();
+            Log.i(TAG, "NOTIFY: restored " + back + " late=" + late + " dropped=" + dropped + " after " + (a.equals(Intent.ACTION_BOOT_COMPLETED) ? "a restart" : "an update"));
+        }
     }
 
     /** A reminder's alarm: its notification on the reminders channel; a tap opens the app. */
@@ -605,6 +662,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         @Override public void onReceive(Context c, Intent i) {
             channel(c);
             String id = String.valueOf(i.getStringExtra("id"));
+            c.getSharedPreferences(REMINDERS, MODE_PRIVATE).edit().remove("r:" + id).apply();  // (posted: nothing for a restart to put back)
             String body = String.valueOf(i.getStringExtra("body"));
             Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
             PendingIntent tap = open == null ? null : PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE);

@@ -789,8 +789,8 @@ struct AndroidHost[A: App](Movable):
                 if a.kind == ASK_NOTIFY:
                     var id = self.jni.string(a.notify_id())
                     var body = self.jni.string(a.path)
-                    var r = self.jni.call(self.activity, ACTIVITY, "notifyAt", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;",
-                                          [id, t, body, a.notify_delay() * 1000])
+                    var r = self.jni.call(self.activity, ACTIVITY, "notifyAt", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JI)Ljava/lang/String;",
+                                          [id, t, body, a.notify_delay() * 1000, a.msg])
                     why = self.jni.text(r)
                     self.jni.drop(r)
                     self.jni.drop(body)
@@ -801,7 +801,8 @@ struct AndroidHost[A: App](Movable):
                     self.jni.drop(r)
                 self.jni.drop(t)
                 var done = "opened" if a.kind == ASK_OPEN_URL else ("copied" if a.kind == ASK_COPY else "scheduled")
-                self.answer_now(a.msg, done if why == "" else (done + ": " + why if why == "waiting for permission" else why))
+                if why != "waiting for permission":  # (else MojoActivity answers once the person decides: "scheduled" or why not)
+                    self.answer_now(a.msg, done if why == "" else why)
                 continue
             if a.kind == ASK_UNNOTIFY:
                 var id = self.jni.string(a.notify_id())

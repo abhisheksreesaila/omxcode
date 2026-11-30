@@ -1396,8 +1396,8 @@ struct UIKitHost[A: App](Movable):
                 return
             self.notify_center = msg(cls("UNUserNotificationCenter"), "currentNotificationCenter")
             _ = msg(self.notify_center, "setDelegate:", self.target)
-            self.notify_auth = data_block(on_notify_auth[Self.A], "v16@?0B8@12", self_addr)  # void (^)(BOOL granted, NSError *error)
-            self.notify_added = global_block(on_notify_added, "v16@?0@8")  # void (^)(NSError *error)
+            self.notify_auth = data_block(on_notify_auth[Self.A], "v24@?0B8@16", self_addr)  # void (^)(BOOL granted, NSError *error)
+            self.notify_added = global_block(on_notify_added, "v16@?0@8")  # void (^)(NSError *error): one block for every request
             self.notify_pending = global_block(on_notify_pending, "v16@?0@8")  # void (^)(NSArray<UNNotificationRequest *> *)
         if a.kind == ASK_UNNOTIFY:
             var id = a.notify_id()
@@ -2135,12 +2135,10 @@ def on_notify_granted[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 
 def on_notify_added(block: Int, error: Int) abi("C"):
-    """(goal 92) A request added (any queue): a failure said; else the system's pending list, read back (on_notify_pending)."""
+    """(goal 92) A request added (any queue): a failure said (the system's pending list is read by the `notifications:` test
+    step, once, not after every request)."""
     if error != 0:
         print("NOTIFY: add failed " + from_ns(msg(error, "localizedDescription")), flush=True)
-        return
-    var center = msg(cls("UNUserNotificationCenter"), "currentNotificationCenter")
-    _ = msg(center, "getPendingNotificationRequestsWithCompletionHandler:", global_block(on_notify_pending, "v16@?0@8"))
 
 
 def on_notify_pending(block: Int, requests: Int) abi("C"):

@@ -25,15 +25,15 @@ from mojoui.devicefile import read_text, data_dir, read_checks, write_checks, wr
 from mojoui.applog import log
 from mojoui.clock import now_ns, wall_seconds
 from mojoui.tabbar import TabBar
-from mojoui.systemask import SystemAsks, SystemAsk, directions, directions_to, wallet_link
+from mojoui.systemask import SystemAsks, SystemAsk, directions, directions_to, wallet_link, NOTIFY_MAX
 from mojoui.location import Fix, metres, distance_text, short_distance, grouped
 from mojoui.mapview import MapView, PIN_PLAIN, PIN_VISITED, PIN_SELECTED
 from mojoui.journey import Journey, JourneyItem, JourneyStrip, TripClock, NUDGE_OK, NUDGE_LOCKED, NUDGE_CLASH, STRIP_HEIGHT
 from mojoui.sun import sun_times, clock_text, duration_text, eu_offset_min, civil_from_days, weekday_name
 from mojoui.forecast import Forecast, forecast_url, sky, sky_icon, degrees
 from mojoui.hold import HoldStamp, STAMP_BEGAN, STAMP_DONE, STAMP_REFUSED, STAMP_CANCELLED
-from mojoui.companionsync import (Snapshot, companion_request, save_snapshot, load_snapshot, merge, proximity, stable_id, NEAR_NONE, NEAR_AIRPORT,
-                                  NEAR_HOTEL, NEAR_STOP, NEAR_FAR)
+from mojoui.companionsync import (Snapshot, companion_request, cookie_safe, save_snapshot, load_snapshot, merge, proximity, stable_id, NEAR_NONE,
+                                  NEAR_AIRPORT, NEAR_HOTEL, NEAR_STOP, NEAR_FAR)
 from mojoui.pocket import (PocketCard, FocusCard, KindTag, PillRow, StatusPill, PassCard, KeyValue, Callout, CheckRow, ProgressSummary,
                            SectionLabel, PocketButton, CtaButton, ActionRow, IconButton)
 from themes.gitaway_v2 import (gitaway_v2, gitaway_kind_solids, gitaway_map, gitaway_journey, gitaway_weather, KIND_SEE, KIND_FOOD, KIND_FLIGHT,
@@ -252,7 +252,7 @@ struct Main(App):
         var cached = Snapshot.parse(load_snapshot(self.folder)) if self.server != "" else Snapshot.failed("no server")
         if cached.ok:  # (gitaway.me's trip, kept on the phone: shown at once, then a fresh one asked for)
             self.use(cached^, SRC_CACHE, "Offline cache · synced " + self.snap_age(load_snapshot(self.folder)))
-            if saved.start_day == self.snap.start_day() and len(saved.items) > 0:
+            if self.snap.owns(saved):  # (the plan kept on the phone is this trip's, not the sample's or another trip's)
                 self.plan = saved^
             else:
                 self.plan = self.snap.journey(materialize[KIND_NAMES]())
@@ -277,7 +277,7 @@ struct Main(App):
             self.schedule_reminders()
         if self.server != "":
             self.http.send(companion_request(GOT_SNAP, self.server, self.cookie))
-            log("TRIPS: syncing " + self.server + "/api/companion" + (" with a cookie" if self.cookie != "" else ""))
+            log("TRIPS: syncing " + self.server + "/api/companion" + ((" with a cookie" if cookie_safe(self.server) else " (cookie held back: not https)") if self.cookie != "" else ""))
         if self.source == SRC_SAMPLE:
             self.fetch()
 
@@ -351,8 +351,13 @@ struct Main(App):
     def got_snapshot(mut self, event: Event):
         if event.error != "" or event.number != 200:
             var why = event.error if event.error != "" else ("sign in on gitaway.me first" if event.number == 401 else "HTTP " + String(event.number))
-            self.sync_note = ("Offline cache · " if self.source == SRC_CACHE else "Sample trip · ") + "couldn't reach gitaway.me (" + why + ")"
-            log("TRIPS: sync failed " + String(event.number) + " " + why + " source=" + source_name(self.source))
+            if event.number == 401 and self.cookie != "" and not cookie_safe(self.server):
+                why = "the sign-in cookie goes only over https"
+            if self.source == SRC_LIVE:  # (synced earlier this launch: what shows now is the copy kept on the phone, not the sample)
+                self.source = SRC_CACHE
+            var shown = ("Offline cache · synced " + self.snap_age(load_snapshot(self.folder)) + " · ") if self.source == SRC_CACHE else String("Sample trip · ")
+            self.sync_note = shown + "couldn't reach gitaway.me (" + why + ")"
+            log("TRIPS: sync failed " + String(event.number) + " " + why + " source=" + source_name(self.source) + " sample=" + ("1" if self.snap.sample else "0"))
             return
         var fresh = Snapshot.parse(event.text)
         if not fresh.ok:
@@ -360,7 +365,7 @@ struct Main(App):
             log("TRIPS: sync failed 200 unreadable " + fresh.error)
             return
         var same = self.source != SRC_SAMPLE and road_of(self.snap) == road_of(fresh)
-        var was_sample = self.source == SRC_SAMPLE
+        var was_sample = self.source == SRC_SAMPLE or self.snap.trip_id != fresh.trip_id  # (another trip on the web: nothing carries over)
         var saved_ok = save_snapshot(self.folder, event.text)
         var road = fresh.journey(materialize[KIND_NAMES]())
         self.use(fresh^, SRC_LIVE, "Synced · offline ready" if saved_ok else "Synced (not kept: the phone refused the file)")
@@ -380,17 +385,29 @@ struct Main(App):
             + (" kept" if saved_ok else " not kept") + (" same road" if same else " new road") + (" saved" if self.save() else " save failed"))
         self.schedule_reminders()
 
-    def schedule_reminders(mut self):
-        """Local notifications at the bookings' own times (the snapshot's reminders still to come): a phone keeps them when
-        the app is closed; desktop hosts and the web say why they don't."""
+    def schedule_reminders(mut self, asked: Bool = False):
+        """Local notifications at the bookings' own times (the snapshot's reminders still to come, the soonest NOTIFY_MAX): a
+        phone keeps them when the app is closed; desktop hosts and the web say why they don't. Sample data never schedules on
+        its own (a notification carries no Sample pill): only when the person turns them on (`asked`), each titled "Sample · …"."""
         var now = Int(wall_seconds())
         self.sys.cancel_notify("")  # (a resync replaces them: a booking gone takes its reminder with it)
         self.reminders_asked = 0
         self.reminders_ok = 0
-        for ref r in self.snap.reminders:
-            if r.at_s > now:
-                self.sys.schedule_notify(r.id, r.title, r.body, r.at_s - now, SCHEDULED)
-                self.reminders_asked += 1
+        if self.snap.sample and not asked:
+            self.reminder_note = "Sample trip: reminders only when you turn them on" if self.source == SRC_SAMPLE else "No reminders for sample bookings"
+            log("TRIPS: reminders asked=0 of " + String(len(self.snap.reminders)) + " (sample: not automatic)")
+            return
+        var soon = List[Int]()  # (the reminders still to come, soonest first)
+        for i in range(len(self.snap.reminders)):
+            if self.snap.reminders[i].at_s > now:
+                var k = len(soon)
+                while k > 0 and self.snap.reminders[soon[k - 1]].at_s > self.snap.reminders[i].at_s:
+                    k -= 1
+                soon.insert(k, i)
+        for j in range(min(len(soon), NOTIFY_MAX)):
+            ref r = self.snap.reminders[soon[j]]
+            self.sys.schedule_notify(r.id, ("Sample · " if self.snap.sample else "") + r.title, r.body, r.at_s - now, SCHEDULED)
+            self.reminders_asked += 1
         var test_s = 0  # (a check's reminder: TRIPS_REMINDER_TEST_S, or reminder-test.txt beside the app's files on a phone without environment)
         try:
             var said = environment("TRIPS_REMINDER_TEST_S", String(read_text(self.folder + "/reminder-test.txt").strip()))
@@ -708,7 +725,7 @@ struct Main(App):
         elif m == OPEN_PLAN:
             self.open(self.snap.link(self.snap.link_plan), "plan")
         elif m == REMIND:
-            self.schedule_reminders()
+            self.schedule_reminders(True)
         elif m == SYNC:
             self.sync_note = "Syncing with gitaway.me…"
             self.http.send(companion_request(GOT_SNAP, self.server, self.cookie))

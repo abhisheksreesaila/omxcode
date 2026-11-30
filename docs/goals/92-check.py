@@ -20,6 +20,7 @@ stand-in). A Mac that doesn't answer is BLOCKED, never a PASS; so is an emulator
 builds whose stamp matches the app.
 """
 import hashlib
+import http.server
 import importlib.util
 import json
 import os
@@ -29,6 +30,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -206,7 +208,7 @@ def m3():
                  "self.sys.schedule_notify(", "self.sys.cancel_notify(", "keep=", 'KindTag("Sample"', "wallet_link(", "Wallet · Soon", "Live flight alerts · Soon",
                  "Open booking on gitaway.me", "Open on gitaway.me", "Who to call", "def sync_day(", "directions(", "zoom_to(", "Take it out", "Undo",
                  "HoldStamp(", "JourneyStrip(", "TabBar(", "gitaway_v2("):
-        if want not in code and want not in src:
+        if want not in code:  # (in the code itself, not only in a comment)
             p.append(f"no {want}")
     if code.count("taps=True") < 3:
         p.append(f"Canvas(taps=True) on {code.count('taps=True')} canvases (want the map, the road and the stamp)")
@@ -295,7 +297,8 @@ def judge_flow(out, host):
     if not ready or not ready[0].startswith("ready days=3 stops=9 bookings=3") or "source=sample sample=1" not in ready[0] or " day=1" not in ready[0]:
         p.append(f"not the sample's ready line (3 days, 9 stops, 3 bookings, day 1, sample): {ready[:1]}")
     a = asks(out)
-    for want in ("copy K7Q2XM", "open_url geo:38.774200,-9.134200", "open_url https://gitaway.me", "open_url tel:112", "notify sample-stay-in in 11400s"):
+    for want in ("copy K7Q2XM", "open_url geo:38.774200,-9.134200", "open_url https://gitaway.me", "open_url tel:112",
+                 "notify sample-stay-in in 11400s Sample · Check in at AlmaLusa"):  # (the sample's reminders say Sample: a notification has no pill)
         if not any(x.startswith(want) for x in a):
             p.append(f"no `ASK: {want}`")
     if not any(s == "copy copied" for s in said):
@@ -473,6 +476,37 @@ class Gitaway:
         self.log.close()
 
 
+class Flaky:
+    """A gitaway.me that answers once (travelos's own Lisbon answer, tests/fixtures/companion/lisbon.json) and then fails (503):
+    the network gone after a live sync."""
+
+    def __init__(self, body):
+        outer = self
+        self.calls = 0
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.calls += 1
+                ok = outer.calls == 1 and self.path.startswith("/api/companion")
+                data = body if ok else b'{"error": "down"}'
+                self.send_response(200 if ok else 503)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 def today_words(out):
     """The Today screen's words, less what changes with where the snapshot came from (the status pill, a sync note)."""
     skip = ("Synced", "Offline cache", "Sample trip", "Syncing", "Sync with gitaway.me")
@@ -552,6 +586,38 @@ def m4l():
             problems.append(f"gtk with the server stopped: {[s for s in said3 if s.startswith(('ready', 'sync'))][:3]}")
         else:
             facts.append("gtk with the server stopped: `sync failed`, the kept copy shown")
+        # a resync that fails after a live sync in the same launch (review round 1): the family's trip, never called "Sample trip"
+        flaky = Flaky((ROOT / "tests/fixtures/companion/lisbon.json").read_bytes())
+        try:
+            r4, out4 = g84.gtk_run("trips", "wait:2500;tap:Sync with gitaway.me;wait:2000;tags:", {"GITAWAY_URL": flaky.url, "TRIPS_DATA": str(work / "flaky-data"),
+                                                                                              "MOJOUI_NOW": NOW})
+        finally:
+            flaky.stop()
+        (OUT / "m4l-gtk-resync-failed.txt").write_text(out4 or "")
+        said4, words4 = say_lines(out4 or ""), labels(out4 or "")
+        failed = [s for s in said4 if s.startswith("sync failed")]
+        notes = [w for w in words4 if "couldn't reach gitaway.me" in w]
+        if (r4 is None or flaky.calls < 2 or not any(s.startswith("synced 200") for s in said4) or not failed or "source=cache sample=0" not in failed[0]
+                or not notes or not notes[-1].startswith("Offline cache · synced 2026-12-04 11:50 UTC") or any(w.startswith("Sample") for w in words4)):
+            problems.append(f"gtk, a resync failing after a live sync: calls={flaky.calls} {failed[:1]} {notes[-1:]} sample-words={[w for w in words4 if w.startswith('Sample')][:2]}")
+        else:
+            facts.append(f"gtk, a resync failing after a live sync: '{notes[-1]}', no Sample pill")
+        # a sample answer from gitaway.me (review round 1): its reminders never become notifications on their own
+        sample = json.loads((ROOT / "tests/fixtures/companion/lisbon.json").read_text())
+        sample["sample"] = True  # (travelos sends none for sample data now; an older answer kept on a phone still could)
+        flaky = Flaky(json.dumps(sample).encode())
+        try:
+            r5, out5 = g84.gtk_run("trips", "wait:2500;tags:", {"GITAWAY_URL": flaky.url, "TRIPS_DATA": str(work / "sample-data"), "MOJOUI_NOW": NOW})
+        finally:
+            flaky.stop()
+        (OUT / "m4l-gtk-sample-answer.txt").write_text(out5 or "")
+        said5 = say_lines(out5 or "")
+        rem5 = [s for s in said5 if s.startswith("reminders asked=")]
+        if (r5 is None or not any(s.startswith("synced 200") and "sample=1" in s for s in said5) or not rem5 or rem5[-1] != "reminders asked=0 of 4 (sample: not automatic)"
+                or any(a.startswith("notify ") for a in asks(out5 or "")) or "Sample" not in labels(out5 or "")):
+            problems.append(f"gtk, a sample answer: {rem5[-1:]} notify asks={[a for a in asks(out5 or '') if a.startswith('notify ')][:2]}")
+        else:
+            facts.append("gtk, a sample answer from gitaway.me: the Sample pill, 0 of its 4 reminders scheduled")
     finally:
         ga.__exit__()
     return ("FAIL" if problems else "PASS"), "; ".join(problems or facts)
@@ -930,6 +996,47 @@ def m4a():
             problems.append(f"Android dark page #{bytes(pk).hex()} (want #161618)")
         facts.append(f"Android {ad.adb('shell', 'getprop', 'ro.build.version.release').strip()}: pin s8 tapped, a hold stamped, ClipboardManager, {len(sched)} reminders "
                      f"(exact={sched[0][2] if sched else '?'}), tel:112 opened the dialer, light and dark strips")
+        # notifications refused (review round 1): the app hears it once the person decides, never "waiting" for ever
+        perm = "android.permission.POST_NOTIFICATIONS"
+        ad.adb("shell", "am", "force-stop", PKG)
+        ad.adb("shell", "pm", "revoke", PKG, perm)
+        fixed = "Unknown command" not in ad.adb("shell", "pm", "set-permission-flags", PKG, perm, "user-fixed")  # (refused for good: Android answers with no dialog)
+        launch()
+        if not reach("Turn on reminders (sample)"):
+            problems.append("refused: no 'Turn on reminders (sample)'")
+        for _ in range(20):
+            if "NOTIFY: permission " in log():
+                break
+            no = node(lambda n: re.fullmatch(r"Don.t allow", n["text"] or "") is not None)  # (no flags on this image: the dialog, refused by hand)
+            if no:
+                ad.tap(no)
+            time.sleep(1)
+        refused = re.findall(r"NOTIFY: permission (\w+) answers=(\d+)", log())
+        heard = re.findall(r"TRIPS: reminder (.*)", log())
+        if not refused or refused[-1][0] != "refused" or int(refused[-1][1]) < 4 or not heard or heard[-1] != "notifications are off for this app":
+            problems.append(f"refused: the permission {refused[-1:]} and what the app heard {heard[-2:]}")
+        else:
+            facts.append(f"notifications refused{' (for good)' if fixed else ''}: {refused[-1][1]} reminders answered 'notifications are off for this app'")
+        ad.adb("shell", "pm", "clear-permission-flags", PKG, perm, "user-fixed")
+        ad.adb("shell", "pm", "grant", PKG, perm)
+        # a restart (review round 1): AlarmManager forgets its alarms; MojoActivity$Boot puts the reminders still to come back
+        ad.adb("reboot", timeout=60)
+        ad.adb("wait-for-device", timeout=300)
+        for _ in range(240):
+            if ad.adb("shell", "getprop", "sys.boot_completed", timeout=30).strip() == "1":
+                break
+            time.sleep(1)
+        restored = []
+        for _ in range(120):
+            restored = re.findall(r"NOTIFY: restored (\d+) late=(\d+) dropped=(\d+) after a restart", log())
+            if restored:
+                break
+            time.sleep(1)
+        alarms = ad.adb("shell", "dumpsys", "alarm", timeout=60)
+        if not restored or int(restored[-1][0]) < 3 or "dev.mojoui.REMINDER.sample-" not in alarms:
+            problems.append(f"after a restart: {restored[-1:]} (the app's reminder alarms in dumpsys alarm: {alarms.count('dev.mojoui.REMINDER.')})")
+        else:
+            facts.append(f"after a restart: {restored[-1][0]} reminders put back (in dumpsys alarm)")
     except Exception as e:
         problems.append(f"{type(e).__name__}: {e}")
     finally:

@@ -3,7 +3,7 @@
 # (snapshot.json, written whole or not at all) and works from it offline. The web stays the place to book and edit; every
 # booking here links back to its page there.
 #
-#   http.send(companion_request(GOT, "https://gitaway.me", cookie))     the read (the family's own session cookie, if given)
+#   http.send(companion_request(GOT, "https://gitaway.me", cookie))     the read (the family's own session cookie, if given: https only)
 #   var snap = Snapshot.parse(event.text)                                never raises: snap.ok, snap.error say why not
 #   save_snapshot(folder, event.text) · load_snapshot(folder)            the offline copy (mojoui.devicefile.write_text_atomic)
 #   var plan = snap.journey(kind_names)                                  the road as a mojoui.journey.Journey (days 1…n, locks)
@@ -26,6 +26,7 @@ from mojoui.theme import hex_rgba
 
 comptime SNAPSHOT_FILE = "snapshot.json"
 comptime API_PATH = "/api/companion"
+comptime LOCAL_HOSTS: List[String] = ["127.0.0.1", "localhost", "[::1]", "10.0.2.2"]  # (plain http allowed: this machine, the emulator's name for it)
 comptime NEAR_AIRPORT_M = 3000.0  # within this of the airport you land at: the arrival card
 comptime NEAR_HOTEL_M = 500.0  # within this of the hotel: its check-in card
 comptime NEAR_TRIP_M = 50_000.0  # beyond this from every place of the trip: "far" (not there yet)
@@ -171,6 +172,7 @@ struct Snapshot(Movable):
     var sample: Bool
     var origin: String  # the web's address, for links back
     var updated: String  # when the web made it (UTC, ISO)
+    var trip_id: String  # the web's id of the trip ("" for the bundled sample): another id is another trip
     var title: String
     var dates: String
     var place: String
@@ -206,6 +208,7 @@ struct Snapshot(Movable):
         self.sample = True
         self.origin = ""
         self.updated = ""
+        self.trip_id = ""
         self.title = ""
         self.dates = ""
         self.place = ""
@@ -257,6 +260,7 @@ struct Snapshot(Movable):
         s.sample = j.flag(j.get(0, "sample"), True)
         s.origin = j.text(j.get(0, "origin"))
         s.updated = j.text(j.get(0, "updated"))
+        s.trip_id = j.text(j.get(0, "trip_id"))
         s.title = j.text(j.get(road, "title"))
         s.dates = j.text(j.get(road, "dates"))
         s.place = j.text(j.get(road, "place"))
@@ -359,6 +363,16 @@ struct Snapshot(Movable):
             items.append(JourneyItem(e.id, e.day + 1, start, minutes, e.title, note, kind, e.locked, False, False))
         return Journey(items^, self.start_day())
 
+    def owns(self, plan: Journey) -> Bool:
+        """A plan kept on the phone is this trip's: the same first day and at least one of its events (a sample plan, or another
+        trip's that starts the same day, is not)."""
+        if plan.start_day != self.start_day() or len(plan.items) == 0:
+            return False
+        for ref e in self.events:
+            if plan.index_of(e.id) >= 0:
+                return True
+        return False
+
     def event(self, id: Int) -> Int:
         """The index of the event with this item id (-1: one the phone added)."""
         for k in range(len(self.events)):
@@ -389,11 +403,28 @@ struct Snapshot(Movable):
         return day >= 1 and day <= len(self.days) and self.days[day - 1].rise >= 0
 
 
+def cookie_safe(base_url: String) -> Bool:
+    """Whether the family's session cookie may go to `base_url`: over https, or plain http only to this machine (127.0.0.1,
+    localhost, [::1]) or the Android emulator's name for it (10.0.2.2), where a local gitaway.me runs for checks. Never in the
+    clear across a network: the cookie is the family's sign-in."""
+    if base_url.startswith("https://"):
+        return True
+    if not base_url.startswith("http://"):
+        return False
+    var rest = String(base_url[byte=7:])
+    var hosts = materialize[LOCAL_HOSTS]()
+    for ref h in hosts:
+        if rest == h or rest.startswith(h + ":") or rest.startswith(h + "/"):
+            return True
+    return False
+
+
 def companion_request(msg: Int, base_url: String, cookie: String = "") -> Request:
-    """The read: GET <base>/api/companion, JSON, the family's session cookie when given (Cookie: header), 15 s at most."""
+    """The read: GET <base>/api/companion, JSON, the family's session cookie when given and the address is safe for it
+    (cookie_safe: otherwise the read goes without it and the web answers 401), 15 s at most."""
     var base = String(base_url[byte=0 : base_url.byte_length() - 1]) if base_url.endswith("/") else base_url
     var r = Request.get(msg, base + API_PATH).header("Accept", "application/json").timeout(15_000)
-    if cookie != "":
+    if cookie != "" and cookie_safe(base):
         r = r^.header("Cookie", cookie)
     return r^
 

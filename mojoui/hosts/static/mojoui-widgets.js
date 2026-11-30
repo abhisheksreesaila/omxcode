@@ -404,7 +404,7 @@
     if (c.system === 'open_url') {  // (goal 92) a link out: a new tab for a page, the system's handler for tel: (a link clicked, as a person would)
       if (c.dry) { answer('opened (dry run)', 1); return; }  // (MOJOUI_ASK_DRY=1: a check opens nothing)
       const a = document.createElement('a'); a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
-      answer('opened', 1); return;
+      answer('handed to the browser', 1); return;  // (a page can't tell whether a pop-up blocker stopped the tab: it says only what it did)
     }
     if (c.system === 'copy') {  // (goal 92) navigator.clipboard: the browser may refuse without a recent tap, and says why
       if (!navigator.clipboard) { answer('this browser has no clipboard here', 0); return; }

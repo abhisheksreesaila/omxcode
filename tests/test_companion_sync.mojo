@@ -3,8 +3,8 @@
 # imported Lisbon trip on its first day at 11:50 UTC, and the showcase's sample trip. A contract test: the phone reads the web's
 # schema as the web writes it.
 
-from mojoui.companionsync import (Snapshot, stable_id, iso_days, kind_word, companion_request, save_snapshot, load_snapshot, merge, proximity,
-                                  NEAR_NONE, NEAR_AIRPORT, NEAR_HOTEL, NEAR_STOP, NEAR_FAR)
+from mojoui.companionsync import (Snapshot, stable_id, iso_days, kind_word, companion_request, cookie_safe, save_snapshot, load_snapshot, merge,
+                                  proximity, NEAR_NONE, NEAR_AIRPORT, NEAR_HOTEL, NEAR_STOP, NEAR_FAR)
 from mojoui.journey import Journey, JourneyItem
 from mojoui.location import Fix
 from mojoui.sun import days_from_civil
@@ -76,6 +76,13 @@ def main() raises:
                and la.has_sun(1) and la.sun(1).rise_min == 418 and la.days[0].sample) and ok
     var lax = proximity(Fix.at(33.9420, -118.4080), la, la.journey(materialize[KINDS]()), -1)
     ok = check("at LAX (the web's airport table): the arrival card", la.airport.placed and lax.near == NEAR_AIRPORT, String(lax.near)) and ok
+    # which trip: the web's id, and a plan kept on the phone only when it is this trip's
+    ok = check("the web's trip id is kept (another trip, another id)", lis.trip_id == "92ba97b48e4e" and la.trip_id != "" and la.trip_id != lis.trip_id, lis.trip_id) and ok
+    var other = plan.copy()
+    for i in range(len(other.items)):
+        other.items[i].id = 10 + i  # (the same first day, none of this trip's events)
+    ok = check("a kept plan is this trip's: the same first day and its events (not another trip's, not an empty one)", lis.owns(plan) and not la.owns(plan)
+               and not lis.owns(other) and not lis.owns(Journey())) and ok
     # what doesn't read
     ok = check("not JSON: refused with why", not Snapshot.parse("<html>").ok and Snapshot.parse("<html>").error.startswith("not JSON")) and ok
     ok = check("the web's refusal (401) is said", Snapshot.parse('{"error": "Sign in on gitaway.me first.", "signin": "https://gitaway.me/signin"}').error == "Sign in on gitaway.me first.") and ok
@@ -88,6 +95,15 @@ def main() raises:
             cookie = r.values[k]
     ok = check("the read: GET /api/companion with the cookie", r.url == "https://gitaway.me/api/companion" and r.msg == 7 and r.method == "GET"
                and cookie == "session_=abc", r.url) and ok
+    ok = check("the cookie goes over https, or plain http only to this machine or the emulator's name for it", cookie_safe("https://gitaway.me")
+               and cookie_safe("http://127.0.0.1:5092") and cookie_safe("http://localhost") and cookie_safe("http://10.0.2.2:5001/") and cookie_safe("http://[::1]:80")
+               and not cookie_safe("http://gitaway.me") and not cookie_safe("http://127.0.0.1.example.com") and not cookie_safe("http://localhost.example.com")
+               and not cookie_safe("ftp://gitaway.me") and not cookie_safe("")) and ok
+    var plain = companion_request(7, "http://gitaway.me", "session_=abc")
+    var sent = False
+    for k in range(len(plain.names)):
+        sent = sent or plain.names[k] == "Cookie"
+    ok = check("over plain http to another machine the read goes without the cookie", not sent and plain.url == "http://gitaway.me/api/companion", plain.url) and ok
     var folder = String("/tmp/mojoui-companion-test-") + String(Int(now_ns() % 1_000_000_007))  # (a folder that isn't there yet: save makes it)
     var raw = read_text("tests/fixtures/companion/lisbon.json")
     ok = check("the snapshot kept whole and read back", save_snapshot(folder, raw) and load_snapshot(folder) == raw) and ok

@@ -48,6 +48,7 @@ comptime ASK_OPEN_URL = 8  # (goal 92: a link out; `title` is the URL)
 comptime ASK_COPY = 9  # (goal 92: words to the clipboard; `title` is the text)
 comptime ASK_NOTIFY = 10  # (goal 92: a local notification; title, body in `path`, "id|delay seconds" in `accept`)
 comptime ASK_UNNOTIFY = 11  # (goal 92: one taken back; `accept` is its id, "" for all)
+comptime NOTIFY_MAX = 60  # iOS keeps at most 64 pending local notifications per app and drops the rest silently: ask for the soonest 60
 
 
 @fieldwise_init
