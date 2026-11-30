@@ -88,24 +88,26 @@ def main() raises:
     var worst = 0.0
     var failed = 0
     var t0 = now_ns()
-    var r = run(req, cache, puts, worst, failed, 0)
-    var secs = Float64(now_ns() - t0) / 1e9
     var indexed = 0
-    if r[0] == EV_FINAL:
+    var syncs = 0
+    for n in range(10):  # (a sync takes well under a second here: ten, back to back, put() writing all the while)
+        var r = run(req, cache, puts, worst, failed, n * 1000)
+        assert_equal(r[0], EV_FINAL, "the sync answered: " + r[1])
         var j = Json.parse(r[1])
         indexed = j.size(j.get(0, "indexed"))
-    print("spotlight locks: synced " + String(indexed) + " notes with their pictures' words in " + String(secs) + " s; beside it " + String(puts)
+        assert_equal(indexed, 1500)
+        syncs += 1
+    var secs = Float64(now_ns() - t0) / 1e9
+    print("spotlight locks: " + String(syncs) + " syncs of " + String(indexed) + " notes with their pictures' words in " + String(secs) + " s; beside them " + String(puts)
           + " picture words kept by put(), slowest " + String(worst) + " ms, " + String(failed) + " not kept")
-    assert_equal(r[0], EV_FINAL, "the sync answered: " + r[1])
-    assert_equal(indexed, 1500)
-    assert_true(puts > 50, "put() ran beside the sync")
+    assert_true(puts > 50, "put() ran beside the syncs")
     assert_equal(failed, 0, "no put() dropped its words")
     assert_true(worst < 100, "no put() waited on the sync's lock (slowest " + String(worst) + " ms)")
     # a query that fails at row 700: an ERROR, never a partial FINAL
     var bad = String("SELECT id, revision, title, 'Page', '', CASE WHEN id = 700 THEN abs(-9223372036854775807 - 1) ELSE content END FROM notes")
     var req2 = ('{"domain":' + json_string(domain) + ',"scope":' + json_string(scope) + ',"wipe":false,"remove":[],"db":' + json_string(notes)
                 + ',"sql":' + json_string(bad) + ',"pictures":"","max_text":65536}')
-    var r2 = run(req2, cache, puts, worst, failed, 5000)
+    var r2 = run(req2, cache, puts, worst, failed, 50000)
     print("spotlight locks: a query failing at row 700 → " + ("ERROR " if r2[0] == EV_ERROR else "kind " + String(r2[0]) + " ") + r2[1])
     assert_equal(r2[0], EV_ERROR, "a failed read is an ERROR")
     var clean = spotlight_remove(List[String](), domain)

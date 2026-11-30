@@ -939,9 +939,11 @@ def guard_startup():
                 done = re.search(r"synced notes-\d+: wiped, (\d+) indexed, \d+ removed \(at (\d+) ms\)", out)
                 pl = re.findall(r"PICTURE TEXT: landed at (\d+) ms", out)
                 fk = re.search(r"PNOTE FIRST KEY: at (\d+) ms", out)
-                overlap.append(f"first key {fk.group(1) if fk else '?'} ms; sync {sent.group(1) if sent else '?'}→{done.group(2) if done else '?'} ms ({done.group(1) if done else '?'} notes); {len(pl)} pictures {pl[0] if pl else '?'}→{pl[-1] if pl else '?'} ms")
+                overlap.append(f"first key {fk.group(1) if fk else '?'} ms; sync {sent.group(1) if sent else '?'}→{done.group(2) if done else 'still out at the end'} ms ({done.group(1) if done else '?'} notes); {len(pl)} pictures {pl[0] if pl else '?'}→{pl[-1] if pl else '?'} ms")
                 # (review 3: every on-run must have typing begin while the first sync AND Vision were still working)
-                overlaps.append(bool(fk and sent and done and pl and int(sent.group(1)) < int(fk.group(1)) < int(done.group(2)) and int(pl[-1]) > int(fk.group(1))))
+                refused = "PNOTE SPOTLIGHT: refused" in out or "the sync didn't start" in out
+                still = done is None or int(done.group(2)) > int(fk.group(1)) if fk else False  # (landed after the first key, or still out when the run ended)
+                overlaps.append(bool(fk and sent and pl and not refused and int(sent.group(1)) < int(fk.group(1)) and still and int(pl[-1]) > int(fk.group(1))))
             print(f"  startup {side} {k}: {fb.get('lat_p95')}/{fb.get('lat_code_p95')}/{fb.get('gap_p95')}/{fb.get('gap_max')}" + (f"  [{overlap[-1]}]" if side == "on" else ""), flush=True)
     (OUT / "typing-startup.json").write_text(json.dumps({"data": data, "overlap": overlap}, indent=1))
     keys = I.KEYS

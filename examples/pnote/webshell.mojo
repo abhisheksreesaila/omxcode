@@ -642,6 +642,7 @@ struct WebShell(Movable):
     var spot_owner: Int  # (D-8975) the lock file's descriptor while this process writes the domain (-1: not)
     var spot_landed: Bool  # its stream said FINAL
     var spot_due: Bool  # the notes may have changed: a sync at the next idle moment
+    var spot_pics_due: Bool  # pictures' words came: a sync once the reader has drained
     var spot_q: List[SwiftStream]  # (a check: PNOTE_SPOTQ) Spotlight's index read back, a word each
     var spot_q_words: List[String]
     var spot_rev_seen: Int  # syncs landed (the check asks again after each)
@@ -689,6 +690,7 @@ struct WebShell(Movable):
         self.spot_failed = False
         self.spot_landed = False
         self.spot_due = False
+        self.spot_pics_due = False
         self.spot_q = List[SwiftStream]()
         self.spot_q_words = List[String]()
         self.spot_rev_seen = 0
@@ -5725,7 +5727,7 @@ struct WebShell(Movable):
             print("PNOTE PICTURE TEXT: landed at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms", flush=True)
         if landed_pic and self.spot_why == "":  # (D-8967: the notes holding it are found by the next sync, in Swift, off this thread)
             self.spot_ix.picture(name)
-            self.spot_due = True
+            self.spot_pics_due = True  # (D-8978: one sync once the reader has drained, not one per picture)
         var k = 0
         while k < len(self.later_tr):
             if self.later_tr[k].poll() == ASK_RUNNING:
@@ -5751,6 +5753,9 @@ struct WebShell(Movable):
         pictures' first scan, a Spotlight sync that is due. From the idle tick and from the save/toast tick (which runs instead
         of it while a toast shows). True when it did something."""
         self.spot_check_query()
+        if self.spot_pics_due and not self.reader.busy():
+            self.spot_pics_due = False
+            self.spot_due = True
         if not (self.mac_idle or (self.spot_due and self.spot.handle == 0 and self.spot_ix.may_send(now_ns()))) or not self.warm.quiet() or now_ns() < self.mac_after_ns:
             return False
         if self.mac_idle:
@@ -5776,6 +5781,8 @@ struct WebShell(Movable):
         to do, or a sync is out and its landing wakes the app through App.jobs_message). The time left until the start delay,
         a refusal's backoff and 300 ms without input, whichever is last; App.every lists it as a timer whose interval changes
         with every input, so it never fires while someone types (the runtime restarts a timer whose interval changed)."""
+        if self.spot_pics_due and not self.reader.busy():
+            return 5  # (the reader drained: the pictures' sync goes at the next idle check)
         var check = getenv("PNOTE_SPOTQ", "") != "" and self.spot_asked_rev != self.spot_rev_seen and self.spot_rev_seen > 0 and not self.reader.busy() and len(self.spot_q) == 0
         if not (self.mac_idle or (self.spot_due and self.spot_why == "") or check):
             return -1
