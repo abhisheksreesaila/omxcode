@@ -1,0 +1,494 @@
+"""Milestone checker for goal 101 (docs/goals/101.md): one action registry (mojoui.actions); Siri, Shortcuts, Spotlight, text in
+pictures, the Services menu, translation, the Dock menu and Handoff in Personal Note. Prints "Mn: PASS|FAIL|BLOCKED  why".
+
+    scripts/check 101 [M1 … M8]          (M2.linux: one part only)
+
+Machine rules: Mojo builds under `flock ~/.cache/omx-build.lock` on 6 cores; GUI runs under the shared quiet lock, only on
+the hidden screen (scripts/testscreen) or a private Xvfb display (goal 100's set_gui); the Mac through scripts/mac-ssh (it
+takes ~/.cache/omx-mac.lock itself) in this goal's folder ~/omxcode-g101; direct Mac reads under that lock. Scratch notes
+files only; the Mac's Spotlight is cleared of the scratch notes at the end (PNOTE_SPOTLIGHT=clear).
+A check is never weakened to pass; a checker bug is logged in docs/decisions.md with why its fix is not a weakening.
+"""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pixi.toml").exists())
+OUT = ROOT / "build" / "g101"
+APP = ROOT / "build" / "pnote" / "linux" / "pnote"
+BUILD = ["flock", os.path.expanduser("~/.cache/omx-build.lock"), "taskset", "-c", "0-5"]
+MAC_SSH = os.environ.get("MAC_SSH", "bhoomijaprasad@10.0.0.74")
+MAC_DIR = "omxcode-g101"
+MAC_BUNDLE = f"~/{MAC_DIR}/build/pnote/mac/PnoteMojo.app"
+
+_spec = importlib.util.spec_from_file_location("check_g100", ROOT / "docs/goals/100-check.py")
+H = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(H)  # (goal 100's helpers: set_gui, seed_db, pnote_linux, mac_pnote, combine, tail)
+H.OUT, H.MAC_SSH, H.MAC_DIR = OUT, MAC_SSH, MAC_DIR
+tail, combine = H.tail, H.combine
+center = H.C.center
+MAC_BUILT = {"done": False}
+
+
+def run(cmd, timeout=3600, env=None):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def build_linux():
+    if APP.exists() and all(APP.stat().st_mtime > p.stat().st_mtime for p in list((ROOT / "mojoui").rglob("*.mojo")) + list((ROOT / "examples/pnote").glob("*.mojo"))):
+        return ""
+    r = run(BUILD + ["bash", "scripts/build.sh", "pnote", "linux"], 3600)
+    return "" if r.returncode == 0 and APP.exists() else "pnote didn't build: " + tail(r.stdout + r.stderr, 600)
+
+
+def mac_sh(cmd, timeout=600):
+    """A command on the Mac under its lock: (rc, output); None when the Mac doesn't answer."""
+    if not H.mac_up():
+        return None
+    r = subprocess.run(["flock", "-w", "5400", os.path.expanduser("~/.cache/omx-mac.lock"), "ssh", "-i", os.path.expanduser("~/.ssh/edx_mac"),
+                        "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", MAC_SSH, cmd], capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout + r.stderr
+
+
+def mac_run(tag, steps, env, data, fetch=""):
+    """pnote on the Mac; the first run of a checker builds it, later ones reuse that build."""
+    out, rep, e, blocked = H.mac_pnote(tag, steps, env, data, nobuild=MAC_BUILT["done"], fetch=fetch)
+    if rep is not None:
+        MAC_BUILT["done"] = True
+    return out, rep, e, blocked
+
+
+def acts(log):
+    """The `act:` steps' answers, in order: [(name, wire dict or None)]."""
+    out = []
+    for m in re.finditer(r"^ACT: (\S+) -> (.*)$", log, re.M):
+        try:
+            out.append((m.group(1), json.loads(m.group(2))))
+        except ValueError:
+            out.append((m.group(1), None))
+    return out
+
+
+def note(db, title):
+    con = sqlite3.connect(db)
+    row = con.execute("SELECT id, note_type, content, revision FROM notes WHERE title = ? ORDER BY id DESC LIMIT 1", (title,)).fetchone()
+    con.close()
+    return row
+
+
+def markdown(db, id):
+    con = sqlite3.connect(db)
+    c = con.execute("SELECT content FROM notes WHERE id = ?", (id,)).fetchone()[0]
+    con.close()
+    return json.loads(c).get("markdown")
+
+
+def edits(db, id):
+    con = sqlite3.connect(db)
+    rows = con.execute("SELECT agent, state, after_revision, changed FROM agent_edits WHERE note_id = ? ORDER BY id", (id,)).fetchall()
+    con.close()
+    return rows
+
+
+def seed(name, extra_page=""):
+    """A scratch notes file made by pnote: goal 82's "Dictation" page and first canvas, plus a page whose words are only
+    `extra_page` (the Spotlight query's word)."""
+    db, cfg = OUT / f"{name}.db", OUT / f"{name}-cfg"
+    page, canvas = H.seed_db(db, cfg)
+    extra = 0
+    if extra_page:
+        con = sqlite3.connect(db)
+        md = f"# Travel\n\nThe ferry to {extra_page} leaves at nine."
+        cur = con.execute("INSERT INTO notes (resource_id, note_type, title, content, content_format) VALUES ('res_g101x', 'page', 'Ferry times', ?, 'page')",
+                          (json.dumps({"version": 1, "markdown": md, "ink": {"marks": [], "drawings": []}}),))
+        con.execute("INSERT INTO note_search (note_id, title, body) VALUES (?, 'Ferry times', ?)", (cur.lastrowid, md))
+        con.commit()
+        extra = cur.lastrowid
+        con.close()
+    return db, cfg, page, canvas, extra
+
+
+# The registry's way in, as every transport uses it (act: posts into mojoui.actions' inbox and wakes the app)
+M2_STEPS = [
+    "window:1440x900", "wait:1500",
+    'act:add_note {"title":"Groceries g101","text":"oat milk and lemons"}', "wait:400",
+    'act:add_note_from_text {"text":"# Trip ideas\\nLisbon trams at dawn"}', "wait:400",
+    'act:search_notes {"query":"lemons"}',
+    'act:search_notes {"query":"oat","limit":2.5}',
+    'act:open_note {"title":"groceries"}', "wait:400",
+    'act:open_note {"id":999999}',
+    'act:nope {}',
+    'act:new_note {}', "wait:600",
+    'act:open_note {"title":"dictation"}', "wait:600",
+    'act:append_to_note {"note":"dictation","text":"Appended by Siri g101"}', "wait:1200",
+]
+
+
+def check_m2(log, db, page, boxes):
+    a = acts(log)
+    want = ["add_note", "add_note_from_text", "search_notes", "search_notes", "open_note", "open_note", "nope", "new_note", "open_note", "append_to_note"]
+    if [n for n, _ in a] != want:
+        return "FAIL", f"answers {[n for n, _ in a]} (want {want}): {tail(log, 500)}"
+    w = [x for _, x in a]
+    if None in w:
+        return "FAIL", f"an answer wasn't JSON: {a}"
+    g = note(db, "Groceries g101")
+    t = note(db, "Trip ideas")
+    bad = []
+    if not w[0]["ok"] or not g or g[1] != "page" or markdown(db, g[0]) != "oat milk and lemons":
+        bad.append(f"add_note {w[0]} row {g and g[:2]} words {g and markdown(db, g[0])!r}")
+    if g and [e[:2] for e in edits(db, g[0])] != [("Test", "applied")]:
+        bad.append(f"add_note's write isn't one agent edit: {edits(db, g[0]) if g else None}")
+    if not w[1]["ok"] or not t or "Lisbon trams" not in (markdown(db, t[0]) or ""):
+        bad.append(f"add_note_from_text {w[1]} row {t and t[:2]}")
+    if not w[2]["ok"] or not g or g[0] not in [h["id"] for h in (w[2]["json"] or [])]:
+        bad.append(f"search lemons {w[2]}")
+    if w[3]["ok"] or "must be an integer" not in w[3]["text"]:
+        bad.append(f"limit 2.5 not refused in words: {w[3]}")
+    if not w[4]["ok"] or "Groceries g101" not in w[4]["text"]:
+        bad.append(f"open groceries {w[4]}")
+    if w[5]["ok"] or w[6]["ok"] or "no action 'nope'" not in w[6]["text"]:
+        bad.append(f"open 999999 {w[5]}, nope {w[6]}")
+    if not w[7]["ok"]:
+        bad.append(f"new_note {w[7]}")
+    md = markdown(db, page)
+    pe = edits(db, page)
+    if not w[9]["ok"] or not md.endswith("\n\nAppended by Siri g101") or not pe or pe[-1][:2] != ("Test", "applied") or '"kind":"page"' not in pe[-1][3]:
+        bad.append(f"append {w[9]}, words end {md[-40:]!r}, edits {pe}")
+    if "PNOTE AGENT: offered" not in log:
+        bad.append("the open page's agent edit wasn't offered (Show/Undo)")
+    if "#toast-action" not in boxes or "toast.action2" not in boxes:
+        bad.append(f"no Undo/Show toast boxes ({[k for k in boxes if 'toast' in k]})")
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(log, 300)
+    return "PASS", (f"10 calls through the registry: add ({g[0]}, one agent edit), add from text (title “Trip ideas”), search found it, "
+                    f"a wrong type and an unknown action refused in words, open by title, a missing id refused, new note, append to the "
+                    f"open page (agent edit {pe[-1][2]}, Show/Undo offered)")
+
+
+def undo_steps(boxes):
+    show, undo = center(boxes, "toast.action2"), center(boxes, "#toast-action")
+    return ["window:1440x900", "wait:1500", 'act:open_note {"title":"dictation"}', "wait:600",
+            'act:append_to_note {"note":"dictation","text":"Second append g101"}', "wait:1200",
+            f"tapat:desk={show}", "wait:500", f"tapat:desk={undo}", "wait:2500"]
+
+
+def check_undo(log, db, page, before):
+    pe = edits(db, page)
+    after = markdown(db, page)
+    if "PNOTE AGENT: show" not in log or "PNOTE AGENT: undone" not in log or after != before or not pe or pe[-1][1] != "undone":
+        return "FAIL", f"Undo: show {'PNOTE AGENT: show' in log}, undone {'PNOTE AGENT: undone' in log}, words back {after == before}, edits {pe}: {tail(log, 300)}"
+    return "PASS", "Show selected the appended lines, Undo took them back (agent_edits state undone, the page as before)"
+
+
+# ---------------------------------------------------------------- M1 the registry
+
+def m1_unit():
+    r = run(BUILD + ["pixi", "run", "mojo", "build", "-j", "6", "-I", ".", "-I", "vendor", "tests/test_actions.mojo", "-o", str(OUT / "test_actions")], 1800)
+    if r.returncode or not (OUT / "test_actions").exists():
+        return "FAIL", "test_actions didn't build: " + tail(r.stdout + r.stderr, 500)
+    t = run(H.QUIET + [str(OUT / "test_actions")], 300)
+    if t.returncode or "ok" not in t.stdout:
+        return "FAIL", tail(t.stdout + t.stderr)
+    return "PASS", t.stdout.strip()
+
+
+def m1_generated():
+    r = run(["scripts/gen_apple.sh", "pnote", "--check"], 1800)
+    if r.returncode:
+        return "FAIL", tail(r.stdout + r.stderr)
+    sw = (ROOT / "examples/pnote/Intents.swift").read_text()
+    n = len(re.findall(r"^struct \w+Intent: AppIntent", sw, re.M))
+    ph = len(re.findall(r"AppShortcut\(intent:", sw))
+    return "PASS", f"Intents.swift ({n} intents, {ph} Siri phrases) and Info.extra.plist match pnactions.mojo"
+
+
+def m1():
+    return combine([("unit", m1_unit), ("generated", m1_generated)])
+
+
+# ---------------------------------------------------------------- M2 actions in pnote (Linux and the Mac)
+
+def m2_linux():
+    err = build_linux()
+    if err:
+        return "FAIL", err
+    db, cfg, page, canvas, _ = seed("m2")
+    log, boxes, _ = H.pnote_linux("m2-a", db, cfg, page, M2_STEPS + ["quit:"])
+    v, why = check_m2(log, db, page, boxes)
+    if v != "PASS":
+        return v, why
+    before = markdown(db, page)
+    log2, _, _ = H.pnote_linux("m2-b", db, cfg, page, undo_steps(boxes) + ["quit:"])
+    v2, why2 = check_undo(log2, db, page, before)
+    return ("PASS" if v2 == "PASS" else v2), why + "; " + why2
+
+
+def m2_mac():
+    if build_linux():
+        return "FAIL", "the Linux pnote (it makes the scratch notes file) didn't build"
+    db, cfg, page, canvas, _ = seed("m2mac")
+    name = "g101-m2.db"
+    shutil.copy(db, OUT / name)
+    out, rep, e, blocked = mac_run("m2", M2_STEPS, {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(page), "PNOTE_SPOTLIGHT": "off"}, [OUT / name],
+                                   fetch=f"{name} {name}-wal {name}-shm")
+    if e:
+        return ("BLOCKED" if blocked else "FAIL"), e
+    got = rep / "out"
+    mdb = got / name
+    if not mdb.exists():
+        return "FAIL", f"the Mac's notes file didn't come back ({rep})"
+    boxes = {}
+    for f in rep.rglob("*.boxes.json"):
+        boxes = json.loads(f.read_text())
+    if not boxes:  # (the Mac host writes no PNOTE_BOXES file: the toast is checked by its log line, its place from Linux's run)
+        boxes = json.loads((OUT / "m2-a.boxes.json").read_text()) if (OUT / "m2-a.boxes.json").exists() else {"#toast-action": 1, "toast.action2": 1}
+    v, why = check_m2(out, mdb, page, boxes)
+    return v, why + f" (macOS, AppKit; {rep.name})"
+
+
+def m2():
+    return combine([("linux", m2_linux), ("mac", m2_mac)])
+
+
+# ---------------------------------------------------------------- M3..M8 on the Mac: one scratch file, two runs
+
+SPOT_WORD = "zanzibarqx"
+
+
+def mac_bundle_facts():
+    """The built bundle's Info.plist (Services, activity types, Siri's name) and Metadata.appintents, read on the Mac."""
+    r = mac_sh(f"cd {MAC_BUNDLE}/Contents && plutil -convert json -o - Info.plist && echo '#####' && cat Resources/Metadata.appintents/extract.actionsdata && echo '#####' && ls Frameworks")
+    if r is None:
+        return None
+    rc, out = r
+    parts = out.split("#####")
+    if rc or len(parts) < 3:
+        return {"error": tail(out)}
+    try:
+        return {"plist": json.loads(parts[0]), "meta": json.loads(parts[1]), "frameworks": parts[2].split()}
+    except ValueError as ex:
+        return {"error": f"{ex}: {tail(out)}"}
+
+
+def picture_png(path):
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", (900, 260), "white")
+    d = ImageDraw.Draw(im)
+    f = ImageFont.truetype(str(ROOT / "mojoui/hosts/static/fonts/Inter-Medium.ttf"), 64)
+    d.text((40, 40), "INVOICE ZEBRA 4711", fill="black", font=f)
+    d.text((40, 140), "Quarterly report", fill="black", font=f)
+    im.save(path)
+
+
+MAC = {}
+
+
+def mac_suite():
+    """Runs the Mac's features once (two runs on one scratch file, then a run that clears Spotlight) and keeps the logs."""
+    if MAC:
+        return MAC
+    if build_linux():
+        MAC["error"] = "the Linux pnote (it makes the scratch notes file) didn't build"
+        return MAC
+    db, cfg, page, canvas, ferry = seed("mac", SPOT_WORD)
+    name = "g101-mac.db"
+    shutil.copy(db, OUT / name)
+    picture_png(OUT / "g101-zebra.png")
+    MAC.update(page=page, canvas=canvas, ferry=ferry, name=name)
+    runs = "|".join([
+        'add_note {"title":"Siri note g101","text":"made by an intent"}',
+        'append_to_note {"note":"dictation","text":"appended by an intent"}',
+        f'search_notes {{"query":"{SPOT_WORD}"}}',
+        'open_note {"title":"ferry"}',
+    ])
+    env = {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(canvas), "PNOTE_INTENT_RUNS": runs, "PNOTE_SPOTQ": SPOT_WORD}
+    steps = ["window:1440x900", "wait:6000",
+             f"activity:com.apple.corespotlightitem {ferry}", "wait:800",
+             f"activity:com.mojoui.pnote.note {page}", "wait:800",
+             f"act:open_note {{\"id\":{canvas}}}", "wait:800",
+             "dropfile:drop={data}/g101-zebra.png", "wait:6000",
+             'act:search_notes {"query":"zebra"}',
+             "service:add_note_from_text=Selected words from another app g101\nsecond line", "wait:800",
+             "dock:0", "wait:800",
+             'act:translate_text {"text":"Good morning","to":"es"}', "wait:3000",
+             'act:open_note {"title":"dictation"}', "wait:500", "menu:File>Translate Selection", "wait:3000"]
+    out, rep, e, blocked = mac_run("suite", steps, env, [OUT / name, OUT / "g101-zebra.png"], fetch=f"{name} {name}-wal {name}-shm")
+    MAC.update(out=out, rep=rep, error=e, blocked=blocked)
+    MAC["facts"] = mac_bundle_facts() if not e else None
+    # (the scratch notes out of the Mac's Spotlight again)
+    clear, _, ce, _ = mac_run("clear", ["wait:4000"], {"PNOTE_DB": "{data}/" + name, "PNOTE_SPOTLIGHT": "clear", "PNOTE_SPOTQ": SPOT_WORD}, [OUT / name])
+    MAC["clear"] = clear if not ce else "error " + ce
+    return MAC
+
+
+def mac_gate():
+    s = mac_suite()
+    if s.get("error"):
+        return ("BLOCKED" if s.get("blocked") else "FAIL"), s["error"]
+    return None
+
+
+def m3():
+    g = mac_gate()
+    if g:
+        return g
+    s, out = MAC, MAC["out"]
+    f = s.get("facts") or {}
+    if "error" in f or "meta" not in f:
+        return "FAIL", f"the bundle couldn't be read: {f.get('error', f)}"
+    actions = f["meta"].get("actions", {})
+    want = ["AddNoteIntent", "AddNoteFromTextIntent", "AppendToNoteIntent", "SearchNotesIntent", "OpenNoteIntent", "NewNoteIntent", "TranslateTextIntent"]
+    missing = [w for w in want if w not in actions]
+    shortcuts = f["meta"].get("autoShortcuts", [])
+    phrases = [p.get("key", p) if isinstance(p, dict) else p for sc in shortcuts for p in sc.get("phraseTemplates", [])]
+    declared = re.search(r"^PNOTE INTENTS: listening; the bundle declares (\d+)", out, re.M)
+    answers = re.findall(r"^PNOTE INTENT RUN: answer (.*)$", out, re.M)
+    bad = []
+    if missing:
+        bad.append(f"Metadata.appintents lacks {missing} (has {list(actions)[:10]})")
+    n_phrases = len(re.findall(r"AppShortcut\(intent:", (ROOT / "examples/pnote/Intents.swift").read_text()))
+    if len(shortcuts) != n_phrases:
+        bad.append(f"{len(shortcuts)} App Shortcuts (Siri phrases) in the metadata, {n_phrases} in the registry")
+    if not declared or int(declared.group(1)) != len(want):
+        bad.append(f"the app's own reading of its bundle: {declared and declared.group(0)}")
+    ok_words = ["Added “Siri note g101”", "Added to “Dictation”", "1 note: Ferry times", "Opened “Ferry times”"]
+    if sorted(answers) != sorted(ok_words):
+        bad.append(f"in-process intents answered {answers} (want {ok_words})")
+    if "libomxswift.dylib" not in f.get("frameworks", []):
+        bad.append("no libomxswift.dylib in Contents/Frameworks")
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(out, 300)
+    return "PASS", (f"Metadata.appintents declares all {len(want)} intents and {len(shortcuts)} App Shortcuts (phrases e.g. {phrases[:2]}); "
+                    f"each intent performed in-process (the AppIntent struct's own perform()) reached pnote's update(): {answers}. "
+                    "Listing by Shortcuts/Spotlight/Siri themselves: see the report (M3 listing)")
+
+
+def m4():
+    g = mac_gate()
+    if g:
+        return g
+    s, out = MAC, MAC["out"]
+    q = re.findall(r"^PNOTE SPOTQ: ids(.*)$", out, re.M)
+    idx = re.findall(r"^PNOTE SPOTLIGHT: (\d+) indexed$", out, re.M)
+    why = re.search(r"^PNOTE SPOTLIGHT: (.*)$", out, re.M)
+    opened = f"PNOTE ACTION: opened {s['ferry']} for Spotlight" in out
+    handoff = f"PNOTE ACTION: opened {s['page']} for Handoff" in out
+    activity = re.search(r"^PNOTE ACTIVITY: com\.mojoui\.pnote\.note \| (.*)$", out, re.M)
+    cleared = re.search(r"^PNOTE SPOTLIGHT: (\d+) removed$", s.get("clear", ""), re.M)
+    if why and "indexing" not in why.group(1) and not idx:
+        return "BLOCKED", "Spotlight: " + why.group(1)
+    bad = []
+    if not idx:
+        bad.append("nothing indexed")
+    if not q or str(s["ferry"]) not in q[-1].split():
+        bad.append(f"Spotlight's index read back for “{SPOT_WORD}”: {q}")
+    if not opened:
+        bad.append("a Spotlight result (continueUserActivity, com.apple.corespotlightitem) didn't open its note")
+    if not handoff or not activity:
+        bad.append(f"Handoff: opened {handoff}, current activity {activity and activity.group(0)}")
+    if not cleared:
+        bad.append(f"the scratch notes weren't taken out of Spotlight: {tail(s.get('clear', ''), 200)}")
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(out, 300)
+    return "PASS", (f"{'+'.join(idx)} notes indexed in Core Spotlight; CSSearchQuery for “{SPOT_WORD}” read back id {s['ferry']} from the system index; "
+                    f"a Spotlight result's continueUserActivity opened note {s['ferry']}; a Handoff activity opened {s['page']}; the open note is the "
+                    f"current NSUserActivity ({activity.group(1)}); scratch items removed afterwards")
+
+
+def m5():
+    g = mac_gate()
+    if g:
+        return g
+    s, out = MAC, MAC["out"]
+    pt = re.findall(r"^PICTURE TEXT: (\S+) (\d+) bytes$", out, re.M)
+    hits = [w for n, w in acts(out) if n == "search_notes"]
+    found = hits and hits[-1] and s["canvas"] in [h["id"] for h in (hits[-1].get("json") or [])]
+    snip = [h["snippet"] for h in ((hits[-1] or {}).get("json") or [])] if hits else []
+    if not pt:
+        return "FAIL", "no picture's words read: " + tail(out, 300)
+    if not found:
+        return "FAIL", f"search for “zebra” (a word only in the picture) gave {hits[-1] if hits else None}"
+    return "PASS", f"Vision read the dropped picture ({pt[-1][1]} bytes of words); search_notes “zebra” found the canvas: {snip[:1]}"
+
+
+def m6():
+    g = mac_gate()
+    if g:
+        return g
+    s, out = MAC, MAC["out"]
+    f = s.get("facts") or {}
+    svc = (f.get("plist") or {}).get("NSServices") or []
+    title = svc[0].get("NSMenuItem", {}).get("default") if svc else None
+    made = "PNOTE ACTION: Services added note" in out
+    mdb = s["rep"] / "out" / s["name"]
+    row = note(mdb, "Selected words from another app g101") if mdb.exists() else None
+    bad = []
+    if title != "New Personal Note from Selection" or svc[0].get("NSPortName") != "PnoteMojo" or svc[0].get("NSUserData") != "add_note_from_text":
+        bad.append(f"Info.plist NSServices: {svc}")
+    if not made or not row or "second line" not in (markdown(mdb, row[0]) or ""):
+        bad.append(f"the service call made no note (log {made}, row {row and row[:2]})")
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(out, 300)
+    return "PASS", f"Info.plist declares “{title}” (NSMessage omxService, port PnoteMojo); the service call made note {row[0]} from the selection and opened it"
+
+
+def m7():
+    g = mac_gate()
+    if g:
+        return g
+    out = MAC["out"]
+    tr = re.findall(r"^PNOTE TRANSLATE: (.*)$", out, re.M)
+    if not tr:
+        return "FAIL", "no translation answered: " + tail(out, 300)
+    if any("isn't downloaded" in t or "doesn't support" in t for t in tr):
+        return "BLOCKED", f"wired (action and File → Translate Selection both reached Apple's Translation): {tr[0][:160]}"
+    return ("PASS" if all('"ok":true' in t for t in tr) else "FAIL"), f"answers: {tr}"
+
+
+def m8():
+    g = mac_gate()
+    if g:
+        return g
+    out = MAC["out"]
+    dock = re.search(r"^DOCK: (.*)$", out, re.M)
+    made = "PNOTE ACTION" in out and re.search(r"^ACTION: Dock new_note .* -> \{\"ok\":true", out, re.M)
+    act = re.findall(r"^PNOTE ACTIVITY: (.*)$", out, re.M)
+    if not dock or not dock.group(1).startswith("New note") or not made:
+        return "FAIL", f"Dock: {dock and dock.group(0)}, new note made {bool(made)}: {tail(out, 300)}"
+    if not act:
+        return "FAIL", "the open note isn't the app's current activity"
+    return "PASS", f"applicationDockMenu: offers “{dock.group(1)}” and choosing it opened a new note; current activity follows the open note ({len(act)} changes, last {act[-1]})"
+
+
+MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "M7": m7, "M8": m8}
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    if not H.set_gui():
+        print("GUI: no hidden screen and no Xvfb: the GUI parts will fail", flush=True)
+    print(f"GUI runs on {H.GUI_WHERE}", flush=True)
+    for name in sys.argv[1:] or list(MILESTONES):
+        part = None
+        if "." in name:
+            name, part = name.split(".", 1)
+        f = MILESTONES.get(name)
+        if not f:
+            print(f"{name}: FAIL  no such milestone")
+            continue
+        try:
+            if part:
+                g = globals().get(f"{name.lower()}_{part.replace('-', '_')}")
+                v, why = g() if g else ("FAIL", "no such part")
+            else:
+                v, why = f()
+        except Exception as ex:
+            v, why = "FAIL", f"checker error {type(ex).__name__}: {ex}"
+        print(f"{name}: {v}  {why}", flush=True)

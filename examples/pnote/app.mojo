@@ -47,6 +47,8 @@ from mojoui.glyphwarm import WARM_TICK_MS
 from mojoui.menus import MenuBar, Menu, Item, Separator
 from mojoui import SECONDARY
 from std.sys import CompilationTarget
+from mojoui.actions import Actions
+from pnactions import pnote_actions
 
 comptime NEW_PAGE = 1
 comptime NEW_CANVAS = 2
@@ -589,6 +591,10 @@ struct Main(App):
     def jobs_message(self) -> Int:
         return JOBS_WAKE if len(self.web) > 0 else 0
 
+    def actions(self) -> Actions:
+        """(goal 101) Personal Note's actions (pnactions.mojo): Siri, Shortcuts, Spotlight, the Services and Dock menus."""
+        return pnote_actions() if len(self.web) > 0 else Actions()
+
     def draws_after_closing(self) -> Bool:
         return len(self.web) > 0
 
@@ -868,7 +874,9 @@ struct Main(App):
                 return
             if m == JOBS_WAKE:  # (the notes file was written: mojoui.filewatch woke the host; goal 84: or the keyring answered)
                 var landed = self.web[0].key_landed()
-                if self.web[0].file_event() or landed:
+                var acted = self.web[0].take_actions()  # (goal 101: Siri, Shortcuts, the Services and Dock menus, a Spotlight result)
+                var mac = self.web[0].mac_tick()  # (goal 101: Spotlight's index, a picture's words, a translation landed)
+                if self.web[0].file_event() or landed or acted or mac:
                     self.version += 1
                 return
             if m == WARM_TICK:
@@ -1037,7 +1045,8 @@ struct Main(App):
             comptime if CompilationTarget.is_macos():  # (the system menu bar: Personal Note's own menus, desktop_menu.py; Edit is the system's)
                 var bar = MenuBar([
                     Menu("File", [Item("New note", MENU0 + 0, shortcut="Ctrl+N"), Item("Quick note", MENU0 + 1), Separator(),
-                                  Item("Export backup…", MENU0 + 2), Item("Export Markdown…", MENU0 + 3), Item("Import backup…", MENU0 + 10)]),
+                                  Item("Export backup…", MENU0 + 2), Item("Export Markdown…", MENU0 + 3), Item("Import backup…", MENU0 + 10), Separator(),
+                                  Item("Translate Selection", MENU0 + 11)]),  # (goal 101: Apple's on-device translation)
                     Menu("View", [Item("Zoom In", MENU0 + 4, shortcut="Ctrl+="), Item("Zoom Out", MENU0 + 5, shortcut="Ctrl+-"), Item("Fit", MENU0 + 6, shortcut="Ctrl+0"), Separator(),
                                   Item("Crayon", MENU0 + 7, checked=self.web[0].panel.skin_name == "crayon"), Item("Paper", MENU0 + 8, checked=self.web[0].panel.skin_name == "paper"),
                                   Item("Night", MENU0 + 9, checked=self.web[0].panel.skin_name == "night")]),

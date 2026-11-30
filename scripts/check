@@ -6,10 +6,11 @@
 #   scripts/check 82 [M1 … M7 TYPING INTEG]   goal 82's (docs/goals/82-check.py: workers A, B, C and the integration, D-8900)
 #   scripts/check 83 [M1 M2 …]     goal 83's (docs/goals/83-check.py: the Swift bridge; most halves run on the owner's Mac)
 #   scripts/check 100 [M1 M2 …]     goal 84's (docs/goals/100-check.py: the bridge in pnote, paste files, keyring off the UI thread)
+#   scripts/check 101 [M1 … M8]     goal 101's (docs/goals/101-check.py: the action registry; Siri, Shortcuts, Spotlight and other Mac features in pnote)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 pixi run python scripts/ptr_lifetime.py || exit 1  # (a local's address handed to C with no later use: the pollfd lesson, four times; D-8938)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 goal=79
-case "${1:-}" in 79|81|82|83|100) goal=$1; shift ;; esac
+case "${1:-}" in 79|81|82|83|100|101) goal=$1; shift ;; esac
 exec pixi run python "docs/goals/$goal-check.py" "$@"

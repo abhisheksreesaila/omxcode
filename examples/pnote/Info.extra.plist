@@ -1,0 +1,4 @@
+<!-- GENERATED from Personal Note's action registry (examples/pnote/pnactions.mojo) by scripts/gen_apple.sh pnote: don't edit; one key per line (scripts/build.sh plist_extra) -->
+	<key>NSServices</key><array><dict><key>NSMenuItem</key><dict><key>default</key><string>New Personal Note from Selection</string></dict><key>NSMessage</key><string>omxService</string><key>NSPortName</key><string>HelloMojo</string><key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array><key>NSUserData</key><string>add_note_from_text</string><key>NSRequiredContext</key><dict/></dict></array>
+	<key>NSUserActivityTypes</key><array><string>com.mojoui.pnote.note</string></array>
+	<key>INAlternativeAppNames</key><array><dict><key>INAlternativeAppName</key><string>Personal Note</string></dict></array>

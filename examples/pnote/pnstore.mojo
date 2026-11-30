@@ -6,6 +6,10 @@ from mojoui.sqlite import Database
 from mojoui.docstore import RowNew, RowSave, Followup, SqlArg, NewResult, SaveResult, NEW_ROW, text_arg, int_arg, new_row, drop_row, save_row, row_revision
 from mojoui.crypto import random_bytes
 from mojoui.files import private_dir, data_dir
+from mojoui.json import Json, json_string, J_STRING
+from mojoui.jsonedit import Change, patched
+from mojoui.agentedit import changed_span
+from mojoui.clock import wall_seconds
 
 comptime EMPTY_CANVAS = '{"nodes":[],"edges":[],"pn":{"schemaVersion":1,"page":{"columns":1,"rows":1},"grid":{"width":860,"height":1080}}}'
 comptime EMPTY_PAGE = '{"version":1,"markdown":"","ink":{"marks":[],"drawings":[]}}'
@@ -297,3 +301,84 @@ def file_note(mut db: Database, id: Int, revision: Int, notebook: Int) -> SaveRe
     for f in changed("note", id, "updated"):
         s.after.append(f.copy())
     return save_row(db, s)
+
+
+# ---------------------------------------------------------------- (goal 101) an agent's write: Siri, Shortcuts, the Services menu
+
+comptime AGENT_EDITS_KEPT = 10  # (services.py: per note, older ones forgotten)
+
+
+def _u16(s: String) -> Int:
+    """UTF-16 units in `s` (what the web's page editor counts offsets in)."""
+    var n = 0
+    for b in s.as_bytes():
+        if (b & 0xC0) != 0x80:
+            n += 2 if b >= 0xF0 else 1
+    return n
+
+
+@fieldwise_init
+struct AgentWrite(Copyable, Movable):
+    var revision: Int  # the note's revision after the write (0: nothing written)
+    var edit: Int  # its agent_edits row (0: none)
+    var error: String  # why nothing was written ("" when it was)
+
+
+def record_agent_activity(mut db: Database, agent: String, note: Int, action: String):
+    """services.record_agent_activity: who is reading or writing which note now (the web shows it; it expires there)."""
+    try:
+        _ = db.run("INSERT INTO agent_activity (agent, note_id, action, at) VALUES (?, ?, ?, ?) ON CONFLICT(agent) DO UPDATE SET note_id = excluded.note_id, action = excluded.action, at = excluded.at",
+                   [agent, String(note), action, String(wall_seconds())])
+    except:
+        pass
+
+
+def agent_append_page(mut db: Database, id: Int, text: String, agent: String) -> AgentWrite:
+    """services.append_text under as_agent(agent), for a page: a new paragraph at the end of its Markdown, the search index,
+    the change log and an agent_edits row (before and after, so the app offers Show and Undo) in one transaction, on the
+    revision the row has now. Canvases and secure notes are refused in words."""
+    var words = String(text.strip("\n"))
+    if String(words.strip()) == "":
+        return AgentWrite(0, 0, "There's no text to add.")
+    try:
+        var q = db.prepare("SELECT note_type, content, content_format, page_state, revision, IFNULL(secure, 0), title FROM notes WHERE id = ?")
+        q.bind(1, id)
+        if not q.step():
+            return AgentWrite(0, 0, "That note isn't there any more.")
+        var title = q.text(6)
+        if q.int(5) != 0:
+            return AgentWrite(0, 0, "“" + title + "” is a secure note: " + agent + " can't write in it.")
+        if q.text(0) != "page":
+            return AgentWrite(0, 0, "“" + title + "” is a " + ("canvas" if q.text(0) == "canvas" else "mind map") + ": adding text from " + agent + " works on page notes for now.")
+        var before = q.text(1)
+        var fmt = q.text(2)
+        var state = q.text(3)
+        var rev = q.int(4)
+        var j = Json.parse(before)
+        var m = j.get(0, "markdown")
+        if j.kind(m) != J_STRING:
+            return AgentWrite(0, 0, "“" + title + "” couldn't be read as a page.")
+        var md = j.text(m)
+        var kept = String(md.rstrip("\n"))
+        var now_md = kept + "\n\n" + words if kept != "" else words
+        var after = patched(before, [Change("markdown", json_string(now_md))])
+        var span = changed_span(md, now_md)
+        var changed_json = '{"kind":"page","from":' + String(_u16(String(now_md[byte=0:span[0]]))) + ',"to":' + String(_u16(String(now_md[byte=0:span[1]]))) + "}"
+        var s = RowSave("notes", "id", id, "revision", rev)
+        s.set("content", text_arg(after))
+        s.stamp("updated_at")
+        s.then("DELETE FROM note_search WHERE note_id = ?", [int_arg(id)])
+        s.then("INSERT INTO note_search (note_id, title, body) VALUES (?, ?, ?)", [int_arg(id), text_arg(title), text_arg(now_md)])
+        s.then("INSERT INTO agent_edits (note_id, agent, after_revision, changed, before_content, before_format, before_page_state, after_content, after_format, after_page_state, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               [int_arg(id), text_arg(agent), int_arg(rev + 1), text_arg(changed_json), text_arg(before), text_arg(fmt), text_arg(state), text_arg(after), text_arg(fmt), text_arg(state), text_arg(String(wall_seconds()))])
+        s.then("DELETE FROM agent_edits WHERE note_id = ? AND id NOT IN (SELECT id FROM agent_edits WHERE note_id = ? ORDER BY id DESC LIMIT " + String(AGENT_EDITS_KEPT) + ")", [int_arg(id), int_arg(id)])
+        for f in changed("note", id, "updated"):
+            s.after.append(f.copy())
+        var r = save_row(db, s)
+        if not r.ok():
+            return AgentWrite(0, 0, "The note changed while it was being written; nothing was added (" + r.message + ").")
+        var edit = db.count("SELECT IFNULL(MAX(id), 0) FROM agent_edits WHERE note_id = " + String(id) + " AND after_revision = " + String(rev + 1))
+        record_agent_activity(db, agent, id, "writing")
+        return AgentWrite(rev + 1, edit, "")
+    except e:
+        return AgentWrite(0, 0, String(e))

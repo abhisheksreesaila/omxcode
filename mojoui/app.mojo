@@ -11,6 +11,7 @@ from mojoui.http import Request
 from mojoui.effects import Every, Timer, InFlight, start, Backend, POLL_US
 from mojoui.webcomponent import Command, is_event_name, is_widget_tag
 from mojoui.systemask import SystemAsk
+from mojoui.actions import Actions
 from mojoui.json import Json, json_string
 from mojoui.embed import is_web_url
 from mojoui.clock import now_ns
@@ -248,6 +249,13 @@ trait App(Movable, Deinitable):
         pipe on its main loop, so the result reaches the screen at the next frame the display allows, not a frame
         later. The event says only "a job ended": update() polls its jobs as it would on a frame. The default: 0."""
         return 0
+
+    def actions(self) -> Actions:
+        """(goal 101) The app's actions (mojoui.actions), declared once: what Siri, Shortcuts and Spotlight, the Mac's Services
+        menu, its Dock menu and a Spotlight result (and next an MCP server and a command line) may ask it to do. Their calls
+        reach update() on App.jobs_message: take them with mojoui.actiondesk.take_calls and answer each. Hosts ask for it when
+        a call comes (build it cheaply). The default: none."""
+        return Actions()
 
     def input_lines(self) -> Int:
         """A message for the lines another program writes to this one's standard input (0: stdin isn't read). Desktop

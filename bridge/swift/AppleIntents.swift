@@ -60,6 +60,20 @@ public func omxIntentLast(_ kind: String) -> String {
     return intentInbox.lock.withLock { intentLast[kind] ?? "" }
 }
 
+/// (goal 101) An intent's arguments as one JSON object: the generated intents (mojoui.appleintents.intents_swift) send the
+/// action's name and this to the app, which checks it against the action's schema (mojoui.actions).
+public func omxActionArgs(_ d: [String: Any]) -> String {
+    guard JSONSerialization.isValidJSONObject(d), let data = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]),
+          let s = String(data: data, encoding: .utf8) else { return "{}" }
+    return s
+}
+
+/// (goal 101) A JSON object's members (an in-process run's arguments, omx_intent_run); [:] when it isn't one.
+public func omxArgsFrom(_ s: String) -> [String: Any] {
+    guard let data = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
+    return o
+}
+
 @_cdecl("omx_intents_listen")
 public func omx_intents_listen(_ on: Int) -> Int {
     intentInbox.lock.lock(); intentInbox.listening = on != 0; intentInbox.lock.unlock()

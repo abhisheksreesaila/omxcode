@@ -240,16 +240,20 @@ struct Actions(Copyable, Movable):
     var list: List[Action]
     var selection: String  # the action a text selection goes to (the Services menu), "" none
     var selection_param: String  # its string parameter that takes the selected text
+    var selection_title: String  # the Services menu item's words ("New Personal Note from Selection")
     var opener: String  # the action that opens one item by its id (a Spotlight result, Handoff), "" none
     var opener_param: String  # its parameter that takes the id (an integer one gets the id as a number)
+    var activity: String  # the NSUserActivity type of the item open now (Handoff; its userInfo "id" goes to the opener), "" none
 
     def __init__(out self, app: String = ""):
         self.app = app
         self.list = List[Action]()
         self.selection = ""
         self.selection_param = ""
+        self.selection_title = ""
         self.opener = ""
         self.opener_param = ""
+        self.activity = ""
 
     def add(mut self, var a: Action) raises:
         """One more action; refused (raises) when its name isn't a stable name (a-z first, then a-z, 0-9, _; at most 64) or is

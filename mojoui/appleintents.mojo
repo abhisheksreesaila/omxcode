@@ -15,6 +15,7 @@ from std.os.path import isfile
 from mojoui.swiftbridge import swift_why, swift_call, swift_has, SwiftStream
 from mojoui.json import Json, J_OBJECT
 from mojoui import libc
+from mojoui.actions import Actions, Action, P_STRING, P_INTEGER, P_NUMBER, P_BOOLEAN
 
 
 @fieldwise_init
@@ -103,3 +104,139 @@ def intents_in_bundle() -> List[String]:
     except:
         pass
     return out^
+
+
+# ---------------------------------------------------------------- (goal 101) App Intents and Info.plist from an app's registry
+# App Intents' titles, parameters and phrases are compile-time constants (the system reads them from Metadata.appintents,
+# which the Swift compiler's constant values make), so an app's intents are Swift source. These write that source, and the
+# Info.plist lines for the Services menu, from mojoui.actions' registry: the app declares an action once, in Mojo.
+# examples/<app>/gen_apple.mojo calls them and a check fails when the committed files differ (scripts/gen_apple.sh).
+
+
+
+def swift_literal(s: String) -> String:
+    """`s` as a Swift string literal."""
+    var out = String('"')
+    for c in s.codepoint_slices():
+        if c == '"':
+            out += '\\"'
+        elif c == "\\":
+            out += "\\\\"
+        elif c == "\n":
+            out += "\\n"
+        elif c == "\t":
+            out += "\\t"
+        elif c == "\r":
+            out += "\\r"
+        else:
+            out += c
+    return out + '"'
+
+
+def intent_type(name: String) -> String:
+    """An action's intent type: add_note → AddNoteIntent."""
+    var out = String("")
+    for part in name.split("_"):
+        var p = String(part)
+        if p != "":
+            out += p[byte=0:1].upper() + String(p[byte=1:])
+    return out + "Intent"
+
+
+def _swift_type(kind: Int) -> String:
+    if kind == P_INTEGER:
+        return "Int"
+    if kind == P_NUMBER:
+        return "Double"
+    if kind == P_BOOLEAN:
+        return "Bool"
+    return "String"
+
+
+def _from_json(kind: Int, key: String, required: Bool) -> String:
+    """Swift reading parameter `key` of this kind out of `a` ([String: Any], JSONSerialization's)."""
+    var k = swift_literal(key)
+    var v: String
+    if kind == P_INTEGER:
+        v = "(a[" + k + "] as? NSNumber)?.intValue"
+    elif kind == P_NUMBER:
+        v = "(a[" + k + "] as? NSNumber)?.doubleValue"
+    elif kind == P_BOOLEAN:
+        v = "(a[" + k + "] as? NSNumber)?.boolValue"
+    else:
+        v = "a[" + k + "] as? String"
+    if not required:
+        return v
+    var zero = String('""') if kind == P_STRING else (String("false") if kind == P_BOOLEAN else String("0"))
+    return "(" + v + ") ?? " + zero
+
+
+def intents_swift(actions: Actions, source: String) raises -> String:
+    """The Swift file of an app's App Intents: one AppIntent per action, each perform() asking the app's update() through the
+    bridge's inbox with its arguments as one JSON object (mojoui.actiondesk checks them); an AppShortcut (Siri, Spotlight)
+    per action with a phrase; omxIntentsRegister for in-process runs (intent_run). `source`: the command that writes it."""
+    var s = String("// GENERATED from ") + actions.app + "'s action registry by mojoui.appleintents.intents_swift (goal 101): don't edit.\n"
+    s += "// Regenerate: " + source + "\n"
+    s += "// Each perform() sends the action's name and its arguments as JSON to the app's update() (omxIntentAsk, bridge/swift/AppleIntents.swift).\n"
+    s += "import AppIntents\nimport Foundation\n"
+    var shortcuts = String("")
+    var runners = String("")
+    var n_short = 0
+    for ref a in actions.list:
+        var t = intent_type(a.name)
+        s += "\nstruct " + t + ": AppIntent {\n"
+        s += "    static var title: LocalizedStringResource = " + swift_literal(a.title) + "\n"
+        s += "    static var description = IntentDescription(" + swift_literal(a.description) + ")\n"
+        s += "    static var openAppWhenRun: Bool = " + ("true" if a.opens else "false") + "\n"
+        for ref p in a.params:
+            var desc = p.description
+            if len(p.choices) > 0:
+                desc += (" " if desc != "" else "") + "(" + ", ".join(p.choices) + ")"
+            s += "    @Parameter(title: " + swift_literal(p.title) + (", description: " + swift_literal(desc) if desc != "" else String("")) + ") var p_" + p.name + ": " + _swift_type(p.kind) + ("" if p.required else "?") + "\n"
+        s += "\n    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {\n"
+        s += "        var args: [String: Any] = [:]\n"
+        for ref p in a.params:
+            if p.required:
+                s += "        args[" + swift_literal(p.name) + "] = p_" + p.name + "\n"
+            else:
+                s += "        if let v = p_" + p.name + " { args[" + swift_literal(p.name) + "] = v }\n"
+        s += "        let answer = await omxIntentAsk(" + swift_literal(a.name) + ", omxActionArgs(args))\n"
+        s += "        omxIntentKeep(" + swift_literal(a.name) + ", answer)\n"
+        s += "        return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))\n    }\n}\n"
+        runners += "    omxIntentRunners[" + swift_literal(a.name) + "] = { json in\n        let a = omxArgsFrom(json)\n        let i = " + t + "()\n"
+        for ref p in a.params:
+            runners += "        i.p_" + p.name + " = " + _from_json(p.kind, p.name, p.required) + "\n"
+        runners += "        _ = a.count\n        _ = try? await i.perform()\n        return omxIntentLast(" + swift_literal(a.name) + ")\n    }\n"
+        if a.phrase != "":
+            if a.phrase.find("{app}") < 0:
+                raise Error(a.name + ": a Siri phrase must name the app ({app})")
+            n_short += 1
+            var ph = swift_literal(a.phrase).replace("{app}", "\\(.applicationName)")
+            shortcuts += "        AppShortcut(intent: " + t + "(), phrases: [" + ph + "], shortTitle: " + swift_literal(a.title) + ", systemImageName: " + swift_literal(a.icon if a.icon != "" else String("app")) + ")\n"
+    if n_short > 10:
+        raise Error("App Shortcuts: at most 10 actions with a phrase (" + String(n_short) + ")")
+    if n_short > 0:
+        s += "\nstruct OmxAppShortcuts: AppShortcutsProvider {\n    static var appShortcuts: [AppShortcut] {\n" + shortcuts + "    }\n}\n"
+    s += "\n/// How omx_intent_run performs each intent in-process, as the system would (a check's path without Shortcuts).\nfunc omxIntentsRegister() {\n" + runners + "}\n"
+    return s^
+
+
+def services_plist(actions: Actions) -> String:
+    """Info.extra.plist lines (scripts/build.sh plist_extra, one key per line): the Services menu item that sends selected text
+    to the selection action (NSUserData names it; the AppKit host's omxService:userData:error: posts it), and Siri's
+    other name for the app (the app's title: the bundle is named after its folder). "HelloMojo" becomes the bundle's name."""
+    var out = String("")
+    if actions.selection != "" and actions.selection_title != "":
+        out += ("\t<key>NSServices</key><array><dict><key>NSMenuItem</key><dict><key>default</key><string>" + _xml(actions.selection_title)
+                + "</string></dict><key>NSMessage</key><string>omxService</string><key>NSPortName</key><string>HelloMojo</string>"
+                + "<key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>"
+                + "<key>NSUserData</key><string>" + _xml(actions.selection) + "</string><key>NSRequiredContext</key><dict/></dict></array>\n")
+    if actions.activity != "":
+        out += "\t<key>NSUserActivityTypes</key><array><string>" + _xml(actions.activity) + "</string></array>\n"
+    if actions.app != "":
+        out += "\t<key>INAlternativeAppNames</key><array><dict><key>INAlternativeAppName</key><string>" + _xml(actions.app) + "</string></dict></array>\n"
+    return out^
+
+
+def _xml(s: String) -> String:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

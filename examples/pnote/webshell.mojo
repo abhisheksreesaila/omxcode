@@ -101,6 +101,15 @@ from mojoui.filewatch import FileWatch
 from mojoui.merge3 import merge_keyed
 from mojoui.clock import now_ns
 from mojoui.archive import FileSet, read_zip, zip_bytes, read_folder
+from mojoui.actions import Actions, ActionCall, ActionResult
+from mojoui.actiondesk import take_calls, answer
+from mojoui.appleintents import intents_listen, intent_run, intents_in_bundle
+from mojoui.applespotlight import SpotItem, spotlight_why, spotlight_index, spotlight_remove, spotlight_query, activity_current, activity_now
+from mojoui.picturetext import PictureText, PictureReader, PicHit
+from mojoui.appletranslate import Translation
+from mojoui.swiftbridge import SwiftStream, EV_FINAL, EV_ERROR
+from pnactions import pnote_actions, ACTIVITY
+from pnstore import agent_append_page, AgentWrite
 from pnport import backup_json, import_backup, vault_files, import_vault, media_dir_of, PortResult, one_file_set
 from std.os.path import isdir
 
@@ -317,6 +326,9 @@ comptime DRAFTED = 1  # (content_hash: the file holds words still being written,
 comptime TOAST_UNCLEAR = 2
 comptime TOAST_VOICE = 82  # (goal 82 M5) yes to the speech model's download
 comptime TOAST_AGENT = 83  # (goal 82 M6) an agent's edit: Undo (and Show, the second action)
+comptime TOAST_OPEN_NOTE = 84  # (goal 101) Siri or Shortcuts wrote a note that isn't open: Open (then its Show and Undo)
+comptime TOAST_COPY = 85  # (goal 101) a translation shown: Copy
+comptime SPOT_DOMAIN = "notes"  # (goal 101) Personal Note's items in Spotlight
 comptime AI_TEST_SYSTEM = 'You are a connection check. Answer with JSON only: {"ok": true}'
 
 
@@ -616,6 +628,20 @@ struct WebShell(Movable):
     var jam_retried: Bool
     var agent_edit: Int  # the agent edit on offer (agent_edits.id; 0: none)
     var toast_action2: String  # a second toast action (Show)
+    var toast_note: Int  # (goal 101) the note TOAST_OPEN_NOTE opens
+    var toast_text: String  # (goal 101) what TOAST_COPY copies
+    var intents_why: String  # (goal 101) "" when Siri and Shortcuts reach the app's actions (a Mac with the bridge), else why not
+    var later: List[ActionCall]  # (goal 101) calls answered when their work lands (a translation), with it below
+    var later_tr: List[Translation]
+    var spot_why: String  # (goal 101) "" when the notes go into macOS Spotlight, else why not
+    var spot: SwiftStream  # the Spotlight call in flight (index or remove)
+    var spot_rev: Dict[Int, Int]  # note id → the revision Spotlight has
+    var spot_dirty: Bool  # the notes changed while a call was in flight: synced again when it lands
+    var spot_q: SwiftStream  # (a check: spotq:) Spotlight's index read back
+    var pics: PictureText  # (goal 101) the words found in the notes' pictures (Vision on the Mac)
+    var reader: PictureReader
+    var activity_note: Int  # the note the current NSUserActivity names (0: none)
+    var intent_runs: List[SwiftStream]  # (a check: PNOTE_INTENT_RUNS) intents performed in-process
 
     def __init__(out self, db_path: String, skin: String):
         self.db_path = db_path
@@ -639,6 +665,21 @@ struct WebShell(Movable):
         self.jam_user = ""
         self.jam_retried = False
         self.agent_edit = 0
+        self.toast_note = 0
+        self.toast_text = ""
+        self.intents_why = ""
+        self.later = List[ActionCall]()
+        self.later_tr = List[Translation]()
+        self.spot_why = "not started"
+        self.spot = SwiftStream(0)
+        self.spot_rev = Dict[Int, Int]()
+        self.spot_dirty = False
+        self.spot_q = SwiftStream(0)
+        var pic_dir = config_dir("pnote") + "/picture-text"
+        self.pics = PictureText(pic_dir + "/" + String(fnv(db_path)) + ".db" if private_dir(pic_dir) else String(":memory:"))
+        self.reader = PictureReader()
+        self.activity_note = 0
+        self.intent_runs = List[SwiftStream]()
         self.toast_action2 = ""
         self.notes = List[NoteRec]()
         self.panel = NotesPanel(pn_panel())
@@ -793,6 +834,8 @@ struct WebShell(Movable):
         except e:
             self.problem = String(e)
             print("PNOTE ERROR: " + self.problem, flush=True)
+        if len(self.dbs) > 0:
+            self.mac_start()
 
     def load(mut self) raises:
         var db = self.dbs[0].copy()  # (a copy shares the connection)
@@ -1080,6 +1123,11 @@ struct WebShell(Movable):
             self.begin_writing(canvas_bytes, canvas_words)
         elif kind == "page":
             self.page.follow = True  # (the caret's line in view: the web's editor has the keyboard as it opens)
+        if id != self.activity_note:  # (goal 101: Handoff's current item; a Mac with the bridge only)
+            self.activity_note = id
+            activity_current(ACTIVITY, self.notes[i].title, String(id))
+            if getenv("MOJOUI_TEST", "") != "" and activity_now() != "":
+                print("PNOTE ACTIVITY: " + activity_now().replace("\t", " | "), flush=True)
 
     def open_canvas(mut self, i: Int, var text: String, held: Bool) raises:
         """A canvas note from its text: (D-7944) progressively: the document skimmed, the page grid read, the nodes the
@@ -1613,6 +1661,7 @@ struct WebShell(Movable):
             var sn_id = List[Int]()
             var sn = List[String]()
             self.word_hits(q, sn_id, sn)
+            self.picture_hits(q, sn_id, sn)  # (goal 101: the words in their pictures, read by Vision on the Mac)
             for i in range(len(self.notes)):
                 if len(notes) < 8 and has_all(self.notes[i].title, tokens):
                     var ex = String("")
@@ -2345,6 +2394,14 @@ struct WebShell(Movable):
         if does == TOAST_AGENT:
             self.agent_undo()
             return
+        if does == TOAST_OPEN_NOTE:
+            self.open(self.toast_note)
+            self.agent_look(self.toast_note)
+            return
+        if does == TOAST_COPY:
+            self.clip = self.toast_text
+            self.clip_version += 1
+            return
         if does == TOAST_UNCLEAR:
             var i = self.note_index(self.current)
             if i >= 0 and self.notes[i].kind == "page":
@@ -2956,6 +3013,8 @@ struct WebShell(Movable):
             self.set_skin(names[item - 7])
         elif item == 10:
             self.pick_import()
+        elif item == 11:
+            self.translate_selection()
 
     def secondary(mut self, x: Float64, y: Float64) -> Bool:
         """The other button (or a long press): on Quick note, what kind of note."""
@@ -3536,6 +3595,10 @@ struct WebShell(Movable):
                 var id = layer.add_stored_picture(pl.x + pl.width / 2 - sw / 2, pl.y + pl.height / 2 - sh / 2, sw, sh, pic.pixels, pr.width, pr.height, name)
                 made.append(id)
                 print("PNOTE PICTURE: " + name + " " + String(pr.width) + "x" + String(pr.height) + " " + String(len(pr.bytes)) + " bytes at " + String(pl.x) + "," + String(pl.y) + " scale " + String(pl.scale), flush=True)
+                var file = store.file(name)  # (goal 101: its words read on the Mac, mojoui.picturetext)
+                if file != "":
+                    self.reader.want(self.pics, file, String(file[byte = file.rfind("/") + 1 :]))
+                    _ = self.reader.step(self.pics)
             except e:
                 self.save_state = ""
                 self.say(String(e))
@@ -5348,6 +5411,393 @@ struct WebShell(Movable):
             self.agent_edit = 0
         except e:
             self.say(String(e))
+
+
+    # ---- (goal 101) the app's actions from outside the window: Siri, Shortcuts, the Services and Dock menus, Spotlight ----
+
+    def take_actions(mut self) -> Bool:
+        """Every waiting call of Personal Note's actions (pnactions.mojo), from every transport (mojoui.actiondesk), answered.
+        True when the screen changes."""
+        var calls = take_calls(pnote_actions())
+        for ref c in calls:
+            var r = self.perform(c)
+            if r:
+                answer(c, r.value())
+        return len(calls) > 0
+
+    def perform(mut self, c: ActionCall) -> Optional[ActionResult]:
+        """One action call, already checked against its schema; None: answered when its work lands (a translation)."""
+        if len(self.dbs) == 0:
+            return ActionResult.failed("Personal Note has no notes file open" + (": " + self.problem if self.problem != "" else String("")))
+        if c.name == "add_note" or c.name == "add_note_from_text":
+            var text = c.text("text")
+            var title = c.text("title")
+            if String(title.strip()) == "":
+                title = title_from(text)
+            return self.agent_add(String(title.strip()), text, c.source, c.source == "Services")
+        if c.name == "append_to_note":
+            var i = self.best_note(c.text("note"))
+            if i < 0:
+                return ActionResult.failed("No note's title matches “" + c.text("note") + "”.")
+            return self.agent_append(self.notes[i].id, c.text("text"), c.source)
+        if c.name == "search_notes":
+            var q = String(c.text("query").strip())
+            var ids = List[Int]()
+            var snips = List[String]()
+            self.find_notes(q, max(1, c.integer("limit", 10)), ids, snips)
+            var j = String("[")
+            var names = String("")
+            for k in range(len(ids)):
+                var i = self.note_index(ids[k])
+                ref n = self.notes[i]
+                j += ("," if k > 0 else "") + '{"id":' + String(n.id) + ',"title":' + json_string(n.title) + ',"kind":' + json_string(n.kind) + ',"snippet":' + json_string(snips[k]) + "}"
+                if k < 5:
+                    names += (", " if k > 0 else "") + n.title
+            if len(ids) == 0:
+                return ActionResult.data("No note holds “" + q + "”.", "[]")
+            return ActionResult.data(String(len(ids)) + (" note: " if len(ids) == 1 else " notes: ") + names + ("…" if len(ids) > 5 else ""), j + "]")
+        if c.name == "open_note":
+            var i = -1
+            if c.has("id"):
+                i = self.note_index(c.integer("id"))
+            elif c.has("title"):
+                i = self.best_note(c.text("title"))
+            if i < 0:
+                return ActionResult.failed("There's no such note in Personal Note.")
+            if self.notes[i].secure:
+                return ActionResult.failed("“" + self.notes[i].title + "” is a secure note: open it in Personal Note itself.")
+            var id = self.notes[i].id
+            var title = self.notes[i].title
+            self.searching = False
+            self.settings_open = False
+            self.open(id)
+            self.agent_look(id)
+            print("PNOTE ACTION: opened " + String(id) + " for " + c.source, flush=True)
+            return ActionResult.done("Opened “" + title + "”.")
+        if c.name == "new_note":
+            self.searching = False
+            self.settings_open = False
+            self.create("canvas")
+            return ActionResult.done("Opened a new note.")
+        if c.name == "translate_text":
+            var t = Translation.start(c.text("from_language", "en") if c.has("from_language") else String("en"), c.text("to"), c.text("text"))
+            if t.state != ASK_RUNNING:
+                return ActionResult.failed("Couldn't translate: " + t.error)
+            self.later.append(c.copy())
+            self.later_tr.append(t^)
+            return None
+        return ActionResult.failed("Personal Note can't do “" + c.name + "” yet.")
+
+    def best_note(self, words: String) -> Int:
+        """The note a person means by these words of its title: the same title first, then the newest holding every word."""
+        var w = String(words.strip()).lower()
+        if w == "":
+            return -1
+        for i in range(len(self.notes)):
+            if self.notes[i].title.lower() == w:
+                return i
+        var tokens = List[String]()
+        for t in w.split(" "):
+            if String(t) != "":
+                tokens.append(String(t))
+        for i in range(len(self.notes)):  # (newest first: the list's order)
+            if has_all(self.notes[i].title, tokens):
+                return i
+        return -1
+
+    def agent_add(mut self, title: String, text: String, who: String, open_it: Bool) -> ActionResult:
+        """A page note made for Siri, Shortcuts or the Services menu: made empty, as the web's CLI does, then its text written as
+        an agent's edit (shown and undone like one)."""
+        self.settle_open()
+        self.flush()
+        var name = title if title != "" else String("Untitled note")
+        var made = make_note(self.dbs[0], "page", name, 0)
+        if made.id == 0:
+            return ActionResult.failed("Couldn't make the note: " + made.message)
+        self.add_record(made.id, "page", name)
+        if String(text.strip()) != "":
+            var w = agent_append_page(self.dbs[0], made.id, text, who)
+            if w.error != "":
+                return ActionResult.failed("“" + name + "” was made, but its text wasn't written: " + w.error)
+        print("PNOTE ACTION: " + who + " added note " + String(made.id), flush=True)
+        self.after_agent_write(made.id, name, who, open_it, "added")
+        return ActionResult.done("Added “" + name + "” to Personal Note.")
+
+    def agent_append(mut self, id: Int, text: String, who: String) -> ActionResult:
+        """Text added at the end of a page for Siri or Shortcuts, as an agent's edit (pnstore.agent_append_page). A page open here
+        with words not yet saved is saved first, so nothing typed is lost or overwritten."""
+        var i = self.note_index(id)
+        var name = self.notes[i].title if i >= 0 else String("the note")
+        if id == self.current:
+            self.end_writing()
+        self.flush()
+        var w = agent_append_page(self.dbs[0], id, text, who)
+        if w.error != "":
+            return ActionResult.failed(w.error)
+        print("PNOTE ACTION: " + who + " appended to " + String(id) + " (edit " + String(w.edit) + ", revision " + String(w.revision) + ")", flush=True)
+        self.after_agent_write(id, name, who, False, "wrote in")
+        return ActionResult.done("Added to “" + name + "”.")
+
+    def after_agent_write(mut self, id: Int, name: String, who: String, open_it: Bool, did: String):
+        """After an agent's write: the list and the open note read again (the open one offers Show and Undo: agent_look), or a
+        toast that opens the written note; Spotlight told."""
+        _ = self.refresh()
+        if open_it:
+            self.searching = False
+            self.settings_open = False
+            self.open(id)
+            self.agent_look(id)
+        elif id != self.current:
+            self.say(who + " " + did + " “" + name + "”", "Open", TOAST_OPEN_NOTE)
+            self.toast_note = id
+        self.spot_sync()
+
+    def find_notes(mut self, q: String, limit: Int, mut ids: List[Int], mut snips: List[String]):
+        """The notes for a search (the omnibar's order: titles holding every word, then words, then words in pictures), at most
+        `limit`; secure notes by title only, with no words shown."""
+        var tokens = List[String]()
+        for t in q.lower().split(" "):
+            if String(t) != "":
+                tokens.append(String(t))
+        if len(tokens) == 0:
+            return
+        var sn_id = List[Int]()
+        var sn = List[String]()
+        self.word_hits(q, sn_id, sn)
+        self.picture_hits(q, sn_id, sn)
+        for i in range(len(self.notes)):
+            if len(ids) < limit and has_all(self.notes[i].title, tokens):
+                ids.append(self.notes[i].id)
+                var ex = String("")
+                for k in range(len(sn_id)):
+                    if sn_id[k] == self.notes[i].id and ex == "" and not self.notes[i].secure:
+                        ex = sn[k]
+                snips.append(ex)
+        for k in range(len(sn_id)):
+            var i = self.note_index(sn_id[k])
+            if len(ids) >= limit or i < 0 or self.notes[i].secure or sn_id[k] in ids:
+                continue
+            ids.append(sn_id[k])
+            snips.append(sn[k])
+
+    def picture_hits(mut self, q: String, mut ids: List[Int], mut excerpts: List[String]):
+        """Notes holding a picture whose words (Vision's, mojoui.picturetext) hold every typed word."""
+        for h in self.pics.find(q):
+            try:
+                var st = self.dbs[0].prepare("SELECT id FROM notes WHERE secure = 0 AND instr(content, ?) > 0")
+                st.bind(1, h.name)
+                while st.step():
+                    if st.int(0) not in ids:
+                        ids.append(st.int(0))
+                        excerpts.append("In a picture: " + h.snippet)
+            except:
+                pass
+
+    # ---- (goal 101) the Mac: Siri and Shortcuts listen, the notes in Spotlight, the words in pictures, translation ----
+
+    def mac_start(mut self):
+        self.intents_why = intents_listen()
+        var declared = intents_in_bundle()
+        print("PNOTE INTENTS: " + ("listening" if self.intents_why == "" else self.intents_why) + "; the bundle declares " + String(len(declared)) + ": " + ", ".join(declared), flush=True)
+        var spot = getenv("PNOTE_SPOTLIGHT", "on")
+        self.spot_why = spotlight_why() if spot != "off" else String("turned off (PNOTE_SPOTLIGHT=off)")
+        print("PNOTE SPOTLIGHT: " + ("indexing" if self.spot_why == "" else self.spot_why), flush=True)
+        if self.spot_why == "" and spot == "clear":  # (a check's last run: its scratch notes taken out of the Mac's index)
+            self.spot = spotlight_remove(List[String](), SPOT_DOMAIN)
+            self.spot_why = "clearing (PNOTE_SPOTLIGHT=clear)"
+        print("PNOTE PICTURE TEXT: " + ("reading" if self.reader.why == "" else self.reader.why) + " (" + String(self.pics.count()) + " read before)", flush=True)
+        self.spot_sync()
+        self.scan_pictures()
+        var runs = getenv("PNOTE_INTENT_RUNS", "")  # (a check: the app's own App Intents performed in-process, as the system would)
+        if runs != "" and self.intents_why == "":
+            for one in runs.split("|"):
+                var sp = String(one).find(" ")
+                var kind = String(String(one)[byte=0:sp]) if sp > 0 else String(one)
+                var args = String(String(one)[byte = sp + 1 :]) if sp > 0 else String("{}")
+                self.intent_runs.append(intent_run(kind, args))
+                print("PNOTE INTENT RUN: started " + kind, flush=True)
+
+    def mac_tick(mut self) -> Bool:
+        """On App.jobs_message (Swift wakes the host per event): the Spotlight call, a picture's words, a translation landed.
+        True when the screen changes."""
+        var shown = False
+        if self.spot.handle != 0:
+            for e in self.spot.poll():
+                if e.kind == EV_FINAL:
+                    print("PNOTE SPOTLIGHT: " + e.text, flush=True)
+                elif e.kind == EV_ERROR:
+                    print("PNOTE SPOTLIGHT: " + e.text, flush=True)
+                    self.spot_rev.clear()  # (tried again at the next change)
+            if self.spot.ended:
+                self.spot.free()
+                self.spot = SwiftStream(0)
+                if self.spot_dirty:
+                    self.spot_dirty = False
+                    self.spot_sync()
+                elif getenv("PNOTE_SPOTQ", "") != "" and not self.reader.busy():
+                    self.spot_query(getenv("PNOTE_SPOTQ", ""))  # (each time the index settled: a check reads it back)
+        if self.spot_q.handle != 0:
+            for e in self.spot_q.poll():
+                if e.kind == EV_FINAL or e.kind == EV_ERROR:
+                    print("PNOTE SPOTQ: " + ("ids " + " ".join(e.text.split("\n")) if e.kind == EV_FINAL else "error " + e.text), flush=True)
+            if self.spot_q.ended:
+                self.spot_q.free()
+                self.spot_q = SwiftStream(0)
+        for k in range(len(self.intent_runs)):
+            for e in self.intent_runs[k].poll():
+                if e.kind == EV_FINAL or e.kind == EV_ERROR:
+                    print("PNOTE INTENT RUN: " + ("answer " if e.kind == EV_FINAL else "error ") + e.text, flush=True)
+        var name = self.reader.now_name
+        if self.reader.step(self.pics):
+            try:  # (the notes holding it: Spotlight gets their pictures' words too)
+                var st = self.dbs[0].prepare("SELECT id FROM notes WHERE instr(content, ?) > 0")
+                st.bind(1, name)
+                while st.step():
+                    if st.int(0) in self.spot_rev:
+                        _ = self.spot_rev.pop(st.int(0))
+            except:
+                pass
+            if not self.reader.busy():
+                self.spot_sync()
+        var k = 0
+        while k < len(self.later_tr):
+            if self.later_tr[k].poll() == ASK_RUNNING:
+                k += 1
+                continue
+            var t = self.later_tr.pop(k)
+            var c = self.later.pop(k)
+            var r = ActionResult.done(t.answer) if t.state == ASK_DONE else ActionResult.failed("Couldn't translate: " + t.error)
+            print("PNOTE TRANSLATE: " + r.wire(), flush=True)
+            if c.source == "Menu":
+                if r.ok:
+                    self.say(r.text, "Copy", TOAST_COPY)
+                    self.toast_text = r.text
+                else:
+                    self.say(r.text)
+                shown = True
+            else:
+                answer(c, r)
+        return shown
+
+    def spot_sync(mut self):
+        """The notes Spotlight doesn't have at their revision (titles, words, their pictures' words) put in its index; deleted
+        and locked ones taken out. One call at a time."""
+        if self.spot_why != "" or len(self.dbs) == 0:
+            return
+        if self.spot.handle != 0:
+            self.spot_dirty = True
+            return
+        var pic_words = Dict[Int, String]()  # note → the words of its pictures
+        try:
+            var names = List[String]()
+            var w = List[String]()
+            var pq = self.pics.db[0].prepare("SELECT name, words FROM picture_words") if len(self.pics.db) > 0 else self.dbs[0].prepare("SELECT 1 WHERE 0")
+            while pq.step():
+                names.append(pq.text(0))
+                w.append(pq.text(1))
+            for k in range(len(names)):
+                var st = self.dbs[0].prepare("SELECT id FROM notes WHERE instr(content, ?) > 0")
+                st.bind(1, names[k])
+                while st.step():
+                    pic_words[st.int(0)] = pic_words.get(st.int(0), String("")) + "\n" + w[k]
+        except:
+            pass
+        var items = List[SpotItem]()
+        var gone = List[String]()
+        var live = Dict[Int, Int]()
+        for ref n in self.notes:
+            live[n.id] = n.revision
+            if n.secure:
+                if n.id in self.spot_rev:
+                    gone.append(String(n.id))
+                continue
+            if self.spot_rev.get(n.id, -1) == n.revision:
+                continue
+            var body = String("")
+            try:
+                var q = self.dbs[0].prepare("SELECT body FROM note_search WHERE note_id = ?")
+                q.bind(1, n.id)
+                if q.step():
+                    body = q.text(0)
+            except:
+                pass
+            body += pic_words.get(n.id, String(""))
+            items.append(SpotItem(String(n.id), n.title, body, "Page" if n.kind == "page" else ("Canvas" if n.kind == "canvas" else "Mind map")))
+        for e in self.spot_rev.items():
+            if e.key not in live:
+                gone.append(String(e.key))
+        if len(items) > 0:
+            for ref t in items:
+                try:
+                    self.spot_rev[Int(t.id)] = live.get(Int(t.id), 0)
+                except:
+                    pass
+            self.spot = spotlight_index(items, SPOT_DOMAIN)
+            self.spot_dirty = len(gone) > 0  # (the removals after this call: they stay in spot_rev until then)
+        elif len(gone) > 0:
+            for id in gone:
+                try:
+                    _ = self.spot_rev.pop(Int(id))
+                except:
+                    pass
+            self.spot = spotlight_remove(gone, SPOT_DOMAIN)
+
+    def spot_query(mut self, words: String):
+        """(a check: PNOTE_SPOTQ=words, once the index has the notes) Spotlight's index read back."""
+        if self.spot_why == "":
+            self.spot_q = spotlight_query(words)
+            print("PNOTE SPOTQ: asked “" + words + "”", flush=True)
+        else:
+            print("PNOTE SPOTQ: " + self.spot_why, flush=True)
+
+    def scan_pictures(mut self):
+        """Every picture in the notes file's media folder queued for its words (once each)."""
+        if self.reader.why != "":
+            return
+        var root = self.media().root
+        try:
+            for f in listdir(root):
+                var name = String(f)
+                if is_picture_file(name):
+                    self.reader.want(self.pics, root + "/" + name, name)
+        except:
+            pass
+        _ = self.reader.step(self.pics)
+
+    def translate_selection(mut self):
+        """The Mac's File → Translate Selection: the page's selected words (all of it when nothing is selected) into the language
+        Settings names (pnote's translate_to, Spanish when unset), shown with Copy."""
+        var i = self.note_index(self.current)
+        if i < 0 or self.notes[i].kind != "page":
+            self.say("Translate works on a page's words")
+            return
+        var text = self.page.ed.selected_text()
+        if String(text.strip()) == "":
+            text = self.page.ed.text()
+        var to = read_setting("pnote", "translate_to", "es")
+        var t = Translation.start("en", to, text)
+        if t.state != ASK_RUNNING:
+            self.say("Couldn't translate: " + t.error)
+            print("PNOTE TRANSLATE: " + t.error, flush=True)
+            return
+        self.later.append(ActionCall(0, "translate_text", "{}", "Menu", -1))
+        self.later_tr.append(t^)
+
+
+def title_from(text: String) -> String:
+    """A note's title from its text: the first line that has words, without a heading's #s, at most 80 characters."""
+    for line in text.split("\n"):
+        var t = String(String(line).strip())
+        while t.startswith("#"):
+            t = String(String(t[byte=1:]).strip())
+        if t != "":
+            if t.byte_length() > 80:
+                var cut = 80
+                while cut > 0 and (t.as_bytes()[cut] & 0xC0) == 0x80:
+                    cut -= 1
+                t = String(t[byte=0:cut]) + "…"
+            return t
+    return "Untitled note"
 
 
 def _in(x: Float64, y: Float64, bx: Float64, by: Float64, size: Float64) -> Bool:

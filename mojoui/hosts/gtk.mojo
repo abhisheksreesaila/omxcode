@@ -46,6 +46,7 @@ from mojoui.theme import Palette, Theme, Look, hex_of, mix
 from mojoui.embed import is_web_url
 from mojoui.webcomponent import is_widget_tag
 from mojoui.json import json_string
+from mojoui.actions import post_action, action_reply
 from mojoui.view import NO_MSG, HOLD_MS, is_file_saver
 from mojoui.view import FIELD_SECRET
 from mojoui.view import PASTE_FILE
@@ -8612,6 +8613,13 @@ def run_step[A: App](host_addr: Int, step: String):
             return
         var s = String("clicked")
         external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].widgets[i], s.as_c_string_span())
+    elif verb == "act":  # act:name {json}: an action call posted as a host's own ways in post one (goal 101, mojoui.actions), then App.jobs_message
+        var nr = split_at(rest, " ")
+        var id = post_action(nr[0], nr[1], "Test")
+        if host[].rt.app.jobs_message() != 0:
+            _ = host[].jobs_now(host_addr)
+        var r = action_reply(id)
+        print("ACT: " + nr[0] + " -> " + (r.value().wire() if r else String("(answered later)")), flush=True)
     elif verb == "pick":  # pick:Title=/path: a FilePicker's dialog returning that file (a native dialog can't be driven)
         var kv = split_at(rest, "=")
         var i = find(host[], BUTTON, kv[0], 0)

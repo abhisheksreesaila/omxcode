@@ -2,7 +2,7 @@
 # The Swift bridge's library (goal 83, mojoui.swiftbridge): bridge/swift's core plus the modules an app asks for, compiled
 # by Apple's swiftc into one dylib that the app opens at run time. On a Mac only (Xcode's swiftc); elsewhere it says so
 # and exits 0 (a Linux build has no Swift: the Mojo modules answer "macOS only").
-#   scripts/swift_bridge.sh <out.dylib> [module …]       modules: llm speech intents translate (bridge/swift/<File>.swift),
+#   scripts/swift_bridge.sh <out.dylib> [module …]       modules: llm speech intents translate spotlight vision (bridge/swift/<File>.swift),
 #                                                        or an app's own Swift file (a path ending in .swift, e.g. its intents)
 #   scripts/swift_bridge.sh --modules-of <example>       prints the modules examples/<example>/swift lists
 # Frameworks newer than the app's macOS 14 floor are weak-linked: the library loads on an older Mac and each module
@@ -28,9 +28,11 @@ for m in "$@"; do
     speech) srcs+=(bridge/swift/AppleSpeech2.swift); weak+=(-Xlinker -weak_framework -Xlinker Speech -Xlinker -weak_framework -Xlinker AVFAudio) ;;
     intents) srcs+=(bridge/swift/AppleIntents.swift); weak+=(-Xlinker -weak_framework -Xlinker AppIntents) ;;
     translate) srcs+=(bridge/swift/AppleTranslate.swift); weak+=(-Xlinker -weak_framework -Xlinker Translation) ;;
+    spotlight) srcs+=(bridge/swift/AppleSpotlight.swift) ;;  # (goal 101: Core Spotlight and NSUserActivity, macOS 10.13+)
+    vision) srcs+=(bridge/swift/AppleVision.swift) ;;  # (goal 101: text in pictures, macOS 10.15+)
     *.swift) [ -f "$m" ] || { echo "swift bridge: no file $m" >&2; exit 2; }; srcs+=("$m") ;;
     core|'') ;;
-    *) echo "swift bridge: unknown module '$m' (llm speech intents translate)" >&2; exit 2 ;;
+    *) echo "swift bridge: unknown module '$m' (llm speech intents translate spotlight vision)" >&2; exit 2 ;;
   esac
 done
 mkdir -p "$(dirname "$out")"
