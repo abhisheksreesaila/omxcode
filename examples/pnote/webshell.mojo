@@ -1525,7 +1525,7 @@ struct WebShell(Movable):
     def readying(self) -> Bool:
         """Something is left to ready while nothing happens (the glyphs drawn last time, the screens likely next; goal 101: Spotlight's
         first sync and the pictures' scan)."""
-        return self.mac_idle or (self.spot_due and self.spot_why == "") or self.warm.more() or (getenv("MOJOUI_SCENEWARM") != "0" and (self.win_k <= 0 or self.ready_k != self.win_k or self.screens.more() or len(self.to_ready) > 0))
+        return self.mac_idle or (self.spot_due and self.spot_why == "") or (self.spot_asked_rev != self.spot_rev_seen and getenv("PNOTE_SPOTQ", "") != "") or self.warm.more() or (getenv("MOJOUI_SCENEWARM") != "0" and (self.win_k <= 0 or self.ready_k != self.win_k or self.screens.more() or len(self.to_ready) > 0))
 
     def ready_step(mut self):
         """An idle tick: ≤ 4 ms of glyphs, then a screen's painting (one) or ≤ 4 ms of its text; nothing for 300 ms after
@@ -5680,13 +5680,7 @@ struct WebShell(Movable):
                     self.spot_due = True
                 elif self.spot_stage > 0:
                     self.spot_next()
-        if self.spot.handle == 0 and self.spot_stage == 0 and len(self.spot_q) == 0 and self.spot_asked_rev != self.spot_rev_seen:
-            var words = getenv("PNOTE_SPOTQ", "")  # (a check: the index read back each time it settled after a change)
-            if words != "" and self.spot_why == "" and not self.reader.busy():
-                self.spot_asked_rev = self.spot_rev_seen
-                for w in words.split("|"):
-                    self.spot_q.append(spotlight_query(String(w)))
-                    self.spot_q_words.append(String(w))
+        self.spot_check_query()
         var q = 0
         while q < len(self.spot_q):
             for e in self.spot_q[q].poll():
@@ -5709,9 +5703,9 @@ struct WebShell(Movable):
                 st.bind(1, name)
                 while st.step():
                     self.spot_book.forget(String(st.int(0)))
+                    self.spot_due = True
             except:
                 pass
-            self.spot_due = True
         var k = 0
         while k < len(self.later_tr):
             if self.later_tr[k].poll() == ASK_RUNNING:
@@ -5736,13 +5730,26 @@ struct WebShell(Movable):
         """(goal 101, D-8954, D-8957) The Mac's background work at an idle moment (no input for 300 ms, 3 s after the start): the
         pictures' first scan, a Spotlight sync that is due. From the idle tick and from the save/toast tick (which runs instead
         of it while a toast shows). True when it did something."""
+        self.spot_check_query()
         if not (self.mac_idle or (self.spot_due and self.spot.handle == 0 and self.spot_stage == 0)) or not self.warm.quiet() or now_ns() < self.mac_after_ns:
             return False
         if self.mac_idle:
             self.mac_idle = False
             self.scan_pictures()
         self.spot_sync()
+        self.spot_check_query()
         return True
+
+    def spot_check_query(mut self):
+        """(a check: PNOTE_SPOTQ=word|word…) Spotlight's index read back, a query a word, each time it settled after a landed sync
+        (no call in flight, the pictures read). From mac_tick and the idle step."""
+        var words = getenv("PNOTE_SPOTQ", "")
+        if words == "" or self.spot_why != "" or self.reader.busy() or self.spot.handle != 0 or self.spot_stage != 0 or len(self.spot_q) > 0 or self.spot_asked_rev == self.spot_rev_seen:
+            return
+        self.spot_asked_rev = self.spot_rev_seen
+        for w in words.split("|"):
+            self.spot_q.append(spotlight_query(String(w)))
+            self.spot_q_words.append(String(w))
 
     def spot_touch(mut self):
         """The notes may have changed (a save, a delete, another app's write): Spotlight is synced at the next idle moment."""
