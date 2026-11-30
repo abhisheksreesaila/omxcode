@@ -104,7 +104,7 @@ from mojoui.archive import FileSet, read_zip, zip_bytes, read_folder
 from mojoui.actions import Actions, ActionCall, ActionResult
 from mojoui.actiondesk import take_calls, answer
 from mojoui.appleintents import intents_listen, intent_run, intents_in_bundle
-from mojoui.applespotlight import SpotItem, SpotBook, SpotPlan, SpotLive, spotlight_why, spotlight_index, spotlight_remove, spotlight_query, activity_current, activity_now
+from mojoui.applespotlight import SpotIndex, SpotPlan, SpotLive, spotlight_why, spotlight_sync, spotlight_remove, spotlight_query, activity_current, activity_now
 from mojoui.picturetext import PictureText, PictureReader, PicHit, media_names
 from mojoui.appletranslate import Translation
 from mojoui.swiftbridge import SwiftStream, EV_FINAL, EV_ERROR
@@ -636,10 +636,10 @@ struct WebShell(Movable):
     var later_tr: List[Translation]
     var spot_why: String  # (goal 101) "" when the notes go into macOS Spotlight, else why not
     var spot: SwiftStream  # the Spotlight call in flight (wipe, remove or index)
-    var spot_book: SpotBook  # (D-8957) what Spotlight holds of this notes file, kept on disk per notes file
+    var spot_ix: SpotIndex  # (D-8963) what Spotlight holds of this notes file this session (in memory; each launch wipes and indexes again)
     var spot_plan: SpotPlan  # the sync in flight
-    var spot_live: List[SpotLive]  # the notes as that sync saw them
-    var spot_stage: Int  # 0: no sync in flight; 1 wiping, 2 removing, 3 indexing
+    var spot_failed: Bool  # its stream said ERROR (on any wake before its END)
+    var spot_landed: Bool  # its stream said FINAL
     var spot_due: Bool  # the notes may have changed: a sync at the next idle moment
     var spot_q: List[SwiftStream]  # (a check: PNOTE_SPOTQ) Spotlight's index read back, a word each
     var spot_q_words: List[String]
@@ -681,10 +681,10 @@ struct WebShell(Movable):
         self.later_tr = List[Translation]()
         self.spot_why = "not started"
         self.spot = SwiftStream(0)
-        self.spot_book = SpotBook("", "0")
+        self.spot_ix = SpotIndex(String(fnv(db_path)))  # (D-8965: the notes file's scope whether Spotlight is on or not: Handoff's ids use it)
         self.spot_plan = SpotPlan()
-        self.spot_live = List[SpotLive]()
-        self.spot_stage = 0
+        self.spot_failed = False
+        self.spot_landed = False
         self.spot_due = False
         self.spot_q = List[SwiftStream]()
         self.spot_q_words = List[String]()
@@ -1142,7 +1142,7 @@ struct WebShell(Movable):
             self.page.follow = True  # (the caret's line in view: the web's editor has the keyboard as it opens)
         if id != self.activity_note:  # (goal 101: Handoff's current item; a Mac with the bridge only)
             self.activity_note = id
-            activity_current(ACTIVITY, self.notes[i].title, self.spot_book.item(String(id)))  # (D-8960: "<notes file>:<id>")
+            activity_current(ACTIVITY, self.notes[i].title, self.spot_ix.item(String(id)))  # (D-8960: "<notes file>:<id>")
             if getenv("MOJOUI_TEST", "") != "" and activity_now() != "":
                 print("PNOTE ACTIVITY: " + activity_now().replace("\t", " | "), flush=True)
 
@@ -1887,6 +1887,7 @@ struct WebShell(Movable):
     def undo_delete(mut self):
         if len(self.gone) == 0:
             return
+        self.spot_touch()  # (goal 101 review 2: the note comes back: Spotlight syncs at the next idle moment)
         var rec = self.gone.pop()
         var id = rec.id
         self.notes.insert(min(self.gone_at, len(self.notes)), rec^)
@@ -1998,6 +1999,9 @@ struct WebShell(Movable):
                 if i >= 0 and id == self.current and rec.revision != self.notes[i].revision and (self.saver.pending() or self.written_on()):
                     rec.revision = self.notes[i].revision  # (words typed here, or a composition, aren't saved yet: their save meets the other's; a caret that only stands there doesn't hold it back: review 7)
                     self.behind = True  # (looked at again when they have landed, or were taken back)
+                if i >= 0 and self.notes[i].secure != rec.secure:  # (D-8968: locked or unlocked in another app, even while words here aren't saved)
+                    changed = True
+                    print("PNOTE SECURE: note " + String(id) + (" locked" if rec.secure else " unlocked") + " in another app", flush=True)
                 if i < 0 or self.notes[i].revision != rec.revision or self.notes[i].title != rec.title or self.notes[i].notebook != rec.notebook:
                     changed = True
                 fresh.append(rec^)
@@ -2866,6 +2870,7 @@ struct WebShell(Movable):
         if self.notes[i].secure or len(self.dbs) == 0:
             print("PNOTE SAVE: refused (secure note " + String(id) + ")", flush=True)
             return False
+        self.spot_touch()  # (goal 101 review 2: our own save, also when the file isn't watched, PNOTE_WATCH=0)
         var base = self.doc.base.copy()
         var r = self.settled(save_row(self.dbs[0], self.row_save(i, base.revision, content, body)), id, content)
         for _ in range(5):
@@ -5483,7 +5488,7 @@ struct WebShell(Movable):
         if c.name == "open_note":
             var i = -1
             if c.has("item"):  # (a Spotlight result or Handoff: "<notes file>:<id>", D-8960)
-                var own = self.spot_book.app_id(c.text("item"))
+                var own = self.spot_ix.app_id(c.text("item"))
                 if own == "":
                     return ActionResult.failed("That note is in another notes file than the one Personal Note has open.")
                 try:
@@ -5633,20 +5638,18 @@ struct WebShell(Movable):
         print("PNOTE INTENTS: " + ("listening" if self.intents_why == "" else self.intents_why) + "; the bundle declares " + String(len(declared)) + ": " + ", ".join(declared), flush=True)
         var spot = getenv("PNOTE_SPOTLIGHT", "on")
         self.spot_why = spotlight_why() if spot != "off" else String("turned off (PNOTE_SPOTLIGHT=off)")
-        if self.spot_why == "":  # (D-8957: what Spotlight holds of this notes file, by its own scope and domain)
-            var scope = String(fnv(self.db_path))
-            var dir = config_dir("pnote") + "/spotlight"
-            self.spot_book = SpotBook(dir + "/" + scope + ".txt" if private_dir(dir) else String(""), scope)
-        print("PNOTE SPOTLIGHT: " + ("indexing " + self.spot_book.domain + (" (the book of last time)" if self.spot_book.known else " (no book: the domain is wiped first)") if self.spot_why == "" else self.spot_why), flush=True)
+        print("PNOTE SPOTLIGHT: " + ("indexing " + self.spot_ix.domain + " (wiped and indexed again at the first idle moment)" if self.spot_why == "" else self.spot_why), flush=True)
         if self.spot_why == "" and spot == "clear":  # (a check's last run: this notes file's items taken out of the Mac's index, no other's)
-            self.spot = spotlight_remove(List[String](), self.spot_book.domain)
-            self.spot_book.lost()
+            self.spot = spotlight_remove(List[String](), self.spot_ix.domain)
             self.spot_why = "clearing (PNOTE_SPOTLIGHT=clear)"
         print("PNOTE PICTURE TEXT: " + ("reading" if self.reader.why == "" else self.reader.why) + " (" + String(self.pics.count()) + " read before)", flush=True)
         self.mac_idle = self.spot_why == "" or self.reader.why == ""  # (D-8954: the first sync and the scan in an idle moment, ready_step)
         self.spot_due = self.spot_why == ""
         self.mac_after_ns = now_ns() + 3_000_000_000
         var runs = getenv("PNOTE_INTENT_RUNS", "")  # (a check: the app's own App Intents performed in-process, as the system would)
+        if getenv("PNOTE_PICTURE_TEXT", "") == "off":  # (a check's baseline: no Vision either)
+            self.reader.why = "turned off (PNOTE_PICTURE_TEXT=off)"
+            self.mac_idle = self.spot_why == ""
         if getenv("PNOTE_INTENT_RUNS_FILE", "") != "":  # (one per line: a Mac run's variables can't hold commas)
             try:
                 with open(getenv("PNOTE_INTENT_RUNS_FILE", ""), "r") as f:
@@ -5666,20 +5669,19 @@ struct WebShell(Movable):
         True when the screen changes."""
         var shown = False
         if self.spot.handle != 0:
-            var refused = False
             for e in self.spot.poll():
-                if e.kind == EV_FINAL or e.kind == EV_ERROR:
+                if e.kind == EV_FINAL and self.spot_why == "":
+                    self.spot_land(e.text)
+                elif e.kind == EV_FINAL or e.kind == EV_ERROR:
                     print("PNOTE SPOTLIGHT: " + e.text, flush=True)
-                    refused = refused or e.kind == EV_ERROR
+                    self.spot_failed = self.spot_failed or (e.kind == EV_ERROR and self.spot_why == "")
             if self.spot.ended:
                 self.spot.free()
                 self.spot = SwiftStream(0)
-                if refused:  # (nothing the book says can be trusted: the next idle sync wipes and starts over)
-                    self.spot_book.lost()
-                    self.spot_stage = 0
+                if self.spot_ix.busy and (self.spot_failed or not self.spot_landed):  # (D-8966: an ERROR on any wake, or no answer: refused, with backoff)
+                    self.spot_ix.refused(self.spot_plan, now_ns())
+                    print("PNOTE SPOTLIGHT: refused (" + String(self.spot_ix.refusals) + " in a row): again in " + String((self.spot_ix.retry_at_ns - now_ns()) // 1_000_000_000) + " s", flush=True)
                     self.spot_due = True
-                elif self.spot_stage > 0:
-                    self.spot_next()
         self.spot_check_query()
         var q = 0
         while q < len(self.spot_q):
@@ -5697,15 +5699,12 @@ struct WebShell(Movable):
                 if e.kind == EV_FINAL or e.kind == EV_ERROR:
                     print("PNOTE INTENT RUN: " + ("answer " if e.kind == EV_FINAL else "error ") + e.text, flush=True)
         var name = self.reader.now_name
-        if self.reader.step(self.pics) and self.spot_why == "":
-            try:  # (the notes holding it, once, as its words land: Spotlight gets their pictures' words at the next idle sync)
-                var st = self.dbs[0].prepare("SELECT id FROM notes WHERE instr(content, ?) > 0")
-                st.bind(1, name)
-                while st.step():
-                    self.spot_book.forget(String(st.int(0)))
-                    self.spot_due = True
-            except:
-                pass
+        var landed_pic = self.reader.step(self.pics)
+        if landed_pic:
+            print("PNOTE PICTURE TEXT: landed at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms", flush=True)
+        if landed_pic and self.spot_why == "":  # (D-8967: the notes holding it are found by the next sync, in Swift, off this thread)
+            self.spot_ix.picture(name)
+            self.spot_due = True
         var k = 0
         while k < len(self.later_tr):
             if self.later_tr[k].poll() == ASK_RUNNING:
@@ -5731,7 +5730,7 @@ struct WebShell(Movable):
         pictures' first scan, a Spotlight sync that is due. From the idle tick and from the save/toast tick (which runs instead
         of it while a toast shows). True when it did something."""
         self.spot_check_query()
-        if not (self.mac_idle or (self.spot_due and self.spot.handle == 0 and self.spot_stage == 0)) or not self.warm.quiet() or now_ns() < self.mac_after_ns:
+        if not (self.mac_idle or (self.spot_due and self.spot.handle == 0 and self.spot_ix.may_send(now_ns()))) or not self.warm.quiet() or now_ns() < self.mac_after_ns:
             return False
         if self.mac_idle:
             self.mac_idle = False
@@ -5744,7 +5743,7 @@ struct WebShell(Movable):
         """(a check: PNOTE_SPOTQ=word|word…) Spotlight's index read back, a query a word, each time it settled after a landed sync
         (no call in flight, the pictures read). From mac_tick and the idle step."""
         var words = getenv("PNOTE_SPOTQ", "")
-        if words == "" or self.spot_why != "" or self.reader.busy() or self.spot.handle != 0 or self.spot_stage != 0 or len(self.spot_q) > 0 or self.spot_asked_rev == self.spot_rev_seen:
+        if words == "" or self.spot_why != "" or self.reader.busy() or self.spot.handle != 0 or self.spot_ix.busy or len(self.spot_q) > 0 or self.spot_asked_rev == self.spot_rev_seen:
             return
         self.spot_asked_rev = self.spot_rev_seen
         for w in words.split("|"):
@@ -5757,82 +5756,62 @@ struct WebShell(Movable):
             self.spot_due = True
 
     def spot_sync(mut self):
-        """(D-8957) What Spotlight should hold of this notes file, against what it holds (SpotBook): the domain wiped when the
-        book was lost, deleted and locked notes removed, changed ones indexed (at most SPOT_BATCH a call: the rest at the next
-        idle moment). Runs from the idle tick only; one call at a time."""
+        """(D-8963) One sync, built here in a moment (a plan over the notes list) and done by Swift off this thread: the launch's
+        first wipes this file's domain and indexes every unlocked note; later ones remove deleted and locked notes and index
+        the changed ones and those holding a picture whose words came. From the idle step only (no input for 300 ms)."""
         if self.spot_why != "" or len(self.dbs) == 0:
             return
-        if self.spot.handle != 0 or self.spot_stage != 0:
+        if self.spot.handle != 0 or not self.spot_ix.may_send(now_ns()):
             self.spot_due = True
             return
         self.spot_due = False
         var live = List[SpotLive]()
         for ref n in self.notes:
             live.append(SpotLive(String(n.id), n.revision, n.secure))
-        var plan = self.spot_book.plan(live, SPOT_BATCH)
-        if plan.empty():
+        var p = self.spot_ix.plan(live)
+        if p.empty():
             return
-        self.spot_due = plan.more
-        self.spot_plan = plan^
-        self.spot_live = live^
-        self.spot_next()
+        var sql = String("SELECT id, revision, title, CASE note_type WHEN 'page' THEN 'Page' WHEN 'canvas' THEN 'Canvas' ELSE 'Mind map' END, ")
+        sql += "IFNULL((SELECT body FROM note_search WHERE note_id = notes.id), ''), content FROM notes WHERE IFNULL(secure, 0) = 0"
+        if not p.wipe:
+            var any = String("")
+            if len(p.index) > 0:
+                any += "id IN (" + ", ".join(p.index) + ")"  # (ids are this list's integers)
+            for name in p.pictures:
+                if sql_safe_name(name):
+                    any += (" OR " if any != "" else "") + "instr(content, '" + name + "') > 0"
+            sql = sql + " AND (" + any + ")" if any != "" else String("")
+        var rm = String("[")
+        for k in range(len(p.remove)):
+            rm += ("," if k > 0 else "") + json_string(p.remove[k])
+        var req = ('{"domain":' + json_string(self.spot_ix.domain) + ',"scope":' + json_string(self.spot_ix.scope) + ',"wipe":' + ("true" if p.wipe else "false")
+                   + ',"remove":' + rm + '],"db":' + json_string(self.db_path) + ',"sql":' + json_string(sql) + ',"pictures":' + json_string(self.pics.path)
+                   + ',"max_text":' + String(SPOT_TEXT_MAX) + "}")
+        self.spot_ix.sent(p)
+        print("PNOTE SPOTLIGHT: sync sent at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms (" + ("wipe, all" if p.wipe else String(len(p.index)) + " to index") + ", " + String(len(p.remove)) + " to remove)", flush=True)
+        self.spot_plan = p^
+        self.spot_failed = False
+        self.spot_landed = False
+        self.spot = spotlight_sync(req)
 
-    def spot_next(mut self):
-        """The plan's next call: the wipe, then the removals, then the notes to index; then the book updated and kept."""
-        var p = self.spot_plan.copy()
-        if self.spot_stage < 1 and p.wipe:
-            self.spot_stage = 1
-            self.spot = spotlight_remove(List[String](), self.spot_book.domain)
-            return
-        if self.spot_stage < 2 and len(p.remove) > 0:
-            self.spot_stage = 2
-            var ids = List[String]()
-            for id in p.remove:
-                ids.append(self.spot_book.item(id))
-            self.spot = spotlight_remove(ids, self.spot_book.domain)
-            return
-        if self.spot_stage < 3 and len(p.index) > 0:
-            self.spot_stage = 3
-            var items = List[SpotItem]()
-            for id in p.index:
-                try:
-                    var i = self.note_index(Int(id))
-                    if i >= 0:
-                        var title = self.notes[i].title
-                        var kind = self.notes[i].kind
-                        var words = self.spot_words(Int(id))
-                        items.append(SpotItem(self.spot_book.item(id), title, words, "Page" if kind == "page" else ("Canvas" if kind == "canvas" else "Mind map")))
-                except:
-                    pass
-            self.spot = spotlight_index(items, self.spot_book.domain)
-            return
-        self.spot_book.landed(self.spot_plan, self.spot_live)
-        print("PNOTE SPOTLIGHT: synced " + self.spot_book.domain + ": " + ("wiped, " if p.wipe else "") + String(len(p.index)) + " indexed, " + String(len(p.remove)) + " removed", flush=True)
-        self.spot_stage = 0
-        self.spot_rev_seen += 1
-
-    def spot_words(mut self, id: Int) -> String:
-        """A note's words for Spotlight: its search body and the words of the pictures it holds (read from its own content: the
-        names after "media/"), the first SPOT_TEXT_MAX bytes."""
-        var body = String("")
+    def spot_land(mut self, answer: String):
+        """The sync's FINAL: what Swift indexed (id, revision as it read them) into the book in memory."""
+        var ids = List[String]()
+        var revs = List[Int]()
         try:
-            var q = self.dbs[0].prepare("SELECT (SELECT body FROM note_search WHERE note_id = notes.id), content FROM notes WHERE id = ?")
-            q.bind(1, id)
-            if q.step():
-                body = q.text(0)
-                for name in media_names(q.text(1)):
-                    var w = self.pics.words_of(name)
-                    if w != "":
-                        body += "\n" + w
+            var j = Json.parse(answer)
+            var a = j.get(0, "indexed")
+            for k in range(j.size(a)):
+                var pair = j.at(a, k)
+                ids.append(String(j.number(j.at(pair, 0))))
+                revs.append(j.number(j.at(pair, 1)))
         except:
-            pass
-        if body.byte_length() > SPOT_TEXT_MAX:  # (Spotlight matches words, not a 12 MB canvas: its first 64 KB, at a character start)
-            var cut = SPOT_TEXT_MAX
-            while cut > 0 and (body.as_bytes()[cut] & 0xC0) == 0x80:
-                cut -= 1
-            var kept = String(body[byte=0:cut])
-            body = kept^
-        return body^
+            self.spot_failed = True
+            return
+        self.spot_landed = True
+        self.spot_ix.landed(self.spot_plan, ids, revs)
+        self.spot_rev_seen += 1
+        print("PNOTE SPOTLIGHT: synced " + self.spot_ix.domain + ": " + ("wiped, " if self.spot_plan.wipe else "") + String(len(ids)) + " indexed, " + String(len(self.spot_plan.remove)) + " removed (at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms)", flush=True)
 
     def scan_pictures(mut self):
         """Every picture in the notes file's media folder queued for its words (once each)."""
@@ -5866,6 +5845,16 @@ struct WebShell(Movable):
             return
         self.later.append(ActionCall(0, "translate_text", "{}", "Menu", -1))
         self.later_tr.append(t^)
+
+
+def sql_safe_name(name: String) -> Bool:
+    """A picture name fit to go into SQL as a literal: letters, digits and dots only (mojoui.picturetext's names)."""
+    if name.byte_length() == 0 or name.byte_length() > 100:
+        return False
+    for b in name.as_bytes():
+        if not ((b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 46):
+            return False
+    return True
 
 
 def title_from(text: String) -> String:

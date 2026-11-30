@@ -59,7 +59,10 @@ steps=${steps//\{out\}/$outd}
 if [ "${APP_DEFAULTS:-0}" = 1 ]; then
     defaults write "$(defaults read "$PWD/$bundle/Contents/Info.plist" CFBundleIdentifier)" AppleShowScrollBars -string WhenScrolling
 fi
-before=$(ls -td ~/Desktop/omxcode-report-*/*/ 2>/dev/null | head -1)
+before="" last=""  # (goal 101 review 2, D-8969: the report goes to this run's own folder, never the owner's Desktop; both set first:
+# `set -u` killed a run with "last: unbound variable" when the Desktop's 1,700 report folders made ls fail)
+repdir=$PWD/reports/$(date +%Y%m%d-%H%M%S)-$$
+mkdir -p "$repdir"
 config=$PWD/config-$(date +%s) && mkdir -p "$config"
 [ -z "$settings" ] || echo "$settings" | tr ',' '\n' > "$config/settings.txt"
 envs=()  # MAC_ENV's variables, {data} filled in
@@ -73,7 +76,7 @@ if [ "${QUIET:-1}" = 1 ]; then  # (a measured run waits for a quiet machine, at 
     done
 fi
 echo "MACLOAD: $(uptime | sed 's/^ *//') | top: $(ps -Ao pcpu,comm -r | awk 'NR>1 && NR<5{printf "%s %s; ",$1,$2}')"
-env OMX_CONFIG="$config" ${envs[@]+"${envs[@]}"} MOJOUI_TEST="$steps" "$exe" > stdout.txt 2>&1 &
+env OMX_CONFIG="$config" MOJOUI_REPORT_DIR="$repdir" ${envs[@]+"${envs[@]}"} MOJOUI_TEST="$steps" "$exe" > stdout.txt 2>&1 &
 pid=$! start=$(date +%s)
 while kill -0 "$pid" 2>/dev/null; do
     [ $(( $(date +%s) - start )) -gt 300 ] && { echo "TIMEOUT"; kill "$pid"; break; }
@@ -82,8 +85,8 @@ done
 wait "$pid"; echo "exit $?"
 for f in ${FETCH:-}; do [ -f "data/$f" ] && cp "data/$f" "$outd/"; done  # (MAC_FETCH: data files the caller reads back, e.g. the app's database)
 tail -5 stdout.txt
-last=$(ls -td ~/Desktop/omxcode-report-*/*/ | head -1)
-[ "$last" != "$before" ] || { echo "no new report"; exit 1; }
+last=$( (ls -td "$repdir"/*/ 2>/dev/null || true) | head -1)
+[ -n "$last" ] && [ "$last" != "$before" ] || { echo "no new report in $repdir"; exit 1; }
 echo "REPORT: $last"
 EOF
 scp -q -i "$key" "$host:$remote/stdout.txt" "$out/stdout.txt" 2>/dev/null || true  # (the app's whole output, FRAMEBENCH lines and all)

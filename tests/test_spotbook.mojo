@@ -1,16 +1,15 @@
-# mojoui.applespotlight.SpotBook (goal 101 review, D-8957): what Spotlight holds of one document file, reconciled. A first
-# start (no book) wipes the domain; a book read back sends only what changed; a note locked or deleted (in another app, or
-# while the app was closed) is removed; every locked note is removed again at the first sync of a session; ids carry the
-# file's scope; a refused call loses the book (the next plan wipes). Also mojoui.picturetext.media_names. Linux and Mac alike.
+# mojoui.applespotlight.SpotIndex (goal 101 review 2, D-8963; this file tested round 1's SpotBook, which it replaces): what
+# Spotlight holds of one document file this session, in memory. Each launch's first sync wipes the domain and indexes every
+# unlocked note (whatever happened while closed goes with the wipe); later syncs remove deleted and locked notes and index
+# changed ones and those holding a picture whose words came, even one that came while a sync was in flight; a refusal (an
+# ERROR at any point) counts nothing and backs off 2 s, 4 s, … 5 min; ids carry the file's scope. Also media_names.
 #   pixi run mojo run -I . -I vendor tests/test_spotbook.mojo
 from std.testing import assert_equal, assert_true, assert_false
-from mojoui.applespotlight import SpotBook, SpotLive, SpotPlan
+from mojoui.applespotlight import SpotIndex, SpotLive, SpotPlan
 from mojoui.picturetext import media_names
-from mojoui import libc
-from std.os import getenv, makedirs
 
 
-def live3(lock_a: Bool = False, drop_b: Bool = False, rev_c: Int = 1) -> List[SpotLive]:
+def notes(lock_a: Bool = False, drop_b: Bool = False, rev_c: Int = 1) -> List[SpotLive]:
     var out = List[SpotLive]()
     out.append(SpotLive("1", 2 if lock_a else 1, lock_a))
     if not drop_b:
@@ -21,76 +20,75 @@ def live3(lock_a: Bool = False, drop_b: Bool = False, rev_c: Int = 1) -> List[Sp
 
 
 def main() raises:
-    var dir = getenv("TMPDIR", "/tmp") + "/test-spotbook-" + String(libc.getpid())
-    makedirs(dir, exist_ok=True)
-    var path = dir + "/book.txt"
-    # a first start: no book → wipe, index every unlocked note, remove the locked one
-    var b = SpotBook(path, "777")
-    assert_equal(b.domain, "notes-777")
-    assert_false(b.known)
-    var live = live3()
-    var p = b.plan(live, 64)
+    var ix = SpotIndex("777")
+    assert_equal(ix.domain, "notes-777")
+    # a launch: wipe and index every unlocked note
+    var live = notes()
+    var p = ix.plan(live)
     assert_true(p.wipe)
-    assert_equal(len(p.index), 3)
-    assert_equal(p.remove, ["9"])
-    b.landed(p, live)
-    assert_true(b.plan(live, 64).empty(), "nothing to do right after")
-    # the same session: a note changed, then locked and another deleted (another app wrote the file)
-    p = b.plan(live3(rev_c=2), 64)
-    assert_equal(p.index, ["3"])
-    assert_equal(len(p.remove), 0)
-    b.landed(p, live3(rev_c=2))
-    var after = live3(lock_a=True, drop_b=True, rev_c=2)
-    p = b.plan(after, 64)
+    assert_equal(p.index, ["1", "2", "3"])
+    assert_equal(len(p.remove), 0, "the wipe takes everything out")
+    ix.sent(p)
+    assert_false(ix.may_send(0), "one sync at a time")
+    ix.landed(p, ["1", "2", "3"], [1, 1, 1])
+    assert_true(ix.plan(live).empty(), "nothing to do right after")
+    # a note changed; then one locked (even with its revision held back: refresh's secure check) and one deleted
+    p = ix.plan(notes(rev_c=2))
     assert_false(p.wipe)
+    assert_equal(p.index, ["3"])
+    ix.sent(p)
+    ix.landed(p, ["3"], [2])
+    var after = notes(lock_a=True, drop_b=True, rev_c=2)
+    p = ix.plan(after)
     assert_equal(len(p.index), 0)
     assert_true("1" in p.remove and "2" in p.remove, "the locked and the deleted note are removed")
-    b.landed(p, after)
-    assert_true(b.plan(after, 64).empty())
-    # a restart: the book read back; the locked notes are removed once more, nothing else is sent
-    var b2 = SpotBook(path, "777")
-    assert_true(b2.known)
-    p = b2.plan(after, 64)
-    assert_false(p.wipe)
-    assert_equal(len(p.index), 0)
-    assert_equal(len(p.remove), 2)
-    assert_true("1" in p.remove and "9" in p.remove, "every locked note removed again in a new session")
-    b2.landed(p, after)
-    # while closed: a note indexed last time locked, another deleted
-    var b3 = SpotBook(path, "777")
+    # the system refuses (ERROR on one wake, END on the next): nothing counts, a backoff, the removals asked again
+    ix.sent(p)
+    ix.refused(p, 1_000)
+    assert_false(ix.may_send(1_000 + 1_999_999_999), "2 s backoff")
+    assert_true(ix.may_send(1_000 + 2_000_000_000))
+    var p2 = ix.plan(after)
+    assert_true("1" in p2.remove and "2" in p2.remove, "asked again after the refusal")
+    ix.sent(p2)
+    ix.refused(p2, 10)
+    assert_false(ix.may_send(10 + 3_999_999_999), "4 s after the second")
+    for _ in range(12):
+        ix.sent(p2)
+        ix.refused(p2, 10)
+    assert_equal(ix.retry_at_ns, 10 + 300_000_000_000, "capped at 5 minutes")
+    ix.sent(p2)
+    ix.landed(p2, List[String](), List[Int]())
+    assert_true(ix.plan(after).empty())
+    assert_true(ix.may_send(0) or ix.retry_at_ns > 0)
+    # a picture's words: the next sync asks for the notes holding it; one that lands during a sync waits for the next
+    ix.retry_at_ns = 0
+    ix.picture("aa.png")
+    p = ix.plan(after)
+    assert_equal(p.pictures, ["aa.png"])
+    ix.sent(p)
+    ix.picture("bb.png")  # (came while the sync above was in flight)
+    ix.landed(p, ["3"], [2])
+    var p3 = ix.plan(after)
+    assert_equal(p3.pictures, ["bb.png"], "the picture that came during the sync isn't lost")
+    ix.sent(p3)
+    ix.landed(p3, List[String](), List[Int]())
+    assert_true(ix.plan(after).empty())
+    # a new launch (a new SpotIndex): wipe again, so notes locked or deleted while closed are gone
+    var again = SpotIndex("777")
     var closed = List[SpotLive]()
-    closed.append(SpotLive("1", 2, True))
-    closed.append(SpotLive("3", 3, True))  # (locked while the app was closed)
-    closed.append(SpotLive("9", 4, True))
-    p = b3.plan(closed, 64)
-    assert_true("3" in p.remove, "a note locked while the app was closed is removed")
-    b3.landed(p, closed)
-    var b4 = SpotBook(path, "777")
-    assert_equal(len(b4.held), 0, "nothing of it is held any more")
-    # the book lost (a refused call, a fresh settings folder): the next plan wipes
-    b4.lost()
-    assert_false(SpotBook(path, "777").known)
-    # batches: at most the limit indexed, the rest marked for later
-    var many = List[SpotLive]()
-    for i in range(70):
-        many.append(SpotLive(String(i), 1, False))
-    var b5 = SpotBook("", "5")
-    p = b5.plan(many, 64)
-    assert_equal(len(p.index), 64)
-    assert_true(p.more)
-    b5.landed(p, many)
-    p = b5.plan(many, 64)
-    assert_equal(len(p.index), 6)
-    assert_false(p.more)
-    # scope: one notes file never takes another's items
-    assert_equal(b.item("12"), "777:12")
-    assert_equal(b.app_id("777:12"), "12")
-    assert_equal(b.app_id("778:12"), "")
-    assert_equal(b.app_id("12"), "")
+    closed.append(SpotLive("3", 3, True))
+    closed.append(SpotLive("4", 1, False))
+    p = again.plan(closed)
+    assert_true(p.wipe)
+    assert_equal(p.index, ["4"], "only the unlocked note is indexed after the wipe")
+    # scope
+    assert_equal(ix.item("12"), "777:12")
+    assert_equal(ix.app_id("777:12"), "12")
+    assert_equal(ix.app_id("778:12"), "")
+    assert_equal(ix.app_id("12"), "")
     # a note's pictures, from its own content
     var sha = String("41c4f23bcc46d95ff58501a6750799fd02d15ccdeb7737c4d94770369813d83b")
     var names = media_names('{"nodes":[{"file":"media/' + sha + '.png"},{"file":"media/' + sha + '.png"},{"file":"media/short.png"},{"x":"media/' + sha + '.jpg"}]}')
     assert_equal(names, [sha + ".png", sha + ".jpg"])
     assert_equal(len(media_names("no pictures")), 0)
-    _ = libc.unlink(path)
-    print("spotbook: first start, changes, lock and delete in and out of a session, restart, lost book, batches, scope, picture names: ok")
+    print("spotindex: launch wipe, changes, lock and delete, refusal and backoff, pictures during a sync, new launch, scope, picture names: ok")

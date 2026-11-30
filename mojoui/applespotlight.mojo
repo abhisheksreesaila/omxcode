@@ -13,8 +13,6 @@
 from mojoui.swiftbridge import swift_why, swift_call, swift_has, swift_text_n, SwiftStream
 from mojoui.json import json_string
 from std.collections import Dict
-from mojoui.files import private_write
-from mojoui import libc
 
 
 @fieldwise_init
@@ -90,18 +88,17 @@ def activity_now() -> String:
     return swift_text_n("omx_activity_title", 0)
 
 
-# ---------------------------------------------------------------- (goal 101 review, D-8957) what the index holds, reconciled
-# Spotlight keeps an app's items until the app removes them, across restarts and whatever happened while it was closed. A
-# SpotBook is what this app put in one domain (item id → the revision it indexed), kept in a small file of the app's own,
-# so each sync sends only what changed and removes what is gone. With no file (the first start, a lost settings folder) the
-# domain is wiped first and everything indexed again. Private items (a locked note) are removed at the first sync of every
-# session whether the book knew them or not, and again whenever they change. Item ids carry a scope ("<scope>:<id>": one
-# per document file), so two files never collide and one never removes the other's.
+# ---------------------------------------------------------------- (goal 101 review 2, D-8963) what the index holds, in memory
+# Spotlight keeps an app's items until the app removes them. SpotIndex tracks, for one document file, what this session put
+# in its domain (`notes-<scope>`, items `<scope>:<id>`; the scope is the file's, so files never collide). Nothing is kept on
+# disk: the first sync of every launch wipes the domain and indexes everything again (notes deleted or locked while the app
+# was closed, or by a second copy of it, go with the wipe); later syncs send only what changed. The heavy part (reading the
+# notes, their pictures' words, indexing) is one call, spotlight_sync, run in a Swift Task off the UI thread.
 #
-#   var book = SpotBook(config_dir("app") + "/spotlight/" + scope + ".txt", scope)
-#   var plan = book.plan(live, 64)          # live: [SpotLive(id, revision, private)], at most 64 to index this time
-#   if plan.wipe: spotlight_remove([], book.domain) …; spotlight_remove(plan.remove …); spotlight_index(items for plan.index …)
-#   book.landed(plan) once the system took it (book.lost() when it refused: the next sync wipes and starts over)
+#   var ix = SpotIndex(String(fnv(db_path)))
+#   if ix.may_send(now): var p = ix.plan(live); if not p.empty(): ix.sent(p); stream = spotlight_sync(request built from p)
+#   on its FINAL: ix.landed(p, indexed pairs); on an ERROR (whenever it came) then END: ix.refused(p, now)   (backoff 2 s … 5 min)
+#   ix.picture(name): a picture's words came: notes holding it are indexed again at the next sync (even one already in flight)
 
 
 
@@ -113,58 +110,44 @@ struct SpotLive(Copyable, Movable):
 
 
 struct SpotPlan(Copyable, Movable):
-    var wipe: Bool  # remove the whole domain first (the book was lost)
+    var wipe: Bool  # the first sync of a launch: wipe the domain, index every non-private item
     var remove: List[String]  # app ids to take out
-    var index: List[String]  # app ids to (re)index, at most the limit
-    var revisions: List[Int]  # their revisions
-    var more: Bool  # more wait to be indexed after these
+    var index: List[String]  # app ids to (re)index (all of them when wipe)
+    var pictures: List[String]  # pictures whose words came: the items holding them are indexed again
 
     def __init__(out self):
         self.wipe = False
         self.remove = List[String]()
         self.index = List[String]()
-        self.revisions = List[Int]()
-        self.more = False
+        self.pictures = List[String]()
 
     def empty(self) -> Bool:
-        return not self.wipe and len(self.remove) == 0 and len(self.index) == 0
+        return not self.wipe and len(self.remove) == 0 and len(self.index) == 0 and len(self.pictures) == 0
 
 
-struct SpotBook(Movable):
-    var path: String  # "": kept in memory only
+struct SpotIndex(Movable):
     var scope: String
-    var domain: String  # the app's domain for this document file
-    var held: Dict[String, Int]  # app id → revision in the index
-    var known: Bool  # the book was read from its file (False: the index may hold anything: wipe)
-    var privates_done: Dict[String, Int]  # private ids removed this session, at their revision
+    var domain: String
+    var held: Dict[String, Int]  # app id → the revision Spotlight has (this session)
+    var started: Bool  # the launch's wipe-and-index landed
+    var busy: Bool  # a sync is in flight
+    var pictures: List[String]  # picture names waiting for the next sync
+    var backoff_ns: Int  # the wait after the next refusal
+    var retry_at_ns: Int  # no sync before this (a refusal's backoff)
+    var refusals: Int
 
-    def __init__(out self, path: String, scope: String, base_domain: String = "notes"):
-        self.path = path
+    def __init__(out self, scope: String, base_domain: String = "notes"):
         self.scope = scope
         self.domain = base_domain + "-" + scope
         self.held = Dict[String, Int]()
-        self.known = False
-        self.privates_done = Dict[String, Int]()
-        if path == "":
-            return
-        try:
-            var text = String("")
-            with open(path, "r") as f:
-                text = f.read()
-            self.known = True
-            for line in text.split("\n"):
-                var l = String(line)
-                var tab = l.find("\t")
-                if tab > 0:
-                    try:
-                        self.held[String(l[byte=0:tab])] = Int(String(l[byte = tab + 1 :]))
-                    except:
-                        pass
-        except:
-            self.known = False
+        self.started = False
+        self.busy = False
+        self.pictures = List[String]()
+        self.backoff_ns = 2_000_000_000
+        self.retry_at_ns = 0
+        self.refusals = 0
 
     def item(self, id: String) -> String:
-        """The id the system index holds for app id `id`."""
         return self.scope + ":" + id
 
     def app_id(self, item: String) -> String:
@@ -172,69 +155,76 @@ struct SpotBook(Movable):
         var p = self.scope + ":"
         return String(item[byte = p.byte_length() :]) if item.startswith(p) else String("")
 
-    def plan(self, live: List[SpotLive], limit: Int) -> SpotPlan:
+    def may_send(self, now: Int) -> Bool:
+        return not self.busy and now >= self.retry_at_ns
+
+    def plan(self, live: List[SpotLive]) -> SpotPlan:
         var p = SpotPlan()
-        p.wipe = not self.known
+        p.wipe = not self.started
         var alive = Dict[String, Int]()
         for ref n in live:
             alive[n.id] = 1
             if n.private:
-                if n.id in self.held or self.privates_done.get(n.id, -1) != n.revision:
+                if not p.wipe and n.id in self.held:
                     p.remove.append(n.id)
                 continue
-            if not p.wipe and self.held.get(n.id, -1) == n.revision:
-                continue
-            if len(p.index) < limit:
+            if p.wipe or self.held.get(n.id, -1) != n.revision:
                 p.index.append(n.id)
-                p.revisions.append(n.revision)
-            else:
-                p.more = True
         if not p.wipe:
             for e in self.held.items():
                 if e.key not in alive:
                     p.remove.append(e.key)
+            p.pictures = self.pictures.copy()
         return p^
 
-    def landed(mut self, p: SpotPlan, live: List[SpotLive]):
-        """The system took plan `p`: the book says so, on disk too."""
+    def sent(mut self, p: SpotPlan):
+        self.busy = True
+        for name in p.pictures:  # (taken by this sync; one landing meanwhile waits for the next)
+            for k in range(len(self.pictures)):
+                if self.pictures[k] == name:
+                    _ = self.pictures.pop(k)
+                    break
+
+    def landed(mut self, p: SpotPlan, ids: List[String], revisions: List[Int]):
+        """The system took plan `p`; `ids`/`revisions`: what it indexed, as read when it ran."""
+        self.busy = False
         if p.wipe:
             self.held.clear()
-            self.known = True
+            self.started = True
         for id in p.remove:
             if id in self.held:
                 try:
                     _ = self.held.pop(id)
                 except:
                     pass
-        for ref n in live:
-            if n.private and n.id in p.remove:
-                self.privates_done[n.id] = n.revision
-        for k in range(len(p.index)):
-            self.held[p.index[k]] = p.revisions[k]
-        self.save()
+        for k in range(len(ids)):
+            self.held[ids[k]] = revisions[k]
+        self.backoff_ns = 2_000_000_000
+        self.refusals = 0
 
-    def forget(mut self, id: String):
-        """App id `id` changed in a way its revision doesn't show (a picture's words came): indexed again next time."""
-        if id in self.held:
-            try:
-                _ = self.held.pop(id)
-            except:
-                pass
+    def refused(mut self, p: SpotPlan, now: Int):
+        """The system refused (an ERROR at any point of the call): nothing of `p` counts; tried again after a backoff that
+        doubles up to 5 minutes; its pictures wait again."""
+        self.busy = False
+        self.refusals += 1
+        self.retry_at_ns = now + self.backoff_ns
+        self.backoff_ns = min(self.backoff_ns * 2, 300_000_000_000)
+        for name in p.pictures:
+            if name not in self.pictures:
+                self.pictures.append(name)
+        for id in p.remove:  # (a removal that may not have happened: asked again at the next plan)
+            if id not in self.held:
+                self.held[id] = -1
 
-    def lost(mut self):
-        """The system refused a call: nothing the book says can be trusted; the next plan wipes."""
-        self.held.clear()
-        self.known = False
-        self.save_gone()
+    def picture(mut self, name: String):
+        if name not in self.pictures:
+            self.pictures.append(name)
 
-    def save(self):
-        if self.path == "":
-            return
-        var text = String("")
-        for e in self.held.items():
-            text += e.key + "\t" + String(e.value) + "\n"
-        _ = private_write(self.path, text)  # (written whole, readable by the person only)
 
-    def save_gone(self):
-        if self.path != "":
-            _ = libc.unlink(self.path)
+def spotlight_sync(request_json: String) -> SwiftStream:
+    """One sync (bridge module `spotlight`): the request's wipe, removals and query, in a Swift Task (FINAL: {"indexed":
+    [[id, revision], …], "removed": n, "wiped": bool})."""
+    var r = request_json
+    var h = swift_call("omx_spotlight_sync", Int(r.unsafe_ptr()), r.byte_length())
+    _ = r.byte_length()
+    return SwiftStream(h)

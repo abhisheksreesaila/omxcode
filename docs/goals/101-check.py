@@ -230,7 +230,7 @@ def m1_spotbook():
     if r.returncode or not (OUT / "test_spotbook").exists():
         return "FAIL", "test_spotbook didn't build: " + tail(r.stdout + r.stderr, 500)
     t = run(H.QUIET + [str(OUT / "test_spotbook")], 300)
-    return ("PASS" if t.returncode == 0 and "ok" in t.stdout else "FAIL"), tail(t.stdout + t.stderr, 400)
+    return ("PASS" if t.returncode == 0 and ": ok" in t.stdout else "FAIL"), tail(t.stdout + t.stderr, 400)
 
 
 def m1_genapple():
@@ -282,8 +282,59 @@ def m2_mac():
     return v, why + f" (macOS, AppKit; {rep.name})"
 
 
+def typing_steps(n=60):
+    out = []
+    for k in range(n):
+        out += [f"typekeys:desk={'abcdefghij'[k % 10]}", "wait:120"]
+    return out
+
+
+def m2_lock():
+    """(review 2, D-8968) Another program locks the page pnote has open while words typed there aren't saved: pnote notices
+    (refresh's secure check, which an unsaved revision used to hide), never writes over the locked note, and holds the words."""
+    err = build_linux()
+    if err:
+        return "FAIL", err
+    db, cfg, page, canvas, _ = seed("m2lock")
+    steps = ["window:1440x900", "wait:1500", 'act:open_note {"title":"dictation"}', "wait:600", 'act:search_notes {"query":"typingstart"}'] + typing_steps(60) + ["wait:3000", "quit:"]
+    env = dict(os.environ, PNOTE_DB=str(db), PNOTE_FIRST=str(page), OMX_CONFIG=str(cfg), PNOTE_DIR=str(cfg), MOJOUI_TEST=";".join(steps))
+    proc = subprocess.Popen(H.GUI + [str(APP)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    lines, locked_at, content_then = [], None, None
+    t0 = time.time()
+    for line in proc.stdout:
+        lines.append(line)
+        if locked_at is None and "typingstart" in line:
+            time.sleep(1.5)  # (well inside the typing: each key keeps the save waiting)
+            con = sqlite3.connect(db, timeout=10)
+            con.execute("UPDATE notes SET secure = 1, revision = revision + 1 WHERE id = ?", (page,))
+            con.execute("UPDATE workspace_state SET sequence = sequence + 1 WHERE id = 1")
+            con.commit()
+            content_then = con.execute("SELECT content FROM notes WHERE id = ?", (page,)).fetchone()[0]
+            con.close()
+            locked_at = time.time() - t0
+    proc.wait(timeout=600)
+    log = "".join(lines)
+    (OUT / "m2-lock.log").write_text(log)
+    con = sqlite3.connect(db)
+    secure, content_now = con.execute("SELECT secure, content FROM notes WHERE id = ?", (page,)).fetchone()
+    con.close()
+    typed = json.loads(content_then).get("markdown", "") if content_then else ""
+    bad = []
+    if locked_at is None:
+        bad.append("never reached the typing")
+    if f"PNOTE SECURE: note {page} locked in another app" not in log:
+        bad.append("pnote didn't notice the lock")
+    if content_now != content_then or secure != 1:
+        bad.append("pnote wrote over the locked note")
+    held = "locked in another app" in log or "PNOTE SAVE: refused" in log or "Couldn" in log
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(log, 400)
+    return "PASS", (f"locked by another program {locked_at:.1f} s in, mid-typing (the page held {len(typed)} chars then); pnote said the note was "
+                    f"locked, its row stayed as the other program left it (secure, content unchanged){'; the unsaved words held' if held else ''}")
+
+
 def m2():
-    return combine([("linux", m2_linux), ("mac", m2_mac)])
+    return combine([("linux", m2_linux), ("lock", m2_lock), ("mac", m2_mac)])
 
 
 # ---------------------------------------------------------------- M3..M8 on the Mac: one scratch file, two runs
@@ -526,12 +577,17 @@ def m4_reconcile():
     cfg_r = "{data}/cfg-rec-" + str(int(time.time()))  # (kept between R1 and R2: the book survives the restart)
     fetch = f"{name} {name}-wal {name}-shm"
     steps = ["window:1440x900", "wait:25000"]
-    # R1: indexed; then another program locks one note and deletes another while pnote runs
+    # R1: indexed; then, while the note to be locked is open with words typed and not saved, another program locks it and
+    # deletes another (review 2: the lock must be seen though the unsaved revision is held back)
+    steps1 = ["window:1440x900", "wait:9000", 'act:search_notes {"query":"typingstart"}'] + typing_steps(60) + ["wait:16000"]
     sql1 = (f"UPDATE notes SET secure = 1, revision = revision + 1 WHERE id = {ids['lock']}; DELETE FROM note_search WHERE note_id = {ids['del']}; "
             f"DELETE FROM notes WHERE id = {ids['del']}; UPDATE workspace_state SET sequence = sequence + 1 WHERE id = 1;")
     def during(text):
-        return sql1 if re.search(rf"^PNOTE SPOTQ: keepqx ids .*{re.escape(item['keep'])}", text, re.M) else None
-    out1, rep1, e, did = mac_live("rec1", steps, {"PNOTE_DB": "{data}/" + name, "OMX_CONFIG": cfg_r, "PNOTE_FIRST": str(page), "PNOTE_SPOTQ": words}, [OUT / name], fetch, during)
+        if re.search(rf"^PNOTE SPOTQ: keepqx ids .*{re.escape(item['keep'])}", text, re.M) and "typingstart" in text:
+            time.sleep(1.5)  # (inside the typing)
+            return sql1
+        return None
+    out1, rep1, e, did = mac_live("rec1", steps1, {"PNOTE_DB": "{data}/" + name, "OMX_CONFIG": cfg_r, "PNOTE_FIRST": str(ids["lock"]), "PNOTE_SPOTQ": words}, [OUT / name], fetch, during)
     if e:
         return "FAIL", "R1: " + e
     first = {}
@@ -544,6 +600,8 @@ def m4_reconcile():
     for k in RWORDS:
         if item[k] not in first.get(RWORDS[k], []):
             bad.append(f"R1: {k} wasn't in the index at first ({first.get(RWORDS[k])})")
+    if f"PNOTE SECURE: note {ids['lock']} locked in another app" not in out1:
+        bad.append("R1: pnote didn't see the open note locked while its typed words weren't saved")
     if item["lock"] in last1.get("lockqx", ["?"]) or item["del"] in last1.get("delqx", ["?"]) or item["keep"] not in last1.get("keepqx", []):
         bad.append(f"R1 after the outside write: lockqx {last1.get('lockqx')}, delqx {last1.get('delqx')}, keepqx {last1.get('keepqx')}")
     if bad:
@@ -565,8 +623,8 @@ def m4_reconcile():
     if e:
         return "FAIL", "R2: " + e
     last2 = spotq(out2)
-    if "the book of last time" not in out2:
-        bad.append("R2 didn't read its book")
+    if not re.search(r"^PNOTE SPOTLIGHT: synced notes-\d+: wiped", out2, re.M):
+        bad.append("R2's launch didn't wipe and index again")
     for k, w in [("lock", "lockqx"), ("del", "delqx"), ("lock2", "lockzqx"), ("del2", "delzqx")]:
         if item[k] in last2.get(w, ["?"]):
             bad.append(f"R2: {k} still in Spotlight ({last2.get(w)})")
@@ -587,7 +645,7 @@ def m4_reconcile():
     if e:
         return "FAIL", "R3: " + e
     last3 = spotq(out3)
-    if "no book: the domain is wiped first" not in out3 or not re.search(r"^PNOTE SPOTLIGHT: synced notes-\d+: wiped", out3, re.M):
+    if not re.search(r"^PNOTE SPOTLIGHT: synced notes-\d+: wiped", out3, re.M):
         bad.append("R3 didn't wipe its domain")
     for k, w in RWORDS.items():
         if item[k] in last3.get(w, ["?"]):
@@ -595,9 +653,10 @@ def m4_reconcile():
     clear, _, ce, _ = mac_run("rec-clear", ["wait:4000"], {"PNOTE_DB": "{data}/" + name, "PNOTE_SPOTLIGHT": "clear"}, [OUT / name])
     if bad:
         return "FAIL", "; ".join(bad) + " | " + tail(out3, 300)
-    return "PASS", (f"in notes-{scope}: R1 all five indexed, then another program locked one and deleted one while pnote ran: both gone, the kept one "
-                    f"still found; R2 (restart, book read back) after one more locked and one more deleted while closed: both gone, kept still found; "
-                    f"R3 (no book) after the kept one was deleted while closed: domain wiped, none of the five found; cleared after")
+    return "PASS", (f"in notes-{scope}: R1 all five indexed; then another program locked the open note while words typed in it weren't saved "
+                    f"(pnote saw it) and deleted another: both gone from the system index, the kept one still found; R2 (a restart: wiped and indexed "
+                    f"again) after one more locked and one more deleted while closed: both gone, kept still found; R3 after the kept one was deleted "
+                    f"while closed: none of the five found; cleared after")
 
 
 def m5():
@@ -788,8 +847,83 @@ def guard_mac():
     return ("FAIL" if worse else "PASS"), f"M4, median of {ROUNDS} alternated: " + " | ".join(table) + ("; WORSE: " + "; ".join(worse) if worse else "; no row worse than 3 %")
 
 
+STARTUP_ROWS = ["wait:800", "window:1440x900", "wait:3500", "appbench:desk=zoom100", "framebench:desk=typing,80"]  # (typing from ~4 s: the first sync went at ~3 s)
+
+
+def startup_pictures():
+    """Eight pictures with words for the stress notes' media folder on the Mac (named by their bytes, as the store names them)."""
+    import hashlib
+    from PIL import Image, ImageDraw, ImageFont
+    d = OUT / "startup-pics"
+    d.mkdir(parents=True, exist_ok=True)
+    f = ImageFont.truetype(str(ROOT / "mojoui/hosts/static/fonts/Inter-Medium.ttf"), 40)
+    out = []
+    for k in range(8):
+        im = Image.new("RGB", (1600, 1000), "white")
+        dr = ImageDraw.Draw(im)
+        for line in range(12):
+            dr.text((40, 40 + 75 * line), f"Startup picture {k} line {line}: invoice {k * 100 + line} quarterly figures", fill="black", font=f)
+        tmp = d / f"tmp{k}.png"
+        im.save(tmp)
+        name = hashlib.sha256(tmp.read_bytes()).hexdigest() + ".png"
+        tmp.rename(d / name)
+        out.append(d / name)
+    return out
+
+
+def guard_startup():
+    """(review 2) Typing on the stress notes while Spotlight's first sync and Vision run (8 pictures), against both off; goal 82's
+    Mac keys and the 3 % rule, median of G101_TYPING_ROUNDS alternated runs."""
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    os.environ["MAC_SSH"] = MAC_SSH
+    spec = importlib.util.spec_from_file_location("g82_check_i", ROOT / "docs/goals/82/check_i.py")
+    I = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(I)
+    I.MAC_SSH, I.OUT = MAC_SSH, OUT
+    pics = startup_pictures()
+    r = mac_sh(f"mkdir -p ~/{MAC_DIR}/data/media")
+    if r is None:
+        return "BLOCKED", "the Mac didn't answer"
+    sc = subprocess.run(["flock", "-w", "5400", os.path.expanduser("~/.cache/omx-mac.lock"), "scp", "-q", "-i", os.path.expanduser("~/.ssh/edx_mac"),
+                         *[str(p) for p in pics], f"{MAC_SSH}:{MAC_DIR}/data/media/"], capture_output=True, text=True, timeout=600)
+    if sc.returncode:
+        return "FAIL", "pictures not sent: " + sc.stderr[-300:]
+    data = {"on": [], "off": []}
+    overlap = []
+    built = MAC_BUILT["done"]
+    for k in range(ROUNDS):
+        for side in ("on", "off"):
+            env = {"PNOTE_DB": "{data}/race-stress.db", "OMX_CONFIG": "{data}/cfg-start-" + side + "-" + str(int(time.time() * 1000)), "MOJOUI_BENCH_PACED": "1", "MOJOUI_BENCHSTATE": "1"}
+            if side == "off":
+                env.update(PNOTE_SPOTLIGHT="off", PNOTE_PICTURE_TEXT="off")
+            out, e, blocked = I.mac_pnote(f"start-{side}-{k}-{int(time.time())}", STARTUP_ROWS, env, [RACE / "race-stress.db"], nobuild=built, folder=MAC_DIR)
+            built = True
+            if e:
+                return ("BLOCKED" if blocked else "FAIL"), f"{side}: {e}"
+            fb = I.framebench(out)
+            if not fb:
+                return "FAIL", f"{side}: no FRAMEBENCH line: {tail(out, 300)}"
+            data[side].append({"start": fb})
+            if side == "on":
+                sent = re.search(r"sync sent at (\d+) ms", out)
+                done = re.search(r"synced notes-\d+: wiped, (\d+) indexed, \d+ removed \(at (\d+) ms\)", out)
+                pl = re.findall(r"PICTURE TEXT: landed at (\d+) ms", out)
+                overlap.append(f"sync {sent.group(1) if sent else '?'}→{done.group(2) if done else '?'} ms ({done.group(1) if done else '?'} notes), {len(pl)} pictures {pl[0] if pl else '?'}→{pl[-1] if pl else '?'} ms")
+            print(f"  startup {side} {k}: {fb.get('lat_p95')}/{fb.get('lat_code_p95')}/{fb.get('gap_p95')}/{fb.get('gap_max')}" + (f"  [{overlap[-1]}]" if side == "on" else ""), flush=True)
+    (OUT / "typing-startup.json").write_text(json.dumps({"data": data, "overlap": overlap}, indent=1))
+    keys = I.KEYS
+    med = {}
+    for side in data:
+        med[side] = {k: sorted(r["start"].get(k, 0.0) for r in data[side])[len(data[side]) // 2] for k in keys}
+    worse = [f"{k} {med['off'][k]:.2f} → {med['on'][k]:.2f} (+{(med['on'][k] / med['off'][k] - 1) * 100:.1f} %)" for k in keys if med["off"][k] > 0 and med["on"][k] > med["off"][k] * WORSE]
+    line = ", ".join(f"{k} {med['off'][k]:.1f} → {med['on'][k]:.1f}" for k in keys)
+    (OUT / "typing-startup.md").write_text(f"- off → on (median of {ROUNDS}): {line}\n- overlap per on-run: " + " | ".join(overlap) + "\n\nworse than 3 %: " + ("; ".join(worse) or "none") + "\n")
+    return ("FAIL" if worse else "PASS"), f"stress notes + 8 pictures, typing from ~4 s, median of {ROUNDS}: {line}; on-runs: {overlap[0]}" + ("; WORSE: " + "; ".join(worse) if worse else "; no key worse than 3 %")
+
+
 def guard():
-    return combine([("typing-linux", guard_linux), ("typing-mac", guard_mac)])
+    return combine([("startup", guard_startup), ("typing-linux", guard_linux), ("typing-mac", guard_mac)])
 
 
 def m3():

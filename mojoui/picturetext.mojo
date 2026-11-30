@@ -25,14 +25,20 @@ struct PicHit(Copyable, Movable):
 struct PictureText(Movable):
     var db: List[Database]  # empty: no cache (why says)
     var why: String
+    var path: String  # the file (another reader, e.g. a Spotlight sync in Swift, opens it read-only)
 
     def __init__(out self, path: String):
         self.db = List[Database]()
         self.why = ""
+        self.path = path
         try:
             var d = Database(path)
             d.exec("CREATE VIRTUAL TABLE IF NOT EXISTS picture_words USING fts5(name UNINDEXED, words, tokenize = 'unicode61 remove_diacritics 2')")
             d.exec("CREATE TABLE IF NOT EXISTS pictures_read (name TEXT PRIMARY KEY, words INTEGER NOT NULL, at REAL NOT NULL)")
+            # (goal 101 review 2, D-8964) the words by name in a plain table with a key: a lookup is an index probe, not a scan of an
+            # FTS5 column marked UNINDEXED; filled from the FTS table once for files written before it
+            d.exec("CREATE TABLE IF NOT EXISTS picture_text (name TEXT PRIMARY KEY, words TEXT NOT NULL)")
+            d.exec("INSERT OR IGNORE INTO picture_text (name, words) SELECT name, words FROM picture_words")
             self.db.append(d^)
         except e:
             self.why = "the picture words file couldn't open: " + String(e)
@@ -55,8 +61,10 @@ struct PictureText(Movable):
         try:
             self.db[0].begin()
             _ = self.db[0].run("DELETE FROM picture_words WHERE name = ?", [name])
+            _ = self.db[0].run("DELETE FROM picture_text WHERE name = ?", [name])
             if String(words.strip()) != "":
                 _ = self.db[0].run("INSERT INTO picture_words (name, words) VALUES (?, ?)", [name, words])
+                _ = self.db[0].run("INSERT INTO picture_text (name, words) VALUES (?, ?)", [name, words])
             _ = self.db[0].run("INSERT OR REPLACE INTO pictures_read (name, words, at) VALUES (?, ?, ?)", [name, String(words.byte_length()), String(wall_seconds())])
             self.db[0].commit()
         except:
@@ -66,7 +74,7 @@ struct PictureText(Movable):
         if len(self.db) == 0:
             return ""
         try:
-            var q = self.db[0].prepare("SELECT words FROM picture_words WHERE name = ?")
+            var q = self.db[0].prepare("SELECT words FROM picture_text WHERE name = ?")
             q.bind(1, name)
             return q.text(0) if q.step() else String("")
         except:
