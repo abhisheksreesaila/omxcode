@@ -104,7 +104,7 @@ from mojoui.archive import FileSet, read_zip, zip_bytes, read_folder
 from mojoui.actions import Actions, ActionCall, ActionResult
 from mojoui.actiondesk import take_calls, answer
 from mojoui.appleintents import intents_listen, intent_run, intents_in_bundle
-from mojoui.applespotlight import SpotIndex, SpotPlan, SpotLive, spotlight_why, spotlight_sync, spotlight_remove, spotlight_query, activity_current, activity_now
+from mojoui.applespotlight import SpotIndex, SpotPlan, SpotLive, take_owner_lock, spotlight_why, spotlight_sync, spotlight_remove, spotlight_query, activity_current, activity_now
 from mojoui.picturetext import PictureText, PictureReader, PicHit, media_names
 from mojoui.appletranslate import Translation
 from mojoui.swiftbridge import SwiftStream, EV_FINAL, EV_ERROR
@@ -639,6 +639,7 @@ struct WebShell(Movable):
     var spot_ix: SpotIndex  # (D-8963) what Spotlight holds of this notes file this session (in memory; each launch wipes and indexes again)
     var spot_plan: SpotPlan  # the sync in flight
     var spot_failed: Bool  # its stream said ERROR (on any wake before its END)
+    var spot_owner: Int  # (D-8975) the lock file's descriptor while this process writes the domain (-1: not)
     var spot_landed: Bool  # its stream said FINAL
     var spot_due: Bool  # the notes may have changed: a sync at the next idle moment
     var spot_q: List[SwiftStream]  # (a check: PNOTE_SPOTQ) Spotlight's index read back, a word each
@@ -684,6 +685,7 @@ struct WebShell(Movable):
         self.spot = SwiftStream(0)
         self.spot_ix = SpotIndex(String(fnv(db_path)))  # (D-8965: the notes file's scope whether Spotlight is on or not: Handoff's ids use it)
         self.spot_plan = SpotPlan()
+        self.spot_owner = -1
         self.spot_failed = False
         self.spot_landed = False
         self.spot_due = False
@@ -1527,7 +1529,7 @@ struct WebShell(Movable):
     def readying(self) -> Bool:
         """Something is left to ready while nothing happens (the glyphs drawn last time, the screens likely next; goal 101: Spotlight's
         first sync and the pictures' scan)."""
-        return self.mac_idle or (self.spot_due and self.spot_why == "") or (self.spot_asked_rev != self.spot_rev_seen and getenv("PNOTE_SPOTQ", "") != "") or self.warm.more() or (getenv("MOJOUI_SCENEWARM") != "0" and (self.win_k <= 0 or self.ready_k != self.win_k or self.screens.more() or len(self.to_ready) > 0))
+        return self.warm.more() or (getenv("MOJOUI_SCENEWARM") != "0" and (self.win_k <= 0 or self.ready_k != self.win_k or self.screens.more() or len(self.to_ready) > 0))
 
     def ready_step(mut self):
         """An idle tick: ≤ 4 ms of glyphs, then a screen's painting (one) or ≤ 4 ms of its text; nothing for 300 ms after
@@ -2485,7 +2487,11 @@ struct WebShell(Movable):
                 self.written[k].spilled = self.outbox.spill(u) > 0
 
     def close(mut self):
-        """The app closing: the held delete and the pending save are made."""
+        """The app closing: the held delete and the pending save are made; a Spotlight sync still out is cancelled and let go."""
+        if self.spot.handle != 0:  # (review 3, D-8974)
+            self.spot.cancel()
+            self.spot.free()
+            self.spot = SwiftStream(0)
         self.commit_delete()
         self.end_writing()
         self.flush()
@@ -2930,6 +2936,7 @@ struct WebShell(Movable):
         next save builds on what it had at the revision it had, so it meets the row and merges again; it is read again (the
         other writer's edits shown, the caret where it was) as soon as nothing here is unsaved (refresh)."""
         var id = self.notes[i].id
+        self.spot_touch()  # (review 3, D-8976: a merged save landed)
         if self.queued_at(id) >= 0:
             self.outbox.landed(id, upto)
         else:
@@ -2993,6 +3000,7 @@ struct WebShell(Movable):
         failure → the island says "Couldn’t save" with why (the web's setSaveState), the edits stay on screen."""
         var open = self.notes[i].id == self.current
         if status == SAVED:
+            self.spot_touch()  # (review 3, D-8976: every save of ours lands here, also when the file isn't watched)
             self.notes[i].revision = revision
             self.notes[i].updated = stamp
             if open:
@@ -5646,6 +5654,11 @@ struct WebShell(Movable):
         print("PNOTE INTENTS: " + ("listening" if self.intents_why == "" else self.intents_why) + "; the bundle declares " + String(len(declared)) + ": " + ", ".join(declared), flush=True)
         var spot = getenv("PNOTE_SPOTLIGHT", "on")
         self.spot_why = spotlight_why() if spot != "off" else String("turned off (PNOTE_SPOTLIGHT=off)")
+        if self.spot_why == "" and spot != "clear":  # (review 3, D-8975: one process writes this file's domain; another copy leaves it alone)
+            var dir = config_dir("pnote") + "/spotlight"
+            self.spot_owner = take_owner_lock(dir + "/" + self.spot_ix.scope + ".lock") if private_dir(dir) else -1
+            if self.spot_owner < 0:
+                self.spot_why = "another Personal Note has this notes file open and keeps its Spotlight items"
         print("PNOTE SPOTLIGHT: " + ("indexing " + self.spot_ix.domain + " (wiped and indexed again at the first idle moment)" if self.spot_why == "" else self.spot_why), flush=True)
         if self.spot_why == "" and spot == "clear":  # (a check's last run: this notes file's items taken out of the Mac's index, no other's)
             self.spot = spotlight_remove(List[String](), self.spot_ix.domain)
@@ -5758,6 +5771,22 @@ struct WebShell(Movable):
             self.spot_q.append(spotlight_query(String(w)))
             self.spot_q_words.append(String(w))
 
+    def mac_wait_ms(self) -> Int:
+        """(goal 101 review 3, D-8973) When the Mac's background work next wants the UI thread, in ms (-1: never on its own: nothing
+        to do, or a sync is out and its landing wakes the app through App.jobs_message). The time left until the start delay,
+        a refusal's backoff and 300 ms without input, whichever is last; App.every lists it as a timer whose interval changes
+        with every input, so it never fires while someone types (the runtime restarts a timer whose interval changed)."""
+        var check = getenv("PNOTE_SPOTQ", "") != "" and self.spot_asked_rev != self.spot_rev_seen and self.spot_rev_seen > 0 and not self.reader.busy() and len(self.spot_q) == 0
+        if not (self.mac_idle or (self.spot_due and self.spot_why == "") or check):
+            return -1
+        if self.spot.handle != 0 or self.spot_ix.busy or len(self.dbs) == 0:
+            return -1
+        var now = now_ns()
+        var at = max(self.mac_after_ns, self.warm.touched + 300_000_000)
+        if self.spot_due and not self.mac_idle:
+            at = max(at, self.spot_ix.retry_at_ns)
+        return max(5, Int((at - now) // 1_000_000) + 1)
+
     def spot_touch(mut self):
         """The notes may have changed (a save, a delete, another app's write): Spotlight is synced at the next idle moment."""
         if self.spot_why == "":
@@ -5796,11 +5825,16 @@ struct WebShell(Movable):
                    + ',"remove":' + rm + '],"db":' + json_string(self.db_path) + ',"sql":' + json_string(sql) + ',"pictures":' + json_string(self.pics.path)
                    + ',"max_text":' + String(SPOT_TEXT_MAX) + "}")
         self.spot_ix.sent(p)
+        self.spot = spotlight_sync(req)
+        if self.spot.handle == 0:  # (review 3: a sync that couldn't start never leaves the index "busy")
+            self.spot_ix.refused(p, now_ns())
+            print("PNOTE SPOTLIGHT: the sync didn't start", flush=True)
+            self.spot_due = True
+            return
         print("PNOTE SPOTLIGHT: sync sent at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms (" + ("wipe, all" if p.wipe else String(len(p.index)) + " to index") + ", " + String(len(p.remove)) + " to remove)", flush=True)
         self.spot_plan = p^
         self.spot_failed = False
         self.spot_landed = False
-        self.spot = spotlight_sync(req)
 
     def spot_land(mut self, answer: String):
         """The sync's FINAL: what Swift indexed (id, revision as it read them) into the book in memory."""

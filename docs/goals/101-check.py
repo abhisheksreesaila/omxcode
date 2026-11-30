@@ -659,7 +659,7 @@ def m4_reconcile():
                     f"while closed: none of the five found; cleared after")
 
 
-def m5():
+def m5_main():
     g = mac_gate()
     if g:
         return g
@@ -673,6 +673,19 @@ def m5():
     if not found:
         return "FAIL", f"search for “zebra” (a word only in the picture) gave {hits[-1] if hits else None}"
     return "PASS", f"Vision read the dropped picture ({pt[-1][1]} bytes of words in {pt[-1][2]} ms); search_notes “zebra” found the canvas: {snip[:1]}"
+
+
+def m5_locks():
+    """(review 3, D-8971/D-8972) a real sync over 1,500 notes that reference read pictures, while put() keeps writing: no wait, no
+    dropped words; a query failing mid-way is an ERROR."""
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    r = run(["scripts/mac-swift-test", "tests/test_spotlight_locks.mojo", "spotlight"], 3600,
+            env=dict(os.environ, MAC_SSH=MAC_SSH, MAC_SSH_DIR=MAC_DIR, MAC_TEST_BUILD="1"))
+    out = r.stdout + r.stderr
+    (OUT / "mac-spotlight-locks.log").write_text(out)
+    lines = [l for l in out.splitlines() if l.startswith("spotlight locks: ") and not l.endswith(": ok")]
+    return ("PASS" if "spotlight locks: ok" in out and "exit 0" in out else "FAIL"), (" · ".join(lines) or tail(out, 400))
 
 
 def m6():
@@ -883,6 +896,20 @@ def guard_startup():
     spec.loader.exec_module(I)
     I.MAC_SSH, I.OUT = MAC_SSH, OUT
     pics = startup_pictures()
+    big = OUT / "race-stress-big.db"  # (the stress notes + 4,000 pages, 150 of them showing one of the pictures: a first sync of seconds)
+    shutil.copy(RACE / "race-stress.db", big)
+    for x in ("-wal", "-shm"):
+        Path(str(big) + x).unlink(missing_ok=True)
+    con = sqlite3.connect(big)
+    para = " ".join(f"Page words {w} about quarterly planning and travel" for w in range(120))
+    for k in range(4000):
+        md = f"# Page {k}\n\n{para}" + (f"\n\n![](media/{pics[k % len(pics)].name})" if k < 150 else "")
+        cur = con.execute("INSERT INTO notes (resource_id, note_type, title, content, content_format) VALUES (?, 'page', ?, ?, 'page')",
+                          (f"res_big_{k}", f"Page {k}", json.dumps({"version": 1, "markdown": md, "ink": {"marks": [], "drawings": []}})))
+        con.execute("INSERT INTO note_search (note_id, title, body) VALUES (?, ?, ?)", (cur.lastrowid, f"Page {k}", md))
+    con.commit()
+    con.close()
+    checkpoint(big)
     r = mac_sh(f"mkdir -p ~/{MAC_DIR}/data/media")
     if r is None:
         return "BLOCKED", "the Mac didn't answer"
@@ -896,10 +923,10 @@ def guard_startup():
     built = MAC_BUILT["done"]
     for k in range(ROUNDS):
         for side in ("on", "off"):
-            env = {"PNOTE_DB": "{data}/race-stress.db", "OMX_CONFIG": "{data}/cfg-start-" + side + "-" + str(int(time.time() * 1000)), "MOJOUI_BENCH_PACED": "1", "MOJOUI_BENCHSTATE": "1"}
+            env = {"PNOTE_DB": "{data}/race-stress-big.db", "OMX_CONFIG": "{data}/cfg-start-" + side + "-" + str(int(time.time() * 1000)), "MOJOUI_BENCH_PACED": "1", "MOJOUI_BENCHSTATE": "1"}
             if side == "off":
                 env.update(PNOTE_SPOTLIGHT="off", PNOTE_PICTURE_TEXT="off")
-            out, e, blocked = I.mac_pnote(f"start-{side}-{k}-{int(time.time())}", STARTUP_ROWS, env, [RACE / "race-stress.db"], nobuild=built, folder=MAC_DIR)
+            out, e, blocked = I.mac_pnote(f"start-{side}-{k}-{int(time.time())}", STARTUP_ROWS, env, [big], nobuild=built, folder=MAC_DIR)
             built = True
             if e:
                 return ("BLOCKED" if blocked else "FAIL"), f"{side}: {e}"
@@ -913,8 +940,8 @@ def guard_startup():
                 pl = re.findall(r"PICTURE TEXT: landed at (\d+) ms", out)
                 fk = re.search(r"PNOTE FIRST KEY: at (\d+) ms", out)
                 overlap.append(f"first key {fk.group(1) if fk else '?'} ms; sync {sent.group(1) if sent else '?'}→{done.group(2) if done else '?'} ms ({done.group(1) if done else '?'} notes); {len(pl)} pictures {pl[0] if pl else '?'}→{pl[-1] if pl else '?'} ms")
-                if fk and pl:
-                    overlaps.append(int(pl[-1]) > int(fk.group(1)) + 1000)
+                # (review 3: every on-run must have typing begin while the first sync AND Vision were still working)
+                overlaps.append(bool(fk and sent and done and pl and int(sent.group(1)) < int(fk.group(1)) < int(done.group(2)) and int(pl[-1]) > int(fk.group(1))))
             print(f"  startup {side} {k}: {fb.get('lat_p95')}/{fb.get('lat_code_p95')}/{fb.get('gap_p95')}/{fb.get('gap_max')}" + (f"  [{overlap[-1]}]" if side == "on" else ""), flush=True)
     (OUT / "typing-startup.json").write_text(json.dumps({"data": data, "overlap": overlap}, indent=1))
     keys = I.KEYS
@@ -924,13 +951,17 @@ def guard_startup():
     worse = [f"{k} {med['off'][k]:.2f} → {med['on'][k]:.2f} (+{(med['on'][k] / med['off'][k] - 1) * 100:.1f} %)" for k in keys if med["off"][k] > 0 and med["on"][k] > med["off"][k] * WORSE]
     line = ", ".join(f"{k} {med['off'][k]:.1f} → {med['on'][k]:.1f}" for k in keys)
     (OUT / "typing-startup.md").write_text(f"- off → on (median of {ROUNDS}): {line}\n- overlap per on-run: " + " | ".join(overlap) + "\n\nworse than 3 %: " + ("; ".join(worse) or "none") + "\n")
-    if not overlaps or not all(overlaps):
-        return "FAIL", f"the typing didn't overlap Vision in every on-run ({overlap}): this run proves nothing"
-    return ("FAIL" if worse else "PASS"), f"stress notes + 150 pictures, typing during Vision in all {len(overlaps)} on-runs (e.g. {overlap[0]}), median of {ROUNDS}: {line}" + ("; WORSE: " + "; ".join(worse) if worse else "; no key worse than 3 %")
+    if len(overlaps) != ROUNDS or not all(overlaps):
+        return "FAIL", f"the typing didn't begin during both the first sync and Vision in all {ROUNDS} on-runs ({sum(overlaps)} did: {overlap}): this run proves nothing"
+    return ("FAIL" if worse else "PASS"), f"stress notes + 4,000 pages (150 showing pictures) + 150 pictures, typing begun during the first sync and Vision in all {len(overlaps)} on-runs (e.g. {overlap[0]}), median of {ROUNDS}: {line}" + ("; WORSE: " + "; ".join(worse) if worse else "; no key worse than 3 %")
 
 
 def guard():
     return combine([("startup", guard_startup), ("typing-linux", guard_linux), ("typing-mac", guard_mac)])
+
+
+def m5():
+    return combine([("main", m5_main), ("locks", m5_locks)])
 
 
 def m3():

@@ -13,6 +13,7 @@
 from mojoui.swiftbridge import swift_why, swift_call, swift_has, swift_text_n, SwiftStream
 from mojoui.json import json_string
 from std.collections import Dict
+from mojoui import libc
 
 
 @fieldwise_init
@@ -27,7 +28,7 @@ def spotlight_why() -> String:
     var bridge = swift_why()
     if bridge != "":
         return "Spotlight: " + bridge
-    if not swift_has("omx_spotlight_index"):
+    if not swift_has("omx_spotlight_sync"):
         return "this build's Swift bridge has no Spotlight module (add `spotlight` to examples/<app>/swift)"
     if swift_call("omx_spotlight_ok") != 1:
         return "Spotlight indexing isn't available on this Mac"
@@ -200,6 +201,7 @@ struct SpotIndex(Movable):
         for k in range(len(ids)):
             self.held[ids[k]] = revisions[k]
         self.backoff_ns = 2_000_000_000
+        self.retry_at_ns = 0  # (review 3: a landing ends any backoff)
         self.refusals = 0
 
     def refused(mut self, p: SpotPlan, now: Int):
@@ -228,3 +230,16 @@ def spotlight_sync(request_json: String) -> SwiftStream:
     var h = swift_call("omx_spotlight_sync", Int(r.unsafe_ptr()), r.byte_length())
     _ = r.byte_length()
     return SwiftStream(h)
+
+
+def take_owner_lock(path: String) -> Int:
+    """(goal 101 review 3, D-8975) The one process allowed to write a document file's Spotlight domain: an exclusive flock on a
+    lock file of the app's (made 0600 when missing), held until the process ends however it ends. The descriptor (keep it
+    open), or -1 when another process holds it."""
+    var fd = libc.open_append(path)
+    if fd < 0:
+        return -1
+    if libc.flock(fd, 2 + 4) != 0:
+        _ = libc.close(fd)
+        return -1
+    return fd

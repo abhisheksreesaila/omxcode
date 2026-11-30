@@ -161,6 +161,10 @@ def make_notes_file(mut db: Database) raises:
     """Personal Note's tables in an empty file, with its first notebook ("My Notes") and the change log's rows, as a
     brand-new file of its own starts. A file that has them already is left as it is."""
     if has_notes(db):
+        try:  # (goal 101 review 3, D-8972: as the web's services.py does on every connection; readers never block a save)
+            db.exec("PRAGMA journal_mode = WAL")
+        except:
+            pass
         return
     if db.count("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'") > 0:  # (some other program's database: nothing is added to it)
         raise Error("this isn't a notes file")

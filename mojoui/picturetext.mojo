@@ -32,7 +32,8 @@ struct PictureText(Movable):
         self.why = ""
         self.path = path
         try:
-            var d = Database(path)
+            var d = Database(path, busy_ms=200)  # (goal 101 review 3, D-8971: the UI thread writes here; it never waits long)
+            d.exec("PRAGMA journal_mode = WAL")  # (readers, e.g. a Spotlight sync in Swift, never block this writer, nor it them)
             d.exec("CREATE VIRTUAL TABLE IF NOT EXISTS picture_words USING fts5(name UNINDEXED, words, tokenize = 'unicode61 remove_diacritics 2')")
             d.exec("CREATE TABLE IF NOT EXISTS pictures_read (name TEXT PRIMARY KEY, words INTEGER NOT NULL, at REAL NOT NULL)")
             # (goal 101 review 2, D-8964) the words by name in a plain table with a key: a lookup is an index probe, not a scan of an
@@ -54,10 +55,11 @@ struct PictureText(Movable):
         except:
             return True
 
-    def put(mut self, name: String, words: String):
-        """What picture `name` says ("" nothing), replacing what was kept."""
+    def put(mut self, name: String, words: String) -> Bool:
+        """What picture `name` says ("" nothing), replacing what was kept; False when it couldn't be written (the reader tries
+        that picture again later, D-8971)."""
         if len(self.db) == 0:
-            return
+            return False
         try:
             self.db[0].begin()
             _ = self.db[0].run("DELETE FROM picture_words WHERE name = ?", [name])
@@ -67,8 +69,11 @@ struct PictureText(Movable):
                 _ = self.db[0].run("INSERT INTO picture_text (name, words) VALUES (?, ?)", [name, words])
             _ = self.db[0].run("INSERT OR REPLACE INTO pictures_read (name, words, at) VALUES (?, ?, ?)", [name, String(words.byte_length()), String(wall_seconds())])
             self.db[0].commit()
-        except:
+            return True
+        except e:
             _ = self.db[0].rollback_quiet()
+            print("PICTURE TEXT: " + name + " not kept (" + String(e) + "): read again later", flush=True)
+            return False
 
     def words_of(self, name: String) -> String:
         if len(self.db) == 0:
@@ -111,6 +116,10 @@ struct PictureReader(Movable):
     var names: List[String]
     var now: SwiftStream
     var now_name: String
+    var now_path: String
+    var later_names: List[String]  # pictures read but not kept (the file was busy): read again once the rest are done
+    var later_paths: List[String]
+    var retried: List[String]
     var got: Bool  # the picture being read has its answer (FINAL or ERROR came)
     var started_ns: Int  # when it was started
     var read: Int  # pictures read since start
@@ -121,6 +130,10 @@ struct PictureReader(Movable):
         self.names = List[String]()
         self.now = SwiftStream(0)
         self.now_name = ""
+        self.now_path = ""
+        self.later_names = List[String]()
+        self.later_paths = List[String]()
+        self.retried = List[String]()
         self.got = False
         self.started_ns = 0
         self.read = 0
@@ -133,7 +146,7 @@ struct PictureReader(Movable):
         self.names.append(name)
 
     def busy(self) -> Bool:
-        return self.now_name != "" or len(self.names) > 0
+        return self.now_name != "" or len(self.names) > 0 or len(self.later_names) > 0
 
     def step(mut self, mut cache: PictureText) -> Bool:
         """The picture being read, if done, kept; the next one started. True when one landed."""
@@ -143,12 +156,15 @@ struct PictureReader(Movable):
         if self.now_name != "":
             for e in self.now.poll():
                 if e.kind == EV_FINAL:
-                    cache.put(self.now_name, e.text)
+                    if not cache.put(self.now_name, e.text) and self.now_name not in self.retried:  # (once more per session)
+                        self.retried.append(self.now_name)
+                        self.later_paths.append(self.now_path)
+                        self.later_names.append(self.now_name)
                     print("PICTURE TEXT: " + self.now_name + " " + String(e.text.byte_length()) + " bytes in " + String((now_ns() - self.started_ns) // 1_000_000) + " ms", flush=True)
                     landed = True
                     self.got = True
                 elif e.kind == EV_ERROR:
-                    cache.put(self.now_name, "")  # (unreadable: not tried again each start)
+                    _ = cache.put(self.now_name, "")  # (unreadable: not tried again each start)
                     print("PICTURE TEXT: " + self.now_name + " unreadable: " + e.text, flush=True)
                     landed = True
                     self.got = True
@@ -156,13 +172,19 @@ struct PictureReader(Movable):
                 self.now.free()
                 self.now = SwiftStream(0)
                 if not self.got:
-                    cache.put(self.now_name, "")
+                    _ = cache.put(self.now_name, "")
                 self.now_name = ""
                 self.got = False
                 self.read += 1
+        if self.now_name == "" and len(self.names) == 0 and len(self.later_names) > 0:  # (pictures whose words couldn't be kept: once more, after the rest)
+            self.names = self.later_names^
+            self.paths = self.later_paths^
+            self.later_names = List[String]()
+            self.later_paths = List[String]()
         if self.now_name == "" and len(self.names) > 0:
             self.now_name = self.names.pop(0)
-            self.now = picture_text(self.paths.pop(0))
+            self.now_path = self.paths.pop(0)
+            self.now = picture_text(self.now_path)
             self.started_ns = now_ns()
         return landed
 

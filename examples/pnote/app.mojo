@@ -68,6 +68,7 @@ comptime FEED_RETRY_MS = 100  # (goal 82 M7) a file event that came during a sav
 comptime JOBS_WAKE = 13  # (goal 82 M7) App.jobs_message: the notes file was written (mojoui.filewatch), or a job ended
 comptime VOICE_TICK = 82  # (goal 82 M5) every 30 ms while dictating: samples over, words back
 comptime SAVE_TICK = 10  # the web look's save debounce (mojoui.docstore.SaveTimer)
+comptime MAC_TICK = 14  # (goal 101 review 3) the Mac's background work (Spotlight's sync, the pictures' first scan) when its wait ends
 
 comptime PAGE = 0
 comptime CANVAS = 1
@@ -576,6 +577,14 @@ struct Main(App):
         self.version += 1
 
     def every(self) -> List[Every]:
+        var out = self.every_main()
+        if len(self.web) > 0:  # (goal 101 review 3, D-8973: the Mac's background work, only when it really waits for something)
+            var w = self.web[0].mac_wait_ms()
+            if w > 0:
+                out.append(Every(w, MAC_TICK))
+        return out^
+
+    def every_main(self) -> List[Every]:
         if len(self.web) > 0 and (self.web[0].voice_busy() or self.web[0].ai_busy()):  # (a save still goes: text_in queues it, the voice tick lands it below)
             return [Every(30, VOICE_TICK)]
         if len(self.web) > 0 and self.web[0].waiting():
@@ -878,6 +887,9 @@ struct Main(App):
                 var mac = self.web[0].mac_tick()  # (goal 101: Spotlight's index, a picture's words, a translation landed)
                 if self.web[0].file_event() or landed or acted or mac:
                     self.version += 1
+                return
+            if m == MAC_TICK:  # (goal 101 review 3: the Mac's background work's own wait ended)
+                _ = self.web[0].mac_idle_step()
                 return
             if m == WARM_TICK:
                 self.web[0].ready_step()

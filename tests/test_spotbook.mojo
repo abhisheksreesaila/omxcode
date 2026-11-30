@@ -5,7 +5,9 @@
 # ERROR at any point) counts nothing and backs off 2 s, 4 s, … 5 min; ids carry the file's scope. Also media_names.
 #   pixi run mojo run -I . -I vendor tests/test_spotbook.mojo
 from std.testing import assert_equal, assert_true, assert_false
-from mojoui.applespotlight import SpotIndex, SpotLive, SpotPlan
+from mojoui.applespotlight import SpotIndex, SpotLive, SpotPlan, take_owner_lock
+from mojoui import libc
+from std.os import getenv
 from mojoui.picturetext import media_names
 
 
@@ -59,9 +61,9 @@ def main() raises:
     ix.sent(p2)
     ix.landed(p2, List[String](), List[Int]())
     assert_true(ix.plan(after).empty())
-    assert_true(ix.may_send(0) or ix.retry_at_ns > 0)
+    assert_equal(ix.retry_at_ns, 0, "a landing ends the backoff")
+    assert_true(ix.may_send(0))
     # a picture's words: the next sync asks for the notes holding it; one that lands during a sync waits for the next
-    ix.retry_at_ns = 0
     ix.picture("aa.png")
     p = ix.plan(after)
     assert_equal(p.pictures, ["aa.png"])
@@ -91,4 +93,14 @@ def main() raises:
     var names = media_names('{"nodes":[{"file":"media/' + sha + '.png"},{"file":"media/' + sha + '.png"},{"file":"media/short.png"},{"x":"media/' + sha + '.jpg"}]}')
     assert_equal(names, [sha + ".png", sha + ".jpg"])
     assert_equal(len(media_names("no pictures")), 0)
-    print("spotindex: launch wipe, changes, lock and delete, refusal and backoff, pictures during a sync, new launch, scope, picture names: ok")
+    # one process owns a notes file's Spotlight domain (review 3, D-8975): a second taker is refused until the first lets go
+    var lock = getenv("TMPDIR", "/tmp") + "/test-spot-owner-" + String(libc.getpid()) + ".lock"
+    var a = take_owner_lock(lock)
+    assert_true(a >= 0, "the first process takes it")
+    assert_equal(take_owner_lock(lock), -1, "a second one is refused")
+    _ = libc.close(a)
+    var b = take_owner_lock(lock)
+    assert_true(b >= 0, "free again once the first let go")
+    _ = libc.close(b)
+    _ = libc.unlink(lock)
+    print("spotindex: launch wipe, changes, lock and delete, refusal and backoff (ended by a landing), pictures during a sync, new launch, scope, picture names, owner lock: ok")
