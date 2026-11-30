@@ -249,3 +249,55 @@ loaded in the process). For the owner to rule on.
 |---|---|
 | dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 7a6ced6db18607211560be3f9efef73497e440b5a4d5fd27e28fcf3ac2071437 (install_test ok) |
 | dist/pnote-mac-arm64.zip (8.5 MB) | 8a1342ce7450a20e0b5ba121fcb6279a2ce38237907c4cb9cb2a0b405c0f48f0 (gen_apple --check locally and on the Mac; signature ok; libomxswift.dylib and 7 intents) |
+
+## Review round 4 (Neon on ecab1109: NEEDS WORK; simplified, then fixed, 2026-11-30, D-8981–D-8991)
+
+**Simplified first.**
+1. *One way to schedule Spotlight work (D-8981).* mojoui gets App.wakes → `Wake(at_ns, msg)`: a deadline on mojoui.clock, matched
+   by msg alone, moved instead of re-created, never polled before it's due, never delivered twice for one deadline; hosts are
+   unchanged (Runtime.wake_in includes it). pnote's Mac work is one Wake. tests/test_wakes: a second of keys every 40 ms → 0
+   zero-ms wakes, no delivery; one after the pause; none twice.
+2. *Notes for new pictures found in Swift (D-8982).* The sync gets the set of new picture names and keeps a note when one of its
+   own pictures is in it: no SQL from names, no expression limit, no instr scans.
+3. *Bounded pages (D-8983).* Keyset pages of 100: open, read, close both files, flush to Spotlight, next page.
+
+| Finding | Verdict and fix | Test (result) |
+|---|---|---|
+| 1. Wake churn from the changing-interval timer | real; App.wakes deadlines (D-8981) | test_wakes: 0 zero-ms wakes in a second of keys (PASS) |
+| 2. Unbounded memory | real; keyset pages of 100 (D-8983) | test_spotlight_locks on the M4: 6,000 notes of 40 KB (~240 MB of words) in 15.0 s, peak memory 122 → 122 MB (PASS) |
+| 3. Picture sync breaks at ~1,000 pictures; words wait for the whole scan | real; the Swift set (D-8982); a sync every 50 pictures, or 10 s, or at the end (D-8984) | test_spotlight_locks: 1,500 new pictures → the 1,500 notes holding them in one pass (PASS); test_spotbook: batching, a refusal keeps 1,500 (PASS) |
+| 4. Picture-db open/prepare errors as success; no cancel check there | real; ERROR, cancellation checked per row | test_spotlight_locks: an unopenable pictures file → ERROR (PASS) |
+| 5. spot_touch missing on several writes | real; one funnel per connection: our connection's sqlite3_total_changes (any write, any code path) + the writer thread's landings (D-8985) | M2 on both hosts, M4 (PASS) |
+| 6. mac-ssh retry exits 0, waits on build failures, no timeouts | real; BatchMode and ConnectTimeout on every scp, the fetch tried only when the app ran, exit 1 when it fails (D-8990) | M1.mac_ssh: an unreachable Mac fails in 11 s (PASS) |
+
+**Found in my own end-to-end reread, fixed:**
+- (D-8987) An id the sync was asked to index but found locked or deleted stayed in Spotlight with its older version until a later
+  refresh: Swift now takes those out and pnote forgets them.
+- (D-8988) With no settings folder, PictureText falls back to ":memory:", which Swift can't open: every sync with pictures would
+  have failed for ever; pnote now sends no pictures file then.
+- (D-8986) SpotIndex's waiting pictures were searched and popped one by one (quadratic: ≈2.25M string compares on the UI thread
+  for 1,500); now a set and the plan's head of the list.
+- (D-8989) The first picture scan asked SQLite "read already?" once per file on the UI thread (≈1,500 queries at once); now one query.
+- The first sync sent every note id though it says "all"; it no longer does.
+- Swift's picture-name scan allocated an array per byte and copied each content blob twice (a 12 MB canvas): now it scans the
+  column's bytes in place.
+
+**Reruns (docs/goals/101/result-review4.txt):** Linux M1 (with wakes and mac_ssh), M2, M2.lock PASS; Mac M2, M4 (main +
+reconcile), M5 (main + locks) PASS.
+
+**GUARD.startup (Mac, 7 rounds, strict): PASS by the median.** Every on-run typed during the first sync (now ~6 s for 4,007
+notes with pages, landing at 9.1–19.4 s; first key 8.3–17.2 s) and during Vision: off → on lat_p95 3.2 → 3.2, lat_code_p95
+1.6 → 1.6, gap_p95 7.5 → 4.9, gap_max 13.5 → 9.7 ms. The Mac changed state during it: runs 0–1 at 1440×900, 144 Hz, scale 1;
+from run 2 at 1440×827, 120 Hz, scale 2, locked (both sides' latencies doubled); on-run 6 had one 6,359 ms frame gap with key
+latency 3.2 ms (frames not presented, keys handled), coinciding with that change.
+
+**GUARD.mac (7 rounds): BLOCKED after 19 of 70 runs (D-8991).** Someone is using the M4 (UserIsActive from its trackpad, a test
+window closed after its first step, the display unlocked). No test windows were put in front of them after that; rerun with
+`G101_TYPING_ROUNDS=7 scripts/check 101 GUARD.mac` when the Mac is free.
+
+### Packages (after review 4)
+
+| File | sha256 |
+|---|---|
+| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | e2edd5e109b97e3c19d37cb371949d4f681308567e54b32b5068687e7d161f31 (install_test ok) |
+| dist/pnote-mac-arm64.zip (8.5 MB) | 758262df936cedb3b2edf0d1412d61c59078d31ed5e18aaa8ab13cf6377a800a (gen_apple --check locally and on the Mac; signature ok; libomxswift.dylib and 7 intents) |
