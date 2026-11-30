@@ -651,6 +651,7 @@ struct WebShell(Movable):
     var intent_runs: List[SwiftStream]  # (a check: PNOTE_INTENT_RUNS) intents performed in-process
     var mac_idle: Bool  # Spotlight's first sync and the pictures' scan wait for an idle moment (never beside typing)
     var mac_after_ns: Int  # and not before this
+    var first_key_seen: Bool
 
     def __init__(out self, db_path: String, skin: String):
         self.db_path = db_path
@@ -697,6 +698,7 @@ struct WebShell(Movable):
         self.intent_runs = List[SwiftStream]()
         self.mac_idle = False
         self.mac_after_ns = 0
+        self.first_key_seen = False
         self.toast_action2 = ""
         self.notes = List[NoteRec]()
         self.panel = NotesPanel(pn_panel())
@@ -3316,6 +3318,9 @@ struct WebShell(Movable):
     def text_in(mut self, kind: String, text: String) -> Bool:
         """An input method's commit or a paste: into the open page, the canvas words or the idea being written, the search."""
         self.taps.interrupt()
+        if not self.first_key_seen and self.mac_after_ns > 0:  # (goal 101's startup check)
+            self.first_key_seen = True
+            print("PNOTE FIRST KEY: at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms", flush=True)
         if self.focus.on:
             self.focus.typed = True
         if self.emoji.open:
@@ -3372,6 +3377,9 @@ struct WebShell(Movable):
 
     def key(mut self, name: String, mods: Int) -> Bool:
         self.budget.input()
+        if not self.first_key_seen and self.mac_after_ns > 0:  # (goal 101's startup check: when typing began, beside Spotlight's and Vision's times)
+            self.first_key_seen = True
+            print("PNOTE FIRST KEY: at " + String((now_ns() - self.mac_after_ns) // 1_000_000 + 3000) + " ms", flush=True)
         if self.taps.key(name, clock_us() // 1000):
             return self.writing_or_pen()
         if name.startswith(KEY_UP) or tap_key(name):  # (a modifier by itself)

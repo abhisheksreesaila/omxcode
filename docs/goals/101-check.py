@@ -847,18 +847,19 @@ def guard_mac():
     return ("FAIL" if worse else "PASS"), f"M4, median of {ROUNDS} alternated: " + " | ".join(table) + ("; WORSE: " + "; ".join(worse) if worse else "; no row worse than 3 %")
 
 
-STARTUP_ROWS = ["wait:800", "window:1440x900", "wait:3500", "appbench:desk=zoom100", "framebench:desk=typing,80"]  # (typing from ~4 s: the first sync went at ~3 s)
+STARTUP_ROWS = ["wait:800", "window:1440x900", "wait:2400", "appbench:desk=zoom100", "framebench:desk=typing,80"]  # (typing right after the first sync is sent at ~3 s, while Vision reads 60 pictures)
 
 
 def startup_pictures():
-    """Eight pictures with words for the stress notes' media folder on the Mac (named by their bytes, as the store names them)."""
+    """Sixty pictures with words for the stress notes' media folder on the Mac (named by their bytes, as the store names them):
+    several seconds of Vision, so it runs while the typing does."""
     import hashlib
     from PIL import Image, ImageDraw, ImageFont
     d = OUT / "startup-pics"
     d.mkdir(parents=True, exist_ok=True)
     f = ImageFont.truetype(str(ROOT / "mojoui/hosts/static/fonts/Inter-Medium.ttf"), 40)
     out = []
-    for k in range(8):
+    for k in range(60):
         im = Image.new("RGB", (1600, 1000), "white")
         dr = ImageDraw.Draw(im)
         for line in range(12):
@@ -891,6 +892,7 @@ def guard_startup():
         return "FAIL", "pictures not sent: " + sc.stderr[-300:]
     data = {"on": [], "off": []}
     overlap = []
+    overlaps = []  # (an on-run where Vision was still reading at least 1 s after typing began)
     built = MAC_BUILT["done"]
     for k in range(ROUNDS):
         for side in ("on", "off"):
@@ -909,7 +911,10 @@ def guard_startup():
                 sent = re.search(r"sync sent at (\d+) ms", out)
                 done = re.search(r"synced notes-\d+: wiped, (\d+) indexed, \d+ removed \(at (\d+) ms\)", out)
                 pl = re.findall(r"PICTURE TEXT: landed at (\d+) ms", out)
-                overlap.append(f"sync {sent.group(1) if sent else '?'}→{done.group(2) if done else '?'} ms ({done.group(1) if done else '?'} notes), {len(pl)} pictures {pl[0] if pl else '?'}→{pl[-1] if pl else '?'} ms")
+                fk = re.search(r"PNOTE FIRST KEY: at (\d+) ms", out)
+                overlap.append(f"first key {fk.group(1) if fk else '?'} ms; sync {sent.group(1) if sent else '?'}→{done.group(2) if done else '?'} ms ({done.group(1) if done else '?'} notes); {len(pl)} pictures {pl[0] if pl else '?'}→{pl[-1] if pl else '?'} ms")
+                if fk and pl:
+                    overlaps.append(int(pl[-1]) > int(fk.group(1)) + 1000)
             print(f"  startup {side} {k}: {fb.get('lat_p95')}/{fb.get('lat_code_p95')}/{fb.get('gap_p95')}/{fb.get('gap_max')}" + (f"  [{overlap[-1]}]" if side == "on" else ""), flush=True)
     (OUT / "typing-startup.json").write_text(json.dumps({"data": data, "overlap": overlap}, indent=1))
     keys = I.KEYS
@@ -919,7 +924,9 @@ def guard_startup():
     worse = [f"{k} {med['off'][k]:.2f} → {med['on'][k]:.2f} (+{(med['on'][k] / med['off'][k] - 1) * 100:.1f} %)" for k in keys if med["off"][k] > 0 and med["on"][k] > med["off"][k] * WORSE]
     line = ", ".join(f"{k} {med['off'][k]:.1f} → {med['on'][k]:.1f}" for k in keys)
     (OUT / "typing-startup.md").write_text(f"- off → on (median of {ROUNDS}): {line}\n- overlap per on-run: " + " | ".join(overlap) + "\n\nworse than 3 %: " + ("; ".join(worse) or "none") + "\n")
-    return ("FAIL" if worse else "PASS"), f"stress notes + 8 pictures, typing from ~4 s, median of {ROUNDS}: {line}; on-runs: {overlap[0]}" + ("; WORSE: " + "; ".join(worse) if worse else "; no key worse than 3 %")
+    if not overlaps or not all(overlaps):
+        return "FAIL", f"the typing didn't overlap Vision in every on-run ({overlap}): this run proves nothing"
+    return ("FAIL" if worse else "PASS"), f"stress notes + 60 pictures, typing during Vision in all {len(overlaps)} on-runs (e.g. {overlap[0]}), median of {ROUNDS}: {line}" + ("; WORSE: " + "; ".join(worse) if worse else "; no key worse than 3 %")
 
 
 def guard():
