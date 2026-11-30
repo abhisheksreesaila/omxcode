@@ -209,3 +209,43 @@ M2–M3 and M5–M8 on the Mac ran on 24911b9f; the two later commits changed on
 |---|---|
 | dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 2438d1053110fb3be2b46d1ec637ff1b3cc78d3c60702ffb54661e309507795d (install_test ok) |
 | dist/pnote-mac-arm64.zip (8.5 MB) | 0cd8097245700a93ff10da95ca8066c585847e2ccfe91a99d4f56ceacda3877a (gen_apple --check passed locally and on the Mac; signature ok; libomxswift.dylib and 7 intents inside) |
+
+## Review round 3 (Neon on ed70931c: NEEDS WORK, seven findings; fixed 2026-11-30, D-8971–D-8979)
+
+All seven were checked against the code and are real; none rejected. Finding 6 (two processes) was fixed by a choice, below.
+
+| Finding | Fix | Test (result) |
+|---|---|---|
+| 1. A lock on picture-text.db could freeze the UI thread | picture-text.db in WAL, its connection waits ≤ 200 ms; the Swift sync reads every row and every picture word first (each lookup reset at once, both files closed) and only then awaits Spotlight; put() reports failure and the picture is read once more later (D-8971) | test_spotlight_locks on the M4: 10 syncs of 1,500 notes that reference read pictures, 4,820 put() beside them, slowest 11.5 ms, 0 dropped (PASS) |
+| 2. SQLite errors reported as success | a read ending in anything but DONE (or a lookup in anything but ROW/DONE) is an ERROR → refusal and backoff; the statement closed before any await; pnote turns WAL on for an existing notes file, as the web does (D-8972) | test_spotlight_locks: a query failing at row 700 → ERROR "integer overflow" (PASS) |
+| 3. 30 ms WARM_TICK through typing, backoff and syncs | no tick for it any more; a MAC_TICK whose interval is the time left (start delay, backoff, 300 ms quiet), none while a sync is out or nothing is due; it moves with every key so it doesn't fire while typing (D-8973) | the Mac guard was rerun on it (below) |
+| 4. spot_touch missed autosaves, merges, renames | in landed() on SAVED and in merged_note() (D-8976) | M2 PASS on both hosts; M4 PASS |
+| 5. Cancellation; stuck busy flag; wrong symbol | cancellation checked before each stage; close() cancels and frees the sync; a sync that didn't start is a refusal at once; spotlight_why asks for omx_spotlight_sync (D-8974) | test_spotbook (refusal ends busy) PASS; M4 PASS |
+| 6. Two pnote processes on one notes file | one Spotlight writer per notes file: an exclusive flock on <config>/pnote/spotlight/<scope>.lock; another copy turns its Spotlight off and says why. Not single-instance: two windows (or the web app) on one notes file is supported by pnote's file watching; only Spotlight needs one writer (D-8975) | test_spotbook: a second taker refused, free again after the first lets go (PASS) |
+| 7. Test gaps | guard_startup on the stress notes + 4,000 pages (150 showing the pictures), failing unless every on-run types during the first sync and Vision; SpotIndex.landed() ends the backoff, the tautological assert replaced (D-8977, D-8978) | below; test_spotbook PASS |
+
+Found on the way: a picture-words sync per landed picture (an empty sync every ~85 ms while 150 unreferenced pictures were read)
+is now one sync once the reader drains (D-8978); one failed copy of a run's stdout ended a 70-run guard, so mac-ssh tries three
+times (D-8979). The 4,007-note first sync, still out when every startup run ended, was confirmed to land: all 4,007 at 19.1 s
+(16 s of Swift work), then the 150 picture-showing notes again once Vision finished.
+
+**Reruns:** Linux M1, M2, M2.lock PASS; Mac M2, M4 (main + reconcile), M5 (main + locks) PASS (docs/goals/101/result-review3.txt).
+
+**GUARD.startup (Mac, 7 rounds, strict): PASS.** In all 7 on-runs typing began at ~8.3 s while the first sync (sent at ~3.0 s)
+was still out and Vision was still reading (until ~11.3 s). Off → on: lat_p95 1.7 → 1.6, lat_code_p95 0.8 → 0.8,
+gap_p95 6.2 → 4.8, gap_max 12.9 → 5.1 ms. No key worse.
+
+**GUARD.mac (7 rounds, the final code, no 30 ms tick): FAIL by the rule.** 600: lat_p95 1.4 → 1.0, lat_code_p95 0.7 → 0.9
+(+29 %; runs 0.6–2.2 before, 0.6–1.5 after), gap_p95 2.4 → 0.9, gap_max 7.4 → 1.7. 600 not warmed: lat_code_p95 1.1 → 0.6,
+gap_p95 2.4 → 1.0. stress: lat_p95 1.3 → 1.1, gap_p95 2.6 → 1.0. stress not warmed: 1.2 → 1.1, gap_p95 2.5 → 1.0. page
+20,000 chars: lat_p95 1.8 → 1.9 (+5.6 %), lat_code_p95 0.9 → 1.0 (+11 %: 1.0 in all 7 goal-101 runs, 0.9 in 5 of 7 base runs,
+the same step as rounds 1 and 2), gap_p95 3.9 → 3.2, gap_max 12.3 → 4.0. The smaller gaps stayed without the tick, so
+D-8970's guess was wrong (D-8980); the page row's 0.1 ms may be real (untested guess: the bigger Swift bridge's frameworks
+loaded in the process). For the owner to rule on.
+
+### Packages (after review 3)
+
+| File | sha256 |
+|---|---|
+| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 7a6ced6db18607211560be3f9efef73497e440b5a4d5fd27e28fcf3ac2071437 (install_test ok) |
+| dist/pnote-mac-arm64.zip (8.5 MB) | 8a1342ce7450a20e0b5ba121fcb6279a2ce38237907c4cb9cb2a0b405c0f48f0 (gen_apple --check locally and on the Mac; signature ok; libomxswift.dylib and 7 intents) |
