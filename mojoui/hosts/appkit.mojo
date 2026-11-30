@@ -5924,12 +5924,15 @@ def run_step[A: App](host_addr: Int, step: String):
         if bk < 0:
             host[].report.note("TEST: no canvas " + kv[0])
             return
+        bench_settle[A](host_addr, 3_000_000_000)  # (review 7: laid out and drawn at its current version before its boxes are read)
         var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + kv[1])
         if pt[0] < 0:
+            print("TEST: no box " + kv[1], flush=True)  # (stdout, where checks read it, and the report)
             host[].report.note("TEST: no box " + kv[1])
             return
         var bb = msg[CGRect](host[].canvases[bk].view, "bounds")
         if bb.width <= 0 or bb.height <= 0:
+            print("TEST: canvas " + kv[0] + " has no size yet", flush=True)
             host[].report.note("TEST: canvas " + kv[0] + " has no size yet")
             return
         run_step[A](host_addr, "tapat:" + kv[0] + "=" + String(Int(pt[0] / bb.width * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bb.height * 1000.0 + 0.5)))
