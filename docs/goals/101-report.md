@@ -301,3 +301,38 @@ window closed after its first step, the display unlocked). No test windows were 
 |---|---|
 | dist/pnote-linux-x86_64.tar.gz (9.1 MB) | e2edd5e109b97e3c19d37cb371949d4f681308567e54b32b5068687e7d161f31 (install_test ok) |
 | dist/pnote-mac-arm64.zip (8.5 MB) | 758262df936cedb3b2edf0d1412d61c59078d31ed5e18aaa8ab13cf6377a800a (gen_apple --check locally and on the Mac; signature ok; libomxswift.dylib and 7 intents) |
+
+## Review round 5 (Neon on 7caba4d5: NEEDS WORK, five findings; fixed 2026-11-30, D-8992–D-8997)
+
+All five were checked against the code and are real; none rejected.
+
+| Finding | Fix | Test (result) |
+|---|---|---|
+| 1. A wake re-armed at the same at_ns was dropped (High) | a delivered deadline is spent only while the app keeps listing that msg at that time; unlisted or moved, it's forgotten (D-8992) | test_wakes: deliver → unlist → re-list the same time → fires; moved earlier → fires earlier (PASS). M4.untouched on the M4: no input after launch, 6 syncs; a picture's words and an outside lock reached Spotlight (PASS) |
+| 2. undo_delete didn't sync Spotlight (Medium) | a sync is marked due when the list changes in memory: delete, undo, a failed delete put back (D-8993) | M4.undo on the M4: the note's own buttons through a new generic `tapbox:` step (AppKit and GTK), present at 3.0 s → deleted, gone at 14.4 s → Undo, back at 18.4 s (PASS) |
+| 3. poll() delivered stale wakes (Medium) | a due wake is rechecked as still armed at the same time after the updates before it in the poll (D-8994) | test_wakes: an Every whose tick withdraws a Wake due in the same poll → not delivered (PASS) |
+| 4. want_many() didn't fail closed (Low-medium) | no PictureText file → nothing queued, the reason printed (D-8995) | code path; covered by the reader's existing checks |
+| 5. Rounding; two clock readings in GTK; waiting pictures without their 10 s (Low) | rounded up; Runtime.wake_and_timer_in from one reading, GTK uses it; mac_wake_at gives waiting pictures their deadline while the reader works (D-8996) | test_wakes: 500 ns left → 1 µs; one reading gives the timer's priority (PASS) |
+
+The framework timer path was reread end to end: a delivered deadline is remembered only while the app lists that msg at that
+time; a due one is checked again before delivery; a deadline that moves later never makes a host poll at 0 ms (AppKit
+reschedules only when the need is earlier, so a later deadline costs one empty poll when the old one expires, not one per key);
+a wake that changes nothing on screen doesn't count as a change (D-8051's rule for timer ticks).
+
+**Reruns (docs/goals/101/result-review5.txt):** Linux M1 (wakes, mac_ssh, spotbook, gen_apple), M2, M2.lock PASS; Mac
+M2, M4 (main, reconcile, untouched, undo), M5 (main, locks) PASS. Mac checks ran only after the Mac had been idle over 10 minutes.
+(M4's undo part first read the held delete's own line as a delete made for good: a checker bug, fixed and rerun, D-8997.)
+
+**GUARD.mac (7 rounds, the Mac idle over 10 minutes before each round, all 7 done): FAIL by the rule, on two one-step keys.**
+600: lat_p95 1.1 → 1.0, lat_code_p95 0.5 → 0.6 (+20 %: before 0.5 in 4 of 7 runs, after 0.5 in 3 of 7), gap_p95 2.4 → 0.9,
+gap_max 8.4 → 1.8. 600 not warmed: lat_code 0.6 → 0.5, gap_p95 2.4 → 0.9. stress: lat_p95 1.6 → 1.0, gap_p95 3.0 → 1.0.
+stress not warmed: 1.2 → 1.1, gap_p95 2.5 → 1.0. page 20,000 chars: lat_p95 1.9 → 1.9, lat_code_p95 0.9 → 1.0 (+11 %: 1.0–1.1 in
+all 7 goal-101 runs, 0.9 in 5 of 7 base runs: the same step as rounds 1–4), gap_p95 3.8 → 3.3, gap_max 12.2 → 4.0. Everything
+else equal or better. The page row's 0.1 ms is consistent across five guard runs; the owner rules on it.
+
+### Packages (after review 5)
+
+| File | sha256 |
+|---|---|
+| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | a335beacd1aeb46a0e0fdb3f2b71a36713db3e98705bedf4b176f91ada2bd0f2 (install_test ok) |
+| dist/pnote-mac-arm64.zip (8.5 MB) | cdf0c5f0b60428f7fb666ce83ddf223d4e09e97f2228b1c61272785da0294594 (gen_apple --check locally and on the Mac; signature ok; libomxswift.dylib and 7 intents) |
