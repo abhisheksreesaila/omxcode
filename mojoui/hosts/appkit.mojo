@@ -5926,9 +5926,12 @@ def run_step[A: App](host_addr: Int, step: String):
             return
         var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + kv[1])
         if pt[0] < 0:
-            print("TEST: no box " + kv[1], flush=True)
+            host[].report.note("TEST: no box " + kv[1])
             return
         var bb = msg[CGRect](host[].canvases[bk].view, "bounds")
+        if bb.width <= 0 or bb.height <= 0:
+            host[].report.note("TEST: canvas " + kv[0] + " has no size yet")
+            return
         run_step[A](host_addr, "tapat:" + kv[0] + "=" + String(Int(pt[0] / bb.width * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bb.height * 1000.0 + 0.5)))
     elif verb == "tapat" or verb == "dragat" or verb == "drag":  # a canvas's click or drag, in GTK's words (K: the nth canvas, or its tag)
         var node = canvas_node_at(host[], kv[0])

@@ -9461,12 +9461,20 @@ def run_step[A: App](host_addr: Int, step: String):
         if bci < 0:
             print("TEST: no canvas", bkv[0])
             return
+        wait_allocated(host[].canvases[bci].widget)  # (review 6: laid out and drawn once before the box is read, as tapat: waits)
+        var bdrawn_by = perf_counter_ns() + 3_000_000_000
+        while not host[].canvases_drawn() and perf_counter_ns() < bdrawn_by:
+            if external_call["g_main_context_iteration", c_int](0, c_int(0)) == 0 and getenv("MOJOUI_SHOT") == "":
+                break
         var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + bkv[1])
         if pt[0] < 0:
             print("TEST: no box", bkv[1])
             return
         var bw = Float64(Int(external_call["gtk_widget_get_width", c_int](host[].canvases[bci].widget)))
         var bh = Float64(Int(external_call["gtk_widget_get_height", c_int](host[].canvases[bci].widget)))
+        if bw <= 0 or bh <= 0:
+            print("TEST: canvas", bkv[0], "has no size yet")
+            return
         run_step[A](host_addr, "tapat:" + bkv[0] + "=" + String(Int(pt[0] / bw * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bh * 1000.0 + 0.5)))
     elif verb == "drag" or verb == "dragat" or verb == "doubletap" or verb == "zoom" or verb == "wheel" or verb == "frames" or verb == "tapat" or verb == "stroke" or verb == "render":
         var kv = split_at(rest, "=")
@@ -10482,7 +10490,7 @@ def on_activate[A: App](gapp: Int, host_addr: Int) abi("C"):
         external_call["gtk_window_set_resizable", NoneType](host[].window, c_int(0))
         var title = String("mojoui test window (closes by itself)")
         external_call["gtk_window_set_title", NoneType](host[].window, title.as_c_string_span())
-    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0  # (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
+    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0 or getenv("MOJOUI_TEST").find("tapbox:") >= 0  # (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
     if not testing or shoots:
         startup_mark("present")
         external_call["gtk_window_present", NoneType](host[].window)

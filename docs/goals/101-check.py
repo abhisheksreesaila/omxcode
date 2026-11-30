@@ -1045,6 +1045,7 @@ def m4_untouched():
         return sql if re.search(rf"^PNOTE SPOTQ: lockyword ids .*{scope}:{lock_id}\b", text, re.M) else None
     out, rep, e, did = mac_live("untouched", ["window:1440x900", "wait:45000"], {"PNOTE_DB": "{data}/" + dbn, "OMX_CONFIG": "{data}/cfg-untouched-" + str(int(time.time())),
                                 "PNOTE_SPOTQ": "quokkaword|lockyword"}, [OUT / dbn], f"{dbn} {dbn}-wal {dbn}-shm", during)
+    mac_run("untouched-clear", ["wait:4000"], {"PNOTE_DB": "{data}/" + dbn, "PNOTE_SPOTLIGHT": "clear"}, [OUT / dbn])  # (review 6: the scratch notes leave the Mac's Spotlight, as M4's other parts do)
     if e:
         return "FAIL", e
     last = spotq(out)
@@ -1077,6 +1078,7 @@ def m4_undo():
              "wait:2500", "tapbox:desk=#toast-action", "wait:5000"]
     out, rep, e, _ = mac_live("undo", steps, {"PNOTE_DB": "{data}/" + dbn, "OMX_CONFIG": "{data}/cfg-undo-" + str(int(time.time())), "PNOTE_FIRST": str(uid),
                               "PNOTE_PICTURE_TEXT": "off", "PNOTE_SPOTQ": "undoqword"}, [OUT / dbn], "")
+    mac_run("undo-clear", ["wait:4000"], {"PNOTE_DB": "{data}/" + dbn, "PNOTE_SPOTLIGHT": "clear"}, [OUT / dbn])  # (review 6: the scratch note leaves the Mac's Spotlight)
     if e:
         return "FAIL", e
     seen = [(f"{scope}:{uid}" in ids.split()) for ids in re.findall(r"^PNOTE SPOTQ: undoqword ids(.*)$", out, re.M)]
