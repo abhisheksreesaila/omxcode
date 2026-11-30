@@ -370,6 +370,9 @@ generated Intents.swift, `spotlight`, `vision`, `translate`. Personal Note: exam
 - *Services menu: registered.* `pbs -dump` lists "New Personal Note from Selection" from the goal-101 bundle (port PnoteMojo,
   data add_note_from_text) after one launch.
 - *Spotlight: received.* `suggestd` logs "received searchableItems for com.mojoui.pnote"; CSSearchQuery reads them back.
+- *Spotlight: reconciled (review, D-8957/D-8960).* Keep a `SpotBook` per document file (domain `notes-<scope>`, items
+  `<scope>:<id>`): it wipes the domain when its file is missing, removes deleted and private items, and syncs at an idle moment
+  after a real change. Never one domain for every file, never an id list in memory only (a locked note stayed searchable).
 
 ## Known issues (2026-11-26)
 

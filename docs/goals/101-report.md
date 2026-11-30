@@ -1,6 +1,6 @@
 # Goal 101 report: one action registry; Siri, Shortcuts, Spotlight and other free Mac features in Personal Note (2026-11-30)
 
-Branch `goal-101` from origin/main 783bd9c9 (goal 100). Not pushed. Decisions D-8941–D-8956; checks `scripts/check 101`
+Branch `goal-101` from origin/main 783bd9c9 (goal 100). Not pushed. Decisions D-8941–D-8962; checks `scripts/check 101`
 (docs/goals/101-check.py); results in docs/goals/101/.
 
 ## What was built
@@ -92,8 +92,8 @@ c.text("title"), c.integer("id"); ActionResult.done(text) / .data(text, json) / 
 
 | File | sha256 | Proof |
 |---|---|---|
-| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 9b135ad7bab26e3c36beffbeb4adb50fec8035f7950fe94ef24b51d4b0709e00 | scripts/install_test.sh ok |
-| dist/pnote-mac-arm64.zip (8.5 MB) | ba04b7f59a1699ca8d1f192a5a6e14183bf6e280d162c10133b4d635c5959249 | built on the M4 (scripts/mac-package, ~/omxcode-g101); codesign verifies; holds Contents/Frameworks/libomxswift.dylib, Metadata.appintents (7 intents), Info.plist NSServices (port PnoteMojo = the executable), NSUserActivityTypes, INAlternativeAppNames "Personal Note" |
+| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 02ce960a350a964e3bd685d144f394066d6a35773174b59ec5dd3db0e6e6231a (after the review fixes) | scripts/install_test.sh ok |
+| dist/pnote-mac-arm64.zip (8.5 MB) | 05acd37e60f89b0e5cdfe530dbd562f87c483ad794dca426fac7af07c1039ffb (after the review fixes; gen_apple --check passed locally and in the Mac's own build) | built on the M4 (scripts/mac-package, ~/omxcode-g101); codesign verifies; holds Contents/Frameworks/libomxswift.dylib, Metadata.appintents (7 intents), Info.plist NSServices (port PnoteMojo = the executable), NSUserActivityTypes, INAlternativeAppNames "Personal Note" |
 
 ## What the owner does on the Mac to see each feature
 
@@ -124,3 +124,27 @@ Unzip dist/pnote-mac-arm64.zip, put pnote.app in /Applications, open it once (RE
   not ported (D-8949).
 - **MCP server and CLI:** the next goal; the registry has `manifest()` and the inbox for them (a lock goes in then, D-8944).
 - **Running Siri/Shortcuts end to end:** needs a team-signed app (above).
+
+## Review round 1 (NEEDS WORK, four findings; fixed 2026-11-30, D-8957–D-8962)
+
+| Finding | Fix | Test (result) |
+|---|---|---|
+| 1. Spotlight kept deleted and locked notes (ids only in memory, syncs only at start/after agent writes) | `mojoui.applespotlight.SpotBook`: what the index holds of a notes file, on disk per file; no book → the file's domain wiped and indexed again; deleted notes and every locked note removed (locked ones at each session's first sync and whenever they change); a sync at the idle moment after any real write to the notes file (file watch, refresh), a made delete, an agent's write (D-8957, D-8962) | tests/test_spotbook (Linux PASS); M4 reconcile on the M4 PASS: R1 another program locked one note and deleted one while pnote ran → both gone from the system index, the kept one still found; R2 restart with the book, one more locked and one deleted while closed → gone; R3 book lost, the kept note deleted while closed → domain wiped, none found |
+| 2. gen_apple.sh hid a failed build; an old binary passed --check; nothing gated Mac builds | old binary removed first, the build's own exit code, exit 2 on a failed build; flock/taskset only where present; scripts/build.sh mac and scripts/mac-package refuse on a failed check (D-8958) | tests/test_gen_apple.py PASS: a broken generator with a planted old binary that writes the committed files → exit 2 (the old script passed it), a stale file → 1, matching → 0, build.sh pnote mac refuses before building; the gate ran in the Mac's own build (build.txt's first line) |
+| 3. Data race on omxIntentRunners | registered once under the inbox's lock; omx_intent_run looks its runner up first and the Task captures the closure (D-8959) | tests/test_intent_race on the M4 PASS: 400 runs with intents_listen between them, 363 answers + 37 unknown-kind errors, 0 wrong, 0 streams left |
+| 4. Picture rescan on the UI thread; one "notes" domain for every notes file | domain `notes-<fnv(db_path)>`, items `<fnv>:<id>` (Handoff too), open_note's new `item` parameter refuses another file's item; ≤ 64 notes a sync; a note's pictures from its own content (`media_names`), one query only when a picture's words land (D-8960) | M4 main PASS: synced into notes-7479546568419263966, read back as 7479546568419263966:3, another file's item refused; test_spotbook covers scope and media_names |
+
+Reruns on the final tree: M1, M2 Linux PASS; M2–M8 Mac PASS (docs/goals/101/result-review.txt). The typing guard is the main
+session's (7 Mac rounds).
+
+**Did any check clear the shared domain on the owner's Mac?** Yes: before the fix, goal 101's own checks ran pnote with
+`PNOTE_SPOTLIGHT=clear` four times (three suite "clear" runs and a final cleanup), each removing domain `notes` of
+`com.mojoui.pnote`. They could not have removed real entries: only goal-101 builds ever write to Core Spotlight, every
+goal-101 run used a scratch notes file (the Shortcuts test copy had Spotlight off and its own bundle id), no pnote is installed
+outside the ~/omxcode-* test folders, and pnote's default notes file (~/Library/Application Support/pnote) doesn't exist there.
+Personal Note's web/desktop app has its own bundle id, untouched. Since D-8960 a clear removes only its own notes file's domain.
+
+**Still not proven** (unchanged): Siri or Shortcuts running an intent (linkd refuses an ad-hoc signed app: "Unable to get
+teamId"); the Shortcuts listing under `com.mojoui.pnote` itself (13 older bundles share the id on the M4; the unique-id copy is
+listed); a person's own clicks on a Spotlight result, the Services item, the Dock menu; Handoff to a second Mac; Siri's
+spoken phrases; the typing guard at 3 % (noise on both hosts so far).
