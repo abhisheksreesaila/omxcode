@@ -844,6 +844,15 @@ def guard_linux():
     return ("FAIL" if worse else "PASS"), f"on {H.GUI_WHERE}, median of {ROUNDS} alternated: " + " | ".join(table) + ("; WORSE: " + "; ".join(worse) if worse else "; no row worse than 3 %")
 
 
+def mac_idle_s():
+    """The Mac's seconds since its last keyboard or trackpad input (-1: no answer)."""
+    r = mac_sh('ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"')
+    try:
+        return int(r[1].strip().splitlines()[-1]) if r else -1
+    except (ValueError, IndexError):
+        return -1
+
+
 def guard_mac():
     if not H.mac_up():
         return "BLOCKED", "the Mac didn't answer"
@@ -865,6 +874,9 @@ def guard_mac():
     data = {"before": [], "after": []}
     built_after = False
     for k in range(ROUNDS):
+        idle = mac_idle_s()  # (review 5: no test windows in front of someone using the Mac; checked before every round)
+        if idle < 600:
+            return "BLOCKED", f"someone is using the Mac (idle {idle} s before round {k + 1} of {ROUNDS}); {k} rounds done"
         for side, folder in (("before", MAC_DIR + "-base"), ("after", MAC_DIR)):
             got, e, blocked = I.typing_runs(folder, side, nobuild=(side == "before" or built_after))
             if side == "after":
