@@ -5199,7 +5199,11 @@ struct GtkHost[A: App](Movable):
 
     def canvases_drawn(self) -> Bool:
         """Whether every canvas shows its current version at its current size."""
+        if self.has_pending:
+            return False  # (a rebuild waiting: self.canvases may still hold the old screen's node numbers; review 9 of goal 101)
         for ref c in self.canvases:
+            if c.node < 0 or c.node >= len(self.rt.shown.nodes):
+                return False
             var w = Int(external_call["gtk_widget_get_width", c_int](c.widget))
             var h = Int(external_call["gtk_widget_get_height", c_int](c.widget))
             if c.drawn != self.rt.shown.nodes[c.node].value or c.wpx == 0 or c.wpx != Int(Float64(w) * c.scale + 0.5) or c.hpx != Int(Float64(h) * c.scale + 0.5):
@@ -9465,6 +9469,9 @@ def run_step[A: App](host_addr: Int, step: String):
         var bdrawn_by = perf_counter_ns() + 3_000_000_000  # (a tapbox: run shows its window (shoots), so the canvas will draw: wait for it, as framebench does)
         while (host[].has_pending or busy() or not host[].canvases_drawn()) and perf_counter_ns() < bdrawn_by:  # (review 8: pending work first: a rebuild in flight renumbers nodes)
             pump()
+        if host[].has_pending or busy():  # (review 9: the screen is still being rebuilt after 3 s: don't pair new node numbers with old canvases)
+            print("TEST: tapbox", bkv[1], "gave up: the screen was still being rebuilt")
+            return
         bnode = canvas_node(host[], bkv[0])  # (review 8: looked up again: the wait may have rebuilt the screen)
         bci = -1
         for k in range(len(host[].canvases)):
