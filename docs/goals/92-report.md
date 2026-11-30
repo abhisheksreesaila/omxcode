@@ -3,7 +3,7 @@
 Base 972bc68e (goal 91), worked on `main` in `../mojo-ui-omxcode` (no worktree); another session merged origin/main into
 local main (18c9c75c) while this ran, and goal 92 sits on top of it. travelos: two commits on `master` (f828c621, and the
 review's 049ccc33), not pushed, not deployed. Contract: `docs/goals/92.md`. Proof: `docs/goals/92-check.py` (run directly: goal
-92 uses no GPU, D-9212). Decisions D-9501–D-9534.
+92 uses no GPU, D-9212). Decisions D-9501–D-9538.
 
 **The ask (owner):** "Complement gitaway.me, never compete with it." Booking, checkout, the matrix and heavy editing stay on
 gitaway.me; the phone is for being on the trip: in your pocket, offline, on time, aware of where you are. Bare minimum, but
@@ -13,16 +13,16 @@ audits found it wrong, local reminders, opt-in foreground proximity.
 | Milestone | Result | Evidence |
 |---|---|---|
 | M1 travelos `GET /api/companion` | PASS | 21 tests (`tests/test_companion_api.py`); travelos's whole suite 4,487 passed; the two page sweeps list it as JSON; committed f828c621 and 049ccc33, master ahead of origin (not pushed) |
-| M2 the phone's feel, in `mojoui/` | PASS | test_companion_sync 46 (travelos's own answers as fixtures), test_journey 52, test_location 33, test_mapview 20; every host's source; components.md current; libc lint clean in the files goal 92 touched |
-| M3 `examples/trips` v1.1 | PASS | 1,123 lines, composes only (no drawing calls), every piece it must use in code (not only a comment), no emoji, Heads up in orange |
+| M2 the phone's feel, in `mojoui/` | PASS | test_companion_sync 50 (travelos's own answers as fixtures), test_journey 52, test_location 33, test_mapview 20; every host's source; components.md current; libc lint clean in the files goal 92 touched |
+| M3 `examples/trips` v1.1 | PASS | 1,131 lines, composes only (no drawing calls), every piece it must use in code (not only a comment), no emoji, Heads up in orange |
 | M4B builds | PASS | linux, web, ios, sim, android; iPhone binary 39 imports, 0 unresolved, the same 4 KGEN stand-ins; APK both ABIs; no fused-sincos error |
 | M4G GTK and the web, 390×844 | PASS | the Sample pill; copy, directions (geo:), gitaway.me, tel:112, reminders asked (titled "Sample · …") and answered; a booking opens gitaway.me; add, take out, undo; the Plan page kept at 271 pt (GTK) and 280 pt (web) across a tap, a booking and an add, the Map tab from 0; airport, hotel, stop and far cards; a day-2 launch opens Plan on day 2; Pack's orange heads-up read from the pixels; light and dark tokens |
 | M4L live from a local gitaway.me, then offline | PASS | travelos served by `scripts/gitaway_live.py` (its own app, offline, clock frozen at 2026-12-04 11:50 UTC), a family seeded through its routes; GTK and the web sync 200 (7 events, 3 passes, 3 contacts), keep snapshot.json, show no Sample pill, judge the hotel's door from the family's map cache; with the server stopped a relaunch shows the same words on Today from the kept copy; a resync failing after a live sync says "Offline cache · synced 2026-12-04 11:50 UTC · couldn't reach gitaway.me (HTTP 503)", never Sample; a sample answer from gitaway.me shows the Sample pill and schedules none of its 4 reminders |
-| M4S iOS Simulator (owner's Mac, iPhone 18 Pro, iOS 27.2) | PASS | UIPasteboard took the code; provisional notifications granted, all five reminders in the system's pending list, the 10 s one delivered while the app was open; the map, the road and the stamp carry only a tap recogniser; the Plan page kept across rebuilds, Map from the top; malloc's bytes 58 a rebuild over 100 rebuilds (1,323 in the first round's run); a real openURL opened Safari; light and dark tokens and the orange heads-up read back; appearance put back, nothing on the Desktop |
-| M4A Android emulator (Android 16) | PASS | a real swipe that began on the road canvas scrolled the Plan page 489 px and acted on nothing; pin s8 tapped and selected; a held press stamped; ClipboardManager read back; 5 reminders scheduled (inexact: Android 16 grants no exact alarms by default), the 8 s one posted (in dumpsys notification); tel:112 opened the dialer; the Plan page kept at 371 px after a tap; light and dark strips; notifications refused for good: all 5 reminders answered "notifications are off for this app"; a real restart of the emulator put the 4 reminders still to come back (in dumpsys alarm), the one due during the restart posted late |
+| M4S iOS Simulator (owner's Mac, iPhone 18 Pro, iOS 27.2) | PASS | UIPasteboard took the code; provisional notifications granted, all five reminders in the system's pending list, the 10 s one delivered while the app was open; the map, the road and the stamp carry only a tap recogniser; the Plan page kept across rebuilds, Map from the top; malloc's bytes flat over 100 rebuilds (58 to 1,323 bytes a rebuild across three runs, 922 in the last); a real openURL opened Safari; light and dark tokens and the orange heads-up read back; appearance put back, nothing on the Desktop |
+| M4A Android emulator (Android 16) | PASS | a real swipe that began on the road canvas scrolled the Plan page 486 px and acted on nothing; pin s8 tapped and selected; a held press stamped; ClipboardManager read back; 5 reminders scheduled (inexact: Android 16 grants no exact alarms by default), the 8 s one posted (in dumpsys notification); tel:112 opened the dialer; the Plan page kept at 371 px after a tap; light and dark strips; notifications refused for good: all 5 reminders answered "notifications are off for this app"; a real restart of the emulator put the 4 reminders still to come back (in dumpsys alarm), the one due during the restart posted late |
 | M4R nothing older broke | PASS | goal 84 M1, 88 M1, 90 M1T M1M M1J M1H M1K, 91 M1 (rerun after the review's fixes) |
 | M4P the owner's iPhone | BLOCKED | `scripts/iphone-trips` valid and guiding goal 92's flow; its judge right on 7 fixtures. Owner: plug in the iPhone, run `scripts/iphone-trips` |
-| M5 report and review | (see below) | this report, EXPERIMENTS.md, D-9501–D-9534 |
+| M5 report and review | PASS | this report, EXPERIMENTS.md, D-9501–D-9538; a fresh reviewer's round 2: PASS |
 
 The iOS Simulator, light: ![Simulator light: Today, Plan, Map zoomed to the hotel's area, Pack](92/sim-strip-light.png)
 
@@ -65,8 +65,8 @@ travelos's labelled estimates, hotel check-in and check-out, tickets). The famil
   `sys.schedule_notify`/`cancel_notify` (UNUserNotificationCenter with a time-interval trigger and a banner while the app is
   open; AlarmManager, a channel and POST_NOTIFICATIONS on Android; desktop and web answer why they keep none). Each prints one
   `ASK:` line from `SystemAsk.line()` on every host.
-- `mojoui/companionsync.mojo`: reads the snapshot (never raises), keeps it whole, turns the road into a `Journey`, merges a
-  resync (the phone's plan kept while the road is unchanged; added stops and stamps carried over when it changed) and judges
+- `mojoui/companionsync.mojo`: reads the snapshot (never raises), keeps it whole, turns the road into a `Journey` (which
+  remembers its trip's id, `Journey.trip`), sends the family's cookie only over https (`cookie_safe`), merges a resync (the phone's plan kept while the road is unchanged; added stops and stamps carried over when it changed) and judges
   proximity on the phone (hotel within 500 m, the airport within 3 km, else the next stop or "far").
 - JourneyStrip: the chosen stop's pill has its own lane under the hour numbers (it covered them), and the line for now stops
   3 pt short of any temperature, rain or sunrise/sunset label (it ran through "16°"); geometry functions the tests check over
@@ -117,6 +117,18 @@ What changed (D-9523–D-9534):
   booked with only a date keeps travelos's own 15:00 check-in, as gitaway.me shows it (one journey model, D-9532; a follow-up
   for travelos below).
 
+**Round 2 (another fresh `reviewer`, omxcode d445dbe2 + travelos 049ccc33): PASS.** It checked each round-1 fix against the
+code and the checks' logs (the stand-in server's sample answer and failed resync, the refused permission, the real restart) and
+found no must-fix. Its three should-fix items and two of its nits were fixed anyway, then everything rerun:
+- `cookie_safe` let `http://localhost:80@evil.example/` through (user info names another host): it now reads only the address's
+  authority, refuses user info and wants a port in digits (D-9535).
+- `owns()` dropped the stops added on the phone for a trip with nothing on the web yet: a plan now remembers its trip
+  (`Journey.trip`, saved as a `trip|` line only when set), and owns() trusts it (D-9536).
+- Android kept a reminder's fields apart with newlines a title could carry: now the unit separator; a reminder under two hours
+  late is posted at boot on purpose (D-9537). A failed resync whose live answer couldn't be kept says "not kept on this phone"
+  (D-9538).
+- The 15:00 decision was judged acceptable for v1.1 as long as it stays a follow-up (it does, below).
+
 ## Honest limits
 - **No phone in a hand.** The Simulator and the emulator ran everything; a real finger's swipe over a canvas was proved on
   Android with real `adb` swipes, and on iOS by the recognisers each canvas carries (UIKit's touches can't be synthesized
@@ -145,4 +157,4 @@ the desk will ask for, routes you there, calls the hotel or 112, and reminds you
 that changes a booking opens gitaway.me. Next: a phone sign-in (passkeys) instead of a pasted cookie, Wallet credentials on
 the server, LIS and other airports in travelos's table, and the owner's run on a physical iPhone.
 
-Reviewer: (pending)
+Reviewer: PASS

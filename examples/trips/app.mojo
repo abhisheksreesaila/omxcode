@@ -205,6 +205,7 @@ struct Main(App):
     var reminders_asked: Int
     var reminders_ok: Int
     var reminder_note: String
+    var kept: Bool  # (the snapshot shown is the one in snapshot.json)
 
     def __init__(out self):
         self.http = Http()
@@ -245,12 +246,14 @@ struct Main(App):
         self.reminders_asked = 0
         self.reminders_ok = 0
         self.reminder_note = ""
+        self.kept = False
         self.clock = TripClock(0, eu_offset_min(Int(wall_seconds()), 0))
         self.plan = Journey()
         self.packed = read_checks(self.folder + "/packing.txt", materialize[ITEMS]())
         var saved = Journey.from_text(read_text(self.folder + "/plan.txt"))
         var cached = Snapshot.parse(load_snapshot(self.folder)) if self.server != "" else Snapshot.failed("no server")
         if cached.ok:  # (gitaway.me's trip, kept on the phone: shown at once, then a fresh one asked for)
+            self.kept = True
             self.use(cached^, SRC_CACHE, "Offline cache · synced " + self.snap_age(load_snapshot(self.folder)))
             if self.snap.owns(saved):  # (the plan kept on the phone is this trip's, not the sample's or another trip's)
                 self.plan = saved^
@@ -267,6 +270,7 @@ struct Main(App):
             else:
                 self.plan = self.snap.journey(materialize[KIND_NAMES]())
         self.plan.start_day = self.snap.start_day()
+        self.plan.trip = self.snap.trip_id  # ("" for the sample)
         var next = self.up_next()
         self.selected = self.plan.items[next].id if next >= 0 else -1  # (Plan and Map open on what's next, and Plan on its day)
         self.sync_day()
@@ -355,7 +359,9 @@ struct Main(App):
                 why = "the sign-in cookie goes only over https"
             if self.source == SRC_LIVE:  # (synced earlier this launch: what shows now is the copy kept on the phone, not the sample)
                 self.source = SRC_CACHE
-            var shown = ("Offline cache · synced " + self.snap_age(load_snapshot(self.folder)) + " · ") if self.source == SRC_CACHE else String("Sample trip · ")
+            var shown = String("Sample trip · ")
+            if self.source == SRC_CACHE:
+                shown = ("Offline cache · synced " + self.snap_age(load_snapshot(self.folder)) + " · ") if self.kept else String("Synced earlier, not kept on this phone · ")
             self.sync_note = shown + "couldn't reach gitaway.me (" + why + ")"
             log("TRIPS: sync failed " + String(event.number) + " " + why + " source=" + source_name(self.source) + " sample=" + ("1" if self.snap.sample else "0"))
             return
@@ -367,6 +373,7 @@ struct Main(App):
         var same = self.source != SRC_SAMPLE and road_of(self.snap) == road_of(fresh)
         var was_sample = self.source == SRC_SAMPLE or self.snap.trip_id != fresh.trip_id  # (another trip on the web: nothing carries over)
         var saved_ok = save_snapshot(self.folder, event.text)
+        self.kept = saved_ok
         var road = fresh.journey(materialize[KIND_NAMES]())
         self.use(fresh^, SRC_LIVE, "Synced · offline ready" if saved_ok else "Synced (not kept: the phone refused the file)")
         if was_sample:
@@ -374,6 +381,7 @@ struct Main(App):
         else:
             self.plan = merge(self.plan, road, same)
         self.plan.start_day = self.snap.start_day()
+        self.plan.trip = self.snap.trip_id
         if self.plan.index_of(self.selected) < 0:
             var next = self.up_next()
             self.selected = self.plan.items[next].id if next >= 0 else -1

@@ -108,14 +108,17 @@ def _clean(text: String) -> String:
 struct Journey(Copyable, Movable):
     var items: List[JourneyItem]
     var start_day: Int  # the trip's day 1 as days since 1970 (-1: not said): saved with it, so day numbers keep their dates
+    var trip: String  # the id of the trip this plan belongs to, when a server names it ("": not said): saved with it
 
     def __init__(out self):
         self.items = List[JourneyItem]()
         self.start_day = -1
+        self.trip = ""
 
     def __init__(out self, var items: List[JourneyItem], start_day: Int = -1):
         self.items = items^
         self.start_day = start_day
+        self.trip = ""
         self.sort()
 
     def sort(mut self):
@@ -234,11 +237,13 @@ struct Journey(Copyable, Movable):
 
     def to_text(self) -> String:
         """One line per item: `item|id|day|start|minutes|kind|locked|visited|added|title|note` under a `journey 1` line,
-        the trip's first day as `start|<days since 1970>`, and an `end|<items>` line last (from_text refuses a file without
-        it, or with another count: a half-written file never replaces a whole plan)."""
+        the trip's first day as `start|<days since 1970>`, its id as `trip|<id>` when it has one, and an `end|<items>` line
+        last (from_text refuses a file without it, or with another count: a half-written file never replaces a whole plan)."""
         var out = String("journey 1\n")
         if self.start_day >= 0:
             out += "start|" + String(self.start_day) + "\n"
+        if self.trip != "":
+            out += "trip|" + _clean(self.trip) + "\n"
         for ref it in self.items:
             out += ("item|" + String(it.id) + "|" + String(it.day) + "|" + String(it.start) + "|" + String(it.minutes) + "|" + String(it.kind)
                     + "|" + ("1" if it.locked else "0") + "|" + ("1" if it.visited else "0") + "|" + ("1" if it.added else "0")
@@ -261,6 +266,9 @@ struct Journey(Copyable, Movable):
                     j.start_day = Int(String(parts[1]))
                 except:
                     return Journey()
+                continue
+            if len(parts) == 2 and String(parts[0]) == "trip":
+                j.trip = String(parts[1])
                 continue
             if len(parts) == 2 and String(parts[0]) == "end":
                 try:

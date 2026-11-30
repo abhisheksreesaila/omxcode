@@ -361,13 +361,18 @@ struct Snapshot(Movable):
                 if kind_names[k] == want:
                     kind = k
             items.append(JourneyItem(e.id, e.day + 1, start, minutes, e.title, note, kind, e.locked, False, False))
-        return Journey(items^, self.start_day())
+        var j = Journey(items^, self.start_day())
+        j.trip = self.trip_id  # (saved with the plan: owns() knows the trip it belongs to)
+        return j^
 
     def owns(self, plan: Journey) -> Bool:
-        """A plan kept on the phone is this trip's: the same first day and at least one of its events (a sample plan, or another
-        trip's that starts the same day, is not)."""
+        """A plan kept on the phone is this trip's: the same first day, and the trip id it was saved with (so a trip with nothing
+        on the web yet keeps the stops added on the phone); a plan saved without one (an older file) needs at least one of the
+        trip's events. A sample plan, or another trip's that starts the same day, is not."""
         if plan.start_day != self.start_day() or len(plan.items) == 0:
             return False
+        if plan.trip != "":
+            return plan.trip == self.trip_id
         for ref e in self.events:
             if plan.index_of(e.id) >= 0:
                 return True
@@ -412,10 +417,25 @@ def cookie_safe(base_url: String) -> Bool:
     if not base_url.startswith("http://"):
         return False
     var rest = String(base_url[byte=7:])
+    var end = rest.byte_length()
+    for k in range(rest.byte_length()):
+        var c = Int(rest.as_bytes()[k])
+        if c == ord("/") or c == ord("?") or c == ord("#"):
+            end = k
+            break
+    var authority = String(rest[byte=0:end])  # (host[:port]; "user@host" names another host: refused)
+    if authority.find("@") >= 0:
+        return False
     var hosts = materialize[LOCAL_HOSTS]()
     for ref h in hosts:
-        if rest == h or rest.startswith(h + ":") or rest.startswith(h + "/"):
+        if authority == h:
             return True
+        if authority.startswith(h + ":") and authority.byte_length() > h.byte_length() + 1:
+            var digits = True
+            for k in range(h.byte_length() + 1, authority.byte_length()):
+                var d = Int(authority.as_bytes()[k])
+                digits = digits and d >= ord("0") and d <= ord("9")
+            return digits
     return False
 
 

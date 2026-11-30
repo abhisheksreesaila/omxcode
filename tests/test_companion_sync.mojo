@@ -79,10 +79,23 @@ def main() raises:
     # which trip: the web's id, and a plan kept on the phone only when it is this trip's
     ok = check("the web's trip id is kept (another trip, another id)", lis.trip_id == "92ba97b48e4e" and la.trip_id != "" and la.trip_id != lis.trip_id, lis.trip_id) and ok
     var other = plan.copy()
+    other.trip = ""  # (a plan saved without a trip id, as older files were)
     for i in range(len(other.items)):
         other.items[i].id = 10 + i  # (the same first day, none of this trip's events)
     ok = check("a kept plan is this trip's: the same first day and its events (not another trip's, not an empty one)", lis.owns(plan) and not la.owns(plan)
                and not lis.owns(other) and not lis.owns(Journey())) and ok
+    ok = check("the road carries the trip's id, kept in the saved plan", plan.trip == lis.trip_id and Journey.from_text(plan.to_text()).trip == lis.trip_id
+               and Journey().to_text().find("trip|") < 0) and ok
+    var elsewhere = plan.copy()
+    elsewhere.trip = "another-trip"
+    ok = check("a plan saved for another trip id isn't this trip's, even with the same events", not lis.owns(elsewhere)) and ok
+    var empty = Snapshot.parse('{"trip_id": "t-empty", "journey": {"title": "Lisbon", "place": "Lisbon", "days": [{"label": "Fri 4", "date": "2026-12-04"}], "events": []}}')
+    var mine = Journey([JourneyItem(5, 1, 600, 30, "Coffee break", "Added on your phone", 1, False, False, True)], empty.start_day())
+    mine.trip = "t-empty"
+    var unnamed = mine.copy()
+    unnamed.trip = ""
+    ok = check("a trip with nothing on the web yet keeps the stops added on the phone (by its id; an unnamed plan can't claim it)", empty.ok and empty.owns(mine)
+               and not empty.owns(unnamed), empty.error) and ok
     # what doesn't read
     ok = check("not JSON: refused with why", not Snapshot.parse("<html>").ok and Snapshot.parse("<html>").error.startswith("not JSON")) and ok
     ok = check("the web's refusal (401) is said", Snapshot.parse('{"error": "Sign in on gitaway.me first.", "signin": "https://gitaway.me/signin"}').error == "Sign in on gitaway.me first.") and ok
@@ -99,6 +112,9 @@ def main() raises:
                and cookie_safe("http://127.0.0.1:5092") and cookie_safe("http://localhost") and cookie_safe("http://10.0.2.2:5001/") and cookie_safe("http://[::1]:80")
                and not cookie_safe("http://gitaway.me") and not cookie_safe("http://127.0.0.1.example.com") and not cookie_safe("http://localhost.example.com")
                and not cookie_safe("ftp://gitaway.me") and not cookie_safe("")) and ok
+    ok = check("a look-alike address doesn't fool it: user info names another host, a port is digits", not cookie_safe("http://localhost:80@evil.example/")
+               and not cookie_safe("http://127.0.0.1@evil.example") and not cookie_safe("http://localhost:x") and not cookie_safe("http://localhost:")
+               and cookie_safe("http://localhost:5001?x=1") and cookie_safe("http://127.0.0.1:5092/api")) and ok
     var plain = companion_request(7, "http://gitaway.me", "session_=abc")
     var sent = False
     for k in range(len(plain.names)):

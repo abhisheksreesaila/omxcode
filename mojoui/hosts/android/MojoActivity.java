@@ -553,6 +553,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     static final String REMINDERS = "mojoui-reminders";  // (SharedPreferences "r:<id>": each reminder still to come, for "cancel all" and a restart)
     static final String NOTIFY_OFF = "notifications are off for this app";
     static final String NOTIFY_WAIT = "waiting for permission";
+    static final String KEPT_SEP = String.valueOf((char) 0x1F);  // (a kept reminder's fields: the unit separator, which no title or body carries)
     private boolean askedNotify;  // (asked once a launch: after two refusals Android itself answers at once, with no dialog)
     private boolean notifyWaiting;  // (the dialog is up)
     private final java.util.ArrayList<Integer> notifyHeld = new java.util.ArrayList<>();  // (answers held until the person decides)
@@ -600,7 +601,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         long wait = Math.max(delayMs, 1000);
         long at = System.currentTimeMillis() + wait;
         boolean exact = alarm(this, id, title, body, at);
-        getSharedPreferences(REMINDERS, MODE_PRIVATE).edit().putString("r:" + id, at + "\n" + title + "\n" + body).apply();
+        getSharedPreferences(REMINDERS, MODE_PRIVATE).edit().putString("r:" + id, at + KEPT_SEP + title + KEPT_SEP + body).apply();
         Log.i(TAG, "NOTIFY: scheduled " + id + " in " + (wait / 1000) + "s exact=" + exact + " permission=" + granted);
         if (!granted && notifyWaiting) {
             if (msg != 0) notifyHeld.add(msg);
@@ -630,7 +631,8 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     }
 
     /** After a restart (or an update of the app): the reminders still to come put back. One whose time passed while the phone
-     *  was off is posted now if it is under two hours late, else dropped. */
+     *  was off is posted now if it is under two hours late (late news of a check-in or an airport time is still news), else
+     *  dropped. */
     public static final class Boot extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             String a = String.valueOf(i.getAction());
@@ -641,7 +643,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
             int back = 0, late = 0, dropped = 0;
             for (java.util.Map.Entry<String, ?> kv : p.getAll().entrySet()) {
                 if (!kv.getKey().startsWith("r:") || !(kv.getValue() instanceof String)) continue;
-                String[] f = ((String) kv.getValue()).split("\n", 3);
+                String[] f = ((String) kv.getValue()).split(KEPT_SEP, 3);
                 long at = 0;
                 try { at = Long.parseLong(f[0]); } catch (NumberFormatException x) { at = 0; }
                 if (f.length < 3 || at < now - 2 * 3600_000L) {
