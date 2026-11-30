@@ -13,7 +13,7 @@
 from mojoui.sqlite import Database, fts_prefix_query
 from mojoui.applevision import vision_why, picture_text
 from mojoui.swiftbridge import SwiftStream, EV_FINAL, EV_ERROR
-from mojoui.clock import wall_seconds
+from mojoui.clock import wall_seconds, now_ns
 
 
 @fieldwise_init
@@ -104,6 +104,7 @@ struct PictureReader(Movable):
     var now: SwiftStream
     var now_name: String
     var got: Bool  # the picture being read has its answer (FINAL or ERROR came)
+    var started_ns: Int  # when it was started
     var read: Int  # pictures read since start
     var why: String  # "" when Vision runs here
 
@@ -113,6 +114,7 @@ struct PictureReader(Movable):
         self.now = SwiftStream(0)
         self.now_name = ""
         self.got = False
+        self.started_ns = 0
         self.read = 0
         self.why = vision_why()
 
@@ -134,7 +136,7 @@ struct PictureReader(Movable):
             for e in self.now.poll():
                 if e.kind == EV_FINAL:
                     cache.put(self.now_name, e.text)
-                    print("PICTURE TEXT: " + self.now_name + " " + String(e.text.byte_length()) + " bytes", flush=True)
+                    print("PICTURE TEXT: " + self.now_name + " " + String(e.text.byte_length()) + " bytes in " + String((now_ns() - self.started_ns) // 1_000_000) + " ms", flush=True)
                     landed = True
                     self.got = True
                 elif e.kind == EV_ERROR:
@@ -153,4 +155,5 @@ struct PictureReader(Movable):
         if self.now_name == "" and len(self.names) > 0:
             self.now_name = self.names.pop(0)
             self.now = picture_text(self.paths.pop(0))
+            self.started_ns = now_ns()
         return landed

@@ -303,24 +303,25 @@ def mac_suite():
     shutil.copy(db, OUT / name)
     picture_png(OUT / "g101-zebra.png")
     MAC.update(page=page, canvas=canvas, ferry=ferry, name=name)
-    runs = "|".join([
+    runs = "\n".join([
         'add_note {"title":"Siri note g101","text":"made by an intent"}',
         'append_to_note {"note":"dictation","text":"appended by an intent"}',
         f'search_notes {{"query":"{SPOT_WORD}"}}',
         'open_note {"title":"ferry"}',
     ])
-    env = {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(canvas), "PNOTE_INTENT_RUNS": runs, "PNOTE_SPOTQ": SPOT_WORD}
+    (OUT / "g101-runs.txt").write_text(runs + "\n")  # (a file: MAC_ENV is comma-separated, the runs' JSON has commas)
+    env = {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(canvas), "PNOTE_INTENT_RUNS_FILE": "{data}/g101-runs.txt", "PNOTE_SPOTQ": SPOT_WORD}
     steps = ["window:1440x900", "wait:6000",
              f"activity:com.apple.corespotlightitem {ferry}", "wait:800",
              f"activity:com.mojoui.pnote.note {page}", "wait:800",
              f"act:open_note {{\"id\":{canvas}}}", "wait:800",
-             "dropfile:drop={data}/g101-zebra.png", "wait:6000",
+             "dropfile:drop={data}/g101-zebra.png", "wait:25000",  # (Vision's first request loads its model: 6 s wasn't enough, D-8952)
              'act:search_notes {"query":"zebra"}',
-             "service:add_note_from_text=Selected words from another app g101\nsecond line", "wait:800",
+             "service:add_note_from_text=Selected words from another app g101. Second sentence here", "wait:800",
              "dock:0", "wait:800",
              'act:translate_text {"text":"Good morning","to":"es"}', "wait:3000",
              'act:open_note {"title":"dictation"}', "wait:500", "menu:File>Translate Selection", "wait:3000"]
-    out, rep, e, blocked = mac_run("suite", steps, env, [OUT / name, OUT / "g101-zebra.png"], fetch=f"{name} {name}-wal {name}-shm")
+    out, rep, e, blocked = mac_run("suite", steps, env, [OUT / name, OUT / "g101-zebra.png", OUT / "g101-runs.txt"], fetch=f"{name} {name}-wal {name}-shm")
     MAC.update(out=out, rep=rep, error=e, blocked=blocked)
     MAC["facts"] = mac_bundle_facts() if not e else None
     # (the scratch notes out of the Mac's Spotlight again)
@@ -359,7 +360,7 @@ def m3():
         bad.append(f"{len(shortcuts)} App Shortcuts (Siri phrases) in the metadata, {n_phrases} in the registry")
     if not declared or int(declared.group(1)) != len(want):
         bad.append(f"the app's own reading of its bundle: {declared and declared.group(0)}")
-    ok_words = ["Added “Siri note g101”", "Added to “Dictation”", "1 note: Ferry times", "Opened “Ferry times”"]
+    ok_words = ["Added “Siri note g101” to Personal Note.", "Added to “Dictation”.", "1 note: Ferry times", "Opened “Ferry times”."]
     if sorted(answers) != sorted(ok_words):
         bad.append(f"in-process intents answered {answers} (want {ok_words})")
     if "libomxswift.dylib" not in f.get("frameworks", []):
@@ -408,7 +409,7 @@ def m5():
     if g:
         return g
     s, out = MAC, MAC["out"]
-    pt = re.findall(r"^PICTURE TEXT: (\S+) (\d+) bytes$", out, re.M)
+    pt = re.findall(r"^PICTURE TEXT: (\S+) (\d+) bytes in (\d+) ms$", out, re.M)
     hits = [w for n, w in acts(out) if n == "search_notes"]
     found = hits and hits[-1] and s["canvas"] in [h["id"] for h in (hits[-1].get("json") or [])]
     snip = [h["snippet"] for h in ((hits[-1] or {}).get("json") or [])] if hits else []
@@ -416,7 +417,7 @@ def m5():
         return "FAIL", "no picture's words read: " + tail(out, 300)
     if not found:
         return "FAIL", f"search for “zebra” (a word only in the picture) gave {hits[-1] if hits else None}"
-    return "PASS", f"Vision read the dropped picture ({pt[-1][1]} bytes of words); search_notes “zebra” found the canvas: {snip[:1]}"
+    return "PASS", f"Vision read the dropped picture ({pt[-1][1]} bytes of words in {pt[-1][2]} ms); search_notes “zebra” found the canvas: {snip[:1]}"
 
 
 def m6():
@@ -429,11 +430,15 @@ def m6():
     title = svc[0].get("NSMenuItem", {}).get("default") if svc else None
     made = "PNOTE ACTION: Services added note" in out
     mdb = s["rep"] / "out" / s["name"]
-    row = note(mdb, "Selected words from another app g101") if mdb.exists() else None
+    row = None
+    if mdb.exists():
+        con = sqlite3.connect(mdb)
+        row = con.execute("SELECT id, note_type FROM notes WHERE title LIKE 'Selected words from another app g101%' ORDER BY id DESC").fetchone()
+        con.close()
     bad = []
     if title != "New Personal Note from Selection" or svc[0].get("NSPortName") != "PnoteMojo" or svc[0].get("NSUserData") != "add_note_from_text":
         bad.append(f"Info.plist NSServices: {svc}")
-    if not made or not row or "second line" not in (markdown(mdb, row[0]) or ""):
+    if not made or not row or "Second sentence here" not in (markdown(mdb, row[0]) or ""):
         bad.append(f"the service call made no note (log {made}, row {row and row[:2]})")
     if bad:
         return "FAIL", "; ".join(bad) + " | " + tail(out, 300)
@@ -465,7 +470,7 @@ def m8():
         return "FAIL", f"Dock: {dock and dock.group(0)}, new note made {bool(made)}: {tail(out, 300)}"
     if not act:
         return "FAIL", "the open note isn't the app's current activity"
-    return "PASS", f"applicationDockMenu: offers “{dock.group(1)}” and choosing it opened a new note; current activity follows the open note ({len(act)} changes, last {act[-1]})"
+    return "PASS", f"applicationDockMenu: offers “{dock.group(1).split(' of ')[0]}” and choosing it opened a new note; current activity follows the open note ({len(act)} changes, last {act[-1]})"
 
 
 MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "M7": m7, "M8": m8}

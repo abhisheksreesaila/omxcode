@@ -5609,6 +5609,12 @@ struct WebShell(Movable):
         self.spot_sync()
         self.scan_pictures()
         var runs = getenv("PNOTE_INTENT_RUNS", "")  # (a check: the app's own App Intents performed in-process, as the system would)
+        if getenv("PNOTE_INTENT_RUNS_FILE", "") != "":  # (one per line: a Mac run's variables can't hold commas)
+            try:
+                with open(getenv("PNOTE_INTENT_RUNS_FILE", ""), "r") as f:
+                    runs = "|".join(String(f.read().strip()).split("\n"))
+            except:
+                print("PNOTE INTENT RUN: no file " + getenv("PNOTE_INTENT_RUNS_FILE", ""), flush=True)
         if runs != "" and self.intents_why == "":
             for one in runs.split("|"):
                 var sp = String(one).find(" ")
