@@ -75,12 +75,14 @@ struct OpenNoteIntent: AppIntent {
     static var description = IntentDescription("Opens a note in Personal Note, found by its title or its number.")
     static var openAppWhenRun: Bool = true
     @Parameter(title: "Title", description: "Words of the note's title") var p_title: String?
-    @Parameter(title: "Number", description: "The note's number (as Spotlight and Handoff give it)") var p_id: Int?
+    @Parameter(title: "Number", description: "The note's number") var p_id: Int?
+    @Parameter(title: "Item", description: "The note as Spotlight and Handoff name it (\"<notes file>:<number>\")") var p_item: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         var args: [String: Any] = [:]
         if let v = p_title { args["title"] = v }
         if let v = p_id { args["id"] = v }
+        if let v = p_item { args["item"] = v }
         let answer = await omxIntentAsk("open_note", omxActionArgs(args))
         omxIntentKeep("open_note", answer)
         return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))
@@ -171,6 +173,7 @@ func omxIntentsRegister() {
         let i = OpenNoteIntent()
         i.p_title = a["title"] as? String
         i.p_id = (a["id"] as? NSNumber)?.intValue
+        i.p_item = a["item"] as? String
         _ = a.count
         _ = try? await i.perform()
         return omxIntentLast("open_note")

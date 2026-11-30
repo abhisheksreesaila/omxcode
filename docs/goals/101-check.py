@@ -35,6 +35,21 @@ H.OUT, H.MAC_SSH, H.MAC_DIR = OUT, MAC_SSH, MAC_DIR
 tail, combine = H.tail, H.combine
 center = H.C.center
 MAC_BUILT = {"done": False}
+MAC_HOME = "/Users/" + MAC_SSH.split("@")[0]
+MAC_DATA = f"{MAC_HOME}/{MAC_DIR}/data"
+
+
+def fnv(text):
+    """mojoui.viewsnap.fnv: pnote's notes-file scope (D-8960)."""
+    h = 1469598103934665603
+    for b in text.encode():
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return h & 0x7FFFFFFFFFFFFFFF
+
+
+def scope_of(name):
+    """The scope of a notes file on the Mac's data folder: Spotlight item ids are "<scope>:<id>"."""
+    return str(fnv(f"{MAC_DATA}/{name}"))
 
 
 def run(cmd, timeout=3600, env=None):
@@ -210,8 +225,21 @@ def m1_generated():
     return "PASS", f"Intents.swift ({n} intents, {ph} Siri phrases) and Info.extra.plist match pnactions.mojo"
 
 
+def m1_spotbook():
+    r = run(BUILD + ["pixi", "run", "mojo", "build", "-I", ".", "-I", "vendor", "tests/test_spotbook.mojo", "-o", str(OUT / "test_spotbook")], 1800)
+    if r.returncode or not (OUT / "test_spotbook").exists():
+        return "FAIL", "test_spotbook didn't build: " + tail(r.stdout + r.stderr, 500)
+    t = run(H.QUIET + [str(OUT / "test_spotbook")], 300)
+    return ("PASS" if t.returncode == 0 and "ok" in t.stdout else "FAIL"), tail(t.stdout + t.stderr, 400)
+
+
+def m1_genapple():
+    t = run(["pixi", "run", "python", "tests/test_gen_apple.py"], 1800)
+    return ("PASS" if t.returncode == 0 and "gen_apple: ok" in t.stdout else "FAIL"), " · ".join(l for l in t.stdout.splitlines() if ":" in l)[-600:]
+
+
 def m1():
-    return combine([("unit", m1_unit), ("generated", m1_generated)])
+    return combine([("unit", m1_unit), ("generated", m1_generated), ("spotbook", m1_spotbook), ("gen_apple", m1_genapple)])
 
 
 # ---------------------------------------------------------------- M2 actions in pnote (Linux and the Mac)
@@ -312,8 +340,9 @@ def mac_suite():
     (OUT / "g101-runs.txt").write_text(runs + "\n")  # (a file: MAC_ENV is comma-separated, the runs' JSON has commas)
     env = {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(canvas), "PNOTE_INTENT_RUNS_FILE": "{data}/g101-runs.txt", "PNOTE_SPOTQ": SPOT_WORD}
     steps = ["window:1440x900", "wait:6000",
-             f"activity:com.apple.corespotlightitem {ferry}", "wait:800",
-             f"activity:com.mojoui.pnote.note {page}", "wait:800",
+             f"activity:com.apple.corespotlightitem {scope_of(name)}:{ferry}", "wait:800",
+             f"activity:com.mojoui.pnote.note {scope_of(name)}:{page}", "wait:800",
+             f"activity:com.apple.corespotlightitem 12345:{page}", "wait:500",  # (another notes file's item: refused)
              f"act:open_note {{\"id\":{canvas}}}", "wait:800",
              "dropfile:drop={data}/g101-zebra.png", "wait:25000",  # (Vision's first request loads its model: 6 s wasn't enough, D-8952)
              'act:search_notes {"query":"zebra"}',
@@ -337,7 +366,7 @@ def mac_gate():
     return None
 
 
-def m3():
+def m3_main():
     g = mac_gate()
     if g:
         return g
@@ -372,24 +401,40 @@ def m3():
                     "Listing by Shortcuts/Spotlight/Siri themselves: see the report (M3 listing)")
 
 
-def m4():
+def m3_race():
+    """(review, D-8959) 400 in-process intent runs back to back with intents_listen between them, on the Mac."""
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    r = run(["scripts/mac-swift-test", "tests/test_intent_race.mojo", "intents data/Intents.swift", "--", "examples/pnote/Intents.swift"], 3600,
+            env=dict(os.environ, MAC_SSH=MAC_SSH, MAC_SSH_DIR=MAC_DIR, MAC_TEST_BUILD="1"))
+    out = r.stdout + r.stderr
+    (OUT / "mac-intent-race.log").write_text(out)
+    line = next((l for l in out.splitlines() if l.startswith("intent race: ") and "runs" in l), "")
+    return ("PASS" if "intent race: ok" in out and "exit 0" in out else "FAIL"), (line or tail(out, 400))
+
+
+def m4_main():
     g = mac_gate()
     if g:
         return g
     s, out = MAC, MAC["out"]
-    q = re.findall(r"^PNOTE SPOTQ: ids(.*)$", out, re.M)
-    idx = re.findall(r"^PNOTE SPOTLIGHT: (\d+) indexed$", out, re.M)
+    q = re.findall(rf"^PNOTE SPOTQ: {SPOT_WORD} ids(.*)$", out, re.M)
+    idx = re.findall(r"^PNOTE SPOTLIGHT: synced (notes-\d+): (.*)$", out, re.M)
+    scope = scope_of(s["name"])
+    other = re.search(r"^ACTION: Spotlight open_note .*12345:.*\"ok\":false", out, re.M)
     why = re.search(r"^PNOTE SPOTLIGHT: (.*)$", out, re.M)
     opened = f"PNOTE ACTION: opened {s['ferry']} for Spotlight" in out
     handoff = f"PNOTE ACTION: opened {s['page']} for Handoff" in out
     activity = re.search(r"^PNOTE ACTIVITY: com\.mojoui\.pnote\.note \| (.*)$", out, re.M)
-    cleared = re.search(r"^PNOTE SPOTLIGHT: (\d+) removed$", s.get("clear", ""), re.M)
+    cleared = re.search(r"^PNOTE SPOTLIGHT: (\d+) removed$", s.get("clear", ""), re.M) and f"notes-{scope}" in s.get("clear", "")
     if why and "indexing" not in why.group(1) and not idx:
         return "BLOCKED", "Spotlight: " + why.group(1)
     bad = []
-    if not idx:
-        bad.append("nothing indexed")
-    if not q or str(s["ferry"]) not in q[-1].split():
+    if not idx or any(d != f"notes-{scope}" for d, _ in idx):
+        bad.append(f"nothing indexed, or not in this notes file's own domain notes-{scope}: {idx}")
+    if not other:
+        bad.append("another notes file's Spotlight item wasn't refused")
+    if not q or f"{scope}:{s['ferry']}" not in q[-1].split():
         bad.append(f"Spotlight's index read back for “{SPOT_WORD}”: {q}")
     if not opened:
         bad.append("a Spotlight result (continueUserActivity, com.apple.corespotlightitem) didn't open its note")
@@ -399,9 +444,160 @@ def m4():
         bad.append(f"the scratch notes weren't taken out of Spotlight: {tail(s.get('clear', ''), 200)}")
     if bad:
         return "FAIL", "; ".join(bad) + " | " + tail(out, 300)
-    return "PASS", (f"{'+'.join(idx)} notes indexed in Core Spotlight; CSSearchQuery for “{SPOT_WORD}” read back id {s['ferry']} from the system index; "
-                    f"a Spotlight result's continueUserActivity opened note {s['ferry']}; a Handoff activity opened {s['page']}; the open note is the "
-                    f"current NSUserActivity ({activity.group(1)}); scratch items removed afterwards")
+    return "PASS", (f"synced into notes-{scope} ({'; '.join(x for _, x in idx)}); CSSearchQuery for “{SPOT_WORD}” read back {scope}:{s['ferry']} from the system index; "
+                    f"a Spotlight result's continueUserActivity opened note {s['ferry']}, another notes file's item refused; a Handoff activity opened {s['page']}; "
+                    f"the open note is the current NSUserActivity ({activity.group(1)}); this file's items removed afterwards")
+
+
+# ---------------------------------------------------------------- M4 reconcile (review, D-8957): locked and deleted notes leave Spotlight
+
+RWORDS = {"lock": "lockqx", "del": "delqx", "keep": "keepqx", "lock2": "lockzqx", "del2": "delzqx"}
+
+
+def spotq(out):
+    """The last answer per word: {word: [scoped ids]}."""
+    got = {}
+    for w, ids in re.findall(r"^PNOTE SPOTQ: (\w+) ids(.*)$", out, re.M):
+        got[w] = ids.split()
+    return got
+
+
+def mac_live(tag, steps, env, data, fetch, during=None):
+    """mac-ssh with `during(remote_stdout_text)` polled while the app runs: when it returns an SQL text, it is run once on the
+    Mac's copy of the notes file by /usr/bin/sqlite3 (another program writing it while pnote has it open). This ssh runs inside
+    mac-ssh's own run, which holds the Mac lock (D-8961)."""
+    sf = OUT / f"mac-{tag}.steps"
+    sf.write_text("\n".join(steps + ["quit"]) + "\n")
+    e = dict(os.environ, MAC_SSH=MAC_SSH, MAC_SSH_DIR=MAC_DIR, MAC_ENV=",".join(f"{k}={v}" for k, v in env.items()),
+             MAC_NOBUILD="1" if MAC_BUILT["done"] else "0", MAC_FETCH=fetch)
+    p = subprocess.Popen(["scripts/mac-ssh", "pnote", str(sf)] + [str(x) for x in data], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=e)
+    did = None
+    ssh = ["ssh", "-i", os.path.expanduser("~/.ssh/edx_mac"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", MAC_SSH]
+    t0 = time.time()
+    while p.poll() is None:
+        time.sleep(2)
+        if during and did is None and time.time() - t0 < 3000:
+            r = subprocess.run(ssh + [f"cat ~/{MAC_DIR}/stdout.txt 2>/dev/null"], capture_output=True, text=True, timeout=60)
+            sql = during(r.stdout)
+            if sql:
+                w = subprocess.run(ssh + [f"/usr/bin/sqlite3 ~/{MAC_DIR}/data/{data[0].name} \"{sql}\""], capture_output=True, text=True, timeout=60)
+                did = f"external write rc {w.returncode} {w.stdout}{w.stderr}".strip()
+                print("   " + did, flush=True)
+    said = p.stdout.read()
+    lines = said.strip().splitlines()
+    rep = ROOT / lines[-1] if lines else None
+    if p.returncode or not rep or not (rep / "stdout.txt").exists():
+        return "", None, f"mac-ssh exit {p.returncode}: {tail(said, 400)}", did
+    MAC_BUILT["done"] = True
+    out = (rep / "stdout.txt").read_text(errors="replace")
+    (OUT / f"mac-{tag}.log").write_text(out)
+    return out, rep, "", did
+
+
+def checkpoint(db):
+    con = sqlite3.connect(db)
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.close()
+    for x in ("-wal", "-shm"):
+        Path(str(db) + x).unlink(missing_ok=True)
+
+
+def m4_reconcile():
+    if build_linux():
+        return "FAIL", "the Linux pnote (it makes the scratch notes file) didn't build"
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    db, cfg, page, canvas, _ = seed("rec")
+    con = sqlite3.connect(db)
+    ids = {}
+    for k, w in RWORDS.items():
+        md = f"# {k}\n\nThe word {w} is only here."
+        cur = con.execute("INSERT INTO notes (resource_id, note_type, title, content, content_format) VALUES (?, 'page', ?, ?, 'page')",
+                          (f"res_rec_{k}", f"Note {k}", json.dumps({"version": 1, "markdown": md, "ink": {"marks": [], "drawings": []}})))
+        con.execute("INSERT INTO note_search (note_id, title, body) VALUES (?, ?, ?)", (cur.lastrowid, f"Note {k}", md))
+        ids[k] = cur.lastrowid
+    con.commit()
+    con.close()
+    name = "g101-rec.db"
+    shutil.copy(db, OUT / name)
+    scope = scope_of(name)
+    item = {k: f"{scope}:{v}" for k, v in ids.items()}
+    words = "|".join(RWORDS.values())
+    cfg_r = "{data}/cfg-rec-" + str(int(time.time()))  # (kept between R1 and R2: the book survives the restart)
+    fetch = f"{name} {name}-wal {name}-shm"
+    steps = ["window:1440x900", "wait:25000"]
+    # R1: indexed; then another program locks one note and deletes another while pnote runs
+    sql1 = (f"UPDATE notes SET secure = 1, revision = revision + 1 WHERE id = {ids['lock']}; DELETE FROM note_search WHERE note_id = {ids['del']}; "
+            f"DELETE FROM notes WHERE id = {ids['del']}; UPDATE workspace_state SET sequence = sequence + 1 WHERE id = 1;")
+    def during(text):
+        return sql1 if re.search(rf"^PNOTE SPOTQ: keepqx ids .*{re.escape(item['keep'])}", text, re.M) else None
+    out1, rep1, e, did = mac_live("rec1", steps, {"PNOTE_DB": "{data}/" + name, "OMX_CONFIG": cfg_r, "PNOTE_FIRST": str(page), "PNOTE_SPOTQ": words}, [OUT / name], fetch, during)
+    if e:
+        return "FAIL", "R1: " + e
+    first = {}
+    for w, got in re.findall(r"^PNOTE SPOTQ: (\w+) ids(.*)$", out1, re.M):
+        first.setdefault(w, got.split())
+    last1 = spotq(out1)
+    bad = []
+    if not did or "rc 0" not in did:
+        bad.append(f"R1: the outside write didn't happen ({did})")
+    for k in RWORDS:
+        if item[k] not in first.get(RWORDS[k], []):
+            bad.append(f"R1: {k} wasn't in the index at first ({first.get(RWORDS[k])})")
+    if item["lock"] in last1.get("lockqx", ["?"]) or item["del"] in last1.get("delqx", ["?"]) or item["keep"] not in last1.get("keepqx", []):
+        bad.append(f"R1 after the outside write: lockqx {last1.get('lockqx')}, delqx {last1.get('delqx')}, keepqx {last1.get('keepqx')}")
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(out1, 400)
+    # between sessions: another program locks one more note and deletes one more while pnote is closed
+    got = rep1 / "out" / name
+    for x in ("-wal", "-shm"):
+        if (rep1 / "out" / (name + x)).exists():
+            shutil.copy(rep1 / "out" / (name + x), OUT / (name + x))
+    shutil.copy(got, OUT / name)
+    con = sqlite3.connect(OUT / name)
+    con.execute("UPDATE notes SET secure = 1, revision = revision + 1 WHERE id = ?", (ids["lock2"],))
+    con.execute("DELETE FROM note_search WHERE note_id = ?", (ids["del2"],))
+    con.execute("DELETE FROM notes WHERE id = ?", (ids["del2"],))
+    con.commit()
+    con.close()
+    checkpoint(OUT / name)
+    out2, rep2, e, _ = mac_live("rec2", steps, {"PNOTE_DB": "{data}/" + name, "OMX_CONFIG": cfg_r, "PNOTE_FIRST": str(page), "PNOTE_SPOTQ": words}, [OUT / name], fetch)
+    if e:
+        return "FAIL", "R2: " + e
+    last2 = spotq(out2)
+    if "the book of last time" not in out2:
+        bad.append("R2 didn't read its book")
+    for k, w in [("lock", "lockqx"), ("del", "delqx"), ("lock2", "lockzqx"), ("del2", "delzqx")]:
+        if item[k] in last2.get(w, ["?"]):
+            bad.append(f"R2: {k} still in Spotlight ({last2.get(w)})")
+    if item["keep"] not in last2.get("keepqx", []):
+        bad.append(f"R2: keep isn't in Spotlight ({last2.get('keepqx')})")
+    # a lost book (a fresh settings folder): another program deleted the kept note while pnote was closed; the domain is wiped
+    shutil.copy(rep2 / "out" / name, OUT / name)
+    for x in ("-wal", "-shm"):
+        if (rep2 / "out" / (name + x)).exists():
+            shutil.copy(rep2 / "out" / (name + x), OUT / (name + x))
+    con = sqlite3.connect(OUT / name)
+    con.execute("DELETE FROM note_search WHERE note_id = ?", (ids["keep"],))
+    con.execute("DELETE FROM notes WHERE id = ?", (ids["keep"],))
+    con.commit()
+    con.close()
+    checkpoint(OUT / name)
+    out3, rep3, e, _ = mac_live("rec3", steps, {"PNOTE_DB": "{data}/" + name, "OMX_CONFIG": cfg_r + "-fresh", "PNOTE_FIRST": str(page), "PNOTE_SPOTQ": words}, [OUT / name], fetch)
+    if e:
+        return "FAIL", "R3: " + e
+    last3 = spotq(out3)
+    if "no book: the domain is wiped first" not in out3 or not re.search(r"^PNOTE SPOTLIGHT: synced notes-\d+: wiped", out3, re.M):
+        bad.append("R3 didn't wipe its domain")
+    for k, w in RWORDS.items():
+        if item[k] in last3.get(w, ["?"]):
+            bad.append(f"R3: {k} still in Spotlight ({last3.get(w)})")
+    clear, _, ce, _ = mac_run("rec-clear", ["wait:4000"], {"PNOTE_DB": "{data}/" + name, "PNOTE_SPOTLIGHT": "clear"}, [OUT / name])
+    if bad:
+        return "FAIL", "; ".join(bad) + " | " + tail(out3, 300)
+    return "PASS", (f"in notes-{scope}: R1 all five indexed, then another program locked one and deleted one while pnote ran: both gone, the kept one "
+                    f"still found; R2 (restart, book read back) after one more locked and one more deleted while closed: both gone, kept still found; "
+                    f"R3 (no book) after the kept one was deleted while closed: domain wiped, none of the five found; cleared after")
 
 
 def m5():
@@ -594,6 +790,14 @@ def guard_mac():
 
 def guard():
     return combine([("typing-linux", guard_linux), ("typing-mac", guard_mac)])
+
+
+def m3():
+    return combine([("main", m3_main), ("race", m3_race)])
+
+
+def m4():
+    return combine([("main", m4_main), ("reconcile", m4_reconcile)])
 
 
 MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "M7": m7, "M8": m8, "GUARD": guard}

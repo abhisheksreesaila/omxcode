@@ -157,3 +157,22 @@ struct PictureReader(Movable):
             self.now = picture_text(self.paths.pop(0))
             self.started_ns = now_ns()
         return landed
+
+
+def media_names(content: String) -> List[String]:
+    """The picture names a document holds ("media/<sha256>.<ext>" → "<sha256>.<ext>", each once, as apps that store pictures
+    by hash write them): what its pictures are, read from the document itself (goal 101, D-8960: never a scan of every picture)."""
+    var out = List[String]()
+    var at = content.find("media/")
+    var b = content.as_bytes()
+    while at >= 0:
+        var k = at + 6
+        var start = k
+        while k < len(b) and k - start < 80 and ((b[k] >= 48 and b[k] <= 57) or (b[k] >= 97 and b[k] <= 122) or (b[k] >= 65 and b[k] <= 90) or b[k] == 46):
+            k += 1
+        if k - start > 64:
+            var name = String(content[byte=start:k])
+            if name not in out:
+                out.append(name)
+        at = content.find("media/", k)
+    return out^

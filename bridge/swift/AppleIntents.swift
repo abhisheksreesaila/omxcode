@@ -47,9 +47,28 @@ public func omxIntentAsk(_ kind: String, _ text: String, timeout: Double = 10) a
 }
 
 /// The app's file registers how to perform each of its intents in-process (for omx_intent_run), and each perform() keeps
-/// its last answer here (an IntentResult's value can't be read back).
+/// its last answer here (an IntentResult's value can't be read back). (goal 101, D-8959) Written once, by
+/// omxIntentsRegisterOnce under the inbox's lock (the app's omxIntentsRegister writes it there), read only under that lock:
+/// omx_intent_run looks its runner up before its Task starts and the Task holds the closure, never the dictionary.
 public var omxIntentRunners: [String: (String) async -> String] = [:]
 var intentLast: [String: String] = [:]
+var intentsRegistered = false
+
+/// The app's runners, registered the first time anything asks (later calls do nothing).
+func omxIntentsRegisterOnce() {
+    intentInbox.lock.withLock {
+        if !intentsRegistered {
+            omxIntentsRegister()
+            intentsRegistered = true
+        }
+    }
+}
+
+/// The runner for an intent kind, read under the lock (nil: the app has none).
+func omxIntentRunner(_ kind: String) -> ((String) async -> String)? {
+    omxIntentsRegisterOnce()
+    return intentInbox.lock.withLock { omxIntentRunners[kind] }
+}
 
 /// perform() keeps its answer for omx_intent_run (perform() calls may run at once: under the inbox's lock).
 public func omxIntentKeep(_ kind: String, _ answer: String) {
@@ -77,7 +96,7 @@ public func omxArgsFrom(_ s: String) -> [String: Any] {
 @_cdecl("omx_intents_listen")
 public func omx_intents_listen(_ on: Int) -> Int {
     intentInbox.lock.lock(); intentInbox.listening = on != 0; intentInbox.lock.unlock()
-    omxIntentsRegister()
+    omxIntentsRegisterOnce()
     return 0
 }
 
@@ -105,9 +124,9 @@ public func omx_intent_reply(_ id: Int, _ p: Int, _ n: Int) -> Int {
 @_cdecl("omx_intent_run")
 public func omx_intent_run(_ k: Int, _ kl: Int, _ t: Int, _ tl: Int) -> Int {
     let kind = omxString(k, kl), text = omxString(t, tl)
-    omxIntentsRegister()
+    let runner = omxIntentRunner(kind)  // (looked up here, on the caller's thread; the Task captures the closure: D-8959)
     return omxStart { s in
-        guard let run = omxIntentRunners[kind] else {
+        guard let run = runner else {
             s.push(EV_ERROR, "this app has no intent '\(kind)'")
             return
         }

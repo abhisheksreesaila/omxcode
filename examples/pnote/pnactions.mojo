@@ -29,7 +29,8 @@ def pnote_actions() -> Actions:
               .returns_json().say("Search notes in {app}").symbol("magnifyingglass"))
         a.add(Action("open_note", "Open note", "Opens a note in Personal Note, found by its title or its number.")
               .text("title", "Title", "Words of the note's title", required=False)
-              .integer("id", "Number", "The note's number (as Spotlight and Handoff give it)", required=False)
+              .integer("id", "Number", "The note's number", required=False)
+              .text("item", "Item", "The note as Spotlight and Handoff name it (\"<notes file>:<number>\")", required=False)
               .opens_app().say("Open a note in {app}").symbol("doc.text"))
         a.add(Action("new_note", "New note", "Opens a new canvas note in Personal Note.")
               .changes_data().opens_app().in_dock().say("Make a new note in {app}").symbol("square.and.pencil"))
@@ -44,6 +45,6 @@ def pnote_actions() -> Actions:
     a.selection_param = "text"
     a.selection_title = "New Personal Note from Selection"
     a.opener = "open_note"
-    a.opener_param = "id"
+    a.opener_param = "item"
     a.activity = ACTIVITY
     return a^

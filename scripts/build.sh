@@ -243,6 +243,9 @@ plist_extra() {  # plist_extra <Info.plist>: examples/$EX/Info.extra.plist's lin
 
 build_mac() {
   local out="build/$EX/mac"; mkdir -p "$out"
+  if [ -f "examples/$EX/gen_apple.mojo" ]; then  # (goal 101, D-8958: its App Intents and Info.plist lines must match its action registry)
+    GEN_APPLE_NOLOCK=1 bash scripts/gen_apple.sh "$EX" --check || { echo "== Mac ($EX): examples/$EX's Apple files don't match its actions: run scripts/gen_apple.sh $EX"; exit 1; }
+  fi
   local app="$out/$NAME.app"
   # MOJOUI_DEBUG=1: a debug build, as on Linux (D-679): each widget's WKWebView inspectable from Safari's Develop menu,
   # bundles with source maps; release builds (the default) have neither
