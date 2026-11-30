@@ -47,9 +47,9 @@ from mojoui.embed import is_web_url
 from mojoui.webcomponent import is_widget_tag
 from mojoui.json import json_string
 from mojoui.view import NO_MSG, HOLD_MS, is_file_saver
-from mojoui.view import FIELD_SECRET
+from mojoui.view import FIELD_SECRET, CANVAS_TAPS
 from mojoui.view import PASTE_FILE
-from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE
+from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
 from mojoui.libc import getpid as _getpid
 from mojoui.hosts.gtk_webview import (
     WebViews, Inbound, webviews_at, start as webviews_start, new_view, send as webview_send, probe as webview_probe, drop as webview_drop,
@@ -948,6 +948,8 @@ struct GtkHost[A: App](Movable):
     var picker_node: Int  # the FilePicker whose dialog is open
     var picker_msg: Int  # its on_pick / on_save message (the answer goes by message: a rebuild meanwhile may renumber nodes)
     var ask_msg: Int  # (goal 82) the last system ask's answer message (the test step answer: answers it)
+    var soon_msgs: List[Int]  # (goal 92) answers known at once (a copy, a dry open, a reminder refused, share's "shown"), given on the
+    var soon_texts: List[String]  # next idle turn: asks run before apply() has applied its change, so an answer now re-entered it
     var print_msg: Int  # a print dialog's answer message
     var editor_node: Int  # (its node there)
     var fx_source: Int  # the GLib timeout that next polls the runtime's effects (HTTP replies, timers; 0: none)
@@ -1159,6 +1161,8 @@ struct GtkHost[A: App](Movable):
         self.picker_node = -1
         self.picker_msg = 0
         self.ask_msg = 0
+        self.soon_msgs = List[Int]()
+        self.soon_texts = List[String]()
         self.print_msg = 0
         self.editor_node = -1
         self.fx_source = 0
@@ -1967,10 +1971,12 @@ struct GtkHost[A: App](Movable):
             connect_any(drag, "drag-update", on_drag_update[Self.A], self_addr)
             connect_any(drag, "drag-end", on_drag_end[Self.A], self_addr)
             external_call["gtk_widget_add_controller", NoneType](pw, drag)
-            var scroll = external_call["gtk_event_controller_scroll_new", Int](c_int(3 if node.spacing == 1 else 1))  # both axes when it pans, else vertical
-            set_index(scroll, ci)
-            connect_any(scroll, "scroll", on_scroll[Self.A], self_addr)
-            external_call["gtk_widget_add_controller", NoneType](pw, scroll)
+            var scroll = 0
+            if node.spacing != CANVAS_TAPS:  # (goal 92: Canvas(taps=True): the wheel scrolls the page that holds it)
+                scroll = external_call["gtk_event_controller_scroll_new", Int](c_int(3 if node.spacing == 1 else 1))  # both axes when it pans, else vertical
+                set_index(scroll, ci)
+                connect_any(scroll, "scroll", on_scroll[Self.A], self_addr)
+                external_call["gtk_widget_add_controller", NoneType](pw, scroll)
             var motion = external_call["gtk_event_controller_motion_new", Int]()
             set_index(motion, ci)
             connect_any(motion, "motion", on_motion[Self.A], self_addr)
@@ -1979,11 +1985,13 @@ struct GtkHost[A: App](Movable):
             external_call["gtk_widget_add_controller", NoneType](pw, motion)  # (on the snap box, as the canvas's other controllers: goal 79)
             if node.cursor != "":
                 external_call["gtk_widget_set_cursor_from_name", NoneType](w, node.cursor.as_c_string_span())
-            var pinch = external_call["gtk_gesture_zoom_new", Int]()
-            set_index(pinch, ci)
-            connect3(pinch, "begin", on_pinch_begin[Self.A], self_addr)
-            connect_any(pinch, "scale-changed", on_pinch[Self.A], self_addr)
-            external_call["gtk_widget_add_controller", NoneType](pw, pinch)
+            var pinch = 0
+            if node.spacing != CANVAS_TAPS:  # (taps only: never a zoom)
+                pinch = external_call["gtk_gesture_zoom_new", Int]()
+                set_index(pinch, ci)
+                connect3(pinch, "begin", on_pinch_begin[Self.A], self_addr)
+                connect_any(pinch, "scale-changed", on_pinch[Self.A], self_addr)
+                external_call["gtk_widget_add_controller", NoneType](pw, pinch)
             var click = external_call["gtk_gesture_click_new", Int]()
             set_index(click, ci)
             connect_any(click, "released", on_click_released[Self.A], self_addr)
@@ -5309,7 +5317,7 @@ struct GtkHost[A: App](Movable):
         """(goal 82) A system ask (mojoui.systemask) with GTK's own dialogs: GtkFileDialog (pick, save), GtkPrintDialog printing
         the PDF file (print), GtkFileLauncher showing the file in the file manager (share: Linux has no share sheet), full
         screen. Prints `ASK: <kind> <title>`; MOJOUI_ASK_DRY=1 opens nothing (the test step answer: answers)."""
-        print("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""), flush=True)
+        print("ASK: " + a.line(), flush=True)
         if a.msg != 0:
             self.ask_msg = a.msg
         if a.kind == ASK_FULLSCREEN:
@@ -5320,7 +5328,31 @@ struct GtkHost[A: App](Movable):
             return
         if a.kind == ASK_LOCATE:  # (goal 89: no desktop location service here, GeoClue is out of scope: the app hears why;
             # MOJOUI_TEST_LOCATION is answered by the Runtime before an ask reaches a host)
-            self.answer(a.msg, "no location service on this desktop (MOJOUI_TEST_LOCATION=lat,lon gives one)", self_addr)
+            self.answer_soon(a.msg, "no location service on this desktop (MOJOUI_TEST_LOCATION=lat,lon gives one)", self_addr)
+            return
+        if a.kind == ASK_COPY:  # (goal 92: the display's clipboard)
+            var display = external_call["gdk_display_get_default", Int]()
+            var t = a.title
+            external_call["gdk_clipboard_set_text", NoneType](external_call["gdk_display_get_clipboard", Int](display), t.as_c_string_span())
+            _ = t
+            self.clip_text = a.title
+            self.answer_soon(a.msg, "copied", self_addr)
+            return
+        if a.kind == ASK_NOTIFY or a.kind == ASK_UNNOTIFY:  # (goal 92: reminders are kept by a phone; a desktop window says so)
+            self.answer_soon(a.msg, "not kept on this desktop: the phone app schedules reminders", self_addr)
+            return
+        if a.kind == ASK_OPEN_URL:  # (goal 92: GtkUriLauncher, the desktop's own opener; a geo: link opens OpenStreetMap)
+            var link = maps_link(a.title, False)
+            if getenv("MOJOUI_ASK_DRY") == "1" or getenv("MOJOUI_TEST") != "":  # (a check never opens the owner's browser)
+                print("OPEN_URL: dry " + link, flush=True)
+                self.answer_soon(a.msg, "opened (dry run)", self_addr)
+                return
+            var launcher = external_call["gtk_uri_launcher_new", Int](link.as_c_string_span())
+            external_call["gtk_uri_launcher_launch", NoneType](launcher, self.window, 0, 0, 0)
+            external_call["g_object_unref", NoneType](launcher)
+            _ = link
+            print("OPEN_URL: asked " + link, flush=True)
+            self.answer_soon(a.msg, "opened", self_addr)
             return
         if getenv("MOJOUI_ASK_DRY") == "1":
             return
@@ -5355,7 +5387,17 @@ struct GtkHost[A: App](Movable):
             var launcher = external_call["gtk_file_launcher_new", Int](file)
             external_call["gtk_file_launcher_open_containing_folder", NoneType](launcher, self.window, 0, 0, 0)
             external_call["g_object_unref", NoneType](file)
-            self.answer(a.msg, "shown", self_addr)
+            self.answer_soon(a.msg, "shown", self_addr)
+
+    def answer_soon(mut self, msg: Int, text: String, self_addr: Int):
+        """(goal 92) An answer known at once, given on the next idle turn (on_idle_answers), never inside the ask: asks run before
+        apply() applies the change that made them, so an answer now came in under it."""
+        if msg == 0:
+            return
+        self.soon_msgs.append(msg)
+        self.soon_texts.append(text)
+        if len(self.soon_msgs) == 1:
+            _ = external_call["g_idle_add_full", c_uint](c_int(200), on_idle_answers[Self.A], self_addr, Int(0))  # G_PRIORITY_DEFAULT_IDLE: after a waiting rebuild
 
     def answer(mut self, msg: Int, text: String, self_addr: Int):
         """A message with a path from outside the widgets (a file dialog's answer, a dropped file): to update() now, or,
@@ -5741,6 +5783,18 @@ def on_loop_poll(fds: Int, n: c_uint, timeout: c_int) abi("C") -> c_int:
     var r = external_call["g_poll", c_int](fds, n, timeout)
     loop_wakes(marks)
     return r
+
+
+def on_idle_answers[A: App](host_addr: Int) abi("C") -> c_int:
+    """(goal 92) The answers answer_soon kept, in order (each through answer(), which holds it while a rebuild still waits)."""
+    var host = host_at[A](host_addr)
+    var msgs = host[].soon_msgs.copy()
+    var texts = host[].soon_texts.copy()
+    host[].soon_msgs = List[Int]()
+    host[].soon_texts = List[String]()
+    for k in range(len(msgs)):
+        host[].answer(msgs[k], texts[k], host_addr)
+    return 0
 
 
 def on_idle_partial[A: App](host_addr: Int) abi("C") -> c_int:
@@ -9939,6 +9993,21 @@ def run_step[A: App](host_addr: Int, step: String):
             if is_free(host[].rt.shown.nodes[host[].boards[k].board].text):
                 board_wheel_zoom[A](host, host[].boards[k].drag, Float64(to_int(rest)), host_addr)
                 break
+    elif verb == "pagescroll":  # pagescroll:<points|now>: the first Scroll's page moved down that far (now: left where it is) (goal 92: "SCROLL: at <keep name> y=<value> max=<upper - page>")
+        var si = -1
+        for k in range(len(host[].rt.shown.nodes)):
+            if host[].rt.shown.nodes[k].kind == SCROLL and (si < 0 or (host[].rt.shown.nodes[si].hint == "" and host[].rt.shown.nodes[k].hint != "")):
+                si = k
+        if si < 0 or host[].widgets[si] == 0:
+            print("SCROLL: none", flush=True)
+            return
+        var adj = external_call["gtk_scrolled_window_get_vadjustment", Int](host[].widgets[si])
+        if rest != "now":
+            external_call["gtk_adjustment_set_value", NoneType](adj, Float64(to_int(rest)))
+            for _ in range(10):
+                settle()
+        var top = external_call["gtk_adjustment_get_upper", Float64](adj) - external_call["gtk_adjustment_get_page_size", Float64](adj)
+        print("SCROLL: at " + host[].rt.shown.nodes[si].hint + " y=" + String(Int(external_call["gtk_adjustment_get_value", Float64](adj) + 0.5)) + " max=" + String(Int(top + 0.5)), flush=True)
     elif verb == "boardscrollx":  # boardscrollx:<points|end|now>: the Board's page scrolled sideways ("BOARDSCROLLX: value of upper, page")
         pump()
         for sc in host[].board_scrollers:

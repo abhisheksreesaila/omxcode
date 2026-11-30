@@ -405,7 +405,7 @@ def web_asks[A: App](handle: Int) -> String:
     var out = String("[")
     var n = 0
     for a in session_at[A](handle)[].take_asks():
-        out += ("," if n > 0 else "") + '{"kind": ' + json_string(a.kind_name()) + ', "title": ' + json_string(a.title) + ', "path": ' + json_string(a.path) + ', "msg": ' + String(a.msg) + "}"
+        out += ("," if n > 0 else "") + '{"kind": ' + json_string(a.kind_name()) + ', "title": ' + json_string(a.title) + ', "path": ' + json_string(a.path) + ', "msg": ' + String(a.msg) + ', "line": ' + json_string(a.line()) + "}"
         n += 1
     return out + "]"
 

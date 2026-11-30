@@ -351,6 +351,17 @@ def sf_symbol(name: String) -> String:
     if name == "utensils": return "fork.knife"
     if name == "landmark": return "building.columns"
     if name == "clock": return "clock"
+    if name == "external-link": return "arrow.up.right.square"  # (goal 92: the Pocket Companion v1.1's actions)
+    if name == "wallet": return "wallet.pass"
+    if name == "navigation": return "arrow.triangle.turn.up.right.diamond"
+    if name == "phone": return "phone"
+    if name == "bell": return "bell"
+    if name == "trash-2": return "trash"
+    if name == "undo-2": return "arrow.uturn.backward"
+    if name == "zoom-in": return "plus.magnifyingglass"
+    if name == "maximize": return "arrow.up.left.and.arrow.down.right"
+    if name == "cloud-off": return "icloud.slash"
+    if name == "snowflake": return "snowflake"
     return "questionmark.square.dashed"
 
 

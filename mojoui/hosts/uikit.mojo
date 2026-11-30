@@ -11,7 +11,7 @@ from std.ffi import external_call, c_int
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 
-from mojoui.view import FIELD_SECRET
+from mojoui.view import FIELD_SECRET, CANVAS_TAPS
 from mojoui.view import (
     TEXT, BUTTON, VSTACK, HSTACK, SPACER, FIELD, TOGGLE, DROPDOWN, SLIDER, PROGRESS, DIVIDER, SCROLL, IMAGE,
     SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, BOARD, OVERLAY,
@@ -28,7 +28,7 @@ from mojoui.png import encode_png
 from mojoui.app import App, Event, Runtime
 from mojoui.canvas import Surface
 from mojoui.clock import now_ns
-from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN, ASK_LOCATE
+from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
 from mojoui.location import Fix
 from mojoui.hold import CANCEL
 from mojoui.devicefile import write_file
@@ -191,6 +191,19 @@ struct UIKitHost[A: App](Movable):
     var look: Look  # (goal 90) the theme's type scale and surfaces: a tagged view paints its role, as GTK, the web and the Mac do
     var parents: List[Int]  # each node's parent (-1: the root): the type a label inherits from a role around it
     var rounds: List[Tuple[Int, Int]]  # (view, its role's corner radius): clamped to half the laid-out size (a pill's 999)
+    var made: Int  # (goal 92) an NSMutableArray holding the views this screen's build made (+1 each, from new/alloc): it lets them go on
+    # the run-loop turn after the next screen replaces this one, never during a control's own action (owned())
+    var keep_scroll: Int  # (goal 92) the Scroll(keep=…) on screen (0: none) and its name: the next screen keeps its place under the same name
+    var keep_key: String
+    var notify_center: Int  # (goal 92) UNUserNotificationCenter once UserNotifications is loaded (0: not yet)
+    var notify_state: Int  # 0 never asked, 1 asking the person, 2 allowed, 3 refused
+    var notify_queue: List[SystemAsk]  # notify asks waiting for the person's answer, and when each was asked (its delay counts from then)
+    var notify_queued_ns: List[Int]
+    var notify_auth: Int  # blocks made once: the permission's answer, a request added, the pending list (goal 92)
+    var notify_added: Int
+    var notify_pending: Int
+    var open_block: Int  # openURL:'s completion (answers open_msg)
+    var open_msg: Int
 
     def __init__(out self):
         Self.A.init_shared()
@@ -238,6 +251,28 @@ struct UIKitHost[A: App](Movable):
         self.look = theme.look.copy()
         self.parents = List[Int]()
         self.rounds = List[Tuple[Int, Int]]()
+        self.made = 0
+        self.keep_scroll = 0
+        self.keep_key = ""
+        self.notify_center = 0
+        self.notify_state = 0
+        self.notify_queue = List[SystemAsk]()
+        self.notify_queued_ns = List[Int]()
+        self.notify_auth = 0
+        self.notify_added = 0
+        self.notify_pending = 0
+        self.open_block = 0
+        self.open_msg = 0
+
+    def owned(self, obj: Int) -> Int:
+        """(goal 92) A view, recognizer or interaction this screen's build made with new/alloc (+1): `made` takes that reference and
+        lets it go when the next screen has replaced this one, a run-loop turn later (show()). While it's on screen its superview
+        holds it too. Before goal 92 nothing let it go: every rebuild kept a whole screen alive, its canvases' pictures included."""
+        if obj == 0 or self.made == 0:
+            return obj
+        _ = msg(self.made, "addObject:", obj)
+        _ = msg(obj, "release")
+        return obj
 
     def ink(self) -> Int:
         return ui_color(self.pal.ink) if self.skinned else msg(cls("UIColor"), "labelColor")
@@ -280,7 +315,7 @@ struct UIKitHost[A: App](Movable):
 
     def item_rows(mut self, children: List[Int], self_addr: Int) -> Int:
         """A context menu's or submenu's items as a column of plain buttons (what a popover shows, D-158)."""
-        var column = new("UIStackView")
+        var column = self.owned(new("UIStackView"))
         _ = msg(column, "setAxis:", 1)
         _ = msg(column, "setAlignment:", 0)  # fill
         _ = msg(column, "setSpacing:", Float64(2))
@@ -289,13 +324,13 @@ struct UIKitHost[A: App](Movable):
             if n.kind != ITEM:
                 continue
             if n.style == 1:
-                var sep = new("UIView")
+                var sep = self.owned(new("UIView"))
                 _ = msg(sep, "setBackgroundColor:", ui_color(self.pal.line) if self.skinned else msg(cls("UIColor"), "separatorColor"))
                 constrain(sep, "heightAnchor", Float64(1))
                 _ = msg(column, "addArrangedSubview:", sep)
                 continue
             if n.style == 2:
-                var head = label(n.text, CAPTION)
+                var head = self.owned(label(n.text, CAPTION))
                 _ = msg(head, "setTextAlignment:", 0)
                 _ = msg(column, "addArrangedSubview:", head)
                 continue
@@ -328,7 +363,7 @@ struct UIKitHost[A: App](Movable):
     def floating_controller(mut self, i: Int, content: Int, self_addr: Int):
         """Presents `content` for node i on the next run-loop turn: a popover for MENU (context) and POPOVER, a form
         sheet for DIALOG. One floats at a time; the previous one goes."""
-        var vc = new("UIViewController")
+        var vc = self.owned(new("UIViewController"))
         var view = msg(vc, "view")
         _ = msg(view, "setBackgroundColor:", ui_color(self.pal.card) if self.skinned else msg(cls("UIColor"), "systemBackgroundColor"))
         _ = msg(content, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
@@ -460,7 +495,7 @@ struct UIKitHost[A: App](Movable):
             var color = sf.line_top if edge == 0 else sf.line_bottom
             if color == 0:
                 continue
-            var hair = new("UIView")
+            var hair = self.owned(new("UIView"))
             _ = msg(hair, "setBackgroundColor:", ui_rgba(color))
             _ = msg(hair, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
             _ = msg(w, "addSubview:", hair)
@@ -567,7 +602,7 @@ struct UIKitHost[A: App](Movable):
         var w: Int
         var shown: Int  # what goes into the parent (usually w itself)
         if node.kind == TEXT or node.kind == PARAGRAPH:  # (a Paragraph: its plain words in a wrapping label; its runs' looks: not yet)
-            w = label(node.text, node.style)
+            w = self.owned(label(node.text, node.style))
             if self.skinned and not self.look.is_none():  # (goal 90: the look's type scale and the roles around it)
                 self.style_label(w, i, node.style)
             elif self.skinned:
@@ -593,7 +628,7 @@ struct UIKitHost[A: App](Movable):
                 if max(self.look.surfaces[own].radius_top, self.look.surfaces[own].radius_bottom) >= 100:  # (a pill's words: one line, never squeezed)
                     _ = msg(w, "setNumberOfLines:", 1)
                     _ = msg(w, "setContentCompressionResistancePriority:forAxis:", Float32(1000), 0)
-                var box = new("UIStackView")
+                var box = self.owned(new("UIStackView"))
                 _ = msg(box, "setAxis:", 0)
                 _ = msg(box, "setAlignment:", 3)
                 _ = msg(box, "addArrangedSubview:", w)
@@ -609,7 +644,7 @@ struct UIKitHost[A: App](Movable):
             self.wire(w, i, self_addr, "tap:", TOUCH_UP_INSIDE)
             shown = w
         elif node.kind == FIELD:
-            w = new("UITextField")
+            w = self.owned(new("UITextField"))
             _ = msg(w, "setBorderStyle:", 3)  # rounded rect
             _ = msg(w, "setText:", ns_string(node.text))
             _ = msg(w, "setPlaceholder:", ns_string(node.hint))
@@ -629,14 +664,14 @@ struct UIKitHost[A: App](Movable):
             self.wire(w, i, self_addr, "check:", TOUCH_UP_INSIDE)
             shown = w
         elif node.kind == TOGGLE:
-            w = new("UISwitch")
+            w = self.owned(new("UISwitch"))
             _ = msg(w, "setOn:animated:", node.value, 0)
             if self.skinned:
                 _ = msg(w, "setOnTintColor:", self.accent())
             self.wire(w, i, self_addr, "toggle:", VALUE_CHANGED)
-            var text = label(node.text, 0)
+            var text = self.owned(label(node.text, 0))
             self.extras[i] = text
-            shown = new("UIStackView")  # [label  switch]
+            shown = self.owned(new("UIStackView"))  # [label  switch]
             _ = msg(shown, "setAxis:", 0)
             _ = msg(shown, "setAlignment:", 3)  # centre
             _ = msg(shown, "setSpacing:", Float64(12))
@@ -651,7 +686,7 @@ struct UIKitHost[A: App](Movable):
             _ = msg(w, "setChangesSelectionAsPrimaryAction:", 1)  # shows the chosen option, with a checkmark
             shown = w
         elif node.kind == SLIDER:
-            w = new("UISlider")
+            w = self.owned(new("UISlider"))
             _ = msg(w, "setMinimumValue:", Float32(0))
             _ = msg(w, "setMaximumValue:", Float32(100))
             _ = msg(w, "setValue:animated:", Float32(node.value), 0)
@@ -660,7 +695,7 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "widthAnchor", Float64(260))
             shown = w
         elif node.kind == PROGRESS:
-            w = msg(msg(cls("UIProgressView"), "alloc"), "initWithProgressViewStyle:", 0)
+            w = self.owned(msg(msg(cls("UIProgressView"), "alloc"), "initWithProgressViewStyle:", 0))
             _ = msg(w, "setProgress:animated:", Float32(node.value) / 100.0, 0)
             if self.skinned:  # (the theme's: the accent on its line)
                 _ = msg(w, "setProgressTintColor:", ui_color(self.pal.accent))
@@ -669,7 +704,7 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "widthAnchor", Float64(260))
             shown = w
         elif node.kind == DIVIDER:
-            w = new("UIView")
+            w = self.owned(new("UIView"))
             _ = msg(w, "setBackgroundColor:", msg(cls("UIColor"), "separatorColor"))
             if not sized:  # (the app sized it: its settings decide)
                 prefer(w, "widthAnchor", Float64(280))
@@ -679,7 +714,7 @@ struct UIKitHost[A: App](Movable):
         elif node.kind == CANVAS:
             # A MojoCanvasView (a UIImageView) showing the app's pixels, with UIKit's own
             # pan, pinch and tap recognisers calling back into it.
-            w = new("MojoCanvasView")
+            w = self.owned(new("MojoCanvasView"))
             _ = msg(w, "setContentMode:", 0)  # scale to fill: the pixels match its size
             _ = msg(w, "setUserInteractionEnabled:", 0 if node.size == 2 else 1)  # image views ignore touches by default; a .passthrough() canvas keeps ignoring them: they go to what is under it (D-7893)
             # (.see_through(), size 3: touches on, and an image view keeps the picture's alpha anyway; not run)
@@ -693,7 +728,9 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "heightAnchor", Float64(240))
             for kind in [("UIPanGestureRecognizer", "canvasPan:"), ("UIPinchGestureRecognizer", "canvasPinch:"), ("UITapGestureRecognizer", "canvasTap:"),
                          ("UITapGestureRecognizer", "canvasDouble:"), ("UITapGestureRecognizer", "canvasSecondary:"), ("UILongPressGestureRecognizer", "canvasLongPress:")]:
-                var r = msg(msg(cls(kind[0]), "alloc"), "initWithTarget:action:", w, sel(kind[1]))
+                if node.spacing == CANVAS_TAPS and kind[1] != "canvasTap:":  # (goal 92: Canvas(taps=True): no pan or pinch to win over the scroll view
+                    continue  # holding it; touchesBegan/Ended/Cancelled still bring PRESS, RELEASE and CANCEL)
+                var r = self.owned(msg(msg(cls(kind[0]), "alloc"), "initWithTarget:action:", w, sel(kind[1])))
                 if kind[0] == "UIPanGestureRecognizer":
                     _ = msg(r, "setMaximumNumberOfTouches:", 1)  # two fingers are a pinch, not a pan
                 elif kind[1] == "canvasTap:":
@@ -709,7 +746,7 @@ struct UIKitHost[A: App](Movable):
             self.canvases.append(AppleCanvas(i, w))
             shown = w
         elif node.kind == IMAGE:
-            w = msg(msg(cls("UIImageView"), "alloc"), "initWithImage:", ui_image(node.pixels, node.spacing, node.size))
+            w = self.owned(msg(msg(cls("UIImageView"), "alloc"), "initWithImage:", ui_image(node.pixels, node.spacing, node.size)))
             _ = msg(w, "setContentMode:", 1)  # scale aspect fit
             # At most its pixel width (shrinks on narrow screens), always its own aspect ratio.
             var most = msg(msg(w, "widthAnchor"), "constraintLessThanOrEqualToConstant:", Float64(node.spacing))
@@ -722,14 +759,14 @@ struct UIKitHost[A: App](Movable):
             _ = msg(aspect, "setActive:", 1)
             shown = w
         elif node.kind == SEGMENTED or node.kind == TABS:
-            w = msg(msg(cls("UISegmentedControl"), "alloc"), "initWithItems:", ns_array(node.options))
+            w = self.owned(msg(msg(cls("UISegmentedControl"), "alloc"), "initWithItems:", ns_array(node.options)))
             _ = msg(w, "setSelectedSegmentIndex:", node.value)
             self.wire(w, i, self_addr, "segment:", VALUE_CHANGED)
             if not node.sized_height():
                 constrain(w, "heightAnchor", Float64(40 if node.kind == TABS else 34))
             shown = w
         elif node.kind == RADIO:
-            w = new("UIStackView")
+            w = self.owned(new("UIStackView"))
             _ = msg(w, "setAxis:", 1)
             _ = msg(w, "setAlignment:", 1)  # leading
             for j in range(len(node.options)):
@@ -738,7 +775,7 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(w, "addArrangedSubview:", b)
             shown = w
         elif node.kind == TEXTAREA:
-            w = new("UITextView")
+            w = self.owned(new("UITextView"))
             _ = msg(w, "setText:", ns_string(node.text))
             _ = msg(w, "setFont:", msg(cls("UIFont"), "preferredFontForTextStyle:", ns_string("UICTFontTextStyleBody")))
             _ = msg(w, "setAdjustsFontForContentSizeCategory:", 1)
@@ -754,14 +791,14 @@ struct UIKitHost[A: App](Movable):
         elif node.kind == ALERT:
             # Presented on the next run-loop turn (not inside the event that asked for it).
             _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("presentAlert:"), ns_number(tag_for(self_addr, i)), Float64(0))
-            w = new("UIView")  # nothing in the layout itself
+            w = self.owned(new("UIView"))  # nothing in the layout itself
             shown = w
         elif node.kind == NAVBAR:
-            w = new("UINavigationBar")
+            w = self.owned(new("UINavigationBar"))
             var item = msg(msg(msg(cls("UINavigationItem"), "alloc"), "initWithTitle:", ns_string(node.text)), "autorelease")
             if node.msg != 0:
                 var chevron = msg(cls("UIImage"), "systemImageNamed:", ns_string("chevron.backward"))
-                var back = msg(msg(cls("UIBarButtonItem"), "alloc"), "initWithImage:style:target:action:", chevron, 0, self.target, sel("tap:"))
+                var back = self.owned(msg(msg(cls("UIBarButtonItem"), "alloc"), "initWithImage:style:target:action:", chevron, 0, self.target, sel("tap:")))
                 _ = msg(back, "setTag:", tag_for(self_addr, i))
                 _ = msg(back, "setAccessibilityLabel:", ns_string("Back"))
                 _ = msg(item, "setLeftBarButtonItem:", back)
@@ -770,7 +807,7 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "widthAnchor", Float64(340))
             shown = w
         elif node.kind == DATE:
-            w = new("UIDatePicker")
+            w = self.owned(new("UIDatePicker"))
             _ = msg(w, "setDatePickerMode:", 1)  # date only
             _ = msg(w, "setPreferredDatePickerStyle:", 2)  # compact
             _ = msg(w, "setDate:", ns_date(node.text))
@@ -779,19 +816,19 @@ struct UIKitHost[A: App](Movable):
         elif node.kind == ICON:
             var config = msg(cls("UIImageSymbolConfiguration"), "configurationWithPointSize:", Float64(node.size))
             var image = msg(cls("UIImage"), "systemImageNamed:withConfiguration:", ns_string(sf_symbol(node.text)), config)
-            w = msg(msg(cls("UIImageView"), "alloc"), "initWithImage:", image)
+            w = self.owned(msg(msg(cls("UIImageView"), "alloc"), "initWithImage:", image))
             if self.skinned:  # (its ink: the role's around it, else the theme's: never the system tint's blue)
                 var up = self.role_ink(i)
                 _ = msg(w, "setTintColor:", ui_rgba(up if up != 0 else self.pal.ink))
             shown = w
         elif node.kind == GRID:
-            w = new("UIStackView")
+            w = self.owned(new("UIStackView"))
             _ = msg(w, "setAxis:", 1)
             _ = msg(w, "setSpacing:", Float64(node.spacing))
             var row = 0
             for k in range(len(node.children)):
                 if k % node.value == 0:
-                    row = new("UIStackView")
+                    row = self.owned(new("UIStackView"))
                     _ = msg(row, "setAxis:", 0)
                     _ = msg(row, "setDistribution:", 1)  # fill equally
                     _ = msg(row, "setSpacing:", Float64(node.spacing))
@@ -799,7 +836,7 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(row, "addArrangedSubview:", self.build(node.children[k], self_addr))
             shown = w
         elif node.kind == LAZYLIST:
-            w = msg(msg(cls("UITableView"), "alloc"), "initWithFrame:style:", Float64(0), Float64(0), Float64(340), Float64(node.size), 2)  # inset grouped
+            w = self.owned(msg(msg(cls("UITableView"), "alloc"), "initWithFrame:style:", Float64(0), Float64(0), Float64(340), Float64(node.size), 2))  # inset grouped
             _ = msg(w, "registerClass:forCellReuseIdentifier:", cls("UITableViewCell"), ns_string("row"))
             _ = msg(w, "setRowHeight:", Float64(node.spacing))
             _ = msg(w, "setTag:", tag_for(self_addr, i))
@@ -813,8 +850,8 @@ struct UIKitHost[A: App](Movable):
         elif node.kind == BOARD:
             # A scroll view over a content view where every child sits at its own place; a child with a header
             # drags by a pan (the Board's on_move), as on the other hosts.
-            w = new("UIScrollView")
-            var content = new("UIView")
+            w = self.owned(new("UIScrollView"))
+            var content = self.owned(new("UIView"))
             _ = msg(content, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
             _ = msg(w, "addSubview:", content)
             var inner = msg(w, "contentLayoutGuide")
@@ -831,7 +868,7 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(child, "setTag:", tag_for(self_addr, c))
                 _ = msg(content, "addSubview:", child)
                 if node.msg != 0:  # on_move: drag it by its top (the header strip)
-                    var pan = msg(msg(cls("UIPanGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("boardPan:"))
+                    var pan = self.owned(msg(msg(cls("UIPanGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("boardPan:")))
                     _ = msg(pan, "setMaximumNumberOfTouches:", 1)
                     _ = msg(child, "addGestureRecognizer:", pan)
             if not sized:
@@ -840,7 +877,7 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "heightAnchor", Float64(min(node.size, 480)))
             shown = w
         elif node.kind == OVERLAY:
-            w = new("UIView")
+            w = self.owned(new("UIView"))
             for k in range(len(node.children)):
                 var c = node.children[k]
                 var child = self.build(c, self_addr)
@@ -878,13 +915,13 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "heightAnchor", Float64(240))
             shown = w
         elif node.kind == MENUBAR:
-            w = new("UIStackView")  # a row of menu buttons (an iPad has no system menu bar of its own to fill)
+            w = self.owned(new("UIStackView"))  # a row of menu buttons (an iPad has no system menu bar of its own to fill)
             _ = msg(w, "setAxis:", 0)
             _ = msg(w, "setSpacing:", Float64(2))
             _ = msg(w, "setAlignment:", 3)
             for c in node.children:
                 _ = msg(w, "addArrangedSubview:", self.build(c, self_addr))
-            _ = msg(w, "addArrangedSubview:", flexible_spacer(False))
+            _ = msg(w, "addArrangedSubview:", self.owned(flexible_spacer(False)))
             shown = w
         elif node.kind == MENU and node.style == 0:  # a menu in the bar: a button showing a UIMenu of its items
             var config = msg(cls("UIButtonConfiguration"), "plainButtonConfiguration")
@@ -899,37 +936,37 @@ struct UIKitHost[A: App](Movable):
             shown = w
         elif node.kind == MENU:  # a context menu: a popover of its items at the right-click point (D-158)
             self.floating_controller(i, self.item_rows(node.children, self_addr), self_addr)
-            w = new("UIView")  # nothing in the layout itself
+            w = self.owned(new("UIView"))  # nothing in the layout itself
             shown = w
         elif node.kind == ITEM:
-            w = new("UIView")  # (built by its menu: see MENU)
+            w = self.owned(new("UIView"))  # (built by its menu: see MENU)
             shown = w
         elif node.kind == POPOVER:
-            var column = new("UIStackView")
+            var column = self.owned(new("UIStackView"))
             _ = msg(column, "setAxis:", 1)
             _ = msg(column, "setSpacing:", Float64(8))
             _ = msg(column, "setAlignment:", 1)
             if node.hint != "":
-                var head = label(node.hint, HEADLINE)
+                var head = self.owned(label(node.hint, HEADLINE))
                 _ = msg(head, "setTextAlignment:", 0)
                 _ = msg(column, "addArrangedSubview:", head)
             for c in node.children:
                 _ = msg(column, "addArrangedSubview:", self.build(c, self_addr))
             self.floating_controller(i, column, self_addr)
-            w = new("UIView")
+            w = self.owned(new("UIView"))
             shown = w
         elif node.kind == DIALOG:
-            var column = new("UIStackView")
+            var column = self.owned(new("UIStackView"))
             _ = msg(column, "setAxis:", 1)
             _ = msg(column, "setSpacing:", Float64(12))
             _ = msg(column, "setAlignment:", 0)
-            var head = new("UIStackView")
+            var head = self.owned(new("UIStackView"))
             _ = msg(head, "setAxis:", 0)
             _ = msg(head, "setAlignment:", 3)
-            var title = label(node.text, HEADLINE)
+            var title = self.owned(label(node.text, HEADLINE))
             _ = msg(title, "setTextAlignment:", 0)
             _ = msg(head, "addArrangedSubview:", title)
-            _ = msg(head, "addArrangedSubview:", flexible_spacer(False))
+            _ = msg(head, "addArrangedSubview:", self.owned(flexible_spacer(False)))
             var close_config = msg(cls("UIButtonConfiguration"), "plainButtonConfiguration")
             _ = msg(close_config, "setImage:", msg(cls("UIImage"), "systemImageNamed:", ns_string("xmark")))
             var close = msg(cls("UIButton"), "buttonWithConfiguration:primaryAction:", close_config, 0)
@@ -941,7 +978,7 @@ struct UIKitHost[A: App](Movable):
             for c in node.children:
                 _ = msg(column, "addArrangedSubview:", self.build(c, self_addr))
             self.floating_controller(i, column, self_addr)
-            w = new("UIView")
+            w = self.owned(new("UIView"))
             shown = w
         elif node.kind == TOAST:
             if self.toast != 0 and self.toast_text == node.text:  # the same toast, still up: keep it
@@ -957,13 +994,16 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("toastTimeout:"), ns_number(tag_for(self_addr, i)), Float64(node.size if node.size > 0 else 6))
             self.toast_claimed = True
             self.widgets[i] = self.toast
-            w = new("UIView")
+            w = self.owned(new("UIView"))
             shown = w
         elif node.kind == SPACER:
-            w = new("UIView")
+            w = self.owned(new("UIView"))
             shown = w
         elif node.kind == SCROLL:
-            w = new("UIScrollView")
+            w = self.owned(new("UIScrollView"))
+            if node.hint != "" and self.keep_scroll == 0:  # (goal 92: Scroll(keep=…): where it is scrolled to outlives a rebuild under its name)
+                self.keep_scroll = w
+                self.keep_key = node.hint
             _ = msg(w, "setDelaysContentTouches:", 0)  # (a press on a drawn control inside starts at once, not ~150 ms later; Soak Mission × omxcode)
             var content = self.build(node.children[0], self_addr)
             _ = msg(content, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
@@ -979,7 +1019,7 @@ struct UIKitHost[A: App](Movable):
                 prefer(w, "widthAnchor", Float64(320))
             shown = w
         else:
-            w = new("UIStackView")
+            w = self.owned(new("UIStackView"))
             var vertical = node.kind == VSTACK
             _ = msg(w, "setAxis:", 1 if vertical else 0)
             # align → UIStackView alignment: fill 0, leading/top 1, centre 3, trailing/bottom 4
@@ -1034,7 +1074,7 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(w, "setDistribution:", 0)  # fill: the lowest-hugging view takes the free space
             var lead = 0
             if (node.justify_items == CENTER or node.justify_items == END) and not grows:  # a growing child takes it all
-                lead = flexible_spacer(vertical)
+                lead = self.owned(flexible_spacer(vertical))
                 _ = msg(w, "addArrangedSubview:", lead)
             for c in node.children:
                 var child = self.build(c, self_addr)
@@ -1044,7 +1084,7 @@ struct UIKitHost[A: App](Movable):
                     # 1/N of the row ('UISV-text-width-disambiguation', priority 952), so a title beside a time and a tag stayed
                     # at a third of its row however much room was free (the layout: step showed the cap)
                     # (several growers keep UIStackView's own sharing: its 1/N caps are what make a tab bar's tabs equal)
-                    var holder = new("UIView")
+                    var holder = self.owned(new("UIView"))
                     _ = msg(child, "setContentCompressionResistancePriority:forAxis:", Float32(740), 0)  # (the grower wraps before its neighbours squeeze)
                     _ = msg(child, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
                     _ = msg(holder, "addSubview:", child)
@@ -1074,12 +1114,12 @@ struct UIKitHost[A: App](Movable):
                     var inset = inset_h if vertical else inset_v
                     _ = msg(msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset), "setActive:", 1)
             if node.justify_items == CENTER and not grows:
-                var trail = flexible_spacer(vertical)
+                var trail = self.owned(flexible_spacer(vertical))
                 _ = msg(w, "addArrangedSubview:", trail)
                 var side = "heightAnchor" if vertical else "widthAnchor"
                 _ = msg(msg(msg(trail, side), "constraintEqualToAnchor:", msg(lead, side)), "setActive:", 1)
             elif node.justify_items == START and not grows:
-                _ = msg(w, "addArrangedSubview:", flexible_spacer(vertical))
+                _ = msg(w, "addArrangedSubview:", self.owned(flexible_spacer(vertical)))
             shown = w
         self.widgets[i] = w
         return self.apply_layout(i, shown)
@@ -1091,7 +1131,7 @@ struct UIKitHost[A: App](Movable):
         if node.hidden:  # (.hidden(): in the tree, not drawn; a UIStackView leaves a hidden view out, D-7601)
             _ = msg(shown, "setHidden:", 1)
         if node.tip != "" and self.widgets[i] != 0:  # a tooltip for the pointer (iPad with a trackpad or mouse)
-            var tip = msg(msg(cls("UIToolTipInteraction"), "alloc"), "initWithDefaultToolTip:", ns_string(node.tip))
+            var tip = self.owned(msg(msg(cls("UIToolTipInteraction"), "alloc"), "initWithDefaultToolTip:", ns_string(node.tip)))
             _ = msg(self.widgets[i], "addInteraction:", tip)
         var spoken = explicit_name(node)  # (mojoui.a11y: what VoiceOver says when the control's own words don't)
         if spoken != "" and self.widgets[i] != 0:
@@ -1101,7 +1141,7 @@ struct UIKitHost[A: App](Movable):
             _ = msg(self.widgets[i], "setAccessibilityLabel:", ns_string(spoken))
         var is_stack = node.kind == VSTACK or node.kind == HSTACK
         if (node.pad_v != 0 or node.pad_h != 0) and not is_stack:  # wrap a leaf in a padded stack
-            outer = new("UIStackView")
+            outer = self.owned(new("UIStackView"))
             _ = msg(outer, "setLayoutMargins:", Float64(node.pad_v), Float64(node.pad_h), Float64(node.pad_v), Float64(node.pad_h))
             _ = msg(outer, "setLayoutMarginsRelativeArrangement:", 1)
             _ = msg(outer, "addArrangedSubview:", shown)
@@ -1118,10 +1158,18 @@ struct UIKitHost[A: App](Movable):
         return outer
 
     def show(mut self, self_addr: Int):
-        # Old controls are deliberately never released: that keeps a control alive
-        # while the screen is replaced in the middle of its own action.
+        # (goal 92) The old screen's views go on the run-loop turn after this one: never while a control's own action is still
+        # running (a tap that rebuilds the screen), and never kept forever (before goal 92 every rebuild kept a whole screen).
+        var kept_key = self.keep_key  # (Scroll(keep=…): where the old screen was scrolled to, under its name)
+        var kept_y = -1.0e9
+        if self.keep_scroll != 0:
+            kept_y = msg[CGPoint](self.keep_scroll, "contentOffset").y
+        self.keep_scroll = 0
+        self.keep_key = ""
         if self.root != 0:
             _ = msg(self.root, "removeFromSuperview")
+        var old_made = self.made
+        self.made = new("NSMutableArray")
         var has_alert = False
         for n in self.rt.shown.nodes:
             if n.kind == ALERT:
@@ -1158,7 +1206,7 @@ struct UIKitHost[A: App](Movable):
             _ = msg(self.link, "invalidate")
             self.link = 0
         if len(self.rt.shown.nodes) >= (1 << NODE_BITS):
-            self.root = label("Too many items to show (limit 65,535).", 0)  # no stale controls left to use
+            self.root = self.owned(label("Too many items to show (limit 65,535).", 0))  # no stale controls left to use
         else:
             self.root = self.build(0, self_addr)
         _ = msg(self.view, "addSubview:", self.root)
@@ -1168,6 +1216,14 @@ struct UIKitHost[A: App](Movable):
             pin_center(self.root, self.view)
         _ = msg(self.view, "layoutIfNeeded")  # (the rounded roles' corners need their sizes: also after every later layout)
         self.fix_rounds()
+        if self.keep_scroll != 0 and self.keep_key == kept_key and kept_y > -1.0e8:  # (goal 92: the same Scroll(keep=…) name: its place kept)
+            self.scroll_to(kept_y, "kept")
+        elif self.keep_scroll != 0 and len(self.steps) > 0 and self.keep_key != kept_key:  # (a new name: a new page, from the top)
+            self.test_say("SCROLL: top " + self.keep_key)
+        if old_made != 0:  # (the old screen's views: performSelector keeps the array until the next turn, then it empties)
+            var later = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
+            _ = msg(old_made, "performSelector:withObject:afterDelay:inModes:", sel("removeAllObjects"), 0, Float64(0), later)
+            _ = msg(old_made, "release")
         if self.toast != 0 and not self.toast_claimed:  # the new screen has no toast: the old one goes
             _ = msg(self.toast, "removeFromSuperview")
             self.toast = 0
@@ -1199,6 +1255,21 @@ struct UIKitHost[A: App](Movable):
             _ = msg(self.widgets[self.focus], "performSelector:withObject:afterDelay:", sel("becomeFirstResponder"), 0, Float64(0))
         self.focus = -1
 
+    def scroll_to(mut self, y: Float64, why: String):
+        """(goal 92) The keyed Scroll to `y` points down (held between its top and its end; contentOffset, no animation)."""
+        var w = self.keep_scroll
+        if w == 0:
+            return
+        var size = msg[CGPoint](w, "contentSize")  # (a CGSize: two doubles, read as a point)
+        var bounds = msg[CGRect](w, "bounds")
+        var inset = msg[CGRect](w, "adjustedContentInset")  # (UIEdgeInsets top, left, bottom, right: four doubles)
+        var top = -inset.x
+        var most = max(size.y + inset.width - bounds.height, top)
+        var at = min(max(y, top), most)
+        _ = msg(w, "setContentOffset:animated:", Float64(0), at, 0)
+        if len(self.steps) > 0 and (why != "kept" or at > top + 0.5):  # (a test: what moved; a rebuild at the top says nothing)
+            self.test_say("SCROLL: " + why + " " + self.keep_key + " y=" + String(Int(at + 0.5)) + " max=" + String(Int(most + 0.5)))
+
     def schedule_effects(mut self, self_addr: Int):
         """(Soak Mission × omxcode, ported from the AppKit host) One delayed call (effectsDue:) for when the runtime next
         has an HTTP reply or a timer tick to hand over (Runtime.wake_in); an earlier need cancels a later one. Upstream's
@@ -1226,7 +1297,7 @@ struct UIKitHost[A: App](Movable):
         (UIActivityViewController over the file, e.g. a PNG for Instagram Stories or Photos) and the taptic engine
         (UIImpactFeedbackGenerator / UINotificationFeedbackGenerator). Pick/save/print aren't built for iPhone yet: the
         app hears why."""
-        print("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""), flush=True)  # (as GTK and AppKit print it)
+        print("ASK: " + a.line(), flush=True)  # (as GTK and AppKit print it)
         if a.kind == ASK_HAPTIC:
             if a.title == "success" or a.title == "warning" or a.title == "error":
                 var n = new("UINotificationFeedbackGenerator")
@@ -1274,7 +1345,107 @@ struct UIKitHost[A: App](Movable):
         if a.kind == ASK_LOCATE:
             self.locate(a.msg, self_addr)
             return
+        if a.kind == ASK_OPEN_URL:
+            self.open_url(a, self_addr)
+            return
+        if a.kind == ASK_COPY:  # (goal 92: UIPasteboard; writing never asks the person, reading another app's words would)
+            var board = msg(cls("UIPasteboard"), "generalPasteboard")
+            _ = msg(board, "setString:", ns_string(a.title))
+            var has = msg[Int8](board, "hasStrings") != 0
+            print("COPY: " + ("on the clipboard " if has else "refused ") + String(a.title.byte_length()) + " bytes", flush=True)
+            self.answer(a.msg, "copied" if has else "the clipboard refused it", self_addr)
+            return
+        if a.kind == ASK_NOTIFY or a.kind == ASK_UNNOTIFY:
+            self.notify(a, self_addr)
+            return
         self.answer(a.msg, "not on iPhone yet: " + a.kind_name(), self_addr)
+
+    # ---------- sys.open_url, sys.schedule_notify (goal 92) ----------
+
+    def open_url(mut self, a: SystemAsk, self_addr: Int):
+        """UIApplication's openURL:options:completionHandler: (a page, a call, Maps: a geo: link becomes Apple Maps' https one); its
+        completion answers. MOJOUI_ASK_DRY=1 opens nothing (a test run stays in the app)."""
+        var link = maps_link(a.title, True)
+        var url = msg(cls("NSURL"), "URLWithString:", ns_string(link))
+        if url == 0:
+            print("OPEN_URL: not a link " + a.title, flush=True)
+            self.answer(a.msg, "not a link", self_addr)
+            return
+        if env_text("MOJOUI_ASK_DRY") == "1":
+            print("OPEN_URL: dry " + link, flush=True)
+            self.answer(a.msg, "opened (dry run)", self_addr)
+            return
+        if self.open_block == 0:
+            self.open_block = data_block(on_url_opened[Self.A], "v12@?0B8", self_addr)  # void (^)(BOOL success)
+        self.open_msg = a.msg
+        print("OPEN_URL: asked " + link, flush=True)
+        _ = msg(msg(cls("UIApplication"), "sharedApplication"), "openURL:options:completionHandler:", url, msg(cls("NSDictionary"), "dictionary"), self.open_block)
+
+    def notify(mut self, a: SystemAsk, self_addr: Int):
+        """UNUserNotificationCenter (loaded on the first ask, as CoreLocation is): the person is asked once (the system's own
+        dialog; MOJOUI_NOTIFY_PROVISIONAL=1 asks for quiet provisional delivery, which needs no dialog: the Simulator's checks), then
+        each ask is a request with a time-interval trigger; the same id replaces it. A notification that arrives while the app is
+        open is shown as a banner too (willPresentNotification:)."""
+        if self.notify_center == 0:
+            if cls("UNUserNotificationCenter") == 0:
+                var path = String("/System/Library/Frameworks/UserNotifications.framework/UserNotifications")
+                _ = cfunc("dlopen", Int(path.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
+                _ = path  # (keep-alive: read by address)
+            if cls("UNUserNotificationCenter") == 0:
+                self.answer(a.msg, "no notifications on this device", self_addr)
+                return
+            self.notify_center = msg(cls("UNUserNotificationCenter"), "currentNotificationCenter")
+            _ = msg(self.notify_center, "setDelegate:", self.target)
+            self.notify_auth = data_block(on_notify_auth[Self.A], "v16@?0B8@12", self_addr)  # void (^)(BOOL granted, NSError *error)
+            self.notify_added = global_block(on_notify_added, "v16@?0@8")  # void (^)(NSError *error)
+            self.notify_pending = global_block(on_notify_pending, "v16@?0@8")  # void (^)(NSArray<UNNotificationRequest *> *)
+        if a.kind == ASK_UNNOTIFY:
+            var id = a.notify_id()
+            if id == "":
+                _ = msg(self.notify_center, "removeAllPendingNotificationRequests")
+            else:
+                _ = msg(self.notify_center, "removePendingNotificationRequestsWithIdentifiers:", msg(cls("NSArray"), "arrayWithObject:", ns_string(id)))
+            print("NOTIFY: cancelled " + (id if id != "" else "all"), flush=True)
+            return
+        if self.notify_state == 2:
+            self.add_notify(a, 0)
+            self.answer(a.msg, "scheduled", self_addr)
+            return
+        if self.notify_state == 3:
+            self.answer(a.msg, "notifications are off for this app", self_addr)
+            return
+        self.notify_queue.append(a.copy())
+        self.notify_queued_ns.append(Int(now_ns()))
+        if self.notify_state == 0:
+            self.notify_state = 1
+            var provisional = env_text("MOJOUI_NOTIFY_PROVISIONAL") == "1"
+            print("NOTIFY: asking permission" + (" (provisional)" if provisional else ""), flush=True)
+            _ = msg(self.notify_center, "requestAuthorizationWithOptions:completionHandler:", 7 | (64 if provisional else 0), self.notify_auth)  # alert, sound, badge (| provisional)
+
+    def add_notify(mut self, a: SystemAsk, waited_ns: Int):
+        var content = msg(msg(cls("UNMutableNotificationContent"), "alloc"), "init")  # (released below: the request keeps its copy)
+        _ = msg(content, "setTitle:", ns_string(a.title))
+        _ = msg(content, "setBody:", ns_string(a.path))
+        _ = msg(content, "setSound:", msg(cls("UNNotificationSound"), "defaultSound"))
+        var delay = max(Float64(a.notify_delay()) - Float64(waited_ns) / 1e9, 1.0)  # (a time-interval trigger needs > 0)
+        var trigger = msg(cls("UNTimeIntervalNotificationTrigger"), "triggerWithTimeInterval:repeats:", delay, 0)
+        var request = msg(cls("UNNotificationRequest"), "requestWithIdentifier:content:trigger:", ns_string(a.notify_id()), content, trigger)
+        _ = msg(self.notify_center, "addNotificationRequest:withCompletionHandler:", request, self.notify_added)
+        _ = msg(content, "release")
+        print("NOTIFY: scheduled " + a.notify_id() + " in " + String(Int(delay + 0.5)) + "s", flush=True)
+
+    def notify_granted(mut self, granted: Bool, self_addr: Int):
+        """The person's answer (on the main thread): the waiting asks are scheduled, or hear why not."""
+        self.notify_state = 2 if granted else 3
+        print("NOTIFY: permission " + ("granted" if granted else "refused"), flush=True)
+        var queue = self.notify_queue.copy()
+        var since = self.notify_queued_ns.copy()
+        self.notify_queue = List[SystemAsk]()
+        self.notify_queued_ns = List[Int]()
+        for k in range(len(queue)):
+            if granted:
+                self.add_notify(queue[k], Int(now_ns()) - since[k])
+            self.answer(queue[k].msg, "scheduled" if granted else "notifications are off for this app", self_addr)
 
     # ---------- sys.locate: CoreLocation (goal 89, D-9205) ----------
     # One CLLocationManager per host, made on the first ask, the scene delegate its delegate (it carries the host's address as
@@ -1540,6 +1711,44 @@ struct UIKitHost[A: App](Movable):
         if verb == "tags":
             self.dump_tags(rest)
             return 0.1
+        if verb == "scrollto":  # (goal 92) scrollto:<points>: the Scroll(keep=…) moved there, as a finger would leave it
+            self.scroll_to(Float64(test_int(rest)), "moved")
+            return 0.4
+        if verb == "scroll":  # (goal 92) scroll: where the Scroll(keep=…) is now (`SCROLL: at <name> y=<points>`)
+            if self.keep_scroll != 0:
+                self.test_say("SCROLL: at " + self.keep_key + " y=" + String(Int(msg[CGPoint](self.keep_scroll, "contentOffset").y + 0.5)))
+            else:
+                self.test_say("SCROLL: none")
+            return 0.1
+        if verb == "memory":  # (goal 92) memory: the bytes malloc holds now (`MEMORY: <bytes> blocks=<n>`): the rebuild leak check
+            var stats = List[Int](length=4, fill=0)  # malloc_statistics_t: blocks_in_use (uint32), size_in_use, max_size_in_use, size_allocated
+            cfunc[NoneType]("malloc_zone_statistics", 0, Int(stats.unsafe_ptr()))
+            self.test_say("MEMORY: " + String(stats[1]) + " blocks=" + String(stats[0] & 0xFFFFFFFF))
+            _ = stats
+            return 0.1
+        if verb == "rebuilds":  # (goal 92) rebuilds:<n>: the screen built again n times (what a rebuilding tap does), then on
+            var n = test_int(rest)
+            for _ in range(n):
+                self.show(self_addr)
+            self.test_say("REBUILDS: " + String(n))
+            return 1.0
+        if verb == "gestures":  # (goal 92) gestures:<canvas tag>: its recognizers (`GESTURES: <tag> <class> …`)
+            var k = self.test_canvas(rest)
+            if k < 0:
+                self.test_say("TEST: no canvas " + rest)
+                return 0.1
+            var rs = msg(self.canvases[k].view, "gestureRecognizers")
+            var line = "GESTURES: " + rest
+            for j in range(msg(rs, "count") if rs != 0 else 0):
+                line += " " + from_ns(msg(msg(msg(rs, "objectAtIndex:", j), "class"), "description"))
+            self.test_say(line)
+            return 0.1
+        if verb == "notifications":  # (goal 92) notifications: the system's pending requests (`NOTIFY: pending n=…`, answered later)
+            if self.notify_center != 0:
+                _ = msg(self.notify_center, "getPendingNotificationRequestsWithCompletionHandler:", self.notify_pending)
+            else:
+                self.test_say("NOTIFY: pending n=0 (never asked)")
+            return 0.5
         if verb == "quit":
             self.step_at = len(self.steps)
             return 0.1
@@ -1894,6 +2103,62 @@ def pin_edges(view: Int, inside: Int):
 def from_tag(control: Int) -> Tuple[Int, Int]:
     var tag = msg(control, "tag")
     return (tag >> NODE_BITS, tag & ((1 << NODE_BITS) - 1))
+
+
+def env_text(name: String) -> String:
+    """An environment variable as Foundation sees it ("" when unset)."""
+    return from_ns(msg(msg(msg(cls("NSProcessInfo"), "processInfo"), "environment"), "objectForKey:", ns_string(name)))
+
+
+def on_url_opened[A: App](block: Int, success: Int8) abi("C"):
+    """(goal 92) openURL:'s completion, on the main thread: whether something opened it."""
+    var addr = block_data(block)
+    print("OPEN_URL: " + ("opened" if success != 0 else "nothing opened it"), flush=True)
+    var host = host_at[A](addr)
+    var m = host[].open_msg
+    host[].open_msg = 0
+    host[].answer(m, "opened" if success != 0 else "nothing on this phone opens it", addr)
+
+
+def on_notify_auth[A: App](block: Int, granted: Int8, error: Int) abi("C"):
+    """(goal 92) The person's answer to notifications, on a background queue: handed to the main thread (notifyGranted:)."""
+    var addr = block_data(block)
+    if error != 0:
+        print("NOTIFY: permission error " + from_ns(msg(error, "localizedDescription")), flush=True)
+    _ = msg(host_at[A](addr)[].target, "performSelectorOnMainThread:withObject:waitUntilDone:", sel("notifyGranted:"), ns_number(addr * 2 + (1 if granted != 0 else 0)), 0)
+
+
+def on_notify_granted[A: App](target: Int, cmd: Int, number: Int) abi("C"):
+    var n = msg(number, "longLongValue")
+    var addr = n // 2
+    host_at[A](addr)[].notify_granted(n % 2 == 1, addr)
+
+
+def on_notify_added(block: Int, error: Int) abi("C"):
+    """(goal 92) A request added (any queue): a failure said; else the system's pending list, read back (on_notify_pending)."""
+    if error != 0:
+        print("NOTIFY: add failed " + from_ns(msg(error, "localizedDescription")), flush=True)
+        return
+    var center = msg(cls("UNUserNotificationCenter"), "currentNotificationCenter")
+    _ = msg(center, "getPendingNotificationRequestsWithCompletionHandler:", global_block(on_notify_pending, "v16@?0@8"))
+
+
+def on_notify_pending(block: Int, requests: Int) abi("C"):
+    """(goal 92) What the system holds now: `NOTIFY: pending n=<count> ids=<id,…>`."""
+    var n = msg(requests, "count") if requests != 0 else 0
+    var ids = String("")
+    for k in range(n):
+        ids += ("," if k > 0 else "") + from_ns(msg(msg(requests, "objectAtIndex:", k), "identifier"))
+    print("NOTIFY: pending n=" + String(n) + " ids=" + ids, flush=True)
+
+
+def on_notify_present(target: Int, cmd: Int, center: Int, notification: Int, handler: Int) abi("C"):
+    """(goal 92) userNotificationCenter:willPresentNotification:withCompletionHandler: a reminder due while the app is open shows
+    as a banner, in the list, with its sound (UNNotificationPresentationOption banner 16 | list 8 | sound 2)."""
+    print("NOTIFY: shown " + from_ns(msg(msg(notification, "request"), "identifier")), flush=True)
+    var invoke = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=handler + 16)[]
+    var call = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=invoke)
+    Pointer(to=call).unsafe_bitcast[def(Int, Int) thin abi("C") -> None]()[](handler, 16 | 8 | 2)
 
 
 def host_at[A: App](addr: Int) -> Pointer[UIKitHost[A], MutUntrackedOrigin]:
@@ -2519,6 +2784,8 @@ def run[A: App](argc: c_int, argv: Int) -> c_int:
     add_method(scene_delegate, "shareTimeout:", on_share_timeout[A], "v@:@")
     add_method(scene_delegate, "locateTimeout:", on_locate_timeout[A], "v@:@")
     add_method(scene_delegate, "answerLater:", on_answer_later[A], "v@:@")
+    add_method(scene_delegate, "notifyGranted:", on_notify_granted[A], "v@:@")  # (goal 92: the person's answer, on the main thread)
+    add_method(scene_delegate, "userNotificationCenter:willPresentNotification:withCompletionHandler:", on_notify_present, "v@:@@@?")
     add_method(scene_delegate, "systemAppearance:previous:", on_system_appearance[A], "v@:@@")  # (goal 90: the window scene's trait change)  # (goal 89: CLLocationManagerDelegate)
     add_method(scene_delegate, "locationManagerDidChangeAuthorization:", on_loc_auth[A], "v@:@")
     add_method(scene_delegate, "locationManager:didUpdateLocations:", on_loc_update[A], "v@:@@")

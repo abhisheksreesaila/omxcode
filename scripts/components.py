@@ -149,6 +149,14 @@ FEATURES = [
     ("Weather forecast (mojoui.forecast: Open-Meteo's daily and hourly forecast, rain windows, WMO codes in words and icons)", 'forecast_url(lat, lon, first_day, n_days) · Forecast.parse(text) · hours(day) · rain_from(day, minute) · wet_day() · sky(code) · sky_icon(code)', r"(?!)", "trips"),
     ('Hold to stamp (mojoui.hold.HoldStamp: a press buzzes, half a second stamps with the finger still down, a short tap refused, a pill that fills)', 'HoldStamp(500).gesture(e.number, now_ns()) → STAMP_BEGAN · STAMP_DONE · STAMP_REFUSED · frame(now) · draw(surface, font, palette, label, done_label, done, now)', r"(?!)", "trips"),
     ('Checklists kept on the device (mojoui.devicefile.read_checks / write_checks: one name=1|0 line per item)', 'read_checks(path, names) -> List[Bool] · write_checks(path, names, ticks) -> Bool · ticked(ticks) · count_ticked(ticks)', r"(?!)", "trips"),
+    # goal 92: the Pocket Companion v1.1 (examples/trips, live from gitaway.me)
+    ("Links out (sys.open_url: UIKit's openURL:options:completionHandler:, Android's ACTION_VIEW, GTK's GtkUriLauncher, a new tab on the web, NSWorkspace; geo: directions as Apple Maps or OpenStreetMap)", 'sys.open_url(url, msg) → Event(msg, "opened" | why not) · directions(lat, lon, label) · directions_to(address) · maps_link(url, apple) · wallet_link(apple, google)', r"(?!)", "trips"),
+    ('Clipboard writes (sys.copy: UIPasteboard, ClipboardManager read back, GdkClipboard, navigator.clipboard, NSPasteboard)', 'sys.copy(msg, text) → Event(msg, "copied" | why not)', r"(?!)", "trips"),
+    ("Local notifications (sys.schedule_notify: UNUserNotificationCenter with a time-interval trigger and willPresent; Android's AlarmManager, a channel, POST_NOTIFICATIONS; desktop and web say why not)", 'sys.schedule_notify(id, title, body, delay_s, msg) · sys.cancel_notify(id)', r"(?!)", "trips"),
+    ('Canvas(taps=True) (taps and presses only: a swipe over it scrolls the page; UIKit adds no pan or pinch, Android lets the ScrollView take the drag, the web says touch-action pan-y, GTK lets the wheel scroll)', 'Canvas(id, version, on_gesture=G, taps=True) · CANCEL when the page takes the touch', r"(?!)", "trips"),
+    ('Scroll(keep=…) (where it is scrolled to survives a rebuild under the same name; a new name starts at the top)', 'Scroll(content, height=0, keep="plan")', r"(?!)", "trips"),
+    ("Companion snapshot (mojoui.companionsync: gitaway.me's GET /api/companion read, kept offline whole, merged on a resync; proximity to the airport, the hotel, the next stop)", 'companion_request(msg, base, cookie) · Snapshot.parse(text) · save_snapshot / load_snapshot · snap.journey(kinds) · merge(saved, fresh, same_road) · proximity(fix, snap, plan, next_id)', r"(?!)", "trips"),
+    ('A replaced screen let go (UIKit: the views a rebuild replaces are released a run-loop turn later, never mid-action)', "show(): owned(view) · the old screen's NSMutableArray emptied on the next turn", r"(?!)", "trips"),
 ]
 
 # Library features no host draws (pure Mojo over a C library): their state per host, set by hand from what ran
@@ -204,7 +212,15 @@ BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, F
            "Sunrise and sunset on the device (mojoui.sun: NOAA's equations, polar night and midnight sun said as such; dates and durations in words)": {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'},
            "Weather forecast (mojoui.forecast: Open-Meteo's daily and hourly forecast, rain windows, WMO codes in words and icons)": {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'},
            'Hold to stamp (mojoui.hold.HoldStamp: a press buzzes, half a second stamps with the finger still down, a short tap refused, a pill that fills)': {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'},
-           'Checklists kept on the device (mojoui.devicefile.read_checks / write_checks: one name=1|0 line per item)': {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'}}
+           'Checklists kept on the device (mojoui.devicefile.read_checks / write_checks: one name=1|0 line per item)': {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'},
+           # goal 92 (docs/goals/92-check.py M4G: GTK and the web; M4S: the iOS Simulator; M4A raises Android as it runs)
+           "Links out (sys.open_url: UIKit's openURL:options:completionHandler:, Android's ACTION_VIEW, GTK's GtkUriLauncher, a new tab on the web, NSWorkspace; geo: directions as Apple Maps or OpenStreetMap)": {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅', 'Mac (AppKit)': '🔨'},
+           'Clipboard writes (sys.copy: UIPasteboard, ClipboardManager read back, GdkClipboard, navigator.clipboard, NSPasteboard)': {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅', 'Mac (AppKit)': '🔨'},
+           "Local notifications (sys.schedule_notify: UNUserNotificationCenter with a time-interval trigger and willPresent; Android's AlarmManager, a channel, POST_NOTIFICATIONS; desktop and web say why not)": {'Android': '🔨', 'iPhone (UIKit)': '✅'},
+           'Canvas(taps=True) (taps and presses only: a swipe over it scrolls the page; UIKit adds no pan or pinch, Android lets the ScrollView take the drag, the web says touch-action pan-y, GTK lets the wheel scroll)': {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅', 'Mac (AppKit)': '🔨'},
+           'Scroll(keep=…) (where it is scrolled to survives a rebuild under the same name; a new name starts at the top)': {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'},
+           "Companion snapshot (mojoui.companionsync: gitaway.me's GET /api/companion read, kept offline whole, merged on a resync; proximity to the airport, the hotel, the next stop)": {'Linux (GTK)': '✅', 'Web': '✅', 'Android': '🔨', 'iPhone (UIKit)': '✅'},
+           'A replaced screen let go (UIKit: the views a rebuild replaces are released a run-loop turn later, never mid-action)': {'iPhone (UIKit)': '✅'}}
 
 # Composites a check runs on a host where no example in RUN_ON[host] reaches them (RUN_ON's Mac list is empty: the Mac
 # checks run single apps over scripts/mac-ssh): (module, host) → the check that runs it there. Set by hand and narrow:

@@ -16,7 +16,7 @@ from mojoui.graphemes import typed_text
 from mojoui.view import FIELD_SECRET, IME_COMMIT, IME_PREEDIT, PASTE, HOVER
 from mojoui.view import PASTE_FILE
 from mojoui import libc
-from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE
+from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
 from mojoui.shared import put_shared, get_shared
 
 comptime SLOT_MAC_IME = 238  # (D-7979) mojoui.shared slot: 1 when the canvas class is an NSTextInputClient (bridge/mac_ime.m)
@@ -3780,13 +3780,13 @@ struct AppKitHost[A: App](Movable):
         """(goal 82) A system ask (mojoui.systemask) with the Mac's own: NSOpenPanel, NSSavePanel, PDFKit's print operation (the
         print panel, its PDF button), NSSharingServicePicker, the window's full screen. Run on the next run-loop turn (a modal
         panel must not run inside update's patching). Prints `ASK: <kind> <title>`; MOJOUI_ASK_DRY=1 opens nothing."""
-        print("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""), flush=True)
+        print("ASK: " + a.line(), flush=True)
         if a.msg != 0:
             self.ask_msg = a.msg
         if a.kind == ASK_LOCATE:  # (goal 89: CoreLocation is built for the iPhone; the Mac's isn't yet: the app hears why)
             self.ask_answer(a.msg, "no location on the Mac yet", self_addr)
             return
-        if env("MOJOUI_ASK_DRY") == "1" and a.kind != ASK_FULLSCREEN:
+        if env("MOJOUI_ASK_DRY") == "1" and a.kind != ASK_FULLSCREEN and a.kind != ASK_COPY and a.kind != ASK_NOTIFY and a.kind != ASK_UNNOTIFY and a.kind != ASK_OPEN_URL:
             return
         self.asks_pending.append(a.copy())
         _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("systemAsk:"), ns_number(self_addr), Float64(0))
@@ -3817,6 +3817,26 @@ struct AppKitHost[A: App](Movable):
         if len(self.asks_pending) == 0:
             return
         var a = self.asks_pending.pop(0)
+        if a.kind == ASK_COPY:  # (goal 92: the general pasteboard, as a string)
+            var board = msg(cls("NSPasteboard"), "generalPasteboard")
+            _ = msg(board, "clearContents")
+            var ok = msg[Int8](board, "setString:forType:", ns_string(a.title), ns_string("public.utf8-plain-text")) != 0
+            self.ask_answer(a.msg, "copied" if ok else "the pasteboard refused it", self_addr)
+            return
+        if a.kind == ASK_NOTIFY or a.kind == ASK_UNNOTIFY:  # (goal 92: reminders are the phone's: built for UIKit and Android)
+            self.ask_answer(a.msg, "not kept on the Mac yet: the phone app schedules reminders", self_addr)
+            return
+        if a.kind == ASK_OPEN_URL:  # (goal 92: NSWorkspace, the Mac's own opener; a geo: link opens Apple Maps)
+            var link = maps_link(a.title, True)
+            if env("MOJOUI_ASK_DRY") == "1":
+                print("OPEN_URL: dry " + link, flush=True)
+                self.ask_answer(a.msg, "opened (dry run)", self_addr)
+                return
+            var url = msg(cls("NSURL"), "URLWithString:", ns_string(link))
+            var opened = url != 0 and msg[Int8](msg(cls("NSWorkspace"), "sharedWorkspace"), "openURL:", url) != 0
+            print("OPEN_URL: " + ("opened " if opened else "nothing opened ") + link, flush=True)
+            self.ask_answer(a.msg, "opened" if opened else "nothing on this Mac opens it", self_addr)
+            return
         var close_ms = env("MOJOUI_ASK_CLOSE_MS")
         if close_ms != "" and a.kind != ASK_FULLSCREEN and a.kind != ASK_SHARE:
             var modes = msg(cls("NSArray"), "arrayWithObject:", common_modes_constant())
@@ -4811,6 +4831,9 @@ def on_canvas_scroll[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     var at = in_view(view, msg[CGPoint](view, "convertPoint:fromView:", window_point.x, window_point.y, 0))
     var host = host_at[A](t[0])
     var flags = msg(event, "modifierFlags")
+    if t[1] < len(host[].rt.shown.nodes) and host[].rt.shown.nodes[t[1]].spacing == 2:  # (goal 92: Canvas(taps=True): the page that holds it scrolls)
+        _ = msg(msg(view, "nextResponder"), "scrollWheel:", event)
+        return
     if t[1] < len(host[].rt.shown.nodes) and host[].rt.shown.nodes[t[1]].spacing == 1 and flags & (MASK_COMMAND | (1 << 18)) == 0:
         var step = 1.0 if precise else 40.0
         host[].canvas_send(t[1], WHEEL, at.x, at.y, msg[Float64](event, "scrollingDeltaX") * step, dy * step, 1, t[0])

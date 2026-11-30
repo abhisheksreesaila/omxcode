@@ -10,7 +10,7 @@ from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 from std.math import sqrt
 
-from mojoui.view import FIELD_SECRET
+from mojoui.view import FIELD_SECRET, CANVAS_TAPS
 from mojoui.hold import CANCEL
 from mojoui.view import (
     TEXT, BUTTON, VSTACK, HSTACK, SPACER, FIELD, TOGGLE, DROPDOWN, SLIDER, PROGRESS, DIVIDER, SCROLL, IMAGE,
@@ -26,7 +26,7 @@ from mojoui.app import App, Event, Runtime, budget_from_env
 from mojoui.clock import now_ns
 from mojoui.canvas import Surface
 from mojoui.hosts.jni import Jni, fbits, log, utf16_length
-from mojoui.systemask import ASK_HAPTIC, ASK_LOCATE
+from mojoui.systemask import ASK_HAPTIC, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY
 
 comptime ACTIVITY = "dev/mojoui/MojoActivity"
 comptime CONTEXT = "(Landroid/content/Context;)V"
@@ -98,6 +98,8 @@ struct AndroidHost[A: App](Movable):
     var look: Look  # the theme's type scale and surfaces: a tagged view paints its role, as UIKit (D-9306) and GTK do
     var pal: Palette
     var parents: List[Int]  # each node's parent (-1: the root): the type and ink a label inherits from a role around it
+    var keep_scroll: Int  # (goal 92) a global reference to the Scroll(keep=…)'s ScrollView on screen (0: none), and its name
+    var keep_key: String
 
     def __init__(out self, env: Int, activity: Int):
         Self.A.init_shared()
@@ -119,6 +121,8 @@ struct AndroidHost[A: App](Movable):
         self.look = Look.none()
         self.pal = Palette.plain()
         self.parents = List[Int]()
+        self.keep_scroll = 0
+        self.keep_key = ""
         # (goal 91) the system's light or dark before the first screen, as UIKit's scene does (D-9307)
         _ = self.rt.appearance(self.jni.call_bool(self.activity, ACTIVITY, "isDark", "()Z"))
         self.load_theme()
@@ -504,6 +508,10 @@ struct AndroidHost[A: App](Movable):
             _ = self.jni.call(v, "android/widget/ImageView", "setScaleType", "(Landroid/widget/ImageView$ScaleType;)V", [fit])
             self.jni.drop(fit)
             self.listen(v, "android/view/View", "setOnTouchListener", "android/view/View$OnTouchListener")
+            if node.spacing == CANVAS_TAPS:  # (goal 92: Canvas(taps=True): MojoActivity.onTouch lets the ScrollView take a drag over it)
+                var taps = self.jni.string("taps")
+                _ = self.jni.call(v, "android/view/View", "setTag", "(Ljava/lang/Object;)V", [taps])
+                self.jni.drop(taps)
             self.canvases.append(DroidCanvas(i, self.jni.keep(v)))
         elif node.kind == SEGMENTED or node.kind == TABS or node.kind == RADIO:
             v = self.view_of("android/widget/RadioGroup")
@@ -537,6 +545,9 @@ struct AndroidHost[A: App](Movable):
             self.listen(v, "android/widget/AdapterView", "setOnItemClickListener", "android/widget/AdapterView$OnItemClickListener")
         elif node.kind == SCROLL:
             v = self.view_of("android/widget/ScrollView")
+            if node.hint != "" and self.keep_scroll == 0:  # (goal 92: Scroll(keep=…): its place outlives a rebuild under its name)
+                self.keep_scroll = self.jni.keep(v)
+                self.keep_key = node.hint
             for c in node.children:
                 var child = self.build(c)
                 var params = self.params(node, self.rt.shown.nodes[c].copy(), 0)
@@ -689,6 +700,13 @@ struct AndroidHost[A: App](Movable):
     def show(mut self):
         """(Re)builds the whole screen from rt.shown."""
         self.quiet(True)
+        var kept_key = self.keep_key  # (goal 92: where the old screen's Scroll(keep=…) was, under its name)
+        var kept_y = -1
+        if self.keep_scroll != 0:
+            kept_y = self.jni.call_int(self.keep_scroll, "android/view/View", "getScrollY", "()I")
+            self.jni.forget(self.keep_scroll)
+        self.keep_scroll = 0
+        self.keep_key = ""
         for w in self.widgets:
             self.jni.forget(w)
         for ref c in self.canvases:
@@ -738,6 +756,10 @@ struct AndroidHost[A: App](Movable):
             self.jni.drop(holder)
             self.jni.drop(scroll)
         self.jni.drop(root)
+        if self.keep_scroll != 0 and self.keep_key == kept_key and kept_y > 0:  # (goal 92: the same name: put back once it's laid out)
+            _ = self.jni.call(self.activity, ACTIVITY, "keepScroll", "(Landroid/widget/ScrollView;I)V", [self.keep_scroll, kept_y])
+        elif self.keep_scroll != 0 and self.keep_key != kept_key:
+            log("SCROLL: top " + self.keep_key)
         if 0 <= self.focus < len(self.widgets) and self.rt.shown.nodes[self.focus].kind == FIELD:
             var f = self.widgets[self.focus]  # keep typing in the new field, cursor at the end
             _ = self.jni.call_bool(f, "android/view/View", "requestFocus", "()Z")
@@ -752,7 +774,7 @@ struct AndroidHost[A: App](Movable):
         (goal 84 review: the answer is the newer change)."""
         self.apply_diff(d)
         for a in self.rt.take_asks():
-            log("ASK: " + a.kind_name() + " " + a.title + (" " + a.path if a.path != "" else ""))
+            log("ASK: " + a.line())
             if a.kind == ASK_HAPTIC:  # (goal 89: performHapticFeedback / VibrationEffect, MojoActivity.haptic)
                 var style = self.jni.string(a.title)
                 _ = self.jni.call(self.activity, ACTIVITY, "haptic", "(Ljava/lang/String;)V", [style])
@@ -761,11 +783,44 @@ struct AndroidHost[A: App](Movable):
             if a.kind == ASK_LOCATE:  # (goal 89: LocationManager; answered later through MojoActivity.answer → android_answer)
                 _ = self.jni.call(self.activity, ACTIVITY, "locate", "(I)V", [a.msg])
                 continue
+            if a.kind == ASK_OPEN_URL or a.kind == ASK_COPY or a.kind == ASK_NOTIFY:  # (goal 92: MojoActivity.openUrl, copy, notifyAt)
+                var why: String
+                var t = self.jni.string(a.title)
+                if a.kind == ASK_NOTIFY:
+                    var id = self.jni.string(a.notify_id())
+                    var body = self.jni.string(a.path)
+                    var r = self.jni.call(self.activity, ACTIVITY, "notifyAt", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;",
+                                          [id, t, body, a.notify_delay() * 1000])
+                    why = self.jni.text(r)
+                    self.jni.drop(r)
+                    self.jni.drop(body)
+                    self.jni.drop(id)
+                else:
+                    var r = self.jni.call(self.activity, ACTIVITY, "openUrl" if a.kind == ASK_OPEN_URL else "copy", "(Ljava/lang/String;)Ljava/lang/String;", [t])
+                    why = self.jni.text(r)
+                    self.jni.drop(r)
+                self.jni.drop(t)
+                var done = "opened" if a.kind == ASK_OPEN_URL else ("copied" if a.kind == ASK_COPY else "scheduled")
+                self.answer_now(a.msg, done if why == "" else (done + ": " + why if why == "waiting for permission" else why))
+                continue
+            if a.kind == ASK_UNNOTIFY:
+                var id = self.jni.string(a.notify_id())
+                _ = self.jni.call(self.activity, ACTIVITY, "unnotify", "(Ljava/lang/String;)V", [id])
+                self.jni.drop(id)
+                continue
             if a.msg != 0 and not self.answering:  # (an answer that asks again is logged, not answered: no endless loop)
                 self.answering = True
                 var e = self.rt.dispatch(Event(a.msg, "not on Android yet: " + a.kind_name(), 0))
                 self.apply(e)
                 self.answering = False
+
+    def answer_now(mut self, msg: Int, text: String):
+        """(goal 92) An ask's answer, now, after the change that asked (an answer that asks again isn't answered: no loop)."""
+        if msg != 0 and not self.answering:
+            self.answering = True
+            var e = self.rt.dispatch(Event(msg, text, 0))
+            self.apply(e)
+            self.answering = False
 
     def apply_diff(mut self, d: Diff):
         if d.rebuild:

@@ -4,9 +4,9 @@
 # 2026-06-21. Dates: 2026-12-04 is a Friday, 20,791 days after 1970-01-01.
 
 from std.os import setenv
-from mojoui.sun import sun_times, clock_text, days_from_civil, civil_from_days, weekday, SUN_NORMAL, SUN_POLAR_NIGHT, SUN_MIDNIGHT_SUN, eu_offset_min, last_sunday
+from mojoui.sun import sun_times, clock_text, days_from_civil, civil_from_days, weekday, SUN_NORMAL, SUN_POLAR_NIGHT, SUN_MIDNIGHT_SUN, eu_offset_min, last_sunday, SunTimes
 from mojoui.journey import (Journey, JourneyItem, JourneyStrip, JourneyInks, TripClock, snap15, snap15_up, NUDGE_OK, NUDGE_LOCKED, NUDGE_EDGE,
-                            NUDGE_NONE, NUDGE_CLASH, PIN_R)
+                            NUDGE_NONE, NUDGE_CLASH, PIN_R, STRIP_HEIGHT, TEMP_Y)
 from mojoui.theme import Palette
 from mojoui.canvas import Surface
 from mojoui.text import Font
@@ -163,6 +163,68 @@ def main() raises:
     ok = check("the sky by day is the day's colour, by night the night's", (noon & 0xFF) > 200 and (night & 0xFF) < 120,
                String(Int(noon)) + " " + String(Int(night))) and ok
     _ = px
+    # goal 92: nothing drawn over anything. Goal 90's pictures showed the chosen stop's pill over the hour numbers and the line
+    # for now through "16°": the pill has a lane of its own under the numbers, the line stops short of every label it would cross
+    var clear_ticks = True
+    var why = String("")
+    for k in range(len(strip.items)):
+        strip.select(strip.items[k].id)
+        var b = strip.label_box(face, w)
+        if b[2] - b[0] < 40 or b[3] > STRIP_HEIGHT or b[0] < 0 or b[2] > w:
+            clear_ticks = False
+            why = "pill outside the strip for " + strip.items[k].title
+        for hb in strip.hour_boxes(face, w):
+            if b[0] < hb[2] and hb[0] < b[2] and b[1] < hb[3] and hb[1] < b[3]:
+                clear_ticks = False
+                why = strip.items[k].title + " covers an hour number"
+    ok = check("the chosen stop's pill never covers an hour number, each stop chosen in turn, and fits the strip", clear_ticks, why) and ok
+    var clear_now = True
+    var crossings = 0
+    var m = hh[0] * 60
+    while m <= hh[1] * 60:
+        strip.now(m)
+        var nx = strip.x_of(m, w)
+        var segs = strip.now_segments(face, w)
+        if len(segs) == 0:
+            clear_now = False
+        for seg in segs:
+            for lb in strip.sky_label_boxes(face, w):
+                if nx >= lb[0] - 1 and nx <= lb[2] + 1:
+                    crossings += 1 if seg[0] < lb[3] + 1 and seg[1] > lb[1] - 1 else 0
+        m += 15
+    ok = check("the line for now never crosses a temperature, the rain's chance, sunrise or sunset (every quarter hour of the day)", clear_now and crossings == 0,
+               String(crossings) + " crossings") and ok
+    strip.now(13 * 60 + 40)
+    var open_sky = strip.now_segments(face, w)
+    ok = check("where nothing is in the way it runs the whole height, sky to road", len(open_sky) >= 1 and open_sky[0][0] == 4.0 and open_sky[len(open_sky) - 1][1] == 128.0,
+               String(len(open_sky))) and ok
+    var tall = List[UInt32](length=358 * Int(STRIP_HEIGHT), fill=0)
+    var surf2 = Surface(Int(tall.unsafe_ptr()), 358, Int(STRIP_HEIGHT), 1.0)
+    strip.select(3)
+    strip.now(12 * 60)  # (a temperature is written at 12:00: the line meets its label exactly)
+    strip.draw(surf2, Font(), Palette.plain(), inks)
+    var nx12 = Int(strip.x_of(12 * 60, w))
+    var hit = 0
+    for yy in range(Int(TEMP_Y) - 10, Int(TEMP_Y) + 2):
+        for dx in range(-1, 2):
+            if tall[yy * 358 + nx12 + dx] == inks.now:
+                hit += 1
+    ok = check("drawn: not one pixel of now's colour inside the 12:00 temperature", hit == 0, String(hit) + " pixels") and ok
+    var lane = 0
+    var b3 = strip.label_box(face, w)
+    for xx in range(Int(b3[0]) + 12, Int(b3[2]) - 12):
+        if tall[Int(b3[1] + 10) * 358 + xx] == Palette.plain().ink:
+            lane += 1
+    ok = check("drawn: the pill sits in its lane under the numbers", lane > 10, String(lane)) and ok
+    _ = tall
+    # a day whose sun nobody knows (goal 92: a web snapshot without it) is a plain day's sky, never "midnight sun"
+    var unknown = JourneyStrip(List[JourneyItem](), [0xFF6E760F], SunTimes(-1, -1, -1, -1))
+    ok = check("an unknown sun: a plain day's sky at any hour, no daylight band claimed", unknown.sky_at(3 * 60, inks) == inks.day and unknown.sky_at(13 * 60, inks) == inks.day) and ok
+    var px3 = List[UInt32](length=358 * Int(STRIP_HEIGHT), fill=0)
+    var surf3 = Surface(Int(px3.unsafe_ptr()), 358, Int(STRIP_HEIGHT), 1.0)
+    unknown.draw(surf3, Font(), Palette.plain(), inks)
+    ok = check("an unknown sun draws (no crash) with the day's colour across the sky", (px3[30 * 358 + 179] & 0xFFFFFF) == (inks.day & 0xFFFFFF), String(Int(px3[30 * 358 + 179]))) and ok
+    _ = px3
     print("JOURNEY TESTS PASS" if ok else "JOURNEY TESTS FAIL")
     if not ok:
         raise Error("journey tests failed")

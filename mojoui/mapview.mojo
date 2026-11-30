@@ -19,6 +19,7 @@
 #   map.pin(38.7139, -9.1335, "1", "Castelo de São Jorge", tone, PIN_SELECTED)   # a numbered pin in its kind's colour
 #   map.pins(w, h)                                        # where each pin is drawn (points): pins never cover each other
 #   map.hit_test(e.x, e.y, w, h)                          # a tap (points) → the pin it's on (a 44 pt target), or -1
+#   map.zoom_to(38.7139, -9.1335, 600)                    # (goal 92) frame a stop's area (600 m around it), not everything
 #
 # Pins that would overlap at the map's scale are pushed apart (each keeps a thin leader to its true place), so every
 # number is readable and every pin can be tapped; hit_test answers for where a pin is drawn, not where it would hide.
@@ -95,6 +96,9 @@ struct MapView(Copyable, Movable):
     var upto: Int  # route points flown so far (the dot's place along it): drawn in the accent
     var plan: Bool  # a route to follow, not a record (goal 88: a trip's walk): all of it in the accent
     var fit_dot: Bool  # the dot is part of the fitted extent (goal 89: the phone's position near a trip)
+    var focus_lat: Float64  # (goal 92) zoom_to's area: its middle and radius (metres; 0: fit everything)
+    var focus_lon: Float64
+    var focus_m: Float64
 
     def __init__(out self, var lats: List[Float64], var lons: List[Float64]):
         self.lats = lats^
@@ -112,6 +116,16 @@ struct MapView(Copyable, Movable):
         self.upto = 0
         self.plan = False
         self.fit_dot = False
+        self.focus_lat = 0
+        self.focus_lon = 0
+        self.focus_m = 0
+
+    def zoom_to(mut self, lat: Float64, lon: Float64, radius_m: Float64):
+        """Frame the area within `radius_m` of (lat, lon) instead of fitting the route, the pins and the dot (a stop's
+        neighbourhood): what lies outside it is off the canvas (drawn there, clipped; never hit by a tap on the map)."""
+        self.focus_lat = lat
+        self.focus_lon = lon
+        self.focus_m = max(radius_m, 50.0)
 
     def planned(mut self):
         """Draw the whole route in the accent: a plan to follow (a trip), where no part is 'flown so far'."""
@@ -157,7 +171,12 @@ struct MapView(Copyable, Movable):
                     self.upto = i + 1
 
     def bounds(self) -> Tuple[Float64, Float64, Float64, Float64]:
-        """lat_lo, lat_hi, lon_lo, lon_hi over the route, the marks and the pins (and the dot, when it's fitted)."""
+        """lat_lo, lat_hi, lon_lo, lon_hi over the route, the marks and the pins (and the dot, when it's fitted); zoom_to's
+        area when it was given."""
+        if self.focus_m > 0:
+            var dlat = self.focus_m / M_PER_DEG
+            var dlon = self.focus_m / (M_PER_DEG * max(cos(self.focus_lat * pi / 180.0), 0.01))
+            return (self.focus_lat - dlat, self.focus_lat + dlat, self.focus_lon - dlon, self.focus_lon + dlon)
         var a = 1e300
         var b = -1e300
         var c = 1e300
@@ -231,7 +250,9 @@ struct MapView(Copyable, Movable):
                     pos[i] = (pos[i][0] - dx / d * push, pos[i][1] - dy / d * push)
                     pos[j] = (pos[j][0] + dx / d * push, pos[j][1] + dy / d * push)
                     moved = True
-            for i in range(n):  # (inside the map, a pin's width from its edge)
+            for i in range(n):  # (inside the map, a pin's width from its edge; zoomed to an area, what's outside it stays off the map)
+                if self.focus_m > 0 and (pos[i][0] < 0 or pos[i][0] > w or pos[i][1] < 0 or pos[i][1] > h):
+                    continue
                 pos[i] = (min(max(pos[i][0], PIN_R + 4), w - PIN_R - 4), min(max(pos[i][1], PIN_R + 4), h - PIN_R - 4))
             if not moved:
                 break
@@ -243,6 +264,8 @@ struct MapView(Copyable, Movable):
         var best = -1
         var best_d = PIN_HIT * PIN_HIT
         for i in range(len(pos)):
+            if pos[i][0] < 0 or pos[i][0] > w or pos[i][1] < 0 or pos[i][1] > h:  # (off the map: zoom_to framed it out)
+                continue
             var d = (pos[i][0] - x) ** 2 + (pos[i][1] - y) ** 2
             if d <= best_d:
                 best_d = d

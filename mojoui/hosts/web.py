@@ -263,6 +263,18 @@ MENU_JS = r"""
   document.addEventListener('scroll', e => { const t = e.target;
     if (t && t.dataset && t.dataset.pin === '1') t.dataset.follow = t.scrollHeight - t.scrollTop - t.clientHeight <= 4 ? '1' : '0'; }, true);
   document.addEventListener('htmx:afterSettle', pin);
+  // Scroll(keep=…) (goal 92): the whole screen swapped in (a rebuild) keeps where a named Scroll was, while the new one has the same
+  // name; a new name (a new tab) starts at the top, as a new page does
+  let kept = null;
+  document.addEventListener('htmx:oobBeforeSwap', e => {
+    const d = e.detail; if (!d || !d.target || d.target.id !== 'mojoui-root') return;
+    kept = {}; document.querySelectorAll('.scroll[data-keep]').forEach(el => { kept[el.dataset.keep] = el.scrollTop; });
+  });
+  document.addEventListener('htmx:oobAfterSwap', e => {
+    const d = e.detail; if (!kept || !d || !d.target || d.target.id !== 'mojoui-root') return;
+    const was = kept; kept = null;
+    document.querySelectorAll('.scroll[data-keep]').forEach(el => { if (was[el.dataset.keep] > 0) el.scrollTop = was[el.dataset.keep]; });
+  });
   // A role whose width is its content's in whole pixels (Surface.whole_width: the look writes --mojoui-whole-width), as
   // a script that sizes a pill from scrollWidth does (omxqua's Beacon): found by the rules that carry the marker
   // (the rules are read again only when the page's style sheets change; every width is cleared, then all are read in
@@ -738,7 +750,7 @@ CANVAS_JS = r"""
 // its version or size changes. Gestures: drag = PAN, wheel/pinch = ZOOM, click = TAP,
 // sent through htmx like any other event, so the rest of the page updates as usual.
 (() => {
-  const PAN = 1, ZOOM = 2, TAP = 3, PRESS = 4, RELEASE = 5, DOUBLE = 6, KEY = 7, SECONDARY = 8, WHEEL = 9, HOVER = 14;
+  const PAN = 1, ZOOM = 2, TAP = 3, PRESS = 4, RELEASE = 5, DOUBLE = 6, KEY = 7, SECONDARY = 8, WHEEL = 9, HOVER = 14, CANCEL = 20;  // (CANCEL: mojoui.hold's, goal 92)
   const shape = () => document.getElementById('mojoui-v').value;
   // the theme a canvas was drawn in (skin()'s classes and tokens): a drawn view paints from the theme, so a switch
   // (light/dark, a skin) redraws it even when its version didn't move (D-673)
@@ -1112,6 +1124,9 @@ CANVAS_JS = r"""
       if (window.mojouiDrag && window.mojouiDrag.id === e.pointerId) window.mojouiDrag = null;
       const [x, y] = at(e);
       pointers.delete(e.pointerId);
+      // the browser took the touch (Canvas(taps=True) inside a page that scrolls: touch-action pan-y): CANCEL, then RELEASE, as
+      // UIKit's touchesCancelled and Android's ACTION_CANCEL (goal 92): a hold acts on nothing
+      if (e.type === 'pointercancel' && pointers.size === 0) { send(CANCEL, x, y, 0, 0, 1); send(RELEASE, x, y, 0, 0, 1); return; }
       // a second click within the double-click time is the DOUBLE that 'dblclick' sends, not another TAP (as on GTK)
       const now = performance.now(), second = st.lastTap && now - st.lastTap.t < 500 && Math.abs(x - st.lastTap.x) + Math.abs(y - st.lastTap.y) < 6;
       if (pointers.size === 0 && !moved && e.type === 'pointerup') { if (second) st.lastTap = null; else { st.lastTap = { t: now, x, y }; send(TAP, x, y, mods(e), 0, 1); } }
@@ -1130,7 +1145,7 @@ CANVAS_JS = r"""
       }
     };
     cv.addEventListener('dblclick', e => { const [x, y] = at(e); send(DOUBLE, x, y, 0, 0, 1); });
-    cv.addEventListener('wheel', e => {
+    if (div.dataset.taps !== '1') cv.addEventListener('wheel', e => {  // (Canvas(taps=True): the wheel scrolls the page, goal 92)
       e.preventDefault();
       const [x, y] = at(e), line = e.deltaMode === 1 ? 40 : 1, dy = e.deltaY * line;
       // Canvas(scroll_pans=True): a plain scroll pans (WHEEL, how far the content moves); ctrl+scroll, and a
@@ -2083,7 +2098,7 @@ def render_node(s, i, sid):
         return Div(Canvas(), canvas_meta(n, i), id=nid, cls="canvas", data_kind="canvas", data_node=str(i), data_sid=sid,
                    data_keys="1" if n["size"] == 1 else None, data_passthrough="1" if n["size"] == 2 else None, data_hover="1" if n["text"] == "hover" else None,
                    data_clear="1" if n["size"] in (2, 3) else None,  # (.passthrough() or .see_through(): its alpha kept, each picture on a cleared canvas)
-                   data_scroll="pan" if n["spacing"] == 1 else None,
+                   data_scroll="pan" if n["spacing"] == 1 else None, data_taps="1" if n["spacing"] == 2 else None,  # (Canvas(taps=True): touch-action pan-y, goal 92)
                    style=";".join(([own] if own else []) + (["pointer-events:none"] if n["size"] == 2 else [])) or None)
     if kind == DIVIDER:
         return Hr(id=nid)
@@ -2091,9 +2106,22 @@ def render_node(s, i, sid):
         return Div(cls="spacer", id=nid)
     kids = [render(s, c, sid) for c in n["children"]]
     if kind == SCROLL:
-        return Div(*kids, cls="scroll", id=nid, style=f"max-height:{n['size']}px" if n["size"] > 0 else None, data_pin="1" if n["value"] == 1 else None)  # (0: as tall as it's given)
+        return Div(*kids, cls="scroll", id=nid, style=f"max-height:{n['size']}px" if n["size"] > 0 else None, data_pin="1" if n["value"] == 1 else None,  # (0: as tall as it's given)
+                   data_keep=n["hint"] or None)  # (goal 92: Scroll(keep=…): the page keeps where it was scrolled to under this name)
     cls = ({1: "vstack card", 2: "vstack card warn", 3: "vstack card good"}.get(n["style"], "vstack")) if kind == VSTACK else "hstack"
     return Div(*kids, cls=cls, id=nid, style=f"gap:{n['spacing']}px")
+
+
+def maps_link(url):
+    """(goal 92) A geo: link (mojoui.systemask.directions) as OpenStreetMap's https one, as mojoui.systemask.maps_link writes it for a
+    desktop: "geo:38.71,-9.13?q=38.71,-9.13(Castelo)" → its map at that point; "geo:0,0?q=<address>" → a search; any other link unchanged."""
+    if not url.startswith("geo:"):
+        return url
+    at, _, query = url[4:].partition("?q=")
+    if at == "0,0":
+        return "https://www.openstreetmap.org/search?query=" + query
+    lat, _, lon = at.partition(",")
+    return f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}"
 
 
 def canvas_meta(n, i):
@@ -2613,13 +2641,27 @@ def make_app(module_dir):
                 deliver(sid, s, got)
         if hasattr(mod, "asks"):  # (goal 84: the system asks, printed as the desktop hosts print them; a share is a download here)
             for a in json.loads(mod.asks(s.handle)):
-                print(f"ASK: {a['kind']} {a['title']}" + (f" {a['path']}" if a["path"] else ""), flush=True)
+                print(f"ASK: {a['line']}" if a.get("line") else f"ASK: {a['kind']} {a['title']}" + (f" {a['path']}" if a["path"] else ""), flush=True)  # (goal 92: every host's line)
                 if a["kind"] == "share" and a["path"]:
                     deliver(sid, s, a["path"])
                 if a["kind"] == "locate" and a.get("msg"):  # (goal 89: the page asks navigator.geolocation; /answer brings it back)
                     s.locates = getattr(s, "locates", set()) | {int(a["msg"])}
                     s.system_seq = getattr(s, "system_seq", 0) + 1
                     s.commands.append({"system": "locate", "sseq": s.system_seq, "msg": int(a["msg"])})
+                # (goal 92) a link out, the clipboard, a reminder: the page does each (a new tab, navigator.clipboard, a word on why
+                # the web keeps no reminders) and answers through /answer; MOJOUI_ASK_DRY=1 (a check) opens no tab
+                if a["kind"] in ("open_url", "copy", "notify"):
+                    url = maps_link(a["title"]) if a["kind"] == "open_url" else ""
+                    dry = a["kind"] == "open_url" and os.environ.get("MOJOUI_ASK_DRY") == "1"
+                    if dry:
+                        print(f"OPEN_URL: dry {url}", flush=True)
+                    if a.get("msg"):  # (several asks may share one answer message: each waits for its own answer, in order)
+                        s.locates = getattr(s, "locates", set()) | {int(a["msg"])}
+                        s.asked = getattr(s, "asked", {})
+                        s.asked.setdefault(int(a["msg"]), []).append(a["kind"])
+                    s.system_seq = getattr(s, "system_seq", 0) + 1
+                    s.commands.append({"system": a["kind"], "sseq": s.system_seq, "msg": int(a.get("msg") or 0), "url": url, "dry": 1 if dry else 0,
+                                       "text": a["title"] if a["kind"] == "copy" else ""})
         if hasattr(mod, "commands"):  # (widget commands the update asked for: sent with the next answer, cmds_mark)
             taken = json.loads(mod.commands(s.handle))
             if taken:
@@ -3209,8 +3251,15 @@ def make_app(module_dir):
         with s.lock:
             if s.closed or msg not in getattr(s, "locates", set()):
                 return ""
-            s.locates.discard(msg)
-            print(f"LOCATE: {'fix' if number == 1 else 'failed'} {text[:200]}", flush=True)
+            waiting = getattr(s, "asked", {}).get(msg, [])
+            kind = waiting.pop(0) if waiting else "locate"
+            if not waiting:
+                s.locates.discard(msg)
+                getattr(s, "asked", {}).pop(msg, None)
+            if kind == "locate":
+                print(f"LOCATE: {'fix' if number == 1 else 'failed'} {text[:200]}", flush=True)
+            else:
+                print(f"{kind.upper()}: {text[:200]}", flush=True)
             d = json.loads(mod.answer(s.handle, msg, text[:500], 1 if number == 1 else 0))
             if s.pending:
                 d, s.pending = merge(s.pending, d), None

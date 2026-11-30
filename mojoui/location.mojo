@@ -7,7 +7,8 @@
 #   var fix = Fix.from_event(e)                  # fix.ok, fix.lat, fix.lon, fix.accuracy_m, fix.error
 #   metres(lat1, lon1, lat2, lon2)               # on the ground (haversine, the mean earth radius)
 #   walk_minutes(m)                              # a city walk: 4.8 km/h along streets that wind 25 % beyond the line
-#   distance_text(m)                             # "350 m · 6 min walk", "2.4 km · 38 min walk", "1,850 km away"
+#   distance_text(m)                             # "350 m · 6 min walk", "1.8 km · 28 min walk", "7.7 km away", "1,850 km away"
+#                                                  (a walk only within WALK_MAX_MIN minutes: no one walks 2 hours to a stop, goal 92)
 #   nearest(lats, lons, lat, lon)                # the index of the nearest point (-1: none)
 #
 # Who answers (D-9203, D-9204):
@@ -26,6 +27,7 @@ from std.os import getenv
 comptime EARTH_M = 6371008.8  # mean earth radius (IUGG), as mojoui.geo's
 comptime WALK_M_PER_MIN = 80.0  # 4.8 km/h
 comptime STREET_DETOUR = 1.25  # streets wind: a walk is about a quarter longer than the straight line
+comptime WALK_MAX_MIN = 30  # (goal 92) beyond a half-hour walk, say how far it is, not "121 min walk"
 comptime TEST_ENV = "MOJOUI_TEST_LOCATION"
 
 
@@ -149,15 +151,20 @@ def walk_minutes(m: Float64) -> Int:
     return max(Int(m * STREET_DETOUR / WALK_M_PER_MIN + 0.5), 1)
 
 
+def walkable(m: Float64) -> Bool:
+    """Within a comfortable walk (WALK_MAX_MIN minutes by walk_minutes: about 1.9 km in a straight line)."""
+    return walk_minutes(m) <= WALK_MAX_MIN
+
+
 def distance_text(m: Float64) -> String:
-    """How far, as a person says it: metres and a walk nearby, km and a walk within 10 km, only km beyond (no one walks
-    to another city)."""
+    """How far, as a person says it: metres and a walk nearby, km and a walk while it's a comfortable walk (half an hour),
+    beyond that only how far ("7.7 km away": goal 92, it said "121 min walk"; take a ride or the metro)."""
+    if not walkable(m):
+        return (decimals(m / 1000, 1) if m < 10_000 else grouped(Int(m / 1000 + 0.5))) + " km away"
     if m < 1000:
         var r = Int(m / 10 + 0.5) * 10 if m >= 100 else Int(m + 0.5)
         return String(r) + " m · " + String(walk_minutes(m)) + " min walk"
-    if m < 10_000:
-        return decimals(m / 1000, 1) + " km · " + String(walk_minutes(m)) + " min walk"
-    return grouped(Int(m / 1000 + 0.5)) + " km away"
+    return decimals(m / 1000, 1) + " km · " + String(walk_minutes(m)) + " min walk"
 
 
 def short_distance(m: Float64) -> String:

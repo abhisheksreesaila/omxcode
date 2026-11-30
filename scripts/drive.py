@@ -446,6 +446,13 @@ def step(page, s):
                 break
         else:
             raise ValueError(f"no file picker takes {rest}")
+    elif verb == "pagescroll":  # pagescroll:<points|now>: the first Scroll (a named one first) moved down that far, as GTK's step (goal 92): `SCROLL: at <name> y=<value> max=<most>`
+        got = page.evaluate("""(to) => { const all = [...document.querySelectorAll('.scroll')]; const el = all.find(e => e.dataset.keep) || all[0];
+            if (!el) return null; const s = el.scrollHeight > el.clientHeight ? el : document.scrollingElement;
+            if (to !== 'now') { s.scrollTop = Number(to); s.dispatchEvent(new Event('scroll')); }
+            return [el.dataset.keep || '', Math.round(s.scrollTop), Math.max(0, s.scrollHeight - s.clientHeight)]; }""", rest)
+        page.wait_for_timeout(200)
+        return f"SCROLL: at {got[0]} y={got[1]} max={got[2]}" if got else "SCROLL: none"
     elif verb == "tags":  # tags: (or tags:PREFIX) every tagged view's box, `TAG: <tag> x,y wxh`, as GTK's and UIKit's step (goal 84)
         boxes = page.evaluate("(p) => [...document.querySelectorAll('#mojoui-root [data-tag]')].filter(e => e.dataset.tag.startsWith(p)).map(e => "
                               "{ const b = e.getBoundingClientRect(); return 'TAG: ' + e.dataset.tag + ' ' + Math.round(b.x) + ',' + Math.round(b.y) + ' ' + Math.round(b.width) + 'x' + Math.round(b.height); })", rest)

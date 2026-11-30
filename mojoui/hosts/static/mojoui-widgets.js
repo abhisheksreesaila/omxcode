@@ -400,7 +400,18 @@
   // sys.locate on the web: the browser's own navigator.geolocation (its permission prompt), answered to /answer as
   // "lat,lon,accuracy" (number 1) or why not (number 0), once. (goal 89, mojoui.location)
   function system(c) {
-    const answer = (text, number) => { queue.push({ path: 'answer', values: { msg: c.msg, text, number } }); flush(); };
+    const answer = (text, number) => { if (c.msg) { queue.push({ path: 'answer', values: { msg: c.msg, text, number } }); flush(); } };
+    if (c.system === 'open_url') {  // (goal 92) a link out: a new tab for a page, the system's handler for tel: (a link clicked, as a person would)
+      if (c.dry) { answer('opened (dry run)', 1); return; }  // (MOJOUI_ASK_DRY=1: a check opens nothing)
+      const a = document.createElement('a'); a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+      answer('opened', 1); return;
+    }
+    if (c.system === 'copy') {  // (goal 92) navigator.clipboard: the browser may refuse without a recent tap, and says why
+      if (!navigator.clipboard) { answer('this browser has no clipboard here', 0); return; }
+      navigator.clipboard.writeText(c.text || '').then(() => answer('copied', 1), e => answer('the browser refused: ' + String((e && e.message) || e), 0));
+      return;
+    }
+    if (c.system === 'notify') { answer('not kept on the web: the phone app schedules reminders', 0); return; }  // (goal 92)
     if (c.system !== 'locate') return;
     if (!navigator.geolocation) { answer('this browser has no geolocation', 0); return; }
     navigator.geolocation.getCurrentPosition(

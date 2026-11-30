@@ -4,7 +4,7 @@
 # on the mean sphere 111,195 m; half the earth's circumference 20,015 km.
 
 from std.os import setenv
-from mojoui.location import Fix, metres, walk_minutes, distance_text, nearest, decimals, grouped, test_fix, short_distance
+from mojoui.location import Fix, metres, walk_minutes, distance_text, nearest, decimals, grouped, test_fix, short_distance, walkable
 from mojoui.systemask import SystemAsks, ASK_LOCATE
 
 
@@ -36,7 +36,13 @@ def main() raises:
 
     ok = check("text: 42 m", distance_text(42) == "42 m · 1 min walk", distance_text(42)) and ok
     ok = check("text: 354 m → 350 m", distance_text(354) == "350 m · 6 min walk", distance_text(354)) and ok
-    ok = check("text: 2.4 km", distance_text(2400) == "2.4 km · 38 min walk", distance_text(2400)) and ok
+    ok = check("text: 1.5 km is a walk", distance_text(1500) == "1.5 km · 23 min walk", distance_text(1500)) and ok
+    # (goal 92, D-9507: a walk is said only within WALK_MAX_MIN = 30 minutes; goal 89 said "2.4 km · 38 min walk" here)
+    ok = check("text: a half-hour walk is still a walk (1,920 m)", distance_text(1920) == "1.9 km · 30 min walk", distance_text(1920)) and ok
+    ok = check("text: 2.4 km is 38 min: too far to say a walk", distance_text(2400) == "2.4 km away", distance_text(2400)) and ok
+    ok = check("text: 7.7 km away, never \"121 min walk\"", distance_text(7700) == "7.7 km away", distance_text(7700)) and ok
+    ok = check("text: 15 km away (whole km)", distance_text(15_400) == "15 km away", distance_text(15_400)) and ok
+    ok = check("walkable: 1,920 m yes, 2,000 m no", walkable(1920) and not walkable(2000)) and ok
     ok = check("text: far away, no walk", distance_text(1_453_400) == "1,453 km away", distance_text(1_453_400)) and ok
     ok = check("grouped", grouped(1234567) == "1,234,567" and grouped(12) == "12" and grouped(-1850) == "-1,850") and ok
     ok = check("decimals", decimals(-9.1335, 6) == "-9.133500" and decimals(0.05, 1) == "0.1" and decimals(-0.0001, 2) == "0.00") and ok

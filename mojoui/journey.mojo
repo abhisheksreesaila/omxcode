@@ -8,7 +8,10 @@
 #   JourneyStrip: one day on a Canvas, top to bottom: the sky (night, dawn, day and dusk from sunrise and sunset, the sun's
 #     arc, the hourly temperatures, a rain curtain over the hours the forecast says rain), then the road (hour ticks, each
 #     item a pin in its kind's colour on a bar as long as it lasts, a lock on bookings, a tick on what's visited; the
-#     selected one raised with its time and name). hit_test(x, y, w, h) → (item, minute snapped to 15) for a tap.
+#     selected one raised, its time and name in a pill in a lane of its own under the hour numbers). hit_test(x, y, w, h) →
+#     (item, minute snapped to 15) for a tap. Draw it STRIP_HEIGHT points tall. Nothing is drawn over anything else
+#     (goal 92): the pill never covers an hour number, and the line for now stops short of every label it would cross
+#     (label_box, hour_boxes, sky_label_boxes, now_segments say where each goes; tests/test_journey.mojo checks them).
 #
 #   var strip = JourneyStrip(day_items, tones, sun_times(...))
 #   strip.weather(temps24, rain24); strip.select(id); strip.now(minute)
@@ -308,6 +311,12 @@ struct JourneyInks(Copyable, Movable):
 comptime SKY_TOP = 0.0  # points, from the strip's top
 comptime SKY_H = 74.0
 comptime ROAD_Y = 116.0
+comptime HOUR_Y: Float64 = 141.0  # the hour numbers' baseline (ROAD_Y + 25)
+comptime LABEL_Y: Float64 = 150.0  # (goal 92) the chosen stop's pill: its own lane under the hour numbers (it covered them before)
+comptime LABEL_H: Float64 = 20.0
+comptime STRIP_HEIGHT: Float64 = 176.0  # how tall to draw a JourneyStrip (points): the pill's lane and 6 below it
+comptime TEMP_Y: Float64 = 44.0  # the hourly temperatures' baseline
+comptime CLEAR: Float64 = 3.0  # the line for now stops this far from a label it would cross
 comptime PIN_R = 10.0
 comptime PIN_HIT = 22.0  # a pin's touch target: within this of where it's drawn (a 44 pt target)
 comptime TWILIGHT = 40  # minutes either side of sunrise and sunset drawn as dawn and dusk
@@ -405,10 +414,120 @@ struct JourneyStrip(Copyable, Movable):
             return (-1, -1)
         return (-1, self.minute_at(x, w))
 
+    def temp_hours(self) -> List[Int]:
+        """The hours whose temperature is written (every two or three hours, away from the ends)."""
+        var out = List[Int]()
+        if len(self.temps) < 24:
+            return out^
+        var hh = self.hours()
+        var every = 3 if (hh[1] - hh[0]) > 14 else 2
+        var hr = ((hh[0] + every - 1) // every) * every
+        while hr < hh[1]:
+            out.append(hr)
+            hr += every
+        return out^
+
+    def temp_label(self, hr: Int) -> String:
+        return String(Int(self.temps[hr] + (0.5 if self.temps[hr] >= 0 else -0.5))) + "°"
+
+    def sky_label_boxes(self, font: Font, w: Float64) -> List[Tuple[Float64, Float64, Float64, Float64]]:
+        """(x0, y0, x1, y1) points of every word drawn in the sky: the temperatures, the rain's chance, sunrise and sunset."""
+        var out = List[Tuple[Float64, Float64, Float64, Float64]]()
+        for hr in self.temp_hours():
+            var x = self.x_of(hr * 60, w)
+            if x > 26 and x < w - 26:
+                var half = font.measure(self.temp_label(hr), 12, MEDIUM) / 2
+                out.append((x - half, TEMP_Y - 10, x + half, TEMP_Y + 2))
+        var hh = self.hours()
+        var h = hh[0]
+        while h < hh[1]:
+            if h < len(self.rain) and self.rain[h] >= 50:
+                var a = self.x_of(h * 60, w)
+                out.append((a + 4, SKY_TOP + SKY_H - 17, a + 4 + font.measure("Rain " + String(self.rain[h]) + "%", 11, MEDIUM), SKY_TOP + SKY_H - 6))
+                break
+            h += 1
+        if self.sun.kind == SUN_NORMAL:
+            var ra = self.x_of(self.sun.rise_min, w)
+            var sa = self.x_of(self.sun.set_min, w)
+            var rise = "Sunrise " + clock_text(self.sun.rise_min)
+            var sset = "Sunset " + clock_text(self.sun.set_min)
+            var rw = font.measure(rise, 10.5, MEDIUM)
+            var sw = font.measure(sset, 10.5, MEDIUM)
+            var rx = max(ra - 2, 8.0)
+            var r0 = rx if ra < w / 3 else rx - rw / 2
+            var sx = min(sa + 2, w - 8)
+            var s0 = sx - sw if sa > 2 * w / 3 else sx - sw / 2
+            out.append((r0, SKY_TOP + 6, r0 + rw, SKY_TOP + 18))
+            out.append((s0, SKY_TOP + 6, s0 + sw, SKY_TOP + 18))
+        return out^
+
+    def hour_boxes(self, font: Font, w: Float64) -> List[Tuple[Float64, Float64, Float64, Float64]]:
+        """(x0, y0, x1, y1) points of each hour number under the road."""
+        var out = List[Tuple[Float64, Float64, Float64, Float64]]()
+        var hh = self.hours()
+        var hr = hh[0]
+        while hr <= hh[1]:
+            var x = self.x_of(hr * 60, w)
+            if hr % 2 == 0 and hr < 24 and x > 10 and x < w - 10:
+                var half = font.measure(("0" if hr < 10 else "") + String(hr), 10.5, REGULAR) / 2
+                out.append((x - half, HOUR_Y - 9, x + half, HOUR_Y + 1))
+            hr += 1
+        return out^
+
+    def label_text(self) -> String:
+        for ref it in self.items:
+            if it.id == self.selected:
+                return clock_text(it.start) + " · " + it.title
+        return ""
+
+    def label_box(self, font: Font, w: Float64) -> Tuple[Float64, Float64, Float64, Float64]:
+        """(x0, y0, x1, y1) points of the chosen stop's pill, in its own lane under the hour numbers, under its pin as far as
+        the strip's width allows (the words cut to fit); (0, 0, 0, 0) when nothing is chosen."""
+        var ps = self.pins(w)
+        for i in range(len(self.items)):
+            if self.items[i].id == self.selected:
+                var tw = min(font.measure(self.label_text(), 11.5, MEDIUM), w - 26)
+                var bx = min(max(ps[i][0] - tw / 2 - 9, 4.0), w - tw - 22)
+                return (bx, LABEL_Y, bx + tw + 18, LABEL_Y + LABEL_H)
+        return (0.0, 0.0, 0.0, 0.0)
+
+    def now_segments(self, font: Font, w: Float64) -> List[Tuple[Float64, Float64]]:
+        """(y0, y1) points of the line for now, top to bottom: from the sky's top to under the road, stopping CLEAR short of
+        every label it would cross (a temperature, the rain's chance, sunrise or sunset). None when now isn't on the strip."""
+        var out = List[Tuple[Float64, Float64]]()
+        var hh = self.hours()
+        if self.now_min < hh[0] * 60 or self.now_min > hh[1] * 60:
+            return out^
+        var nx = self.x_of(self.now_min, w)
+        var cuts = List[Tuple[Float64, Float64]]()
+        for b in self.sky_label_boxes(font, w):
+            if nx >= b[0] - CLEAR and nx <= b[2] + CLEAR:
+                cuts.append((b[1] - CLEAR, b[3] + CLEAR))
+        for i in range(1, len(cuts)):  # (by where they start: a handful, an insertion sort)
+            var cur = cuts[i]
+            var j = i
+            while j > 0 and cuts[j - 1][0] > cur[0]:
+                cuts[j] = cuts[j - 1]
+                j -= 1
+            cuts[j] = cur
+        var y = SKY_TOP + 4
+        var end = ROAD_Y + 12
+        for c in cuts:
+            if c[1] <= y:
+                continue
+            if c[0] >= end:
+                break
+            if c[0] > y:
+                out.append((y, c[0]))
+            y = max(y, c[1])
+        if y < end:
+            out.append((y, end))
+        return out^
+
     def sky_at(self, minute: Int, inks: JourneyInks) -> UInt32:
         if self.sun.kind == SUN_POLAR_NIGHT:
             return inks.night
-        if self.sun.kind == SUN_MIDNIGHT_SUN:
+        if self.sun.kind != SUN_NORMAL:  # (midnight sun, or a day whose sun nobody knows: a plain day's sky, no claim; goal 92)
             return inks.day
         var r = self.sun.rise_min
         var s = self.sun.set_min
@@ -487,18 +606,14 @@ struct JourneyStrip(Copyable, Movable):
             font.draw(s, "Sunset " + clock_text(self.sun.set_min), min(sa + 2, w - 8) * k, (SKY_TOP + 15) * k, 10.5 * k, _on(self.sky_at(self.sun.set_min, inks), pal), MEDIUM, RIGHT if sa > 2 * w / 3 else CENTRE)
         elif self.sun.kind == SUN_POLAR_NIGHT:
             font.draw(s, "Polar night: no sunrise", 12 * k, (SKY_TOP + 18) * k, 11 * k, _on(inks.night, pal), MEDIUM, LEFT)
-        else:
+        elif self.sun.kind == SUN_MIDNIGHT_SUN:
             font.draw(s, "Midnight sun: no sunset", 12 * k, (SKY_TOP + 18) * k, 11 * k, _on(inks.day, pal), MEDIUM, LEFT)
+        # (any other kind: the sun isn't known for this day (goal 92: a web snapshot without it): nothing said, nothing drawn)
         # the hourly temperatures, every two or three hours
-        if len(self.temps) >= 24:
-            var every = 3 if (hh[1] - hh[0]) > 14 else 2
-            var hr = ((hh[0] + every - 1) // every) * every
-            while hr < hh[1]:
-                var x = self.x_of(hr * 60, w)
-                if x > 26 and x < w - 26:
-                    var label = String(Int(self.temps[hr] + (0.5 if self.temps[hr] >= 0 else -0.5))) + "°"
-                    font.draw(s, label, x * k, (SKY_TOP + 44) * k, 12 * k, _on(self.sky_at(hr * 60, inks), pal), MEDIUM, CENTRE)
-                hr += every
+        for hr in self.temp_hours():
+            var x = self.x_of(hr * 60, w)
+            if x > 26 and x < w - 26:
+                font.draw(s, self.temp_label(hr), x * k, TEMP_Y * k, 12 * k, _on(self.sky_at(hr * 60, inks), pal), MEDIUM, CENTRE)
         # the road: its line, the hour ticks under it
         var rx0 = self.x_of(hh[0] * 60, w)
         var rx1 = self.x_of(hh[1] * 60, w)
@@ -508,7 +623,7 @@ struct JourneyStrip(Copyable, Movable):
             var x = self.x_of(hr2 * 60, w)
             line(s, x * k, (ROAD_Y + 6) * k, x * k, (ROAD_Y + (11.0 if hr2 % 2 == 0 else 8.0)) * k, 1 * k, inks.tick)
             if hr2 % 2 == 0 and hr2 < 24 and x > 10 and x < w - 10:
-                font.draw(s, ("0" if hr2 < 10 else "") + String(hr2), x * k, (ROAD_Y + 25) * k, 10.5 * k, pal.ink3, REGULAR, CENTRE)
+                font.draw(s, ("0" if hr2 < 10 else "") + String(hr2), x * k, HOUR_Y * k, 10.5 * k, pal.ink3, REGULAR, CENTRE)
             hr2 += 1
         # each item: its length as a bar on the road, then its pin (lifted rows hang from a stem)
         var ps = self.pins(w)
@@ -517,9 +632,10 @@ struct JourneyStrip(Copyable, Movable):
             var a = self.x_of(it.start, w)
             var b = self.x_of(it.end(), w)
             rect(s, a * k, (ROAD_Y - 3) * k, max(b - a, 4.0) * k, 6 * k, with_alpha(self.tone(it.kind), 0.45), 3 * k)
-        if self.now_min >= hh[0] * 60 and self.now_min <= hh[1] * 60:
+        if self.now_min >= hh[0] * 60 and self.now_min <= hh[1] * 60:  # (now: a line that stops short of every label it would cross)
             var nx = self.x_of(self.now_min, w)
-            line(s, nx * k, (SKY_TOP + 4) * k, nx * k, (ROAD_Y + 12) * k, 1.5 * k, inks.now)
+            for seg in self.now_segments(font, w):
+                line(s, nx * k, seg[0] * k, nx * k, seg[1] * k, 1.5 * k, inks.now)
             circle(s, nx * k, (ROAD_Y + 12) * k, 3 * k, inks.now)
         var sel = -1
         for i in range(len(self.items)):
@@ -527,16 +643,18 @@ struct JourneyStrip(Copyable, Movable):
                 sel = i
                 continue
             self.pin(s, font, pal, self.items[i], ps[i][0], ps[i][1], False)
-        if sel >= 0:
+        if sel >= 0:  # (the pill in its own lane under the hour numbers, a caret up at its pin: goal 92, it covered them before)
             self.pin(s, font, pal, self.items[sel], ps[sel][0], ps[sel][1], True)
-            ref it = self.items[sel]
-            var label = clock_text(it.start) + " · " + it.title
-            var size = 11.5
-            var tw = font.measure(label, size * k, MEDIUM) / k
-            var bx = min(max(ps[sel][0] - tw / 2 - 9, 4.0), w - tw - 22)
-            var by = ROAD_Y + 15  # (below the road, over the hour numbers: never over a lifted pin)
-            rect(s, bx * k, by * k, (tw + 18) * k, 20 * k, pal.ink, 10 * k)
-            font.draw(s, label, (bx + 9) * k, (by + 14) * k, size * k, pal.card, MEDIUM, LEFT)
+            var b = self.label_box(font, w)
+            var label = self.label_text()
+            var keep = s.clip_x1
+            rect(s, b[0] * k, b[1] * k, (b[2] - b[0]) * k, LABEL_H * k, pal.ink, 10 * k)
+            var cx = min(max(ps[sel][0], b[0] + 10), b[2] - 10)
+            for row in range(4):  # the caret: a small triangle on the pill's top edge, under the chosen pin
+                rect(s, (cx - Float64(row) - 0.5) * k, (b[1] - 4 + Float64(row)) * k, (2 * Float64(row) + 1) * k, 1 * k, pal.ink)
+            s.clip_x1 = min(Int((b[2] - 9) * k), s.width)  # (words longer than the strip: cut at the pill's end)
+            font.draw(s, label, (b[0] + 9) * k, (b[1] + 14) * k, 11.5 * k, pal.card, MEDIUM, LEFT)
+            s.clip_x1 = keep
 
     def minute_at_raw(self, x: Float64, w: Float64) -> Int:
         var hh = self.hours()

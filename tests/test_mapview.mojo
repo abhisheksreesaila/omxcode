@@ -113,6 +113,17 @@ def main() raises:
     var c = px[Int(pos[4][1] - 8) * 358 + Int(pos[4][0])]
     ok = check("a plain pin is filled with its tone (above its number)", (c & 0xFFFFFF) == 0x6E760F, String(Int(c))) and ok
     _ = px
+    # goal 92: zoom to a stop's area (Map's "Zoom to area")
+    var z = MapView(List[Float64](), List[Float64]())
+    z.pin(38.7139, -9.1335, "1", "Castelo", 0xFF6E760F, PIN_SELECTED)
+    z.pin(38.6916, -9.2160, "8", "Torre de Belém", 0xFF6E760F, PIN_PLAIN)
+    z.zoom_to(38.7139, -9.1335, 600)
+    var zp = z.pins(w, h)
+    ok = check("zoom_to: the stop sits in the middle of the map", abs(zp[0][0] - w / 2) < 2 and abs(zp[0][1] - h / 2) < 2, String(zp[0][0]) + "," + String(zp[0][1])) and ok
+    ok = check("zoom_to: a stop 7.5 km off is off the map, and a tap never finds it", (zp[1][0] < 0 or zp[1][0] > w or zp[1][1] < 0 or zp[1][1] > h)
+               and z.hit_test(zp[0][0], zp[0][1], w, h) == 0 and z.hit_test(2, h - 2, w, h) == -1) and ok
+    var zb = z.bounds()
+    ok = check("zoom_to: the area is the radius each way", abs((zb[1] - zb[0]) * 111320.0 - 1200) < 1, String((zb[1] - zb[0]) * 111320.0)) and ok
     print("MAPVIEW TESTS PASS" if ok else "MAPVIEW TESTS FAIL")
     if not ok:
         raise Error("mapview tests failed")

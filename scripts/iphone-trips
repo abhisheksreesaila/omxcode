@@ -203,11 +203,11 @@ run_wizard() {
 TOTAL_STAGES=7
 cd "$(dirname "$0")/.."
 IPA="build/trips/ios/TripsMojo.ipa"
-LOG="docs/goals/90/iphone-log.txt"
-RAW="build/g90/iphone-raw.txt"
-mkdir -p docs/goals/90 build/g90
+LOG="docs/goals/92/iphone-log.txt"
+RAW="build/g92/iphone-raw.txt"
+mkdir -p docs/goals/92 build/g92
 
-banner "Goal 90: GitAway's Pocket Companion (all Mojo) on your iPhone"
+banner "Goal 92: GitAway's Pocket Companion v1.1 (all Mojo) on your iPhone"
 
 stage "The app"
 if [[ -f "$IPA" ]]; then
@@ -258,15 +258,21 @@ stage "Use it (this PC is reading the phone's console)"
 idevicesyslog --no-colors --process TripsMojo > "$RAW" 2>&1 &
 SYSLOG_PID=$!
 trap 'kill $SYSLOG_PID 2>/dev/null || true' EXIT
-say "On the iPhone, open 'TripsMojo' (it follows your phone's light or dark mode), then:"
-step "Today: tap the round location button (allow While Using): your distance to the next stop."
+say "On the iPhone, open 'TripsMojo' (it follows your phone's light or dark mode). It shows the Lisbon sample (a 'Sample' pill), then:"
+step "Today: tap the round location button (allow While Using): far from Lisbon it says how far; the Up next card stays one tap away."
 step "Today: press and hold 'Hold to stamp visited' for half a second: it fills under your thumb and buzzes. (A quick tap does nothing.)"
-step "Plan: tap a stop on the road or in the list, then +15m: it moves a quarter hour with a tick."
-step "Plan: tap the booked hotel check-in and try +15m: a warning buzz (booked times are locked). Then tap '+ Coffee'."
-step "Map: tap a numbered pin: its card shows the walk from you."
+step "Today: swipe up and down with your thumb ON the 'Hold to stamp' pill: the page scrolls (the pill doesn't grab it)."
+step "Today: tap 'Copy code' on the flight pass: it says Copied with a light tick. Paste it in Notes to see K7Q2XM."
+step "Today, Who to call: tap '112': iOS asks 'Call 112?'. Tap Cancel (it's the real emergency number)."
+step "Today: tap 'Turn on reminders (sample)' and allow notifications when iOS asks."
+step "Plan: scroll down and tap a stop in the list near the bottom: the page stays where it is (no jump to the top)."
+step "Plan: swipe up and down over the road (the strip with the sun): the page scrolls; a tap on a pin still picks it."
+step "Plan: tap the booked 'Check in · AlmaLusa' pin or row: 'Open booking on gitaway.me' opens Safari. Come back to TripsMojo."
+step "Plan: tap '+ Coffee', then 'Take it out', then 'Undo'."
+step "Map: tap a numbered pin, then 'Zoom to area'; swipe over the map: the page scrolls."
 step "Pack: tick one or two things."
 step "Now close the app fully: swipe up from the bottom, hold, and flick the app away."
-step "Open it again: your stamp, the moved stop, the coffee and the ticks should all still be there."
+step "Open it again: your stamp, the coffee and the ticks should all still be there."
 pause "Press Enter when you've done all of that"
 sleep 2
 kill $SYSLOG_PID 2>/dev/null || true
@@ -295,7 +301,7 @@ stage "Save and judge"
   grep 'TRIPS:' "$RAW" | sed -E 's/^([A-Z][a-z]{2} +[0-9]+ [0-9:]+) .* (TripsMojo(\([^)]*\))?\[[0-9]+\] <)/\1 iPhone \2/' || true
 } > "$LOG"
 say "Saved $LOG (no device name, Apple ID or phone number in it)."
-scripts/check 90 M5P || pixi run python docs/goals/90-check.py M5P || true  # (scripts/check refuses while another project holds the GPU)
+scripts/check 92 M4P || pixi run python docs/goals/92-check.py M4P || true  # (scripts/check refuses while another project holds the GPU)
 note "Tell Claude it's done; it reads $LOG."
 pause "Press Enter to finish"
 

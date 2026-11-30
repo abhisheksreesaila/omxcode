@@ -9,6 +9,7 @@
 #   scripts/check 89 [M1 M2 M3 M4G M4A M4S M4R M5]   goal 89's (docs/goals/89-check.py: phone sensors, Android parity, the Pocket Companion)
 #   scripts/check 90 [M1T … M5P]   goal 90's (docs/goals/90-check.py: the flagship iPhone-first Pocket Companion)
 #   scripts/check 91 [M1 … M5]     goal 91's (docs/goals/91-check.py: Android wears the theme)
+#   scripts/check 92 [M1 … M5]     goal 92's (docs/goals/92-check.py: the Pocket Companion v1.1, live from gitaway.me)
 #   scripts/check 83 [M1 M2 …]     goal 83's (docs/goals/83-check.py: the Swift bridge; most halves run on the owner's Mac)
 #   scripts/check 100 [M1 M2 …]     goal 100's (docs/goals/100-check.py: the bridge in pnote, paste files, keyring off the UI thread)
 set -uo pipefail

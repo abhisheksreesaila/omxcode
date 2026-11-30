@@ -31,6 +31,7 @@ comptime ICON = 21  # text = icon name (see ICON_NAMES); size = points
 comptime GRID = 22  # children in rows of `value` columns; spacing = gap
 comptime LAZYLIST = 23  # value = row count, msg2 = list id, size = height, spacing = row height
 comptime CANVAS = 24  # drawn by the app's draw(): style = canvas id, value = version, msg = on_gesture, msg2 = on_frame, spacing 1 = scroll pans
+comptime CANVAS_TAPS = 2  # a Canvas's spacing for Canvas(taps=True): taps and presses only, a drag scrolls the page (goal 92)
 comptime BOARD = 25  # children at absolute positions (.at(x, y), sized with .width/.height): msg = on_move, msg2 = on_resize; spacing = width, size = height; value = reveal (see Board)
 comptime OVERLAY = 26  # first child fills it; the others float over it, pinned to an edge or corner (.pin(h, v): x = h, y = v)
 comptime MENUBAR = 27  # a row of menus (mojoui.menus): children = MENU nodes
@@ -595,7 +596,8 @@ def LazyList(count: Int, list_id: Int, on_tap: Int = NO_MSG, height: Int = 320, 
     return _one(Node(LAZYLIST, "", on_tap, value=count, msg2=list_id, size=height, spacing=row_height))
 
 
-def Canvas(id: Int, version: Int, on_gesture: Int = NO_MSG, on_frame: Int = NO_MSG, keys: Bool = False, scroll_pans: Bool = False, hover: Bool = False) -> View:
+def Canvas(id: Int, version: Int, on_gesture: Int = NO_MSG, on_frame: Int = NO_MSG, keys: Bool = False, scroll_pans: Bool = False, hover: Bool = False,
+           taps: Bool = False) -> View:
     """A surface the app paints itself: hosts call the app's `draw(id, surface)` at the canvas's
     real pixel size, and again whenever `version` changes or the canvas is resized.
     Drags, pinches, wheel zooms and taps send `on_gesture` (event.number = PAN, ZOOM or TAP).
@@ -606,8 +608,13 @@ def Canvas(id: Int, version: Int, on_gesture: Int = NO_MSG, on_frame: Int = NO_M
     page, a map) and ctrl+scroll or a pinch zooms.
     With `hover=True` the pointer moving over it sends `on_gesture` with event.number = HOVER (x, y; -1, -1 when it
     leaves), so the app can mark what's under it (a link's underline) and set its .cursor().
+    With `taps=True` it takes taps and presses only (TAP, PRESS, RELEASE, CANCEL: a map you tap, a hold-to-stamp pill): a
+    swipe or a scroll over it moves the page that holds it, as anywhere else on a phone (goal 92: UIKit adds no pan or pinch
+    recogniser, Android lets the ScrollView take the drag, the web says touch-action pan-y, GTK lets the wheel scroll; the
+    canvas hears CANCEL when the page takes the touch). It never zooms or pans.
     Size it with layout settings, e.g. `Canvas(0, v).grow().fill()`."""
-    return _one(Node(CANVAS, "hover" if hover else "", on_gesture, style=id, value=version, msg2=on_frame, size=1 if keys else 0, spacing=1 if scroll_pans else 0))  # (text: hover; options are .settable()'s)
+    return _one(Node(CANVAS, "hover" if hover else "", on_gesture, style=id, value=version, msg2=on_frame, size=1 if keys else 0,
+                     spacing=CANVAS_TAPS if taps else (1 if scroll_pans else 0)))  # (text: hover; options are .settable()'s)
 
 
 def Divider() -> View:
@@ -753,12 +760,14 @@ def Grid(items: List[View], columns: Int, spacing: Int = 12, fit: Bool = False, 
     return _container(Node(GRID, style=1 if fit else 0, spacing=spacing, value=max(columns, 1), options=opts^, hint="E" if end else ""), items)
 
 
-def Scroll(content: View, height: Int = 320, pinned: Bool = False) -> View:
+def Scroll(content: View, height: Int = 320, pinned: Bool = False, keep: String = "") -> View:
     """Shows `content`, scrolling when it's taller than `height` points (0: as tall as its stack gives it: grow() it). `pinned`: it stays at its end as the content
-    grows (a log), unless the person scrolls up; back at the end, it follows again."""
+    grows (a log), unless the person scrolls up; back at the end, it follows again. `keep` (goal 92): a name for what it shows (a tab's): while the
+    next screen's Scroll has the same name, hosts that build the screen again (UIKit, Android) keep where it was scrolled to, so a tap far down
+    the page doesn't throw the person back to the top; another name starts at the top (a new tab), as a new page does."""
     var list = List[View]()
     list.append(content.copy())
-    return _container(Node(SCROLL, size=height, value=1 if pinned else 0), list)
+    return _container(Node(SCROLL, size=height, value=1 if pinned else 0, hint=keep), list)
 
 
 def TableGrid(var cells: List[View], columns: Int, align: String = "", selected: String = "", dense: Bool = False,

@@ -6,6 +6,19 @@ package dev.mojoui;
 import android.Manifest;
 import android.app.ActionBar;
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -117,8 +130,9 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         if (!quiet && (e == null || e.getAction() == KeyEvent.ACTION_DOWN)) { event(host, v.getId(), 5, v.getText().toString(), 0); soon(); }
         return true;
     }
-    public boolean onTouch(View v, MotionEvent e) {  // a canvas owns its gestures (no scrolling parent steals them)
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) v.getParent().requestDisallowInterceptTouchEvent(true);
+    public boolean onTouch(View v, MotionEvent e) {  // a canvas owns its gestures (no scrolling parent steals them), except a
+        // Canvas(taps=True) (goal 92, tagged "taps"): a vertical drag over it is the ScrollView's, which sends ACTION_CANCEL here
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !"taps".equals(v.getTag())) v.getParent().requestDisallowInterceptTouchEvent(true);
         boolean two = e.getPointerCount() > 1;
         touch(host, v.getId(), e.getActionMasked(), e.getX(0), e.getY(0), two ? e.getX(1) : 0, two ? e.getY(1) : 0, e.getPointerCount());
         soon();
@@ -204,6 +218,10 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == NOTIFY_REQUEST) {  // (goal 92: the reminders' permission; the alarms are already set either way)
+            Log.i(TAG, "NOTIFY: permission " + (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED ? "granted" : "refused"));
+            return;
+        }
         if (code != LOCATE_REQUEST || locateMsg == 0) return;
         boolean any = false;
         for (int r : results) any |= r == PackageManager.PERMISSION_GRANTED;
@@ -493,4 +511,122 @@ public final class MojoActivity extends Activity implements View.OnClickListener
     }
 
     static String oneLine(String s) { return s == null ? "" : s.replace('\r', ' ').replace('\n', ' '); }
+
+    // ---------- goal 92: links out, the clipboard, reminders (mojoui.systemask), a scroll's place kept ----------
+
+    /** sys.open_url(url): ACTION_VIEW (a page in the browser, tel: in the dialer, geo: in a maps app). "" when an app took it, else why not. */
+    public String openUrl(String url) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            Log.i(TAG, "OPEN_URL: opened " + url);
+            return "";
+        } catch (ActivityNotFoundException e) {
+            Log.i(TAG, "OPEN_URL: no app opens " + url);
+            return "nothing on this phone opens it";
+        } catch (Exception e) {
+            Log.i(TAG, "OPEN_URL: failed " + e);
+            return "couldn't open it";
+        }
+    }
+
+    /** sys.copy(text): the primary clip, read back, so the answer is the system's. "" when it holds the words, else why not. */
+    public String copy(String text) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm == null) return "no clipboard";
+        cm.setPrimaryClip(ClipData.newPlainText("text", text));
+        ClipData back = cm.getPrimaryClip();
+        boolean ok = back != null && back.getItemCount() > 0 && back.getItemAt(0).getText() != null && text.contentEquals(back.getItemAt(0).getText());
+        Log.i(TAG, "COPY: " + (ok ? "on the clipboard " : "refused ") + text.length() + " chars");
+        return ok ? "" : "the clipboard refused it";
+    }
+
+    static final String CHANNEL = "mojoui-reminders";
+    static final int NOTIFY_REQUEST = 92;
+    static final String REMINDERS = "mojoui-reminders";  // (SharedPreferences: the ids scheduled, so "cancel all" knows them)
+    private boolean askedNotify;
+
+    static void channel(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH));
+    }
+
+    static PendingIntent reminder(Context c, String id, String title, String body, int flags) {
+        Intent i = new Intent(c, Reminder.class).putExtra("id", id).putExtra("title", title).putExtra("body", body);
+        i.setAction("dev.mojoui.REMINDER." + id);  // (one PendingIntent per id: the same id replaces its alarm)
+        return PendingIntent.getBroadcast(c, id.hashCode(), i, flags | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** sys.schedule_notify: an alarm (exact when the system grants exact alarms, else a near one) that posts a notification on the
+     *  reminders channel, the app open or not. The permission is asked once on Android 13+ (the alarm is set either way).
+     *  "" when it will show, "waiting for permission" while the dialog is up, or why not. */
+    public String notifyAt(String id, String title, String body, long delayMs) {
+        channel(this);
+        boolean allowed = Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        if (!allowed && !askedNotify) {
+            askedNotify = true;
+            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, NOTIFY_REQUEST);
+        }
+        AlarmManager am = getSystemService(AlarmManager.class);
+        if (am == null) return "no alarm service";
+        long wait = Math.max(delayMs, 1000);
+        long at = System.currentTimeMillis() + wait;
+        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+        PendingIntent pi = reminder(this, id, title, body, PendingIntent.FLAG_UPDATE_CURRENT);
+        if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        SharedPreferences p = getSharedPreferences(REMINDERS, MODE_PRIVATE);
+        java.util.Set<String> ids = new java.util.HashSet<>(p.getStringSet("ids", new java.util.HashSet<>()));
+        ids.add(id);
+        p.edit().putStringSet("ids", ids).apply();
+        Log.i(TAG, "NOTIFY: scheduled " + id + " in " + (wait / 1000) + "s exact=" + exact + " permission=" + allowed);
+        return allowed ? "" : (askedNotify ? "waiting for permission" : "notifications are off for this app");
+    }
+
+    /** sys.cancel_notify(id): its alarm and any notification it posted; "" cancels every reminder this app scheduled. */
+    public void unnotify(String id) {
+        SharedPreferences p = getSharedPreferences(REMINDERS, MODE_PRIVATE);
+        java.util.Set<String> ids = new java.util.HashSet<>(p.getStringSet("ids", new java.util.HashSet<>()));
+        java.util.List<String> gone = id.isEmpty() ? new java.util.ArrayList<>(ids) : java.util.Collections.singletonList(id);
+        AlarmManager am = getSystemService(AlarmManager.class);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        for (String g : gone) {
+            PendingIntent pi = reminder(this, g, "", "", PendingIntent.FLAG_NO_CREATE);
+            if (pi != null && am != null) { am.cancel(pi); pi.cancel(); }
+            if (nm != null) nm.cancel(g, NOTIFY_REQUEST);
+            ids.remove(g);
+        }
+        p.edit().putStringSet("ids", ids).apply();
+        Log.i(TAG, "NOTIFY: cancelled " + (id.isEmpty() ? "all (" + gone.size() + ")" : id));
+    }
+
+    /** A reminder's alarm: its notification on the reminders channel; a tap opens the app. */
+    public static final class Reminder extends BroadcastReceiver {
+        @Override public void onReceive(Context c, Intent i) {
+            channel(c);
+            String id = String.valueOf(i.getStringExtra("id"));
+            String body = String.valueOf(i.getStringExtra("body"));
+            Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+            PendingIntent tap = open == null ? null : PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    .setContentTitle(i.getStringExtra("title")).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
+                    .setAutoCancel(true).setContentIntent(tap).build();
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            boolean allowed = Build.VERSION.SDK_INT < 33 || c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+            if (nm != null) nm.notify(id, NOTIFY_REQUEST, n);
+            Log.i(TAG, "NOTIFY: posted " + id + " permission=" + allowed);
+        }
+    }
+
+    /** Scroll(keep=…): a rebuilt ScrollView put back where the old one was, once it has its size and before it is drawn. */
+    public void keepScroll(final ScrollView v, final int y) {
+        v.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            public boolean onPreDraw() {
+                v.getViewTreeObserver().removeOnPreDrawListener(this);
+                v.scrollTo(0, y);
+                Log.i(TAG, "SCROLL: kept y=" + v.getScrollY() + " asked=" + y);
+                return true;
+            }
+        });
+    }
 }
