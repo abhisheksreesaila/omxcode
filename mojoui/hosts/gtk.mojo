@@ -9463,8 +9463,16 @@ def run_step[A: App](host_addr: Int, step: String):
             return
         wait_allocated(host[].canvases[bci].widget)  # (review 6: laid out and drawn once before the box is read, as tapat: waits)
         var bdrawn_by = perf_counter_ns() + 3_000_000_000  # (a tapbox: run shows its window (shoots), so the canvas will draw: wait for it, as framebench does)
-        while (not host[].canvases_drawn() or host[].has_pending) and perf_counter_ns() < bdrawn_by:
+        while (host[].has_pending or busy() or not host[].canvases_drawn()) and perf_counter_ns() < bdrawn_by:  # (review 8: pending work first: a rebuild in flight renumbers nodes)
             pump()
+        bnode = canvas_node(host[], bkv[0])  # (review 8: looked up again: the wait may have rebuilt the screen)
+        bci = -1
+        for k in range(len(host[].canvases)):
+            if host[].canvases[k].node == bnode:
+                bci = k
+        if bci < 0:
+            print("TEST: no canvas", bkv[0])
+            return
         var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + bkv[1])
         if pt[0] < 0:
             print("TEST: no box", bkv[1])

@@ -5925,6 +5925,12 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].report.note("TEST: no canvas " + kv[0])
             return
         bench_settle[A](host_addr, 3_000_000_000)  # (review 7: laid out and drawn at its current version before its boxes are read)
+        bnode = canvas_node_at(host[], kv[0])  # (review 8: looked up again: settling may have rebuilt the screen)
+        bk = host[].canvas_at(bnode) if bnode >= 0 else -1
+        if bk < 0:
+            print("TEST: no canvas " + kv[0], flush=True)
+            host[].report.note("TEST: no canvas " + kv[0])
+            return
         var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + kv[1])
         if pt[0] < 0:
             print("TEST: no box " + kv[1], flush=True)  # (stdout, where checks read it, and the report)
