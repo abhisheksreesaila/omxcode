@@ -148,3 +148,64 @@ Personal Note's web/desktop app has its own bundle id, untouched. Since D-8960 a
 teamId"); the Shortcuts listing under `com.mojoui.pnote` itself (13 older bundles share the id on the M4; the unique-id copy is
 listed); a person's own clicks on a Spotlight result, the Services item, the Dock menu; Handoff to a second Mac; Siri's
 spoken phrases; the typing guard at 3 % (noise on both hosts so far).
+
+## Review round 2 (Neon on b369a70b: NEEDS WORK, six Spotlight findings; fixed 2026-11-30, D-8963–D-8969)
+
+All six findings were checked against the code and are real; none rejected. The reviewer's two notes (no `spot_touch` on our
+own saves with PNOTE_WATCH=0, none on undo of a delete) were real too.
+
+**The subtraction (D-8963).** Round 1's SpotBook file is gone. Each launch's first sync, at an idle moment, wipes this notes
+file's own domain and indexes every unlocked note again; the session tracks what it sent in memory (`SpotIndex`). Findings 1
+(corrupt or empty book, two processes) and 5's root, and the book half of 2, have nothing left to act on; notes deleted or
+locked while pnote was closed, or by a second copy, go with the wipe. The heavy part moved off the UI thread altogether
+(D-8964): one Swift Task opens the notes file read-only, reads each note's words and its pictures' words (a new keyed table
+`picture_text`), and indexes; pnote's UI thread only builds the request, from the idle step.
+
+| Finding | Fix | Test (result) |
+|---|---|---|
+| 1. Corrupt/empty book; two processes | no book: each launch wipes and re-indexes (D-8963) | test_spotbook (now SpotIndex): a new launch wipes, only unlocked notes indexed (PASS); M4 reconcile R2/R3: each restart wipes (PASS) |
+| 2. EV_ERROR lost across wakes; retry every 30 ms | the ERROR is kept until the stream's END on any wake; a refusal counts nothing, re-asks its removals, re-queues its pictures, backs off 2 s → 5 min (D-8966) | test_spotbook: refusal, backoff 2 s, 4 s … capped at 5 min, removals asked again (PASS) |
+| 3. Sync and picture work on the UI thread mid-typing | the sync's reading, picture lookup and indexing in a Swift Task; the UI side only from the idle step (no input for 300 ms); the Vision-landed `instr` scan moved into Swift's query; `picture_text` keyed by name (D-8964, D-8967) | GUARD.startup on the Mac: typing while Vision reads pictures and after the first sync (numbers below) |
+| 4. Locks missed (refresh's change check; mid-sync) | refresh counts a `secure` change even when the revision is held back for unsaved words; Swift reads `secure = 0` when it runs; a note locked after it was read is removed at the next sync (D-8968) | M2.lock (Linux): another program locked the open page mid-typing: "PNOTE SECURE", the locked row untouched, the words held (PASS); M4 reconcile R1 (Mac): the same while indexed: gone from the system index (PASS) |
+| 5. A picture landing during a sync lost | its name waits on SpotIndex until a sync that didn't start before it (D-8967) | test_spotbook: a picture during a sync is in the next plan (PASS) |
+| 6. Scope "0" with Spotlight off | the scope is set from db_path when WebShell starts (D-8965) | M8: the current activity is `<fnv>:<id>` (PASS) |
+
+Also: scripts/mac-ssh writes each run's report into its own folder (~/omxcode-g101/reports/…) through MOJOUI_REPORT_DIR, and
+sets its variables first (the "last: unbound variable" death; the Desktop's 1,703 old report folders were left alone, D-8969).
+Two checker-hook bugs found on the way (the read-back asked before the first sync; a picture-count overlap the first startup
+check didn't reach) are fixed in the check and pnote's test print, never by changing a bar.
+
+### Results after review 2 (docs/goals/101/result-review2.txt)
+
+| Check | Linux | Mac (M4) |
+|---|---|---|
+| M1 (registry, generated files, SpotIndex, gen_apple) | PASS | – |
+| M2 actions | PASS | PASS |
+| M2.lock (locked mid-typing, unsaved) | PASS | (in M4 reconcile R1) |
+| M3 intents + race | – | PASS (400 runs, 0 wrong, 0 left) |
+| M4 Spotlight + reconcile | – | PASS (R1 lock mid-typing and delete while running → gone; R2 restart → wiped, gone; R3 → none) |
+| M5–M8 | – | PASS (Vision 159 ms a picture, "Buenos días", Dock, Handoff `<fnv>:<id>`) |
+
+M2–M3 and M5–M8 on the Mac ran on 24911b9f; the two later commits changed only the check's read-back hook and a test print
+(first key time), and M4 ran on the final pnote.
+
+### The typing guard after review 2 (goal 82's rows and keys, 3 % on the median, alternated)
+
+- **GUARD.startup (Mac, new): PASS.** race-stress notes + 150 pictures; in all 7 on-runs typing began (8.8–15.7 s) while
+  Vision was still reading (pictures landed up to 11.8–18.7 s), after the first sync (≈3.0→3.1 s, 7 notes): off → on
+  lat_p95 1.2 → 1.1, lat_code_p95 0.6 → 0.6, gap_p95 2.5 → 1.1, gap_max 8.7 → 1.8 ms. No key worse.
+- **GUARD.mac (7 rounds): FAIL by one step.** Every row better or equal on most keys (e.g. stress gap_max 8.8 → 1.8, 600
+  lat_code_p95 0.9 → 0.5), but page 20,000 chars lat_code_p95/max 0.9 → 1.0 ms (+11 %: one 0.1 ms step; the after-runs all read
+  1.0, the before-runs 0.9–1.1). The smaller gaps likely come from the 30 ms idle tick kept armed while a sync is due (D-8970).
+- **GUARD.linux (Xvfb fallback, GPU 0 held by another project; 7 rounds): FAIL.** 600, 600 not warmed and page within 3 %;
+  stress +8.6 % and stress not warmed +4.2 % (lat_p95 697.6 → 757.9, 724.6 → 755.0); the fastest runs equal or better (678 vs
+  684). A supplementary 15-round run of the two stress rows right after, on a quieter machine: stress 678.4 → 676.6, stress not
+  warmed 679.7 → 677.0, no row worse (docs/goals/101/typing-linux-stress15.txt). The verdict stays the 7-round FAIL; no
+  goal-101 code runs per key on Linux (Spotlight and Vision are off there).
+
+### Packages (after review 2)
+
+| File | sha256 |
+|---|---|
+| dist/pnote-linux-x86_64.tar.gz (9.1 MB) | 2438d1053110fb3be2b46d1ec637ff1b3cc78d3c60702ffb54661e309507795d (install_test ok) |
+| dist/pnote-mac-arm64.zip (8.5 MB) | 0cd8097245700a93ff10da95ca8066c585847e2ccfe91a99d4f56ceacda3877a (gen_apple --check passed locally and on the Mac; signature ok; libomxswift.dylib and 7 intents inside) |
