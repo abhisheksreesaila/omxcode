@@ -473,7 +473,130 @@ def m8():
     return "PASS", f"applicationDockMenu: offers “{dock.group(1).split(' of ')[0]}” and choosing it opened a new note; current activity follows the open note ({len(act)} changes, last {act[-1]})"
 
 
-MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "M7": m7, "M8": m8}
+# ---------------------------------------------------------------- GUARD: goal 82's typing rows, before (origin/main) and after
+
+BASE = "783bd9c9"  # (goal 100 on origin/main: goal 101's base)
+RACE = Path(os.path.expanduser("~/.abode/home/worktrees/mojo-ui/t3-82ec4fed-0290b79296d08c87/build/g79/race"))
+TYPE_ROWS = ["wait:800", "window:1440x900", "wait:1500", "appbench:desk=zoom100", "framebench:desk=typing,80"]  # (goal 82's rows, unchanged)
+PAGE_ROWS = ["wait:800", "window:1440x900", "wait:1500", "framebench:desk=typing,80"]
+ROWS = [("600", "race-600.db", TYPE_ROWS, {}), ("600 not warmed", "race-600.db", TYPE_ROWS, {"MOJOUI_SCENEWARM": "0", "MOJOUI_GLYPHWARM": "0"}),
+        ("stress", "race-stress.db", TYPE_ROWS, {}), ("stress not warmed", "race-stress.db", TYPE_ROWS, {"MOJOUI_SCENEWARM": "0", "MOJOUI_GLYPHWARM": "0"}),
+        ("page 20,000 chars", "race-page.db", PAGE_ROWS, {})]
+ROUNDS = int(os.environ.get("G101_TYPING_ROUNDS", "3"))
+WORSE = 1.03
+
+
+def framebench(out):
+    m = re.search(r"^FRAMEBENCH: type (.*)$", out, re.M)
+    return {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", m.group(1))} if m else {}
+
+
+def base_tree():
+    wt = OUT / "base-wt"
+    if not wt.exists():
+        r = run(["git", "worktree", "add", "--detach", str(wt), BASE], 300)
+        if r.returncode:
+            return None, "git worktree add: " + tail(r.stdout + r.stderr)
+        os.symlink(os.readlink(ROOT / ".pixi") if (ROOT / ".pixi").is_symlink() else str(ROOT / ".pixi"), wt / ".pixi")
+    return wt, ""
+
+
+def judge(data, keys, label):
+    table, worse = [], []
+    for name, *_ in ROWS:
+        med = {}
+        for side in ("before", "after"):
+            vals = [r[name] for r in data[side] if r.get(name)]
+            if not vals:
+                return None, f"{label} {name}: no {side} numbers"
+            med[side] = {k: sorted(v.get(k, 0.0) for v in vals)[len(vals) // 2] for k in keys}
+        b, a = med["before"], med["after"]
+        table.append(f"{name}: " + ", ".join(f"{k} {b[k]:.1f} → {a[k]:.1f}" for k in keys))
+        for k in keys:
+            if b[k] > 0 and a[k] > b[k] * WORSE:
+                worse.append(f"{name} {k} {b[k]:.2f} → {a[k]:.2f} (+{(a[k] / b[k] - 1) * 100:.1f} %)")
+    return (table, worse), ""
+
+
+def guard_linux():
+    err = build_linux()
+    if err:
+        return "FAIL", err
+    wt, e = base_tree()
+    if e:
+        return "FAIL", e
+    base = wt / "build/pnote/linux/pnote"
+    if not base.exists():
+        r = subprocess.run(BUILD + ["bash", "scripts/build.sh", "pnote", "linux"], cwd=wt, capture_output=True, text=True, timeout=3600)
+        if not base.exists():
+            return "FAIL", "base build: " + tail(r.stdout + r.stderr)
+    if not (RACE / "race-stress.db").exists():
+        return "BLOCKED", f"no goal-79 race notes in {RACE}"
+    data = {"before": [], "after": []}
+    for k in range(ROUNDS):
+        for side, app in (("before", base), ("after", APP)):
+            got = {}
+            for name, db, steps, extra in ROWS:
+                cfg = OUT / "typing" / f"cfg-{side}-{k}-{int(time.time() * 1000)}"
+                cfg.mkdir(parents=True)
+                shutil.copy(RACE / db, cfg / "pn.db")
+                env = dict(os.environ, PNOTE_DIR=str(cfg), OMX_CONFIG=str(cfg), PNOTE_DB=str(cfg / "pn.db"), MOJOUI_BENCH_PACED="1",
+                           MOJOUI_TEST=";".join(steps + ["quit:"]), MOJOUI_SHOT="", **extra)
+                r = run(H.GUI + ["taskset", "-c", "6-11", str(app)], 900, env=env)  # (both sides on the same cores: D-8953)
+                got[name] = framebench(r.stdout + r.stderr)
+                print(f"  linux {side} {k} {name}: {got[name].get('lat_p95')}/{got[name].get('lat_max')}", flush=True)
+            data[side].append(got)
+    (OUT / "typing-linux.json").write_text(json.dumps(data, indent=1))
+    res, e = judge(data, ("p95", "max", "lat_p95", "lat_max"), "Linux")
+    if e:
+        return "FAIL", e
+    table, worse = res
+    (OUT / "typing-linux.md").write_text("\n".join("- " + t for t in table) + "\n\nworse than 3 %: " + ("; ".join(worse) or "none") + "\n")
+    return ("FAIL" if worse else "PASS"), f"on {H.GUI_WHERE}, median of {ROUNDS} alternated: " + " | ".join(table) + ("; WORSE: " + "; ".join(worse) if worse else "; no row worse than 3 %")
+
+
+def guard_mac():
+    if not H.mac_up():
+        return "BLOCKED", "the Mac didn't answer"
+    os.environ["MAC_SSH"] = MAC_SSH
+    spec = importlib.util.spec_from_file_location("g82_check_i", ROOT / "docs/goals/82/check_i.py")
+    I = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(I)
+    I.MAC_SSH, I.OUT, I.RACE = MAC_SSH, OUT, RACE
+    wt, e = base_tree()
+    if e:
+        return "FAIL", e
+    # (the base built on the Mac from its own tree, in its own folder; then goal 101's in this goal's folder)
+    sf = OUT / "mac-basebuild.steps"
+    sf.write_text("wait:500\nquit\n")
+    r = subprocess.run(["scripts/mac-ssh", "pnote", str(sf)], cwd=wt, capture_output=True, text=True, timeout=5400,
+                       env=dict(os.environ, MAC_SSH=MAC_SSH, MAC_SSH_DIR=MAC_DIR + "-base"))
+    if r.returncode:
+        return "FAIL", "base build on the Mac: " + tail(r.stdout + r.stderr)
+    data = {"before": [], "after": []}
+    built_after = False
+    for k in range(ROUNDS):
+        for side, folder in (("before", MAC_DIR + "-base"), ("after", MAC_DIR)):
+            got, e, blocked = I.typing_runs(folder, side, nobuild=(side == "before" or built_after))
+            if side == "after":
+                built_after = True
+            if e:
+                return ("BLOCKED" if blocked else "FAIL"), f"{side}: {e}"
+            data[side].append(got)
+    (OUT / "typing-mac.json").write_text(json.dumps(data, indent=1))
+    res, e = judge(data, I.KEYS, "Mac")
+    if e:
+        return "FAIL", e
+    table, worse = res
+    (OUT / "typing-mac.md").write_text("\n".join("- " + t for t in table) + "\n\nworse than 3 %: " + ("; ".join(worse) or "none") + "\n")
+    return ("FAIL" if worse else "PASS"), f"M4, median of {ROUNDS} alternated: " + " | ".join(table) + ("; WORSE: " + "; ".join(worse) if worse else "; no row worse than 3 %")
+
+
+def guard():
+    return combine([("typing-linux", guard_linux), ("typing-mac", guard_mac)])
+
+
+MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "M7": m7, "M8": m8, "GUARD": guard}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

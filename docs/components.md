@@ -176,7 +176,11 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Apple on-device model | `mojoui.applellm: AppleLlmCall.start(system, user, schema="") / poll() -> ASK_* / partial / answer / error / cancel(); apple_llm_why(); goal 82's BrainCall shape, provider "apple"` | ❌ | ❌ | ❌ | 🔨 | ❌ | — |
 | Apple speech analyser | `mojoui.applespeech2: analyzer_begin/feed/end/poll/free (goal 82's apple_* shape: PARTIAL/FINAL SpeechEvents), analyzer_listen (microphone in Swift); engine "analyzer"` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
 | App Intents | `mojoui.appleintents: intents_listen(), intents_next() -> IntentRequest(id, kind, text), intent_reply(id, answer), intent_run(kind, text), intents_in_bundle(); the app's own Intents.swift` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
-| On-device translation | `mojoui.appletranslate: Translation.start(source, target, text) / poll() -> ASK_* / answer / error; translation_status(source, target); installed language packs only` | ❌ | ❌ | ❌ | 🔨 | ❌ | — |
+| On-device translation | `mojoui.appletranslate: Translation.start(source, target, text) / poll() -> ASK_* / answer / error; translation_status(source, target); installed language packs only` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
+| Action registry | `mojoui.actions: Actions(app).add(Action(name, title, description).text/integer/number/boolean(…).returns_json().changes_data().opens_app().say(phrase).symbol(name).in_dock()); call(name, args_json, source) checks against the schema; manifest(); ActionResult.done/data/failed; post_action/take_actions/action_reply; mojoui.actiondesk.take_calls(actions) / answer(call, result); App.actions()` | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Mac ways in to actions | `the AppKit host: applicationDockMenu: (Action.in_dock), the Services menu (omxService:userData:error:, NSServices from Actions.selection), application:continueUserActivity: (Spotlight results, Handoff → Actions.opener); scripts/gen_apple.sh writes Intents.swift and Info.extra.plist from the registry` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
+| Spotlight and Handoff | `mojoui.applespotlight: spotlight_index([SpotItem(id, title, text, kind)], domain), spotlight_remove(ids, domain), spotlight_query(words), activity_current(type, title, id), activity_now(); bridge module `spotlight`` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
+| Text in pictures | `mojoui.applevision: picture_text(path) -> SwiftStream (Vision); mojoui.picturetext: PictureText(path).put/known/find(query) (FTS5), PictureReader.want/step; bridge module `vision`` | ❌ | ❌ | ❌ | ✅ | ❌ | — |
 | Speaker | `mojoui.speaker: Speaker().play(samples, rate), stop() (barge-in), playing(), first_ns(); 24 kHz mono on its own thread` | ✅ | ✅ | ❌ | 🔨 | ❌ | — |
 | Voice (text to speech) | `mojoui.voice: Voice().say(text), poll()/pump(speaker), cancel(); Kokoro-82M in process, clause by clause` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
 | Speech model: Parakeet | `mojoui.speech: SpeechModel("parakeet") (Parakeet TDT 0.6B v3 int8, onnx_asr, GPU), same transcribe()/SpeechStream` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
@@ -259,13 +263,34 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - App Intents (Linux (GTK)): Apple's frameworks.
 - App Intents (Web): Apple's frameworks.
 - App Intents (Android): Apple's frameworks.
-- App Intents (Mac (AppKit)): docs/goals/83-check.py M4: swiftdemo's bundle declares AddNoteIntent and SearchNotesIntent; both performed in-process reach update() and answer; the Shortcuts listing is the owner's look.
+- App Intents (Mac (AppKit)): docs/goals/83-check.py M4 and 101-check.py M3: the bundle's Metadata.appintents declares the intents (pnote: 7, written from its registry), performed in-process they reach update(); Shortcuts' tool database lists swiftdemo's; a system-started perform needs a team-signed app (linkd: no teamId).
 - App Intents (iPhone (UIKit)): not built.
 - On-device translation (Linux (GTK)): Apple's frameworks: start() fails with the reason (tests/test_appletranslate).
 - On-device translation (Web): Apple's frameworks.
 - On-device translation (Android): Apple's frameworks.
-- On-device translation (Mac (AppKit)): built; on the M4 it answers which packs are there (none downloaded yet: docs/goals/83-check.py M5 BLOCKED), no translation run yet.
+- On-device translation (Mac (AppKit)): docs/goals/101-check.py M7: pnote's translate_text and File → Translate Selection on the M4 (a pack is installed now): "Good morning" → "Buenos días".
 - On-device translation (iPhone (UIKit)): not built.
+- Action registry (Linux (GTK)): tests/test_actions; docs/goals/101-check.py M2: pnote's add, append (an agent edit, Show and Undo), search, open, new through its update() via act: steps.
+- Action registry (Web): no act: step or transport on the web host yet.
+- Action registry (Android): not built.
+- Action registry (Mac (AppKit)): docs/goals/101-check.py M2 on the M4: the same ten calls; M3: the generated App Intents performed in-process reach the same update().
+- Action registry (iPhone (UIKit)): not built.
+- Action registry (Agent (MCP)): next goal: the registry as MCP tools and a CLI.
+- Mac ways in to actions (Linux (GTK)): the Mac's own menus and activities.
+- Mac ways in to actions (Web): the Mac's.
+- Mac ways in to actions (Android): the Mac's.
+- Mac ways in to actions (Mac (AppKit)): docs/goals/101-check.py M4/M6/M8 on the M4: dock:, service:, activity: steps drive the real delegate methods; pbs -dump lists the Services item.
+- Mac ways in to actions (iPhone (UIKit)): not built.
+- Spotlight and Handoff (Linux (GTK)): Apple's frameworks: spotlight_why says why.
+- Spotlight and Handoff (Web): Apple's frameworks.
+- Spotlight and Handoff (Android): Apple's frameworks.
+- Spotlight and Handoff (Mac (AppKit)): docs/goals/101-check.py M4: pnote's notes indexed, CSSearchQuery reads them back from the system index, a result opens its note, the open note is the current activity.
+- Spotlight and Handoff (iPhone (UIKit)): not built.
+- Text in pictures (Linux (GTK)): Apple's frameworks: PictureReader says why; the cache still finds what is in it.
+- Text in pictures (Web): Apple's frameworks.
+- Text in pictures (Android): Apple's frameworks.
+- Text in pictures (Mac (AppKit)): docs/goals/101-check.py M5: a dropped picture's words read in 129 ms, search_notes finds the canvas by a word only in the picture.
+- Text in pictures (iPhone (UIKit)): not built.
 - Speaker (Linux (GTK)): tests/test_voice: heard on a PulseAudio null sink's monitor, silent 25 ms after stop().
 - Speaker (Web): tests/test_web_audio.py: the browser's AudioContext plays it gap-free (440 Hz at the right level), stop() flushes the page in 16 ms.
 - Speaker (Android): not built.

@@ -329,6 +329,7 @@ comptime TOAST_AGENT = 83  # (goal 82 M6) an agent's edit: Undo (and Show, the s
 comptime TOAST_OPEN_NOTE = 84  # (goal 101) Siri or Shortcuts wrote a note that isn't open: Open (then its Show and Undo)
 comptime TOAST_COPY = 85  # (goal 101) a translation shown: Copy
 comptime SPOT_DOMAIN = "notes"  # (goal 101) Personal Note's items in Spotlight
+comptime SPOT_TEXT_MAX = 65536  # (goal 101) the words of a note Spotlight gets
 comptime AI_TEST_SYSTEM = 'You are a connection check. Answer with JSON only: {"ok": true}'
 
 
@@ -642,6 +643,8 @@ struct WebShell(Movable):
     var reader: PictureReader
     var activity_note: Int  # the note the current NSUserActivity names (0: none)
     var intent_runs: List[SwiftStream]  # (a check: PNOTE_INTENT_RUNS) intents performed in-process
+    var mac_idle: Bool  # Spotlight's first sync and the pictures' scan wait for an idle moment (never beside typing)
+    var mac_after_ns: Int  # and not before this
 
     def __init__(out self, db_path: String, skin: String):
         self.db_path = db_path
@@ -680,6 +683,8 @@ struct WebShell(Movable):
         self.reader = PictureReader()
         self.activity_note = 0
         self.intent_runs = List[SwiftStream]()
+        self.mac_idle = False
+        self.mac_after_ns = 0
         self.toast_action2 = ""
         self.notes = List[NoteRec]()
         self.panel = NotesPanel(pn_panel())
@@ -1506,12 +1511,18 @@ struct WebShell(Movable):
                 _ = self.adv_form.draw(p, self.boxes, body[0], body[1], body[2], k, self.sk)
 
     def readying(self) -> Bool:
-        """Something is left to ready while nothing happens (the glyphs drawn last time, the screens likely next)."""
-        return self.warm.more() or (getenv("MOJOUI_SCENEWARM") != "0" and (self.win_k <= 0 or self.ready_k != self.win_k or self.screens.more() or len(self.to_ready) > 0))
+        """Something is left to ready while nothing happens (the glyphs drawn last time, the screens likely next; goal 101: Spotlight's
+        first sync and the pictures' scan)."""
+        return self.mac_idle or self.warm.more() or (getenv("MOJOUI_SCENEWARM") != "0" and (self.win_k <= 0 or self.ready_k != self.win_k or self.screens.more() or len(self.to_ready) > 0))
 
     def ready_step(mut self):
         """An idle tick: ≤ 4 ms of glyphs, then a screen's painting (one) or ≤ 4 ms of its text; nothing for 300 ms after
         input. The overlays first, then the newest pages and mind maps: what their first frame would otherwise pay for."""
+        if self.mac_idle and self.warm.quiet() and now_ns() >= self.mac_after_ns:  # (goal 101, D-8954: no input for 300 ms, 3 s after the start)
+            self.mac_idle = False
+            self.spot_sync()
+            self.scan_pictures()
+            return
         if self.warm.more():
             _ = self.warm.idle_step(4000)
             return
@@ -5606,8 +5617,8 @@ struct WebShell(Movable):
             self.spot = spotlight_remove(List[String](), SPOT_DOMAIN)
             self.spot_why = "clearing (PNOTE_SPOTLIGHT=clear)"
         print("PNOTE PICTURE TEXT: " + ("reading" if self.reader.why == "" else self.reader.why) + " (" + String(self.pics.count()) + " read before)", flush=True)
-        self.spot_sync()
-        self.scan_pictures()
+        self.mac_idle = self.spot_why == "" or self.reader.why == ""  # (D-8954: the first sync and the scan in an idle moment, ready_step)
+        self.mac_after_ns = now_ns() + 3_000_000_000
         var runs = getenv("PNOTE_INTENT_RUNS", "")  # (a check: the app's own App Intents performed in-process, as the system would)
         if getenv("PNOTE_INTENT_RUNS_FILE", "") != "":  # (one per line: a Mac run's variables can't hold commas)
             try:
@@ -5728,6 +5739,12 @@ struct WebShell(Movable):
             except:
                 pass
             body += pic_words.get(n.id, String(""))
+            if body.byte_length() > SPOT_TEXT_MAX:  # (Spotlight matches words, not a 12 MB canvas: its first 64 KB, at a character start)
+                var cut = SPOT_TEXT_MAX
+                while cut > 0 and (body.as_bytes()[cut] & 0xC0) == 0x80:
+                    cut -= 1
+                var kept = String(body[byte=0:cut])
+                body = kept^
             items.append(SpotItem(String(n.id), n.title, body, "Page" if n.kind == "page" else ("Canvas" if n.kind == "canvas" else "Mind map")))
         for e in self.spot_rev.items():
             if e.key not in live:

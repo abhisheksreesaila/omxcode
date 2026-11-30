@@ -13,7 +13,9 @@ Personal Note (examples/pnote, goal 82-c's AI client and dictation engine).
 | `mojoui.applellm` | Apple's on-device language model (Foundation Models): streamed text, system prompt, cancel, guided JSON | 🔨 built; the M4's model reports "not ready" (see Known issues) | `start()` fails with the reason |
 | `mojoui.applespeech2` | Apple's new speech analyser (SpeechAnalyzer): partial + final words from fed audio or Swift's own microphone | ✅ M3: WER 1/86, first words ~0.7 s | `begin` says why |
 | `mojoui.appleintents` | App Intents: actions for Shortcuts / Spotlight / Siri, answered by the app's `update()` | ✅ M4 (in-process) | says why |
-| `mojoui.appletranslate` | on-device translation of a string | 🔨 built; no language pack on the M4 | says why |
+| `mojoui.appletranslate` | on-device translation of a string | ✅ goal 101 M7 (a pack is installed now: "Good morning" → "Buenos días") | says why |
+| `mojoui.applespotlight` | goal 101: items in Core Spotlight, read back (CSSearchQuery), the open item as NSUserActivity (Handoff) | ✅ goal 101 M4 | says why |
+| `mojoui.applevision` (+ `mojoui.picturetext`) | goal 101: the words in a picture (Vision), kept in an FTS5 cache and searched | ✅ goal 101 M5: 129 ms a picture (the first after a start: several s, the model loads) | says why; the cache still finds what's in it |
 
 Demo: `examples/swiftdemo` (one card per module). Checks: `scripts/check 83 [M1 …]`.
 
@@ -342,6 +344,32 @@ the checker reruns the comparison by itself once it is given.
   Copy `examples/swiftdemo/Intents.swift`, rename, list it in `examples/<app>/swift` after `intents`, call
   `intents_listen()` at start and answer `intents_next()` in `update()` with `intent_reply(id, text)`.
 - **Translation.** `Translation.start("en", "es", text)`; `poll()` like the others. Only packs already downloaded.
+
+## Driven from one registry (goal 101, 2026-11-30)
+
+An app declares its actions once in `mojoui.actions` (name, title, description, JSON-Schema parameters, text or JSON result,
+writes, opens, Siri phrase, symbol, Dock flag) and answers them in `update()` on `App.jobs_message` with
+`mojoui.actiondesk.take_calls` / `answer`. `scripts/gen_apple.sh <app>` writes `examples/<app>/Intents.swift` (one
+AppIntent per action, each perform() sending the action's name and its arguments as one JSON object, AppShortcuts for the
+phrases) and `examples/<app>/Info.extra.plist` (NSServices for `Actions.selection`, NSUserActivityTypes for
+`Actions.activity`, INAlternativeAppNames for Siri) from it; `--check` fails when they drift. The AppKit host turns the Dock
+menu (`applicationDockMenu:`), the Services menu (`omxService:userData:error:`) and a Spotlight result or Handoff
+(`application:continueUserActivity:…` → `Actions.opener`) into calls of the same actions. Modules: `intents` + the app's
+generated Intents.swift, `spotlight`, `vision`, `translate`. Personal Note: examples/pnote/pnactions.mojo; checks
+`scripts/check 101`.
+
+**What the system itself does with them (M4, macOS 27.2.1), checked without the owner:**
+- *Listing is not blocked by the dlopen'ed library.* Shortcuts' own tool database (~/Library/Shortcuts/ToolKit/Tools-prod…sqlite,
+  read-only) lists goal 83's `com.mojoui.swiftdemo.AddNoteIntent` and `.SearchNotesIntent` as `appIntent` tools with their
+  titles: the system reads Metadata.appintents, never the library. Personal Note's goal-101 intents weren't in it yet at the
+  end of the goal (the database was last written 11-29 15:34; it syncs on its own schedule).
+- *Running them from Siri/Shortcuts needs a real signing identity.* A running app's App Intents runtime registers with `linkd`
+  (`com.apple.linkd.autoShortcut`); for our ad-hoc signed bundle linkd answers "Failed to generate bundleIdentity: Unable to get
+  teamId" and drops the connection (launched by SSH and by LaunchServices `open` alike). In-process performs of the intent
+  structs work (goal 101 M3); the system → app hop is unproven until the app is signed with a team (Developer ID).
+- *Services menu: registered.* `pbs -dump` lists "New Personal Note from Selection" from the goal-101 bundle (port PnoteMojo,
+  data add_note_from_text) after one launch.
+- *Spotlight: received.* `suggestd` logs "received searchableItems for com.mojoui.pnote"; CSSearchQuery reads them back.
 
 ## Known issues (2026-11-26)
 
