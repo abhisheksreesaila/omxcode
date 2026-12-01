@@ -285,7 +285,7 @@ section { padding: 96px 24px; }
     <!-- the framework's own claim, shown: the GPU works and the window stays live -->
     <div class="rv">
       <figure class="bframe"><div class="bar"><i></i><i></i><i></i><span>built with omxcode · Linux · 100 million rows</span></div>
-        <video src="img/clip-island-100m.mp4" poster="img/clip-island-100m.jpg" muted loop playsinline preload="metadata" data-play aria-label="An app built with omxcode computes medians over 100 million rows on the GPU, its progress in the top island, while the window stays live"></video></figure>
+        <video src="img/clip-island-100m.mp4#t=7.8" data-start="7.8" poster="img/clip-island-100m.jpg" muted loop playsinline preload="metadata" data-play aria-label="An app built with omxcode computes medians over 100 million rows on the GPU, its progress in the top island, while the window stays live"></video></figure>
       <p class="hcap"><b>100 million rows, the window live.</b> In this recording a median by region took 1.9 s and a median by month 4.9 s, and the window answered throughout. (Without screen recording, the same median takes 0.77 s.)<br>↳ Linux · RTX 3090 · recorded live on omxcode</p>
     </div>
   </div>
@@ -563,7 +563,7 @@ build/hello/linux/hello</pre>
 
   // clips play only while on screen (and never on their own when motion is reduced)
   const vio = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting && !reduce) { v.preload = "auto"; v.play().catch(() => {}); } else v.pause(); }), { threshold: .4 });
-  $$("video[data-play]").forEach(v => { vio.observe(v); if (reduce) v.controls = true; });
+  $$("video[data-play]").forEach(v => { const seek = () => { if (v.dataset.start && v.currentTime < +v.dataset.start) v.currentTime = +v.dataset.start; }; if (v.dataset.start) { if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true }); } vio.observe(v); if (reduce) v.controls = true; });
 
   // bento tiles rise as they enter, then each plays its own scene while on screen.
   // Every selector is scoped to its tile's id (an earlier page lost a section's cards to a global selector).

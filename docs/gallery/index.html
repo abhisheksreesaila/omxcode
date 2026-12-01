@@ -43,7 +43,7 @@ section { padding: 64px 24px 96px; }
 .plats i { width: 7px; height: 7px; border-radius: 50%; background: var(--oq-ok); } .plats .bl i { background: var(--oq-info); } .plats .am i { background: var(--soon); }
 .get { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .dl { display: inline-flex; flex-direction: column; gap: 1px; padding: 8px 14px; border-radius: 12px; text-decoration: none; color: var(--ink); background: rgb(var(--oq-state) / .06); box-shadow: inset 0 0 0 1px var(--line); transition: background .15s; }
-.dl:hover { background: rgb(var(--oq-state) / .12); } .dl b { font: 600 13.5px var(--sans); } .dl b::before { content: "↓ "; color: var(--word); }
+.dl:hover { background: rgb(var(--oq-state) / .12); } .dl b { font: 600 13.5px var(--sans); } .dl[download] b::before { content: "↓ "; color: var(--word); } .dl:not([download]) b::after { content: " →"; color: var(--word); }
 .dl span { font: 11.5px var(--mono); color: var(--ink2); }
 .needs { margin: 0; font: 12px var(--mono); color: var(--ink2); }
 .src { font: 12px var(--mono); color: var(--ink2); text-decoration: none; } .src:hover { color: var(--ink); text-decoration: underline; }
@@ -85,14 +85,23 @@ footer a { color: var(--ink2); }
   <div class="head">
     <div class="eyebrow">Gallery</div>
     <h1>omxplorer, and what else it builds.</h1>
-    <p class="lede">Apps and demos built from one Mojo codebase with omxcode: omxplorer for robot &amp; multimodal data, omxconsole for local models on MAX, omxome (experimental), and five focused native framework demos below.</p>
+    <p class="lede">Apps and demos built from one Mojo codebase with omxcode: omxplorer for robot &amp; multimodal data, omxconsole for local models on MAX, omxome (experimental), and six focused framework demos below.</p>
   </div>
   <div class="grid">
 <article class="card star" id="omxplorer">
   <div class="media">
-    <figure class="pic"><video src="../img/clip-robots.mp4" poster="../img/clip-robots.jpg" muted loop playsinline autoplay preload="metadata" aria-label="omxplorer: why did the robot drop it?"></video>
-      <img hidden alt=""><figcaption>Why did the robot drop it? · real DROID data, Liquid dark</figcaption></figure>
-    <div class="th"><button type="button" class="on" data-video aria-label="Play the story"><img src="../img/clip-robots.jpg" alt=""><em>▶</em></button><button type="button" aria-label="The drop: F00118&#x27;s video beside its gripper and joint telemetry" data-src="img/robots-drop.jpg" data-cap="The drop: F00118&#x27;s video beside its gripper and joint telemetry"><img src="img/robots-drop.jpg" alt="" loading="lazy"></button><button type="button" aria-label="63,344 episodes as one sheet" data-src="img/robots-fleet.jpg" data-cap="63,344 episodes as one sheet"><img src="img/robots-fleet.jpg" alt="" loading="lazy"></button><button type="button" aria-label="Success by lab, from the chart&#x27;s sentence" data-src="img/robots-by-lab.jpg" data-cap="Success by lab, from the chart&#x27;s sentence"><img src="img/robots-by-lab.jpg" alt="" loading="lazy"></button><button type="button" aria-label="Asked in words: 2,997 regrasped failures, the DROID paper linked" data-src="img/robots-ask.jpg" data-cap="Asked in words: 2,997 regrasped failures, the DROID paper linked"><img src="img/robots-ask.jpg" alt="" loading="lazy"></button></div>
+    <figure class="pic">
+      <img src="img/robots-drop.jpg" alt="omxplorer: F00118 robot video beside its gripper and joint telemetry">
+      <video hidden src="../img/clip-robots.mp4" poster="../img/clip-robots.jpg" muted loop playsinline preload="metadata" aria-label="omxplorer: why did the robot drop it?"></video>
+      <figcaption>The drop: F00118&#x27;s video beside its gripper and joint telemetry</figcaption>
+    </figure>
+    <div class="th">
+      <button type="button" class="on" aria-label="The drop: F00118&#x27;s video beside its gripper and joint telemetry" data-src="img/robots-drop.jpg" data-cap="The drop: F00118&#x27;s video beside its gripper and joint telemetry"><img src="img/robots-drop.jpg" alt=""></button>
+      <button type="button" data-video data-cap="Why did the robot drop it? · real DROID data, Liquid dark" aria-label="Play the story"><img src="../img/clip-robots.jpg" alt=""><em>▶</em></button>
+      <button type="button" aria-label="63,344 episodes as one sheet" data-src="img/robots-fleet.jpg" data-cap="63,344 episodes as one sheet"><img src="img/robots-fleet.jpg" alt="" loading="lazy"></button>
+      <button type="button" aria-label="Success by lab, from the chart&#x27;s sentence" data-src="img/robots-by-lab.jpg" data-cap="Success by lab, from the chart&#x27;s sentence"><img src="img/robots-by-lab.jpg" alt="" loading="lazy"></button>
+      <button type="button" aria-label="Asked in words: 2,997 regrasped failures, the DROID paper linked" data-src="img/robots-ask.jpg" data-cap="Asked in words: 2,997 regrasped failures, the DROID paper linked"><img src="img/robots-ask.jpg" alt="" loading="lazy"></button>
+    </div>
   </div>
   <div class="info">
     <div class="kind">The product · data explorer</div>
@@ -104,83 +113,94 @@ footer a { color: var(--ink2); }
 <article class="card star" id="omxconsole">
   <div class="media">
     <figure class="pic"><img src="img/omxconsole-find.png" alt="omxconsole: Add a model: the MAX catalog and Hugging Face, each result checked against this GPU&#x27;s memory"><figcaption>Add a model: the MAX catalog and Hugging Face, each result checked against this GPU&#x27;s memory</figcaption></figure>
-    <div class="th"><button type="button" aria-label="Add a model: the MAX catalog and Hugging Face, each result checked against this GPU&#x27;s memory" class=on data-src="img/omxconsole-find.png" data-cap="Add a model: the MAX catalog and Hugging Face, each result checked against this GPU&#x27;s memory"><img src="img/omxconsole-find.png" alt="" loading="lazy"></button><button type="button" aria-label="Ready after the model answered a first question: its endpoint and a curl line" data-src="img/omxconsole-ready.png" data-cap="Ready after the model answered a first question: its endpoint and a curl line"><img src="img/omxconsole-ready.png" alt="" loading="lazy"></button><button type="button" aria-label="My models" data-src="img/omxconsole-models.png" data-cap="My models"><img src="img/omxconsole-models.png" alt="" loading="lazy"></button><button type="button" aria-label="Keys: one per app, shown by prefix" data-src="img/omxconsole-keys.png" data-cap="Keys: one per app, shown by prefix"><img src="img/omxconsole-keys.png" alt="" loading="lazy"></button></div>
+    <div class="th"><button type="button" aria-label="Add a model: the MAX catalog and Hugging Face, each result checked against this GPU&#x27;s memory" class="on" data-src="img/omxconsole-find.png" data-cap="Add a model: the MAX catalog and Hugging Face, each result checked against this GPU&#x27;s memory"><img src="img/omxconsole-find.png" alt="" loading="lazy"></button><button type="button" aria-label="Ready after the model answered a first question: its endpoint and a curl line" data-src="img/omxconsole-ready.png" data-cap="Ready after the model answered a first question: its endpoint and a curl line"><img src="img/omxconsole-ready.png" alt="" loading="lazy"></button><button type="button" aria-label="My models" data-src="img/omxconsole-models.png" data-cap="My models"><img src="img/omxconsole-models.png" alt="" loading="lazy"></button><button type="button" aria-label="Keys: one per app, shown by prefix" data-src="img/omxconsole-keys.png" data-cap="Keys: one per app, shown by prefix"><img src="img/omxconsole-keys.png" alt="" loading="lazy"></button></div>
   </div>
   <div class="info">
     <div class="kind">App · local models on MAX</div>
     <h3>omxconsole</h3>
-    <p class="line">Find a model on Hugging Face, download it and serve it on your own GPU through Modular&#x27;s MAX: one OpenAI-style endpoint with a key per app, and benchmarks. All omxcode.</p>
-    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz" download><b>Download for Linux</b><span>x86_64 · GTK 4</span></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip" download><b>Download for Mac</b><span>Apple Silicon · macOS 15 or later</span></a></div><p class="needs">Needs MAX installed (docs.modular.com/max/packages). Mac: it opens and starts its service on GitHub&#x27;s Mac runners; no model has been served on a Mac yet.</p><div class="links"><a class="cta" href="../omxconsole.html">See omxconsole</a><a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/console">examples/console</a></div>
+    <p class="line">Find a model on Hugging Face, download it and serve it on your own GPU through Modular&#x27;s MAX: one OpenAI-style endpoint with a key per app, and built-in benchmarks.</p>
+    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz" download><b>Download for Linux</b><span>x86_64 · GTK 4</span></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip" download><b>Download for Mac</b><span>Apple Silicon · macOS 15+</span></a></div><p class="needs">Requires Modular MAX. Pre-release binaries for Linux (NVIDIA GPU) and Apple Silicon.</p><div class="links"><a class="cta" href="../omxconsole.html">See omxconsole</a><a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/console">examples/console</a></div>
   </div>
 </article>
 <article class="card star" id="omxome">
   <div class="media">
     <figure class="pic"><img src="../img/omx/clip-map.jpg" alt="omxome: Ask anything: the chat takes the stage with a map that flies to each stop"><figcaption>Ask anything: the chat takes the stage with a map that flies to each stop</figcaption></figure>
-    <div class="th"><button type="button" aria-label="Ask anything: the chat takes the stage with a map that flies to each stop" class=on data-src="../img/omx/clip-map.jpg" data-cap="Ask anything: the chat takes the stage with a map that flies to each stop"><img src="../img/omx/clip-map.jpg" alt="" loading="lazy"></button><button type="button" aria-label="The Stage: pinned on the left, what matters in the middle, live on the right" data-src="../img/omx/stage-day.jpg" data-cap="The Stage: pinned on the left, what matters in the middle, live on the right"><img src="../img/omx/stage-day.jpg" alt="" loading="lazy"></button><button type="button" aria-label="Pin what you want at your side" data-src="../img/omx/clip-pin.jpg" data-cap="Pin what you want at your side"><img src="../img/omx/clip-pin.jpg" alt="" loading="lazy"></button><button type="button" aria-label="Live: a game&#x27;s score, a landing, the pasta timer" data-src="../img/omx/clip-live.jpg" data-cap="Live: a game&#x27;s score, a landing, the pasta timer"><img src="../img/omx/clip-live.jpg" alt="" loading="lazy"></button><button type="button" aria-label="A card the model built: how a heat pump works" data-src="../img/omx/clip-cards.jpg" data-cap="A card the model built: how a heat pump works"><img src="../img/omx/clip-cards.jpg" alt="" loading="lazy"></button><button type="button" aria-label="On a Mac, at night" data-src="../img/omx/mac-heatpump.jpg" data-cap="On a Mac, at night"><img src="../img/omx/mac-heatpump.jpg" alt="" loading="lazy"></button></div>
+    <div class="th"><button type="button" aria-label="Ask anything: the chat takes the stage with a map that flies to each stop" class="on" data-src="../img/omx/clip-map.jpg" data-cap="Ask anything: the chat takes the stage with a map that flies to each stop"><img src="../img/omx/clip-map.jpg" alt="" loading="lazy"></button><button type="button" aria-label="The Stage: pinned on the left, what matters in the middle, live on the right" data-src="../img/omx/stage-day.jpg" data-cap="The Stage: pinned on the left, what matters in the middle, live on the right"><img src="../img/omx/stage-day.jpg" alt="" loading="lazy"></button><button type="button" aria-label="Pin what you want at your side" data-src="../img/omx/clip-pin.jpg" data-cap="Pin what you want at your side"><img src="../img/omx/clip-pin.jpg" alt="" loading="lazy"></button><button type="button" aria-label="Live: a game&#x27;s score, a landing, the pasta timer" data-src="../img/omx/clip-live.jpg" data-cap="Live: a game&#x27;s score, a landing, the pasta timer"><img src="../img/omx/clip-live.jpg" alt="" loading="lazy"></button><button type="button" aria-label="A card the model built: how a heat pump works" data-src="../img/omx/clip-cards.jpg" data-cap="A card the model built: how a heat pump works"><img src="../img/omx/clip-cards.jpg" alt="" loading="lazy"></button><button type="button" aria-label="On a Mac, at night" data-src="../img/omx/mac-heatpump.jpg" data-cap="On a Mac, at night"><img src="../img/omx/mac-heatpump.jpg" alt="" loading="lazy"></button></div>
   </div>
   <div class="info">
-    <div class="kind">Experimental · a home assistant that shows you</div>
+    <div class="kind">Experimental · visual home assistant</div>
     <h3>omxome</h3>
-    <p class="line">Ask out loud and it shows you: live tiles on a three-column Stage, a chat bar that grows into a visual explanation and points at what it means, cards the model builds as it talks. Local most of the time, your own subscription when you ask.</p>
-    <p class="needs">Build from source for now (examples/omx/README.md): Linux with NVIDIA GPUs; the Stage alone also runs on the Mac.</p><div class="links"><a class="cta" href="../omxome.html">See omxome</a><a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/omx">examples/omx</a></div>
+    <p class="line">Ask out loud and it shows you: live tiles on a three-column Stage, a chat bar that grows into a visual explanation and points at what it means, cards the model builds as it talks.</p>
+    <p class="needs">Build from source (Linux with NVIDIA GPU; Stage also runs on Mac).</p><div class="links"><a class="cta" href="../omxome.html">See omxome</a><a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/omx">examples/omx</a></div>
   </div>
 </article>
   </div>
   <div class="more2">
     <div class="eyebrow">More, built from the same parts</div>
-    <p class="sub">Ink, a database, a background app, a GPU canvas, every platform's own controls, JavaScript libraries as guests. Native apps, no web builds.</p>
+    <p class="sub">GPU rendering, 20M-row dashboards, generative agent UIs, and native npm widgets — all written in Mojo.</p>
     <div class="photos">
-<article class="card" id="sketch">
-  <figure class="pic"><img src="img/sketch-gtk.png" alt="Sketch: Linux" loading="lazy"></figure>
-  <div class="info">
-    <div class="kind">Drawing</div>
-    <h3>Sketch</h3>
-    <p class="line">Pressure ink with pan and zoom. Strokes taper with the pen; panning moves the kept ink, never redraws it.</p>
-    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Mac</b> runs on CI Macs</span></div>
-    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/sketch-linux-x86_64.tar.gz" download><b>Download for Linux</b></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/sketch-mac-arm64.zip" download><b>Download for Mac</b></a></div>
-    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/sketch">examples/sketch</a>
-  </div>
-</article>
-<article class="card" id="data-lens">
-  <figure class="pic"><img src="img/lens-linux.jpg" alt="Data Lens: Linux, 59 fps" loading="lazy"></figure>
-  <div class="info">
-    <div class="kind">20 million points</div>
-    <h3>Data Lens</h3>
-    <p class="line">A canvas the app paints itself, around native controls: how map and photo apps are built.</p>
-    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Mac</b> runs on CI Macs</span><span class="am"><i></i><b>Android</b> emulator</span></div>
-    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/lens-linux-x86_64.tar.gz" download><b>Download for Linux</b></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/lens-mac-arm64.zip" download><b>Download for Mac</b></a></div>
-    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/lens">examples/lens</a>
-  </div>
-</article>
 <article class="card" id="globe">
-  <figure class="pic"><img src="img/globe-linux.jpg" alt="Globe: Linux, RTX 3090: 0.5 ms a frame" loading="lazy"></figure>
+  <figure class="pic"><img src="img/globe-linux.jpg" alt="Globe: 3D GPU Earth with 5.5M aircraft reports" loading="lazy"></figure>
   <div class="info">
     <div class="kind">Geospatial · GPU per pixel</div>
     <h3>Globe</h3>
-    <p class="line">A 3D Earth drawn by one Mojo function per pixel on the GPU: Natural Earth coastlines rasterized at start-up, 5.5 million aircraft reports in a 24-hour data cube, the sun and city lights. Tap to query a cell.</p>
+    <p class="line">A 3D Earth drawn by one Mojo function per pixel on the GPU: Natural Earth coastlines, 5.5 million aircraft reports in a 24-hour cube, sun and city lights.</p>
     <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Mac</b> runs</span></div>
     <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/globe-linux-x86_64.tar.gz" download><b>Download for Linux</b></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/globe-mac-arm64.zip" download><b>Download for Mac</b></a></div>
     <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/globe">examples/globe</a>
   </div>
 </article>
-<article class="card" id="native-controls">
-  <figure class="pic"><img src="img/android-todo.png" alt="Native controls: Android" loading="lazy"></figure>
+<article class="card" id="data-lens">
+  <figure class="pic"><img src="img/lens-linux.jpg" alt="Data Lens: 20 million points on GPU canvas" loading="lazy"></figure>
   <div class="info">
-    <div class="kind">Every platform&#x27;s own widgets</div>
-    <h3>Native controls</h3>
-    <p class="line">A to-do list in GTK, AppKit, UIKit and Android&#x27;s own controls, driven by Mojo: no Swift, no Kotlin.</p>
-    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="am"><i></i><b>Mac</b> coming</span><span class="am"><i></i><b>Android</b> emulator</span><span class="bl"><i></i><b>iPhone</b> builds</span></div>
-    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/todo-linux-x86_64.tar.gz" download><b>Download for Linux</b></a></div>
-    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/todo">examples/todo</a>
+    <div class="kind">20 million points</div>
+    <h3>Data Lens</h3>
+    <p class="line">A 59 fps custom GPU canvas wrapped in native controls — the building block behind map, photo, and point-cloud apps.</p>
+    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Mac</b> runs</span><span class="am"><i></i><b>Android</b> emulator</span></div>
+    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/lens-linux-x86_64.tar.gz" download><b>Download for Linux</b></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/lens-mac-arm64.zip" download><b>Download for Mac</b></a></div>
+    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/lens">examples/lens</a>
+  </div>
+</article>
+<article class="card" id="agent-uis">
+  <figure class="pic"><img src="img/agents-dashboard.png" alt="Agent UIs: Q3 sales dashboard streamed live into native widgets" loading="lazy"></figure>
+  <div class="info">
+    <div class="kind">Generative UI · AG-UI &amp; MCP</div>
+    <h3>Agent UIs</h3>
+    <p class="line">Agents stream interactive routes, dashboards, and approval dialogs straight into native widgets — no HTML templates or screenshot loops.</p>
+    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Web</b> runs</span><span class="ok"><i></i><b>Mac</b> runs</span></div>
+    <div class="get"><a class="dl" href="../agents.html"><b>Explore agent UIs</b></a></div>
+    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/agentchat">examples/agentchat</a>
+  </div>
+</article>
+<article class="card" id="analytics">
+  <figure class="pic"><img src="img/analytics-crossfilter.png" alt="Analytics: 20M-row interactive cross-filtering dashboard on GPU" loading="lazy"></figure>
+  <div class="info">
+    <div class="kind">20M rows · 5.2 ms GPU</div>
+    <h3>Analytics</h3>
+    <p class="line">Interactive cross-filtering sales dashboard over 20 million rows, switching live between GPU, CPU, and omxcore from one Mojo file.</p>
+    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Web</b> runs</span></div>
+    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/analytics"><b>View source</b></a></div>
+    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/analytics">examples/analytics</a>
+  </div>
+</article>
+<article class="card" id="workbook">
+  <figure class="pic"><img src="img/workbook-filtered.png" alt="Workbook: 20M-row sheet, pivot table, and cross-filtered charts" loading="lazy"></figure>
+  <div class="info">
+    <div class="kind">Spreadsheet &amp; pivots · 8.0 ms</div>
+    <h3>Workbook</h3>
+    <p class="line">A 20-million-row table paired with live pivot tables and linked bar charts — click any bar to cross-filter the sheet in 8 ms on GPU.</p>
+    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Web</b> runs</span></div>
+    <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/workbook"><b>View source</b></a></div>
+    <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/workbook">examples/workbook</a>
   </div>
 </article>
 <article class="card" id="js-widgets">
-  <figure class="pic"><img src="img/widgets-gtk-dark.png" alt="JS widgets: Linux, dark" loading="lazy"></figure>
+  <figure class="pic"><img src="img/widgets-gtk-dark.png" alt="JS widgets: CodeMirror and ECharts hosted natively in Mojo" loading="lazy"></figure>
   <div class="info">
     <div class="kind">JavaScript, first class</div>
     <h3>JS widgets</h3>
-    <p class="line">CodeMirror and ECharts from npm inside a native Mojo app: the JS draws, Mojo keeps every line of state, the theme restyles them live and agents can read and set them.</p>
-    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Mac</b> runs on CI Macs</span></div>
+    <p class="line">CodeMirror and ECharts from npm inside a native Mojo app: JS draws, Mojo owns state, themes restyle live, and agents can read and edit them.</p>
+    <div class="plats"><span class="ok"><i></i><b>Linux</b> runs</span><span class="ok"><i></i><b>Mac</b> runs</span></div>
     <div class="get"><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/widgets-linux-x86_64.tar.gz" download><b>Download for Linux</b></a><a class="dl" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/widgets-mac-arm64.zip" download><b>Download for Mac</b></a></div><p class="needs">Linux: needs WebKitGTK 6.0</p>
     <a class="src" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/widgets">examples/widgets</a>
   </div>
@@ -190,9 +210,12 @@ footer a { color: var(--ink2); }
   <div class="soon">
     <div class="eyebrow">More examples on GitHub</div>
     <div class="sgrid">
+      <div><i>Drawing</i><b><a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/sketch" style="text-decoration:none;color:inherit">Sketch ›</a></b><p>Pressure ink with pan and zoom; kept strokes never redraw. <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/sketch-linux-x86_64.tar.gz">Linux</a> · <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/sketch-mac-arm64.zip">Mac</a></p></div>
+      <div><i>Native widgets</i><b><a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/todo" style="text-decoration:none;color:inherit">Native controls ›</a></b><p>GTK, AppKit, UIKit &amp; Android controls driven by Mojo, no Swift or Kotlin. <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/todo-linux-x86_64.tar.gz">Linux</a></p></div>
       <div><i>SQLite</i><b><a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/jot" style="text-decoration:none;color:inherit">Jot ›</a></b><p>Local notes in SQLite searched as you type. <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/jot-linux-x86_64.tar.gz">Linux</a> · <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/jot-mac-arm64.zip">Mac</a></p></div>
       <div><i>Tray</i><b><a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/keeper" style="text-decoration:none;color:inherit">Keeper ›</a></b><p>Background folder watcher with tray icon and notifications. <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/keeper-linux-x86_64.tar.gz">Linux</a></p></div>
       <div><i>SaaS</i><b><a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/saas" style="text-decoration:none;color:inherit">SaaS blocks ›</a></b><p>Google sign-in, per-tenant SQLite, and Stripe webhooks in Mojo. <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/saas-linux-x86_64.tar.gz">Linux</a></p></div>
+      <div><i>Speech</i><b><a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/dictate" style="text-decoration:none;color:inherit">Dictate ›</a></b><p>Local Whisper voice transcription on your GPU (~300 ms latency) in Mojo. <a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/dictate">Source</a></p></div>
     </div>
   </div>
 </div></section>
@@ -205,7 +228,7 @@ document.querySelectorAll(".card").forEach(card => {
   const first = cap.textContent;
   card.querySelectorAll(".th button").forEach(b => b.addEventListener("click", () => {
     card.querySelectorAll(".th button").forEach(x => x.classList.toggle("on", x === b));
-    if (b.hasAttribute("data-video")) { img.hidden = true; vid.hidden = false; vid.play().catch(() => {}); cap.textContent = first; return; }
+    if (b.hasAttribute("data-video")) { img.hidden = true; vid.hidden = false; vid.play().catch(() => {}); cap.textContent = b.dataset.cap || first; return; }
     if (vid) { vid.pause(); vid.hidden = true; img.hidden = false; }
     img.src = b.dataset.src; img.alt = b.dataset.cap; cap.textContent = b.dataset.cap;
   }));
