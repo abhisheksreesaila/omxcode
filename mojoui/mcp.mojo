@@ -10,8 +10,8 @@
 #
 # What maps to what: each Action is a tool (name, title, description, inputSchema = Action.input_schema(); an action that
 # returns JSON declares an outputSchema, an object, and its result comes back as structuredContent: an object as it is, a
-# list as {"items": […]}, anything else as {"value": …}); annotations say readOnlyHint = not writes, destructiveHint only for
-# names that start with "delete", idempotentHint and openWorldHint false. Actions only the window can do (opens_app,
+# list as {"items": […]}, anything else as {"value": …}); annotations say readOnlyHint = not writes, destructiveHint for
+# Action.destructive() (deleting or replacing what the person wrote), idempotentHint and openWorldHint false. Actions only the window can do (opens_app,
 # needs_app: Action.headless() is False) are left out, and calling one is a tool error. A call the schema check refuses, or
 # one the performer fails, is a tool error (isError: true, the reason in words), not a protocol error. Protocol errors: -32700 parse error (id null), -32600 invalid
 # request (a batch too), -32601 method not found, -32602 invalid params (no tool name, an unknown tool), -32002 resource

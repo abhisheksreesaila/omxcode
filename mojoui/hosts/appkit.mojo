@@ -2390,7 +2390,9 @@ struct AppKitHost[A: App](Movable):
                 elif kind == FIELD:
                     if from_ns(msg(w, "stringValue")) != p.text:  # don't fight the typist
                         _ = msg(w, "setStringValue:", ns_string(p.text))
-                else:  # buttons and checkboxes (a drawn button's title keeps its type and ink)
+                elif kind == BUTTON or kind == TOGGLE or (w != 0 and msg[Int8](w, "respondsToSelector:", sel("setTitle:")) != 0):  # buttons and
+                    # checkboxes (a drawn button's title keeps its type and ink); any other view with a title. A kind with none (a
+                    # Clipboard's words, a Route's path) takes nothing here: setTitle: on it raised and unwound apply() (goal 102, D-12009)
                     var had = msg(w, "attributedTitle") if kind == BUTTON else 0
                     if had != 0 and msg(had, "length") > 0:
                         var attrs = msg(had, "attributesAtIndex:effectiveRange:", msg(had, "length") - 1, 0)  # (its words' own, not an icon gap's joiner, D-561)

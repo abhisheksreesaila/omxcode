@@ -91,11 +91,13 @@ def run_command[P: ActionPerformer](actions: Actions, args: List[String], mut pe
         return EXIT_BAD_CALL
     var words = List[String]()
     var json = String("")
+    var given = False  # (--json was given, even empty: an empty object isn't assumed)
     var out_json = False
     var i = 2
     while i < len(args):
         if args[i] == "--json" and i + 1 < len(args):
             json = args[i + 1]
+            given = True
             i += 2
         elif args[i] == "--out":
             if i + 1 >= len(args) or (args[i + 1] != "json" and args[i + 1] != "text"):
@@ -110,8 +112,10 @@ def run_command[P: ActionPerformer](actions: Actions, args: List[String], mut pe
             words.append(args[i])
             i += 1
     try:
-        if json == "":
+        if not given:
             json = args_json(actions.list[k], words)
+        elif String(json.strip()) == "":
+            raise Error("--json needs a JSON object ('{}' for none)")
         elif len(words) > 0:
             raise Error("give the arguments as key=value or as --json, not both")
         var call = actions.call(name, json, source)
