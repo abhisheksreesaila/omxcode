@@ -519,34 +519,50 @@ def copied_problems(log, exe, db):
 
 
 def m6_mac():
+    """Two runs (D-12009): Copy for Claude Code then Off; Copy for Claude Desktop alone. Each copy's text and Off are checked
+    as on Linux; the two copies in one run stall the Mac's test steps (open, D-12009)."""
     if build_mac():
         return "FAIL", build_mac()
-    db, cfg, page, canvas, _ = G.seed("m6mac")
-    name = "g102-m6.db"
-    shutil.copy(db, OUT / name)
     a = OUT / "m6-a.boxes.json"
     if not a.exists():
         return "FAIL", "run M6.linux first (it names the Plugins item)"
     item = next((k for k in json.loads(a.read_text()) if k.startswith(".sw-item:Plugins")), None)
     if not item:
         return "FAIL", "no Plugins item in Linux's settings list"
-    steps = list(H.OPEN_SETTINGS) + [f"tapbox:desk={item}", "wait:800", "tapbox:desk=settings.button:mcp-actions:0", "wait:400",
-                                     "tapbox:desk=settings.button:mcp-actions:1", "wait:400", "tapbox:desk=settings.choice:mcp:1", "wait:600",
-                                     "render:desk={out}/m6-mac-off.png", "wait:300"]
-    out, rep, e, blocked = G.mac_run("m6", steps, {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(page), "OMX_CONFIG": "{data}/cfg-g102-m6-" + str(int(time.time())),
-                                                   "PNOTE_SPOTLIGHT": "off", "PNOTE_PICTURE_TEXT": "off"}, [OUT / name])
-    if e:
-        return ("BLOCKED" if blocked else "FAIL"), e
-    exe = re.search(r"^PNOTE MCP: copied for Claude Desktop: (.*)$", out, re.M)
+    db, cfg, page, canvas, _ = G.seed("m6mac")
+    logs = []
+    for tag, taps in (("cc-off", ["tapbox:desk=settings.button:mcp-actions:0", "wait:400", "tapbox:desk=settings.choice:mcp:1", "wait:600", "render:desk={out}/m6-mac-off.png"]),
+                      ("desk", ["tapbox:desk=settings.button:mcp-actions:1", "wait:600"])):
+        name = f"g102-m6-{tag}.db"
+        shutil.copy(db, OUT / name)
+        steps = list(H.OPEN_SETTINGS) + [f"tapbox:desk={item}", "wait:800"] + taps + ["wait:300"]
+        out, rep, e, blocked = G.mac_run("m6-" + tag, steps, {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(page), "OMX_CONFIG": "{data}/cfg-g102-m6-" + tag + str(int(time.time())),
+                                                              "PNOTE_SPOTLIGHT": "off", "PNOTE_PICTURE_TEXT": "off"}, [OUT / name])
+        if e:
+            return ("BLOCKED" if blocked else "FAIL"), f"{tag}: {e}"
+        logs.append(out)
+    both = "\n".join(logs)
+    exe = re.search(r"^PNOTE MCP: copied for Claude Desktop: (.*)$", both, re.M)
     try:
-        exe_path = json.loads(exe.group(1))["mcpServers"]["personal-note"]["command"] if exe else ""
+        srv = json.loads(exe.group(1))["mcpServers"]["personal-note"] if exe else {}
     except (ValueError, KeyError):
-        exe_path = ""
-    db_path = (json.loads(exe.group(1))["mcpServers"]["personal-note"]["args"] + ["", "", ""])[2] if exe_path else ""
-    bad = copied_problems(out, exe_path, db_path) if exe_path.endswith("/Contents/MacOS/PnoteMojo") else [f"Claude Desktop's command {exe_path!r} isn't the bundle's program"]
-    if "PNOTE MCP: off" not in out:
-        bad.append("no Off in the log: " + tail(out, 300))
-    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or f"the Mac's Plugins page (tapped by name): both setups copied with the bundle's program {exe_path}, Off turned it off")
+        srv = {}
+    exe_path = srv.get("command", "")
+    bad = []
+    if not exe_path.endswith("/Contents/MacOS/PnoteMojo"):
+        bad.append(f"Claude Desktop's command {exe_path!r} isn't the bundle's program")
+    else:
+        cc = re.search(r"^PNOTE MCP: copied for Claude Code: (.*)$", logs[0], re.M)
+        import shlex
+        words = shlex.split(cc.group(1)) if cc else []
+        want = [exe_path, "--mcp", "--database", srv["args"][2] if len(srv.get("args", [])) > 2 else "?"]
+        if words[:5] != ["claude", "mcp", "add", "personal-note", "--"] or words[5:] != want[:1] + want[1:2] + ["--database", words[-1] if words else ""] or not words[-1].endswith("g102-m6-cc-off.db"):
+            bad.append(f"Claude Code's command {words}")
+        if srv.get("args", [])[:2] != ["--mcp", "--database"] or not srv["args"][2].endswith("g102-m6-desk.db"):
+            bad.append(f"Claude Desktop's args {srv.get('args')}")
+    if "PNOTE MCP: off" not in logs[0]:
+        bad.append("no Off in the log: " + tail(logs[0], 300))
+    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or f"the Mac's Plugins page (tapped by name): Claude Code's command and Claude Desktop's JSON copied with the bundle's program {exe_path}; Off turned it off")
 
 
 def m6():
