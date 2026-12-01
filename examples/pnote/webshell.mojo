@@ -584,6 +584,7 @@ struct WebShell(Movable):
     var voice_form: SettingsForm  # Settings → Voice
     var adv_form: SettingsForm  # (goal 82 integration) Settings → Advanced: backup, Markdown, Import backup (the web's portability actions)
     var plug_form: SettingsForm  # (goal 102) Settings → Plugins: AI assistants (MCP)
+    var mcp_on: Bool  # (goal 102) the AI assistants switch as settings.txt holds it (read when Settings opens, not per frame)
     var ai_draft: AiSettings  # the AI page's choices while edited
     var pending_key: String  # a key typed into the AI page, until Save (never anywhere else)
     var ai_key: SecretPresence  # (goal 84) whether a key is saved, asked on a thread and kept: a rebuild never waits for the keyring
@@ -635,6 +636,7 @@ struct WebShell(Movable):
         self.voice_form = SettingsForm()
         self.adv_form = SettingsForm()
         self.plug_form = SettingsForm()
+        self.mcp_on = read_setting("pnote", "mcp", "on") != "off"
         self.ai_draft = AiSettings.load(config_dir("pnote"))
         self.pending_key = ""
         self.ai_key = SecretPresence()
@@ -1478,7 +1480,7 @@ struct WebShell(Movable):
             g1.append(SettingsPage("Writing", "pen-line", "Fonts and sizes for what you write.", "Mono · 24"))
             var g2 = List[SettingsPage]()
             g2.append(SettingsPage("AI", "sparkles", "Which model every AI feature uses: Jam on mind maps and the agents.", self.ai_draft.label()))
-            g2.append(SettingsPage("Plugins", "layout-grid", "What the notebook can do beyond notes: AI assistants (MCP).", "MCP off" if read_setting("pnote", "mcp", "on") == "off" else "MCP on"))
+            g2.append(SettingsPage("Plugins", "layout-grid", "What the notebook can do beyond notes: AI assistants (MCP).", "MCP on" if self.mcp_on else "MCP off"))
             g2.append(SettingsPage("Voice", "mic", "Hold to talk. It runs here and keeps only the words.", "Not installed" if self.ears.needs_download() else "Ready"))
             g2.append(SettingsPage("Search by meaning", "globe", "Not in the native app yet.", "Not installed"))
             g2.append(SettingsPage("X bookmarks", "bookmark", "Not in the native app yet.", "Not connected"))
@@ -1797,6 +1799,7 @@ struct WebShell(Movable):
             self.create("mindmap")
         elif id == "settings":
             self.settings_open = True
+            self.mcp_on = read_setting("pnote", "mcp", "on") != "off"
         elif id == "new-jam":
             self.new_jam()
         elif id.startswith("skin-"):
@@ -1987,16 +1990,25 @@ struct WebShell(Movable):
                 fresh.append(rec^)
             if len(fresh) != len(self.notes):
                 changed = True
-            if not changed:
+            var books = List[PanelNotebook]()  # (review: a notebook made elsewhere (MCP, `pnote do`, Shortcuts) changes no note but is news)
+            var nb = self.dbs[0].prepare("SELECT id, name, color, category, (SELECT COUNT(*) FROM notes WHERE notebook_id = notebooks.id) FROM notebooks ORDER BY updated_at DESC, id ASC")
+            while nb.step():
+                books.append(PanelNotebook(nb.int(0), nb.text(1), hexc(nb.text(2)), nb.text(3), notebook_icon(nb.text(1)), nb.int(4)))
+            var books_moved = len(books) != len(self.panel.notebooks)
+            for k in range(min(len(books), len(self.panel.notebooks))):
+                if books[k].id != self.panel.notebooks[k].id or books[k].name != self.panel.notebooks[k].name or books[k].category != self.panel.notebooks[k].category:
+                    books_moved = True
+            if not changed and not books_moved:
                 return False
+            if not changed:
+                self.panel.notebooks = books^
+                print("PNOTE REFRESH: notebooks changed in another app", flush=True)
+                return True
             self.spot_touch()  # (goal 101, D-8957: another program changed notes: Spotlight synced when idle)
             var cur = self.current
             var was = self.doc.revision
             self.notes = fresh^
-            self.panel.notebooks.clear()
-            var nb = self.dbs[0].prepare("SELECT id, name, color, category, (SELECT COUNT(*) FROM notes WHERE notebook_id = notebooks.id) FROM notebooks ORDER BY updated_at DESC, id ASC")
-            while nb.step():
-                self.panel.notebooks.append(PanelNotebook(nb.int(0), nb.text(1), hexc(nb.text(2)), nb.text(3), notebook_icon(nb.text(1)), nb.int(4)))
+            self.panel.notebooks = books^
             self.list_notes()
             var i = self.note_index(cur)
             if i < 0:  # (deleted there)
@@ -4751,6 +4763,7 @@ struct WebShell(Movable):
             self.card.editing = False
             if ch == "#top-properties":
                 self.settings_open = True
+                self.mcp_on = read_setting("pnote", "mcp", "on") != "off"
             elif ch == "#share-props":
                 self.props_open = True
                 self.props.menu_open = False
@@ -5125,7 +5138,7 @@ struct WebShell(Movable):
         """(goal 102) Settings → Plugins: AI assistants through MCP (`pnote --mcp`, mojoui.mcp), on unless turned off here,
         with the line that sets it up in Claude Code or Claude Desktop, this computer's own path in it."""
         var f = SettingsForm()
-        var on = read_setting("pnote", "mcp", "on") != "off"
+        var on = self.mcp_on
         f.rows.append(FormRow(ROW_CHOICE, "mcp", "AI assistants", "", "", ["On", "Off"], 0 if on else 1))
         f.rows.append(FormRow(ROW_NOTE, "mcp-what", "", "Claude Code, Claude Desktop and other MCP apps can search and read your notes and write page notes. Each change they make shows on the note as an agent's edit you can undo. Secure notes stay closed to them. Turning this off stops an assistant the next time it starts Personal Note."))
         var exe = libc.exe_path()
@@ -5152,6 +5165,7 @@ struct WebShell(Movable):
             if hit.startswith("choice:mcp:"):
                 var on = self.plug_form.rows[self.plug_form.row("mcp")].chosen == 0
                 write_setting("pnote", "mcp", "on" if on else "off")
+                self.mcp_on = on
                 print("PNOTE MCP: " + ("on" if on else "off"), flush=True)
                 self.build_plug_form("AI assistants can use Personal Note." if on else "AI assistants can't start Personal Note now.")
             elif hit == "button:mcp-actions:0" or hit == "button:mcp-actions:1":
@@ -5162,7 +5176,7 @@ struct WebShell(Movable):
                 var words = String("claude mcp add personal-note -- ") + self.mcp_command() if hit.endswith(":0") else (
                     '{"mcpServers": {"personal-note": {"command": ' + json_string(exe if exe != "" else String("pnote")) + ', "args": [' + args + "]}}}")
                 self.copied(words)
-                print("PNOTE MCP: copied " + ("the Claude Code command" if hit.endswith(":0") else "Claude Desktop's setup"), flush=True)
+                print("PNOTE MCP: copied " + ("for Claude Code: " if hit.endswith(":0") else "for Claude Desktop: ") + words, flush=True)
                 self.build_plug_form("Copied: run it in a terminal." if hit.endswith(":0") else "Copied: paste it into Claude Desktop's claude_desktop_config.json (Settings → Developer → Edit Config).")
             return
         if self.settings_page == 8:

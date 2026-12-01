@@ -36,6 +36,10 @@ def main():
         report["tools"] = ask("tools/list").get("result", {}).get("tools", [])
         res = ask("resources/list")
         report["resources"] = res.get("result", {}).get("resources", []) if "result" in res else res.get("error")
+        if isinstance(report["resources"], list) and report["resources"]:
+            first = ask("resources/read", {"uri": report["resources"][0]["uri"]})
+            report["read"] = first.get("result", first.get("error"))
+        report["read_missing"] = ask("resources/read", {"uri": "note:///999999"}).get("error")
         report["calls"] = []
         for name, args in calls:
             r = ask("tools/call", {"name": name, "arguments": args})

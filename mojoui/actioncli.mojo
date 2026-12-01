@@ -4,7 +4,7 @@
 #   <app> tools                          every tool: name, what it does, its parameters
 #   <app> do <tool> key=value …          one call; a value is read as its parameter's type (integer, number, true/false)
 #   <app> do <tool> --json '{"k": 1}'    the arguments as one JSON object
-#   … --out json                         the result's JSON instead of its words
+#   … --out json                         the result's JSON instead of its words ({"text": …} for a text-only tool)
 #
 # Exit codes: 0 done, 1 the app refused or failed (the reason on stderr), 2 a call that doesn't fit the tool (unknown tool or
 # parameter, missing, wrong type: the reason on stderr), 64 usage.
@@ -76,6 +76,9 @@ def run_command[P: ActionPerformer](actions: Actions, args: List[String], mut pe
         err_line("usage: tools | do <tool> [key=value … | --json '{…}'] [--out json]")
         return EXIT_USAGE
     if args[0] == "tools":
+        if len(args) > 1:
+            err_line("tools takes no other words")
+            return EXIT_USAGE
         print(tools_text(actions), end="", flush=True)
         return 0
     if len(args) < 2:
@@ -94,9 +97,15 @@ def run_command[P: ActionPerformer](actions: Actions, args: List[String], mut pe
         if args[i] == "--json" and i + 1 < len(args):
             json = args[i + 1]
             i += 2
-        elif args[i] == "--out" and i + 1 < len(args):
+        elif args[i] == "--out":
+            if i + 1 >= len(args) or (args[i + 1] != "json" and args[i + 1] != "text"):
+                err_line("--out is json or text")
+                return EXIT_USAGE
             out_json = args[i + 1] == "json"
             i += 2
+        elif args[i] == "--json" or args[i].startswith("--"):
+            err_line("“" + args[i] + "” isn't understood (--json '{…}', --out json|text)")
+            return EXIT_USAGE
         else:
             words.append(args[i])
             i += 1
@@ -110,8 +119,8 @@ def run_command[P: ActionPerformer](actions: Actions, args: List[String], mut pe
         if not r.ok:
             err_line(r.text)
             return EXIT_REFUSED
-        if out_json and r.json != "":
-            print(r.json, flush=True)
+        if out_json:
+            print(r.json if r.json != "" else '{"text":' + json_string(r.text) + "}", flush=True)  # (a text-only action: its words as JSON)
         else:
             print(r.text, flush=True)
         return 0

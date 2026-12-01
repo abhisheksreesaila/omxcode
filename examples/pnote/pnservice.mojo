@@ -109,6 +109,8 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
         self.agent = agent
         if not has_notes(self.db):
             make_notes_file(self.db)
+        else:
+            self.db.exec("PRAGMA journal_mode = WAL")  # (review: as the app opens it, whoever made the file)
 
     def __init__(out self, db: Database, path: String, agent: String):
         """On a connection the caller already has (the window's: a copy shares it)."""
@@ -186,11 +188,16 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
         if n == "list_notes":
             var limit = min(max(1, call.integer("limit", 50)), LIST_MAX)
             var where = String("")
+            var book = call.integer("notebook", 0)
             if call.has("notebook"):
-                where = " WHERE notebook_id IS NULL" if call.integer("notebook") == 0 else " WHERE notebook_id = " + String(call.integer("notebook"))
+                where = " WHERE notebook_id IS NULL" if book == 0 else String(" WHERE notebook_id = ?")
             var q = self.db.prepare(String(ROW_SQL) + where + " ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?")
-            q.bind(1, limit)
-            q.bind(2, max(0, call.integer("offset", 0)))
+            var at = 1
+            if call.has("notebook") and book != 0:
+                q.bind(1, book)
+                at = 2
+            q.bind(at, limit)
+            q.bind(at + 1, max(0, call.integer("offset", 0)))
             var j = String("")
             var k = 0
             while q.step():
@@ -236,7 +243,10 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
             var r = self.find(call)
             if not r:
                 return ActionResult.failed("There's no such note.")
-            var w = agent_write_page(self.db, r.value().id, call.text("text"), self.agent, call.integer("revision", -1))
+            var rev = call.integer("revision", -1)
+            if rev < 0:
+                return ActionResult.failed("write_note needs the revision read_note returned (0 or more), so a note changed since isn't overwritten.")
+            var w = agent_write_page(self.db, r.value().id, call.text("text"), self.agent, rev)
             if w.error != "":
                 return ActionResult.failed(w.error)
             return ActionResult.done("Wrote “" + r.value().title + "” (revision " + String(w.revision) + ")." if w.edit != 0 else "“" + r.value().title + "” already says that; nothing changed.")
@@ -263,7 +273,9 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
             if n == "delete_note":
                 if call.text("title") != note.title:
                     return ActionResult.failed("The title given isn't note " + String(note.id) + "'s (“" + note.title + "”): nothing was deleted.")
-                var why = drop_note(self.db, note.id)
+                var why = drop_note(self.db, note.id, note.revision, True)  # (review: checked again inside the delete)
+                if why == "gone":
+                    return ActionResult.failed("“" + note.title + "” changed or was locked just now; nothing was deleted. Read it again.")
                 if why != "":
                     return ActionResult.failed("Couldn't delete “" + note.title + "”: " + why)
                 return ActionResult.done("Deleted “" + note.title + "”.")
@@ -320,7 +332,7 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
             pass
         return (out + "]", String(""))
 
-    def read_resource(mut self, uri: String) raises -> ResourceText:
+    def read_resource(mut self, uri: String, source: String) raises -> ResourceText:
         if not uri.startswith("note:///"):
             raise Error("Personal Note's resources are note:///<number>; there's nothing at " + uri)
         var id: Int
@@ -333,7 +345,7 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
             raise Error("There's no note at " + uri)
         if r.value().secure:
             raise Error("“" + r.value().title + "” is a secure note: agents can't read it.")
-        record_agent_activity(self.db, self.agent, id, "reading")
+        record_agent_activity(self.db, source if source != "" else self.agent, id, "reading")
         return ResourceText(uri, "text/markdown" if r.value().kind == "page" else "text/plain", self.words(r.value()))
 
     def words(mut self, note: NoteRow) raises -> String:

@@ -262,9 +262,10 @@ def new_row(mut db: Database, s: RowNew) -> NewResult:
         return NewResult(0, String(e))
 
 
-def drop_row(mut db: Database, table: String, key: String, id: Int, before: List[Followup]) -> String:
+def drop_row(mut db: Database, table: String, key: String, id: Int, before: List[Followup], guard: String = "") -> String:
     """Deletes a row after the statements that go with it (its index, its change log: they run first, while it is there),
-    all or nothing. "" or why not; a row already gone is "gone"."""
+    all or nothing. "" or why not; a row already gone is "gone". `guard`: more of the DELETE's WHERE, from code, never from
+    input (" AND revision = 4"): a row that no longer fits it is "gone" too, and nothing is written."""
     try:
         db.begin()
     except e:
@@ -275,7 +276,7 @@ def drop_row(mut db: Database, table: String, key: String, id: Int, before: List
             for i in range(len(f.args)):
                 _bind(q, i + 1, f.args[i])
             _ = q.step()
-        var st = db.prepare("DELETE FROM " + table + " WHERE " + key + " = ?")
+        var st = db.prepare("DELETE FROM " + table + " WHERE " + key + " = ?" + guard)
         st.bind(1, id)
         _ = st.step()
         if db.changes() == 0:

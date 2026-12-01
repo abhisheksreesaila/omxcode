@@ -15,7 +15,7 @@ def reg() raises -> Actions:
     a.add(Action("add_note", "Add note", "Adds a page note.").text("title", "Title", "Its title").text("text", "Text", required=False).changes_data())
     a.add(Action("search_notes", "Search notes", "Finds notes.").text("query", "Words").integer("limit", "Limit", required=False).returns_json())
     a.add(Action("status", "Status", "How many notes.").returns_json())
-    a.add(Action("delete_note", "Delete note", "Moves a note to the trash.").integer("id", "Id").changes_data())
+    a.add(Action("delete_note", "Delete note", "Moves a note to the trash.").integer("id", "Id").destructive())
     a.add(Action("open_note", "Open note", "Opens a note.").integer("id", "Id").opens_app())
     a.add(Action("translate_text", "Translate", "Translates.").text("text", "Text").needs_app())
     a.add(Action("broken", "Broken", "Answers bad JSON.").returns_json())
@@ -40,7 +40,7 @@ struct Fake(ActionPerformer, Movable):
                 return ActionResult.failed("No note has “nothing”.")
             return ActionResult.data("2 notes", '[{"id":1,"title":"Milk"},{"id":2,"title":"Oats"}]')
         if call.name == "status":
-            return ActionResult.data("3 notes", '{"notes":3}')
+            return ActionResult.data("3 notes", '{\n  "notes": 3\n}')  # (pretty JSON: compacted on the wire, review)
         if call.name == "broken":
             return ActionResult.data("oops", "{nope")
         return ActionResult.done("ok")
@@ -60,7 +60,7 @@ struct Pages(ResourceProvider, Movable):
             return ("[" + resource_entry("note:///0", "First", "text/markdown") + "]", String(""))
         return (String("[]"), String(""))
 
-    def read_resource(mut self, uri: String) raises -> ResourceText:
+    def read_resource(mut self, uri: String, source: String) raises -> ResourceText:
         if uri == "note:///1":
             return ResourceText(uri, "text/markdown", "# Milk\noat, 2 l")
         raise Error("no note at " + uri)
@@ -303,4 +303,13 @@ def main() raises:
     assert_equal(error_code(j), -32602)
     j = Json.parse(rs.handle_with(rpc(7, "resources/templates/list"), p, pages))
     assert_equal(j.size(j.get(result(j), "resourceTemplates")), 0)
+    # -------- (review) a request's id is never null; an object with neither id nor method is invalid, answered with id null
+    var nl = McpServer(reg())
+    var fp = Fake()
+    var e1 = Json.parse(nl.handle('{"jsonrpc":"2.0","id":null,"method":"ping"}', fp))
+    assert_equal(error_code(e1), -32600)
+    var e2 = Json.parse(nl.handle("{}", fp))
+    assert_equal(error_code(e2), -32600)
+    assert_equal(e2.kind(e2.get(0, "id")), J_NULL)
+    assert_equal(nl.handle('{"jsonrpc":"2.0","method":"notifications/initialized"}', fp), "", "a notification is still unanswered")
     print("mcp: initialize, tools/list, tools/call, errors, notifications, ping, resources: ok")

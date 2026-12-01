@@ -224,14 +224,18 @@ def make_note(mut db: Database, kind: String, title: String, notebook: Int, cont
         return NewResult(0, String(e))
 
 
-def drop_note(mut db: Database, id: Int) -> String:
-    """A note and its index rows deleted (services.delete_note); "" or why not."""
+def drop_note(mut db: Database, id: Int, revision: Int = -1, open_only: Bool = False) -> String:
+    """A note and its index rows deleted (services.delete_note); "" or why not ("gone": not there, or (goal 102) no longer at
+    `revision` ≥ 0, or locked when `open_only`, at the moment of the delete)."""
     var before = changed("note", id, "deleted")
     before.append(Followup("DELETE FROM note_search WHERE note_id = ?", [int_arg(id)]))
     for table in ["note_embeddings", "mindmap_reminders", "agent_edits"]:
         before.append(Followup("DELETE FROM " + String(table) + " WHERE note_id = ?", [int_arg(id)]))
     before.append(Followup("UPDATE x_posts SET note_id = NULL WHERE note_id = ?", [int_arg(id)]))
-    return drop_row(db, "notes", "id", id, before)
+    var guard = String(" AND revision = " + String(revision)) if revision >= 0 else String("")
+    if open_only:
+        guard += " AND IFNULL(secure, 0) = 0"
+    return drop_row(db, "notes", "id", id, before, guard)
 
 
 def set_note_icon(mut db: Database, id: Int, revision: Int, emoji: String, tint: Int) -> SaveResult:

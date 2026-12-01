@@ -83,6 +83,7 @@ struct Action(Copyable, Movable):
     var phrase: String  # a natural phrase for Siri, "{app}" where the app's name goes ("" none)
     var icon: String  # a symbol name for system lists (SF Symbols on Apple; "" none)
     var dock: Bool  # offered in the Mac's Dock menu (takes no required parameter)
+    var destroys: Bool  # it removes or replaces what the person wrote (MCP's destructiveHint: clients ask before)
     var app_only: Bool  # only the running window can do it (it needs the window or the system's run loop): headless transports (MCP, the command line) leave it out
 
     def __init__(out self, name: String, title: String, description: String):
@@ -97,6 +98,7 @@ struct Action(Copyable, Movable):
         self.icon = ""
         self.dock = False
         self.app_only = False
+        self.destroys = False
 
     def text(var self, name: String, title: String, description: String = "", required: Bool = True, var choices: List[String] = List[String]()) -> Self:
         self.params.append(ActionParam(name, P_STRING, title, description, required, choices^))
@@ -136,6 +138,11 @@ struct Action(Copyable, Movable):
 
     def in_dock(var self) -> Self:
         self.dock = True
+        return self^
+
+    def destructive(var self) -> Self:
+        self.writes = True
+        self.destroys = True
         return self^
 
     def needs_app(var self) -> Self:

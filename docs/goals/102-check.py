@@ -54,7 +54,8 @@ def run(cmd, timeout=3600, env=None, cwd=ROOT):
 
 def scratch_env(tag, **extra):
     """An environment whose default notes file, settings and data are scratch, with no display (headless parts)."""
-    cfg, data = OUT / f"{tag}-cfg", OUT / f"{tag}-data"
+    stamp = time.strftime("%H%M%S") + f"-{os.getpid()}"  # (a fresh pair per run: nothing left from an earlier one counts)
+    cfg, data = OUT / "scratch" / f"{tag}-cfg-{stamp}", OUT / "scratch" / f"{tag}-data-{stamp}"
     cfg.mkdir(parents=True, exist_ok=True)
     data.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMX_CONFIG=str(cfg), OMX_DATA=str(data), **extra)
@@ -176,6 +177,8 @@ def m2_window():
     con.close()
     if made != 1:
         bad.append("create_notebook made no row")
+    if "PNOTE REFRESH: notebooks changed in another app" not in log:
+        bad.append("the window didn't take in the new notebook (no note changed: review finding 3)")
     return ("FAIL" if bad else "PASS"), ("; ".join(bad) or "the window answered status, list_notebooks, create_notebook (row made), list_notes, read_note (the page's words) and refused update_note on a missing note")
 
 
@@ -215,6 +218,11 @@ def judge_report(rep, where):
         bad.append(f"tools {names}")
     if not isinstance(rep.get("resources"), list) or not any(r.get("uri", "").startswith("note:///") for r in rep["resources"]):
         bad.append(f"resources {str(rep.get('resources'))[:200]}")
+    contents = (rep.get("read") or {}).get("contents") or [{}]
+    if contents[0].get("text") != "Three tiers." or contents[0].get("mimeType") != "text/markdown":
+        bad.append(f"resources/read {rep.get('read')}")
+    if (rep.get("read_missing") or {}).get("code") != -32002:
+        bad.append(f"resources/read of a missing note {rep.get('read_missing')}")
     c = rep.get("calls", [])
     if len(c) != 6:
         return bad + [f"{len(c)} call answers"]
@@ -414,7 +422,31 @@ def m5():
         bad.append(f"malformed: {malformed.returncode} {malformed.stderr!r}")
     if window.returncode != 2 or typed.returncode != 2 or "whole number" not in typed.stderr:
         bad.append(f"window-only {window.returncode}, wrong type {typed.returncode} {typed.stderr!r}")
-    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or "tools lists the 13; do add/search (--out json)/append (--json) exit 0; a refusal exits 1, a malformed call 2, each with its reason on stderr and nothing on stdout")
+    # (D-12006) a command's slips never open the person's own notes file: OMX_DATA (where that file would go) stays empty
+    data = Path(env["OMX_DATA"])
+    for words in (["--mcp", "--database"], ["--mcp", "--db", str(db)], ["--mcp", "--database", str(db), "extra"], ["tools", "--frob"]):
+        r = run([str(APP), *words], 60, env=env)
+        if r.returncode != 64:
+            bad.append(f"{words}: exit {r.returncode} (want 64)")
+    eq = run([str(APP), f"--database={db}", "do", "status"], 60, env=env)
+    if eq.returncode or str(db) not in eq.stdout:
+        bad.append(f"--database=…: {eq.returncode} {eq.stdout!r}")
+    if any(data.iterdir()):
+        bad.append(f"a default notes file was made: {list(data.iterdir())}")
+    nr = cli("m5", db, "do", "write_note", "id=1", "text=x", env=env)
+    neg = cli("m5", db, "do", "write_note", "id=1", "text=x", "revision=-1", env=env)
+    if nr.returncode != 2 or neg.returncode != 1:
+        bad.append(f"write_note without a revision: exit {nr.returncode} (want 2), revision -1: {neg.returncode} (want 1)")
+    o = cli("m5", db, "do", "status", "--out", "bogus", env=env)
+    t2 = cli("m5", db, "do", "add_note", "title=T", "--out", "json", env=env)
+    try:
+        tj = json.loads(t2.stdout)
+    except ValueError:
+        tj = None
+    if o.returncode != 64 or not tj or "text" not in tj:
+        bad.append(f"--out bogus: {o.returncode}; --out json on a text tool: {t2.stdout!r}")
+    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or "tools lists the 13; do add/search (--out json)/append (--json) exit 0; a refusal exits 1, a malformed call 2, "
+                                         "usage slips 64 (a dangling or unknown flag never opens the default notes file; --database=… works); write_note needs a revision ≥ 0")
 
 
 # ---------------------------------------------------------------- M6
@@ -442,18 +474,42 @@ def m6_linux():
     if missing:
         return "FAIL", f"the Plugins page lacks {missing} (has {sorted(k for k in bx2 if k.startswith('settings.'))[:14]})"
     log, _, _ = H.pnote_linux("m6-c", db, cfg, page, s + [f"tapat:desk={center(bx2, 'settings.button:mcp-actions:0')}", "wait:400",
+                                                          f"tapat:desk={center(bx2, 'settings.button:mcp-actions:1')}", "wait:400",
                                                           f"tapat:desk={center(bx2, 'settings.choice:mcp:1')}", "wait:600", f"render:desk={OUT / 'm6-off.png'}", "quit:"])
     setting = (cfg / "settings.txt").read_text() if (cfg / "settings.txt").exists() else ""
     env = dict(scratch_env("m6h")[0], OMX_CONFIG=str(cfg))
     off = run([str(APP), "--mcp", "--database", str(db)], 60, env=env)
-    bad = []
-    if "PNOTE MCP: copied the Claude Code command" not in log or "PNOTE MCP: off" not in log:
+    bad = copied_problems(log, str(APP), str(db))
+    if "PNOTE MCP: off" not in log:
         bad.append("log: " + tail(log, 300))
     if "mcp=off" not in setting:
         bad.append(f"settings.txt {setting!r}")
     if off.returncode != 3:
         bad.append(f"--mcp after Off: exit {off.returncode}")
-    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or f"Plugins page: switch, command, copy buttons (build/g102/m6-plugins.png); Copy for Claude Code copied; Off saved (mcp=off) and `--mcp` then exits 3")
+    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or "Plugins page: switch, command, copy buttons (build/g102/m6-plugins.png); the Claude Code command "
+                                         "and Claude Desktop's JSON copied with this app's path, --mcp and the notes file; Off saved (mcp=off) and `--mcp` then exits 3")
+
+
+def copied_problems(log, exe, db):
+    """The copied setups, from the log: Claude Code's command and Claude Desktop's JSON name this program with --mcp (and the notes file)."""
+    bad = []
+    cc = re.search(r"^PNOTE MCP: copied for Claude Code: (.*)$", log, re.M)
+    cd = re.search(r"^PNOTE MCP: copied for Claude Desktop: (.*)$", log, re.M)
+    if not cc or not cc.group(1).startswith("claude mcp add personal-note -- ") or "--mcp" not in cc.group(1):
+        bad.append(f"Claude Code's command: {cc and cc.group(1)!r}")
+    else:
+        import shlex
+        words = shlex.split(cc.group(1))
+        if words[5:] != [exe, "--mcp", "--database", db]:
+            bad.append(f"Claude Code's command runs {words[5:]} (want {[exe, '--mcp', '--database', db]})")
+    try:
+        conf = json.loads(cd.group(1)) if cd else None
+        srv = conf["mcpServers"]["personal-note"]
+        if srv["command"] != exe or srv["args"] != ["--mcp", "--database", db]:
+            bad.append(f"Claude Desktop's setup {srv}")
+    except (ValueError, KeyError, TypeError):
+        bad.append(f"Claude Desktop's JSON: {cd and cd.group(1)!r}")
+    return bad
 
 
 def m6_mac():
@@ -462,16 +518,29 @@ def m6_mac():
     db, cfg, page, canvas, _ = G.seed("m6mac")
     name = "g102-m6.db"
     shutil.copy(db, OUT / name)
-    bx = json.loads((OUT / "m6-b.boxes.json").read_text()) if (OUT / "m6-b.boxes.json").exists() else None
-    if not bx:
-        return "FAIL", "run M6.linux first (the Mac's taps use its places)"
-    s = plugins_steps(json.loads((OUT / "m6-a.boxes.json").read_text()))
-    steps = s + [f"tapat:desk={center(bx, 'settings.choice:mcp:1')}", "wait:600", "render:desk={out}/m6-mac-off.png", "wait:300"]
+    a = OUT / "m6-a.boxes.json"
+    if not a.exists():
+        return "FAIL", "run M6.linux first (it names the Plugins item)"
+    item = next((k for k in json.loads(a.read_text()) if k.startswith(".sw-item:Plugins")), None)
+    if not item:
+        return "FAIL", "no Plugins item in Linux's settings list"
+    steps = list(H.OPEN_SETTINGS) + [f"tapbox:desk={item}", "wait:800", "tapbox:desk=settings.button:mcp-actions:0", "wait:400",
+                                     "tapbox:desk=settings.button:mcp-actions:1", "wait:400", "tapbox:desk=settings.choice:mcp:1", "wait:600",
+                                     "render:desk={out}/m6-mac-off.png", "wait:300"]
     out, rep, e, blocked = G.mac_run("m6", steps, {"PNOTE_DB": "{data}/" + name, "PNOTE_FIRST": str(page), "OMX_CONFIG": "{data}/cfg-g102-m6-" + str(int(time.time())),
                                                    "PNOTE_SPOTLIGHT": "off", "PNOTE_PICTURE_TEXT": "off"}, [OUT / name])
     if e:
         return ("BLOCKED" if blocked else "FAIL"), e
-    return ("PASS" if "PNOTE MCP: off" in out else "FAIL"), ("the Mac's Plugins page turned AI assistants off (its log)" if "PNOTE MCP: off" in out else tail(out, 400))
+    exe = re.search(r"^PNOTE MCP: copied for Claude Desktop: (.*)$", out, re.M)
+    try:
+        exe_path = json.loads(exe.group(1))["mcpServers"]["personal-note"]["command"] if exe else ""
+    except (ValueError, KeyError):
+        exe_path = ""
+    db_path = (json.loads(exe.group(1))["mcpServers"]["personal-note"]["args"] + ["", "", ""])[2] if exe_path else ""
+    bad = copied_problems(out, exe_path, db_path) if exe_path.endswith("/Contents/MacOS/PnoteMojo") else [f"Claude Desktop's command {exe_path!r} isn't the bundle's program"]
+    if "PNOTE MCP: off" not in out:
+        bad.append("no Off in the log: " + tail(out, 300))
+    return ("FAIL" if bad else "PASS"), ("; ".join(bad) or f"the Mac's Plugins page (tapped by name): both setups copied with the bundle's program {exe_path}, Off turned it off")
 
 
 def m6():

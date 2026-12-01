@@ -84,8 +84,8 @@ trait ResourceProvider:
         or "" when this is the last)."""
         ...
 
-    def read_resource(mut self, uri: String) raises -> ResourceText:
-        """The resource at `uri`; raises (in words) when there's none."""
+    def read_resource(mut self, uri: String, source: String) raises -> ResourceText:
+        """The resource at `uri`, read for `source` (who asks: "Claude Code via MCP"); raises (in words) when there's none."""
         ...
 
 
@@ -99,7 +99,7 @@ struct NoResources(ResourceProvider, Movable):
     def list_resources(mut self, cursor: String) -> Tuple[String, String]:
         return (String("[]"), String(""))
 
-    def read_resource(mut self, uri: String) raises -> ResourceText:
+    def read_resource(mut self, uri: String, source: String) raises -> ResourceText:
         raise Error("There are no resources.")
 
 
@@ -140,7 +140,7 @@ def rpc_error(id: String, code: Int, message: String, data: String = "") -> Stri
 
 
 def tool_annotations(a: Action) -> String:
-    var destructive = a.writes and a.name.startswith("delete")
+    var destructive = a.writes and a.destroys  # (Action.destructive(): deleting or replacing what the person wrote)
     return ('{"title":' + json_string(a.title) + ',"readOnlyHint":' + ("false" if a.writes else "true")
             + ',"destructiveHint":' + ("true" if destructive else "false") + ',"idempotentHint":false,"openWorldHint":false}')
 
@@ -149,11 +149,12 @@ def structured(json: String) raises -> String:
     """An action's JSON as MCP's structuredContent, which must be an object: a list becomes {"items": […]}, anything
     else but an object {"value": …}. Raises when it isn't JSON."""
     var j = Json.parse(json)
+    var compact = j.dump(0)  # (review: a performer's pretty-printed JSON would put newlines inside one stdio message)
     if j.kind(0) == J_OBJECT:
-        return json
+        return compact
     if j.kind(0) == J_ARRAY:
-        return '{"items":' + json + "}"
-    return '{"value":' + json + "}"
+        return '{"items":' + compact + "}"
+    return '{"value":' + compact + "}"
 
 
 struct McpServer(Movable):
@@ -207,11 +208,14 @@ struct McpServer(Movable):
         var extra = String("")
         if r.ok and a.result == R_JSON:
             var sc: String
+            var compact: String
             try:
-                sc = structured(r.json if r.json != "" else String("null"))
+                var given = r.json if r.json != "" else String("null")
+                sc = structured(given)
+                compact = Json.parse(given).dump(0)  # (one line, as structuredContent)
             except e:
                 return tool_error(a.title + " answered with JSON that doesn't parse (" + String(e) + ").")
-            content += ',{"type":"text","text":' + json_string(r.json if r.json != "" else String("null")) + "}"  # (the
+            content += ',{"type":"text","text":' + json_string(compact) + "}"  # (the
             # spec: a tool that returns structured content should also return it serialized, for clients that read text)
             if self.modern():
                 extra = ',"structuredContent":' + sc
@@ -255,8 +259,12 @@ struct McpServer(Movable):
         var mn = j.get(0, "method")
         if mn < 0 and has_id and (j.get(0, "result") >= 0 or j.get(0, "error") >= 0):
             return ""  # (a response from the client: we send no requests, so nothing waits for it)
+        if mn >= 0 and has_id and j.kind(idn) == J_NULL:  # (MCP 2025-06-18: a request's id MUST NOT be null)
+            return rpc_error("null", RPC_INVALID_REQUEST, "Invalid request: an id is a string or a number, never null")
         if j.text(j.get(0, "jsonrpc")) != "2.0" or j.kind(mn) != J_STRING:
-            return rpc_error(id, RPC_INVALID_REQUEST, "Invalid request: it needs \"jsonrpc\": \"2.0\" and a method") if has_id else String("")
+            if has_id or mn < 0:  # (no method and no id isn't a notification: JSON-RPC answers it with id null)
+                return rpc_error(id, RPC_INVALID_REQUEST, "Invalid request: it needs \"jsonrpc\": \"2.0\" and a method")
+            return ""
         var method = j.text(mn)
         var params = j.get(0, "params")
         if params >= 0 and j.kind(params) != J_OBJECT and j.kind(params) != J_NULL:
@@ -310,7 +318,7 @@ struct McpServer(Movable):
                     return rpc_error(id, RPC_INVALID_PARAMS, "Invalid params: resources/read needs a uri")
                 var uri = j.text(un)
                 try:
-                    var t = resources.read_resource(uri)
+                    var t = resources.read_resource(uri, self.source())
                     return rpc_result(id, '{"contents":[{"uri":' + json_string(t.uri) + ',"mimeType":' + json_string(t.mime)
                                       + ',"text":' + json_string(t.text) + "}]}")
                 except e:

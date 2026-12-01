@@ -47,7 +47,7 @@ struct Demo(ActionPerformer, ResourceProvider, Movable):
             s += ("," if i > 0 else "") + resource_entry("thing:///" + String(i), self.things[i], "text/plain")
         return (s + "]", String(""))
 
-    def read_resource(mut self, uri: String) raises -> ResourceText:
+    def read_resource(mut self, uri: String, source: String) raises -> ResourceText:
         if uri.startswith("thing:///"):
             var i = Int(String(uri[byte=9:]))
             if 0 <= i < len(self.things):

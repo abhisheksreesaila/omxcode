@@ -57,11 +57,11 @@ def pnote_actions() -> Actions:
               .integer("id", "Number", "The note's number", required=False)
               .text("note", "Note", "Words of the note's title, when the number isn't known", required=False)
               .returns_json().symbol("doc.plaintext"))
-        a.add(Action("write_note", "Write note", "Replaces a page note's whole text (Markdown), as an agent's edit the app can undo. Give the revision read_note returned: a note changed since is refused, not overwritten.")
+        a.add(Action("write_note", "Write note", "Replaces a page note's whole text (Markdown), as an agent's edit the app can undo. It needs the revision read_note returned: a note changed since is refused, not overwritten.")
               .integer("id", "Number", "The page note's number")
               .text("text", "Text", "The note's new text, in Markdown")
-              .integer("revision", "Revision", "The revision read_note returned", required=False)
-              .changes_data().symbol("square.and.pencil"))
+              .integer("revision", "Revision", "The revision read_note returned")
+              .changes_data().destructive().symbol("square.and.pencil"))
         a.add(Action("update_note", "Rename or change a note's icon", "Gives a note a new title or emoji icon.")
               .integer("id", "Number", "The note's number")
               .text("title", "Title", "The new title", required=False)
@@ -74,7 +74,7 @@ def pnote_actions() -> Actions:
         a.add(Action("delete_note", "Delete note", "Deletes a note for good. The title must be given exactly as a check; secure notes are refused.")
               .integer("id", "Number", "The note's number")
               .text("title", "Title", "The note's exact title, as a check")
-              .changes_data().symbol("trash"))
+              .changes_data().destructive().symbol("trash"))
     except e:
         print("PNOTE ERROR: actions: " + String(e), flush=True)
     a.selection = "add_note_from_text"

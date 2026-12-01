@@ -51,7 +51,7 @@ from mojoui.actions import Actions
 from pnactions import pnote_actions
 from pnservice import PnService
 from mojoui.mcp import serve_stdio
-from mojoui.actioncli import run_command, err_line
+from mojoui.actioncli import run_command, err_line, tools_text
 
 comptime NEW_PAGE = 1
 comptime NEW_CANVAS = 2
@@ -382,19 +382,43 @@ struct Main(App):
         var words = List[String]()
         var db = environment("PNOTE_DB", "")
         var mcp = False
+        var commanded = False
+        for k in range(1, len(args)):
+            commanded = commanded or args[k] == "--mcp" or ((args[k] == "do" or args[k] == "tools") and (k == 1 or args[k - 1] != "--database"))
+        if not commanded:
+            return -1  # (the window; its own words, a file to open, are its own)
         var i = 1
-        while i < len(args):
-            if args[i] == "--database" and i + 1 < len(args):
+        while i < len(args):  # (a command's words are strict (review, D-12006): a slip must never open the person's own notes file)
+            var a = args[i]
+            if a == "--database":
+                if i + 1 >= len(args) or args[i + 1] == "" or args[i + 1].startswith("--"):
+                    err_line("pnote: --database needs a notes file's path")
+                    return 64
                 db = args[i + 1]
                 i += 2
                 continue
-            if args[i] == "--mcp":
+            if a.startswith("--database="):
+                db = String(a[byte=11:])
+                if db == "":
+                    err_line("pnote: --database needs a notes file's path")
+                    return 64
+            elif a == "--mcp":
                 mcp = True
+            elif mcp or (len(words) == 0 and a != "do" and a != "tools"):
+                err_line("pnote: “" + a + "” isn't understood here (pnote --mcp [--database <file>] | pnote [--database <file>] tools | do <tool> …)")
+                return 64
             else:
-                words.append(args[i])
+                words.append(a)
             i += 1
-        if not mcp and (len(words) == 0 or (words[0] != "do" and words[0] != "tools")):
-            return -1
+        if mcp and len(words) > 0:
+            err_line("pnote: --mcp takes no other words")
+            return 64
+        if not mcp and words[0] == "tools":  # (the list needs no notes file: nothing is opened or made)
+            if len(words) > 1:
+                err_line("pnote: tools takes no other words")
+                return 64
+            print(tools_text(pnote_actions()), end="", flush=True)
+            return 0
         if db == "":
             db = default_notes_file()
         try:

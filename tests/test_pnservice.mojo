@@ -78,6 +78,13 @@ def main() raises:
     _ = ok(s, a, "append_to_note", '{"note":"Pricing review","text":"Ask Sam."}')
     assert_equal(ok(s, a, "read_note", '{"id":' + String(id) + "}").text, "Three tiers.\n\nAnnual first.\n\nAsk Sam.")
     no(s, a, "write_note", '{"id":' + String(id) + ',"text":"overwritten","revision":' + String(rev) + "}", "changed since revision")
+    no(s, a, "write_note", '{"id":' + String(id) + ',"text":"overwritten","revision":-1}', "needs the revision")  # (review: -1 was "no check")
+    var missing = False
+    try:
+        _ = a.call("write_note", '{"id":' + String(id) + ',"text":"overwritten"}', "Test")
+    except:
+        missing = True
+    assert_true(missing, "write_note without a revision is refused by its schema")
     rj = Json.parse(ok(s, a, "read_note", '{"id":' + String(id) + "}").json)
     rev = rj.number(rj.get(0, "revision"))
     _ = ok(s, a, "write_note", '{"id":' + String(id) + ',"text":"# Pricing\\nTwo tiers.","revision":' + String(rev) + "}")
@@ -114,12 +121,51 @@ def main() raises:
     var sid = s.db.count("SELECT id FROM notes WHERE title = 'Bank PIN'")
     _ = s.db.run("UPDATE notes SET secure = 1 WHERE id = ?", [String(sid)])
     no(s, a, "read_note", '{"id":' + String(sid) + "}", "secure note")
-    no(s, a, "write_note", '{"id":' + String(sid) + ',"text":"x"}', "secure note")
+    no(s, a, "write_note", '{"id":' + String(sid) + ',"text":"x","revision":0}', "secure note")
     no(s, a, "append_to_note", '{"note":"Bank PIN","text":"x"}', "secure note")
     no(s, a, "update_note", '{"id":' + String(sid) + ',"title":"x"}', "secure note")
     no(s, a, "delete_note", '{"id":' + String(sid) + ',"title":"Bank PIN"}', "secure note")
     se = Json.parse(ok(s, a, "search_notes", '{"query":"1234"}').json)
     assert_equal(se.size(se.get(0, "items")), 0, "a secure note's words are never searched")
+
+    # MCP resources: note:///<id>, newest first, secure notes left out, pages of 50 (review)
+    var canvas = s.db.count("SELECT id FROM notes WHERE note_type = 'canvas' LIMIT 1")
+    if canvas == 0:
+        _ = s.db.run("INSERT INTO notes (resource_id, note_type, title, content, content_format) VALUES ('res_t102c', 'canvas', 'Board', '{}', 'json-canvas')")
+        canvas = s.db.count("SELECT id FROM notes WHERE title = 'Board'")
+        _ = s.db.run("INSERT INTO note_search (note_id, title, body) VALUES (?, 'Board', 'sticky words here')", [String(canvas)])
+    var page1 = s.list_resources("")
+    var lj = Json.parse(page1[0])
+    assert_equal(lj.kind(0), J_ARRAY)
+    var listed = String("")
+    for k in range(lj.size(0)):
+        listed += lj.text(lj.get(lj.at(0, k), "uri")) + " "
+    assert_true("note:///" + String(id) + " " in listed, "a page is listed: " + listed)
+    assert_false("note:///" + String(sid) + " " in listed, "a secure note is never listed")
+    assert_equal(page1[1], "", "one page when there are few")
+    var rr = s.read_resource("note:///" + String(id), "Claude Code via MCP")
+    assert_equal(rr.mime, "text/markdown")
+    assert_equal(rr.text, "# Pricing\nTwo tiers.")
+    assert_equal(s.db.one_text("SELECT note_id FROM agent_activity WHERE agent = 'Claude Code via MCP'"), String(id), "the reader is named")
+    var rc = s.read_resource("note:///" + String(canvas), "Test")
+    assert_equal(rc.mime, "text/plain")
+    for bad in ["note:///" + String(sid), "note:///999999", "note:///abc", "file:///etc/passwd"]:
+        var refused = False
+        try:
+            _ = s.read_resource(bad, "Test")
+        except e:
+            refused = True
+            if bad == "note:///" + String(sid):
+                assert_true("secure note" in String(e), String(e))
+        assert_true(refused, bad + " should be refused")
+    for k in range(60):
+        _ = ok(s, a, "add_note", '{"title":"Bulk ' + String(k) + '","text":"x"}')
+    var p1 = s.list_resources("")
+    assert_equal(Json.parse(p1[0]).size(0), 50)
+    assert_equal(p1[1], "50")
+    var p2 = s.list_resources(p1[1])
+    assert_true(Json.parse(p2[0]).size(0) > 10)
+    assert_equal(p2[1], "")
 
     # delete: the exact title as a check
     no(s, a, "delete_note", '{"id":' + String(id) + ',"title":"Pricing"}', "nothing was deleted")
