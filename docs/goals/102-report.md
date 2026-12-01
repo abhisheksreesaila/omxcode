@@ -1,4 +1,35 @@
-# Goal 102 report
+# Goal 102 report: Personal Note is an MCP server and a command line, from its action registry (2026-11-30)
+
+Branch `goal-102` from origin/main 5f391cc6. Checks `scripts/check 102` (docs/goals/102-check.py). Decisions D-12003–D-12005.
+
+## What was built
+
+- **`mojoui/mcp.mojo`** (framework): MCP over stdio from any app's registry: tools (from `Action`s a windowless transport can
+  do), resources (an optional provider), the JSON-RPC errors; friendly client labels ("claude-code" → "Claude Code").
+- **`mojoui/actioncli.mojo`** (framework): `<app> tools` and `<app> do <tool> key=value … | --json … [--out json]`, exit codes
+  0 / 1 refused / 2 malformed / 64 usage, reasons on stderr.
+- **`App.command_line(args)`** (framework): both hosts ask it before any GTK or AppKit start; an exit code ends the process.
+  `Action.needs_app()` / `Action.headless()` mark what only the window can do.
+- **`examples/pnote/pnservice.mojo`**: 13 tools straight on the notes file (status, notebooks, list/read/add/append/write/
+  rename/icon/move/delete notes, search) plus `note:///<id>` resources. Secure notes: titles only. Writes are agent edits
+  (Show/Undo in the window); `write_note` refuses a stale revision; `delete_note` needs the exact title. The window performs
+  the new tools through it too, so Shortcuts has all 16 actions (Intents.swift regenerated).
+- **`pnote --mcp [--database p]`, `pnote tools`, `pnote do …`**, and **Settings → Plugins** (no longer a placeholder): the
+  AI assistants switch (off: `--mcp` exits 3 in words), copy buttons for Claude Code (`claude mcp add personal-note -- …`)
+  and Claude Desktop (its JSON), the path shell-quoted (a Mac app's path has a space).
+- Carbon's second opinion replaced the first design (a socket into the running window) with this one (D-12003).
+
+## Results
+
+| Milestone | Linux | Mac |
+|---|---|---|
+| M1 Protocol | PASS: test_mcp; the MCP Inspector lists and calls mcp_demo | (no Node on the Mac) |
+| M2 Service | PASS: test_pnservice; the window's new tools; goal 101's M2 (Siri/Shortcuts calls, Show/Undo) | PASS: goal 101's M2 on AppKit |
+| M3 Headless | PASS: no display, Inspector + stdio client, 13 tools, resources, errors; off → exit 3; live: an MCP append on the open page offered and undone | PASS: over SSH, no window, the Mac's own Python as client; off → exit 3 |
+| M4 Real client | PASS: Claude Code (Sonnet 5.5) found the note, appended, filed it in Launch plan; edit by "Claude Code via MCP" | M3's client (no Node or Claude Code on the Mac; no system-wide installs) |
+| M5 Command line | PASS | (same binary; M3 used `do` to seed) |
+| M6 Settings | PASS: build/g102/m6-plugins.png | PASS: Off turned it off (log) |
+| GUARD | see below | see below |
 
 ## M1 notes (protocol, 2026-11-30)
 

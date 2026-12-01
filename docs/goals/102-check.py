@@ -370,7 +370,7 @@ def m4():
     con.close()
     md = json.loads(row[2])["markdown"]
     bad = []
-    if not md.rstrip().endswith("Decision: test annual pricing first.") or not md.startswith("Sam wants three tiers."):
+    if not md.rstrip().rstrip(".").endswith("Decision: test annual pricing first") or not md.startswith("Sam wants three tiers."):  # (D-12005: the model's full stop is its own)
         bad.append(f"the note says {md!r}")
     if row[1] != book:
         bad.append(f"the note is in notebook {row[1]}, not Launch plan ({book})")
