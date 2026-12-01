@@ -2170,3 +2170,4 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Mac pnote dictation: first fetch of the notes file missed its WAL (words "lost"); fetched with -wal/-shm: WER 0/45.
 - Goal 82 M6 `ai` failed on goal 83's longer refusal sentence; web words restored.
 - Packaged Mac app with steps from a scratch HOME: `$(cat ~/…)` after `HOME=…` read the scratch HOME → no steps, the app ran on and held the Mac lock until stopped. Proved the shipped dylib with test_applebrain instead.
+- 11-30: owner downloaded Spanish and Hindi. scripts/check 83 M5 refused (gpu-free: another project's sd-server); the Mac test directly: es installed, translated with Spanish words, M5 PASS. Hindi probe: en → hi → en exact (D-8816).
