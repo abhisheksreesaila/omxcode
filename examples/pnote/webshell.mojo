@@ -43,6 +43,7 @@ from std.os import makedirs
 from mojoui.doubletap import DoubleTap, KEY_UP, tap_key
 from mojoui.docstore import KeptDocs, DocBase, held_space, SaveTimer, RowSave, SqlArg, save_row, SaveResult, text_arg, int_arg, clock_us, SAVED, CONFLICT, FAILED
 from pnstore import set_note_icon, make_notes_file, make_note, drop_note, file_note, make_notebook, change_notebook, drop_notebook
+from pnservice import has_all, fts_words, title_from, page_markdown, PnService
 from mojoui.keycaps import keycap, device_name
 from mojoui.fonttext import engine
 from mojoui.glyphwarm import GlyphWarm
@@ -239,15 +240,6 @@ def notebook_icon(name: String) -> String:
     return ""
 
 
-def page_markdown(content: String) raises -> String:
-    """A page's words (a content that isn't a page's raises: an empty page would be saved over it)."""
-    var j = Json.parse(content)
-    var m = j.get(0, "markdown")
-    if j.kind(m) != J_STRING:
-        raise Error("not a page (it has no markdown)")
-    return j.text(m)
-
-
 def read_map(content: String, mut map: BuzanMap) raises -> String:
     """A mind-map note's ideas read into `map` (empty); its root's id. A content that isn't a map's raises."""
     var j = Json.parse(content)
@@ -344,31 +336,6 @@ def provider_of(choice: Int) -> String:
     return "openai"
 comptime SETTINGS_PAGES = ["Appearance", "Writing", "AI", "Plugins", "Voice", "Search by meaning", "X bookmarks", "Locked notes", "Advanced"]
 comptime JAM_NOTHING = "Nothing to jam on yet: hold the mic and talk."
-
-
-def has_all(text: String, tokens: List[String]) -> Bool:
-    var t = text.lower()
-    for k in tokens:
-        if t.find(k) < 0:
-            return False
-    return True
-
-
-def fts_words(q: String) -> List[String]:
-    """The words of what was typed (letters, digits and _ ; services.WORD_PATTERN), for the search index."""
-    var out = List[String]()
-    var cur = String("")
-    for c in q.codepoint_slices():
-        var b = c.as_bytes()
-        var word = len(b) > 1 or (b[0] >= 48 and b[0] <= 57) or (b[0] >= 65 and b[0] <= 90) or (b[0] >= 97 and b[0] <= 122) or b[0] == 95
-        if word:
-            cur += String(c)
-        elif cur != "":
-            out.append(cur)
-            cur = ""
-    if cur != "":
-        out.append(cur)
-    return out^
 
 
 @fieldwise_init
@@ -5548,6 +5515,15 @@ struct WebShell(Movable):
             self.later.append(c.copy())
             self.later_tr.append(t^)
             return None
+        var reg = pnote_actions()
+        var k = reg.find(c.name)
+        if k >= 0 and reg.list[k].headless():  # (goal 102: the rest of the tools, as MCP and `pnote do` perform them)
+            self.settle_open()
+            self.flush()
+            var svc = PnService(self.dbs[0], self.db_path, c.source)
+            var r = svc.perform(c)
+            _ = self.refresh()
+            return r^
         return ActionResult.failed("Personal Note can't do “" + c.name + "” yet.")
 
     def best_note(self, words: String) -> Int:
@@ -5923,22 +5899,6 @@ struct WebShell(Movable):
             return
         self.later.append(ActionCall(0, "translate_text", "{}", "Menu", -1))
         self.later_tr.append(t^)
-
-
-def title_from(text: String) -> String:
-    """A note's title from its text: the first line that has words, without a heading's #s, at most 80 characters."""
-    for line in text.split("\n"):
-        var t = String(String(line).strip())
-        while t.startswith("#"):
-            t = String(String(t[byte=1:]).strip())
-        if t != "":
-            if t.byte_length() > 80:
-                var cut = 80
-                while cut > 0 and (t.as_bytes()[cut] & 0xC0) == 0x80:
-                    cut -= 1
-                t = String(t[byte=0:cut]) + "…"
-            return t
-    return "Untitled note"
 
 
 def _in(x: Float64, y: Float64, bx: Float64, by: Float64, size: Float64) -> Bool:

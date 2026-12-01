@@ -83,6 +83,7 @@ struct Action(Copyable, Movable):
     var phrase: String  # a natural phrase for Siri, "{app}" where the app's name goes ("" none)
     var icon: String  # a symbol name for system lists (SF Symbols on Apple; "" none)
     var dock: Bool  # offered in the Mac's Dock menu (takes no required parameter)
+    var app_only: Bool  # only the running window can do it (it needs the window or the system's run loop): headless transports (MCP, the command line) leave it out
 
     def __init__(out self, name: String, title: String, description: String):
         self.name = name
@@ -95,6 +96,7 @@ struct Action(Copyable, Movable):
         self.phrase = ""
         self.icon = ""
         self.dock = False
+        self.app_only = False
 
     def text(var self, name: String, title: String, description: String = "", required: Bool = True, var choices: List[String] = List[String]()) -> Self:
         self.params.append(ActionParam(name, P_STRING, title, description, required, choices^))
@@ -135,6 +137,14 @@ struct Action(Copyable, Movable):
     def in_dock(var self) -> Self:
         self.dock = True
         return self^
+
+    def needs_app(var self) -> Self:
+        self.app_only = True
+        return self^
+
+    def headless(self) -> Bool:
+        """A transport with no window (MCP, the command line) can offer it."""
+        return not self.opens and not self.app_only
 
     def param(self, name: String) -> Int:
         for i in range(len(self.params)):

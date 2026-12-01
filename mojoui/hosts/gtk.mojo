@@ -8,6 +8,7 @@
 # (type/submit/enter/holdtext find a field by its hint, else by its tag: type:link=fleet.episode = telemetry.episode.)
 # (tap:X finds the button titled X, else the one tagged X: the name an agent calls it by; else an Image(on_tap) tagged X.)
 
+from mojoui.shared import arguments, exit_with
 from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.look import look_gtk_css
 from mojoui.procstat import proc_age_ms, rss_mb
@@ -10869,6 +10870,10 @@ def on_exit_stats[A: App]() abi("C"):
 
 def run[A: App]() -> Int:
     """Opens the app in a native GTK window and runs until it's closed."""
+    var command = A.command_line(arguments())  # (goal 102: `pnote --mcp`, `pnote do …`: no display, no window)
+    if command >= 0:
+        exit_with(command)  # (the entry points drop run's result; a command's exit code is its answer to a script)
+        return command
     # One instance (App.one_instance, D-1706): register on the session bus first; if the app is already running, hand
     # over (activate opens its window) and exit before anything is built: no App, no shared data, no GPU probe.
     var id = String("dev.mojoui.App")

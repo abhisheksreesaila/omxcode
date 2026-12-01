@@ -16,7 +16,7 @@ from mojoui.graphemes import typed_text
 from mojoui.view import FIELD_SECRET, IME_COMMIT, IME_PREEDIT, PASTE, HOVER
 from mojoui.view import PASTE_FILE
 from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN
-from mojoui.shared import put_shared, get_shared
+from mojoui.shared import put_shared, get_shared, arguments, exit_with
 
 comptime SLOT_MAC_IME = 238  # (D-7979) mojoui.shared slot: 1 when the canvas class is an NSTextInputClient (bridge/mac_ime.m)
 from mojoui.view import (
@@ -6880,6 +6880,10 @@ def make_menu(app: Int, title: String):
 
 def run[A: App]() -> c_int:
     """Opens the app in a native AppKit window and runs until it's closed."""
+    var command = A.command_line(arguments())  # (goal 102: `pnote --mcp`, `pnote do …`: no NSApplication, no window)
+    if command >= 0:
+        exit_with(command)  # (the entry points drop run's result; a command's exit code is its answer to a script)
+        return c_int(command)
     _ = pool_push()
     var host = alloc(Layout[AppKitHost[A]].single()).unsafe_leak()  # lives as long as the app
     host.unsafe_write(AppKitHost[A]())

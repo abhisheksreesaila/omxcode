@@ -218,6 +218,14 @@ trait App(Movable, Deinitable):
         return False
 
     @staticmethod
+    def command_line(args: List[String]) -> Int:
+        """The app run as a command, before any window or toolkit starts (goal 102): `args` are the process's words, its
+        own name first. An exit code (0 or more) ends the process with it: `pnote --mcp` serves MCP over stdio,
+        `pnote do <tool> …` performs one action (mojoui.mcp, mojoui.actioncli). -1 (the default): not a command, open
+        the window."""
+        return -1
+
+    @staticmethod
     def one_instance() -> String:
         """A name for an app that runs as one instance (letters and digits; "keeper"): launching it again hands over
         to the running one, which opens its window, and the new process exits before it builds anything (no App, no

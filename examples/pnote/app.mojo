@@ -49,6 +49,9 @@ from mojoui import SECONDARY
 from std.sys import CompilationTarget
 from mojoui.actions import Actions
 from pnactions import pnote_actions
+from pnservice import PnService
+from mojoui.mcp import serve_stdio
+from mojoui.actioncli import run_command, err_line
 
 comptime NEW_PAGE = 1
 comptime NEW_CANVAS = 2
@@ -370,6 +373,45 @@ struct Main(App):
             self.problem = String(e)
             print("PNOTE ERROR: " + self.problem, flush=True)
         self.report()
+
+    @staticmethod
+    def command_line(args: List[String]) -> Int:
+        """(goal 102) Personal Note as a command, before any window: `pnote --mcp` serves MCP over stdio (Settings → Plug-ins
+        → AI assistants; on unless turned off), `pnote tools`, `pnote do <tool> …` (mojoui.actioncli). `--database <path>`
+        (or PNOTE_DB) picks the notes file; the person's own otherwise, the file the window opens."""
+        var words = List[String]()
+        var db = environment("PNOTE_DB", "")
+        var mcp = False
+        var i = 1
+        while i < len(args):
+            if args[i] == "--database" and i + 1 < len(args):
+                db = args[i + 1]
+                i += 2
+                continue
+            if args[i] == "--mcp":
+                mcp = True
+            else:
+                words.append(args[i])
+            i += 1
+        if not mcp and (len(words) == 0 or (words[0] != "do" and words[0] != "tools")):
+            return -1
+        if db == "":
+            db = default_notes_file()
+        try:
+            if mcp:
+                if read_setting("pnote", "mcp", "on") == "off":
+                    err_line("pnote --mcp: AI assistants are turned off in Personal Note (Settings → Plug-ins).")  # (stderr: stdout is the protocol)
+                    return 3
+                var svc = PnService(db, "MCP")
+                var res = PnService(db, "MCP")
+                serve_stdio(pnote_actions(), svc, res, "1.0.0",
+                    "Personal Note: the person's own notes on this computer. Page notes can be read and written; canvases and mind maps read only. Secure notes are never readable. Every write is shown in the app as an agent's edit the person can undo; write_note needs the revision read_note returned.")
+                return 0
+            var svc = PnService(db, "Command line")
+            return run_command(pnote_actions(), words, svc)
+        except e:
+            err_line("pnote: can't open the notes file " + db + ": " + String(e))
+            return 1
 
     def title(self) -> String:
         return "Personal Note"

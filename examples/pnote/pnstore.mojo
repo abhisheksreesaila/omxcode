@@ -344,6 +344,17 @@ def agent_append_page(mut db: Database, id: Int, text: String, agent: String) ->
     var words = String(text.strip("\n"))
     if String(words.strip()) == "":
         return AgentWrite(0, 0, "There's no text to add.")
+    return agent_page_write(db, id, words, agent, False, -1)
+
+
+def agent_write_page(mut db: Database, id: Int, text: String, agent: String, revision: Int = -1) -> AgentWrite:
+    """services.write_page under as_agent(agent) (goal 102): a page's whole Markdown replaced, as agent_append_page records
+    it (Show and Undo). `revision` ≥ 0: the revision the agent read; a note changed since is refused, never overwritten."""
+    return agent_page_write(db, id, String(text.strip("\n")), agent, True, revision)
+
+
+def agent_page_write(mut db: Database, id: Int, words: String, agent: String, replace: Bool, expect: Int) -> AgentWrite:
+    """agent_append_page's and agent_write_page's one transaction: `words` added as a paragraph, or (replace) the whole text."""
     try:
         var q = db.prepare("SELECT note_type, content, content_format, page_state, revision, IFNULL(secure, 0), title FROM notes WHERE id = ?")
         q.bind(1, id)
@@ -358,13 +369,17 @@ def agent_append_page(mut db: Database, id: Int, text: String, agent: String) ->
         var fmt = q.text(2)
         var state = q.text(3)
         var rev = q.int(4)
+        if expect >= 0 and expect != rev:
+            return AgentWrite(0, 0, "“" + title + "” changed since revision " + String(expect) + " (it's at " + String(rev) + " now): read it again; nothing was written.")
         var j = Json.parse(before)
         var m = j.get(0, "markdown")
         if j.kind(m) != J_STRING:
             return AgentWrite(0, 0, "“" + title + "” couldn't be read as a page.")
         var md = j.text(m)
         var kept = String(md.rstrip("\n"))
-        var now_md = kept + "\n\n" + words if kept != "" else words
+        var now_md = words if replace else (kept + "\n\n" + words if kept != "" else words)
+        if replace and now_md == md:
+            return AgentWrite(rev, 0, "")  # (the same words: nothing to record)
         var after = patched(before, [Change("markdown", json_string(now_md))])
         var span = changed_span(md, now_md)
         var changed_json = '{"kind":"page","from":' + String(_u16(String(now_md[byte=0:span[0]]))) + ',"to":' + String(_u16(String(now_md[byte=0:span[1]]))) + "}"

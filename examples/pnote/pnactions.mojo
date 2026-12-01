@@ -1,7 +1,7 @@
 # Personal Note's actions (goal 101): declared once here (mojoui.actions), answered by WebShell.perform in update(). Siri,
 # Shortcuts and Spotlight read them through examples/pnote/Intents.swift and the Services menu through Info.extra.plist,
 # both written from this list (examples/pnote/gen_apple.mojo; scripts/gen_apple.sh pnote --check fails when they're stale).
-# The next goal publishes the same list as MCP tools and a command line. Never rename an action: transports publish names.
+# Goal 102 publishes the same list as MCP tools and a command line (pnservice.mojo performs them with no window). Never rename an action: transports publish names.
 
 from mojoui.actions import Actions, Action
 
@@ -38,7 +38,43 @@ def pnote_actions() -> Actions:
               .text("text", "Text", "What to translate")
               .text("to", "Into", "The language to translate into, as a code (es, fr, de, ja…)")
               .text("from_language", "From", "The text's language as a code (en when not given)", required=False)
-              .symbol("character.bubble"))
+              .needs_app().symbol("character.bubble"))
+        # (goal 102) the web app's agent command line, as tools (personal_note_cli.py): MCP, `pnote do`, and Shortcuts
+        a.add(Action("status", "Notes file status", "Where Personal Note's notes file is and how many notes and notebooks it holds.")
+              .returns_json().symbol("info.circle"))
+        a.add(Action("list_notebooks", "List notebooks", "Every notebook with its number, name, section (projects, areas, resources, archive) and how many notes it holds.")
+              .returns_json().symbol("books.vertical"))
+        a.add(Action("create_notebook", "Create notebook", "Makes a notebook in one of the sections.")
+              .text("name", "Name", "The notebook's name")
+              .text("section", "Section", "projects, areas, resources or archive (projects when not given)", required=False, choices=["projects", "areas", "resources", "archive"])
+              .changes_data().symbol("folder.badge.plus"))
+        a.add(Action("list_notes", "List notes", "Notes newest first: number, title, kind (page, canvas, mindmap), notebook, revision, when edited, whether secure.")
+              .integer("notebook", "Notebook", "Only this notebook's notes (its number; 0 for the Inbox)", required=False)
+              .integer("limit", "Most results", "How many at most (50 when not given)", required=False)
+              .integer("offset", "Skip", "How many of the newest to skip, for the next page", required=False)
+              .returns_json().symbol("list.bullet"))
+        a.add(Action("read_note", "Read note", "A note's words (a page's Markdown; a canvas's or mind map's text) with its number, title, kind and revision. Secure notes are refused.")
+              .integer("id", "Number", "The note's number", required=False)
+              .text("note", "Note", "Words of the note's title, when the number isn't known", required=False)
+              .returns_json().symbol("doc.plaintext"))
+        a.add(Action("write_note", "Write note", "Replaces a page note's whole text (Markdown), as an agent's edit the app can undo. Give the revision read_note returned: a note changed since is refused, not overwritten.")
+              .integer("id", "Number", "The page note's number")
+              .text("text", "Text", "The note's new text, in Markdown")
+              .integer("revision", "Revision", "The revision read_note returned", required=False)
+              .changes_data().symbol("square.and.pencil"))
+        a.add(Action("update_note", "Rename or change a note's icon", "Gives a note a new title or emoji icon.")
+              .integer("id", "Number", "The note's number")
+              .text("title", "Title", "The new title", required=False)
+              .text("icon", "Icon", "An emoji for the note's icon", required=False)
+              .changes_data().symbol("pencil"))
+        a.add(Action("move_note", "Move note", "Files a note in a notebook, or back in the Inbox.")
+              .integer("id", "Number", "The note's number")
+              .integer("notebook", "Notebook", "The notebook's number (0 or not given: the Inbox)", required=False)
+              .changes_data().symbol("folder"))
+        a.add(Action("delete_note", "Delete note", "Deletes a note for good. The title must be given exactly as a check; secure notes are refused.")
+              .integer("id", "Number", "The note's number")
+              .text("title", "Title", "The note's exact title, as a check")
+              .changes_data().symbol("trash"))
     except e:
         print("PNOTE ERROR: actions: " + String(e), flush=True)
     a.selection = "add_note_from_text"
