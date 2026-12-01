@@ -2317,11 +2317,12 @@ struct AppKitHost[A: App](Movable):
         self.pinned = keep^
 
     def copy_if_asked(mut self):
-        """A Clipboard view whose version moved on: its text goes on the general pasteboard as plain text."""
+        """A Clipboard view whose version moved on: its text goes on the general pasteboard as plain text (in test mode the
+        private one paste_board() reads, so a test never replaces what the person copied: goal 102, D-12008)."""
         for ref n in self.rt.shown.nodes:
             if n.kind == CLIPBOARD and n.value > 0 and n.value != self.clip_version:
                 self.clip_version = n.value
-                var board = msg(cls("NSPasteboard"), "generalPasteboard")
+                var board = paste_board()
                 _ = msg(board, "clearContents")
                 _ = msg(board, "setString:forType:", ns_string(n.text), ns_string("public.utf8-plain-text"))
 
