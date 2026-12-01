@@ -1,6 +1,6 @@
 # Goal 102 report: Personal Note is an MCP server and a command line, from its action registry (2026-11-30)
 
-Branch `goal-102` from origin/main 5f391cc6. Checks `scripts/check 102` (docs/goals/102-check.py). Decisions D-12003–D-12005.
+Branch `goal-102` from origin/main 5f391cc6. Checks `scripts/check 102` (docs/goals/102-check.py). Decisions D-12003–D-12010. Reviews: Carbon (design, D-12003); Neon ×3 (NEEDS WORK, NEEDS WORK, PASS).
 
 ## What was built
 
@@ -28,8 +28,29 @@ Branch `goal-102` from origin/main 5f391cc6. Checks `scripts/check 102` (docs/go
 | M3 Headless | PASS: no display, Inspector + stdio client, 13 tools, resources, errors; off → exit 3; live: an MCP append on the open page offered and undone | PASS: over SSH, no window, the Mac's own Python as client; off → exit 3 |
 | M4 Real client | PASS: Claude Code (Sonnet 5.5) found the note, appended, filed it in Launch plan; edit by "Claude Code via MCP" | M3's client (no Node or Claude Code on the Mac; no system-wide installs) |
 | M5 Command line | PASS | (same binary; M3 used `do` to seed) |
-| M6 Settings | PASS: build/g102/m6-plugins.png | PASS: Off turned it off (log) |
-| GUARD | see below | see below |
+| M6 Settings | PASS: build/g102/m6-plugins.png; both copied setups checked | PASS: one run, both copies (different texts) then Off, tapped by name; found and fixed a real AppKit exception (D-12010) |
+| GUARD | PASS: lint 0 new; typing, 5 rounds, no row worse than 3 % | see below: 3 rows past 3 % on 0.1 ms steps and one gap_max (5 of 7 rounds; the 6th lost to an scp drop); rerunning 7 |
+
+
+## GUARD (final code, 3ba098d9 vs origin/main 5f391cc6)
+
+**Linux** (Xvfb, CPU drawing; another project holds the GPU), median of 5 alternated: no row worse than 3 %.
+- 600: p95 54.7 → 54.2, max 54.9 → 54.6, lat_p95 54.8 → 54.5, lat_max 66.6 → 66.5
+- 600 not warmed: p95 54.0 → 54.2, max 55.3 → 54.4, lat_p95 54.2 → 54.4, lat_max 66.3 → 66.0
+- stress: p95 678.7 → 677.8, max 859.2 → 680.2, lat_p95 679.5 → 678.2, lat_max 859.4 → 685.8
+- stress not warmed: p95 677.6 → 678.2, max 681.9 → 679.5, lat_p95 679.0 → 679.1, lat_max 684.0 → 698.1
+- page 20,000 chars: p95 78.9 → 80.9, max 83.1 → 83.5, lat_p95 79.1 → 81.1, lat_max 105.6 → 105.6
+
+**Mac** (M4, idle > 10 min each round), median of the 5 rounds that finished (round 6's report was lost to an scp drop: "scp: Connection closed"):
+- 600: lat_p95 1.8 → 1.2, lat_code_p95 1.8 → 0.7, gap_p95 2.2 → 2.3, gap_max 9.2 → 9.4
+- 600 not warmed: lat_p95 1.2 → 1.1, lat_code_p95 0.7 → 0.6, gap_p95 2.4 → 2.2, gap_max 10.1 → 9.6
+- stress: lat_p95 1.6 → 1.5, lat_code_p95 1.4 → 0.8, gap_p95 2.8 → 2.8, gap_max 10.2 → 9.5
+- stress not warmed: lat_p95 1.2 → 1.2, lat_code_p95 0.6 → 0.6, gap_p95 2.7 → 2.6, gap_max 8.7 → 9.8
+- page 20,000 chars: lat_p95 1.9 → 1.9, lat_code_p95 0.9 → 1.0, gap_p95 3.7 → 3.7, gap_max 11.6 → 9.8
+
+Past 3 %: 600 gap_p95 +0.1 ms, page lat_code +0.1 ms (the step the owner accepted for goal 101, D-12002), stress-not-warmed gap_max
++1.1 ms (one frame of 80). Goal 102 adds nothing to the typing path (MCP runs in its own process; the window's new work runs only
+when another program writes the notes file). Rerunning all 7 rounds to see whether these repeat.
 
 ## M1 notes (protocol, 2026-11-30)
 
