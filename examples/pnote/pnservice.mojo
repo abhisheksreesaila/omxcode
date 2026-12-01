@@ -57,6 +57,17 @@ def title_from(text: String) -> String:
     return "Untitled note"
 
 
+def shell_word(w: String) -> String:
+    """`w` as one word for a POSIX shell: as it is when it's plain, else in single quotes (a quote inside as '\\'')."""
+    var plain = w.byte_length() > 0
+    for b in w.as_bytes():
+        if not ((b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 47 or b == 46 or b == 45 or b == 95 or b == 58 or b == 43 or b == 61 or b == 64 or b == 44):
+            plain = False
+    if plain:
+        return w
+    return "'" + w.replace("'", "'\\''") + "'"
+
+
 def page_markdown(content: String) raises -> String:
     """A page's words (a content that isn't a page's raises: an empty page would be saved over it)."""
     var j = Json.parse(content)

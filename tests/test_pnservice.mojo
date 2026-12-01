@@ -9,7 +9,7 @@ from std.os.path import exists
 from mojoui.actions import Actions, ActionResult
 from mojoui.json import Json, J_OBJECT, J_ARRAY
 from pnactions import pnote_actions
-from pnservice import PnService
+from pnservice import PnService, shell_word
 
 
 def do(mut s: PnService, a: Actions, name: String, args: String) raises -> ActionResult:
@@ -82,7 +82,7 @@ def main() raises:
     rev = rj.number(rj.get(0, "revision"))
     _ = ok(s, a, "write_note", '{"id":' + String(id) + ',"text":"# Pricing\\nTwo tiers.","revision":' + String(rev) + "}")
     assert_equal(ok(s, a, "read_note", '{"id":' + String(id) + "}").text, "# Pricing\nTwo tiers.")
-    var edits = s.db.count("SELECT COUNT(*) FROM agent_edits WHERE note_id = " + String(id) + " AND agent = 'Claude Code via MCP'")
+    var edits = s.db.count("SELECT COUNT(*) FROM agent_edits WHERE note_id = " + String(id) + " AND agent = 'Test'")
     assert_equal(edits, 3, "add's text, the append and the write are agent edits the app can undo")
 
     # search: title and words
@@ -130,4 +130,8 @@ def main() raises:
     no(s, a, "translate_text", '{"text":"hi","to":"es"}', "without its window")
     # the window sees every change: the workspace's sequence moved on with each write
     assert_true(s.db.count("SELECT sequence FROM workspace_state WHERE id = 1") >= 10)
+    # the copied setup's command, quoted for a shell (a Mac app's path has a space)
+    assert_equal(shell_word("/usr/local/bin/pnote"), "/usr/local/bin/pnote")
+    assert_equal(shell_word("/Applications/Personal Note.app/Contents/MacOS/PnoteMojo"), "'/Applications/Personal Note.app/Contents/MacOS/PnoteMojo'")
+    assert_equal(shell_word("it's"), "'it'\\''s'")
     print("test_pnservice: PASS")

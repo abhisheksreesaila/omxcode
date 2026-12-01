@@ -43,7 +43,7 @@ from std.os import makedirs
 from mojoui.doubletap import DoubleTap, KEY_UP, tap_key
 from mojoui.docstore import KeptDocs, DocBase, held_space, SaveTimer, RowSave, SqlArg, save_row, SaveResult, text_arg, int_arg, clock_us, SAVED, CONFLICT, FAILED
 from pnstore import set_note_icon, make_notes_file, make_note, drop_note, file_note, make_notebook, change_notebook, drop_notebook
-from pnservice import has_all, fts_words, title_from, page_markdown, PnService
+from pnservice import has_all, fts_words, title_from, page_markdown, PnService, shell_word
 from mojoui.keycaps import keycap, device_name
 from mojoui.fonttext import engine
 from mojoui.glyphwarm import GlyphWarm
@@ -583,6 +583,7 @@ struct WebShell(Movable):
     var ai_form: SettingsForm  # Settings → AI
     var voice_form: SettingsForm  # Settings → Voice
     var adv_form: SettingsForm  # (goal 82 integration) Settings → Advanced: backup, Markdown, Import backup (the web's portability actions)
+    var plug_form: SettingsForm  # (goal 102) Settings → Plugins: AI assistants (MCP)
     var ai_draft: AiSettings  # the AI page's choices while edited
     var pending_key: String  # a key typed into the AI page, until Save (never anywhere else)
     var ai_key: SecretPresence  # (goal 84) whether a key is saved, asked on a thread and kept: a rebuild never waits for the keyring
@@ -633,6 +634,7 @@ struct WebShell(Movable):
         self.ai_form = SettingsForm()
         self.voice_form = SettingsForm()
         self.adv_form = SettingsForm()
+        self.plug_form = SettingsForm()
         self.ai_draft = AiSettings.load(config_dir("pnote"))
         self.pending_key = ""
         self.ai_key = SecretPresence()
@@ -1476,7 +1478,7 @@ struct WebShell(Movable):
             g1.append(SettingsPage("Writing", "pen-line", "Fonts and sizes for what you write.", "Mono · 24"))
             var g2 = List[SettingsPage]()
             g2.append(SettingsPage("AI", "sparkles", "Which model every AI feature uses: Jam on mind maps and the agents.", self.ai_draft.label()))
-            g2.append(SettingsPage("Plugins", "layout-grid", "Not in the native app yet.", "3 on"))
+            g2.append(SettingsPage("Plugins", "layout-grid", "What the notebook can do beyond notes: AI assistants (MCP).", "MCP off" if read_setting("pnote", "mcp", "on") == "off" else "MCP on"))
             g2.append(SettingsPage("Voice", "mic", "Hold to talk. It runs here and keeps only the words.", "Not installed" if self.ears.needs_download() else "Ready"))
             g2.append(SettingsPage("Search by meaning", "globe", "Not in the native app yet.", "Not installed"))
             g2.append(SettingsPage("X bookmarks", "bookmark", "Not in the native app yet.", "Not connected"))
@@ -1494,6 +1496,8 @@ struct WebShell(Movable):
                 _ = self.ai_form.draw(p, self.boxes, body[0], body[1], body[2], k, self.sk)
             elif self.settings_page == 4:
                 _ = self.voice_form.draw(p, self.boxes, body[0], body[1], body[2], k, self.sk)
+            elif self.settings_page == 3:
+                _ = self.plug_form.draw(p, self.boxes, body[0], body[1], body[2], k, self.sk)
             elif self.settings_page == 8:
                 _ = self.adv_form.draw(p, self.boxes, body[0], body[1], body[2], k, self.sk)
 
@@ -4711,8 +4715,8 @@ struct WebShell(Movable):
             if item != "":
                 self.settings_go(String(item[byte = item.find(":") + 1 :]))  # (the app's name for it: ".sw-item:AIClaude Code")
                 return True
-            if self.settings_page == 8:
-                var ah = self.adv_form.tap(self.boxes, x, y)
+            if self.settings_page == 8 or self.settings_page == 3:
+                var ah = self.adv_form.tap(self.boxes, x, y) if self.settings_page == 8 else self.plug_form.tap(self.boxes, x, y)
                 if ah != "":
                     self.settings_act(ah)
                     return True
@@ -4982,6 +4986,8 @@ struct WebShell(Movable):
             self.build_ai_form("")
         elif self.settings_page == 4:
             self.build_voice_form("")
+        elif self.settings_page == 3:
+            self.build_plug_form("")
         elif self.settings_page == 8:
             self.build_adv_form("")
 
@@ -5115,8 +5121,50 @@ struct WebShell(Movable):
         """The system's file picker for an import (its answer: MSG_IMPORT_PICKED → import_path)."""
         self.sys.pick_file(MSG_IMPORT_PICKED, "Import backup", ".json,.zip,.canvas,.md")
 
+    def build_plug_form(mut self, status: String):
+        """(goal 102) Settings → Plugins: AI assistants through MCP (`pnote --mcp`, mojoui.mcp), on unless turned off here,
+        with the line that sets it up in Claude Code or Claude Desktop, this computer's own path in it."""
+        var f = SettingsForm()
+        var on = read_setting("pnote", "mcp", "on") != "off"
+        f.rows.append(FormRow(ROW_CHOICE, "mcp", "AI assistants", "", "", ["On", "Off"], 0 if on else 1))
+        f.rows.append(FormRow(ROW_NOTE, "mcp-what", "", "Claude Code, Claude Desktop and other MCP apps can search and read your notes and write page notes. Each change they make shows on the note as an agent's edit you can undo. Secure notes stay closed to them. Turning this off stops an assistant the next time it starts Personal Note."))
+        var exe = libc.exe_path()
+        var short = String(exe[byte = exe.rfind("/") + 1 :]) if exe.rfind("/") >= 0 else String("pnote")
+        f.rows.append(FormRow(ROW_STATUS, "mcp-cmd", "", "They start “" + short + " --mcp”, this app's own program; the setup you copy holds its full path."))
+        var buttons: List[String] = ["Copy for Claude Code", "Copy for Claude Desktop"]
+        f.rows.append(FormRow(ROW_BUTTONS, "mcp-actions", "", "", "", buttons))
+        f.rows.append(FormRow(ROW_NOTE, "built-in", "", "Mind maps and Voice are built in."))
+        f.rows.append(FormRow(ROW_STATUS, "status", "", status))
+        self.plug_form = f^
+
+    def mcp_command(self) -> String:
+        """This app's own program with --mcp (and the notes file, when it isn't the person's usual one), quoted for a shell
+        (a Mac's "/Applications/Personal Note.app/…" has a space)."""
+        var exe = libc.exe_path()
+        var cmd = shell_word(exe if exe != "" else String("pnote")) + " --mcp"
+        if getenv("PNOTE_DB", "") != "":
+            cmd += " --database " + shell_word(self.db_path)
+        return cmd
+
     def settings_act(mut self, hit: String):
-        """What a tap or a key in the AI / Voice / Advanced page meant."""
+        """What a tap or a key in the AI / Voice / Advanced / Plugins page meant."""
+        if self.settings_page == 3:
+            if hit.startswith("choice:mcp:"):
+                var on = self.plug_form.rows[self.plug_form.row("mcp")].chosen == 0
+                write_setting("pnote", "mcp", "on" if on else "off")
+                print("PNOTE MCP: " + ("on" if on else "off"), flush=True)
+                self.build_plug_form("AI assistants can use Personal Note." if on else "AI assistants can't start Personal Note now.")
+            elif hit == "button:mcp-actions:0" or hit == "button:mcp-actions:1":
+                var exe = libc.exe_path()
+                var args = String('"--mcp"')
+                if getenv("PNOTE_DB", "") != "":
+                    args += ', "--database", ' + json_string(self.db_path)
+                var words = String("claude mcp add personal-note -- ") + self.mcp_command() if hit.endswith(":0") else (
+                    '{"mcpServers": {"personal-note": {"command": ' + json_string(exe if exe != "" else String("pnote")) + ', "args": [' + args + "]}}}")
+                self.copied(words)
+                print("PNOTE MCP: copied " + ("the Claude Code command" if hit.endswith(":0") else "Claude Desktop's setup"), flush=True)
+                self.build_plug_form("Copied: run it in a terminal." if hit.endswith(":0") else "Copied: paste it into Claude Desktop's claude_desktop_config.json (Settings → Developer → Edit Config).")
+            return
         if self.settings_page == 8:
             if hit == "button:port-actions:0":
                 self.export_backup()

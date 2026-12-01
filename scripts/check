@@ -12,5 +12,5 @@ cd "$(dirname "$0")/.."
 pixi run python scripts/ptr_lifetime.py || exit 1  # (a local's address handed to C with no later use: the pollfd lesson, four times; D-8938)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 goal=79
-case "${1:-}" in 79|81|82|83|100|101) goal=$1; shift ;; esac
+case "${1:-}" in 79|81|82|83|100|101|102) goal=$1; shift ;; esac
 exec pixi run python "docs/goals/$goal-check.py" "$@"
