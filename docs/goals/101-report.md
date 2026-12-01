@@ -1,6 +1,6 @@
 # Goal 101 report: one action registry; Siri, Shortcuts, Spotlight and other free Mac features in Personal Note (2026-11-30)
 
-Branch `goal-101` from origin/main 783bd9c9 (goal 100). Not pushed. Decisions D-8941–D-8962; checks `scripts/check 101`
+Branch `goal-101` from origin/main 783bd9c9 (goal 100). Pushed to origin/main 2026-11-30 (owner ruling D-12002). Decisions D-8941–D-8962; checks `scripts/check 101`
 (docs/goals/101-check.py); results in docs/goals/101/.
 
 ## What was built
@@ -329,6 +329,9 @@ gap_max 8.4 → 1.8. 600 not warmed: lat_code 0.6 → 0.5, gap_p95 2.4 → 0.9. 
 stress not warmed: 1.2 → 1.1, gap_p95 2.5 → 1.0. page 20,000 chars: lat_p95 1.9 → 1.9, lat_code_p95 0.9 → 1.0 (+11 %: 1.0–1.1 in
 all 7 goal-101 runs, 0.9 in 5 of 7 base runs: the same step as rounds 1–4), gap_p95 3.8 → 3.3, gap_max 12.2 → 4.0. Everything
 else equal or better. The page row's 0.1 ms is consistent across five guard runs; the owner rules on it.
+
+**Owner's ruling (2026-11-30, D-12002):** the page row's +0.1 ms is accepted. GUARD stays FAIL by its 3 % rule; goal 101
+ships on that ruling. Pushed to origin/main from 4e28a365 after review 10.
 
 ### Packages (after review 5)
 
