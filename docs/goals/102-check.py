@@ -545,12 +545,13 @@ def m6_mac():
     cd = re.search(r"^PNOTE MCP: copied for Claude Desktop: (.*)$", out, re.M)
     try:
         srv = json.loads(cd.group(1))["mcpServers"]["personal-note"] if cd else {}
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):
         srv = {}
-    exe_path = srv.get("command", "")
-    args = srv.get("args", [])
+    exe_path = srv.get("command", "") if isinstance(srv, dict) else ""
+    args = srv.get("args", []) if isinstance(srv, dict) else []
     bad = []
-    if not exe_path.endswith("/Contents/MacOS/PnoteMojo") or len(args) != 3:
+    want_db = f"{G.MAC_HOME}/{MAC_DIR}/data/{name}"  # (where this run put the notes file: not read from the app's own answer)
+    if not exe_path.endswith("/Contents/MacOS/PnoteMojo") or len(args) != 3 or args[2] != want_db:
         bad.append(f"Claude Desktop's setup {srv or (cd and cd.group(1))!r}")
     else:
         bad += copied_problems(out, exe_path, args[2])

@@ -304,7 +304,7 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
             return ActionResult.done("Note " + String(note.id) + ": " + " and ".join(did) + ".")
         return ActionResult.failed("Personal Note can't do “" + n + "” without its window.")
 
-    # ---- MCP resources: page notes as note:///<number>, newest first (secure ones listed by title, never read)
+    # ---- MCP resources: notes as note:///<number>, newest first (secure ones left out, and never read)
 
     def has_resources(self) -> Bool:
         return True
