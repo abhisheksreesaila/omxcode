@@ -182,8 +182,14 @@ def m2_window():
     return ("FAIL" if bad else "PASS"), ("; ".join(bad) or "the window answered status, list_notebooks, create_notebook (row made), list_notes, read_note (the page's words) and refused update_note on a missing note")
 
 
+def m2_apple():
+    """The registry's Apple files (Intents.swift for Shortcuts, Info.extra.plist) match it: checked here, not first on the Mac."""
+    r = run(["bash", "scripts/gen_apple.sh", "pnote", "--check"], 1800)
+    return ("PASS" if r.returncode == 0 else "FAIL"), tail(r.stdout + r.stderr, 200)
+
+
 def m2():
-    return combine([("unit", m2_unit), ("window", m2_window), ("g101-linux", G.m2_linux), ("g101-mac", mac_gui(G.m2_mac))])
+    return combine([("apple", m2_apple), ("unit", m2_unit), ("window", m2_window), ("g101-linux", G.m2_linux), ("g101-mac", mac_gui(G.m2_mac))])
 
 
 def mac_gui(f):
