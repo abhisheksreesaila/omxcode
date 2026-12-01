@@ -57,7 +57,7 @@ lat_p95 1.5 → 1.4, lat_code_p95 0.6 → 0.7, gap_max 9.8 → 8.1 | stress: lat
 stress not warmed: lat_p95 1.6 → 1.5, lat_code_p95 0.8 → 0.7, gap_p95 2.7 → 2.8 | page 20,000 chars: lat_p95 1.8 → 1.9, lat_code_p95
 0.9 → 1.0, gap_max 11.2 → 11.5. Every flagged step is one 0.1 ms step (the measurement's resolution), and which rows flag changes
 between the two runs (600's code time went 1.8 → 0.7 in the first and 0.6 → 0.7 in the second); only the page row's +0.1 ms repeats,
-as it did in goal 101 (D-12002). The stress row is faster in both. The owner rules (D-12011); not pushed until then.
+as it did in goal 101 (D-12002). The stress row is faster in both. The owner accepted it (D-12011): "its ok. we keep iterating while the app is built."
 
 ## M1 notes (protocol, 2026-11-30)
 
