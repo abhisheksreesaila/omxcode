@@ -202,17 +202,17 @@ struct ReadNoteIntent: AppIntent {
 
 struct WriteNoteIntent: AppIntent {
     static var title: LocalizedStringResource = "Write note"
-    static var description = IntentDescription("Replaces a page note's whole text (Markdown), as an agent's edit the app can undo. Give the revision read_note returned: a note changed since is refused, not overwritten.")
+    static var description = IntentDescription("Replaces a page note's whole text (Markdown), as an agent's edit the app can undo. It needs the revision read_note returned: a note changed since is refused, not overwritten.")
     static var openAppWhenRun: Bool = false
     @Parameter(title: "Number", description: "The page note's number") var p_id: Int
     @Parameter(title: "Text", description: "The note's new text, in Markdown") var p_text: String
-    @Parameter(title: "Revision", description: "The revision read_note returned") var p_revision: Int?
+    @Parameter(title: "Revision", description: "The revision read_note returned") var p_revision: Int
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         var args: [String: Any] = [:]
         args["id"] = p_id
         args["text"] = p_text
-        if let v = p_revision { args["revision"] = v }
+        args["revision"] = p_revision
         let answer = await omxIntentAsk("write_note", omxActionArgs(args))
         omxIntentKeep("write_note", answer)
         return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))
@@ -393,7 +393,7 @@ func omxIntentsRegister() {
         let i = WriteNoteIntent()
         i.p_id = ((a["id"] as? NSNumber)?.intValue) ?? 0
         i.p_text = (a["text"] as? String) ?? ""
-        i.p_revision = (a["revision"] as? NSNumber)?.intValue
+        i.p_revision = ((a["revision"] as? NSNumber)?.intValue) ?? 0
         _ = a.count
         _ = try? await i.perform()
         return omxIntentLast("write_note")
