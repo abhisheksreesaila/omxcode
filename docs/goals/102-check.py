@@ -485,8 +485,11 @@ def guard_lint():
     return ("PASS" if r.returncode == 0 else "FAIL"), tail(r.stdout + r.stderr, 300)
 
 
+guard_typing_linux, guard_typing_mac = G.guard_linux, G.guard_mac
+
+
 def guard():
-    return combine([("lint", guard_lint), ("typing-linux", G.guard_linux), ("typing-mac", G.guard_mac)])
+    return combine([("lint", guard_lint), ("typing-linux", guard_typing_linux), ("typing-mac", guard_typing_mac)])
 
 
 MILESTONES = {"M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6, "GUARD": guard}
