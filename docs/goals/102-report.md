@@ -29,7 +29,7 @@ Branch `goal-102` from origin/main 5f391cc6. Checks `scripts/check 102` (docs/go
 | M4 Real client | PASS: Claude Code (Sonnet 5.5) found the note, appended, filed it in Launch plan; edit by "Claude Code via MCP" | M3's client (no Node or Claude Code on the Mac; no system-wide installs) |
 | M5 Command line | PASS | (same binary; M3 used `do` to seed) |
 | M6 Settings | PASS: build/g102/m6-plugins.png; both copied setups checked | PASS: one run, both copies (different texts) then Off, tapped by name; found and fixed a real AppKit exception (D-12010) |
-| GUARD | PASS: lint 0 new; typing, 5 rounds, no row worse than 3 % | see below: 3 rows past 3 % on 0.1 ms steps and one gap_max (5 of 7 rounds; the 6th lost to an scp drop); rerunning 7 |
+| GUARD | PASS: lint 0 new; typing, 5 rounds, no row worse than 3 % | FAIL by the rule on 0.1 ms steps (two runs: 5 rounds, then 7; the flagged rows differ but the page row's +0.1 ms repeats); the owner rules |
 
 
 ## GUARD (final code, 3ba098d9 vs origin/main 5f391cc6)
@@ -50,7 +50,14 @@ Branch `goal-102` from origin/main 5f391cc6. Checks `scripts/check 102` (docs/go
 
 Past 3 %: 600 gap_p95 +0.1 ms, page lat_code +0.1 ms (the step the owner accepted for goal 101, D-12002), stress-not-warmed gap_max
 +1.1 ms (one frame of 80). Goal 102 adds nothing to the typing path (MCP runs in its own process; the window's new work runs only
-when another program writes the notes file). Rerunning all 7 rounds to see whether these repeat.
+when another program writes the notes file).
+
+**Mac, rerun: all 7 rounds** (FAIL by the rule): 600: lat_p95 1.3 → 1.4, lat_code_p95 0.6 → 0.7, gap_max 9.5 → 9.5 | 600 not warmed:
+lat_p95 1.5 → 1.4, lat_code_p95 0.6 → 0.7, gap_max 9.8 → 8.1 | stress: lat_p95 2.1 → 1.5, lat_code_p95 2.1 → 0.8, gap_max 10.4 → 9.4 |
+stress not warmed: lat_p95 1.6 → 1.5, lat_code_p95 0.8 → 0.7, gap_p95 2.7 → 2.8 | page 20,000 chars: lat_p95 1.8 → 1.9, lat_code_p95
+0.9 → 1.0, gap_max 11.2 → 11.5. Every flagged step is one 0.1 ms step (the measurement's resolution), and which rows flag changes
+between the two runs (600's code time went 1.8 → 0.7 in the first and 0.6 → 0.7 in the second); only the page row's +0.1 ms repeats,
+as it did in goal 101 (D-12002). The stress row is faster in both. The owner rules (D-12011); not pushed until then.
 
 ## M1 notes (protocol, 2026-11-30)
 
