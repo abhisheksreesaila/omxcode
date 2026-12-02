@@ -281,7 +281,17 @@ fragment float4 glyph_f(VOut in [[stage_in]], device const float* g [[buffer(2)]
             if (ax >= 0.0 && ax < gw && ay >= 0.0 && ay < gh) cov += bilinear(atlas, d[4] + ax, d[5] + ay);
         }
     }
-    cov = cov / float(sub * sub) * d[11];
+    cov = cov / float(sub * sub);
+    if (d[14] > 0.5) {  // (goal 104) the text colour's pre-blend table, the atlas's last 8 rows, read between entries
+        int row = int(atlas.get_height()) - 8 + int(d[14] + 0.5) - 1;
+        float x = clamp(cov, 0.0, 1.0) * 255.0;
+        int i = min(int(x), 254);
+        float f = x - float(i);
+        float ta = atlas.read(uint2(i, row)).r;
+        float tb = atlas.read(uint2(i + 1, row)).r;
+        cov = ta + (tb - ta) * f;
+    }
+    cov = cov * d[11];
     if (cov <= 0.003) discard_fragment();
     return float4(d[8], d[9], d[10], cov);
 }

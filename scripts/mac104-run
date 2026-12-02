@@ -18,6 +18,7 @@ case $1 in
   corpus)
     build docs/goals/104/corpus.mojo corpus && build docs/goals/104/corpus_metal.mojo corpus_metal || exit 1
     for m in cpu gpu2d; do mkdir -p ../out/$m ../out/$m-quarter; ../corpus $m mac-corpus.tsv ../out/$m | tail -1; ../corpus $m mac-quarter.tsv ../out/$m-quarter | tail -1; done
+    mkdir -p ../out/cpu-raw; MOJOUI_TEXT_GAMMA=off ../corpus cpu mac-corpus.tsv ../out/cpu-raw | tail -1  # (coverage before the pre-blend: fit_corpus.py)
     mkdir -p ../out/metal ../out/metal-quarter; ../corpus_metal metal mac-corpus.tsv ../out/metal | tail -1; ../corpus_metal metal mac-quarter.tsv ../out/metal-quarter | tail -1
     PW_FROM=$HOME/omxcode-g79-web/pn chrome mac-corpus.tsv ../out/chrome
     PW_FROM=$HOME/omxcode-g79-web/pn chrome mac-quarter.tsv ../out/chrome-quarter

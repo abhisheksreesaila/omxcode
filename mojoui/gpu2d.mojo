@@ -39,7 +39,9 @@
 #   8–11 r, g, b, a
 #   12   slant            each pixel row moves right by slant × its height above the baseline (row centre)
 #   13   baseline         in the layer's units
-#   14–15 (0, 0)          reserved
+#   14   gamma row        (goal 104) 1 + the text colour's pre-blend table (mojoui.maskgamma), 0: raw coverage; the
+#                         tables are the atlas's last GAMMA_ROWS rows (lut_y0): coverage → table (read between entries) → × a
+#   15   (0)              reserved
 #   16–19 clip x0, y0, x1, y1
 #   Sampling (Face.draw's): texel = (pixel − (x + slant·(baseline − row centre), y)) / s inside [0, w)×[0, h) of the
 #   glyph, bilinear; 2×2 supersamples per pixel when s·k < 0.75 (s·k = w·k / (u1 − u0)); coverage × a; ≤ 0.003 drawn
@@ -77,7 +79,7 @@ from mojoui.canvas import Surface
 from mojoui.draw import blend
 from mojoui.text import Font, Face, LEFT, CENTRE, RIGHT
 from mojoui.shadow import shadow_alpha, shadow_reach, shadow_columns, shadow_row, shadow_at
-from mojoui.fonttext import engine as font_engine, shape as ft_shape, run_in as ft_run_in, run_x, GlyphImage, TextStyle, FontEngine
+from mojoui.fonttext import engine as font_engine, shape as ft_shape, run_in as ft_run_in, run_x, GlyphImage, TextStyle, FontEngine, glyph_place
 from mojoui.shared import get_shared, put_shared
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
@@ -87,6 +89,7 @@ from std.sys.info import num_logical_cores
 from mojoui import libc
 from mojoui.scene import Scene, OP_RECT, OP_CIRCLE, OP_LINE, OP_TEXT, OP_FILL, OP_CLIP, OP_UNCLIP, OP_IMAGE, OP_POLY, OP_RUN, OP_STROKE, OP_SHADOW
 from mojoui.bitmap import Bitmap, Sampler, make_bitmap, ready
+from mojoui.maskgamma import gamma, lum_row, GAMMA_ROWS
 
 comptime PIPE_QUAD = 0
 comptime PIPE_GLYPH = 1
@@ -306,6 +309,7 @@ struct GlyphAtlas(Movable):
     var face_x: List[Int]  # where face f's texel (0, 0) is
     var face_y: List[Int]
     var dyn_y0: Int  # the first of the DYN_ROWS rows kept for fonttext's glyphs (GlyphPages)
+    var lut_y0: Int  # (goal 104) the first of the GAMMA_ROWS rows holding mojoui.maskgamma's tables (256 bytes each)
 
     def __init__(out self, font: Font):
         var w = max(max(max(font.regular.width, font.medium.width), max(font.display.width, font.mono.width)), font.mono_bold.width)
@@ -315,11 +319,16 @@ struct GlyphAtlas(Movable):
         for f in range(FACES):
             ys.append(y)
             y += rows[f] + 1
-        self.width = w + 2
-        self.pages_at = Int(glyph_pages(w + 2))
+        self.width = max(w + 2, 256)  # (a gamma table is a row of 256)
+        self.pages_at = Int(glyph_pages(self.width))
         self.dyn_y0 = y
-        self.height = y + DYN_ROWS
+        self.lut_y0 = y + DYN_ROWS
+        self.height = self.lut_y0 + GAMMA_ROWS
         self.bytes = List[UInt8](length=self.width * self.height, fill=0)
+        var gt = gamma()
+        for r in range(GAMMA_ROWS):
+            for i in range(256):
+                self.bytes[(self.lut_y0 + r) * self.width + i] = gt[].bytes[r * 256 + i]
         self.face_x = [1, 1, 1, 1, 1]
         self.face_y = ys^
         self._put(font.regular, 0)
@@ -343,7 +352,7 @@ struct GlyphAtlas(Movable):
     def at(self, x: Int, y: Int) -> Float64:
         if x < 0 or y < 0 or x >= self.width or y >= self.height:
             return 0
-        if y >= self.dyn_y0:
+        if y >= self.dyn_y0 and y < self.lut_y0:
             var pg = self.pages()
             return Float64(Int(pg[].bytes[(y - self.dyn_y0) * self.width + x])) / 255.0
         return Float64(Int(self.bytes[y * self.width + x])) / 255.0
@@ -354,7 +363,7 @@ struct GlyphAtlas(Movable):
         for every texel, ~0.4 µs: text on the CPU took half a second a frame)."""
         if x < 0 or y < 0 or x >= self.width or y >= self.height:
             return 0
-        if y >= self.dyn_y0:
+        if y >= self.dyn_y0 and y < self.lut_y0:
             return Float64(Int(dyn.unsafe_offset((y - self.dyn_y0) * self.width + x)[])) / 255.0
         return Float64(Int(own.unsafe_offset(y * self.width + x)[])) / 255.0
 
@@ -534,7 +543,7 @@ def _segment_meets(x0: Float64, y0: Float64, x1: Float64, y1: Float64, hw: Float
 
 
 def _glyphs(mut out: List[Float32], face: Face, ox: Int, oy: Int, text: String, x: Float64, baseline: Float64, size: Float64,
-            color: UInt32, slant: Float64, c0: Float64, c1: Float64, c2: Float64, c3: Float64,
+            color: UInt32, slant: Float64, c0: Float64, c1: Float64, c2: Float64, c3: Float64, gamma_row: Int,
             rx0: Float64 = -NO_CLIP, ry0: Float64 = -NO_CLIP, rx1: Float64 = NO_CLIP, ry1: Float64 = NO_CLIP, pad: Float64 = 0):
     """One GLYPH instance per glyph with pixels, the pen moving as Face.draw's. Glyphs whose box (widened by the slant
     and `pad`) misses the region rx0..ry1 make none (goal 80: what a clip hides is never sent)."""
@@ -565,7 +574,7 @@ def _glyphs(mut out: List[Float32], face: Face, ox: Int, oy: Int, text: String, 
             _color(out, color)
             out.append(Float32(slant))
             out.append(Float32(baseline))
-            out.append(0)
+            out.append(Float32(gamma_row))
             out.append(0)
             _clip4(out, c0, c1, c2, c3)
         pen += g.advance * s
@@ -793,6 +802,7 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
     var styles = List[TextStyle]()  # (the frame's first few styles: a card's label, number and note alternate)
     var st = TextStyle("", 0, False, 0)  # (the last run's style: made again only when the next one's differs)
     var pg = atlas.pages()  # (goal 80: no registry lookup per build, let alone per text op)
+    var gamma_on = gamma()[].on  # (goal 104: glyphs carry their pre-blend table)
     if pg[].fonts == 0:
         pg[].fonts = Int(font_engine())
     var eng = Pointer[FontEngine, MutUntrackedOrigin](unsafe_from_address=pg[].fonts)
@@ -893,6 +903,7 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
             if kind == OP_TEXT:
                 pipe = PIPE_GLYPH
                 before = len(f.glyphs) // GLYPH_FLOATS
+                var trow = 1 + lum_row(color) if gamma_on else 0
                 ref text = scene.texts[Int(scene.text_of[op])]
                 var weight = Int(e)
                 var align = Int(scene.nums[base + 5])
@@ -905,15 +916,15 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                 var ox = atlas.face_x[fi]
                 var oy = atlas.face_y[fi]
                 if fi == 0:
-                    _glyphs(f.glyphs, font.regular, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, rx0, ry0, rx1, ry1, pad)
+                    _glyphs(f.glyphs, font.regular, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, trow, rx0, ry0, rx1, ry1, pad)
                 elif fi == 1:
-                    _glyphs(f.glyphs, font.medium, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, rx0, ry0, rx1, ry1, pad)
+                    _glyphs(f.glyphs, font.medium, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, trow, rx0, ry0, rx1, ry1, pad)
                 elif fi == 2:
-                    _glyphs(f.glyphs, font.display, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, rx0, ry0, rx1, ry1, pad)
+                    _glyphs(f.glyphs, font.display, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, trow, rx0, ry0, rx1, ry1, pad)
                 elif fi == 3:
-                    _glyphs(f.glyphs, font.mono, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, rx0, ry0, rx1, ry1, pad)
+                    _glyphs(f.glyphs, font.mono, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, trow, rx0, ry0, rx1, ry1, pad)
                 else:
-                    _glyphs(f.glyphs, font.mono_bold, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, rx0, ry0, rx1, ry1, pad)
+                    _glyphs(f.glyphs, font.mono_bold, ox, oy, text, pen, b, c, color, d, c0, c1, c2, c3, trow, rx0, ry0, rx1, ry1, pad)
                 added = len(f.glyphs) // GLYPH_FLOATS - before
             elif kind == OP_RUN:  # (goal 79) fonttext's shaped run: coverage glyphs from GlyphPages, colour ones as images
                 ref full = scene.texts[Int(scene.text_of[op])]  # ("family\x1ftext", read in place)
@@ -941,15 +952,18 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                 var by = Int(bdev + 0.5) if bdev >= 0 else Int(bdev - 0.5)
                 var g0 = len(f.glyphs) // GLYPH_FLOATS
                 var i0 = len(f.images) // IMAGE_FLOATS
+                var grow = 1 + lum_row(color) if gamma_on else 0  # (goal 104: the pre-blend table for this colour)
+                var quarter = eng[].subpixel
                 var reach = 2.0 * st.size + pad  # (a glyph's ink lies within 2 em of its pen: tested before rasterizing)
                 for ref g in r.glyphs:
                     if cull_on and (xl + g.x - reach > rx1 or xl + g.x + reach < rx0):
                         continue
                     var gx = (xl + g.x) * tk + tx
-                    var px = Int(gx + 0.5) if gx >= 0 else Int(gx - 0.5)
+                    var sp = glyph_place(gx, quarter)  # (goal 104: quarter pixels on the Mac, whole ones on Linux)
+                    var px = sp[0]
                     var gy = g.y * tk
                     var py = by - (Int(gy + 0.5) if gy >= 0 else Int(gy - 0.5))
-                    var ii = eng[].image(g.inst, g.gid, size_dev, 0)
+                    var ii = eng[].image(g.inst, g.gid, size_dev, sp[1])
                     ref im = eng[].images[ii]
                     var iw = im.w
                     if iw == 0:
@@ -987,7 +1001,7 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                         _put_color(gp, 8, color)
                         gp.unsafe_offset(12)[] = 0
                         gp.unsafe_offset(13)[] = Float32(b)
-                        gp.unsafe_offset(14)[] = 0
+                        gp.unsafe_offset(14)[] = Float32(grow)
                         gp.unsafe_offset(15)[] = 0
                         _put_clip(gp, 16, c0, c1, c2, c3)
                 var ng = len(f.glyphs) // GLYPH_FLOATS - g0
@@ -1352,6 +1366,8 @@ def _cpu_glyph(mut s: Surface, atlas: GlyphAtlas, q: List[Float32], at: Int, tx:
     var xhi = _hi(Float64(q[at + 18]), tx, tk, s.width)
     var yhi = min(_hi(Float64(q[at + 19]), ty, tk, s.height), r1)
     var sub = 2 if sc < 0.75 else 1
+    var grow = Int(q[at + 14])  # (goal 104: 1 + the pre-blend table, 0: raw coverage)
+    var lut = own.unsafe_offset((atlas.lut_y0 + grow - 1) * atlas.width) if grow > 0 else own
     var lean_top = slant * (baseline - top)
     var lean_bottom = slant * (baseline - top - gh * sc)
     var x0 = max(Int(floor(left + min(lean_bottom, 0.0))), xlo)
@@ -1369,7 +1385,15 @@ def _cpu_glyph(mut s: Surface, atlas: GlyphAtlas, q: List[Float32], at: Int, tx:
                     var ay = (Float64(py) + (Float64(sy) + 0.5) / Float64(sub) - top) / sc
                     if ax >= 0.0 and ax < gw and ay >= 0.0 and ay < gh:
                         cov += atlas.coverage_in(u0 + ax, v0 + ay, own, dyn)
-            cov = cov / Float64(sub * sub) * alpha
+            cov = cov / Float64(sub * sub)
+            if grow > 0:  # (the table read between its entries, as the shaders' two reads and a mix)
+                var tx_ = max(0.0, min(1.0, cov)) * 255.0
+                var ti = min(Int(tx_), 254)
+                var tf = tx_ - Float64(ti)
+                var ta = Float64(Int(lut.unsafe_offset(ti)[]))
+                var tb = Float64(Int(lut.unsafe_offset(ti + 1)[]))
+                cov = (ta + (tb - ta) * tf) / 255.0
+            cov = cov * alpha
             if cov <= 0.003:
                 continue
             var dp = p.unsafe_offset(py * s.width + px)

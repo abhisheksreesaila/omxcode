@@ -2167,3 +2167,9 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Gamma fit (fit_gamma.py): linear (ours) 10.6 levels, Skia (0.2, 1.2) 9.4 on one Geist line; unhinted + (0.2, 1.2) 4.65 at 1.6×, 5.4 at 1×, 4.1 at 2×. Full hinting 22: Chromium isn't hinting at all here.
 - Border probe: 1 CSS px at 1.6× = columns 255, 153 (1.6 px), box origin snapped to whole CSS px; at 1.25× columns 128, 192 (not snapped to device px).
 - Base corpus (base.json): 22.2 levels; IBM Plex Sans the worst face (30.4), still 26.8 unhinted: something besides hinting there (to look at in M1).
+
+### Goal 104 M2 (the Mac)
+- The Mac base (CoreGraphics' default render, rounded positions): 32.03 levels off Chrome 158, ink 25 % off for light on dark.
+- Skia's CoreText way of drawing (white background, black fill, smoothing on, linearised back) with Linux's pre-blend: 15.15. Fitting the pre-blend to Chrome on the Mac (fit_corpus.py, raw coverage from MOJOUI_TEXT_GAMMA=off): contrast 0 and sRGB's curve best (11.04 in the fit). Rerun: 10.99 on cpu, gpu2d and metal; black on white identical to Chrome's pixels.
+- A whole line moved by quarter px failed even for Chrome (steps 0.14–0.37); one glyph moves exactly 0.25 in both (D-10407).
+- Left: light on dark (27.7) — Chrome's Mac light text is thinner than one pre-blend table gives; a per-row fitted table might close it. Not needed for the bar (≤ 25.6).

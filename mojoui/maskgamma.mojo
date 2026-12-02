@@ -9,7 +9,7 @@
 #   cov = Int(t[row * 256 + cov])    # before the blend, as Skia applies it to the glyph mask
 #
 # The settings: MOJOUI_TEXT_GAMMA="contrast,gamma" (gamma 0 = sRGB's curve, 1 = linear), "off" for raw coverage;
-# default per machine (Chromium's there, measured: Linux 0.2,1.2; the Mac's in D-10404).
+# default per machine (Chromium's there, measured: Linux 0.2,1.2; the Mac 0,0, fitted, D-10404).
 
 from std.math import pow
 from std.os import getenv
@@ -98,7 +98,7 @@ struct GammaTables(Movable):
 def default_setting() -> String:
     """Chromium's on this machine (D-10402: Linux, measured; the Mac's: D-10404)."""
     comptime if CompilationTarget.is_macos():
-        return "0.2,1.2"
+        return "0,0"  # D-10404: Chrome on the Mac, fitted (contrast 0, sRGB's curve)
     return "0.2,1.2"
 
 

@@ -46,8 +46,9 @@ def cells(scales=None):
 
 
 def quarter_cells(k):
-    """One Geist line moved by quarter device pixels (x = 10 + q/4 device px, q = 0..4): does the ink move with it?"""
-    return [dict(id=f"quarter-{k}-{q}", family="Geist", weight=400, size=14, k=k, fg="#000000", bg="#ffffff", text=TEXT, x=10 + q * 0.25 / k) for q in range(5)]
+    """One glyph moved by quarter device pixels (x = 10 + q/4 device px, q = 0..4): does its ink move with it? (A whole
+    line can't tell: with unrounded advances its glyphs round at different fractions and its ink drifts either way, D-10407.)"""
+    return [dict(id=f"quarter-{k}-{q}", family="Geist", weight=400, size=14, k=k, fg="#000000", bg="#ffffff", text="o", x=10 + q * 0.25 / k) for q in range(5)]
 
 
 def quarter_steps(d, k):
@@ -104,7 +105,7 @@ def chrome(out, scales=None, quarter=None):
     print(f"Chromium {version}: {len(cells(scales))} cells -> {out}")
 
 
-def score_one(ours, ref):
+def score_one(ours, ref, reach=8):
     if ours.shape != ref.shape:
         h, w = min(ours.shape[0], ref.shape[0]), min(ours.shape[1], ref.shape[1])
         ours, ref = ours[:h, :w], ref[:h, :w]
@@ -112,8 +113,8 @@ def score_one(ours, ref):
     ink_r = np.abs(ref - bg).max(axis=2)
     ink_o = np.abs(ours - bg).max(axis=2)
     best, at = -1.0, (0, 0)
-    for dy in range(-8, 9):
-        for dx in range(-8, 9):
+    for dy in range(-reach, reach + 1):
+        for dx in range(-reach, reach + 1):
             v = float((ink_r * np.roll(np.roll(ink_o, dy, 0), dx, 1)).sum())
             if v > best:
                 best, at = v, (dx, dy)

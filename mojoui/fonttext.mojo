@@ -85,6 +85,8 @@ comptime _M_RGBFILL = 42
 comptime _M_CGTABLE = 43
 comptime _M_DATAPTR = 44
 comptime _M_DATALEN = 45
+comptime _M_QUANT_OK = 46
+comptime _M_QUANT = 47
 
 # alignment of a run at x
 comptime ALIGN_LEFT = 0
@@ -455,6 +457,8 @@ struct FontEngine(Movable):
     var shape_n: Int
     var shape_ns: Int
     var trace: Bool  # FONTTEXT_TRACE=1: each CoreText run's font and advances (diagnosis)
+    var mac_raster: String  # (goal 104) the Mac's glyph coverage: "skia" (Chrome's way, D-10404) or "plain" (FONTTEXT_MAC_RASTER)
+    var subpixel: Bool  # (goal 104) glyphs on quarter device pixels (the Mac, as Chrome there) or whole ones (Linux, as Chromium there)
     var debug: Bool  # FONTTEXT_DEBUG, read once
     # the Mac: CoreText, CoreGraphics, CoreFoundation (by address, dlopen'd as on Linux)
     var mac: List[Int]  # function addresses, by the _M_* indices below
@@ -537,6 +541,9 @@ struct FontEngine(Movable):
         # on the Mac unrounded (Chrome there positions glyphs on subpixels, as CoreText does)
         self.kern_round = getenv("FONTTEXT_KERN_ROUND", "exact" if CompilationTarget.is_macos() else "D")
         self.trace = getenv("FONTTEXT_TRACE") == "1"
+        self.mac_raster = getenv("FONTTEXT_MAC_RASTER", "skia")
+        var sp = getenv("FONTTEXT_SUBPIXEL", "")
+        self.subpixel = (sp == "1") if sp != "" else CompilationTarget.is_macos()
         self.image_dev = List[Float64]()
         self.styles_seen = Dict[String, Bool]()
         self.img_n = 0
@@ -1207,6 +1214,7 @@ struct FontEngine(Movable):
             "CGContextSetShouldSubpixelPositionFonts", "CGContextRelease", "CFStringCreateWithBytes", "CFAttributedStringCreate",
             "CFDictionaryCreate", "CFDictionaryGetValue", "CFNumberCreate", "CFArrayGetCount", "CFArrayGetValueAtIndex", "CFRelease",
             "CFStringGetCString", "CGFontGetLeading", "CGContextSetRGBFillColor", "CGFontCopyTableForTag", "CFDataGetBytePtr", "CFDataGetLength",
+            "CGContextSetAllowsFontSubpixelQuantization", "CGContextSetShouldSubpixelQuantizeFonts",
         ]
         for n in names:
             var lib = ct if n.startswith("CT") else (cg if n.startswith("CG") else cf)
@@ -1565,18 +1573,27 @@ struct FontEngine(Movable):
             img.left = x0
             img.top = y1
             img.color = color
-            var bpp = 4 if color else 1
-            var buf = List[UInt8](length=w * h * bpp, fill=0)
-            var cs = _fn[def() thin abi("C") -> Int](self._m(_M_RGB if color else _M_GRAY))()
-            var info = 1 if color else 0  # kCGImageAlphaPremultipliedLast | none
+            # (goal 104, D-10404) coverage as Chrome's Skia gets it from CoreGraphics (SkScalerContext_mac_ct.cpp): black on
+            # white in an RGB context with font smoothing on (CG's dilation), CG's 2.0 coverage gamma undone per channel,
+            # then the luma of the inverse; the pre-blend comes later, by the text colour (mojoui.maskgamma). The old
+            # way (white on black in a grey context, smoothing off) with FONTTEXT_MAC_RASTER=plain.
+            var skia = not color and self.mac_raster != "plain"
+            var bpp = 4 if (color or skia) else 1
+            var buf = List[UInt8](length=w * h * bpp, fill=UInt8(255) if skia else UInt8(0))
+            var cs = _fn[def() thin abi("C") -> Int](self._m(_M_RGB if (color or skia) else _M_GRAY))()
+            var info = 1 if color else (6 | 8192 if skia else 0)  # PremultipliedLast | NoneSkipFirst + 32-bit little | none
             var ctx = _fn[def(Int, Int, Int, Int, Int, Int, UInt32) thin abi("C") -> Int](self._m(_M_BITMAP))(Int(buf.unsafe_ptr()), w, h, 8, w * bpp, cs, UInt32(info))
             if ctx != 0:
                 _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_AA))(ctx, UInt8(1))
-                _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_SMOOTH))(ctx, UInt8(0))
+                _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_SMOOTH))(ctx, UInt8(1 if skia else 0))
+                _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_QUANT_OK))(ctx, UInt8(0))
+                _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_QUANT))(ctx, UInt8(0))
                 _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_SUBPOS_OK))(ctx, UInt8(1))
                 _fn[def(Int, UInt8) thin abi("C") -> NoneType](self._m(_M_SUBPOS))(ctx, UInt8(1))
                 if color:
                     _fn[def(Int, Float64, Float64, Float64, Float64) thin abi("C") -> NoneType](self._m(_M_RGBFILL))(ctx, 0, 0, 0, 1)
+                elif skia:
+                    _fn[def(Int, Float64, Float64) thin abi("C") -> NoneType](self._m(_M_GRAYFILL))(ctx, 0, 1)
                 else:
                     _fn[def(Int, Float64, Float64) thin abi("C") -> NoneType](self._m(_M_GRAYFILL))(ctx, 1, 1)
                 var p = List[Float64](length=2, fill=0)
@@ -1590,6 +1607,13 @@ struct FontEngine(Movable):
                 img.rgba = List[UInt32](capacity=w * h)
                 for i in range(w * h):
                     img.rgba.append(UInt32(buf[4 * i]) | (UInt32(buf[4 * i + 1]) << 8) | (UInt32(buf[4 * i + 2]) << 16) | (UInt32(buf[4 * i + 3]) << 24))
+            elif skia:
+                img.cov = List[UInt8](length=w * h, fill=0)
+                for i in range(w * h):  # (bytes B, G, R, X: 32-bit little endian)
+                    var bl = 255 - _cg_linear(Int(buf[4 * i]))
+                    var gr = 255 - _cg_linear(Int(buf[4 * i + 1]))
+                    var rd = 255 - _cg_linear(Int(buf[4 * i + 2]))
+                    img.cov[i] = UInt8((rd * 54 + gr * 183 + bl * 19) >> 8)
             else:
                 img.cov = buf^
         _ = g
@@ -2113,6 +2137,12 @@ def measure(st: TextStyle, text: String) -> Float64:
     return w
 
 
+@always_inline
+def _cg_linear(v: Int) -> Int:
+    """Skia's gLinearCoverageFromCGLCDValue: CoreGraphics' 2.0 coverage gamma undone ((v² + 128) / 255)."""
+    return (v * v + 128) // 255
+
+
 def _blend_cov(d: UInt32, color: UInt32, cov: Int) -> UInt32:
     var a = cov * Int((color >> 24) & 0xFF)  # 0..65025
     if a <= 0:
@@ -2151,11 +2181,13 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
     var by = Int(baseline + 0.5) if baseline >= 0 else Int(baseline - 0.5)
     var gt = gamma()  # (goal 104: coverage through Skia's pre-blend for this colour, as Chromium draws text)
     var lut = gt[].bytes.unsafe_ptr() + lum_row(color) * 256
+    var quarter = e[].subpixel
     for g in run.glyphs:
         var gx = x + g.x * k
-        var px = Int(gx + 0.5) if gx >= 0 else Int(gx - 0.5)
+        var sp = glyph_place(gx, quarter)
+        var px = sp[0]
         var py = by - (Int(g.y * k + 0.5) if g.y >= 0 else Int(g.y * k - 0.5))
-        var ii = e[].image(g.inst, g.gid, size_dev, 0)
+        var ii = e[].image(g.inst, g.gid, size_dev, sp[1])
         ref img = e[].images[ii]
         if img.w == 0:
             continue
@@ -2179,6 +2211,17 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
                     var c = Int(img.cov[irow + xx])
                     if c > 0:
                         q[] = _blend_cov(q[], color, Int(lut[c]))
+
+
+@always_inline
+def glyph_place(gx: Float64, quarter: Bool) -> Tuple[Int, Int]:
+    """Where a glyph whose pen is at gx (device px) lands: (whole pixel, quarter 0..3). Whole pixels: rounded (Chromium on
+    Linux, D-7903). Quarters: Skia's subpixel rule, gx + 1/8 floored to a quarter (the Mac, as Chrome there; goal 104)."""
+    if not quarter:
+        return (Int(gx + 0.5) if gx >= 0 else Int(gx - 0.5), 0)
+    var q = gx + 0.125
+    var px = Int(q) if q >= 0 else Int(q) - (0 if Float64(Int(q)) == q else 1)
+    return (px, min(3, Int((q - Float64(px)) * 4)))
 
 
 def run_x(run: Run, x: Float64, align: Int) -> Float64:
