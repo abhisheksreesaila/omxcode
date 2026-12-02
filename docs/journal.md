@@ -2160,3 +2160,10 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Mac pnote dictation: first fetch of the notes file missed its WAL (words "lost"); fetched with -wal/-shm: WER 0/45.
 - Goal 82 M6 `ai` failed on goal 83's longer refusal sentence; web words restored.
 - Packaged Mac app with steps from a scratch HOME: `$(cat ~/…)` after `HOME=…` read the scratch HOME → no steps, the app ran on and held the Mac lock until stopped. Proved the shipped dylib with test_applebrain instead.
+
+## 2026-12-01 (goal 104: text and lines as crisp as the best)
+- Probes (docs/goals/104/probe_*.py): with the font loaded by file:// Chromium silently fell back to a serif (about:blank can't load file URLs): every probe now embeds faces as data: URLs and asserts a face loaded.
+- Subpixel probe, centroid of ink as a line moves by quarter device px: Chromium at 1× and 2× moves 0, 1, 0, 0 (whole-pixel glyphs); at 1.6× gradual (each glyph rounds on its own fraction). Same rule as fonttext's on Linux.
+- Gamma fit (fit_gamma.py): linear (ours) 10.6 levels, Skia (0.2, 1.2) 9.4 on one Geist line; unhinted + (0.2, 1.2) 4.65 at 1.6×, 5.4 at 1×, 4.1 at 2×. Full hinting 22: Chromium isn't hinting at all here.
+- Border probe: 1 CSS px at 1.6× = columns 255, 153 (1.6 px), box origin snapped to whole CSS px; at 1.25× columns 128, 192 (not snapped to device px).
+- Base corpus (base.json): 22.2 levels; IBM Plex Sans the worst face (30.4), still 26.8 unhinted: something besides hinting there (to look at in M1).
