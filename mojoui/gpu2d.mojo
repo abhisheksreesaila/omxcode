@@ -87,7 +87,7 @@ from std.collections import Dict
 from std.atomic import Atomic
 from std.sys.info import num_logical_cores
 from mojoui import libc
-from mojoui.scene import Scene, OP_RECT, OP_CIRCLE, OP_LINE, OP_TEXT, OP_FILL, OP_CLIP, OP_UNCLIP, OP_IMAGE, OP_POLY, OP_RUN, OP_STROKE, OP_SHADOW
+from mojoui.scene import Scene, OP_RECT, OP_CIRCLE, OP_LINE, OP_TEXT, OP_FILL, OP_CLIP, OP_UNCLIP, OP_IMAGE, OP_POLY, OP_RUN, OP_STROKE, OP_SHADOW, OP_CRISP, crisp_span, crisp_hole, crisp_line
 from mojoui.bitmap import Bitmap, Sampler, make_bitmap, ready
 from mojoui.maskgamma import gamma, lum_row, GAMMA_ROWS
 
@@ -270,6 +270,8 @@ def layer_traits(scene: Scene, i: Int, open_before: Int) -> LayerTraits:
             t.zoom_bound = True
             t.runs = True
         elif kind == OP_FILL or kind == OP_IMAGE:
+            t.fixed = False
+        elif kind == OP_CRISP:  # (goal 104: snapped in device px, so a move that isn't whole px builds it again)
             t.fixed = False
         elif kind == OP_CLIP:
             t.fixed = False
@@ -848,10 +850,18 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
         var clip_dirty = True
         var o0 = span[0] + (skip_ops if layer == first else 0)
         var count = len(only) if subset else span[1] - o0
+        var crisp = False  # (goal 104) Scene.crisp, read from every op before this one in the layer (skipped ones too)
+        var crisp_seen = span[0]
         for oi in range(count):
             var op = span[0] + only[oi] if subset else o0 + oi
             var kind = Int(scene.kinds[op])
             var base = op * 6
+            while crisp_seen < op:
+                if Int(scene.kinds[crisp_seen]) == OP_CRISP:
+                    crisp = scene.nums[crisp_seen * 6] > 0
+                crisp_seen += 1
+            if kind == OP_CRISP:
+                continue
             if kind == OP_CLIP or kind == OP_UNCLIP:
                 _clip_op(clips, scene, op, tx, ty, tk)
                 clip_dirty = True
@@ -896,6 +906,22 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
             var c = Float64(scene.nums[base + 2])
             var d = Float64(scene.nums[base + 3])
             var e = Float64(scene.nums[base + 4])
+            var crisp_box = False  # (an axis-aligned line drawn as a box on whole px)
+            if crisp and kind == OP_RECT:
+                var u = crisp_span(a, c, tk, tx)
+                var v = crisp_span(b, d, tk, ty)
+                a = u[0]
+                c = u[1]
+                b = v[0]
+                d = v[1]
+            elif crisp and kind == OP_LINE:
+                var bx = crisp_line(a, b, c, d, e, tk, tx, ty)
+                if bx[0]:
+                    crisp_box = True
+                    a = bx[1]
+                    b = bx[2]
+                    c = bx[3]
+                    d = bx[4]
             var pipe = PIPE_QUAD
             var mode = BLEND_OVER
             var before: Int
@@ -1119,6 +1145,8 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                 added = 1
                 if kind == OP_RECT:
                     var hole = Float64(scene.nums[op * 6 + 5])
+                    if crisp:
+                        hole = crisp_hole(hole, c, d, tk)
                     if hole < 0:  # (D-8021) the bottom-right corner's own radius: three boxes cut along pixels that meet exactly
                         var bx = a + c + hole
                         var by = b + d + hole
@@ -1175,6 +1203,8 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                         added = 0
                 elif kind == OP_CIRCLE:
                     _quad(f.quads, a, b, a, b, c, SHAPE_CAPSULE, color, c0, c1, c2, c3)
+                elif kind == OP_LINE and crisp_box:
+                    _quad(f.quads, a, b, c, d, 0, SHAPE_BOX, color, c0, c1, c2, c3)
                 elif kind == OP_LINE:
                     if not cull_on or _segment_meets(a, b, c, d, e / 2, q0, q1, q2, q3):
                         _quad(f.quads, a, b, c, d, e / 2, SHAPE_CAPSULE, color, c0, c1, c2, c3)

@@ -11,7 +11,7 @@
 #       ...
 
 from std.collections import Dict
-from std.math import cos, sin, sqrt
+from std.math import cos, sin, sqrt, floor
 from mojoui.canvas import Surface
 from std.memory import bitcast
 from mojoui.bitmap import Bitmap, Sampler, make_bitmap, ready
@@ -34,12 +34,43 @@ comptime OP_POLY = 9  # first point, points (the points in Scene.path, x, y inte
 comptime OP_STROKE = 11  # first point, points, width (the points in Scene.path): a polyline with round caps and joins (D-7940)
 comptime OP_RUN = 10  # x, baseline, size, weight, align·2 + italic, letter spacing (+ "family\x1ftext"): a run in a real face (mojoui.fonttext, goal 79)
 comptime OP_SHADOW = 12  # x, y, w, h, radius, blur (CSS's blur radius, 2 sigma): a rounded box's Gaussian shadow (goal 80, mojoui.shadow)
+comptime OP_CRISP = 13  # on (1 or 0): rects, borders and axis-aligned lines after it, in its layer, land on whole device px (goal 104)
 comptime STRIDE = 6  # floats per op
 
 
 def snap_px(v: Float64) -> Float64:
     """A translation snapped to a whole device pixel (a tiled layer's, D-7940: its kept tiles then land 1:1)."""
     return Float64(Int(v + 0.5)) if v >= 0 else -Float64(Int(-v + 0.5))
+
+
+def crisp_span(a: Float64, n: Float64, k: Float64, t: Float64) -> Tuple[Float64, Float64]:
+    """(goal 104, Scene.crisp) An edge and a length in layer units (k, t: the layer's scale and translation) put on whole
+    device px: the edge rounded, the length rounded on its own and at least 1 px, so the same length is the same width
+    wherever it starts (a moving box keeps its width). Back in layer units."""
+    var d0 = floor(a * k + t + 0.5)
+    var dn = max(1.0, floor(n * k + 0.5))
+    return ((d0 - t) / k, dn / k)
+
+
+def crisp_hole(hole: Float64, w: Float64, h: Float64, k: Float64) -> Float64:
+    """A border's width (a rect's hole) in whole device px, at least 1; 0 when no middle is left."""
+    if hole <= 0:
+        return hole
+    var hl = max(1.0, floor(hole * k + 0.5)) / k
+    return hl if w - 2 * hl > 0 and h - 2 * hl > 0 else 0.0
+
+
+def crisp_line(x0: Float64, y0: Float64, x1: Float64, y1: Float64, width: Float64, k: Float64, tx: Float64, ty: Float64) -> Tuple[Bool, Float64, Float64, Float64, Float64]:
+    """An axis-aligned line as a box on whole device px (x, y, w, h; butt ends, its width ≥ 1 px); False for any other line."""
+    if y0 == y1 and x0 != x1:
+        var u = crisp_span(min(x0, x1), abs(x1 - x0), k, tx)
+        var v = crisp_span(y0 - width / 2, width, k, ty)
+        return (True, u[0], v[0], u[1], v[1])
+    if x0 == x1 and y0 != y1:
+        var u = crisp_span(x0 - width / 2, width, k, tx)
+        var v = crisp_span(min(y0, y1), abs(y1 - y0), k, ty)
+        return (True, u[0], v[0], u[1], v[1])
+    return (False, 0.0, 0.0, 0.0, 0.0)
 
 
 def corner_rect(x: Float64, y: Float64, w: Float64, h: Float64, tl: Float64, tr: Float64, br: Float64, bl: Float64) -> List[Float64]:
@@ -237,6 +268,13 @@ trait Painter:
         """Cuts what follows (until pop_clip) to this rect."""
         ...
 
+    def crisp(mut self, on: Bool):
+        """(goal 104) While on (until crisp(False) or the next layer): rects, borders (rect holes) and axis-aligned lines
+        land on whole device px, each ≥ 1 px wide and as wide wherever it starts: hairlines and borders without a grey
+        edge at fractional scales. Off by default: the web draws borders where they fall (an app that must look like
+        its web version leaves it off)."""
+        ...
+
     def pop_clip(mut self):
         ...
 
@@ -370,6 +408,7 @@ struct SurfacePainter(Painter, Movable):
     var ty: Float64
     var tk: Float64
     var clips: List[Clip]  # push_clip's rects in device px (runs honour them; goal 79)
+    var crisp_on: Bool  # (goal 104) Painter.crisp
 
     def __init__(out self, var s: Surface):
         self.s = s^
@@ -377,6 +416,7 @@ struct SurfacePainter(Painter, Movable):
         self.ty = 0
         self.tk = 1
         self.clips = List[Clip]()
+        self.crisp_on = False
 
     def width(self) -> Int:
         return self.s.width
@@ -400,9 +440,13 @@ struct SurfacePainter(Painter, Movable):
         self.tx = 0
         self.ty = 0
         self.tk = 1
+        self.crisp_on = False
 
     def layer_version(mut self, version: Int):
         pass
+
+    def crisp(mut self, on: Bool):
+        self.crisp_on = on
 
     def layer_transform(mut self, dx: Float64, dy: Float64, k: Float64):
         self.tx = dx
@@ -484,6 +528,11 @@ struct SurfacePainter(Painter, Movable):
 
     def rect(mut self, x: Float64, y: Float64, w: Float64, h: Float64, color: UInt32, radius: Float64):
         var k = self.tk
+        if self.crisp_on:
+            var u = crisp_span(x, w, k, self.tx)
+            var v = crisp_span(y, h, k, self.ty)
+            rect(self.s, u[0] * k + self.tx, v[0] * k + self.ty, u[1] * k, v[1] * k, color, radius * k)
+            return
         rect(self.s, x * k + self.tx, y * k + self.ty, w * k, h * k, color, radius * k)
 
     def shadow(mut self, x: Float64, y: Float64, w: Float64, h: Float64, radius: Float64, blur: Float64, color: UInt32):
@@ -497,10 +546,20 @@ struct SurfacePainter(Painter, Movable):
         self.rect_corner(x, y, w, h, color, radius, br)
 
     def rect_corner(mut self, x: Float64, y: Float64, w: Float64, h: Float64, color: UInt32, radius: Float64, br: Float64):
+        if self.crisp_on:
+            var u = crisp_span(x, w, self.tk, self.tx)
+            var v = crisp_span(y, h, self.tk, self.ty)
+            self.polygon(corner_rect(u[0], v[0], u[1], v[1], radius, radius, br, radius), color)
+            return
         self.polygon(corner_rect(x, y, w, h, radius, radius, br, radius), color)
 
     def line(mut self, x0: Float64, y0: Float64, x1: Float64, y1: Float64, width: Float64, color: UInt32):
         var k = self.tk
+        if self.crisp_on:
+            var b = crisp_line(x0, y0, x1, y1, width, k, self.tx, self.ty)
+            if b[0]:
+                rect(self.s, b[1] * k + self.tx, b[2] * k + self.ty, b[3] * k, b[4] * k, color, 0)
+                return
         line(self.s, x0 * k + self.tx, y0 * k + self.ty, x1 * k + self.tx, y1 * k + self.ty, width * k, color)
 
     def circle(mut self, x: Float64, y: Float64, radius: Float64, color: UInt32):
@@ -1018,6 +1077,11 @@ struct Scene(Painter, Movable, Copyable):
     def line(mut self, x0: Float64, y0: Float64, x1: Float64, y1: Float64, width: Float64, color: UInt32):
         self._op(OP_LINE, x0, y0, x1, y1, width, 0, color, -1)
 
+    def crisp(mut self, on: Bool):
+        """(goal 104) Painter.crisp: an op the executors read (the snap needs the layer's transform, which a kept layer
+        may change after its ops are recorded)."""
+        self._op(OP_CRISP, 1.0 if on else 0.0, 0, 0, 0, 0, 0, 0, -1)
+
     def circle(mut self, x: Float64, y: Float64, radius: Float64, color: UInt32):
         self._op(OP_CIRCLE, x, y, radius, 0, 0, 0, color, -1)
 
@@ -1264,6 +1328,7 @@ struct Scene(Painter, Movable, Copyable):
         var tx = 0.0
         var ty = 0.0
         var tk = 1.0
+        var crisp = False  # (goal 104) Scene.crisp, per layer
         for op in range(len(self.kinds)):
             while op >= end and layer + 1 < self.layers():
                 layer += 1
@@ -1271,7 +1336,11 @@ struct Scene(Painter, Movable, Copyable):
                 tx = self.layer_tx[layer]
                 ty = self.layer_ty[layer]
                 tk = self.layer_tk[layer]
+                crisp = False
             var kind = Int(self.kinds[op])
+            if kind == OP_CRISP:
+                crisp = self.num(op, 0) > 0
+                continue
             var c = self.colors[op]
             if len(clips) > 0 and kind != OP_TEXT:  # (every primitive but the plain text is cut, as the GPU's scissor does)
                 ref q = clips[len(clips) - 1]
@@ -1302,18 +1371,29 @@ struct Scene(Painter, Movable, Copyable):
                 if len(clips) > 0:
                     _ = clips.pop()
             elif kind == OP_RECT:
+                var rx = self.num(op, 0)
+                var ry = self.num(op, 1)
+                var rw = self.num(op, 2)
+                var rh = self.num(op, 3)
+                if crisp:
+                    var u = crisp_span(rx, rw, tk, tx)
+                    var v = crisp_span(ry, rh, tk, ty)
+                    rx = u[0]
+                    rw = u[1]
+                    ry = v[0]
+                    rh = v[1]
                 if self.corner_of(op) > 0:
                     var r0 = self.num(op, 4)
-                    polygon(s, corner_rect(self.num(op, 0), self.num(op, 1), self.num(op, 2), self.num(op, 3), r0, r0, self.corner_of(op), r0), c, tx, ty, tk)
+                    polygon(s, corner_rect(rx, ry, rw, rh, r0, r0, self.corner_of(op), r0), c, tx, ty, tk)
                     continue
                 if self.num(op, 5) < 0:  # (a corner of its own)
                     var r0 = self.num(op, 4)
-                    polygon(s, corner_rect(self.num(op, 0), self.num(op, 1), self.num(op, 2), self.num(op, 3), r0, r0, -self.num(op, 5), r0), c, tx, ty, tk)
+                    polygon(s, corner_rect(rx, ry, rw, rh, r0, r0, -self.num(op, 5), r0), c, tx, ty, tk)
                     continue
-                var x = self.num(op, 0) * tk + tx
-                var y = self.num(op, 1) * tk + ty
-                var w = self.num(op, 2) * tk
-                var h = self.num(op, 3) * tk
+                var x = rx * tk + tx
+                var y = ry * tk + ty
+                var w = rw * tk
+                var h = rh * tk
                 if len(clips) > 0:  # (text isn't cut: pixels are measured with the metrics they're drawn with)
                     ref k = clips[len(clips) - 1]
                     var x1 = min(x + w, k[2])
@@ -1345,6 +1425,11 @@ struct Scene(Painter, Movable, Copyable):
             elif kind == OP_CIRCLE:
                 circle(s, self.num(op, 0) * tk + tx, self.num(op, 1) * tk + ty, self.num(op, 2) * tk, c)
             elif kind == OP_LINE:
+                if crisp:
+                    var bx = crisp_line(self.num(op, 0), self.num(op, 1), self.num(op, 2), self.num(op, 3), self.num(op, 4), tk, tx, ty)
+                    if bx[0]:
+                        rect(s, bx[1] * tk + tx, bx[2] * tk + ty, bx[3] * tk, bx[4] * tk, c, 0)
+                        continue
                 line(s, self.num(op, 0) * tk + tx, self.num(op, 1) * tk + ty, self.num(op, 2) * tk + tx, self.num(op, 3) * tk + ty, self.num(op, 4) * tk, c)
             elif kind == OP_POLY:
                 var m = Int(self.num(op, 1))

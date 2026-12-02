@@ -2173,3 +2173,9 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Skia's CoreText way of drawing (white background, black fill, smoothing on, linearised back) with Linux's pre-blend: 15.15. Fitting the pre-blend to Chrome on the Mac (fit_corpus.py, raw coverage from MOJOUI_TEXT_GAMMA=off): contrast 0 and sRGB's curve best (11.04 in the fit). Rerun: 10.99 on cpu, gpu2d and metal; black on white identical to Chrome's pixels.
 - A whole line moved by quarter px failed even for Chrome (steps 0.14–0.37); one glyph moves exactly 0.25 in both (D-10407).
 - Left: light on dark (27.7) — Chrome's Mac light text is thinner than one pre-blend table gives; a per-row fitted table might close it. Not needed for the bar (≤ 25.6).
+
+### Goal 104 M3 (crisp lines) and M4's CPU half
+- OP_CRISP in scene.mojo (Painter.crisp), snapped in Scene.raster, gpu2d.fill_layers (a scan pointer carries the state across skipped or tile-subset ops) and SurfacePainter; one rule (crisp_span) for all.
+- tests/test_crisp.mojo passed first time on the CPU paths (30 cases); the Metal half (tests/test_crisp_metal.mojo) passed on the M4 (30 cases). GL waits: GPU 0 is held by another process (5.6 GB), gpu-free says no.
+- datagrid: crisp around its rules; test_datagrid, test_grid_keys, test_cellstyle pass.
+- M4 CPU tests: gpu2d, cull, scene, fonttext, textfast, text pass; glyphwarm passes as designed (make, then warm: checker fixed, D-10409); cpu_reference passes 38/38 with the new text look off (D-10410).

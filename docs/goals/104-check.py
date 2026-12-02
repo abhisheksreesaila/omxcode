@@ -293,6 +293,8 @@ def m4():
     pairs.append((not flat, f"text steps {TEXT_STEPS} higher: " + ", ".join(f"{i}: {base['m4'].get(str(i))} → {sc['m4'].get(str(i))}" for i in TEXT_STEPS)))
     failed = []
     for t in TESTS:
+        if t.endswith("test_glyphwarm.mojo"):  # (two processes: "make" saves what the "warm" run reads, D-10409)
+            run(["env", "GW_MODE=make", "pixi", "run", "mojo", "run", "-I", ".", "-I", "vendor", t], 3600)
         r = run(["pixi", "run", "mojo", "run", "-I", ".", "-I", "vendor", t], 3600)
         if r.returncode:
             failed.append(f"{t}: {tail(r.stdout + r.stderr, 160)}")
