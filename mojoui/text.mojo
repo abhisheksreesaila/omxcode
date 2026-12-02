@@ -6,6 +6,7 @@
 #   var w = font.measure("Revenue", 13 * surface.scale)
 
 from mojoui.canvas import Surface
+from mojoui.maskgamma import gamma, lum_row
 from mojoui.font_data import (
     REGULAR_SIZE, REGULAR_ASCENT, REGULAR_DESCENT, REGULAR_WIDTH, REGULAR_HEIGHT, REGULAR_TABLE, REGULAR_ATLAS,
     MEDIUM_SIZE, MEDIUM_ASCENT, MEDIUM_DESCENT, MEDIUM_WIDTH, MEDIUM_HEIGHT, MEDIUM_TABLE, MEDIUM_ATLAS,
@@ -153,6 +154,8 @@ struct Face(Movable):
         var gr = Float64(Int((color >> 8) & 0xFF))
         var b = Float64(Int((color >> 16) & 0xFF))
         var alpha = Float64(Int((color >> 24) & 0xFF)) / 255.0
+        var gt = gamma()  # (goal 104) through Skia's pre-blend for this colour, as the GPU renderer's glyphs are (OP_TEXT)
+        var grow = lum_row(color)
         var p = surface.pixels()
         var sub = 2 if s < 0.75 else 1  # supersample when shrinking, so thin strokes stay smooth
         for c in text.codepoints():
@@ -178,7 +181,10 @@ struct Face(Movable):
                             var ay = (Float64(py) + (Float64(sy) + 0.5) / Float64(sub) - top) / s
                             if ax >= 0.0 and ax < Float64(g.w) and ay >= 0.0 and ay < Float64(g.h):
                                 cov += self.coverage(Float64(g.x) + ax, Float64(g.y) + ay)
-                    cov = cov / Float64(sub * sub) * alpha
+                    cov = cov / Float64(sub * sub)
+                    if gt[].on:  # (as Skia: the coverage as a byte, the table read at it)
+                        cov = Float64(Int(gt[].bytes[grow * 256 + min(Int(cov * 255.0 + 0.5), 255)])) / 255.0
+                    cov = cov * alpha
                     if cov <= 0.003:
                         continue
                     var i = py * surface.width + px

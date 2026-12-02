@@ -294,7 +294,10 @@ def m4():
     failed = []
     for t in TESTS:
         if t.endswith("test_glyphwarm.mojo"):  # (two processes: "make" saves what the "warm" run reads, D-10409)
-            run(["env", "GW_MODE=make", "pixi", "run", "mojo", "run", "-I", ".", "-I", "vendor", t], 3600)
+            r = run(["env", "GW_MODE=make", "pixi", "run", "mojo", "run", "-I", ".", "-I", "vendor", t], 3600)
+            if r.returncode:
+                failed.append(f"{t} (make): {tail(r.stdout + r.stderr, 160)}")
+                continue
         r = run(["pixi", "run", "mojo", "run", "-I", ".", "-I", "vendor", t], 3600)
         if r.returncode:
             failed.append(f"{t}: {tail(r.stdout + r.stderr, 160)}")

@@ -22,7 +22,7 @@ def size_of(k: Float64) -> Tuple[Int, Int]:
     return (Int(Float64(W_CSS) * k + 0.5), Int(Float64(H_CSS) * k + 0.5))
 
 
-def crisp_scene(k: Float64, o: Float64, on: Bool, toggle: Bool = False) -> Scene:
+def crisp_scene(k: Float64, o: Float64, on: Bool, toggle: Bool = False, tx: Float64 = 0, ty: Float64 = 0) -> Scene:
     """The case at scale k, every shape moved by o CSS px. on: crisp; toggle: crisp(True) then crisp(False) first (must
     draw exactly what no crisp call draws)."""
     var sz = size_of(k)
@@ -30,7 +30,7 @@ def crisp_scene(k: Float64, o: Float64, on: Bool, toggle: Bool = False) -> Scene
     sc.begin_layer("bg")
     sc.fill(WHITE)
     sc.begin_layer("lines")
-    sc.layer_transform(0, 0, k)
+    sc.layer_transform(tx, ty, k)
     if toggle:
         sc.crisp(True)
         sc.crisp(False)
@@ -108,13 +108,16 @@ def widths(px: List[UInt32], k: Float64) -> List[Int]:
     out.append(run_len(px, w, h, Int(34 * k), Int(66 * k), Int(76 * k))[1])  # the bar
     out.append(run_len(px, w, h, Int(36 * k), Int(77 * k), w)[1])  # the box's width
     out.append(col_len(px, w, h, Int(90 * k), Int(26 * k), h)[1])  # the box's height
+    out.append(run_len(px, w, h, Int(18 * k), Int(40 * k), Int(55 * k))[1])  # border's right side
+    out.append(col_len(px, w, h, Int(28 * k), 0, Int(15 * k))[1])  # border's top
+    out.append(col_len(px, w, h, Int(28 * k), Int(20 * k), Int(35 * k))[1])  # border's bottom
     return out^
 
 
 def want_widths(k: Float64) -> List[Int]:
     """What each width must be: its CSS width × k, rounded, at least 1."""
     var out = List[Int]()
-    for css in [1.0, 1.0, 1.0, 1.0, 2.5, 20.3, 12.45]:
+    for css in [1.0, 1.0, 1.0, 1.0, 2.5, 20.3, 12.45, 1.0, 1.0, 1.0]:
         out.append(max(1, Int(css * k + 0.5)))
     return out^
 
@@ -126,6 +129,8 @@ def check_case(name: String, px: List[UInt32], k: Float64, o: Float64, border: B
         raise Error(name + " at " + String(k) + "x, origin +" + String(o) + ": " + String(g) + " grey pixels (crisp: none)")
     var got = widths(px, k)
     var want = want_widths(k)
-    for i in range(0 if border else 1, len(want)):
+    for i in range(len(want)):
+        if not border and (i == 0 or i >= 7):  # (the border's four sides)
+            continue
         if got[i] != want[i]:
             raise Error(name + " at " + String(k) + "x, origin +" + String(o) + ": shape " + String(i) + " is " + String(got[i]) + " px, want " + String(want[i]))

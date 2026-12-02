@@ -5,7 +5,7 @@
 # plus a little contrast, would. Chromium uses it everywhere (D-10402: on Linux contrast 0.2, gamma 1.2, measured).
 #
 #   var row = lum_row(color)        # 0..7: the table for this text colour (Skia: integer luma, 3 bits)
-#   var t = gamma_tables()           # 8 × 256 bytes, row r at r·256 (the same bytes go into GlyphAtlas's last 8 rows)
+#   var t = gamma()[].bytes          # 8 × 256 bytes, row r at r·256 (the same bytes go into GlyphAtlas's last 8 rows)
 #   cov = Int(t[row * 256 + cov])    # before the blend, as Skia applies it to the glyph mask
 #
 # The settings: MOJOUI_TEXT_GAMMA="contrast,gamma" (gamma 0 = sRGB's curve, 1 = linear), "off" for raw coverage;
@@ -89,9 +89,13 @@ struct GammaTables(Movable):
             try:
                 self.contrast = Float64(parts[0])
                 self.gamma = Float64(parts[1])
-            except:
-                self.contrast = 0.2
-                self.gamma = 1.2
+            except:  # (a malformed setting: this machine's default)
+                var d = default_setting().split(",")
+                try:
+                    self.contrast = Float64(d[0])
+                    self.gamma = Float64(d[1])
+                except:
+                    pass
         self.bytes = build_tables(self.contrast, self.gamma) if self.on else _identity()
 
 
@@ -130,21 +134,3 @@ def lum_row(color: UInt32) -> Int:
     var b = Int((color >> 16) & 0xFF)
     var lum = (r * 54 + g * 183 + b * 19) >> 8
     return lum >> 5
-
-
-def corrected(cov: Int, color: UInt32) -> Int:
-    """One coverage (0..255) through the table for `color`."""
-    var t = gamma()
-    return Int(t[].bytes[lum_row(color) * 256 + cov])
-
-
-def corrected_f(cov: Float64, row: Int, t: Pointer[GammaTables, MutUntrackedOrigin]) -> Float64:
-    """A sampled coverage (0..1, between texels) through row `row`, the table read between its entries as GL's two-tap mix."""
-    var x = max(0.0, min(1.0, cov)) * 255.0
-    var i = Int(x)
-    if i >= 255:
-        return Float64(Int(t[].bytes[row * 256 + 255])) / 255.0
-    var f = x - Float64(i)
-    var a = Float64(Int(t[].bytes[row * 256 + i]))
-    var b = Float64(Int(t[].bytes[row * 256 + i + 1]))
-    return (a + (b - a) * f) / 255.0

@@ -39,3 +39,6 @@ Ideas and adapted code (goal 80):
 - GPUI (Copyright 2022-2025 Zed Industries, Inc., Apache License 2.0, vendor/LICENSES/gpui-Apache-2.0.txt): the rounded-box
   shadow of mojoui.shadow, gpu2d_gl and gpu2d_metal is adapted from its shader (changed: exact along the straight middle,
   exact-weight slices at the corners, columns above the diagonal), after Evan Wallace's "Fast Rounded Rectangle Shadows" (madebyevan.com/shaders).
+- Skia (Copyright (c) 2011 Google Inc., BSD 3-Clause License, vendor/LICENSES/skia-BSD-3-Clause.txt), goal 104: mojoui.maskgamma
+  is a port of its mask pre-blend tables (SkMaskGamma.cpp, SkTMaskGamma_build_correcting_lut); mojoui.fonttext's Mac glyphs
+  follow its CoreText scaler's way of drawing them (SkScalerContext_mac_ct.cpp) and its quarter-pixel glyph positions.

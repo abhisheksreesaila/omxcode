@@ -7,7 +7,7 @@ from std.os import getenv
 from mojoui.canvas import Surface
 from mojoui.text import Font
 from mojoui.scene import Scene, SurfacePainter
-from mojoui.gpu2d import GlyphAtlas, build_batches, execute_cpu
+from mojoui.gpu2d import GlyphAtlas, Frame2D, build_batches, fill_layers, execute_cpu
 from mojoui.gpu2d_gl import GL2D
 from crisp_cases import scales, origins, WHITE, BLACK, size_of, crisp_scene, check_case, grey_pixels, widths, want_widths
 
@@ -97,6 +97,49 @@ def main() raises:
             if k != 2.0 and grey_pixels(off) == 0:
                 raise Error("without crisp, " + String(k) + "x should leave grey edges (the test would prove nothing)")
             cases += 1
+    # a layer offset by a fractional translation still lands on whole device px (its shapes keep their place in CSS px)
+    for k in scales():
+        check_case("CPU executor, layer at (0.37, 0.61) px", executor(crisp_scene(k, 0, True, False, 0.37, 0.61), atlas, font, k), k, 0)
+    # crisp ends with its layer: left on in one layer, the next draws as if it were never called
+    for k in scales():
+        var a = crisp_scene(k, 0.37, False)
+        var b = Scene(a.w, a.h, k)
+        b.begin_layer("bg")
+        b.fill(WHITE)
+        b.crisp(True)  # (left on: the next layer must not inherit it)
+        b.rect(1.3, 1.3, 2.4, 2.4, WHITE, 0)
+        b.begin_layer("lines")
+        b.layer_transform(0, 0, k)
+        b.rect_hole(8 + 0.37, 8 + 0.37, 40.3, 20.7, BLACK, 0, 1)
+        b.line(60 + 0.37, 8, 60 + 0.37, 40, 1, BLACK)
+        b.line(70, 14 + 0.37, 110, 14 + 0.37, 1, BLACK)
+        b.rect(8 + 0.37, 40 + 0.37, 30.4, 1, BLACK, 0)
+        b.rect(70 + 0.37, 24, 2.5, 20, BLACK, 0)
+        b.rect(80.2 + 0.37, 30.6, 20.3, 12.45, BLACK, 0)
+        if not same(executor(a, atlas, font, k), executor(b, atlas, font, k)) or not same(raster(a, font, k), raster(b, font, k)):
+            raise Error("crisp left on in one layer reached the next at " + String(k) + "x")
+    # nothing stays nothing: a crisp rect of no width and a line of no width draw no pixel
+    var z = Scene(100, 60, 1.6)
+    z.begin_layer("bg")
+    z.fill(WHITE)
+    z.begin_layer("z")
+    z.layer_transform(0, 0, 1.6)
+    z.crisp(True)
+    z._op(1, 10.3, 10.3, 0, 5, 0, 0, BLACK, -1)  # (OP_RECT straight in: Scene.rect drops a zero width itself)
+    z.line(20.3, 5, 20.3, 30, 0, BLACK)
+    if grey_pixels(executor(z, atlas, font, 1.6)) != 0 or grey_pixels(raster(z, font, 1.6)) != 0:
+        raise Error("a crisp shape of no size drew pixels")
+    # a layer built from its second op on (fill_layers' skip_ops: a layer that only grew) still knows crisp is on
+    for k in scales():
+        var full = crisp_scene(k, 0.37, True)
+        var f = Frame2D()
+        fill_layers(f, full, atlas, font, 1, 2, skip_ops=2, cull=False)  # (layer 1's crisp op and its border left out)
+        var sz = size_of(k)
+        var px = List[UInt32](length=sz[0] * sz[1], fill=WHITE)
+        var s = Surface(Int(px.unsafe_ptr()), sz[0], sz[1], k)
+        execute_cpu(f, atlas, s)
+        if grey_pixels(px) != 0:
+            raise Error("a layer built from its third op lost crisp at " + String(k) + "x")
     # a box moving 0.1 CSS px a frame keeps every width (at 1.6×, the hardest: 1 CSS px = 1.6 device px)
     var k = 1.6
     var want = want_widths(k)

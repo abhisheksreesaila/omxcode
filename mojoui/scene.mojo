@@ -47,7 +47,11 @@ def crisp_span(a: Float64, n: Float64, k: Float64, t: Float64) -> Tuple[Float64,
     """(goal 104, Scene.crisp) An edge and a length in layer units (k, t: the layer's scale and translation) put on whole
     device px: the edge rounded, the length rounded on its own and at least 1 px, so the same length is the same width
     wherever it starts (a moving box keeps its width). Back in layer units."""
+    if k <= 0:
+        return (a, n)
     var d0 = floor(a * k + t + 0.5)
+    if n <= 0:  # (nothing to draw stays nothing: only a real length grows to 1 px)
+        return ((d0 - t) / k, 0.0)
     var dn = max(1.0, floor(n * k + 0.5))
     return ((d0 - t) / k, dn / k)
 
@@ -578,7 +582,12 @@ struct SurfacePainter(Painter, Movable):
     def text(mut self, font: Font, text: String, x: Float64, baseline: Float64, size: Float64, color: UInt32, weight: Int, align: Int,
              slant: Float64):
         var k = self.tk
-        font.draw(self.s, text, x * k + self.tx, baseline * k + self.ty, size * k, color, weight, align, slant)
+        # (goal 104) the numbers a Scene keeps (Float32), so a recorded scene replays these pixels exactly: the text's
+        # pre-blend is steep enough at low coverage to show a 1e-5 px difference as a level
+        var fx = Float64(Float32(x))
+        var fb = Float64(Float32(baseline))
+        var fs = Float64(Float32(size))
+        font.draw(self.s, text, fx * k + self.tx, fb * k + self.ty, fs * k, color, weight, align, Float64(Float32(slant)))
 
 
 struct KeptPaint(Movable):

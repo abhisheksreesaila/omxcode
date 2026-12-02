@@ -351,7 +351,7 @@ struct _Face(Copyable, Movable):
     var trak: Trak  # (D-7989) its 'trak' table's normal track (the Mac; empty: none)
     var coords_set: Int  # the instance whose design coordinates FreeType has now (-1: none)
     var size_set: Int  # the 26.6 size FreeType has now
-    var native_hints: Bool  # (D-10405) TrueType hinting bytecode in the file (FT_FACE_FLAG_HINTER): Chromium hints these
+    var native_hints: Bool  # (D-10405) TrueType hinting bytecode in the file (an 'fpgm' table): Chromium hints these
 
     def __init__(out self, path: String, index: Int, family: String, italic: Bool, weight: Int):
         self.path = path
@@ -2180,7 +2180,7 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
     var size_dev = run.size * k
     var by = Int(baseline + 0.5) if baseline >= 0 else Int(baseline - 0.5)
     var gt = gamma()  # (goal 104: coverage through Skia's pre-blend for this colour, as Chromium draws text)
-    var lut = gt[].bytes.unsafe_ptr() + lum_row(color) * 256
+    var lut = gt[].bytes.unsafe_ptr().unsafe_offset(lum_row(color) * 256)
     var quarter = e[].subpixel
     for g in run.glyphs:
         var gx = x + g.x * k
@@ -2210,7 +2210,7 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
                 else:
                     var c = Int(img.cov[irow + xx])
                     if c > 0:
-                        q[] = _blend_cov(q[], color, Int(lut[c]))
+                        q[] = _blend_cov(q[], color, Int(lut.unsafe_offset(c)[]))
 
 
 @always_inline
