@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# The Mac's side of scripts/mac104 (run there, in ~/omxcode-g104): builds with the toolchain in ~/omxcode-g54, writes to ../out.
+set -uo pipefail
+export PATH=$HOME/.pixi/bin:$PATH
+D=omxcode-g104
+E=$HOME/omxcode-g54/pixi.toml
+cd ~/$D/src
+F="-Xlinker -lobjc -Xlinker -framework -Xlinker Metal -Xlinker -framework -Xlinker Foundation -Xlinker -framework -Xlinker IOSurface -Xlinker -framework -Xlinker CoreText -Xlinker -framework -Xlinker CoreGraphics -Xlinker -framework -Xlinker CoreFoundation"
+mojo() { pixi run --frozen --manifest-path "$E" bash -c "cd ~/$D/src && $1" 2>&1; }
+build() { # build <src> <exe>
+  mojo "mojo build -O3 -I . -I vendor -I docs/goals/104 $1 -o ../$2 $F" > ../$2.log || { echo "build $1:"; grep -E 'error' -A3 ../$2.log | head -20; return 1; }
+}
+chrome() { # chrome <tsv> <out>
+  ~/omxcode-g79-web/node/bin/node docs/goals/104/chrome_cells.mjs "$1" fonts "$2" 2>&1 | tail -3
+}
+ok=0
+case $1 in
+  corpus)
+    build docs/goals/104/corpus.mojo corpus && build docs/goals/104/corpus_metal.mojo corpus_metal || exit 1
+    for m in cpu gpu2d; do mkdir -p ../out/$m ../out/$m-quarter; ../corpus $m mac-corpus.tsv ../out/$m | tail -1; ../corpus $m mac-quarter.tsv ../out/$m-quarter | tail -1; done
+    mkdir -p ../out/metal ../out/metal-quarter; ../corpus_metal metal mac-corpus.tsv ../out/metal | tail -1; ../corpus_metal metal mac-quarter.tsv ../out/metal-quarter | tail -1
+    PW_FROM=$HOME/omxcode-g79-web/pn chrome mac-corpus.tsv ../out/chrome
+    PW_FROM=$HOME/omxcode-g79-web/pn chrome mac-quarter.tsv ../out/chrome-quarter
+    ls ../out/metal | wc -l | sed 's/^ */FACT metal_cells /' ;;
+  crisp)
+    build tests/test_crisp_metal.mojo crisp_metal || exit 1
+    mojo "../crisp_metal" ;;
+  tests)
+    failed=0
+    for t in test_gpu2d_metal test_gpu2d_metal_glyphs test_gpu2d_metal_image; do
+      build tests/$t.mojo $t || { failed=$((failed + 1)); continue; }
+      mojo "../$t" > ../out/$t.log; rc=$?; tail -2 ../out/$t.log; [ $rc = 0 ] || failed=$((failed + 1))
+    done
+    echo "FACT mac_tests_failed $failed"; [ $failed = 0 ] && echo "mac tests: ok" ;;
+esac

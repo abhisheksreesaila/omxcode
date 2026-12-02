@@ -27,6 +27,7 @@ from std.os import getenv
 from mojoui.shared import get_shared, put_shared
 from mojoui import libc
 from mojoui.canvas import Surface
+from mojoui.maskgamma import gamma, lum_row
 
 comptime SLOT_FONTS = 230  # mojoui.shared slot: the process's FontEngine
 comptime FT_LOAD_RENDER = 4
@@ -348,6 +349,7 @@ struct _Face(Copyable, Movable):
     var trak: Trak  # (D-7989) its 'trak' table's normal track (the Mac; empty: none)
     var coords_set: Int  # the instance whose design coordinates FreeType has now (-1: none)
     var size_set: Int  # the 26.6 size FreeType has now
+    var native_hints: Bool  # (D-10405) TrueType hinting bytecode in the file (FT_FACE_FLAG_HINTER): Chromium hints these
 
     def __init__(out self, path: String, index: Int, family: String, italic: Bool, weight: Int):
         self.path = path
@@ -368,6 +370,7 @@ struct _Face(Copyable, Movable):
         self.desc = 0
         self.coords_set = -1
         self.size_set = -1
+        self.native_hints = False
 
 
 @fieldwise_init
@@ -386,6 +389,7 @@ struct FontEngine(Movable):
     var FT_Select_Size: Int
     var FT_Set_Var_Design_Coordinates: Int
     var FT_Set_Transform: Int
+    var FT_Load_Sfnt_Table: Int
     var FT_Load_Glyph: Int
     var FT_Get_Advance: Int
     var hb_font_get_glyph_h_advance: Int
@@ -471,6 +475,7 @@ struct FontEngine(Movable):
         self.FT_Select_Size = 0
         self.FT_Set_Var_Design_Coordinates = 0
         self.FT_Set_Transform = 0
+        self.FT_Load_Sfnt_Table = 0
         self.FT_Load_Glyph = 0
         self.FT_Get_Advance = 0
         self.hb_font_get_glyph_h_advance = 0
@@ -524,8 +529,10 @@ struct FontEngine(Movable):
         self.cache_hits = 0
         self.shaped_runs = 0
         self.image_of = Dict[Int, Int]()
-        var h = getenv("FONTTEXT_HINT", "light")
-        self.hint = FT_LOAD_NO_HINTING if h == "none" else (0 if h == "full" else FT_LOAD_TARGET_LIGHT)
+        # (D-10405, measured against headless Chromium: a face with its own TrueType hints is hinted by them, FreeType's
+        # default load; a face without is drawn unhinted, no autohinter. D-7904's light hinting everywhere was assumed.)
+        var h = getenv("FONTTEXT_HINT", "auto")
+        self.hint = FT_LOAD_NO_HINTING if h == "none" else (0 if h == "full" else (FT_LOAD_TARGET_LIGHT if h == "light" else -1))
         # (D-7981, ruling A) each machine follows its own Chromium: on Linux advances rounded to whole layout px (D-7903),
         # on the Mac unrounded (Chrome there positions glyphs on subpixels, as CoreText does)
         self.kern_round = getenv("FONTTEXT_KERN_ROUND", "exact" if CompilationTarget.is_macos() else "D")
@@ -569,6 +576,7 @@ struct FontEngine(Movable):
         self.FT_Select_Size = _dlsym(ft, "FT_Select_Size")
         self.FT_Set_Var_Design_Coordinates = _dlsym(ft, "FT_Set_Var_Design_Coordinates")
         self.FT_Set_Transform = _dlsym(ft, "FT_Set_Transform")
+        self.FT_Load_Sfnt_Table = _dlsym(ft, "FT_Load_Sfnt_Table")
         self.FT_Load_Glyph = _dlsym(ft, "FT_Load_Glyph")
         self.FT_Get_Advance = _dlsym(ft, "FT_Get_Advance")
         self.hb_font_get_glyph_h_advance = _dlsym(hb, "hb_font_get_glyph_h_advance")
@@ -646,6 +654,11 @@ struct FontEngine(Movable):
         var flags = _peek(f.ft + 16)
         f.color = (flags & FT_FACE_FLAG_COLOR) != 0
         f.fixed = (flags & FT_FACE_FLAG_SCALABLE) == 0
+        # (D-10405) a hinting program of its own: an 'fpgm' table (most variable web faces carry only a 7-byte 'prep')
+        var tlen = List[Int](length=1, fill=0)
+        f.native_hints = self.FT_Load_Sfnt_Table != 0 and Int(_fn[def(Int, Int, Int, Int, Int) thin abi("C") -> c_int](self.FT_Load_Sfnt_Table)(
+            f.ft, Int(_tag("fpgm")), 0, 0, Int(tlen.unsafe_ptr()))) == 0 and tlen[0] > 0
+        _ = tlen
         f.asc = _peek_i16(f.ft + 138)
         f.desc = _peek_i16(f.ft + 140)
         # variation axes (wght, opsz, wdth…)
@@ -1089,7 +1102,8 @@ struct FontEngine(Movable):
         delta[0] = subx * 16
         _fn[def(Int, Int, Int) thin abi("C") -> NoneType](self.FT_Set_Transform)(ft, 0, Int(delta.unsafe_ptr()))
         _ = delta
-        var flags = FT_LOAD_RENDER | (FT_LOAD_COLOR if self.faces[fi].color else self.hint)
+        var hint = self.hint if self.hint >= 0 else (0 if self.faces[fi].native_hints else FT_LOAD_NO_HINTING)
+        var flags = FT_LOAD_RENDER | (FT_LOAD_COLOR if self.faces[fi].color else hint)
         var rc = Int(_fn[def(Int, c_uint, Int32) thin abi("C") -> c_int](self.FT_Load_Glyph)(ft, c_uint(gid), Int32(flags)))
         if self.debug:
             print("FT_Load_Glyph", gid, rc, "slot", _peek(ft + 152), "rows", _peek_u32(_peek(ft + 152) + 152), "w", _peek_u32(_peek(ft + 152) + 156), "mode", _peek_u8(_peek(ft + 152) + 178))
@@ -2135,6 +2149,8 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
     var e = engine()
     var size_dev = run.size * k
     var by = Int(baseline + 0.5) if baseline >= 0 else Int(baseline - 0.5)
+    var gt = gamma()  # (goal 104: coverage through Skia's pre-blend for this colour, as Chromium draws text)
+    var lut = gt[].bytes.unsafe_ptr() + lum_row(color) * 256
     for g in run.glyphs:
         var gx = x + g.x * k
         var px = Int(gx + 0.5) if gx >= 0 else Int(gx - 0.5)
@@ -2162,7 +2178,7 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
                 else:
                     var c = Int(img.cov[irow + xx])
                     if c > 0:
-                        q[] = _blend_cov(q[], color, c)
+                        q[] = _blend_cov(q[], color, Int(lut[c]))
 
 
 def run_x(run: Run, x: Float64, align: Int) -> Float64:

@@ -45,22 +45,36 @@ def cells(scales=None):
     return out
 
 
+def quarter_cells(k):
+    """One Geist line moved by quarter device pixels (x = 10 + q/4 device px, q = 0..4): does the ink move with it?"""
+    return [dict(id=f"quarter-{k}-{q}", family="Geist", weight=400, size=14, k=k, fg="#000000", bg="#ffffff", text=TEXT, x=10 + q * 0.25 / k) for q in range(5)]
+
+
+def quarter_steps(d, k):
+    """How far the ink's centroid moves between consecutive quarter-pixel cells, device px."""
+    xs = []
+    for c in quarter_cells(k):
+        a = 255 - np.asarray(Image.open(d / f"{c['id']}.png").convert("L"), dtype=float)
+        xs.append(float((a.sum(axis=0) * np.arange(a.shape[1])).sum() / a.sum()))
+    return [round(xs[i + 1] - xs[i], 3) for i in range(4)]
+
+
 def box(c):
     """The cell's picture size in device px."""
     return int(round((40 + 22 * c["size"]) * c["k"])), int(round((20 + 2 * c["size"]) * c["k"]))
 
 
-def spec(scales=None, path=None):
+def spec(scales=None, path=None, quarter=None):
     OUT.mkdir(parents=True, exist_ok=True)
     path = path or OUT / "corpus.tsv"
     with open(path, "w") as f:
-        for c in cells(scales):
+        for c in (quarter_cells(quarter) if quarter else cells(scales)):
             w, h = box(c)
-            f.write("\t".join([c["id"], c["family"], str(c["weight"]), str(c["size"]), str(c["k"]), c["fg"][1:], c["bg"][1:], str(w), str(h), c["text"]]) + "\n")
-    print(f"{len(cells(scales))} cells -> {path}")
+            f.write("\t".join([c["id"], c["family"], str(c["weight"]), str(c["size"]), str(c["k"]), c["fg"][1:], c["bg"][1:], str(w), str(h), c["text"], str(c.get("x", 10))]) + "\n")
+    print(f"{len(quarter_cells(quarter) if quarter else cells(scales))} cells -> {path}")
 
 
-def chrome(out, scales=None):
+def chrome(out, scales=None, quarter=None):
     from playwright.sync_api import sync_playwright
     out.mkdir(parents=True, exist_ok=True)
     css = "".join(f"@font-face{{font-family:'{fam}';font-weight:100 900;src:url(data:font/ttf;base64,"
@@ -68,13 +82,13 @@ def chrome(out, scales=None):
     with sync_playwright() as p:
         b = p.chromium.launch()
         version = b.version
-        for k in (scales or SCALES):
+        for k in ([quarter] if quarter else (scales or SCALES)):
             ctx = b.new_context(device_scale_factor=k, viewport={"width": 400, "height": 100})
             pg = ctx.new_page()
-            for c in [c for c in cells(scales) if c["k"] == k]:
+            for c in [c for c in (quarter_cells(quarter) if quarter else cells(scales)) if c["k"] == k]:
                 w, h = box(c)
                 pg.set_viewport_size({"width": int(round(w / k)), "height": int(round(h / k))})
-                pg.set_content(f"<html><head><style>{css} body{{margin:0;background:{c['bg']}}} span{{position:absolute;left:10px;"
+                pg.set_content(f"<html><head><style>{css} body{{margin:0;background:{c['bg']}}} span{{position:absolute;left:{c.get('x', 10)}px;"
                                f"top:10px;font:{c['weight']} {c['size']}px '{c['family']}';color:{c['fg']};white-space:pre}}</style></head>"
                                f"<body><span>{c['text']}</span></body></html>")
                 n = pg.evaluate("document.fonts.ready.then(() => [...document.fonts].filter(f => f.status == 'loaded').length)")

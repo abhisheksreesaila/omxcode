@@ -35,7 +35,7 @@ comptime P_BOOLEAN = 3
 comptime R_TEXT = 0
 comptime R_JSON = 1
 
-comptime SLOT_ACTION_INBOX = 240  # mojoui.shared slot: the process's action inbox (87-99, 180-182, 186, 197, 201, 230-239 are taken)
+comptime SLOT_ACTION_INBOX = 240  # mojoui.shared slot: the process's action inbox (87-99, 180-182, 186, 197, 201, 230-239, 241 are taken)
 comptime NAME_MAX = 64  # (MCP's tool names: letters, digits, _ and -, at most 64)
 
 

@@ -68,7 +68,7 @@ def need(pairs):
 
 
 def build(src, exe, extra=()):
-    r = run(["pixi", "run", "mojo", "build", "-O3", "-I", ".", *extra, src, "-o", str(exe)], 1800)
+    r = run(["pixi", "run", "mojo", "build", "-O3", "-I", ".", "-I", "docs/goals/104", *extra, src, "-o", str(exe)], 1800)
     return None if r.returncode == 0 else f"build {src}: " + tail(r.stdout + r.stderr, 500)
 
 
