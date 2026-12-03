@@ -11,6 +11,8 @@ WORKDIR /app
 # Railway's builders have no GPU: Mojo needs an accelerator named to compile the GPU kernels (they never run here: no GPU),
 # and a CPU named that every machine it deploys to runs (x86-64-v3, AVX2), not the builder's own
 ENV MOJO_TARGET_CPU=x86-64-v3 MOJO_TARGET_ACCELERATOR=nvidia:sm_80
+# Mojo links through the system C compiler (a desktop has one; this image doesn't)
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
 COPY pixi.toml pixi.lock ./
 RUN pixi install --locked -e default
 COPY . .
