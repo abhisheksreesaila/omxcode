@@ -136,3 +136,4 @@ One line per rule that prevents a mistake that happened.
 - 2026-11-29 · On Xvfb (no compositor) pnote draws only when a step asks for a picture, so its boxes (what taps hit) go stale: a check there renders after each wait (goal 84's pnote_linux, D-8931).
 - 2026-11-29 · `HOME=/x CMD "$(cat ~/f)"` expands `~` with the new HOME: after overriding HOME in a command, name files by absolute path (a packaged app got no steps and held the Mac lock until stopped).
 - 2026-11-29 · A guided-generation schema carries the domain's ids (enums), not only the answer's shape: Apple's model invented a node id under the shape-only Jam schema and the whole answer was refused (D-8923).
+- A Dockerfile nobody has built is a guess: build and run the image locally (docker build, then the story against it) before a remote deploy; goal 62's Dockerfile.web had 4 faults (no GPU target, no gcc, build/codecs, pairing.py) that only an image build shows (2026-12-03).
