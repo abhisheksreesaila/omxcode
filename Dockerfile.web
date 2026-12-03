@@ -36,6 +36,8 @@ COPY --from=build /app/mojoui/hosts/static /app/mojoui/hosts/static
 COPY --from=build /app/mojoui/pack_pdf.py /app/mojoui/pack_pdf.py
 COPY --from=build /app/scripts/web-start /app/scripts/web-start
 COPY --from=build /app/build/omxplorer/web /app/build/omxplorer/web
+# the module finds its Parquet codecs (libzstd, libsnappy) through build/codecs (scripts/mxlink.sh: links into the environment)
+COPY --from=build /app/build/codecs /app/build/codecs
 # Export pack prints its PDFs with Chromium (mojoui/pack_pdf.py, through Playwright): Ubuntu's chromium is a snap, which
 # doesn't run in a container, so Playwright's own build goes in, with the libraries it needs (round 4)
 ENV PLAYWRIGHT_BROWSERS_PATH=/app/ms-playwright
