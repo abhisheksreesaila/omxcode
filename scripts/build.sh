@@ -18,6 +18,9 @@ test -f "$SRC" || { echo "no $SRC" >&2; exit 2; }
 NAME="$(tr '[:lower:]' '[:upper:]' <<< "${EX:0:1}")${EX:1}Mojo"   # hello → HelloMojo
 BUNDLE_ID="${BUNDLE_PREFIX:-com.mojoui}.$EX"
 MOJO=(pixi run mojo build -I "examples/$EX" -I . -I vendor)
+# A machine whose CPU Mojo can't name (Railway's builders: "target 'unknown' is not supported") builds with MOJO_TARGET_CPU set
+# (Dockerfile.web: x86-64-v3). Host builds only: a cross build (--target-triple) leaves it unset.
+[ -n "${MOJO_TARGET_CPU:-}" ] && MOJO+=(--target-cpu "$MOJO_TARGET_CPU")
 # An example that uses the omxcore engine package (vendor/omxcore.mojoc, vendor/OMXCORE_COMMIT; its needs file says omxcore) links its Parquet codecs.
 LINK=()
 if grep -qx omxcore "examples/$EX/needs" 2>/dev/null && [ "$(uname)" != Darwin ]; then source scripts/mxlink.sh; fi  # (Linux's codecs)

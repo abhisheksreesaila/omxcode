@@ -11,6 +11,25 @@ STARTER="${OMX_STARTER_SRC:-build/starter/robot}"
 rm -rf "$OUT" && mkdir -p "$OUT"  # (this script's own folder, made by its last run)
 git archive --format=tar HEAD | tar -x -C "$OUT"
 cp Dockerfile.web "$OUT/Dockerfile"
-cp -rL "$STARTER" "$OUT/starter" && chmod -R u+w "$OUT/starter"
 printf '.git\nbuild\n.pixi\n' > "$OUT/.dockerignore"
+if [ -n "${OMX_STARTER_URL:-}" ]; then
+  # Railway refuses an upload near 1 GB: the image downloads the starter (a tar of robot/, e.g. a GitHub release asset)
+  # and checks it against OMX_STARTER_SHA256; the upload leaves out the starter and what the image doesn't build from
+  [ -n "${OMX_STARTER_SHA256:-}" ] || { echo "OMX_STARTER_URL needs OMX_STARTER_SHA256" >&2; exit 1; }
+  pixi run python - "$OUT/Dockerfile" "$OMX_STARTER_URL" "$OMX_STARTER_SHA256" <<'PY'
+import sys
+p, url, sha = sys.argv[1:]
+s = open(p).read()
+old = "COPY starter /data/robot\n"
+assert s.count(old) == 1, "Dockerfile.web's COPY starter line moved"
+s = s.replace(old, f"""RUN /app/.pixi/envs/default/bin/python -c "import urllib.request; urllib.request.urlretrieve('{url}', '/tmp/starter.tar')" \\
+    && echo "{sha}  /tmp/starter.tar" | sha256sum -c - \\
+    && mkdir -p /data && tar -xf /tmp/starter.tar -C /data && rm /tmp/starter.tar
+""")
+open(p, "w").write(s)
+PY
+  printf 'starter/\ndocs/\nbench/\nshowcase/\nshowcase-data/\n' > "$OUT/.railwayignore"
+else
+  cp -rL "$STARTER" "$OUT/starter" && chmod -R u+w "$OUT/starter"
+fi
 echo "$OUT ($(du -sh "$OUT" | cut -f1), commit $(git rev-parse --short HEAD))"
