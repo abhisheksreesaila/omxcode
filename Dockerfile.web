@@ -8,8 +8,9 @@
 # built at /app (its library path is absolute: the runtime image keeps the same paths)
 FROM ghcr.io/prefix-dev/pixi:0.80.0 AS build
 WORKDIR /app
-# Railway's builders report a CPU Mojo can't name; x86-64-v3 (AVX2) runs on every machine it deploys to
-ENV MOJO_TARGET_CPU=x86-64-v3
+# Railway's builders have no GPU: Mojo needs an accelerator named to compile the GPU kernels (they never run here: no GPU),
+# and a CPU named that every machine it deploys to runs (x86-64-v3, AVX2), not the builder's own
+ENV MOJO_TARGET_CPU=x86-64-v3 MOJO_TARGET_ACCELERATOR=nvidia:sm_80
 COPY pixi.toml pixi.lock ./
 RUN pixi install --locked -e default
 COPY . .

@@ -21,6 +21,9 @@ MOJO=(pixi run mojo build -I "examples/$EX" -I . -I vendor)
 # A machine whose CPU Mojo can't name (Railway's builders: "target 'unknown' is not supported") builds with MOJO_TARGET_CPU set
 # (Dockerfile.web: x86-64-v3). Host builds only: a cross build (--target-triple) leaves it unset.
 [ -n "${MOJO_TARGET_CPU:-}" ] && MOJO+=(--target-cpu "$MOJO_TARGET_CPU")
+# A machine with no GPU leaves Mojo no accelerator to compile kernels for (the same error): MOJO_TARGET_ACCELERATOR names one
+# (Dockerfile.web: nvidia:sm_80; the hosted copy has no GPU, so its kernels never run, they only have to compile).
+[ -n "${MOJO_TARGET_ACCELERATOR:-}" ] && MOJO+=(--target-accelerator "$MOJO_TARGET_ACCELERATOR")
 # An example that uses the omxcore engine package (vendor/omxcore.mojoc, vendor/OMXCORE_COMMIT; its needs file says omxcore) links its Parquet codecs.
 LINK=()
 if grep -qx omxcore "examples/$EX/needs" 2>/dev/null && [ "$(uname)" != Darwin ]; then source scripts/mxlink.sh; fi  # (Linux's codecs)
