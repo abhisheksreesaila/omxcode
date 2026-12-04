@@ -49,10 +49,59 @@ def mac(tree, tag):
     print(tag, sorted(x.name for x in out.iterdir()))
 
 
+def linux_app(tree, app, steps, env, tag, name):
+    """Builds <app> in <tree> and runs it on the hidden test screen (scripts/testscreen, which itself refuses while
+    scripts/gpu-free says no); the log lands beside the pictures."""
+    tree = Path(tree)
+    b = subprocess.run(["bash", "scripts/build.sh", app, "linux"], cwd=tree, capture_output=True, text=True, timeout=3600)
+    exe = tree / "build" / app / "linux" / app
+    if b.returncode or not exe.exists():
+        raise SystemExit(f"build {app} in {tree}: exit {b.returncode}: {(b.stdout + b.stderr)[-800:]}")
+    e = dict(os.environ, MOJOUI_TEST=";".join(steps), MOJOUI_SHOT="", **env)
+    r = subprocess.run([str(tree / "scripts/testscreen"), str(exe)], cwd=tree, env=e, capture_output=True, text=True, timeout=900)
+    (OUT / tag / f"{name}.log").write_text(r.stdout + r.stderr)
+    if r.returncode == 75:
+        raise SystemExit("scripts/gpu-free says no: another job has the GPU")
+    return r
+
+
+def linux(tree, tag):
+    """Personal Note's page (paper and night skins) and the workbook's grid, each the GPU frame the window shows
+    (gpushot) with the app's CPU picture beside it (render:)."""
+    out = OUT / tag
+    out.mkdir(parents=True, exist_ok=True)
+    meta = json.loads((REF / "meta.json").read_text()) if (REF / "meta.json").exists() else {}
+    (OUT / "no-models").mkdir(parents=True, exist_ok=True)
+    for name, screen, skin in (("pnote-linux", "page", "paper"), ("pnote-night-linux", "page-sidebar-night", "night")):
+        db, cfg = out / f"{name}.db", out / f"cfg-{name}"
+        for f in (db, Path(f"{db}-wal"), Path(f"{db}-shm")):
+            f.unlink(missing_ok=True)
+        shutil.copy(REF / "pn.db", db)
+        shutil.rmtree(cfg, ignore_errors=True)
+        cfg.mkdir()
+        png, cpu = out / f"{name}.png", out / f"{name}.cpu.png"
+        png.unlink(missing_ok=True)
+        steps = ["wait:800"] + G.screen_steps(screen, REF) + ["wait:400", f"gpushot:desk={png}", f"render:desk={cpu}"]
+        env = {"PNOTE_DB": str(db), "PNOTE_SKIN": skin, "OMX_CONFIG": str(cfg), "PNOTE_DIR": str(cfg), "HF_HUB_CACHE": str(OUT / "no-models")}
+        if meta.get("shots", {}).get(screen):
+            env["PNOTE_NOW"] = meta["shots"][screen]
+        r = linux_app(tree, "pnote", steps, env, tag, name)
+        if not png.exists():
+            raise SystemExit(f"{name}: no picture (exit {r.returncode}): {(r.stdout + r.stderr)[-600:]}")
+    grid, gcpu = out / "grid-linux.png", out / "grid-linux-cpu.png"
+    grid.unlink(missing_ok=True)
+    r = linux_app(tree, "workbook", ["wait:4000", f"gpushot:0={grid}", f"render:0={gcpu}", "quit"], {}, tag, "grid-linux")
+    if not grid.exists() and not gcpu.exists():
+        raise SystemExit(f"grid-linux: no picture (exit {r.returncode}): {(r.stdout + r.stderr)[-600:]}")
+    print(tag, sorted(x.name for x in out.iterdir() if x.suffix == ".png"))
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "mac":
         mac(a[1], a[2])
+    elif a[0] == "linux":
+        linux(a[1], a[2])
 
 
 CROPS = {  # name: (picture in build/g104/look/<tag>/, box in its device px); shown 2× nearest, so pixels can be seen
