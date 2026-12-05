@@ -62,6 +62,11 @@ CHECKED, DISABLED, DANGER = 1, 2, 4  # menu item flags (mojoui/menus.mojo)
 # uploaded, no answer carries a server path, sessions are made only for a page load, held to a cap and ended when idle.
 PUBLIC_SETTING = os.environ.get("MOJOUI_PUBLIC", "")  # (1 or 0: anything else stops the server, which won't guess)
 PUBLIC = PUBLIC_SETTING == "1"
+# A note shown before the app on every new page (a hosted copy says what it is: a sample, on a CPU), from a JSON file:
+# {"title", "body": [paragraphs], "links": [{"label", "href"}], "button"}. Unset: no note. The page shows it once a tab
+# session (sessionStorage), as a modal dialog over the app; the app runs behind it meanwhile.
+NOTICE_FILE = os.environ.get("MOJOUI_NOTICE", "")
+NOTICE = json.loads(Path(NOTICE_FILE).read_text()) if NOTICE_FILE else None
 AGENT_SOCKET = "" if PUBLIC else os.environ.get("MOJOUI_AGENT_SOCKET", "")  # an agent host may attach here (docs/agent.md: the agent link)
 # scripts/dev.sh's server (goal 34b M1c): widgets reload when their sources change, source maps are served; only
 # 127.0.0.1 may ask, /dev/reload only with the token. Refused unless the app's build is a debug build (D-678), and never
@@ -1457,7 +1462,7 @@ def content_name(name, data):
 def host_files():
     """The host's own files, by content hash: {name: (hashed name, bytes, media type)}. mojoui.js is every adapter
     (canvas, board, menus, effects, the page's listeners, widgets) in one script."""
-    js = "\n".join([CANVAS_JS, BOARD_JS, MENU_JS, EFFECTS_JS, PAGE_JS, (STATIC / "mojoui-audio.js").read_text(),
+    js = "\n".join([CANVAS_JS, BOARD_JS, MENU_JS, EFFECTS_JS, PAGE_JS, (STATIC / "mojoui-audio.js").read_text(), (STATIC / "mojoui-notice.js").read_text(),
                     (STATIC / "mojoui-widgets.js").read_text()]).encode()
     out = {}
     for name, data, media in (("htmx.min.js", (STATIC / "htmx.min.js").read_bytes(), "text/javascript"),
@@ -2504,6 +2509,16 @@ def make_app(module_dir):
             s.tables_kb[str(path)] = kb
         return ""
 
+    def notice_tags():
+        """MOJOUI_NOTICE's note as a dialog beside the app's root (never inside it: the app's swaps replace the root)."""
+        if not NOTICE:
+            return ()
+        links = [A(l["label"], href=l["href"], target="_blank", rel="noopener", cls="mojoui-notice-link") for l in NOTICE.get("links", [])]
+        return (Dialog(H2(NOTICE.get("title", ""), cls="text headline", id="mojoui-notice-title"), *[P(t, cls="text") for t in NOTICE.get("body", [])],
+                       Div(*links, cls="mojoui-notice-links") if links else "",
+                       Form(Button(NOTICE.get("button", "Continue"), type="submit", cls="mojoui-notice-go", autofocus=True), method="dialog"),
+                       id="mojoui-notice", cls="mojoui-notice", aria_labelledby="mojoui-notice-title"),)
+
     def busy_page(words):
         return (Title("Busy"), Main(Div(H2("Busy right now", cls="text headline"), P(words, cls="text"),
                                         A("Try again", href="/", cls="button prominent"), cls="mojoui-busy-page"), id="mojoui-root"))
@@ -3011,7 +3026,8 @@ def make_app(module_dir):
             if "app-logo" in ICONS:  # (the app's mark as the tab's icon)
                 from urllib.parse import quote
                 icon = (Link(rel="icon", type="image/svg+xml", href="data:image/svg+xml," + quote(ICONS["app-logo"])),)
-            return Title(mod.title(s.handle)), *icon, *root(s, sid), cmds_mark(s), *skin(s), *(dev_state["tags"] if DEV else ())
+            return (Title(mod.title(s.handle)), *icon, *root(s, sid), cmds_mark(s), *skin(s), *notice_tags(),
+                    *(dev_state["tags"] if DEV else ()))
 
     def skin(s, oob=False):
         """The app's theme on the page (D-260): its body classes, its palette as CSS variables, and its style sheet; the

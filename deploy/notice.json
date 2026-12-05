@@ -1,0 +1,13 @@
+{
+  "title": "A small sample, on a shared CPU",
+  "body": [
+    "This web copy holds 5,000 of DROID's 63,344 robot runs, with their telemetry, video and the paper, all linked. It runs on a shared server with no graphics card, so a few steps take a second or more.",
+    "The idea is the same at any size: click a run, see its video and sensor log move together, and ask questions in plain words.",
+    "Download omxplorer to run the full set on your own GPU, where the same steps answer in milliseconds."
+  ],
+  "links": [
+    {"label": "Download for Linux", "href": "https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app"},
+    {"label": "Watch it on a GPU", "href": "https://omxlabs.tech/#search"}
+  ],
+  "button": "Start exploring"
+}

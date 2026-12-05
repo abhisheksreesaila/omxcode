@@ -36,6 +36,8 @@ COPY --from=build /app/mojoui/hosts/pairing.py /app/mojoui/hosts/pairing.py
 COPY --from=build /app/mojoui/hosts/static /app/mojoui/hosts/static
 COPY --from=build /app/mojoui/pack_pdf.py /app/mojoui/pack_pdf.py
 COPY --from=build /app/scripts/web-start /app/scripts/web-start
+# the note before the app (MOJOUI_NOTICE: a sample, on a CPU; the download runs the full set on a GPU)
+COPY --from=build /app/deploy/notice.json /app/deploy/notice.json
 COPY --from=build /app/build/omxplorer/web /app/build/omxplorer/web
 # the module finds its Parquet codecs (libzstd, libsnappy) through build/codecs (scripts/mxlink.sh: links into the environment)
 COPY --from=build /app/build/codecs /app/build/codecs
@@ -49,6 +51,7 @@ RUN chmod -R a-w /app /data && mkdir -p /tmp/omxcode /tmp/home && chown omx /tmp
 WORKDIR /app
 USER 10001
 ENV MOJOUI_PUBLIC=1 \
+    MOJOUI_NOTICE=/app/deploy/notice.json \
     OMX_STARTER=/data/robot \
     HOST=0.0.0.0 \
     HOME=/tmp/home \

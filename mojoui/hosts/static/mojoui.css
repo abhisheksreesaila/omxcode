@@ -208,3 +208,17 @@ button.tool.inline span, label.picker.tool.inline span { font-size: 12px; }
 @keyframes mojoui-morph-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes mojoui-morph-in { from { transform: scale(0.985); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { ::view-transition-old(root), ::view-transition-new(root) { animation: none; } }
+/* MOJOUI_NOTICE: the host's note before the app (a hosted copy says what it is). One opaque surface, one soft shadow. */
+.mojoui-notice { max-width: min(480px, calc(100vw - 32px)); padding: 28px; border: 0; border-radius: 16px; color: inherit;
+  background: light-dark(#fff, #2c2c2e); box-shadow: 0 12px 40px rgba(16,24,40,.22), 0 0 0 1px var(--line, rgba(0,0,0,.08)); }
+.mojoui-notice::backdrop { background: rgba(10,12,16,.45); }
+.mojoui-notice[open] { display: flex; flex-direction: column; gap: 12px; animation: mojoui-notice-in 380ms cubic-bezier(.2,.9,.25,1.15); }
+.mojoui-notice h2 { margin: 0; }
+.mojoui-notice p { margin: 0; line-height: 1.5; }
+.mojoui-notice-links { display: flex; flex-wrap: wrap; gap: 16px; }
+.mojoui-notice-link { color: var(--o-accent, var(--accent, #2f7d6d)); font-weight: 600; text-decoration: none; }
+body dialog.mojoui-notice button.mojoui-notice-go { margin-top: 6px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;
+  cursor: pointer; color: var(--l-on-accent, light-dark(#fff, #0b0d10)); background: var(--o-accent, var(--accent, #2f7d6d)); }
+.mojoui-notice form { display: flex; justify-content: flex-end; margin: 0; }
+@keyframes mojoui-notice-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mojoui-notice[open] { animation: none; } }

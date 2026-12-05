@@ -72,19 +72,74 @@ def copy(src, dst):
     return True
 
 
+def sample(src, dst, runs):
+    """The hosted copy's small set (owner, 2026-12-04: a few thousand runs show the idea; a shared CPU lags on 63,344): every
+    run the story names (the featured drop and its bench, the regrasped failures with clips, the runs near the speed limit),
+    then a fixed sample (seed 47) of the rest, the same share from each lab; telemetry keeps only those runs' rows. Returns
+    True when it wrote the files (once: a second run with the same --runs finds them)."""
+    import random
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    mark = dst / ".runs"
+    if mark.exists() and mark.read_text() == str(runs) and (dst / "fleet.csv").exists() and (dst / "telemetry.parquet").exists():
+        return False
+    with open(src / "fleet.csv", newline="") as f:
+        reader = csv.DictReader(f)
+        fields, rows = reader.fieldnames, list(reader)
+    truth = json.loads((src / "truth.json").read_text())
+    tel = pq.read_table(src / "telemetry.parquet")
+    fast = set(pc.unique(pc.filter(tel["episode"], pc.greater(tel["speed"], 1.5225))).to_pylist())
+    must = set(ROBOT_PICKED) | {truth["hero"]} | set(truth.get("regrasped_failures", [])[:200]) | fast
+    keep = {r["episode"] for r in rows if r["episode"] in must}
+    rest = [r for r in rows if r["episode"] not in keep]
+    random.Random(47).shuffle(rest)
+    want = max(0, runs - len(keep))
+    by_lab = {}
+    for r in rest:
+        by_lab.setdefault(r["lab"], []).append(r)
+    for lab, rs in by_lab.items():  # each lab keeps its share of the rest, so the pivot by lab reads like the full set
+        keep |= {r["episode"] for r in rs[: round(want * len(rs) / max(1, len(rest)))]}
+    for r in rest:  # rounding leaves a few short (or over): top up to exactly runs from the same shuffled order
+        if len(keep) >= runs:
+            break
+        keep.add(r["episode"])
+    for d in ("fleet.csv", "telemetry.parquet"):
+        if (dst / d).exists():
+            (dst / d).chmod(0o644)
+    with open(dst / "fleet.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(r for r in rows if r["episode"] in keep)
+    pq.write_table(tel.filter(pc.is_in(tel["episode"], value_set=pa_array(sorted(keep)))), dst / "telemetry.parquet", compression="zstd")
+    for d in ("fleet.csv", "telemetry.parquet"):
+        (dst / d).chmod(0o444)
+    mark.write_text(str(runs))
+    return True
+
+
+def pa_array(values):
+    import pyarrow as pa
+    return pa.array(values, pa.string())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="src", required=True)
     ap.add_argument("--to", dest="dst", required=True)
     ap.add_argument("--clips", choices=["all", "story"], default="all")
     ap.add_argument("--width", type=int, default=480)
+    ap.add_argument("--runs", type=int, default=0, help="keep this many runs (0: all): the story's runs, then a fixed sample across labs")
     a = ap.parse_args()
     src, dst = Path(a.src).resolve(), Path(a.dst)
     t0 = time.time()
     for d in (dst, dst / "clips", dst / "paper"):
         d.mkdir(parents=True, exist_ok=True)
         d.chmod(0o755)
-    made = [f for f in ("fleet.csv", "telemetry.parquet", "limits.csv", "ATTRIBUTION.txt") if copy(src / f, dst / f)]
+    made = [f for f in ("limits.csv", "ATTRIBUTION.txt") if copy(src / f, dst / f)]
+    if a.runs:
+        made += ["fleet.csv", "telemetry.parquet"] if sample(src, dst, a.runs) else []
+    else:
+        made += [f for f in ("fleet.csv", "telemetry.parquet") if copy(src / f, dst / f)]
     made += [f"paper/{p.name}" for p in sorted((src / "paper").glob("*.pdf")) if copy(p, dst / "paper" / p.name)]
     rows = list(csv.DictReader(open(dst / "fleet.csv")))
     wanted = sorted({r["clip"] for r in rows if r["clip"]})
@@ -102,7 +157,7 @@ def main():
     (dst / "story.json").chmod(0o444)
     manifest = {"from": str(src), "clips": a.clips, "width": a.width, "files": {}}
     for p in sorted(dst.rglob("*")):
-        if p.is_file() and p.name != "manifest.json":
+        if p.is_file() and p.name != "manifest.json" and not p.name.startswith("."):
             manifest["files"][str(p.relative_to(dst))] = p.stat().st_size
     m = dst / "manifest.json"
     if m.exists():
