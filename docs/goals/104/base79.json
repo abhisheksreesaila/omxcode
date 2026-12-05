@@ -1,0 +1,64 @@
+{
+ "rev": "f8a6d2ce",
+ "verdicts": {
+  "m1": [
+   "BLOCKED",
+   "Linux: 19 lines, worst 0.00 device px, no .notdef, crisp 1.00; Mac BLOCKED (the Mac (bhoomijaprasad@100.76.9.101) isn't reachable)"
+  ],
+  "m2": [
+   "PASS",
+   "boxes \u2264 2.0px, fills \u2264 4 levels, SSIM page-sidebar 0.976, page 0.985, page-sidebar-night 0.975, page-sidebar-crayon 0.977; build/g79/<screen>-compare.png"
+  ],
+  "m3": [
+   "FAIL",
+   "settings: 1/78 boxes (.sw-item:Plugins3 on missing) (SSIM: canvas 0.993, mindmap 0.991, search 0.989, island-card 0.986, settings 0.985)"
+  ],
+  "m4": [
+   "PASS",
+   "28 steps, worst SSIM 0.965 (step 9), saved notes equal through the web API"
+  ]
+ },
+ "m2": {
+  "page-sidebar": 0.9761,
+  "page": 0.9849,
+  "page-sidebar-night": 0.9752,
+  "page-sidebar-crayon": 0.9768
+ },
+ "m3": {
+  "canvas": 0.9928,
+  "mindmap": 0.9914,
+  "search": 0.989,
+  "island-card": 0.9863,
+  "settings": 0.9854
+ },
+ "m4": {
+  "0": 0.979,
+  "1": 0.788,
+  "2": 0.902,
+  "3": 0.97,
+  "4": 0.709,
+  "5": 0.855,
+  "6": 0.911,
+  "7": 0.93,
+  "8": 0.779,
+  "9": 0.953,
+  "10": 0.938,
+  "11": 0.966,
+  "12": 0.949,
+  "13": 0.957,
+  "14": 0.94,
+  "15": 0.961,
+  "16": 0.953,
+  "17": 0.976,
+  "18": 0.757,
+  "19": 0.995,
+  "20": 0.945,
+  "21": 0.968,
+  "22": 0.844,
+  "23": 0.926,
+  "24": 0.843,
+  "25": 0.978,
+  "26": 0.993,
+  "27": 0.985
+ }
+}
