@@ -107,8 +107,8 @@ if __name__ == "__main__":
 CROPS = {  # name: (picture in build/g104/look/<tag>/, box in its device px); shown 2× nearest, so pixels can be seen
     "pnote-mac": ("pnote-mac.png", (390, 230, 1010, 530)),
     "grid-mac": ("grid-mac-cpu.png", (0, 0, 620, 140)),
-    "pnote-linux": ("pnote-linux.png", (300, 180, 800, 420)),
-    "pnote-night-linux": ("pnote-night-linux.png", (300, 180, 800, 420)),
+    "pnote-linux": ("pnote-linux.png", (620, 480, 1120, 720)),  # (body text, dark on paper)
+    "pnote-night-linux": ("pnote-night-linux.png", (40, 300, 540, 540)),  # (the night sidebar: light on dark)
     "grid-linux": ("grid-linux.png", (0, 0, 500, 120)),
 }
 

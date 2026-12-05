@@ -27,7 +27,7 @@ from std.os import getenv
 from mojoui.shared import get_shared, put_shared
 from mojoui import libc
 from mojoui.canvas import Surface
-from mojoui.maskgamma import gamma, lum_row
+from mojoui.maskgamma import gamma_address, gamma_at, lum_row
 
 comptime SLOT_FONTS = 230  # mojoui.shared slot: the process's FontEngine
 comptime FT_LOAD_RENDER = 4
@@ -458,6 +458,7 @@ struct FontEngine(Movable):
     var shape_ns: Int
     var trace: Bool  # FONTTEXT_TRACE=1: each CoreText run's font and advances (diagnosis)
     var mac_raster: String  # (goal 104) the Mac's glyph coverage: "skia" (Chrome's way, D-10404) or "plain" (FONTTEXT_MAC_RASTER)
+    var gamma_addr: Int  # (goal 104) mojoui.maskgamma's tables (looked up once: the lookup reads the environment)
     var subpixel: Bool  # (goal 104) glyphs on quarter device pixels (the Mac, as Chrome there) or whole ones (Linux, as Chromium there)
     var debug: Bool  # FONTTEXT_DEBUG, read once
     # the Mac: CoreText, CoreGraphics, CoreFoundation (by address, dlopen'd as on Linux)
@@ -473,6 +474,7 @@ struct FontEngine(Movable):
     var error: String
 
     def __init__(out self):
+        self.gamma_addr = gamma_address()
         self.ft_lib = 0
         self.FT_New_Face = 0
         self.FT_Set_Char_Size = 0
@@ -543,7 +545,7 @@ struct FontEngine(Movable):
         self.trace = getenv("FONTTEXT_TRACE") == "1"
         self.mac_raster = getenv("FONTTEXT_MAC_RASTER", "skia")
         var sp = getenv("FONTTEXT_SUBPIXEL", "")
-        self.subpixel = (sp == "1") if sp != "" else CompilationTarget.is_macos()
+        self.subpixel = CompilationTarget.is_macos() and (sp != "0")  # (only the Mac's builds draw quarters, D-10413)
         self.image_dev = List[Float64]()
         self.styles_seen = Dict[String, Bool]()
         self.img_n = 0
@@ -2179,15 +2181,20 @@ def draw_run(mut s: Surface, run: Run, x: Float64, baseline: Float64, k: Float64
     var e = engine()
     var size_dev = run.size * k
     var by = Int(baseline + 0.5) if baseline >= 0 else Int(baseline - 0.5)
-    var gt = gamma()  # (goal 104: coverage through Skia's pre-blend for this colour, as Chromium draws text)
+    var gt = gamma_at(e[].gamma_addr)  # (goal 104: coverage through Skia's pre-blend for this colour, as Chromium draws text)
     var lut = gt[].bytes.unsafe_ptr().unsafe_offset(lum_row(color) * 256)
     var quarter = e[].subpixel
     for g in run.glyphs:
         var gx = x + g.x * k
-        var sp = glyph_place(gx, quarter)
-        var px = sp[0]
+        var px = Int(gx + 0.5) if gx >= 0 else Int(gx - 0.5)  # (whole pixels on Linux; the call only where quarters are)
+        var qx = 0
+        comptime if CompilationTarget.is_macos():  # (quarters exist only on the Mac: FontEngine.subpixel)
+            if quarter:
+                var sp = glyph_place(gx, True)
+                px = sp[0]
+                qx = sp[1]
         var py = by - (Int(g.y * k + 0.5) if g.y >= 0 else Int(g.y * k - 0.5))
-        var ii = e[].image(g.inst, g.gid, size_dev, sp[1])
+        var ii = e[].image(g.inst, g.gid, size_dev, qx)
         ref img = e[].images[ii]
         if img.w == 0:
             continue

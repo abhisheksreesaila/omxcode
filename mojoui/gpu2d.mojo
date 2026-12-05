@@ -79,7 +79,7 @@ from mojoui.canvas import Surface
 from mojoui.draw import blend
 from mojoui.text import Font, Face, LEFT, CENTRE, RIGHT
 from mojoui.shadow import shadow_alpha, shadow_reach, shadow_columns, shadow_row, shadow_at
-from mojoui.fonttext import engine as font_engine, shape as ft_shape, run_in as ft_run_in, run_x, GlyphImage, TextStyle, FontEngine, glyph_place
+from mojoui.fonttext import engine as font_engine, shape as ft_shape, run_in as ft_run_in, run_x, GlyphImage, TextStyle, FontEngine
 from mojoui.shared import get_shared, put_shared
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
@@ -89,7 +89,8 @@ from std.sys.info import num_logical_cores
 from mojoui import libc
 from mojoui.scene import Scene, OP_RECT, OP_CIRCLE, OP_LINE, OP_TEXT, OP_FILL, OP_CLIP, OP_UNCLIP, OP_IMAGE, OP_POLY, OP_RUN, OP_STROKE, OP_SHADOW, OP_CRISP, crisp_span, crisp_hole, crisp_line
 from mojoui.bitmap import Bitmap, Sampler, make_bitmap, ready
-from mojoui.maskgamma import gamma, lum_row, GAMMA_ROWS
+from std.sys import CompilationTarget
+from mojoui.maskgamma import gamma_address, gamma_at, lum_row, GAMMA_ROWS
 
 comptime PIPE_QUAD = 0
 comptime PIPE_GLYPH = 1
@@ -312,6 +313,7 @@ struct GlyphAtlas(Movable):
     var face_y: List[Int]
     var dyn_y0: Int  # the first of the DYN_ROWS rows kept for fonttext's glyphs (GlyphPages)
     var lut_y0: Int  # (goal 104) the first of the GAMMA_ROWS rows holding mojoui.maskgamma's tables (256 bytes each)
+    var gamma_on: Bool  # (goal 104) the tables are on (looked up once: the lookup reads the environment)
 
     def __init__(out self, font: Font):
         var w = max(max(max(font.regular.width, font.medium.width), max(font.display.width, font.mono.width)), font.mono_bold.width)
@@ -327,7 +329,8 @@ struct GlyphAtlas(Movable):
         self.lut_y0 = y + DYN_ROWS
         self.height = self.lut_y0 + GAMMA_ROWS
         self.bytes = List[UInt8](length=self.width * self.height, fill=0)
-        var gt = gamma()
+        var gt = gamma_at(gamma_address())
+        self.gamma_on = gt[].on
         for r in range(GAMMA_ROWS):
             for i in range(256):
                 self.bytes[(self.lut_y0 + r) * self.width + i] = gt[].bytes[r * 256 + i]
@@ -542,6 +545,32 @@ def _segment_meets(x0: Float64, y0: Float64, x1: Float64, y1: Float64, hw: Float
     var mid = (0.5 * (r0 + r2) - x0) * nx + (0.5 * (r1 + r3) - y0) * ny
     var half = 0.5 * ((r2 - r0) * abs(nx) + (r3 - r1) * abs(ny))
     return abs(mid) <= half + hw
+
+
+@no_inline
+def _crisp_snap(kind: Int, a0: Float64, b0: Float64, c0: Float64, d0: Float64, e: Float64, hole0: Float64, tk: Float64, tx: Float64,
+                ty: Float64) -> Tuple[Bool, Float64, Float64, Float64, Float64, Float64]:
+    """(goal 104, Scene.crisp) An op's numbers on whole device px: a rect (and its hole: a border) or an axis-aligned
+    line as a box (True). Out of line: fill_layers' loop pays only the `if crisp`."""
+    var a = a0
+    var b = b0
+    var c = c0
+    var d = d0
+    var hole = hole0
+    if kind == OP_RECT:
+        var u = crisp_span(a, c, tk, tx)
+        var v = crisp_span(b, d, tk, ty)
+        a = u[0]
+        c = u[1]
+        b = v[0]
+        d = v[1]
+        hole = crisp_hole(hole, c, d, tk)
+        return (False, a, b, c, d, hole)
+    if kind == OP_LINE:
+        var bx = crisp_line(a, b, c, d, e, tk, tx, ty)
+        if bx[0]:
+            return (True, bx[1], bx[2], bx[3], bx[4], hole)
+    return (False, a, b, c, d, hole)
 
 
 def _glyphs(mut out: List[Float32], face: Face, ox: Int, oy: Int, text: String, x: Float64, baseline: Float64, size: Float64,
@@ -804,7 +833,7 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
     var styles = List[TextStyle]()  # (the frame's first few styles: a card's label, number and note alternate)
     var st = TextStyle("", 0, False, 0)  # (the last run's style: made again only when the next one's differs)
     var pg = atlas.pages()  # (goal 80: no registry lookup per build, let alone per text op)
-    var gamma_on = gamma()[].on  # (goal 104: glyphs carry their pre-blend table)
+    var gamma_on = atlas.gamma_on  # (goal 104: glyphs carry their pre-blend table)
     if pg[].fonts == 0:
         pg[].fonts = Int(font_engine())
     var eng = Pointer[FontEngine, MutUntrackedOrigin](unsafe_from_address=pg[].fonts)
@@ -851,16 +880,22 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
         var o0 = span[0] + (skip_ops if layer == first else 0)
         var count = len(only) if subset else span[1] - o0
         var crisp = False  # (goal 104) Scene.crisp, read from every op before this one in the layer (skipped ones too)
-        var crisp_seen = span[0]
+        var crisp_seen = span[0]  # (a tile's subset skips ops, so it scans up to each op it draws; a layer read whole sees
+        if not subset:  # every op itself, after the ops skip_ops leaves out: no scan per op, which the race measured)
+            for so in range(span[0], o0):
+                if Int(scene.kinds[so]) == OP_CRISP:
+                    crisp = scene.nums[so * 6] > 0
         for oi in range(count):
             var op = span[0] + only[oi] if subset else o0 + oi
             var kind = Int(scene.kinds[op])
             var base = op * 6
-            while crisp_seen < op:
-                if Int(scene.kinds[crisp_seen]) == OP_CRISP:
-                    crisp = scene.nums[crisp_seen * 6] > 0
-                crisp_seen += 1
+            if subset:
+                while crisp_seen < op:
+                    if Int(scene.kinds[crisp_seen]) == OP_CRISP:
+                        crisp = scene.nums[crisp_seen * 6] > 0
+                    crisp_seen += 1
             if kind == OP_CRISP:
+                crisp = scene.nums[base] > 0
                 continue
             if kind == OP_CLIP or kind == OP_UNCLIP:
                 _clip_op(clips, scene, op, tx, ty, tk)
@@ -907,21 +942,15 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
             var d = Float64(scene.nums[base + 3])
             var e = Float64(scene.nums[base + 4])
             var crisp_box = False  # (an axis-aligned line drawn as a box on whole px)
-            if crisp and kind == OP_RECT:
-                var u = crisp_span(a, c, tk, tx)
-                var v = crisp_span(b, d, tk, ty)
-                a = u[0]
-                c = u[1]
-                b = v[0]
-                d = v[1]
-            elif crisp and kind == OP_LINE:
-                var bx = crisp_line(a, b, c, d, e, tk, tx, ty)
-                if bx[0]:
-                    crisp_box = True
-                    a = bx[1]
-                    b = bx[2]
-                    c = bx[3]
-                    d = bx[4]
+            var crisp_hl = 0.0  # (a crisp rect's hole, in whole device px)
+            if crisp:  # (goal 104: one call, kept out of line, so the loop stays the size it was: D-10413)
+                var sn = _crisp_snap(kind, a, b, c, d, e, Float64(scene.nums[base + 5]), tk, tx, ty)
+                crisp_box = sn[0]
+                a = sn[1]
+                b = sn[2]
+                c = sn[3]
+                d = sn[4]
+                crisp_hl = sn[5]
             var pipe = PIPE_QUAD
             var mode = BLEND_OVER
             var before: Int
@@ -985,11 +1014,16 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                     if cull_on and (xl + g.x - reach > rx1 or xl + g.x + reach < rx0):
                         continue
                     var gx = (xl + g.x) * tk + tx
-                    var sp = glyph_place(gx, quarter)  # (goal 104: quarter pixels on the Mac, whole ones on Linux)
-                    var px = sp[0]
+                    var px = Int(gx + 0.5) if gx >= 0 else Int(gx - 0.5)  # (whole pixels on Linux, as Chromium there)
+                    var qx = 0
+                    comptime if CompilationTarget.is_macos():  # (goal 104: quarter pixels on the Mac only, fonttext.glyph_place's
+                        if quarter:  # rule written out; Linux's loop is the base's: a call here cost the race ~20 %, a branch
+                            var q = gx + 0.125  # Linux never takes ~5 % on its text scenes, D-10413)
+                            px = Int(q) if q >= 0 or Float64(Int(q)) == q else Int(q) - 1
+                            qx = min(3, Int((q - Float64(px)) * 4))
                     var gy = g.y * tk
                     var py = by - (Int(gy + 0.5) if gy >= 0 else Int(gy - 0.5))
-                    var ii = eng[].image(g.inst, g.gid, size_dev, sp[1])
+                    var ii = eng[].image(g.inst, g.gid, size_dev, qx)
                     ref im = eng[].images[ii]
                     var iw = im.w
                     if iw == 0:
@@ -1144,9 +1178,7 @@ def fill_layers(mut f: Frame2D, scene: Scene, atlas: GlyphAtlas, font: Font, fir
                 before = len(f.quads) // QUAD_FLOATS
                 added = 1
                 if kind == OP_RECT:
-                    var hole = Float64(scene.nums[op * 6 + 5])
-                    if crisp:
-                        hole = crisp_hole(hole, c, d, tk)
+                    var hole = crisp_hl if crisp else Float64(scene.nums[op * 6 + 5])
                     if hole < 0:  # (D-8021) the bottom-right corner's own radius: three boxes cut along pixels that meet exactly
                         var bx = a + c + hole
                         var by = b + d + hole

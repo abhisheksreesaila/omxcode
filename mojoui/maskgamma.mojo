@@ -114,8 +114,9 @@ def _identity() -> List[UInt8]:
     return out^
 
 
-def gamma() -> Pointer[GammaTables, MutUntrackedOrigin]:
-    """The process's tables (made once)."""
+def gamma_address() -> Int:
+    """Where the process's tables are (made once). The lookup reads the environment and parses it (mojoui.shared): a
+    per-frame or per-draw caller keeps the address (GlyphAtlas, FontEngine, text.Face do) and uses gamma_at."""
     var at = get_shared(SLOT_GAMMA)
     if at == 0:
         var p = alloc(Layout[GammaTables].single())
@@ -123,7 +124,17 @@ def gamma() -> Pointer[GammaTables, MutUntrackedOrigin]:
         ptr.unsafe_write(GammaTables())
         at = Int(ptr)
         put_shared(SLOT_GAMMA, at)
-    return Pointer[GammaTables, MutUntrackedOrigin](unsafe_from_address=at)
+    return at
+
+
+@always_inline
+def gamma_at(addr: Int) -> Pointer[GammaTables, MutUntrackedOrigin]:
+    return Pointer[GammaTables, MutUntrackedOrigin](unsafe_from_address=addr)
+
+
+def gamma() -> Pointer[GammaTables, MutUntrackedOrigin]:
+    """The process's tables (made once; one environment lookup a call: keep gamma_address() where it runs often)."""
+    return gamma_at(gamma_address())
 
 
 def lum_row(color: UInt32) -> Int:

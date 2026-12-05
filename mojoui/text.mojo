@@ -6,7 +6,7 @@
 #   var w = font.measure("Revenue", 13 * surface.scale)
 
 from mojoui.canvas import Surface
-from mojoui.maskgamma import gamma, lum_row
+from mojoui.maskgamma import gamma_address, gamma_at, lum_row
 from mojoui.font_data import (
     REGULAR_SIZE, REGULAR_ASCENT, REGULAR_DESCENT, REGULAR_WIDTH, REGULAR_HEIGHT, REGULAR_TABLE, REGULAR_ATLAS,
     MEDIUM_SIZE, MEDIUM_ASCENT, MEDIUM_DESCENT, MEDIUM_WIDTH, MEDIUM_HEIGHT, MEDIUM_TABLE, MEDIUM_ATLAS,
@@ -86,8 +86,10 @@ struct Face(Movable):
     var codes: List[Int]
     var glyphs: List[Glyph]
     var ascii: List[Int]  # glyph index for codepoints 0–127 (-1: none)
+    var gamma_addr: Int  # (goal 104) mojoui.maskgamma's tables (looked up once: the lookup reads the environment)
 
     def __init__(out self, size: Int, ascent: Int, descent: Int, width: Int, table: String, atlas: String):
+        self.gamma_addr = gamma_address()
         self.size = Float64(size)
         self.ascent = Float64(ascent)
         self.descent = Float64(descent)
@@ -154,7 +156,7 @@ struct Face(Movable):
         var gr = Float64(Int((color >> 8) & 0xFF))
         var b = Float64(Int((color >> 16) & 0xFF))
         var alpha = Float64(Int((color >> 24) & 0xFF)) / 255.0
-        var gt = gamma()  # (goal 104) through Skia's pre-blend for this colour, as the GPU renderer's glyphs are (OP_TEXT)
+        var gt = gamma_at(self.gamma_addr)  # (goal 104) through Skia's pre-blend for this colour, as the GPU renderer's glyphs are (OP_TEXT)
         var grow = lum_row(color)
         var p = surface.pixels()
         var sub = 2 if s < 0.75 else 1  # supersample when shrinking, so thin strokes stay smooth
