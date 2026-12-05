@@ -8,7 +8,7 @@ from mojoui.canvas import Surface
 from mojoui.text import Font
 from mojoui.scene import Scene, SurfacePainter
 from mojoui.gpu2d import GlyphAtlas, Frame2D, build_batches, fill_layers, execute_cpu
-from mojoui.gpu2d_gl import GL2D
+from mojoui.gpu2d_gl import GL2D, headless_gl33
 from crisp_cases import scales, origins, WHITE, BLACK, size_of, crisp_scene, check_case, grey_pixels, widths, want_widths
 
 
@@ -76,6 +76,8 @@ def main() raises:
     var use_gl = getenv("CRISP_NO_GL") != "1"
     var gl = GL2D()
     if use_gl:
+        if headless_gl33() == 0:
+            raise Error("no headless GL 3.3 context (EGL device platform)")
         if not gl.start(False):
             raise Error("GL2D.start: " + gl.why)
         gl.upload_atlas(atlas)

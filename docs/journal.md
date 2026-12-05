@@ -2180,3 +2180,9 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - datagrid: crisp around its rules; test_datagrid, test_grid_keys, test_cellstyle pass.
 - M4 CPU tests: gpu2d, cull, scene, fonttext, textfast, text pass; glyphwarm passes as designed (make, then warm: checker fixed, D-10409); cpu_reference passes 38/38 with the new text look off (D-10410).
 - Neon review (12-01): NEEDS WORK, no design fault. Took every fix (D-10412). test_scene then failed on one pixel by one level: the Scene keeps Float32 positions, SurfacePainter used Float64, and the pre-blend's slope made the difference visible; fixed at the source (SurfacePainter rounds through Float32). test_cellstyle's italic lean was presence-counted and marginal at the base (9 vs > 8); weighted by ink it reads 11 with or without the pre-blend. CPU tests and the Mac's (crisp metal, Metal tests) pass again.
+
+## 2026-12-04 20:10 — goal 104: the GPU runs (M1 GL, M3 GL)
+- The GPU came free (owner stopped/let me stop omx-local's servers and the voice service; restarted after).
+- First try: corpus_gl and test_crisp's GL half failed "GL2D.start: no GL context current": both programs called GL2D.start without making a context (test_gpu2d_gl calls headless_gl33() first). Fixed in both; the renderer itself was untouched.
+- M1 PASS on all three paths: cpu, gpu2d (CPU executor) and GL each 7.201 vs the base's 22.201 (bar ≤ 11.1); every face and scale lower; no cell worse; ink off 0.92 % / 0.47 %. GL's 270 pictures equal the CPU executor's pixel for pixel (0 differing pixels).
+- M3 PASS: test_crisp with GL (30 cases × CPU executor, Scene.raster, SurfacePainter, GL), Metal on the M4 30 cases.

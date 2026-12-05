@@ -3,7 +3,7 @@
 from std.sys import argv
 from mojoui.text import Font
 from mojoui.gpu2d import GlyphAtlas, build_batches
-from mojoui.gpu2d_gl import GL2D
+from mojoui.gpu2d_gl import GL2D, headless_gl33
 from cells import read_cells, scene_of, save
 
 
@@ -11,6 +11,8 @@ def main() raises:
     var out = String(argv()[3])
     var font = Font()
     var atlas = GlyphAtlas(font)
+    if headless_gl33() == 0:
+        raise Error("no headless GL 3.3 context (EGL device platform)")
     var gl = GL2D()
     if not gl.start(False):
         raise Error("GL2D.start: " + gl.why)
