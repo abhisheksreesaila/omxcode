@@ -22,7 +22,8 @@ from mojoui.app import Event
 from mojoui.canvas import Surface
 from mojoui.charts import grouped
 from mojoui.datagrid import DataGrid, GRID_SELECTED, GRID_HEADER_DRAG, GRID_HEADER_DROP
-from mojoui.sheet import Sheet, TEXT
+from mojoui.links import Follow, LINK_TIME
+from mojoui.sheet import Sheet, TEXT, DECIMAL, FLOAT
 from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, SET_TO
@@ -91,6 +92,8 @@ struct TableCard(Movable):
     var action_icon: String
     var action_tag: String
     var action_tip: String
+    var _mono_col: Int    # cached column verified monotonic non-decreasing (-2 unchecked, -1 unsorted)
+    var _mono_edits: Int  # sheet.edits() when _mono_col was checked
 
     def __init__(out self, name: String, var sheet: Sheet, slot: Int, x: Int, y: Int, w: Int, h: Int, font: Font, pal: Palette):
         self.name = name
@@ -113,6 +116,8 @@ struct TableCard(Movable):
         self.action_icon = ""
         self.action_tag = ""
         self.action_tip = ""
+        self._mono_col = -2
+        self._mono_edits = -1
 
     def act_with(mut self, label: String, icon: String, tag: String, tip: String):
         """Its one quiet action (beside Export CSV): tables.acted says when it was tapped. Its card wants at least
@@ -127,6 +132,79 @@ struct TableCard(Movable):
         var rows = self.sheet.rows()
         var cols = self.sheet.columns()
         return grouped(rows) + (" row" if rows == 1 else " rows") + " · " + String(cols) + (" column" if cols == 1 else " columns")
+
+    def number_at(self, c: Int, row: Int) -> Float64:
+        """Column c at `row` as Float64 without formatting to text when numeric."""
+        var kind = self.sheet.kind(c)
+        if kind == FLOAT:
+            return Float64(from_bits=UInt64(self.sheet.value(c, row)))
+        if kind == DECIMAL:
+            var scale = 1.0
+            for _ in range(self.sheet.scale(c)):
+                scale *= 10.0
+            return Float64(self.sheet.value(c, row)) / scale
+        if kind != TEXT:
+            return Float64(self.sheet.value(c, row))
+        try:
+            return atof(self.sheet.plain_text(c, row))
+        except:
+            return 0.0
+
+    def _is_monotonic(mut self, c: Int) -> Bool:
+        if self._mono_edits == self.sheet.edits() and (self._mono_col == c or self._mono_col == -100 - c):
+            return self._mono_col == c
+        self._mono_edits = self.sheet.edits()
+        var n = self.sheet.rows()
+        var prev = -1e300
+        for r in range(n):
+            if not self.sheet.alive(r) or self.sheet.is_null(c, r):
+                self._mono_col = -100 - c
+                return False
+            var v = self.number_at(c, r)
+            if v < prev:
+                self._mono_col = -100 - c
+                return False
+            prev = v
+        self._mono_col = c
+        return True
+
+    def select_at_time(mut self, column: String, time: Float64) -> Int:
+        """Selects and reveals the alive row whose `column` is nearest `time` (0-based row, else -1). Never interrupts an
+        in-progress edit or block drag, uses O(log N) binary search once `column` is verified non-decreasing, and never sets
+        `TableCards.selected` so playhead updates stay non-reentrant."""
+        if self.grid.editing or self.grid.dragging:
+            return self.grid.cur_row
+        var c = self.sheet.index(column)
+        var n = self.sheet.rows()
+        if c < 0 or n == 0:
+            return -1
+        var best = -1
+        if n > 64 and self._is_monotonic(c):
+            var lo = 0
+            var hi = n - 1
+            while lo < hi:
+                var mid = (lo + hi) // 2
+                if self.number_at(c, mid) < time:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            best = lo
+            if lo > 0 and abs(self.number_at(c, lo - 1) - time) <= abs(self.number_at(c, lo) - time):
+                best = lo - 1
+        else:
+            var gap = 1e300
+            for r in range(n):
+                if not self.sheet.alive(r) or self.sheet.is_null(c, r):
+                    continue
+                var d = abs(self.number_at(c, r) - time)
+                if d < gap:
+                    gap = d
+                    best = r
+        var keep_col = self.grid.cur_col if self.grid.cur_col >= 0 else c
+        if best >= 0 and self.grid.cur_row != best:
+            self.grid.select(best, keep_col)
+            self.grid.reveal_cell(best, keep_col, self.sheet)
+        return best
 
 
 struct TableCards(Movable, Sized):
@@ -256,6 +334,22 @@ struct TableCards(Movable, Sized):
 
     def owns(self, message: Int) -> Bool:
         return self.msg_base <= message < self.msg_base + self.most * TABLE_MESSAGES
+
+    def follow_time(mut self, follows: List[Follow]) -> Int:
+        """Applies every `LINK_TIME` follow to its table card (`select_at_time`); how many cards moved to a new row."""
+        var moved = 0
+        for f in follows:
+            if f.kind != LINK_TIME:
+                continue
+            var k = self.find(f.table)
+            if k < 0:
+                k = self.find(f.card)
+            if k >= 0:
+                var prev = self.cards[k].grid.cur_row
+                var now = self.cards[k].select_at_time(f.column, f.time)
+                if now >= 0 and now != prev:
+                    moved += 1
+        return moved
 
     def add_to(self, mut catalog: Catalog, page_name: String = "") raises:
         """Every card's table as a SQL source, by its unique SQL name (sql_name_of; edits included)."""

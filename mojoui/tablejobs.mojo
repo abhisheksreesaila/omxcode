@@ -23,7 +23,7 @@ from std.time import sleep
 from mojoui.shared import environment, count_add, count_of
 from mojoui.clock import now_ns, trace_on
 from mojoui.charts import fixed, grouped
-from mojoui.csvio import read_table
+from mojoui.csvio import read_table, shared_import
 from mojoui.files import file_name, file_stem
 from mojoui.sheet import Sheet
 from mojoui.sheetjobs import stopped
@@ -139,17 +139,30 @@ struct QueryJob(JobBody):
     var called: String
     var pal: Palette
     var room: Int  # public: the bytes this answer may take (the answer budget, or what the visitor's tables leave); 0: no limit
+    var extra_paths: List[String]  # shared or starter table paths resolved off the UI thread when not already on the page
 
-    def __init__(out self, var names: List[String], var sheets: List[Sheet], text: String, called: String, pal: Palette, room: Int = 0):
+    def __init__(out self, var names: List[String], var sheets: List[Sheet], text: String, called: String, pal: Palette,
+                 room: Int = 0, var extra_paths: List[String] = []):
         self.names = names^
         self.sheets = sheets^
         self.text = text
         self.called = called
         self.pal = pal.copy()
         self.room = room
+        self.extra_paths = extra_paths^
 
     def run(mut self, ctl: JobCtl) raises -> Answer:
         var t0 = now_ns()
+        for p in self.extra_paths:
+            var sn = sql_name(file_stem(p))
+            if sn != "" and not (sn in self.names):
+                var sh = shared_import(p)
+                if sh:
+                    self.names.append(sn)
+                    self.sheets.append(Sheet(sh.value().table, False))
+                else:
+                    self.names.append(sn)
+                    self.sheets.append(Sheet(read_table(p, ctl).table, False))
         var catalog = Catalog()
         for i in range(len(self.sheets)):
             add_sheet(catalog, self.names[i], self.sheets[i].frame)
@@ -345,9 +358,9 @@ struct TableWork(Movable):
         self.file = start_ui_job(TableFileJob(path, pal))
         return True
 
-    def ask(mut self, tables: TableCards, text: String, page_name: String, page: Sheet, called: String, pal: Palette) -> Bool:
-        """Starts `text` (SQL) over every card's table and the page's own (`page` as `page_name`; "": left out); the
-        answer's card is named `called` (False: a query runs already)."""
+    def ask(mut self, tables: TableCards, text: String, page_name: String, page: Sheet, called: String, pal: Palette, extra_paths: List[String] = []) -> Bool:
+        """Starts `text` (SQL) over every card's table, the page's own (`page` as `page_name`), and any `extra_paths`
+        not yet on the page (resolved off the UI thread); the answer's card is named `called`."""
         if self.query:
             self.problem = "A query is running already"
             return False
@@ -371,6 +384,13 @@ struct TableWork(Movable):
                     for c in range(base.columns()):
                         if base.kind(c) == TEXT:
                             shared.append(Int(base.dictionary(c).unsafe_ptr()))
+            for p in extra_paths:
+                var sh = shared_import(p)
+                if sh:
+                    ref sbase = sh.value().table
+                    for c in range(sbase.columns()):
+                        if sbase.kind(c) == TEXT:
+                            shared.append(Int(sbase.dictionary(c).unsafe_ptr()))
             for k in range(len(tables)):
                 ref c = tables.cards[k]
                 if c.note == "a query":  # (round 5: kept answers by their real size, strings included)
@@ -395,7 +415,7 @@ struct TableWork(Movable):
         for k in range(len(tables)):
             names.append(tables.sql_name_of(k, page_sql))
             sheets.append(tables.cards[k].sheet.snapshot())
-        self.query = start_ui_job(QueryJob(names^, sheets^, text, called, pal, room))
+        self.query = start_ui_job(QueryJob(names^, sheets^, text, called, pal, room, extra_paths.copy()))
         self.query_t0 = now_ns()
         self.budget_hit = False
         return True

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guided Story Tour — Design Options</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: var(--font-sans, "Geist", system-ui, -apple-system, sans-serif); color: var(--foreground, #eef2f6); }
+  .wrap { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+
+  /* Top controls bar */
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: var(--radius, 12px); background: var(--card, #14181f); border: 1px solid var(--border, #262c36); }
+  .seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: 9px; background: var(--secondary, #1c222b); border: 1px solid var(--border, #2a313d); }
+  .seg button { border: 0; background: transparent; color: var(--muted-foreground, #9aa4b2); font: 500 12px/1 var(--font-sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 6px; cursor: pointer; transition: background 180ms cubic-bezier(.2,0,0,1), color 180ms; white-space: nowrap; }
+  .seg button.on { background: var(--primary, #34d399); color: #062117; font-weight: 600; }
+  .opt-note { font-size: 12.5px; line-height: 1.45; color: var(--muted-foreground, #a3adba); padding: 0 2px; }
+  .opt-note b { color: var(--foreground, #f1f5f9); font-weight: 600; }
+
+  /* Simulated omxplorer desktop / phone frame */
+  .stage-shell { display: flex; justify-content: center; width: 100%; }
+  .app-win { width: 100%; background: #0c0f14; color: #e8edf4; border: 1px solid #232a35; border-radius: 12px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.38); position: relative; display: flex; flex-direction: column; }
+  .app-win.phone { max-width: 376px; border-radius: 24px; border-width: 2px; }
+
+  /* App chrome (compact omxplorer header) */
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 7px 12px; background: #11161d; border-bottom: 1px solid #1e2530; font-size: 11.5px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -.01em; }
+  .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; }
+  .menu-tabs { display: flex; gap: 10px; color: #8a95a5; font-weight: 500; }
+  .menu-tabs span.on { color: #e8edf4; background: #1b222c; padding: 3px 8px; border-radius: 6px; }
+  .sample-pill { font: 500 10.5px/1 var(--font-mono, ui-monospace, monospace); color: #94a3b8; background: #171e27; border: 1px solid #26303f; padding: 4px 8px; border-radius: 6px; }
+  .sample-pill b { color: #34d399; font-weight: 600; }
+
+  /* Option B & C: Slim Top 4-Step Story Rail */
+  .story-rail { display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 12px; background: #0f151c; border-bottom: 1px solid #1f2937; }
+  .story-rail.show { display: flex; }
+  .rail-steps { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .rstep { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 6px; font-size: 11px; color: #7e8b9b; cursor: pointer; border: 1px solid transparent; background: transparent; font-family: inherit; }
+  .rstep i { font-style: normal; width: 16px; height: 16px; border-radius: 4px; display: inline-grid; place-items: center; font: 600 10px var(--font-mono, monospace); background: #1a222d; color: #8b98a9; }
+  .rstep.done { color: #a7f3d0; }
+  .rstep.done i { background: rgba(52,211,153,.16); color: #34d399; }
+  .rstep.cur { color: #f1f5f9; font-weight: 600; background: #162229; border-color: rgba(52,211,153,.45); }
+  .rstep.cur i { background: #34d399; color: #052016; }
+  .rail-arr { color: #475569; font-size: 10px; }
+  .rail-skip { border: 0; background: transparent; color: #8a95a5; font-size: 11px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Board workspace (square-ish tiles, hairline borders, Board tones DIM/LIFT) */
+  .board { padding: 10px; display: flex; flex-direction: column; gap: 8px; position: relative; min-height: 410px; }
+  .app-win.phone .board { min-height: 540px; padding: 8px; padding-bottom: 124px; }
+  .app-win.pad-bottom .board { padding-bottom: 112px; }
+
+  .tile { background: #121720; border: 1px solid #222a36; border-radius: 9px; overflow: hidden; transition: opacity 240ms cubic-bezier(.2,0,0,1), box-shadow 240ms cubic-bezier(.2,0,0,1), transform 240ms cubic-bezier(.2,0,0,1); }
+  .tile.dim { opacity: 0.46; }
+  .tile.lift { border-color: #34d399; box-shadow: 0 0 0 1px #34d399, 0 8px 24px rgba(0,0,0,.45); z-index: 2; }
+
+  .tile-hd { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: #161c27; border-bottom: 1px solid #202835; font-size: 11px; }
+  .tile-hd .ttl { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #e2e8f0; }
+  .tile-hd .sub { font: 500 10.5px var(--font-mono, monospace); color: #34d399; }
+  .tile-hd .meta { font: 500 10px var(--font-mono, monospace); color: #8492a6; }
+
+  /* Mini spreadsheet table */
+  table.grid { width: 100%; border-collapse: collapse; font: 400 11px/1.35 var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
+  table.grid th { text-align: left; padding: 5px 7px; color: #8795a7; font-weight: 500; background: #141a24; border-bottom: 1px solid #202836; white-space: nowrap; }
+  table.grid td { padding: 5px 7px; border-bottom: 1px solid #1a212d; color: #cbd5e1; white-space: nowrap; }
+  .app-win.phone table.grid td { padding: 10px 6px; } /* 44-48px touch rows on phone */
+  table.grid tr.clickable { cursor: pointer; }
+  table.grid tr.clickable:hover td { background: #182230; }
+  table.grid tr.sel td { background: rgba(52, 211, 153, 0.16); color: #f8fafc; font-weight: 500; }
+  table.grid tr.drop-row td { background: rgba(245, 158, 11, 0.18); color: #fef3c7; font-weight: 600; }
+  .tag-fail { color: #fbbf24; font-weight: 600; }
+  .tag-open { display: inline-block; padding: 1px 5px; border-radius: 4px; background: rgba(245,158,11,.22); color: #fcd34d; font-size: 10px; font-weight: 600; }
+  .tag-pinch { color: #6ee7b7; }
+  .tag-fall { color: #fbbf24; font-weight: 600; }
+
+  /* Side-by-side split row (Step 2, 3, 4) */
+  .split { display: grid; grid-template-columns: 45% 55%; gap: 8px; align-items: stretch; }
+  .app-win.phone .split { grid-template-columns: 1fr; }
+
+  /* Video player card */
+  .vid-box { position: relative; background: #07090d; aspect-ratio: 16 / 10; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .app-win.phone .vid-box { aspect-ratio: 16 / 9; }
+  .vid-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vid-badge { position: absolute; top: 7px; left: 7px; padding: 3px 7px; border-radius: 5px; background: rgba(10,14,20,.86); border: 1px solid rgba(255,255,255,.14); font: 600 10.5px var(--font-mono, monospace); color: #f8fafc; }
+  .vid-badge.warn { border-color: #f59e0b; color: #fde68a; }
+  .scrubber { padding: 6px 9px 8px; background: #131923; border-top: 1px solid #1f2734; }
+  .scrub-top { display: flex; justify-content: space-between; font: 500 10px var(--font-mono, monospace); color: #94a3b8; margin-bottom: 4px; }
+  .spark { position: relative; height: 22px; background: #0d1219; border: 1px solid #1e2634; border-radius: 5px; overflow: hidden; }
+  .spark svg { width: 100%; height: 100%; display: block; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+
+  /* Join pill between Fleet and Video+Telemetry */
+  .join-bar { display: flex; align-items: center; justify-content: center; gap: 8px; font: 500 10.5px var(--font-mono, monospace); color: #a7f3d0; padding: 3px 8px; background: rgba(52,211,153,.09); border: 1px solid rgba(52,211,153,.28); border-radius: 6px; }
+
+  /* Step 4 Conclusion Card */
+  .conclusion { background: #131b24; border: 1px solid #34d399; border-radius: 9px; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; box-shadow: 0 8px 26px rgba(0,0,0,.45); }
+  .conc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .conc-kicker { font: 600 10px var(--font-mono, monospace); text-transform: uppercase; letter-spacing: .07em; color: #34d399; }
+  .conc-title { font-size: 14.5px; font-weight: 600; color: #f8fafc; margin: 2px 0 0; letter-spacing: -.01em; }
+  .conc-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .app-win.phone .conc-kpis { grid-template-columns: 1fr; }
+  .kpi { background: #0e141c; border: 1px solid #222c3a; border-radius: 7px; padding: 7px 9px; }
+  .kpi .num { font: 600 16px/1.15 var(--font-sans, system-ui, sans-serif); font-variant-numeric: tabular-nums; color: #f8fafc; }
+  .kpi .num.em { color: #34d399; }
+  .kpi .num.am { color: #fbbf24; }
+  .kpi .lbl { font-size: 10.5px; color: #94a3b8; margin-top: 3px; line-height: 1.3; }
+  .conc-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding-top: 4px; border-top: 1px solid #1f2937; }
+
+  /* Option A / C: Bottom Stage Bar Coachmark */
+  .coach-bar { position: absolute; left: 12px; right: 12px; bottom: 10px; background: #171f2b; border: 1px solid #334155; border-radius: 11px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.6); z-index: 10; }
+  .app-win.phone .coach-bar { flex-direction: column; align-items: stretch; gap: 8px; left: 8px; right: 8px; bottom: 8px; }
+  .coach-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .dots { display: flex; gap: 4px; flex: none; }
+  .dots i { width: 7px; height: 7px; border-radius: 99px; background: #334155; display: block; transition: width 200ms cubic-bezier(.2,0,0,1), background 200ms; }
+  .dots i.on { width: 18px; background: #34d399; }
+  .dots i.done { background: rgba(52,211,153,.5); }
+  .coach-copy { font-size: 12px; line-height: 1.38; color: #e2e8f0; }
+  .coach-copy b { color: #ffffff; font-weight: 600; }
+  .coach-copy .hint { display: inline-block; margin-left: 6px; font: 500 10.5px var(--font-mono, monospace); color: #fcd34d; }
+  .coach-btns { display: flex; align-items: center; gap: 6px; flex: none; justify-content: flex-end; }
+
+  /* Option B: Anchored Floating Callout Coachmark */
+  .coach-anchored { background: #182230; border: 1px solid #34d399; border-radius: 10px; padding: 9px 11px; display: flex; align-items: center; justify-content: space-between; gap: 10px; box-shadow: 0 10px 26px rgba(0,0,0,.55); }
+  .app-win.phone .coach-anchored { flex-direction: column; align-items: stretch; }
+
+  /* omxqua buttons: ONE .fill per screen! */
+  .btn { border: 0; border-radius: 999px; padding: 7px 12px; font: 600 11.5px/1 var(--font-sans, system-ui, sans-serif); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .btn.fill { background: #34d399; color: #042015; }
+  .btn.tonal { background: #243040; color: #e2e8f0; border: 1px solid #334155; }
+  .btn.text { background: transparent; color: #94a3b8; padding: 6px 8px; font-weight: 500; }
+  .sql-drawer { display: none; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #0b0f15; border: 1px solid #1e293b; font: 400 10px/1.4 var(--font-mono, monospace); color: #93c5fd; }
+  .sql-drawer.open { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="controls">
+    <div class="seg" id="optSeg" aria-label="Design option">
+      <button class="on" onclick="setOpt('A')">Option A · Bottom Bar</button>
+      <button onclick="setOpt('B')">Option B · Top Rail + Callout</button>
+      <button onclick="setOpt('C')">Option C · Combined (Rail + Bottom Bar)</button>
+    </div>
+    <div class="seg" id="stepSeg" aria-label="Tour step">
+      <button onclick="setStep(1)">1 · Fleet</button>
+      <button onclick="setStep(2)">2 · Join</button>
+      <button class="on" onclick="setStep(3)">3 · 12.73s Drop</button>
+      <button onclick="setStep(4)">4 · Conclusion</button>
+    </div>
+    <div class="seg" id="devSeg" aria-label="Device">
+      <button class="on" onclick="setDev('desktop')">Desktop</button>
+      <button onclick="setDev('phone')">Phone 390</button>
+    </div>
+  </div>
+
+  <div class="opt-note" id="optDesc"></div>
+
+  <div class="stage-shell">
+    <div class="app-win pad-bottom" id="appWin">
+      <div class="topbar">
+        <div class="brand"><span class="brand-dot"></span><span>omxplorer</span><span style="color:#64748b;font-weight:400">· Why did the robot drop it?</span></div>
+        <div class="menu-tabs" id="menuTabs"><span class="on">Sheet</span><span>Report</span></div>
+        <div class="sample-pill"><b>5,000-run</b> CPU sample · 0-click start</div>
+      </div>
+
+      <!-- Top 4-step rail (Option B & C) -->
+      <div class="story-rail" id="storyRail">
+        <div class="rail-steps" id="railSteps"></div>
+        <button class="rail-skip" onclick="setStep(4)">Skip tour</button>
+      </div>
+
+      <div class="board" id="boardArea"></div>
+      <div id="bottomSlot"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const IMG_PINCH = "/home/abhisheksreesaila/.abode/home/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/a9464204-c6cf-450e-8283-2129da2acb95/f00118_frames/f00118_0533.jpg";
+const IMG_DROP  = "/home/abhisheksreesaila/.abode/home/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/a9464204-c6cf-450e-8283-2129da2acb95/f00118_frames/f00118_1273.jpg";
+
+const ROWS = [
+  { r: 81,  t: "5.33s",  g: "0.974", ev: "close", z: "0.117m", sp: "0.48", img: IMG_PINCH, pct: 33, label: "5.33s · Gripper pinches shirt (0.974)" },
+  { r: 190, t: "12.60s", g: "0.974", ev: "—",     z: "0.626m", sp: "0.25", img: IMG_DROP,  pct: 77, label: "12.60s · Holding above box rim (z=0.63m)" },
+  { r: 191, t: "12.67s", g: "0.974", ev: "—",     z: "0.627m", sp: "0.20", img: IMG_DROP,  pct: 78, label: "12.67s · Still holding 0.974 over rim" },
+  { r: 192, t: "12.73s", g: "0.965 ↓", ev: "opening", z: "0.629m", sp: "0.21", img: IMG_DROP, pct: 79, label: "12.73s · DROP STARTS — opens at z=0.629m!", drop: true },
+  { r: 193, t: "12.80s", g: "0.912 ↓", ev: "—",   z: "0.630m", sp: "0.21", img: IMG_DROP,  pct: 80, label: "12.80s · Shirt slipping over wall (0.912)" },
+  { r: 204, t: "13.53s", g: "0.070", ev: "open",  z: "0.621m", sp: "0.45", img: IMG_DROP,  pct: 84, label: "13.53s · Fully open (0.070) outside box" }
+];
+
+let state = { opt: 'A', step: 3, dev: 'desktop', selRow: 192, showSql: false };
+
+const STEP_META = {
+  1: {
+    short: "Import fleet",
+    title: "Step 1 · 5,000 robot runs loaded as a sheet",
+    body: "Every DROID episode is one row. Row <b>F00118</b> failed trying to place a peach shirt in the box — let's join its camera video and sensor log to see why.",
+    cta: "Next: Join video + telemetry →"
+  },
+  2: {
+    short: "Join video & sheet",
+    title: "Step 2 · Video + telemetry joined side by side",
+    body: "Joined <b>fleet.episode = telemetry.episode</b> across 1.38M sensor rows and linked their clocks (<b>t</b>). F00118's 244 sensor rows now sit right beside its video.",
+    cta: "Next: Jump to the drop (12.73s) →"
+  },
+  3: {
+    short: "Drop at 12.73s",
+    title: "Step 3 · Frozen at 12.73s — exact spreadsheet row highlighted",
+    body: "At <b>row 192 (t = 12.73s)</b>, <b>gripper</b> begins opening from <b>0.974 → 0.070</b> while height <b>pos_z = 0.629m</b> is still high above the box rim.",
+    hint: "↺ Click any row to scrub the video",
+    cta: "Next: Check all 5,000 runs →"
+  },
+  4: {
+    short: "Fleet conclusion",
+    title: "Step 4 · Root cause confirmed — and checked across the fleet",
+    body: "One query over all 1.38M rows shows <b>970 of 1,240 failures (78%)</b> lost grip, while <b>0 runs</b> exceeded the 2.175 rad/s joint speed limit.",
+    cta: "Explore freely"
+  }
+};
+
+const OPT_NOTES = {
+  A: "<b>Option A (Bottom Stage Bar):</b> Floating bottom Coachmark (Overlay) keeps full horizontal width for video + telemetry with zero card overlap; active card lights up with Board spotlight tone.",
+  B: "<b>Option B (Top 4-Step Rail + Anchored Callout):</b> Slim top stepper rail shows the whole 4-step arc (`Import → Join → 12.73s Drop → Conclusion`) at a glance, while the Coachmark sits directly beside the spotlighted card.",
+  C: "<b>Option C (Combined — Top Step Rail + Bottom Bar):</b> Top 4-step rail makes the story map obvious immediately, while the bottom bar keeps Next/Back in a single predictable spot on both laptop and phone."
+};
+
+function setOpt(o) { state.opt = o; sync(); }
+function setStep(s) { state.step = s; if (s === 2) state.selRow = 81; if (s === 3) state.selRow = 192; sync(); }
+function setDev(d) { state.dev = d; sync(); }
+function pickRow(r) { state.selRow = r; sync(); }
+function toggleSql() { state.showSql = !state.showSql; sync(); }
+
+function sync() {
+  document.querySelectorAll('#optSeg button').forEach((b, i) => b.classList.toggle('on', ['A','B','C'][i] === state.opt));
+  document.querySelectorAll('#stepSeg button').forEach((b, i) => b.classList.toggle('on', (i + 1) === state.step));
+  document.querySelectorAll('#devSeg button').forEach((b, i) => b.classList.toggle('on', ['desktop','phone'][i] === state.dev));
+  document.getElementById('optDesc').innerHTML = OPT_NOTES[state.opt];
+
+  const win = document.getElementById('appWin');
+  win.classList.toggle('phone', state.dev === 'phone');
+  const useBottom = (state.opt === 'A' || state.opt === 'C') && state.step < 4;
+  win.classList.toggle('pad-bottom', useBottom);
+  document.getElementById('menuTabs').style.display = state.dev === 'phone' ? 'none' : 'flex';
+
+  // Top rail
+  const rail = document.getElementById('storyRail');
+  rail.classList.toggle('show', state.opt === 'B' || state.opt === 'C');
+  document.getElementById('railSteps').innerHTML = [1,2,3,4].map(n => {
+    const cls = n === state.step ? 'rstep cur' : (n < state.step ? 'rstep done' : 'rstep');
+    return `<button class="${cls}" onclick="setStep(${n})"><i>${n < state.step ? '✓' : n}</i><span>${STEP_META[n].short}</span></button>` + (n < 4 ? '<span class="rail-arr">→</span>' : '');
+  }).join('');
+
+  renderBoard();
+}
+
+function coachButtonsHtml() {
+  const back = state.step > 1 ? `<button class="btn tonal" onclick="setStep(${state.step - 1})">← Back</button>` : `<button class="btn text" onclick="setStep(4)">Skip tour</button>`;
+  const sqlBtn = state.step >= 2 ? `<button class="btn text" onclick="toggleSql()">${state.showSql ? 'Hide SQL' : 'Show SQL'}</button>` : '';
+  const nextStep = state.step < 4 ? state.step + 1 : 1;
+  return `${sqlBtn}${back}<button class="btn fill" onclick="setStep(${nextStep})">${STEP_META[state.step].cta}</button>`;
+}
+
+function renderBoard() {
+  const s = state.step;
+  const activeRow = ROWS.find(x => x.r === state.selRow) || ROWS[3];
+  const board = document.getElementById('boardArea');
+  const bottom = document.getElementById('bottomSlot');
+  let html = '';
+
+  // Fleet table (full in Step 1, compact 2-row context strip in Steps 2-3, hidden on phone in Step 3-4 for space)
+  if (s === 1) {
+    html += `
+      <div class="tile lift">
+        <div class="tile-hd"><div class="ttl">fleet.csv <span class="sub">5,000 runs · 1,240 failures</span></div><div class="meta">DROID · 13 labs</div></div>
+        <table class="grid">
+          <thead><tr><th>episode</th><th>lab</th><th>outcome</th><th>duration</th><th>grasps</th><th>task</th></tr></thead>
+          <tbody>
+            <tr><td>F00128</td><td>AUTOLab</td><td class="tag-fail">failure</td><td>14.2s</td><td>2</td><td>Pick the clothes and put in box</td></tr>
+            <tr><td>F00119</td><td>AUTOLab</td><td class="tag-fail">failure</td><td>18.1s</td><td>1</td><td>Put the peach shirt in brown box</td></tr>
+            <tr class="sel"><td><b>F00118</b></td><td>AUTOLab</td><td class="tag-fail">failure</td><td>16.3s</td><td>1 (missed)</td><td><b>Place peach shirt &amp; towels inside brown box</b></td></tr>
+            <tr><td>F00124</td><td>AUTOLab</td><td class="tag-fail">failure</td><td>15.6s</td><td>2</td><td>Pick up the clothes from table</td></tr>
+            <tr><td>F02478</td><td>AUTOLab</td><td>success</td><td>11.9s</td><td>1</td><td>Put the strings in the blue box</td></tr>
+          </tbody>
+        </table>
+      </div>`;
+  } else if (state.dev === 'desktop' && s <= 3) {
+    html += `
+      <div class="tile dim">
+        <div class="tile-hd"><div class="ttl">fleet.csv <span class="sub">selected: F00118</span></div><div class="meta">5,000 runs · joined on episode</div></div>
+        <table class="grid">
+          <tbody>
+            <tr class="sel"><td><b>F00118</b></td><td>AUTOLab</td><td class="tag-fail">failure</td><td>duration 16.3s</td><td>Place the peach shirt and two yellow towels inside the brown box</td></tr>
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  if (s === 2) {
+    html += `<div class="join-bar">⇄ Linked <b>fleet.episode = telemetry.episode</b> (1,379,295 rows) · Clock synced <b>telemetry.t ~ video.t</b></div>`;
+  }
+
+  // Anchored coachmark in Option B (sits right beside the spotlighted evidence)
+  const anchoredHtml = state.opt === 'B' && s < 4 ? `
+    <div class="coach-anchored">
+      <div class="coach-copy"><b>${STEP_META[s].title}:</b> ${STEP_META[s].body} ${STEP_META[s].hint ? `<span class="hint">${STEP_META[s].hint}</span>` : ''}
+        <div class="sql-drawer ${state.showSql ? 'open' : ''}">SELECT t, gripper, gripper_event, pos_z, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t</div>
+      </div>
+      <div class="coach-btns">${coachButtonsHtml()}</div>
+    </div>` : '';
+
+  if (s === 1 && state.opt === 'B') html += anchoredHtml;
+
+  // Step 4 Conclusion Card on top!
+  if (s === 4) {
+    html += `
+      <div class="conclusion">
+        <div class="conc-head">
+          <div>
+            <div class="conc-kicker">✓ Investigation Conclusion · Computed across 5,000 runs (1,379,295 sensor rows)</div>
+            <div class="conc-title">F00118 pinched thin cloth (0.974) and opened early at 12.73s while still above the box rim (z = 0.629m).</div>
+          </div>
+        </div>
+        <div class="conc-kpis">
+          <div class="kpi"><div class="num am">12.73 s · Row 192</div><div class="lbl">Exact moment gripper opens (0.974 → 0.070) at height z = 0.63m</div></div>
+          <div class="kpi"><div class="num em">970 of 1,240 (78%)</div><div class="lbl">Fleet failures with grip loss (missed grasp or regrasp), incl. F00118</div></div>
+          <div class="kpi"><div class="num">0 runs (max 1.89)</div><div class="lbl">Hit the 2.175 rad/s Franka joint speed limit — ruled out speed</div></div>
+        </div>
+        <div class="sql-drawer ${state.showSql ? 'open' : ''}">SELECT COUNT(*) FROM fleet WHERE success = 0 AND (missed_grasp &gt; 0 OR regrasps &gt; 0) -- 970 of 1,240 (0.8s on CPU)</div>
+        <div class="conc-actions">
+          <div>
+            <button class="btn text" onclick="toggleSql()">${state.showSql ? 'Hide SQL' : 'Show SQL'}</button>
+            <button class="btn text" onclick="setStep(1)">↺ Restart tour</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn tonal">Download GPU app (all 63,344 runs)</button>
+            <button class="btn fill">Explore sheet freely →</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // Side-by-side Video + Episode Slice Spreadsheet (Steps 2, 3, 4)
+  if (s >= 2) {
+    const liftCls = s < 4 ? 'lift' : 'dim';
+    const rowsHtml = ROWS.map(row => {
+      const isSel = row.r === activeRow.r;
+      const cls = isSel ? (row.drop ? 'clickable drop-row' : 'clickable sel') : 'clickable';
+      const evCell = row.ev === 'opening' || row.ev === 'open' ? `<span class="tag-open">${row.ev}</span>` : row.ev;
+      return `<tr class="${cls}" onclick="pickRow(${row.r})"><td>${row.r}</td><td>${row.t}</td><td>${row.g}</td><td>${evCell}</td><td>${row.z}</td><td>${row.sp}</td></tr>`;
+    }).join('');
+
+    html += `
+      <div class="split">
+        <div class="tile ${liftCls}">
+          <div class="tile-hd"><div class="ttl">video · F00118.mp4</div><div class="meta">${s === 2 ? '05.33s / 16.27s' : activeRow.t + ' / 16.27s'}</div></div>
+          <div class="vid-box">
+            <img src="${activeRow.img}" alt="Robot camera frame">
+            <div class="vid-badge ${activeRow.drop ? 'warn' : ''}">${activeRow.label}</div>
+          </div>
+          <div class="scrubber">
+            <div class="scrub-top"><span>gripper trace (synced)</span><span>playhead ${activeRow.t}</span></div>
+            <div class="spark">
+              <svg viewBox="0 0 200 24" preserveAspectRatio="none">
+                <path d="M0 20 L55 20 L65 4 L156 4 L168 21 L200 21" fill="none" stroke="#34d399" stroke-width="2"/>
+              </svg>
+              <div class="playhead" style="left:${activeRow.pct}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tile ${liftCls}">
+          <div class="tile-hd"><div class="ttl">telemetry · F00118 <span class="sub">244 of 1.38M rows</span></div><div class="meta">click row ↔ seek video</div></div>
+          <table class="grid">
+            <thead><tr><th>#</th><th>t</th><th>gripper</th><th>event</th><th>pos_z</th><th>speed</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>`;
+
+    if (state.opt === 'B' && s < 4) html += anchoredHtml;
+  }
+
+  board.innerHTML = html;
+
+  // Bottom bar Coachmark (Option A & C, Steps 1-3)
+  if ((state.opt === 'A' || state.opt === 'C') && s < 4) {
+    const dots = [1,2,3,4].map(n => `<i class="${n === s ? 'on' : (n < s ? 'done' : '')}"></i>`).join('');
+    bottom.innerHTML = `
+      <div class="coach-bar">
+        <div class="coach-left">
+          <div class="dots">${dots}</div>
+          <div class="coach-copy"><b>${STEP_META[s].title}:</b> ${STEP_META[s].body} ${STEP_META[s].hint ? `<span class="hint">${STEP_META[s].hint}</span>` : ''}
+            <div class="sql-drawer ${state.showSql ? 'open' : ''}">SELECT t, gripper, gripper_event, pos_z, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t</div>
+          </div>
+        </div>
+        <div class="coach-btns">${coachButtonsHtml()}</div>
+      </div>`;
+  } else {
+    bottom.innerHTML = '';
+  }
+}
+
+sync();
+</script>
+</body>
+</html>

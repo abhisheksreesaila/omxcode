@@ -215,6 +215,13 @@ struct Selection(Copyable, Movable):
         self.names = List[String]()
         self.cells = List[String]()
 
+    @staticmethod
+    def at_time(card: String, time: Float64, column: String = "t") -> Selection:
+        """A playhead's moment on `card` (`time` in seconds): `Links.follow` maps it through every time link touching `card`."""
+        var s = Selection(card, card, -1, column, "")
+        s.time = time
+        return s^
+
     def with_row(var self, names: List[String], cells: List[String]) -> Selection:
         """The selection carrying its whole row: a key link on any of the row's columns follows (D-1261)."""
         self.names = names.copy()

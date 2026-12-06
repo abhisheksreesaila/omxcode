@@ -1,0 +1,63 @@
+# Plan: Guided Story Tour ("Why did the robot drop it?")
+
+Brief: `docs/briefs/guided-story-tour.md` (`Status: approved`)
+Glossary: `GLOSSARY.md`
+
+## Components first (`docs/components.md` lookup)
+
+| Component / Capability | Where | Linux (GTK) | Web | Mac | Status & Action |
+|---|---|---|---|---|---|
+| `Board` + `SET_TONES` (`DIM=1`, `LIFT=2`) | `mojoui/view.mojo`, `mojoui/boardlook.mojo` | ✅ | ✅ | 🔨 | Exists: dims un-spotlighted cards and rings/lifts the active card(s) |
+| `Overlay` (floating island over Board) | `mojoui/view.mojo` | ✅ | ✅ | 🔨 | Exists: hosts the floating `Coachmark` without stealing sidebar width |
+| `Starter` + `share_starter` | `mojoui/starter.mojo` | ✅ | ✅ | 🔨 | Extend (`🔨`): optional `steps` array in `story.json` (spotlight targets, seek time, question to run, copy); `share_starter()` shares columns for fast SQL |
+| `Links` (`LINK_TIME` ↔ `REACT_SELECT` / `REACT_SEEK`) + `TableCard.select_at_time` | `mojoui/links.mojo`, `mojoui/tablecard.mojo` | ❌ → ✅ | ❌ → ✅ | 🔨 | **Extend `Links` + `TableCard`**: `LINK_TIME` maps playhead `t` (using `scale` & `offset`) to `TableCard.select_at_time(col, target_t)` (0-based row `191` = displayed row `192` at `12.73 s`, non-reentrant so it never loops `follow_row`), while clicking a table row fires `REACT_SEEK` on the linked video |
+| `StarterPanel` (`Coachmark`, `StoryRail`, `ConclusionCard`, step chain) | `mojoui/starterpanel.mojo` | ❌ → ✅ | ❌ → ✅ | 🔨 | **New component retiring `docs/components.md` debt line 620**: extracts the starter story state machine out of `omxplorer` and adds progressive 4-step tour + `Coachmark` + `ConclusionCard` |
+| `MediaCards` + `Player` (`seek`, `pause`, lane) | `mojoui/mediacard.mojo`, `mojoui/player.mojo` | ✅ | ✅ | 🔨 | Exists: plays/seeks `F00118.mp4` to `12.73 s` and paints the 1-line gripper trace on the scrubber |
+
+## Tickets
+
+### F-001 · Design options artboard (Coachmark, Step 3 side-by-side, Step 4 Conclusion)
+- **Status:** `done`
+- **Goal:** Compare 3 distinct `omxqua` layout options (`Option A` Bottom Bar, `Option B` Top 4-Step Rail + Callout, `Option C` Combined Top Rail + Bottom Bar) across Steps 1–4 on Desktop (`1440×900` / `1280×800`) and Phone (`390×844`), and record the owner's pick in `docs/design/guided-story-tour.md` and `~/.claude/design-taste.md`.
+- **Checks:**
+  - [x] Interactive artboard saved at `design/guided-story-tour.html` and rendered inline
+  - [x] Owner selects `Option B` (Top 4-Step Story Rail + Anchored Callout)
+
+### F-002 · Framework components (`mojoui/links.mojo` time-row sync + `mojoui/starterpanel.mojo` retiring debt)
+- **Status:** `done`
+- **Goal:** Build and unit-test the reusable `mojoui/` components first:
+  1. Bidirectional `LINK_TIME` table sync in `mojoui/links.mojo` (respecting `scale` and `offset`) + `TableCard.select_at_time(col, t)` in `mojoui/tablecard.mojo` (selects & reveals nearest row without re-entering `follow_row`; human row click emits `REACT_SEEK`).
+  2. Extract starter story state + step tour into `mojoui/starterpanel.mojo` (`Coachmark`, optional `StoryRail`, `ConclusionCard`, collapsed `Show SQL`), retiring `Starter story` from `docs/components.md`'s debt table.
+  3. Extend `mojoui/starter.mojo` to parse `steps` from `story.json` while keeping existing starters backward-compatible.
+  4. Regenerate `docs/components.md` via `pixi run python scripts/components.py`.
+- **Checks:**
+  - [x] `tests/test_starterpanel.mojo` & `tests/test_links.mojo` (0-based row `191` / displayed row `192` selected at `12.73 s` with non-zero `offset` case too; row click seeks video; step transitions `1↔4`, `Skip`, `Restart`; live computed conclusion math on both 5k and 63k counts)
+  - [x] `scripts/components.py` clean (`StarterPanel` registered in `COMPOSITES`; `APP_LOCAL` `Starter story` retired in F-003 when `omxplorer` switches over)
+  - [x] Sonnet ticket review PASS
+
+### F-003 · Compose 4-step Guided Story in `omxplorer` + instant HTML load header
+- **Status:** `in_progress`
+- **Goal:** Wire `mojoui.starterpanel` and `LINK_TIME` row sync in `examples/omxplorer/app.mojo` and `mojoui/hosts/web.py`:
+  - 0-click entry into Step 1 when `OMX_STARTER` defines `steps` (remove double-gate `MOJOUI_NOTICE`; render instant HTML story header during initial load; warm engine query path in `App.init_shared()` with zero phantom sessions).
+  - Step 1: `fleet` (`F00118` selected, inspector closed).
+  - Step 2: run `story.json`'s Episode Slice query (`SELECT t, gripper, gripper_event, pos_z, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t`) via `run_question` → places `F00118` video (left) + 244-row `episode_telemetry` `TableCard` (right), links `episode_telemetry.t ~ episode.t +0`, compacts `fleet` at top, omits PDF and `track0`, applies `Board` `SET_TONES`.
+  - Step 3: play/seek to `12.73 s` and pause; `poll_media` / `PLAYER_SCRUB` drives `select_at_time` to highlight displayed row `192` (`0`-based `191`: `gripper = 0.965`, `pos_z = 0.629 m`), and clicking any row in `episode_telemetry` seeks the video.
+  - Step 4: run live grip-loss + speed-limit queries and pin `ConclusionCard` with computed counts (`970 / 1,240 = 78%`, `0` over `2.175 rad/s` on 5k sample) + `Explore freely`, `Download native GPU app`, `Restart tour`.
+- **Checks:**
+  - [ ] Headless GTK + Web Playwright check at `1440×900` and `1280×800` proves all 4 steps fit above the fold, Step 2 slice lands `< 200 ms`, Step 3 highlights displayed row `192` (`0`-based `191`), clicking row `81` seeks video to `5.33 s`, Step 4 computes `970` & `0`, zero page errors
+  - [ ] Unrelated apps (`todo`, `gallery`) pass `KEYS` check
+  - [ ] Sonnet ticket review PASS
+
+### F-004 · Starter repackage & local Docker proof
+- **Status:** `todo`
+- **Goal:** Update `scripts/starter.py` (`story.json` 4-step tour + Episode Slice & grip-loss SQL, no PDF required for tour), rebuild `build/starter/robot-small`, build `Dockerfile.web` locally, and run the Playwright check against the local container under 8 GB / 8 vCPU limits.
+- **Checks:**
+  - [ ] Local Docker container builds and passes all 4 guided tour steps + session-cap checks with zero page errors
+  - [ ] Sonnet ticket review PASS
+
+### F-005 · Deploy to `app.omxlabs.tech` & live verification (needs owner `go` before deploy)
+- **Status:** `todo`
+- **Goal:** Publish `starter-robot-small-2` release tar, deploy `omxplorer-web` on Railway without `MOJOUI_NOTICE`, and run live Playwright verification + screenshots on `https://app.omxlabs.tech`.
+- **Checks:**
+  - [ ] `https://app.omxlabs.tech/health` `200 OK`
+  - [ ] Live Playwright tour completes Steps 1–4 in `< 45 s` with verified screenshots

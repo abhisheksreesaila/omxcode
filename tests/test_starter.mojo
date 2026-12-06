@@ -60,4 +60,27 @@ def main() raises:
         refused = True
     assert_true(refused, "a story.json naming a file outside its folder was read")
     assert_equal(share_starter(""), 0)
+    assert_false(s.has_tour(), "legacy story.json without steps has_tour() == False")
+
+    write(dir + "/story.json", '{"title": "Guided", "sheet": "runs.csv", "tables": ["log.csv"], "hero": "E7", '
+          + '"download_url": "https://omxlabs.tech/#download", '
+          + '"questions": [{"name": "slice", "question": "E7 slice", "sql": "SELECT t, speed FROM log WHERE episode = \'E1\'"}], '
+          + '"steps": [{"label": "Import fleet", "headline": "500 runs", "body": "Row E7 failed.", "cta": "Join log →", "focus": ["table"]}, '
+          + '{"label": "Join log", "headline": "Joined", "body": "Linked.", "cta": "Freeze →", "question": "slice", "links": ["log.t ~ cam.t +0"], "seek": 0.1, "focus": ["video", "slice"]}]}')
+    var g = Starter.read(dir)
+    assert_true(g.has_tour(), "story.json with steps has_tour() == True")
+    assert_equal(len(g.steps), 2)
+    assert_equal(g.steps[0].label, "Import fleet")
+    assert_equal(g.steps[1].question, "slice")
+    assert_equal(g.steps[1].links[0], "log.t ~ cam.t +0")
+    assert_true(abs(g.steps[1].seek - 0.1) < 1e-9)
+    assert_equal(g.question_index("slice"), 0)
+    assert_equal(g.question_index("missing"), -1)
+    assert_equal(g.download_url, "https://omxlabs.tech/#download")
+    assert_equal(share_starter(dir), 2)  # warms COUNT(*) + step slice SQL
+
+    # Broken warm-up SQL in conclusion never aborts share_starter
+    write(dir + "/story.json", '{"title": "BadWarm", "sheet": "runs.csv", "tables": ["log.csv"], '
+          + '"conclusion": {"sql": "SELECT no_such_col FROM runs"}}')
+    assert_equal(share_starter(dir), 2)
     print("test_starter: ok (story.json read; its sheet and table shared once and read without their files; others read from disk; outside paths refused)")
