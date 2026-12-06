@@ -100,6 +100,15 @@ def main() raises:
     assert_equal(tables.cards[k].grid.cur_row, 80)
     assert_equal(tables.follow_time(olinks.follow(Selection.at_time("episode", 14.73))), 1)
     assert_equal(tables.cards[k].grid.cur_row, 191)
+
+    # Non-monotonic column fallback (> 64 rows, gripper dips at 191 & 203): falls back to linear scan accurately
+    var glinks = Links(7600)
+    _ = glinks.add(parse_link("episode_telemetry.gripper ~ episode.t +0"))
+    assert_equal(tables.follow_time(glinks.follow(Selection.at_time("episode", 0.07))), 1)
+    assert_equal(tables.cards[k].grid.cur_row, 203)
+    # Re-querying monotonic column `t` still hits binary search accurately
+    assert_equal(tables.follow_time(links.follow(Selection.at_time("episode", 12.7333))), 1)
+    assert_equal(tables.cards[k].grid.cur_row, 191)
     print("table-follow-time: ok")
 
     # 2. Starter story.json with data-driven conclusion + TableWork.ask(extra_paths)

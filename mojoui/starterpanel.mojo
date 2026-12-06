@@ -22,7 +22,7 @@ comptime STORY_DOCS = 3
 comptime STORY_READY = 4
 
 comptime STORY_RAIL_H = 38
-comptime STORY_RAIL_PHONE_H = 80
+comptime STORY_RAIL_PHONE_H = 85
 comptime STORY_PHONE_W = 760
 comptime STORY_MAX_QUESTIONS = 10
 comptime STORY_MAX_STEPS = 8
@@ -119,17 +119,20 @@ struct ConclusionStats(Copyable, Movable):
         if ans.rows() > 0:
             if ans.columns() >= 1:
                 try:
-                    out.c0 = Int(atof(ans.plain_text(0, 0)))
+                    var s0 = ans.plain_text(0, 0)
+                    out.c0 = 0 if s0 == "" else Int(atof(s0))
                 except:
                     out.c0 = 0
             if ans.columns() >= 2:
                 try:
-                    out.c1 = Int(atof(ans.plain_text(1, 0)))
+                    var s1 = ans.plain_text(1, 0)
+                    out.c1 = 0 if s1 == "" else Int(atof(s1))
                 except:
                     out.c1 = 0
             if ans.columns() >= 3:
                 try:
-                    out.c2 = Int(atof(ans.plain_text(2, 0)))
+                    var s2 = ans.plain_text(2, 0)
+                    out.c2 = 0 if s2 == "" else Int(atof(s2))
                 except:
                     out.c2 = 0
             if ans.columns() >= 4:
@@ -344,8 +347,8 @@ struct StarterPanel(Copyable, Movable):
             if public and badge != "":
                 r2.append(Text(badge, CAPTION).tone(TONE_ACCENT).tag("sample-pill"))
             return VStack(
-                HStack(r1^, spacing=6).padding(2, 10).fill().align(CENTER).height(44),
-                HStack(r2^, spacing=6).padding(2, 10).fill().align(CENTER).height(35),
+                HStack(r1^, spacing=6).padding(0, 10).fill().align(CENTER).height(44),
+                HStack(r2^, spacing=6).padding(0, 10).fill().align(CENTER).height(40),
                 Divider(),
                 spacing=0,
             ).fill().height(STORY_RAIL_PHONE_H).tag("story-rail")
@@ -377,7 +380,7 @@ struct StarterPanel(Copyable, Movable):
 
     def callout_view(self, starter: Starter) -> View:
         """Option B Anchored Callout Coachmark placed directly beside/below the spotlighted card(s) on the Board."""
-        if not starter.has_tour():
+        if len(starter.steps) == 0:
             return VStack()
         var idx = min(max(self.tour_step, 0), len(starter.steps) - 1)
         ref step = starter.steps[idx]
@@ -409,9 +412,9 @@ struct StarterPanel(Copyable, Movable):
         parts.append(HStack(actions^, spacing=8).fill().align(CENTER))
         return Card(parts^, spacing=8).tag("tour-callout")
 
-    def conclusion_view(self, starter: Starter, stats: ConclusionStats, public: Bool = False) -> View:
+    def conclusion_view(self, starter: Starter, stats: ConclusionStats, public: Bool = False, win_w: Int = 1280) -> View:
         """Step 4 Conclusion Card rendered from `starter.conclusion` templates + live `stats`."""
-        if not starter.has_tour():
+        if len(starter.steps) == 0:
             return VStack()
         ref spec = starter.conclusion
         var sql_text = self.step_sql(starter)
@@ -449,23 +452,43 @@ struct StarterPanel(Copyable, Movable):
         var parts = List[View]()
         parts.append(HStack(top_row^, spacing=8).fill().align(CENTER))
         parts.append(Text(headline, HEADLINE).tag("conclusion-headline"))
-        parts.append(HStack(kpi1^, kpi2^, kpi3^, spacing=20).fill().align(STRETCH).tag("conclusion-kpis"))
+        if win_w < STORY_PHONE_W:
+            parts.append(VStack(kpi1^, kpi2^, kpi3^, spacing=8).fill().align(START).tag("conclusion-kpis"))
+        else:
+            parts.append(HStack(kpi1^, kpi2^, kpi3^, spacing=20).fill().align(STRETCH).tag("conclusion-kpis"))
         if spec.body != "":
             parts.append(Text(stats.fill(spec.body, starter.hero), CAPTION).tag("conclusion-body"))
         if self.sql_open and sql_text != "":
             parts.append(Text(sql_text, CAPTION).tag("tour-sql"))
 
-        var actions = List[View]()
-        if len(starter.steps) > 1:
-            actions.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
-        actions.append(Button("Restart tour", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
-        actions.append(Spacer())
-        if public and starter.download_url != "":
-            actions.append(
-                Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download")
-                .tag("tour-download")
-            )
         var explore_lbl = starter.steps[len(starter.steps) - 1].cta if len(starter.steps) > 0 else String("Explore freely")
-        actions.append(Button(explore_lbl, self.msg_base + SP_EXPLORE, PROMINENT, icon="check").tag("tour-explore"))
-        parts.append(HStack(actions^, spacing=8).fill().align(CENTER))
+        if win_w < STORY_PHONE_W:
+            var a1 = List[View]()
+            if len(starter.steps) > 1:
+                a1.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
+            a1.append(Button("Restart", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
+            a1.append(Spacer())
+            a1.append(Button(explore_lbl, self.msg_base + SP_EXPLORE, PROMINENT, icon="check").tag("tour-explore"))
+            parts.append(HStack(a1^, spacing=6).fill().align(CENTER))
+            if public and starter.download_url != "":
+                parts.append(
+                    HStack(
+                        Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download").tag("tour-download"),
+                        Spacer(),
+                        spacing=6,
+                    ).fill().align(CENTER)
+                )
+        else:
+            var actions = List[View]()
+            if len(starter.steps) > 1:
+                actions.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
+            actions.append(Button("Restart tour", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
+            actions.append(Spacer())
+            if public and starter.download_url != "":
+                actions.append(
+                    Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download")
+                    .tag("tour-download")
+                )
+            actions.append(Button(explore_lbl, self.msg_base + SP_EXPLORE, PROMINENT, icon="check").tag("tour-explore"))
+            parts.append(HStack(actions^, spacing=8).fill().align(CENTER))
         return Card(parts^, spacing=8).tag("conclusion-card")

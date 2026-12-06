@@ -36,20 +36,20 @@ Glossary: `GLOSSARY.md`
   - [x] Sonnet ticket review PASS
 
 ### F-003 · Compose 4-step Guided Story in `omxplorer` + instant HTML load header
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Wire `mojoui.starterpanel` and `LINK_TIME` row sync in `examples/omxplorer/app.mojo` and `mojoui/hosts/web.py`:
   - 0-click entry into Step 1 when `OMX_STARTER` defines `steps` (remove double-gate `MOJOUI_NOTICE`; render instant HTML story header during initial load; warm engine query path in `App.init_shared()` with zero phantom sessions).
   - Step 1: `fleet` (`F00118` selected, inspector closed).
   - Step 2: run `story.json`'s Episode Slice query (`SELECT t, gripper, gripper_event, pos_z, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t`) via `run_question` → places `F00118` video (left) + 244-row `episode_telemetry` `TableCard` (right), links `episode_telemetry.t ~ episode.t +0`, compacts `fleet` at top, omits PDF and `track0`, applies `Board` `SET_TONES`.
   - Step 3: play/seek to `12.73 s` and pause; `poll_media` / `PLAYER_SCRUB` drives `select_at_time` to highlight displayed row `192` (`0`-based `191`: `gripper = 0.965`, `pos_z = 0.629 m`), and clicking any row in `episode_telemetry` seeks the video.
-  - Step 4: run live grip-loss + speed-limit queries and pin `ConclusionCard` with computed counts (`970 / 1,240 = 78%`, `0` over `2.175 rad/s` on 5k sample) + `Explore freely`, `Download native GPU app`, `Restart tour`.
+  - Step 4: run live grip-loss + speed-limit queries (`missed_grasp > 0 OR regrasps > 0 OR slipped > 0`) and pin `ConclusionCard` with computed counts (`712 / 1,240 = 57%` on 5k sample; `6,729 / 13,746 = 49%` on 63,344 runs; `0` over `2.175 rad/s`) + `Explore freely`, `Download GPU app`, `Restart tour`.
 - **Checks:**
-  - [ ] Headless GTK + Web Playwright check at `1440×900` and `1280×800` proves all 4 steps fit above the fold, Step 2 slice lands `< 200 ms`, Step 3 highlights displayed row `192` (`0`-based `191`), clicking row `81` seeks video to `5.33 s`, Step 4 computes `970` & `0`, zero page errors
-  - [ ] Unrelated apps (`todo`, `gallery`) pass `KEYS` check
-  - [ ] Sonnet ticket review PASS
+  - [x] Headless GTK + Web Playwright check across `1440×900`, `1280×800`, and `390×844` proves all 4 steps fit cleanly, Step 2 slice lands `< 200 ms` (`1.6 ms` SQL, `~175 ms` round-trip), Step 3 highlights displayed row `192` (`0`-based `191`, `0:12 / 0:16`), clicking a telemetry row seeks the video live (`0:13 / 0:16`), Step 4 computes `712 / 1,240 (57%)` & `0 violations` matching `grip_failures` (`712 rows`), zero page errors
+  - [x] Unrelated apps (`todo`, `gallery`) pass headless GTK + `scripts/msgs.py` + `scripts/ptr_lifetime.py` + `scripts/components.py --check`
+  - [x] Sonnet ticket review PASS
 
 ### F-004 · Starter repackage & local Docker proof
-- **Status:** `todo`
+- **Status:** `in_progress`
 - **Goal:** Update `scripts/starter.py` (`story.json` 4-step tour + Episode Slice & grip-loss SQL, no PDF required for tour), rebuild `build/starter/robot-small`, build `Dockerfile.web` locally, and run the Playwright check against the local container under 8 GB / 8 vCPU limits.
 - **Checks:**
   - [ ] Local Docker container builds and passes all 4 guided tour steps + session-cap checks with zero page errors

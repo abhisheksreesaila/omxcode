@@ -582,7 +582,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Telemetry lanes (many channels of a recording as stacked lanes on one clock: families from column names, one cursor with a dot and value per channel, event marks, spec lines; Raw/Smoothed on a track card)` | `mojoui/telemetrychart.mojo` | Canvas, Canvas: pan, zoom, tap | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer |
 | `Signal steps (unwrap angles, centred smoothing, on/off steps with hysteresis, peaks, a chart's span)` | `mojoui/signal.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Export pack (per item a PDF and a video clip, faces blurred, a caption burned in: one job)` | `mojoui/pack.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
-| `StarterPanel (a starter's Start card, inspector Story panel, set-up chain, and Option B 4-step guided tour rail, anchored callout and live SQL conclusion card)` | `mojoui/starterpanel.mojo` | Card, Text, Button, Icon, VStack, HStack, Divider, Themes on top (themes/, or yours) | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | — |
+| `StarterPanel (a starter's Start card, inspector Story panel, set-up chain, and Option B 4-step guided tour rail, anchored callout and live SQL conclusion card)` | `mojoui/starterpanel.mojo` | Card, Text, Button, Icon, VStack, HStack, Divider, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | omxplorer |
 | `Stage (one screen for a counter or a tablet: a top bar, the passive left, the raised stage and its chat bar in the centre, the live right; the sides shaded; a phone stacks it; clock, labels, cards, Live rows that keep their widget and ease in when a tile leaves the stage, avatars with the active one ringed, pills)` | `mojoui/stage.mojo` | Text, Button, Icon, TextField, VStack, HStack, Scroll, Canvas, Themes on top (themes/, or yours) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | omx, stage |
 
 Run by a check of its own on that host (not through RUN_ON's examples):
@@ -606,8 +606,8 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 264 | 17 | 8 |
-| Web | 201 | 54 | 34 |
+| Linux (GTK) | 265 | 16 | 8 |
+| Web | 202 | 53 | 34 |
 | Android | 28 | 147 | 114 |
 | Mac (AppKit) | 21 | 219 | 49 |
 | iPhone (UIKit) | 30 | 177 | 82 |
@@ -618,7 +618,6 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 | Should become | Lives in | What it is |
 |---|---|---|
 | `Stage tiles from a tiles card (a Screens LiveTiles card read into stagefeed's ranking and placement, drawn by an app-owned LiveTiles, pins)` | examples/omx | Main.place_stage (goal 77 M7f): reads the stage card's tiles (tile_of, kind_of), ranks them with stage_feed and the pins, sets the app's LiveTiles and places the sides; belongs in mojoui.stagefeed beside stage_tiles once a second app shows a Screens card on a Stage (examples/stage builds its feed from its own days) |
-| `Starter story (the Start screen's starter card, the inspector's Story panel with each question's SQL and Run, the one-click set-up chain: sheet → table cards → typed links → the hero's row → documents)` | examples/omxplorer | start_story, story_sheet_read, story_tables_read, story_hero, story_ready, run_question, story_panel (goal 62): mojoui.starter reads story.json and shares its tables; the card, the panel and the chain belong in a mojoui.starterpanel component any app with a Board can offer |
 | `Row follow reactions (a key link onto a video card's file plays the row's file; onto a time-linked log, its slice in lanes; a log's key index job; a spec table's limits)` | examples/omxplorer | follow_file, follow_log, near_file, time_linked_video, take_index and the spec-table read in follow_log (goal 47, review round 1): the pieces they call are components (MediaCards.named, series_where_indexed, KeyIndexJob, TrackCard.limits); the glue that picks which card reacts belongs in mojoui.links' react hooks with tests |
 | `FormulaBar` | examples/workbook | what's selected, its value, a formula field; migrate to mojoui.sheetchrome.FormulaBar |
 | `Inspector` | examples/mxstudio | the side panel: Comes from, Feeds, Your edits, Undo all (lineage and the edit log); migrate to mojoui.inspector |

@@ -8,7 +8,8 @@
 
 from mojoui.view import (View, Text, Button, FilePicker, TextField, Canvas, Board, VStack, HStack, Card, Spacer, Divider,
                          Dropdown, Segmented, Toggle, Tabs, Grid, Scroll, Icon, HEADLINE, CAPTION, TITLE, PROMINENT, SUBTLE, START, CENTER, END,
-                         BETWEEN, STRETCH, CARD, CARD_WARN, CARD_GOOD, TONE_ACCENT, TONE_GOOD, TONE_WARN, TONE_STRONG, NO_MSG, TOOL, TOOL_INLINE, ICON_ONLY)
+                         BETWEEN, STRETCH, CARD, CARD_WARN, CARD_GOOD, TONE_ACCENT, TONE_GOOD, TONE_WARN, TONE_STRONG, NO_MSG, TOOL, TOOL_INLINE, ICON_ONLY,
+                         BOARD_PLAIN, BOARD_DIM, BOARD_LIFT)
 from mojoui.app import App, Event
 from mojoui.scene import Scene
 from mojoui.canvas import Surface
@@ -72,11 +73,11 @@ def money2(x: Float64) -> String:
     return ("-" if x < 0 else "") + numfixed(Int64(a * 100.0 + 0.5), 2, 2, True)
 from mojoui.datagrid import (DataGrid, GRID_SELECTED, GRID_COLUMN, GRID_EDIT, GRID_READ_ONLY, GRID_REDRAW, GRID_FITTED, GRID_RESIZED,
                              GRID_TYPED, GRID_CLEAR, GRID_CANCEL, GRID_COMMIT)
-from mojoui.sheet import Sheet, placeholder_sheet, blank_table, INT, DECIMAL, TEXT, DATE, BOOL
+from mojoui.sheet import Sheet, placeholder_sheet, blank_table, INT, FLOAT, DECIMAL, TEXT, DATE, BOOL
 from omxcore import Table
 from mojoui.shared import environment, make_dir
 from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
-from mojoui.csvio import read_table, empty_import, CsvImport, CsvColumn, kind_name
+from mojoui.csvio import read_table, shared_import, empty_import, CsvImport, CsvColumn, kind_name
 from mojoui.omxfile import save_omx, open_document
 from mojoui.numformat import (ColumnFormat, format_number, AUTO, NUMBER, CURRENCY, PERCENT, COMPACT, DATE_LONG, DATE_MONTH, DATE_ISO,
                               NUMBER_STYLES, DATE_STYLES)
@@ -144,6 +145,10 @@ from mojoui.datagrid import GRID_HEADER_DRAG, GRID_HEADER_DROP, GRID_NONE, play_
 from mojoui.view import KEY
 from mojoui.links import Selection, CardRows, Follow, Reaction, Link, End, BY_AGENT, BY_PERSON, LINKS_ADD, LINKS_DRAFT, LINKS_PICK, LINKS_MESSAGES, REACT_SEEK, REACT_HIGHLIGHT, REACT_SELECT, parse_link
 from mojoui.starter import Starter, Question, share_starter
+from mojoui.starterpanel import (StarterPanel, ConclusionStats, rail_height, STORY_PHONE_W, STORY_NONE, STORY_SHEET, STORY_TABLES, STORY_DOCS, STORY_READY,
+                                 SP_TOGGLE, SP_ACT_NONE, SP_ACT_START, SP_ACT_TOGGLE, SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART,
+                                 SP_ACT_EXPLORE, SP_ACT_DOWNLOAD, SP_ACT_SQL, SP_ACT_QUESTION)
+from mojoui.systemask import SystemAsk, SystemAsks
 from mojoui.effects import Every
 from mojoui.asksql import AskBook, implied_sql, lineage
 from mojoui.sqlname import sql_name
@@ -314,15 +319,9 @@ comptime PICK_DOCS = 7750  # Insert > Documents…: a folder of PDFs (or one PDF
 comptime PUBLIC_PACK_ROWS = 20  # the public web copy packs at most this many rows (a download, and a job on a shared server)
 comptime PACK_DIR = "pack"  # Export pack writes <documents>/pack/<row's key>.pdf and .mp4
 comptime ASK_TEXT = 7751  # the Query dialog's "Ask in words" (taught with the SQL beside it: mojoui.asksql.AskBook)
-comptime STORY_START = 7800  # the Start screen's starter (OMX_STARTER, mojoui.starter): its story, one click (goal 62)
-comptime STORY_TOGGLE = 7801  # the toolbar's Story: the inspector shows the story's questions
-comptime STORY_RUN = 7810  # + k (k < STORY_MAX, 7810–7819): run the story's question k
-comptime STORY_MAX = 10
-comptime BUDGET_TICK = 7830  # the public copy's question budget: a tick while a question runs (goal 62 M7)
-comptime STORY_SHEET = 1  # story_step: its sheet being read, its tables being read, its documents opening, ready
-comptime STORY_TABLES = 2
-comptime STORY_DOCS = 3
-comptime STORY_READY = 4
+comptime STORY_MSG = 7800  # StarterPanel (7800–7831: Start card, Story inspector, Option B guided tour rail & callouts)
+comptime STORY_TOGGLE = STORY_MSG + SP_TOGGLE
+comptime BUDGET_TICK = 7840  # the public copy's question budget: a tick while a question runs (goal 62 M7)
 comptime LINKS_TOGGLE = 7682  # the toolbar's Links: the inspector shows the sheet's links
 comptime LEARN_MSG = 7900  # Learn from my labels (mojoui.learn: LEARN_MESSAGES, 7900–7939)
 comptime LEARN_TOGGLE = 7940  # the toolbar's Learn: the inspector shows the Learn page
@@ -523,9 +522,10 @@ struct Main(App):
     var fleet_cams: List[FleetCamera]  # the fleet's cameras as videos; the story's hero run's open as cards once it's ready
     var fleet_hero: String
     var starter: Starter  # the starter the Start screen offers (OMX_STARTER; none: no folder)
-    var story_step: Int  # 0, or how far the starter's story has got (STORY_SHEET … STORY_READY)
-    var story_tables: Int  # the starter's tables landed so far
-    var story_open: Bool  # the inspector shows the story's questions
+    var story: StarterPanel  # mojoui.starterpanel: Start card, Story inspector, and Option B guided tour
+    var tour_stats: ConclusionStats  # live SQL conclusion numbers computed on Step 4
+    var tour_seek_pending: Float64  # >= 0: tour step waiting to seek+pause once video probe lands
+    var sys: SystemAsks  # platform asks (e.g. open_url for Download GPU app)
     var ribbon_at: Int  # the ribbon's selected tab (RIBBON_HOME…; remembered for the session, not saved in the document)
     var docs_dir: String  # where documents go ("": OMX_DOCUMENTS or ~/Documents/omxplorer); the web host's per-visitor folder (App.hosted)
     var public: Bool  # on the public internet (App.hosted): files the person keeps are handed over as downloads
@@ -692,9 +692,10 @@ struct Main(App):
         if environment("OMX_ROBOT_POOL") != "":  # (open straight into Robot search: the demo, its checks and its film, goal 71)
             self.robot.open(environment("OMX_ROBOT_POOL"))
             self.screen = ROBOT_SCREEN
-        self.story_step = 0
-        self.story_tables = 0
-        self.story_open = False
+        self.story = StarterPanel(STORY_MSG)
+        self.tour_stats = ConclusionStats()
+        self.tour_seek_pending = -1.0
+        self.sys = SystemAsks()
         self.ribbon_at = RIBBON_HOME
         self.docs_dir = ""
         self.public = False
@@ -712,9 +713,11 @@ struct Main(App):
         var auto_open = environment("OMX_OPEN")  # a file to open straight away: OMX_OPEN (scripts/omxplorer.sh), or
         if auto_open == "":  # the command line's (`omxplorer path/to/file.csv`, the launcher entry's %f)
             auto_open = file_argument([".csv", ".parquet", ".omx"])
+        self.make_looks()
         if auto_open != "":
             self.open_path(auto_open)
-        self.make_looks()
+        elif self.starter.has_tour() and environment("OMX_NO_AUTO_TOUR") == "":
+            self.start_story()
 
     @staticmethod
     def init_shared():
@@ -758,9 +761,20 @@ struct Main(App):
         if self.editor:
             self.editor.value().resize(self.win_w - 40, self.win_h - 32)  # (less the editor's margins)
 
+    def tour_phone(self) -> Bool:
+        """True on a narrow/phone viewport (< 760 pt) while the Option B guided tour is active."""
+        return self.story.tour_active and self.starter.has_tour() and self.view_w < STORY_PHONE_W
+
     def grid_h(self) -> Int:
-        """The sheet's height: the window less the menu bar, toolbar, formula bar, tabs and status bar."""
-        return max(240, self.win_h - CHROME_H)
+        """The sheet's height: the window less the menu bar, toolbar, formula bar, tabs, status bar, and story rail when active."""
+        var rh = rail_height(self.view_w) if self.story.tour_active else 0
+        var floor_h = 200 if self.story.tour_active else 240
+        if self.tour_phone():
+            return max(floor_h, self.win_h - rh - 2 * BOARD_PAD)
+        return max(floor_h, self.win_h - CHROME_H - rh)
+
+    def asks(mut self) -> List[SystemAsk]:
+        return self.sys.take()
 
     def theme(self) -> Theme:
         """The skin in the brand's tint (kept: made when the skin or the appearance changes)."""
@@ -848,6 +862,28 @@ struct Main(App):
                 self.message = String(e)
             self.version += 1
             return
+        var for_story = self.story.phase == STORY_SHEET and path == self.starter.path(self.starter.sheet)
+        if not for_story:
+            self.story.tour_active = False
+            self.tour_seek_pending = -1.0
+        var sh = shared_import(path)
+        if sh:
+            try:
+                var imp = sh.take()
+                var sheet = Sheet(imp.scan.value()) if imp.streamed() else Sheet(imp.table)
+                imp.let_go()
+                var shapes = List[List[Float64]]()
+                if not for_story and not sheet.streamed():
+                    for c in range(sheet.stored()):
+                        try:
+                            shapes.append(shape_of(sheet, c))
+                        except:
+                            shapes.append(List[Float64]())
+                self.imported(path, imp^, sheet^, shapes^)
+            except e:
+                self.message = String(e)
+            self.version += 1
+            return
         var bytes = 0
         try:
             bytes = file_size(path)
@@ -931,7 +967,38 @@ struct Main(App):
                 else:
                     self.message = "Opened " + name + " · " + self.media.cards[k].facts()
                 changed = True
+        if self.apply_pending_tour_seek():
+            changed = True
+        if self.sync_time_tables():
+            changed = True
+        if changed and self.story.tour_active:
+            self.tour_layout()
         return changed
+
+    def apply_pending_tour_seek(mut self) -> Bool:
+        """Applies a queued tour video pause+seek as soon as the video card's decoder probe is ready."""
+        if self.tour_seek_pending < 0:
+            return False
+        for v in range(len(self.media)):
+            if self.media.cards[v].kind == OBJ_VIDEO and self.media.cards[v].player and self.media.cards[v].ready():
+                var target = self.tour_seek_pending
+                self.tour_seek_pending = -1.0
+                self.media.cards[v].player.value().state.pause()
+                self.media.cards[v].player.value().seek(target)
+                _ = self.sync_time_tables()
+                return True
+        return False
+
+    def sync_time_tables(mut self) -> Bool:
+        """Selects & scrolls the nearest timestamp row in any TableCard linked via LINK_TIME to an open video card."""
+        var moved = False
+        for v in range(len(self.media)):
+            if self.media.cards[v].kind == OBJ_VIDEO and self.media.cards[v].player and self.media.cards[v].ready():
+                var t = self.media.cards[v].player.value().state.t()
+                var follows = self.links.follow(Selection.at_time(self.media.cards[v].title(), t))
+                if self.tables.follow_time(follows) > 0:
+                    moved = True
+        return moved
 
     def video_number(self, k: Int) -> Int:
         """Card k is the how-manyth video card (0: the first), which names its actions for an agent (analyze, analyze-2)."""
@@ -1014,14 +1081,14 @@ struct Main(App):
             self.message = "Couldn't add " + file_name(path) + ": " + String(e)
             self.say(Activity.error("Couldn't add " + file_name(path), String(e)))
         self.version += 1
-        if self.story_step == STORY_TABLES:
+        if self.story.phase == STORY_TABLES:
             for t in self.starter.tables:
                 if path == self.starter.path(t):
-                    self.story_tables += 1
-            if self.story_tables >= len(self.starter.tables):
+                    self.story.tables_landed += 1
+            if self.story.tables_landed >= len(self.starter.tables):
                 self.story_tables_read()
             else:
-                self.add_table_file(self.starter.path(self.starter.tables[self.story_tables]))
+                self.add_table_file(self.starter.path(self.starter.tables[self.story.tables_landed]))
 
     def take_index(mut self):
         """A log's key index that finished building: kept; the slice asked for meanwhile runs now."""
@@ -1096,6 +1163,8 @@ struct Main(App):
         return min(max(columns * 120 + 100, 360), 640)
 
     def reveal_table(mut self, k: Int):
+        if self.story.tour_active:
+            return
         self.reveal = 1 + len(self.objects) + len(self.media) + k  # (child 0 is the table, then the objects, the cards, the tables)
         self.reveal_count += 1
 
@@ -1319,6 +1388,8 @@ struct Main(App):
         for k in range(len(self.media)):
             if self.media.cards[k].lane:
                 self.media.clear_lane(k)
+        if self.story.tour_active:
+            return
         for l in self.links.items:
             if l.kind != LINK_TIME:
                 continue
@@ -1423,46 +1494,48 @@ struct Main(App):
             self.message = "Couldn't open " + file_name(path) + ": " + String(e)
             self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
         self.version += 1
-        if self.story_step == STORY_DOCS:
+        if self.story.phase == STORY_DOCS:
             self.story_ready()
 
-    # ---------- the starter's story (mojoui.starter, goal 62): one click on the Start screen plays its set-up ----------
+    # ---------- the starter's story & Option B guided tour (mojoui.starterpanel) ----------
 
     def start_story(mut self):
-        """The starter's sheet first (read in a job, or shared: OMX_STARTER's files were read once for the process);
-        each step's end starts the next: its tables, its links, its featured row, its documents. The questions show at once."""
+        """Starts the starter: 0-click Option B guided tour when `starter.has_tour()`, else the classic set-up chain."""
         if not self.starter.has():
             return
-        self.story_step = STORY_SHEET
-        self.story_tables = 0
-        self.story_open = True
+        self.story.begin(self.starter)
         self.links_open = False
+        self.inspector_open = self.story.inspector_open
         if self.trace:
-            print("STORY: start " + self.starter.title, flush=True)
+            print("STORY: start " + self.starter.title + (" (guided tour)" if self.story.tour_active else ""), flush=True)
         self.open_path(self.starter.path(self.starter.sheet))
 
     def story_sheet_read(mut self):
-        """The sheet is read: straight to it (the Import step is the starter's to skip), then its tables."""
+        """The sheet is read: enters Step 1 immediately when `tour_active`, else runs the classic table/doc chain."""
         self.to_sheet()
-        self.story_step = STORY_TABLES
+        if self.story.tour_active:
+            self.story.phase = STORY_READY
+            self.inspector_open = False
+            self.story.inspector_open = False
+            self.apply_tour_step()
+            return
+        self.story.phase = STORY_TABLES
         self.inspector_open = True
-        if len(self.starter.tables) > 0:  # (one at a time: the table work reads one file at once; each landing starts the next)
+        if len(self.starter.tables) > 0:
             self.add_table_file(self.starter.path(self.starter.tables[0]))
-        if len(self.starter.tables) == 0:
+        else:
             self.story_tables_read()
 
     def story_tables_read(mut self):
-        """Its tables are cards: its links, typed as a person would; its featured row followed; its documents opened."""
-        self.story_step = STORY_DOCS
-        for v in self.starter.videos:  # (a story's videos: a fleet's cameras, each time-linked below)
+        """Classic starter chain: opens starter videos, adds links, selects hero row, and opens documents."""
+        self.story.phase = STORY_DOCS
+        for v in self.starter.videos:
             var path = self.starter.path(v)
             self.open_media(path, 420)
         self.know_tables()
         for text in self.starter.links:
-            try:
-                _ = self.links.add(parse_link(text, BY_PERSON))
-            except e:
-                print("STORY: link " + text + ": " + String(e), flush=True)
+            var tc = text
+            self.ensure_link(tc)
         self.resolve_links()
         self.sync_lanes()
         self.story_hero()
@@ -1471,26 +1544,45 @@ struct Main(App):
         else:
             self.story_ready()
 
-    def story_hero(mut self):
-        """The run the story opens on: its row picked, as a tap on it would, so its video and lanes show."""
+    def ensure_link(mut self, text: String):
+        try:
+            var l = parse_link(text, BY_PERSON)
+            for existing in self.links.items:
+                if existing.same(l):
+                    return
+            _ = self.links.add(l)
+        except e:
+            if self.trace:
+                print("STORY: link " + text + ": " + String(e), flush=True)
+
+    def select_hero_row(mut self) -> Int:
+        """Selects the starter's hero row in the primary sheet without triggering file links yet; returns 0-based row or -1."""
+        if self.starter.hero == "":
+            return -1
         var row = -1
         for r in range(self.frame.rows()):
             if self.frame.plain_text(0, r) == self.starter.hero:
                 row = r
                 break
+        if row >= 0:
+            self.grid.select(row, 0)
+            self.select_cell(row, 0)
+        return row
+
+    def story_hero(mut self):
+        """The run the story opens on: its row picked, as a tap on it would, so its video and lanes show."""
+        var row = self.select_hero_row()
         if row < 0:
             return
-        self.grid.select(row, 0)
         self.grid.reveal_cell(row, 0, self.frame)
-        self.select_cell(row, 0)
         if len(self.links.for_card(self.name)) > 0:
             self.followed_row = row
             self.followed_links = self.links.changed
             self.follow_selection(self.sheet_selection(), -1)
 
     def story_ready(mut self):
-        self.story_step = STORY_READY
-        if self.tables.find("stops") >= 0 and self.tables.find("moments") >= 0:  # (a fleet's story: its stops offer Label and learn)
+        self.story.phase = STORY_READY
+        if self.tables.find("stops") >= 0 and self.tables.find("moments") >= 0:
             self.fleet_ready()
         if self.trace:
             print("STORY: ready · " + String(len(self.links)) + " links · " + String(len(self.tables)) + " table cards", flush=True)
@@ -1499,27 +1591,289 @@ struct Main(App):
 
     def run_question(mut self, k: Int):
         """The story's question k, as the Query dialog runs it (its words taught with its SQL): the answer is a card."""
-        if k >= len(self.starter.questions):
+        if k < 0 or k >= len(self.starter.questions):
             return
         self.query_ask = self.starter.questions[k].question
         self.query_text = self.starter.questions[k].sql
         self.query_name = self.starter.questions[k].name
         self.run_query()
 
-    def story_panel(self) -> List[View]:
-        """The inspector's Story: the starter's words, each question with its SQL and a Run, and whose data it is."""
-        var parts = List[View]()
-        parts.append(Text(self.starter.title, HEADLINE))
-        parts.append(Text(self.starter.lead, CAPTION))
-        for k in range(min(len(self.starter.questions), STORY_MAX)):
-            parts.append(VStack(Text(self.starter.questions[k].question),
-                                Text(self.starter.questions[k].sql, CAPTION),
-                                HStack(Spacer(), Button("Run", STORY_RUN + k, PROMINENT, icon="play").tag("run-question-" + String(k + 1))).fill(),
-                                spacing=6).fill().align(START).tag("question-" + String(k + 1)))
-        parts.append(Text(self.starter.credit, CAPTION))
-        var out = List[View]()
-        out.append(VStack(parts^, spacing=14).fill().align(START).tag("questions"))
-        return out^
+    def remove_table_named(mut self, name: String):
+        var idx = self.tables.find(name)
+        if idx >= 0:
+            self.tables.remove(idx)
+
+    def apply_tour_step(mut self):
+        """Executes the data/media/query transitions for the current Option B guided tour step."""
+        if not self.story.tour_active or not self.starter.has_tour():
+            return
+        self.sheet_tab = 0
+        self.close_panels()
+        self.table_touched = True
+        var idx = min(max(self.story.tour_step, 0), len(self.starter.steps) - 1)
+        var hero_row = self.select_hero_row()
+
+        if idx == 0:
+            self.tour_seek_pending = -1.0
+            while len(self.media) > 0:
+                self.media.remove(len(self.media) - 1)
+            while len(self.tables) > 0:
+                self.tables.remove(len(self.tables) - 1)
+            self.tour_layout()
+            return
+
+        if self.story.is_conclusion(self.starter):
+            self.tour_seek_pending = -1.0
+            for v in range(len(self.media)):
+                if self.media.cards[v].player:
+                    self.media.cards[v].player.value().state.pause()
+            try:
+                self.tour_stats = ConclusionStats.compute(
+                    self.name if self.has_table else String(""),
+                    self.frame,
+                    self.starter.conclusion,
+                    self.starter.table_paths(),
+                )
+            except e:
+                self.message = String(e)
+            var cq = self.starter.steps[idx].question
+            if cq != "" and self.tables.find(cq) < 0:
+                self.run_question(self.starter.question_index(cq))
+            self.tour_layout()
+            return
+
+        # Middle steps (Step 2: join video + telemetry; Step 3: freeze at 12.73s & highlight row 192)
+        if len(self.starter.steps) > 0:
+            var last_q = self.starter.steps[len(self.starter.steps) - 1].question
+            if last_q != "" and last_q != self.starter.steps[idx].question:
+                self.remove_table_named(last_q)
+
+        # Ensure file link (`fleet.clip = episode.file`) and open hero clip once
+        self.know_tables()
+        for i in range(len(self.starter.links)):
+            var tc = self.starter.links[i]
+            if tc.find(".file") >= 0:
+                self.ensure_link(tc)
+        for s_idx in range(1, idx + 1):
+            var n_links = len(self.starter.steps[s_idx].links)
+            for l_idx in range(n_links):
+                var lc = self.starter.steps[s_idx].links[l_idx]
+                self.ensure_link(lc)
+        self.resolve_links()
+
+        if len(self.media) == 0 and hero_row >= 0:
+            self.followed_row = hero_row
+            self.followed_links = self.links.changed
+            self.follow_selection(self.sheet_selection(), -1)
+
+        # Ensure telemetry slice TableCard is queried (even if user jumped straight from Step 1 -> Step 3 via rail)
+        var slice_q = self.starter.steps[idx].question
+        if slice_q == "" and len(self.starter.steps) > 1:
+            slice_q = self.starter.steps[1].question
+        if slice_q != "" and self.tables.find(slice_q) < 0:
+            self.run_question(self.starter.question_index(slice_q))
+
+        var sk = self.starter.steps[idx].seek
+        if sk >= 0:
+            self.tour_seek_pending = sk
+            _ = self.apply_pending_tour_seek()
+            _ = self.sync_time_tables()
+        else:
+            self.tour_seek_pending = -1.0
+            for v in range(len(self.media)):
+                if self.media.cards[v].player and not self.media.cards[v].player.value().state.playing:
+                    self.media.cards[v].player.value().seek(0.0)
+                    self.media.cards[v].player.value().state.play()
+        self.tour_layout()
+
+    def tour_layout(mut self):
+        """Places active cards cleanly so all spotlighted cards + Option B callout fit above the fold at 1440×900 & 1280×800,
+        and stack cleanly in 1 column on narrow/phone viewports."""
+        if not self.story.tour_active or not self.starter.has_tour() or self.screen != SHEET:
+            return
+        var w = self.sheet_width()
+        var bh = self.board_h()
+        var idx = min(max(self.story.tour_step, 0), len(self.starter.steps) - 1)
+        self.table_touched = True
+
+        if idx == 0:
+            if w < 760:
+                var ch = 336 if self.story.sql_open else 284
+                self.table_x = 0
+                self.table_y = ch + 12
+                self.table_w = w
+                self.table_h_set = 320
+            else:
+                var th = max(230, min(360, bh - 204))
+                self.table_x = 0
+                self.table_y = 0
+                self.table_w = w
+                self.table_h_set = th
+            self.grid.size = (Float64(self.table_w), Float64(max(self.table_h_set - HEADER_H, 80)))
+            if self.grid.cur_row >= 0:
+                self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
+            self.fb.seen = self.card_tags()
+            return
+
+        if self.story.is_conclusion(self.starter):
+            var cq = self.starter.steps[idx].question
+            var gk = self.tables.find(cq) if cq != "" else -1
+            var ch = (456 if self.story.sql_open else 404) if w < 760 else (256 if self.story.sql_open else 216)
+            var top_y = ch + 12
+            var gh = 260 if w < 760 else max(254, bh - top_y - 6)
+            if gk >= 0:
+                self.tables.cards[gk].x = 0
+                self.tables.cards[gk].y = top_y
+                self.tables.cards[gk].w = w
+                self.tables.cards[gk].h = gh
+            var park_y = top_y + gh + 20
+            self.table_x = 0
+            self.table_y = park_y
+            self.table_w = w
+            self.table_h_set = 220
+            var sub_y = park_y + 236
+            for v in range(len(self.media)):
+                self.media.cards[v].x = 0
+                self.media.cards[v].y = sub_y
+                self.media.cards[v].w = min(420, w)
+                self.media.cards[v].h = self.media.cards[v].height_for(self.media.cards[v].w)
+            for t in range(len(self.tables)):
+                if t != gk:
+                    self.tables.cards[t].x = min(436, max(0, w - 480))
+                    self.tables.cards[t].y = sub_y
+                    self.tables.cards[t].w = max(320, w - 436) if w >= 900 else w
+                    self.tables.cards[t].h = 280
+            self.fb.seen = self.card_tags()
+            return
+
+        # Steps 2 & 3: compact `fleet` at top + `[video | episode_telemetry | callout]` side-by-side on desktop/laptop
+        if w < 960:
+            var ch = 336 if self.story.sql_open else 284
+            var cy = ch + 12
+            var vw = w
+            var vh = (vw - 28) * 9 // 16 + 132
+            for v in range(len(self.media)):
+                self.media.cards[v].x = 0
+                self.media.cards[v].y = cy
+                self.media.cards[v].w = vw
+                self.media.cards[v].h = self.media.cards[v].height_for(vw)
+                vh = self.media.cards[v].h
+            var ty = cy + vh + 12
+            for t in range(len(self.tables)):
+                self.tables.cards[t].x = 0
+                self.tables.cards[t].y = ty
+                self.tables.cards[t].w = w
+                self.tables.cards[t].h = 280
+                if self.tables.cards[t].sheet.columns() >= 5:
+                    self.tables.cards[t].grid.set_width(0, 62.0)
+                    self.tables.cards[t].grid.set_width(1, 68.0)
+                    self.tables.cards[t].grid.set_width(2, 88.0)
+                    self.tables.cards[t].grid.set_width(3, 68.0)
+                    self.tables.cards[t].grid.set_width(4, 64.0)
+                self.tables.cards[t].grid.size = (Float64(max(w - 28, 120)), 210.0)
+                if self.tables.cards[t].grid.cur_row >= 0:
+                    self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, 0, self.tables.cards[t].sheet)
+            self.table_x = 0
+            self.table_y = ty + 294
+            self.table_w = w
+            self.table_h_set = 180
+        else:
+            var cw = 328 if w < 1340 else 348
+            var vw = 396 if bh < 540 else 456
+            var vh = (vw - 28) * 9 // 16 + 132
+            for v in range(len(self.media)):
+                self.media.cards[v].w = vw
+                vh = self.media.cards[v].height_for(vw)
+                self.media.cards[v].h = vh
+            var top_h = max(124, min(176, bh - vh - 20))
+            var row_y = top_h + 12
+            self.table_x = 0
+            self.table_y = 0
+            self.table_w = w
+            self.table_h_set = top_h
+            self.grid.size = (Float64(w), Float64(max(top_h - HEADER_H, 56)))
+            if self.grid.cur_row >= 0:
+                self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
+            for v in range(len(self.media)):
+                self.media.cards[v].x = 0
+                self.media.cards[v].y = row_y
+            var tx = vw + 12
+            var tw = max(360, w - tx - cw - 12)
+            for t in range(len(self.tables)):
+                self.tables.cards[t].x = tx
+                self.tables.cards[t].y = row_y
+                self.tables.cards[t].w = tw
+                self.tables.cards[t].h = vh
+                if self.tables.cards[t].sheet.columns() == 5:
+                    self.tables.cards[t].grid.set_width(0, 68.0)
+                    self.tables.cards[t].grid.set_width(1, 88.0)
+                    self.tables.cards[t].grid.set_width(2, 118.0)
+                    self.tables.cards[t].grid.set_width(3, 82.0)
+                    self.tables.cards[t].grid.set_width(4, 80.0)
+                self.tables.cards[t].grid.size = (Float64(max(tw - 28, 160)), Float64(max(vh - 68, 80)))
+                if self.tables.cards[t].grid.cur_row >= 0:
+                    self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, self.tables.cards[t].grid.cur_col, self.tables.cards[t].sheet)
+        self.fb.seen = self.card_tags()
+
+    def exit_tour(mut self):
+        """Dismisses the Option B guided tour and leaves all cards & tools unlocked in a tidy workspace."""
+        self.story.tour_active = False
+        self.tour_seek_pending = -1.0
+        self.sync_lanes()
+        if len(self.media) == 0 and len(self.tables) == 0 and len(self.objects) == 0:
+            self.table_touched = False
+            self.table_x = 0
+            self.table_y = 0
+            self.table_w = self.sheet_width()
+            self.table_h_set = 0
+            self.retile()
+        else:
+            var places = self.fb.act(ACT_TIDY, self.card_rects(), self.sheet_width(), self.board_h())
+            self.place_cards(places)
+
+    def tour_card_tone(self, role: String) -> Int:
+        if not self.story.tour_active or not self.starter.has_tour():
+            return BOARD_PLAIN
+        return BOARD_LIFT if self.story.focuses(self.starter, role) else BOARD_DIM
+
+    def append_tour_overlay(self, width: Int, mut items: List[View], mut tones: List[Int], mut bottom: Int):
+        """Appends the Option B Anchored Callout (Steps 1–3) or Conclusion Card (Step 4) onto the Board."""
+        if not self.story.tour_active or not self.starter.has_tour():
+            return
+        var idx = min(max(self.story.tour_step, 0), len(self.starter.steps) - 1)
+        var bh = self.board_h()
+        if self.story.is_conclusion(self.starter):
+            var ch = (456 if self.story.sql_open else 404) if width < 760 else (256 if self.story.sql_open else 216)
+            items.append(self.story.conclusion_view(self.starter, self.tour_stats, self.public, self.view_w).at(0, 0).width(width).height(ch))
+            tones.append(BOARD_LIFT)
+            bottom = max(bottom, ch + 16)
+            return
+        var cv = self.story.callout_view(self.starter)
+        if idx == 0:
+            if width < 760:
+                var ch = 336 if self.story.sql_open else 284
+                items.append(cv^.at(0, 0).width(width).height(ch))
+                tones.append(BOARD_LIFT)
+                bottom = max(bottom, ch + 340)
+            else:
+                var cy = self.table_y + self.table_h() + 12
+                var ch = max(168, min(200, bh - cy - 4))
+                items.append(cv^.at(0, cy).width(min(width, 780)).height(ch))
+                tones.append(BOARD_LIFT)
+                bottom = max(bottom, cy + ch)
+            return
+        if width < 960:
+            var ch = 336 if self.story.sql_open else 284
+            items.append(cv^.at(0, 0).width(width).height(ch))
+            tones.append(BOARD_LIFT)
+            bottom = max(bottom, self.table_y + self.table_h() + 24)
+        else:
+            var cw = 328 if width < 1340 else 348
+            var cy = self.table_y + self.table_h() + 12
+            var ch = self.media.cards[0].h if len(self.media) > 0 else max(220, bh - cy - 8)
+            items.append(cv^.at(width - cw, cy).width(cw).height(ch))
+            tones.append(BOARD_LIFT)
+            bottom = max(bottom, cy + ch)
 
     def docs_busy(self) -> Bool:
         for k in range(len(self.doc_feeds)):
@@ -1680,10 +2034,15 @@ struct Main(App):
         var cells = List[String]()
         for col in range(c.sheet.columns()):
             names.append(c.sheet.name(col))
-            cells.append(c.sheet.display(col, row) if row >= 0 else String(""))
+            var knd = c.sheet.kind(col)
+            var use_plain = knd == FLOAT or knd == DECIMAL
+            cells.append((c.sheet.plain_text(col, row) if use_plain else c.sheet.display(col, row)) if row >= 0 else String(""))
         var col = c.grid.cur_col
         var cname = c.sheet.name(col) if 0 <= col < c.sheet.columns() else String("")
-        var value = c.sheet.display(col, row) if 0 <= col < c.sheet.columns() and row >= 0 else String("")
+        var value = String("")
+        if 0 <= col < c.sheet.columns() and row >= 0:
+            var ck = c.sheet.kind(col)
+            value = c.sheet.plain_text(col, row) if (ck == FLOAT or ck == DECIMAL) else c.sheet.display(col, row)
         return Selection(c.name, c.name, row, cname, value).with_row(names, cells)
 
     def video_rows(self, k: Int, column: String) -> CardRows:
@@ -1769,7 +2128,7 @@ struct Main(App):
             var vw = min(MEDIA_W, self.sheet_width() * 2 // 5)  # (a new card: a row of its own, the log's lanes beside it)
             var spot = self.free_place(self.sheet_width(), vw * 9 // 16 + 80)
             var v = self.media.named(f.card, path, spot[0], spot[1], vw)
-            if at < 0:
+            if at < 0 and not self.story.tour_active:
                 self.reveal = 1 + len(self.objects) + v
                 self.reveal_count += 1
             for j in range(len(self.tracks)):  # (a log in step with the old file: in step with the new one)
@@ -1936,6 +2295,11 @@ struct Main(App):
             if done:
                 continue
             var t = self.tables.find(f.table)  # a table card the link reaches: its rows are selected
+            if t >= 0 and t != k and f.kind == LINK_TIME:
+                var r0 = self.tables.cards[t].select_at_time(f.column, f.time)
+                if r0 >= 0:
+                    said.append(self.tables.cards[t].name + " row " + String(r0 + 1))
+                continue
             if t >= 0 and t != k:
                 ref c = self.tables.cards[t]
                 var col = c.sheet.index(f.column)
@@ -2388,7 +2752,7 @@ struct Main(App):
         self.asked_sql = text
         if self.trace:
             print("ASK: " + ("\"" + asked + "\" → " if asked != "" else "") + text, flush=True)
-        if self.work.ask(self.tables, text, self.name if self.has_table else String(""), self.frame, called, self.pal):
+        if self.work.ask(self.tables, text, self.name if self.has_table else String(""), self.frame, called, self.pal, self.starter.table_paths()):
             self.query_said = "Running…"
             self.say(Activity.running(called, 0.0, "SQL in the background"))
         else:
@@ -2603,6 +2967,12 @@ struct Main(App):
             if self.trace:
                 print("QUERY: " + called + " " + String(self.tables.cards[k].sheet.rows()) + " rows")
             self.say(Activity.done(called, self.query_said))
+            if self.story.tour_active:
+                self.know_tables()
+                self.resolve_links()
+                _ = self.apply_pending_tour_seek()
+                _ = self.sync_time_tables()
+                self.tour_layout()
         except e:
             self.query_said = String(e)
         self.version += 1
@@ -2631,7 +3001,7 @@ struct Main(App):
         self.screen = IMPORT
         self.message = ""
         remember(APP, path, self.recent)
-        if self.story_step == STORY_SHEET and path == self.starter.path(self.starter.sheet):
+        if self.story.phase == STORY_SHEET and path == self.starter.path(self.starter.sheet):
             self.story_sheet_read()
 
     def shape_of(self, c: Int) -> List[Float64]:
@@ -2642,6 +3012,8 @@ struct Main(App):
             return List[Float64]()
 
     def open_sample(mut self):
+        self.story.tour_active = False
+        self.tour_seek_pending = -1.0
         var rows = 1_000_000
         var asked = environment("OMX_ROWS")
         if asked != "":
@@ -2660,6 +3032,8 @@ struct Main(App):
         self.to_sheet()
 
     def open_blank(mut self):
+        self.story.tour_active = False
+        self.tour_seek_pending = -1.0
         try:
             self.use_table(Sheet(blank_table().share()))
         except e:
@@ -2836,15 +3210,17 @@ struct Main(App):
         """The inspector itself in the dock (a chart picked or its word tapped): any other panel there gives way (goal 76)."""
         self.inspector_open = True
         self.links_open = False
-        self.story_open = False
+        self.story.inspector_open = False
         self.learn.open = False
+        self.retile()
 
     def close_panels(mut self):
         """Every right-hand panel closes (a panel's ✕, Esc on the sheet): the board takes their width (goal 76)."""
         self.inspector_open = False
         self.links_open = False
-        self.story_open = False
+        self.story.inspector_open = False
         self.learn.open = False
+        self.retile()
 
     def follow_tab(mut self):
         """The ribbon follows the document's tab: the Report's own tools while it's open (a contextual tab), Home back on the sheet."""
@@ -2868,9 +3244,11 @@ struct Main(App):
         return TABLE_H if len(self.objects) + len(self.media) > 0 else self.grid_h() - 30  # (the Board keeps 30 pt under it)
 
     def board_h(self) -> Int:
-        """The room under the formula bar: the Board is this tall at least (the cards fill it); it is taller once a card has been
-        dragged past it or a new one went below (mojoui.boardtiles), and the page scrolls."""
-        return max(TILE_MIN_H, self.win_h - SHELL_CHROME_H - self.ribbon_h())  # (shell A: the board reaches the bottom band)
+        """The room under the formula bar (and story rail when active): the Board is this tall at least."""
+        var rh = rail_height(self.view_w) if self.story.tour_active else 0
+        if self.tour_phone():
+            return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD)
+        return max(TILE_MIN_H, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh)
 
     def card_tags(self) -> List[String]:
         """The Board's cards by their tags, in the Board's order (sheet_screen): the table, the objects, the media, the
@@ -2965,6 +3343,9 @@ struct Main(App):
         """The tiles follow the cards (a new one splits the card last touched, a closed one's space goes to its
         neighbour), then every card takes its tile's place in the Board's current size (mojoui.boardtiles)."""
         if self.screen != SHEET:  # (another screen over the sheet: the tiles wait for it)
+            return
+        if self.story.tour_active:
+            self.tour_layout()
             return
         if self.free:  # (a free canvas: new cards go to the first free spot, the rest stay put; a lone table the person hasn't
             var tags = self.card_tags()  # touched fills the window, as it always has)
@@ -3384,7 +3765,7 @@ struct Main(App):
             self.learn.reset()
             self.learn.open = True
             self.inspector_open = True
-            self.story_open = False
+            self.story.inspector_open = False
             self.learn.name_text = "cause"
             self.learn.label = "cause"
             var t = with_label_column(self.frame, "cause")
@@ -3801,8 +4182,27 @@ struct Main(App):
 
     def handle(mut self, event: Event):
         var m = event.message
-        if m == STORY_START:
-            self.start_story()
+        if self.story.owns(m):
+            var act = self.story.update(event, self.starter)
+            if act == SP_ACT_START:
+                self.start_story()
+            elif act == SP_ACT_TOGGLE:
+                self.inspector_open = self.story.inspector_open
+                if self.story.inspector_open:
+                    self.links_open = False
+                    self.learn.open = False
+                self.retile()
+            elif act == SP_ACT_STEP or act == SP_ACT_RESTART:
+                self.apply_tour_step()
+            elif act == SP_ACT_SKIP or act == SP_ACT_EXPLORE:
+                self.exit_tour()
+            elif act == SP_ACT_DOWNLOAD:
+                if self.starter.download_url != "":
+                    self.sys.open_url(self.starter.download_url)
+            elif act == SP_ACT_SQL:
+                self.tour_layout()
+            elif act == SP_ACT_QUESTION:
+                self.run_question(self.story.asked_question)
             self.version += 1
             return
         if m == BUDGET_TICK:
@@ -3811,17 +4211,6 @@ struct Main(App):
                 self.query_said = self.work.problem
                 self.say(Activity.error("Stopped", self.work.problem))
                 self.version += 1
-            return
-        if m == STORY_TOGGLE:
-            self.story_open = not self.story_open
-            self.inspector_open = self.story_open  # (Story again closes the panel: goal 76)
-            if self.story_open:
-                self.links_open = False
-            self.version += 1
-            return
-        if m >= STORY_RUN and m < STORY_RUN + STORY_MAX:
-            self.run_question(m - STORY_RUN)
-            self.version += 1
             return
         if m == FLEET_PICK:
             self.open_fleet(event.text)
@@ -3840,16 +4229,17 @@ struct Main(App):
             self.inspector_open = self.learn.open  # (Learn again closes the panel: goal 76)
             if self.learn.open:
                 self.links_open = False
-                self.story_open = False
+                self.story.inspector_open = False
                 self.learn.count_labels(self.frame)
+            self.retile()
             self.version += 1
             return
         if self.learn.owns(m):
             self.learn_event(event)
             self.version += 1
             return
-        if m == LINKS_TOGGLE or m == TOGGLE_INSPECTOR or m == STORY_TOGGLE:  # (inserting a chart or pivot leaves the panels as they are: goal 76)
-            self.story_open = self.story_open and m == STORY_TOGGLE  # (the inspector turns to what was asked for)
+        if m == LINKS_TOGGLE or m == TOGGLE_INSPECTOR:
+            self.story.inspector_open = False
             self.learn.open = False
         if self.editor and self.editor.value().owns(m):  # (the editor over the window: its own messages)
             _ = self.editor.value().update(event)
@@ -3906,6 +4296,7 @@ struct Main(App):
         if m == LINKS_TOGGLE:
             self.links_open = not self.links_open
             self.inspector_open = self.links_open  # (Links again closes the panel: goal 76)
+            self.retile()
             self.version += 1
             return
         if m == DOCK_CLOSE:
@@ -3946,6 +4337,11 @@ struct Main(App):
                 self.version += 1
             elif self.media.acted == ACT_EDIT:
                 self.open_editor(self.media.acted_card)
+            else:
+                _ = self.sync_time_tables()
+                if self.story.tour_active:
+                    self.tour_layout()
+                self.version += 1
             return
         var dk = self.docs_of(m)
         if dk >= 0:  # (a folder of documents: its pages, its files, its fields, Read)
@@ -3993,6 +4389,8 @@ struct Main(App):
         elif m == CREATE:
             self.to_sheet()
         elif m == BACK:
+            self.story.tour_active = False
+            self.tour_seek_pending = -1.0
             self.screen = START_SCREEN
             self.version += 1
         elif m == ROBOT_PICK:
@@ -4159,6 +4557,7 @@ struct Main(App):
             self.inspector_open = not self.inspector_open or self.links_open  # (from the Links panel: the inspector's own)
             self.links_open = False
             self.column_stats()
+            self.retile()
             self.version += 1
         elif m == FORMAT:
             var f = self.column_format()
@@ -4923,7 +5322,7 @@ struct Main(App):
             HStack(Icon("upload", 28),
                    VStack(Text("Drop a CSV, Parquet or .omx file here", HEADLINE),
                           Text("or choose a file. A million rows is fine: you see a preview first, and the rest loads while you work.", CAPTION), spacing=4).align(START),
-                   Spacer(), FilePicker("Choose a file", PICK, style=PROMINENT, icon="import", accept=self.open_types()), spacing=16).fill().align(CENTER),
+                   Spacer(), FilePicker("Choose a file", PICK, style=SUBTLE if self.starter.has() else PROMINENT, icon="import", accept=self.open_types()), spacing=16).fill().align(CENTER),
             spacing=0,
         ).fill()
         var recent = List[View]()
@@ -4941,13 +5340,9 @@ struct Main(App):
             cards.append(Card(Text("Taxi trips", HEADLINE), Text("100M rows · a GPU workout (docs/scale.md)", CAPTION), Spacer(), Text("Coming with MX frame", CAPTION), spacing=8).width(330).height(150))
         var samples = HStack(cards^, spacing=16)
         var top = List[View]()
-        if self.starter.has():  # (a starter: its story first, one click, goal 62)
+        if self.starter.has():  # (a starter: its story first, mojoui.starterpanel)
             top.append(Text("Try the story", HEADLINE))
-            top.append(Card(HStack(Icon("bot", 28),
-                                   VStack(Text(self.starter.title, HEADLINE), Text(self.starter.lead, CAPTION),
-                                          Text(self.starter.credit, CAPTION), spacing=4).align(START),
-                                   Spacer(), Button(self.starter.start, STORY_START, PROMINENT, icon="play").tag("story-start"), spacing=16).fill().align(CENTER),
-                            spacing=0).fill().tag("starter"))
+            top.append(self.story.start_card(self.starter))
         top.append(Text("Open a file", HEADLINE))
         top.append(drop^)
         top.append(Text("Recent", HEADLINE))
@@ -5356,12 +5751,12 @@ struct Main(App):
         if on_sheet:
             for g in self.format_groups(True):
                 fmt.append(g.copy())
-        var plain = self.inspector_open and not self.links_open and not self.story_open and not self.learn.open
+        var plain = self.inspector_open and not self.links_open and not self.story.inspector_open and not self.learn.open
         fmt.append(ribbon_group("Inspector", [ribbon_tool("Format inspector", "format", TOGGLE_INSPECTOR, "Show or hide the inspector (Ctrl+Shift+I)", on=plain)]))
         var panels: List[RibbonTool] = [ribbon_tool("Inspector", "sliders-horizontal", TOGGLE_INSPECTOR, "Show or hide the inspector (Ctrl+Shift+I)", on=plain),
                                         ribbon_tool("Links", "share", LINKS_TOGGLE, links_tip, on=self.links_open)]
-        if self.story_step > 0:
-            panels.append(ribbon_tool("Story", "book-open", STORY_TOGGLE, "The story's questions, each with its SQL: Run one", on=self.story_open))
+        if self.story.phase > 0:
+            panels.append(ribbon_tool("Story", "book-open", STORY_TOGGLE, "The story's questions, each with its SQL: Run one", on=self.story.inspector_open))
         var view: List[RibbonGroup] = [ribbon_group("Panels", panels^),
                                        ribbon_group("Tabs", [ribbon_tool("Sheet", "sheet", SHOW_SHEET, "The sheet", on=on_sheet), ribbon_tool("Report", "chart-bar", SHOW_REPORT, "The Report", on=not on_sheet),
                                                              ribbon_tool("Rename tab", "rename", RENAME_TAB, "Rename the tab you're on")]),
@@ -5574,8 +5969,8 @@ struct Main(App):
     def inspector(self) -> View:
         if self.learn.open:  # (the toolbar's Learn: label rows, Learn, the rule)
             return Inspector(["Learn"], 0, LEARN_TOGGLE, self.learn.view(self.frame.rows(), max(self.grid.cur_row, 0)), INSPECTOR_W, on_close=DOCK_CLOSE)
-        if self.story_open and self.starter.has():  # (the starter's story: its questions, each with its SQL and a Run)
-            return Inspector(["Story"], 0, STORY_TOGGLE, self.story_panel(), INSPECTOR_W, on_close=DOCK_CLOSE)
+        if self.story.inspector_open and self.starter.has():  # (the starter's story: its questions, each with its SQL and a Run)
+            return Inspector(["Story"], 0, STORY_TOGGLE, self.story.inspector_panel(self.starter), INSPECTOR_W, on_close=DOCK_CLOSE)
         if self.links_open:  # (the toolbar's Links: the sheet's links, their offsets, Unlink)
             return Inspector(["Links"], 0, LINKS_TOGGLE, self.links.panel(), INSPECTOR_W, on_close=DOCK_CLOSE)
         if self.sheet_tab == 1:
@@ -5636,6 +6031,8 @@ struct Main(App):
 
     def status(self) -> View:
         var items = List[String]()
+        if self.public and self.starter.public_note != "":
+            items.append(self.starter.public_note.replace("{rows}", grouped(self.frame.rows())))
         var col = self.grid.cur_col
         if self.grid.has_block():
             var b = self.grid.block(self.frame)
@@ -5661,6 +6058,8 @@ struct Main(App):
         return StatusBar(items, (fixed(shown_ms(self.milliseconds), 1) + " ms on " + (self.frame.device_name if self.ran_gpu else "CPU")) if self.show_timings else "")
 
     def sheet_width(self) -> Int:
+        if self.tour_phone():
+            return max(260, self.view_w - 2 * BOARD_PAD)
         return self.win_w - 2 * BOARD_PAD - (INSPECTOR_W + 1 if self.inspector_open else 0)  # (goal 76: no rail; the board's padding, and a docked panel with its line only while one is open)
 
     def report_view(self) -> View:
@@ -5748,9 +6147,27 @@ struct Main(App):
         var ed = self.grid.editor_place(self.frame)
         if ed[2] > 0:
             items.append(self.grid.editor(self.edit_text, CELL_COMMIT, CELL_CANCEL).at(self.table_x + ed[0], self.table_y + HEADER_H + ed[1]).width(ed[2]).height(30))
-        var tones = List[Int]()  # (a peek or a drop: how each card stands, mojoui.boardlook)
+        var card_roles = List[String]()
+        card_roles.append(self.name if self.name != "" else String("table"))
+        for k in range(len(self.objects)):
+            card_roles.append("chart" + String(k) if self.objects[k].kind == OBJ_CHART else "pivot" + String(k))
+        for k in range(len(self.media)):
+            card_roles.append(self.media.cards[k].name if self.media.cards[k].name != "" else (String("video") if self.media.cards[k].kind == OBJ_VIDEO else String("image")))
+        for k in range(len(self.tables)):
+            card_roles.append(self.tables.cards[k].name)
+        for _ in range(len(self.tracks)):
+            card_roles.append("track")
+        for _ in range(len(self.docs)):
+            card_roles.append("documents")
+        var tones = List[Int]()  # (a peek, a drop, or the guided tour's spotlight: mojoui.boardlook)
         for i in range(len(items)):
-            tones.append(max(self.peek.tone(i), self.ld.tone(i)))
+            var base_tone = max(self.peek.tone(i), self.ld.tone(i))
+            if base_tone == BOARD_PLAIN and i < len(card_roles):
+                base_tone = self.tour_card_tone(card_roles[i])
+                if base_tone == BOARD_DIM and i == 0 and self.story.focuses(self.starter, "table"):
+                    base_tone = BOARD_LIFT
+            tones.append(base_tone)
+        self.append_tour_overlay(width, items, tones, bottom)
         for v in self.ld.views(width):  # (what floats over the cards: the column dragged, the panel; the peek's lines and labels)
             items.append(v.copy())
         for v in self.peek.views(width, bottom + 24):
@@ -5759,22 +6176,27 @@ struct Main(App):
         if self.sheet_tab != 0:
             area = self.report_view()
         elif self.free:  # (goal 78: cards anywhere at any size; the page grows right and down, zooms, snaps while dragging)
-            area = FreeCanvas(items^, self.card_rects(), width, self.board_h(), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
+            area = FreeCanvas(items^, self.card_rects(), width, max(bottom, self.board_h()), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
                               tones=tones^, on_hold=HOLD).fill().grow()
         else:
             area = Board(items^, width, max(bottom, self.board_h()), on_move=MOVE, on_resize=RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
                          tones=tones, on_hold=HOLD, clips=True).fill().grow()
         # The sheet's column takes the room the inspector leaves, the row takes the height the bars leave: sizes
         # come from the window (App.resize), never asked of it, so the window never grows to fit them (goal 25 M2).
-        var main = (VStack(fx, area^, spacing=BOARD_PAD) if self.sheet_tab == 0 else VStack(area^, spacing=BOARD_PAD)).padding(BOARD_PAD).grow().align(STRETCH)
-        var row = (HStack(main, self.inspector(), spacing=0) if self.inspector_open else HStack(main, spacing=0)).align(STRETCH)  # (docked, goal 54; no rail, a panel only while one is open: goal 76)
+        var phone_tour = self.tour_phone()
+        var main = (VStack(fx, area^, spacing=BOARD_PAD) if self.sheet_tab == 0 and not phone_tour else VStack(area^, spacing=BOARD_PAD)).padding(BOARD_PAD).grow().align(STRETCH)
+        var row = (HStack(main, self.inspector(), spacing=0) if self.inspector_open and not phone_tour else HStack(main, spacing=0)).align(STRETCH)  # (docked, goal 54; no rail, a panel only while one is open: goal 76)
         var tabs: List[Tab] = [Tab(self.sheet_name, "sheet"), Tab(self.report_name, "chart-bar")]
         var chip = List[View]()  # (the GPU's state shows once, in the menu bar)
         var parts = List[View]()
-        parts.append(self.ribbon())  # (goal 76: one ribbon for the menu bar, the toolbar and the rail)
+        if not phone_tour:  # (a phone page omits the wide desktop ribbon/status bands during the guided tour, matching robot_screen)
+            parts.append(self.ribbon())
+        if self.story.tour_active and self.starter.has_tour():
+            parts.append(self.story.rail_view(self.starter, self.public, self.frame.rows(), self.view_w))
         parts.append(row^.fill().grow())
-        parts.append(BottomTabs(tabs, self.sheet_tab, TAB, self.renaming, RENAME_SUBMIT, RENAME_CANCEL, chip).height(30))  # (Excel's place for them)
-        parts.append(self.status().height(30))
+        if not phone_tour:
+            parts.append(BottomTabs(tabs, self.sheet_tab, TAB, self.renaming, RENAME_SUBMIT, RENAME_CANCEL, chip).height(30))
+            parts.append(self.status().height(30))
         if self.ctx_col >= 0 and self.sheet_tab == 0:
             parts.append(self.context_menu())
         parts.append(Clipboard(self.clip_text, self.clip_version))

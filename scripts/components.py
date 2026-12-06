@@ -407,8 +407,6 @@ COMPOSITES = [
 APP_LOCAL = [
     ("Stage tiles from a tiles card (a Screens LiveTiles card read into stagefeed's ranking and placement, drawn by an app-owned LiveTiles, pins)", "examples/omx",
      "Main.place_stage (goal 77 M7f): reads the stage card's tiles (tile_of, kind_of), ranks them with stage_feed and the pins, sets the app's LiveTiles and places the sides; belongs in mojoui.stagefeed beside stage_tiles once a second app shows a Screens card on a Stage (examples/stage builds its feed from its own days)"),
-    ("Starter story (the Start screen's starter card, the inspector's Story panel with each question's SQL and Run, the one-click set-up chain: sheet → table cards → typed links → the hero's row → documents)", "examples/omxplorer",
-     "start_story, story_sheet_read, story_tables_read, story_hero, story_ready, run_question, story_panel (goal 62): mojoui.starter reads story.json and shares its tables; the card, the panel and the chain belong in a mojoui.starterpanel component any app with a Board can offer"),
     ("Row follow reactions (a key link onto a video card's file plays the row's file; onto a time-linked log, its slice in lanes; a log's key index job; a spec table's limits)", "examples/omxplorer",
      "follow_file, follow_log, near_file, time_linked_video, take_index and the spec-table read in follow_log (goal 47, review round 1): the pieces they call are components (MediaCards.named, series_where_indexed, KeyIndexJob, TrackCard.limits); the glue that picks which card reacts belongs in mojoui.links' react hooks with tests"),
     ("FormulaBar", "examples/workbook", "what's selected, its value, a formula field; migrate to mojoui.sheetchrome.FormulaBar"),

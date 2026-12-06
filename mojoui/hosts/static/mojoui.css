@@ -156,9 +156,12 @@ button svg { flex: none; }
 .board > .object::after { content: ""; position: absolute; right: 4px; bottom: 4px; width: 12px; height: 12px; cursor: nwse-resize;
   border-right: 2px solid var(--line); border-bottom: 2px solid var(--line); border-radius: 0 0 4px 0; }
 .board > .object.moving { opacity: .92; box-shadow: 0 12px 32px rgba(0,0,0,.18); z-index: 2; }
-@media (max-width: 719px) { .board > .object[data-tag=cell-editor] { display: none !important; }  /* (no place over a cell in the list) */
+@media (max-width: 719px) { .board > .object[data-tag=cell-editor], .board > .object[data-tag=board-guide] { display: none !important; }  /* (no place over a cell or free-canvas guide in the list) */
   .board { width: auto !important; height: auto !important; display: flex; flex-direction: column; gap: 16px; }
   .board > .object { position: static !important; width: auto !important; left: auto; top: auto; } .board > .object::after { display: none; }
+  .board > .object[data-tag=conclusion-card] { order: -2; } .board > .object[data-tone='1'] { order: 2; }
+  .board > .object[data-tag=tour-callout], .board > .object[data-tag=conclusion-card],
+  .board > .object[data-tag=tour-callout] > .vstack.card, .board > .object[data-tag=conclusion-card] > .vstack.card { height: auto !important; }
   .board > .object > .vstack.card > :first-child { touch-action: auto; cursor: default; } }
 .canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .canvas canvas:active { cursor: grabbing; }

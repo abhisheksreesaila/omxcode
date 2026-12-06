@@ -2509,9 +2509,19 @@ def make_app(module_dir):
             s.tables_kb[str(path)] = kb
         return ""
 
+    starter_story = {}
+    starter_dir = os.environ.get("OMX_STARTER", "")
+    if starter_dir:
+        try:
+            starter_story = json.loads((Path(starter_dir) / "story.json").read_text())
+        except Exception:
+            starter_story = {}
+    tour_steps = starter_story.get("steps") if isinstance(starter_story.get("steps"), list) else []
+
     def notice_tags():
-        """MOJOUI_NOTICE's note as a dialog beside the app's root (never inside it: the app's swaps replace the root)."""
-        if not NOTICE:
+        """MOJOUI_NOTICE's note as a dialog beside the app's root (never inside it: the app's swaps replace the root).
+        Suppressed when OMX_STARTER defines a guided tour (`steps`), whose top rail carries the sample badge directly."""
+        if not NOTICE or tour_steps:
             return ()
         links = [A(l["label"], href=l["href"], target="_blank", rel="noopener", cls="mojoui-notice-link") for l in NOTICE.get("links", [])]
         return (Dialog(H2(NOTICE.get("title", ""), cls="text headline", id="mojoui-notice-title"), *[P(t, cls="text") for t in NOTICE.get("body", [])],
@@ -2972,7 +2982,15 @@ def make_app(module_dir):
         h = {k.lower(): v for k, v in req.headers.items()}
         load = boot == "1" or (h.get("sec-fetch-dest") == "document" and h.get("sec-fetch-mode") == "navigate" and "prefetch" not in h.get("sec-purpose", ""))
         if not load:
-            return Title("omxplorer" if not hasattr(mod, "title") else "omxcode"), Main(P("Opening…", cls="text caption"), id="mojoui-root", data_boot="1")
+            app_name = "omxplorer" if not hasattr(mod, "title") else "omxcode"
+            if tour_steps and isinstance(tour_steps[0], dict) and starter_story.get("title"):
+                stitle = str(starter_story["title"])
+                slead = str(starter_story.get("lead", "Loading…"))
+                sstep = f"Step 1 of {len(tour_steps)} · {tour_steps[0].get('label', 'Opening')}"
+                return (Title(f"{app_name} · {stitle}"),
+                        Main(Div(P(sstep, cls="text caption"), P(stitle, cls="text headline"), P(slead, cls="text caption"),
+                                 cls="mojoui-story-boot", data_tag="story-boot-header"), id="mojoui-root", data_boot="1"))
+            return Title(app_name), Main(P("Opening…", cls="text caption"), id="mojoui-root", data_boot="1")
         addr = client_address(req, h) if PUBLIC else ""
         if PUBLIC:
             with sessions_lock:  # (the place is taken here, before the session is made: a burst can't pass the cap together)
