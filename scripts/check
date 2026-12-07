@@ -12,11 +12,12 @@
 #   scripts/check 92 [M1 … M5]     goal 92's (docs/goals/92-check.py: the Pocket Companion v1.1, live from gitaway.me)
 #   scripts/check 83 [M1 M2 …]     goal 83's (docs/goals/83-check.py: the Swift bridge; most halves run on the owner's Mac)
 #   scripts/check 100 [M1 M2 …]     goal 100's (docs/goals/100-check.py: the bridge in pnote, paste files, keyring off the UI thread)
+#   scripts/check 106 [M0 … M6]     goal 106's (docs/goals/106-check.py: AG-UI at CopilotKit 2.0's level: own components, A2UI, threads, quickstart)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 pixi run python scripts/ptr_lifetime.py || exit 1  # (a local's address handed to C with no later use: the pollfd lesson, four times; D-8938)
 pixi run python tests/test_shared_slots.py || exit 1  # (framework mojoui.shared slots named and unique in 87..511; apps in 0..86)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 goal=79
-case "${1:-}" in 79|81|82|83|84|88|89|90|91|100) goal=$1; shift ;; esac
+case "${1:-}" in 79|81|82|83|84|88|89|90|91|100|106) goal=$1; shift ;; esac
 exec pixi run python "docs/goals/$goal-check.py" "$@"

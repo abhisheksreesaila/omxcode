@@ -2171,3 +2171,7 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Goal 82 M6 `ai` failed on goal 83's longer refusal sentence; web words restored.
 - Packaged Mac app with steps from a scratch HOME: `$(cat ~/…)` after `HOME=…` read the scratch HOME → no steps, the app ran on and held the Mac lock until stopped. Proved the shipped dylib with test_applebrain instead.
 - 11-30: owner downloaded Spanish and Hindi. scripts/check 83 M5 refused (gpu-free: another project's sd-server); the Mac test directly: es installed, translated with Spanish words, M5 PASS. Hindi probe: en → hi → en exact (D-8816).
+
+## 2026-12-07 · goal 106 starts
+- Read CopilotKit 2.0's candidate-release post: one package, Vue/Angular/React Native on one core, the runtime as a fetch handler, "component catalogs of any size", 1 MB chat JS, a migrate codemod. No streaming, threads, voice or speed news.
+- Our gaps against it (docs/goals/106.md): own components, catalogs of any size, A2UI, threads across restarts, a five-minute start. Contract and checker written before any code.

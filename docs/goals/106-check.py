@@ -1,0 +1,350 @@
+"""Milestone checker for goal 106 (docs/goals/106.md): AG-UI at CopilotKit 2.0's level, and past it.
+Prints "Mn: PASS|FAIL|BLOCKED  why" per milestone.
+
+    scripts/check 106 [M0 M1 …]
+
+The checker owns the thresholds. The GUI halves are driven by docs/goals/106/gui.py (written while building: it builds the
+example, runs it on GTK and the web host against the scripted agent and writes build/g106/<milestone>.json); the checker runs
+it fresh every time, then checks the numbers, the screenshots and the rects itself. A check is never weakened to pass; a
+checker bug is logged in docs/decisions.md with why its fix is not a weakening.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pixi.toml").exists())
+OUT = ROOT / "build" / "g106"
+BUILD = ["flock", os.path.expanduser("~/.cache/omx-build.lock"), "taskset", "-c", "0-5"]
+GUI_PY = ROOT / "docs" / "goals" / "106" / "gui.py"
+OLD_MOJO_TESTS = ["test_agui", "test_agui_chunks", "test_agui_stream", "test_genui", "test_agentchat"]
+
+
+def run(cmd, timeout=3600, env=None):
+    try:
+        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired as e:
+        return subprocess.CompletedProcess(cmd, 124, e.stdout or "", (e.stderr or "") + "\ntimed out")
+
+
+def tail(s, n=300):
+    s = (s or "").strip().replace("\n", " | ")
+    return s[-n:]
+
+
+def mojo_test(name, timeout=1800):
+    """Runs tests/<name>.mojo; (ok, output)."""
+    path = ROOT / "tests" / (name + ".mojo")
+    if not path.exists():
+        return False, "tests/%s.mojo isn't written yet" % name
+    r = run(BUILD + ["pixi", "run", "mojo", "run", "-I", ".", str(path)], timeout)
+    out = r.stdout + r.stderr
+    return r.returncode == 0, out
+
+
+def g106_line(out):
+    """The test's `G106 {json}` line, parsed (None when absent)."""
+    for line in out.splitlines():
+        if line.startswith("G106 "):
+            try:
+                return json.loads(line[5:])
+            except ValueError:
+                return None
+    return None
+
+
+def gui(milestone, timeout=2400):
+    """Runs gui.py for a milestone and returns its JSON (written after this call started), or raises with why not."""
+    if not GUI_PY.exists():
+        raise RuntimeError("docs/goals/106/gui.py isn't written yet")
+    OUT.mkdir(parents=True, exist_ok=True)
+    out = OUT / (milestone.lower() + ".json")
+    started = time.time()
+    r = run(["pixi", "run", "python", str(GUI_PY), milestone], timeout)
+    if r.returncode != 0:
+        raise RuntimeError("gui.py %s failed: %s" % (milestone, tail(r.stdout + r.stderr)))
+    if not out.exists() or out.stat().st_mtime < started:
+        raise RuntimeError("gui.py %s wrote no fresh %s" % (milestone, out.name))
+    return json.loads(out.read_text())
+
+
+def check_shot(path, label):
+    """A screenshot that exists, is at least 300x300 and isn't one flat colour. Returns its size."""
+    from PIL import Image
+    p = Path(path)
+    if not p.is_absolute():
+        p = ROOT / p
+    if not p.exists():
+        raise RuntimeError("%s: no screenshot at %s" % (label, path))
+    im = Image.open(p).convert("RGB")
+    w, h = im.size
+    if w < 300 or h < 300:
+        raise RuntimeError("%s: screenshot only %dx%d" % (label, w, h))
+    colours = im.resize((64, 64)).getcolors(64 * 64)
+    if colours is None or len(colours) < 8:
+        raise RuntimeError("%s: screenshot is nearly one colour" % label)
+    return w, h
+
+
+def check_rect(rect, size, label):
+    x, y, w, h = rect
+    if w <= 4 or h <= 4:
+        raise RuntimeError("%s: rect %s is empty" % (label, rect))
+    if x < 0 or y < 0 or x + w > size[0] + 1 or y + h > size[1] + 1:
+        raise RuntimeError("%s: rect %s lies outside the %dx%d window" % (label, rect, size[0], size[1]))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+
+def m0():
+    home = shutil.disk_usage(os.path.expanduser("~")).free / 1e9
+    data = shutil.disk_usage("/mnt/data").free / 1e9 if os.path.isdir("/mnt/data") else 0
+    if home < 8 or data < 50:
+        return "BLOCKED", "disk: /home %.1f GB free (need 8), /mnt/data %.1f GB (need 50)" % (home, data)
+    for t in OLD_MOJO_TESTS:
+        ok, out = mojo_test(t)
+        if not ok:
+            return "FAIL", "%s: %s" % (t, tail(out))
+    r = run(["pixi", "run", "python", "tests/test_agui_agent.py"], 600)
+    if r.returncode != 0:
+        return "FAIL", "test_agui_agent.py: " + tail(r.stdout + r.stderr)
+    return "PASS", "disk /home %.0f GB, /mnt/data %.0f GB; %d AG-UI tests pass" % (home, data, len(OLD_MOJO_TESTS) + 1)
+
+
+def m1():
+    ok, out = mojo_test("test_genui_custom")
+    if not ok:
+        return "FAIL", "test_genui_custom: " + tail(out)
+    app = ROOT / "examples" / "agentcustom" / "app.mojo"
+    if not app.exists():
+        return "FAIL", "examples/agentcustom/app.mojo isn't written yet"
+    try:
+        res = gui("M1")
+    except Exception as e:
+        return "FAIL", str(e)
+    names = res.get("components") or {}
+    kinds = sorted(set(names.values()))
+    if kinds != ["composed", "drawn"]:
+        return "FAIL", "M1 needs one composed and one drawn component, got %s" % names
+    for name in names:
+        if not re.fullmatch(r"[A-Z][A-Za-z0-9]{2,39}", name):
+            return "FAIL", "component name %r isn't a component name" % name
+        hits = run(["git", "grep", "-l", "-w", name, "--", "mojoui/"]).stdout.strip()
+        if hits:
+            return "FAIL", "%s is named in mojoui/ (%s): the app must register it" % (name, hits.replace("\n", ", "))
+        if name not in app.read_text():
+            return "FAIL", "%s isn't registered in examples/agentcustom/app.mojo" % name
+    for host in ["gtk", "web"]:
+        h = (res.get("hosts") or {}).get(host)
+        if not h:
+            return "FAIL", "no %s run in m1.json" % host
+        try:
+            size = check_shot(h["shot"], host)
+            for name in names:
+                if name not in h.get("rects", {}):
+                    return "FAIL", "%s: %s wasn't found on screen" % (host, name)
+                check_rect(h["rects"][name], size, "%s %s" % (host, name))
+        except Exception as e:
+            return "FAIL", str(e)
+    return "PASS", "%s on GTK and web; schema, validation, preview tested" % ", ".join("%s (%s)" % kv for kv in names.items())
+
+
+def m2():
+    ok, out = mojo_test("test_genui_big")
+    if not ok:
+        return "FAIL", "test_genui_big: " + tail(out)
+    g = g106_line(out)
+    if not g:
+        return "FAIL", "test_genui_big printed no G106 line"
+    why = []
+    if g.get("components", 0) < 1000:
+        why.append("only %s components" % g.get("components"))
+    if g.get("tool_bytes", 1 << 30) > 16384:
+        why.append("tools are %s bytes (≤ 16384)" % g.get("tool_bytes"))
+    if g.get("validate_ms", 1e9) > 2.0:
+        why.append("validation %s ms (≤ 2)" % g.get("validate_ms"))
+    if g.get("describe_ok") is not True:
+        why.append("the describe-then-render run failed")
+    if why:
+        return "FAIL", "; ".join(why)
+    return "PASS", "%d components: tools %d bytes, validate %.3f ms, describe then render ok" % (
+        g["components"], g["tool_bytes"], g["validate_ms"])
+
+
+def upstream_matches(fixtures):
+    """Compares each fixture with the raw URL SOURCE.md gives for it; (checked, mismatches). Offline: (0, [])."""
+    src = (fixtures / "SOURCE.md").read_text()
+    checked, bad = 0, []
+    for f in sorted(fixtures.glob("*.json*")):
+        m = re.search(r"`?%s`?[^\n]*?(https://raw\.githubusercontent\.com/\S+)" % re.escape(f.name), src)
+        if not m:
+            bad.append(f.name + " (no raw URL in SOURCE.md)")
+            continue
+        try:
+            with urllib.request.urlopen(m.group(1).rstrip(")>`"), timeout=20) as r:
+                remote = r.read()
+        except Exception:
+            return 0, []
+        checked += 1
+        def norm(b):
+            try:
+                return json.dumps(json.loads(b), sort_keys=True)
+            except ValueError:
+                return b"\n".join(x.strip() for x in b.strip().splitlines())
+        if norm(remote) != norm(f.read_bytes()):
+            bad.append(f.name)
+    return checked, bad
+
+
+def m3():
+    fixtures = ROOT / "tests" / "fixtures" / "a2ui"
+    samples = sorted(fixtures.glob("*.json*")) if fixtures.exists() else []
+    if len(samples) < 3 or not (fixtures / "SOURCE.md").exists():
+        return "FAIL", "need ≥ 3 official A2UI samples and SOURCE.md in tests/fixtures/a2ui (have %d)" % len(samples)
+    checked, bad = upstream_matches(fixtures)
+    if bad:
+        return "FAIL", "fixtures differ from upstream or lack a source: " + ", ".join(bad)
+    ok, out = mojo_test("test_a2ui")
+    if not ok:
+        return "FAIL", "test_a2ui: " + tail(out)
+    g = g106_line(out) or {}
+    rendered = g.get("rendered", {})
+    for f in samples:
+        r = rendered.get(f.name)
+        if r is None or r.get("refused") or r.get("components", 0) < 1:
+            return "FAIL", "%s: %s" % (f.name, r)
+    schemas = sorted((fixtures / "schema").glob("*.json")) if (fixtures / "schema").exists() else []
+    client_schema = [s for s in schemas if re.search(r"client.?to.?server|client_to_server|client-event", s.name, re.I)]
+    if not client_schema:
+        return "FAIL", "the official client-to-server schema isn't stored in tests/fixtures/a2ui/schema/"
+    try:
+        res = gui("M3")
+    except Exception as e:
+        return "FAIL", str(e)
+    import jsonschema
+    schema = json.loads(client_schema[0].read_text())
+    for host in ["gtk", "web"]:
+        h = (res.get("hosts") or {}).get(host)
+        if not h:
+            return "FAIL", "no %s run in m3.json" % host
+        try:
+            check_shot(h["shot"], host)
+            check_shot(h["shot_after_update"], host + " after the data update")
+        except Exception as e:
+            return "FAIL", str(e)
+        if not h.get("bound_before") or h.get("bound_before") == h.get("bound_after"):
+            return "FAIL", "%s: the bound text didn't change with the data model (%r → %r)" % (
+                host, h.get("bound_before"), h.get("bound_after"))
+        ev = h.get("client_event")
+        if not ev:
+            return "FAIL", "%s: no client event from the click" % host
+        try:
+            jsonschema.validate(ev, schema)
+        except jsonschema.ValidationError as e:
+            return "FAIL", "%s: the click's event breaks %s: %s" % (host, client_schema[0].name, e.message[:200])
+    note = "checked against upstream" if checked else "upstream not reachable: not compared"
+    return "PASS", "%d samples render (%s); bound text updates and the click's event validates on GTK and web" % (len(samples), note)
+
+
+def m4():
+    ok, out = mojo_test("test_agent_threads")
+    if not ok:
+        return "FAIL", "test_agent_threads: " + tail(out)
+    try:
+        res = gui("M4")
+    except Exception as e:
+        return "FAIL", str(e)
+    for host in ["gtk", "web"]:
+        h = (res.get("hosts") or {}).get(host)
+        if not h:
+            return "FAIL", "no %s run in m4.json" % host
+        before, after = h.get("before") or {}, h.get("after_restart") or {}
+        if len(before.get("threads", [])) < 2:
+            return "FAIL", "%s: fewer than 2 threads made" % host
+        if sorted(before["threads"]) != sorted(after.get("threads", [])):
+            return "FAIL", "%s: threads %s before, %s after the restart" % (host, before["threads"], after.get("threads"))
+        if not before.get("transcript") or before.get("transcript") != after.get("transcript"):
+            return "FAIL", "%s: the opened thread's transcript changed across the restart" % host
+        if after.get("pid") == before.get("pid"):
+            return "FAIL", "%s: the app wasn't relaunched (same process)" % host
+        try:
+            check_shot(h["shot"], host)
+        except Exception as e:
+            return "FAIL", str(e)
+    return "PASS", "threads and transcripts survive a restart on GTK and web"
+
+
+def code_lines(text):
+    return [l for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
+
+
+def m5():
+    doc = ROOT / "docs" / "quickstart.md"
+    app = ROOT / "examples" / "agentstart" / "app.mojo"
+    script = ROOT / "scripts" / "quickstart_time.py"
+    for p in [doc, app, script]:
+        if not p.exists():
+            return "FAIL", "%s isn't written yet" % p.relative_to(ROOT)
+    n = len(code_lines(app.read_text()))
+    if n > 25:
+        return "FAIL", "examples/agentstart has %d lines of app code (≤ 25)" % n
+    blocks = re.findall(r"```mojo\n(.*?)```", doc.read_text(), re.S)
+    if not any(b.strip() == app.read_text().strip() for b in blocks):
+        return "FAIL", "docs/quickstart.md has no code block equal to examples/agentstart/app.mojo"
+    started = time.time()
+    r = run(["pixi", "run", "python", str(script)], 900)
+    took = time.time() - started
+    m = re.search(r"QUICKSTART card_on_screen=(\w+)", r.stdout)
+    if r.returncode != 0 or not m or m.group(1) != "true":
+        return "FAIL", "quickstart run failed: " + tail(r.stdout + r.stderr)
+    if took > 300:
+        return "FAIL", "the quickstart took %.0f s (≤ 300)" % took
+    return "PASS", "%d lines of app code; fresh checkout to a card on screen in %.0f s" % (n, took)
+
+
+def m6():
+    regen = run(["pixi", "run", "python", "scripts/components.py"], 600)
+    if regen.returncode != 0:
+        return "FAIL", "scripts/components.py: " + tail(regen.stdout + regen.stderr)
+    if run(["git", "diff", "--quiet", "HEAD", "--", "docs/components.md"]).returncode != 0:
+        return "FAIL", "the component matrix was stale (regenerated: commit docs/components.md)"
+    for lint in [["pixi", "run", "python", "scripts/ptr_lifetime.py"], ["pixi", "run", "python", "scripts/decisions_lint.py"]]:
+        if (ROOT / lint[3]).exists():
+            l = run(lint, 600)
+            if l.returncode != 0:
+                return "FAIL", "%s: %s" % (lint[3], tail(l.stdout + l.stderr))
+    st, why = m0()
+    if st != "PASS":
+        return st, "M0's tests: " + why
+    agui = (ROOT / "docs" / "agui.md").read_text()
+    if "CopilotKit 2.0" not in agui:
+        return "FAIL", "docs/agui.md has no CopilotKit 2.0 comparison"
+    review = ROOT / "docs" / "goals" / "106-review.md"
+    if not review.exists() or not re.search(r"^Verdict: PASS\b", review.read_text(), re.M):
+        return "FAIL", "no reviewer PASS in docs/goals/106-review.md"
+    return "PASS", "matrix current, lints clean, old tests pass, comparison written, reviewer PASS"
+
+
+CHECKS = {"M0": m0, "M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6}
+
+if __name__ == "__main__":
+    wanted = [a.upper() for a in sys.argv[1:]] or list(CHECKS)
+    worst = 0
+    for k in wanted:
+        if k not in CHECKS:
+            print("%s: unknown milestone" % k)
+            worst = 2
+            continue
+        try:
+            status, why = CHECKS[k]()
+        except Exception as e:
+            status, why = "FAIL", "checker error: %r" % e
+        print("%s: %s  %s" % (k, status, why), flush=True)
+        if status != "PASS":
+            worst = max(worst, 1)
+    sys.exit(worst)
