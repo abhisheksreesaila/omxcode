@@ -37,8 +37,8 @@ def tail(s, n=300):
     return s[-n:]
 
 
-def mojo_test(name, timeout=1800):
-    """Runs tests/<name>.mojo; (ok, output)."""
+def mojo_test(name, timeout=1800, args=(), env=None):
+    """Builds and runs tests/<name>.mojo with args (and extra environment); (ok, output)."""
     path = ROOT / "tests" / (name + ".mojo")
     if not path.exists():
         return False, "tests/%s.mojo isn't written yet" % name
@@ -47,7 +47,7 @@ def mojo_test(name, timeout=1800):
     b = run(BUILD + ["scripts/mxbuild.sh", str(path), "-o", str(exe)], timeout)  # (-I . -I vendor + the engine's link flags: D-10608)
     if b.returncode != 0:
         return False, "doesn't build: " + (b.stdout + b.stderr)
-    r = run([str(exe)], timeout)
+    r = run([str(exe)] + [str(a) for a in args], timeout, env=dict(os.environ, **env) if env else None)
     out = r.stdout + r.stderr
     return r.returncode == 0, out
 
@@ -112,8 +112,19 @@ def m0():
     data = shutil.disk_usage(OUT.resolve()).free / 1e9  # (build/: /mnt/data here, /content on the Colab VM: D-10607)
     if home < 8 or data < 50:
         return "BLOCKED", "disk: /home %.1f GB free (need 8), build/ %.1f GB (need 50)" % (home, data)
+    # (the old tests' own arguments, as goals 35 and 48 run them: test_agui reads the recorded streams and the scripted
+    # agent's "tools" scenario live; test_genui also reads the generated cases)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import agui_agent
     for t in OLD_MOJO_TESTS:
-        ok, out = mojo_test(t)
+        if t == "test_agui":
+            with agui_agent.Server(scenario="tools", record=True) as srv:
+                ok, out = mojo_test(t, args=[ROOT / "tests/fixtures/agui"], env={"AGUI_TEST_URL": srv.url})
+            ok = ok and "test_agui: all passed" in out
+        elif t == "test_genui":
+            ok, out = mojo_test(t, args=[ROOT / "tests/fixtures/genui/cases.json"])
+        else:
+            ok, out = mojo_test(t)
         if not ok:
             return "FAIL", "%s: %s" % (t, tail(out))
     r = run(["pixi", "run", "python", "tests/test_agui_agent.py"], 600)

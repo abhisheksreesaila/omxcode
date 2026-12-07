@@ -392,6 +392,422 @@ def sample(name: String) -> String:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# the app's own components (goal 106 M1, D-10601): an app adds components to the agent's catalog at run time, two ways
+#
+#   var kit = Catalog()
+#   kit.compose("Badge", "a status as a tag", [text("label", 40, True)],          # composed: catalog components with
+#               '{"component":"Chip","text":"${label}","hue":2}')                  #   "${prop}" slots, no drawing code
+#   kit.add[Dial]()                                                                # drawn: a Mojo type (trait Drawn)
+#   schema(kit), validate(args, kit), partial_ui(args, kit), GenUi(args, …, kit=kit); AgentChat.set_catalog(kit^)
+#
+# A composed component is filled in before it is shown: a string that is exactly "${p}" becomes prop p's value as sent
+# (any JSON type; a children prop's components splice into a list), "${p}" inside longer text becomes its words; a key
+# whose slot wasn't given is left out, and a part whose required prop that leaves missing isn't shown. Its props are
+# checked against its own Spec first (refusals name its prop), then the filled-in tree against the catalog. A drawn
+# component gets one canvas: view() lays it out (put Canvas(canvas, version) where the drawing goes), draw() paints it.
+# Either view is tagged OWN_TAG + its name ("own:Badge"): tests and checkers find it on screen. Neither can take a
+# built-in's name. Drawn components take no input yet (no gestures, no bind).
+# ---------------------------------------------------------------------------------------------------------------------
+
+comptime OWN_COMPOSED = 0
+comptime OWN_DRAWN = 1
+comptime OWN_TAG = "own:"  # an own component's view's tag: OWN_TAG + its name
+comptime OWN_KEY = "$own"  # (inside the filled-in tree only: the template's root carries the composed component's name)
+comptime MAX_COMPOSE = 4  # composed components inside composed templates: at most this deep
+comptime _ABSENT = "\x00"  # a slot whose prop wasn't given
+
+
+struct Props(Movable):
+    """A drawn component's props, as the agent sent them (already checked against its Spec)."""
+
+    var json: Json
+    var ok: Bool
+
+    def __init__(out self, j: Json, n: Int):
+        try:
+            self.json = Json.parse(dump(j, n))
+            self.ok = self.json.kind(0) == J_OBJECT
+        except:
+            self.json = Json()
+            self.ok = False
+
+    def has(self, key: String) -> Bool:
+        return self.ok and self.json.get(0, key) >= 0
+
+    def text(self, key: String, default: String = "") -> String:
+        if not self.has(key):
+            return default
+        return self.json.text(self.json.get(0, key), default)
+
+    def number(self, key: String, default: Float64 = 0) -> Float64:
+        if not self.has(key):
+            return default
+        var v = self.json.get(0, key)
+        return self.json.real(v) if self.json.kind(v) == J_NUMBER else default
+
+    def flag(self, key: String, default: Bool = False) -> Bool:
+        if not self.has(key):
+            return default
+        return self.json.flag(self.json.get(0, key), default)
+
+    def texts(self, key: String) -> List[String]:
+        var out = List[String]()
+        if self.has(key):
+            var a = self.json.get(0, key)
+            for i in range(self.json.size(a)):
+                out.append(self.json.text(self.json.at(a, i)))
+        return out^
+
+    def numbers(self, key: String) -> List[Float64]:
+        var out = List[Float64]()
+        if self.has(key):
+            var a = self.json.get(0, key)
+            for i in range(self.json.size(a)):
+                out.append(self.json.real(self.json.at(a, i)))
+        return out^
+
+
+trait Drawn:
+    """A component the app draws itself: its Spec (name, about, props: the schema and the validator read it), its view
+    (laid out from its props; `canvas` is the canvas id it may draw on, `version` that canvas's version) and its drawing."""
+
+    @staticmethod
+    def spec() -> Spec:
+        ...
+
+    @staticmethod
+    def view(props: Props, canvas: Int, version: Int) -> View:
+        ...
+
+    @staticmethod
+    def draw(props: Props, mut surface: Surface, palette: Palette, font: Font):
+        ...
+
+
+comptime OwnView = def(Props, Int, Int) thin -> View
+comptime OwnDraw = def(Props, mut Surface, Palette, Font) thin -> None
+
+
+def _drawn_view[T: Drawn](props: Props, canvas: Int, version: Int) -> View:
+    return T.view(props, canvas, version)
+
+
+def _drawn_draw[T: Drawn](props: Props, mut surface: Surface, palette: Palette, font: Font):
+    T.draw(props, surface, palette, font)
+
+
+def _no_view(props: Props, canvas: Int, version: Int) -> View:
+    return Text("")
+
+
+def _no_draw(props: Props, mut surface: Surface, palette: Palette, font: Font):
+    pass
+
+
+@fieldwise_init
+struct OwnComponent(Copyable, Movable):
+    var spec: Spec
+    var kind: Int  # OWN_COMPOSED or OWN_DRAWN
+    var template: String  # composed: one node of catalog components with "${prop}" slots
+    var view: OwnView  # drawn
+    var draw: OwnDraw  # drawn
+
+
+def is_component_name(s: String) -> Bool:
+    """An upper-case letter, then 2 to 39 letters or digits (PriceTag, Gauge2)."""
+    var b = s.as_bytes()
+    if len(b) < 3 or len(b) > 40 or b[0] < 65 or b[0] > 90:
+        return False
+    for c in b:
+        if not ((c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57)):
+            return False
+    return True
+
+
+def slot_of(s: String) -> String:
+    """The prop a string is exactly the slot of ("${price}" → "price"; "" when it isn't one)."""
+    if not s.startswith("${") or not s.endswith("}") or s.byte_length() < 4:
+        return ""
+    var name = String(s[byte = 2 : s.byte_length() - 1])
+    return name if name.find("${") < 0 and name.find("}") < 0 else String("")
+
+
+def slots_in(s: String) -> List[String]:
+    """Every "${prop}" in a text, in order."""
+    var out = List[String]()
+    var at = 0
+    while True:
+        var i = s.find("${", at)
+        if i < 0:
+            break
+        var j = s.find("}", i)
+        if j < 0:
+            break
+        out.append(String(s[byte = i + 2 : j]))
+        at = j + 1
+    return out^
+
+
+def sample_value(p: Prop) -> String:
+    """A small valid value of a prop (a composed component's template is tried with them when it is registered)."""
+    if p.kind == P_TEXT:
+        return '"x"' if p.limit >= 1 else '""'
+    if p.kind == P_ENUM:
+        return json_string(p.choices[0]) if len(p.choices) > 0 else '""'
+    if p.kind == P_NUMBER:
+        return String(p.low)
+    if p.kind == P_BOOL:
+        return "true"
+    if p.kind == P_TEXTS:
+        var out = String("[")
+        for i in range(max(p.low, min(1, p.limit))):
+            out += ("," if i > 0 else "") + '"x"'
+        return out + "]"
+    if p.kind == P_POINTER:
+        return '"/x"'
+    if p.kind == P_WORD:
+        return '"x"'
+    if p.kind == P_CHILDREN:
+        return '[{"component":"Text","text":"x"}]'
+    if p.kind == P_ITEMS:
+        var one = String("{")
+        var first = True
+        for ref f in p.fields:
+            if not f.required:
+                continue
+            var v = String('"x"')
+            if f.kind == P_NUMBER:
+                v = String(f.low)
+            elif f.kind == P_ENUM:
+                v = json_string(f.choices[0]) if len(f.choices) > 0 else String('""')
+            elif f.kind == P_BOOL:
+                v = "true"
+            elif f.kind == P_TEXTS:
+                v = "[" + ",".join(List[String](length=f.low, fill='"x"')) + "]"
+            elif f.kind == P_ITEMS:
+                v = "[" + ",".join(List[String](length=f.low, fill="{" + json_string(f.choices[0]) + ':"x"}' if len(f.choices) > 0 else "{}")) + "]"
+            one += ("," if not first else "") + json_string(f.name) + ":" + v
+            first = False
+        one += "}"
+        return "[" + ",".join(List[String](length=p.low, fill=one)) + "]"
+    return "[]"  # (numbers, rows, points: an empty list)
+
+
+struct Catalog(Copyable, Movable):
+    """The app's own components on top of the built-in catalog(): what schema(), validate(), partial_ui() and GenUi read
+    when given one. Catalog() alone is the built-in catalog."""
+
+    var own: List[OwnComponent]
+
+    def __init__(out self):
+        self.own = List[OwnComponent]()
+
+    def specs(self) -> List[Spec]:
+        """The built-in components, then the app's."""
+        var out = catalog()
+        for ref o in self.own:
+            out.append(o.spec.copy())
+        return out^
+
+    def find(self, name: String) -> Int:
+        """The app's component of that name (-1: none)."""
+        for i in range(len(self.own)):
+            if self.own[i].spec.name == name:
+                return i
+        return -1
+
+    def drawn_at(self, name: String) -> Int:
+        var i = self.find(name)
+        return i if i >= 0 and self.own[i].kind == OWN_DRAWN else -1
+
+    def composes(self) -> Bool:
+        for ref o in self.own:
+            if o.kind == OWN_COMPOSED:
+                return True
+        return False
+
+    def _check_spec(self, s: Spec) raises:
+        if not is_component_name(s.name):
+            raise Error("bad component: " + json_string(s.name) + " isn't a component name (an upper-case letter, then 2 to 39 letters or digits)")
+        if spec_index(catalog(), s.name) >= 0 or self.find(s.name) >= 0:
+            raise Error("bad component: " + s.name + " is already in the catalog")
+        for i in range(len(s.props)):
+            var name = s.props[i].name
+            if name == "component" or name.startswith("$") or name.byte_length() == 0:
+                raise Error("bad component: " + s.name + " can't have a prop called " + json_string(name))
+            for j in range(i + 1, len(s.props)):
+                if s.props[j].name == name:
+                    raise Error("bad component: " + s.name + "'s prop " + name + " is declared twice")
+            if s.props[i].kind == P_ENUM and len(s.props[i].choices) == 0:
+                raise Error("bad component: " + s.name + "'s " + name + " has no choices")
+
+    def compose(mut self, name: String, about: String, var props: List[Prop], template: String) raises:
+        """A component made of catalog components (the built-ins, and the app's own added before it): `template` is one
+        node whose strings may be "${prop}" slots. Raises when it can't work: a taken or bad name, a slot naming no prop,
+        or a template the catalog refuses when filled in with sample props."""
+        var spec = Spec(name, about, props^)
+        self._check_spec(spec)
+        var t: Json
+        try:
+            t = Json.parse(template)
+        except e:
+            raise Error("bad component: " + name + "'s template isn't JSON (" + String(e) + ")")
+        if t.kind(0) != J_OBJECT or t.kind(t.get(0, "component")) != J_STRING:
+            raise Error("bad component: " + name + "'s template must be one component (an object with \"component\")")
+        for slot in slots_in(template):
+            var known = False
+            for ref p in spec.props:
+                if p.name == slot:
+                    known = True
+            if not known:
+                raise Error("bad component: " + name + "'s template has a slot ${" + slot + "} but no prop " + json_string(slot))
+        var trial = self.copy()
+        trial.own.append(OwnComponent(spec.copy(), OWN_COMPOSED, template, _no_view, _no_draw))
+        for every in range(2):  # (every prop given, then only the required ones: both must fill in to a screen the catalog takes)
+            var node = String('{"component":') + json_string(name)
+            for ref p in spec.props:
+                if every == 1 or p.required:
+                    node += "," + json_string(p.name) + ":" + sample_value(p)
+            var why = validate('{"ui":' + node + "}}", trial)
+            if why != "":
+                raise Error("bad component: " + name + "'s template doesn't fill in to catalog components (" + why + ")")
+        self.own.append(OwnComponent(spec^, OWN_COMPOSED, template, _no_view, _no_draw))
+
+    def add[T: Drawn](mut self) raises:
+        """A component the app draws itself (a type that conforms to Drawn). Raises on a taken or bad name."""
+        var spec = T.spec()
+        self._check_spec(spec)
+        self.own.append(OwnComponent(spec^, OWN_DRAWN, "", _drawn_view[T], _drawn_draw[T]))
+
+
+def _interpolated(s: String, j: Json, n: Int) -> String:
+    """Text with each "${prop}" replaced by that prop's words (a number as its digits; anything else, or absent: nothing)."""
+    var out = String("")
+    var at = 0
+    while True:
+        var i = s.find("${", at)
+        var e = s.find("}", i) if i >= 0 else -1
+        if i < 0 or e < 0:
+            out += String(s[byte = at :])
+            break
+        out += String(s[byte = at : i])
+        var v = j.get(n, String(s[byte = i + 2 : e]))
+        if v >= 0:
+            var k = j.kind(v)
+            if k == J_STRING:
+                out += j.text(v)
+            elif k == J_NUMBER:
+                out += String(j.number(v)) if j.is_whole(v) else String(j.real(v))
+            elif k == J_BOOL:
+                out += "true" if j.flag(v) else "false"
+        at = e + 1
+    return out^
+
+
+def _children_of(j: Json, n: Int, key: String, specs: List[Spec], kit: Catalog, depth: Int) raises -> String:
+    """A children prop's components, filled in, without the brackets ("a,b")."""
+    var out = String("")
+    var v = j.get(n, key)
+    for i in range(j.size(v)):
+        out += ("," if i > 0 else "") + filled_in(j, j.at(v, i), specs, kit, depth)
+    return out^
+
+
+def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, specs: List[Spec], kit: Catalog, depth: Int) raises -> String:
+    """Template node `tn` with node n's props in its slots (_ABSENT: a whole slot whose prop wasn't given)."""
+    var k = t.kind(tn)
+    if k == J_STRING:
+        var s = t.text(tn)
+        var whole = slot_of(s)
+        if whole != "":
+            var v = j.get(n, whole)
+            if v < 0:
+                return _ABSENT
+            var at = -1
+            for i in range(len(spec.props)):
+                if spec.props[i].name == whole:
+                    at = i
+            if at >= 0 and spec.props[at].kind == P_CHILDREN:
+                return "[" + _children_of(j, n, whole, specs, kit, depth) + "]"
+            return dump(j, v)
+        if s.find("${") < 0:
+            return json_string(s)
+        return json_string(_interpolated(s, j, n))
+    if k == J_ARRAY:
+        var out = String("[")
+        var first = True
+        for i in range(t.size(tn)):
+            var e = t.at(tn, i)
+            var whole = slot_of(t.text(e)) if t.kind(e) == J_STRING else String("")
+            var spliced = False
+            if whole != "":
+                for ref p in spec.props:
+                    if p.name == whole and p.kind == P_CHILDREN:
+                        spliced = True
+            if spliced:  # ("${children}" in a list: the components given, in its place)
+                if j.get(n, whole) >= 0 and j.size(j.get(n, whole)) > 0:
+                    out += ("," if not first else "") + _children_of(j, n, whole, specs, kit, depth)
+                    first = False
+                continue
+            var val = _fill(t, e, j, n, spec, specs, kit, depth)
+            if val == _ABSENT:
+                continue
+            out += ("," if not first else "") + val
+            first = False
+        return out + "]"
+    if k == J_OBJECT:
+        var comp = t.get(tn, "component")
+        var at = spec_index(specs, t.text(comp)) if comp >= 0 and t.kind(comp) == J_STRING else -1
+        var out = String("{")
+        var first = True
+        for i in range(t.size(tn)):
+            var key = t.key(tn, i)
+            var val = _fill(t, t.at(tn, i), j, n, spec, specs, kit, depth)
+            if val == _ABSENT:
+                if at >= 0:
+                    for ref p in specs[at].props:
+                        if p.name == key and p.required:
+                            return _ABSENT  # (a part that needs this prop isn't shown without it)
+                continue
+            out += ("," if not first else "") + json_string(key) + ":" + val
+            first = False
+        return out + "}"
+    return dump(t, tn)
+
+
+def filled_in(j: Json, n: Int, specs: List[Spec], kit: Catalog, depth: Int = 0) raises -> String:
+    """Node n as JSON with every composed component replaced by its template filled in (the filled root carries
+    OWN_KEY: the component's name, so the renderer tags it). Drawn and built-in components stay as they are."""
+    if j.kind(n) != J_OBJECT:
+        return dump(j, n)
+    var name = j.text(j.get(n, "component"))
+    var k = kit.find(name)
+    if k >= 0 and kit.own[k].kind == OWN_COMPOSED:
+        if depth >= MAX_COMPOSE:
+            raise Error("too deep: composed components nest deeper than " + String(MAX_COMPOSE) + " levels")
+        var t = Json.parse(kit.own[k].template)
+        var out = _fill(t, 0, j, n, kit.own[k].spec, specs, kit, depth + 1)
+        if out == _ABSENT or out.byte_length() < 3:
+            raise Error("bad prop: " + name + "'s template left nothing to show")
+        var root = Json.parse(out)
+        var inner = filled_in(root, 0, specs, kit, depth + 1)  # (its root may be a composed component too)
+        return "{" + json_string(OWN_KEY) + ":" + json_string(name) + "," + String(inner[byte = 1 :])
+    var out = String("{")
+    for i in range(j.size(n)):
+        var key = j.key(n, i)
+        out += ("," if i > 0 else "") + json_string(key) + ":"
+        var v = j.at(n, i)
+        if key == "children" and j.kind(v) == J_ARRAY:
+            out += "["
+            for c in range(j.size(v)):
+                out += ("," if c > 0 else "") + filled_in(j, j.at(v, c), specs, kit, depth)
+            out += "]"
+        else:
+            out += dump(j, v)
+    return out + "}"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # the JSON Schema (the render_ui tool's parameters)
 # ---------------------------------------------------------------------------------------------------------------------
 
