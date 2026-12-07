@@ -2175,3 +2175,4 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 ## 2026-12-07 · goal 106 starts
 - Read CopilotKit 2.0's candidate-release post: one package, Vue/Angular/React Native on one core, the runtime as a fetch handler, "component catalogs of any size", 1 MB chat JS, a migrate codemod. No streaming, threads, voice or speed news.
 - Our gaps against it (docs/goals/106.md): own components, catalogs of any size, A2UI, threads across restarts, a five-minute start. Contract and checker written before any code.
+- M0 PASS on the Colab L4 VM (Mojo 1.2.0, GTK 4.14): the six AG-UI tests on main pass there once the checker builds with mxbuild.sh and passes the old tests their arguments (D-10608, D-10609).
