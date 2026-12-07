@@ -56,8 +56,9 @@ Glossary: `GLOSSARY.md`
   - [x] Sonnet ticket review PASS
 
 ### F-005 · Deploy to `app.omxlabs.tech` & live verification (needs owner `go` before deploy)
-- **Status:** `todo`
+- **Status:** `done`
 - **Goal:** Publish `starter-robot-small-2` release tar, deploy `omxplorer-web` on Railway without `MOJOUI_NOTICE`, and run live Playwright verification + screenshots on `https://app.omxlabs.tech`.
 - **Checks:**
-  - [ ] `https://app.omxlabs.tech/health` `200 OK`
-  - [ ] Live Playwright tour completes Steps 1–4 in `< 45 s` with verified screenshots
+  - [x] `https://app.omxlabs.tech/health` `200 OK`
+  - [x] Live Playwright tour completes Steps 1–4 in `< 45 s` with strict single clicks (`3` clicks to Conclusion Card, `0` retries) and verified screenshots in `build/g62/live-f005-shots/` (`14.48 s` at `1440×900`, `26.06 s` at `1280×800`, `27.07 s` at `390×844`, `1.78 s` `--skip-tour`; `0` script errors)
+  - [x] Sonnet ticket review PASS

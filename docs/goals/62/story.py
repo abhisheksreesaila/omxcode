@@ -159,13 +159,18 @@ class Visitor:
             ok = bool(hero) and TRUTH["fleet"] in body
             return self.beat("start", ok, f"{took:.1f} s (skipped on Step 1 -> story_hero); {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
 
-        # Step 1 -> Step 2 (join video + 244 sensor rows)
+        # Step 1 -> Step 2: 1st single click (wait for both SQL slice and video probe 0:16 + settle before click 2)
+        try_settle(page)
         page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
-        self.wait_text(r"\b244 rows\b", timeout=30)
+        assert self.wait_text(r"(?i)step 2 of 4", timeout=15) is not None, "Step 1 -> Step 2 single click failed"
+        assert self.wait_text(r"\b244 rows\b", timeout=30) is not None, "Step 2 244 rows did not appear"
+        assert self.wait_text(r"/ 0:16\b", timeout=30) is not None, "Step 2 video duration 0:16 did not appear"
+        try_settle(page)
 
-        # Step 2 -> Step 3 (12.73 s drop: verify video is paused & holds at 0:12, row 192 is highlighted, +3 rows stays 0:12, +4 rows seeks 0:13)
+        # Step 2 -> Step 3: 2nd single click (12.73 s drop: verify video is paused & holds at 0:12, row 192 highlighted, +3 rows stays 0:12, +4 rows seeks 0:13)
         page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
-        self.wait_text(r"0:12 / 0:16", timeout=15)
+        assert self.wait_text(r"(?i)step 3 of 4", timeout=15) is not None, "Step 2 -> Step 3 single click failed"
+        assert self.wait_text(r"0:12 / 0:16", timeout=15) is not None, "Step 3 did not seek to 0:12 / 0:16"
         vcard = page.locator("[data-kind=object][data-tag^=video], [data-kind=object][data-name^=video]").first
         has_play_btn = vcard.locator("button", has_text=re.compile(r"^\s*play\s*$", re.I)).count() > 0
         has_pause_btn = vcard.locator("button", has_text=re.compile(r"^\s*pause\s*$", re.I)).count() > 0
@@ -176,10 +181,11 @@ class Visitor:
         sel_info = None
         t_sel = time.time()
         while time.time() - t_sel < 10:
-            sel_info = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", "[data-tag=tablecard0]") or page.evaluate(
+            cand = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", "[data-tag=tablecard0]") or page.evaluate(
                 "s => (" + GRID_SELECTION_Y + ")(s)", "[data-name=tablecard0]"
             )
-            if sel_info and sel_info["y"] >= 95:  # centered row 192 (~121 px on 390px phone, ~147 px on 1280px, ~173 px on 1440px)
+            if cand and cand["y"] >= 95:  # centered row 192 (~121 px on 390px phone, ~147 px on 1280px, ~173 px on 1440px)
+                sel_info = cand
                 break
             page.wait_for_timeout(150)
         step3_row195_stays_012 = False
@@ -205,10 +211,20 @@ class Visitor:
                 step3_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
                 page.keyboard.press("ArrowDown")
             step3_row196_seeks_013 = self.wait_text(r"0:13 / 0:16", timeout=10) is not None
+            page.wait_for_function(
+                """() => {
+                  const v = document.querySelector('[data-kind=canvas][data-tag=video]');
+                  const m = v && document.getElementById('n' + v.dataset.node + '-meta');
+                  return !!(m && m.dataset.frames === '0');
+                }""",
+                timeout=10000,
+            )
+            try_settle(page)
         step3_seek_ok = step3_paused_hold and step3_row195_stays_012 and step3_row196_seeks_013
 
-        # Step 3 -> Step 4 (live fleet conclusion: verify live SQL numbers in conclusion-card and grip_failures card)
+        # Step 3 -> Step 4: 3rd single click (live fleet conclusion: verify live SQL numbers in conclusion-card and grip_failures card)
         page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
+        assert self.wait_text(r"(?i)step 4 of 4", timeout=15) is not None, "Step 3 -> Step 4 single click failed"
         conc = page.locator("[data-tag=conclusion-card], [data-name=conclusion-card]").first
         conc.wait_for(timeout=30000)
         grip_card = page.locator("[data-tag=tablecard1], [data-name=tablecard1]").first
@@ -228,6 +244,7 @@ class Visitor:
             and f"{TRUTH['grip_failures']} rows" in grip_text
         )
         self.R["tour_checks"] = {
+            "single_clicks_to_conclusion": 3,
             "step3_selection": sel_info,
             "step3_paused_hold": step3_paused_hold,
             "step3_row195_stays_012": step3_row195_stays_012,
@@ -239,6 +256,7 @@ class Visitor:
         }
 
         # Explore freely -> open View -> Story inspector for follow-up questions
+        try_settle(page)
         page.locator("[data-tag=tour-explore], [data-name=tour-explore]").first.click()
         page.wait_for_selector(rail_sel, state="detached", timeout=15000)
         try_settle(page)
@@ -469,6 +487,12 @@ def main():
             time.sleep(args.hold)
         (out / "results.json").write_text(json.dumps(R, indent=1))
         print("RESULT " + json.dumps({"ok": R["ok"], "beats": {k: v["ok"] for k, v in R["beats"].items()}, "timings": R["timings"]}), flush=True)
+        try:
+            sid = page.evaluate("() => { const r = document.getElementById('mojoui-root'); return r && r.dataset.sid || ''; }")
+            if sid:
+                page.evaluate("async sid => { await fetch('/bye/' + sid, {method: 'POST'}); }", sid)
+        except Exception:
+            pass
         b.close()
     return R["ok"]
 
