@@ -8,9 +8,10 @@ from mojoui.charts import grouped, fixed
 from mojoui.csvio import read_table, shared_import
 from mojoui.files import file_stem
 from mojoui.sheet import Sheet, FLOAT, DECIMAL
+from mojoui.links import Links
 from mojoui.sqlname import sql_name
 from mojoui.starter import Starter, ConclusionSpec
-from mojoui.tablecard import add_sheet, query_table
+from mojoui.tablecard import add_sheet, query_table, TableCards
 from mojoui.view import (View, Text, Button, Icon, Card, HStack, VStack, Spacer, Divider,
                          HEADLINE, BODY, CAPTION, PROMINENT, SUBTLE, TOOL_INLINE_ON,
                          TONE_ACCENT, TONE_STRONG, TONE_GOOD, TONE_WARN, CENTER, START, STRETCH)
@@ -52,6 +53,32 @@ comptime SP_ACT_EXPLORE = 6
 comptime SP_ACT_DOWNLOAD = 7
 comptime SP_ACT_SQL = 8
 comptime SP_ACT_QUESTION = 9
+
+
+def know_starter_tables(starter: Starter, mut links: Links, has_page: Bool, page_name: String, ref tables: TableCards):
+    """Registers shared starter tables in `links` only when neither the page's own table nor any open `TableCard`
+    already carries that SQL name, so a user's own `telemetry.csv` keeps its columns and links."""
+    var page_sql = sql_name(page_name) if has_page else String("")
+    var page_stem_sql = sql_name(file_stem(page_name)) if has_page else String("")
+    for p in starter.table_paths():
+        var st_name = file_stem(p)
+        var st_sql = sql_name(st_name)
+        if has_page and (page_sql == st_sql or page_stem_sql == st_sql):
+            continue
+        var on_board = False
+        for k in range(len(tables)):
+            var cname = tables.cards[k].name
+            if sql_name(cname) == st_sql or sql_name(file_stem(cname)) == st_sql:
+                on_board = True
+                break
+        if on_board:
+            continue
+        var sh = shared_import(p)
+        if sh:
+            var cols = List[String]()
+            for col in sh.value().columns:
+                cols.append(col.name)
+            _ = links.know(st_name, cols)
 
 
 def rail_height(win_w: Int) -> Int:

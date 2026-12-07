@@ -24,6 +24,7 @@ from mojoui.strokeicon import icon_rgba
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_FRAMES
 from mojoui.app import App, Event, Runtime, budget_from_env
 from mojoui.clock import now_ns
+from mojoui.shared import ensure_shared
 from mojoui.canvas import Surface
 from mojoui.hosts.jni import Jni, fbits, log, utf16_length
 from mojoui.systemask import ASK_HAPTIC, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY
@@ -102,6 +103,7 @@ struct AndroidHost[A: App](Movable):
     var keep_key: String
 
     def __init__(out self, env: Int, activity: Int):
+        ensure_shared()
         Self.A.init_shared()
         self.answering = False
         self.rt = Runtime(Self.A())

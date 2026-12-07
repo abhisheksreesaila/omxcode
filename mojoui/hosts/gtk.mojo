@@ -11,6 +11,7 @@
 from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.look import look_gtk_css
 from mojoui.procstat import proc_age_ms, rss_mb
+from mojoui.shared import ensure_shared
 from std.ffi import external_call, c_int, c_char, c_uint
 from std.memory import Pointer
 from std.os import setenv as os_setenv
@@ -10958,6 +10959,7 @@ def run[A: App]() -> Int:
     var host = alloc(Layout[GtkHost[A]].single()).unsafe_leak()  # lives as long as the app
     var pres = alloc(Layout[Presenter].single()).unsafe_leak()  # (the GPU canvases' textures: a fixed address too)
     pres.unsafe_write(Presenter())
+    ensure_shared()
     var gl_ctx = probe_gpu_canvases[A](Int(pres))  # (before the app makes its GPU objects: they pick the display's GPU)
     startup_mark("gpu probe")
     A.init_shared()

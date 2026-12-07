@@ -222,7 +222,7 @@ railway whoami
 pause
 
 stage "The starter and the build folder"
-if [[ ! -f build/starter/robot/story.json ]]; then
+if [[ -z "${OMX_STARTER_URL:-}" && ! -f "${OMX_STARTER_SRC:-build/starter/robot}/story.json" ]]; then
   say "No robot starter yet. It's made from goal 47's full DROID set (fleet.csv, telemetry.parquet, clips/, paper/)."
   ask G47_FULL "Path of goal 47's full set (the folder with fleet.csv):"
   pixi run python scripts/starter.py --from "$G47_FULL" --to build/starter/robot
@@ -275,7 +275,12 @@ pause
 
 stage "Play the story against it"
 say "A headless browser plays the whole robot story there, as a visitor would (docs/goals/62/story.py)."
-pixi run python docs/goals/62/story.py --url "${RAILWAY_URL%/}/" --out build/g62/railway-visitor --no-pack \
+TRUTH_ARG=()
+if [[ -n "${STORY_TRUTH:-}" ]]; then TRUTH_ARG=(--truth "$STORY_TRUTH")
+elif [[ "${OMX_STARTER_SRC:-}" == *small* || "${OMX_STARTER_URL:-}" == *small* ]] || grep -q 'small' "$DEPLOY/Dockerfile" 2>/dev/null; then
+  TRUTH_ARG=(--truth sample)
+fi
+pixi run python docs/goals/62/story.py --url "${RAILWAY_URL%/}/" --out build/g62/railway-visitor --no-pack "${TRUTH_ARG[@]}" \
   | grep -E "^### BEAT|^RESULT" || warn "the story didn't pass there: build/g62/railway-visitor/results.json"
 pause
 
@@ -306,7 +311,7 @@ step "https://$DOMAIN/health: $(curl -fsS "https://$DOMAIN/health")"
 pause
 
 stage "The story on https://$DOMAIN"
-pixi run python docs/goals/62/story.py --url "https://$DOMAIN/" --out build/g62/live-visitor \
+pixi run python docs/goals/62/story.py --url "https://$DOMAIN/" --out build/g62/live-visitor "${TRUTH_ARG[@]}" \
   | grep -E "^### BEAT|^RESULT" || warn "the story didn't pass on $DOMAIN: build/g62/live-visitor/results.json"
 say "Live: https://$DOMAIN · logs: railway logs --service $SERVICE · roll back: railway down --service $SERVICE"
 

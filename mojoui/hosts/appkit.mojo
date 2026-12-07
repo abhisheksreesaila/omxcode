@@ -17,7 +17,7 @@ from mojoui.view import FIELD_SECRET, IME_COMMIT, IME_PREEDIT, PASTE, HOVER
 from mojoui.view import PASTE_FILE
 from mojoui import libc
 from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
-from mojoui.shared import put_shared, get_shared
+from mojoui.shared import put_shared, get_shared, ensure_shared
 
 comptime SLOT_MAC_IME = 238  # (D-7979) mojoui.shared slot: 1 when the canvas class is an NSTextInputClient (bridge/mac_ime.m)
 from mojoui.view import (
@@ -423,6 +423,7 @@ struct AppKitHost[A: App](Movable):
     # then layers rebuilt, kept, grown, polygon groups planned and drawn (on the canvas)
 
     def __init__(out self):
+        ensure_shared()
         Self.A.init_shared()
         var g2d_why = gpu2d_probe()  # (before the app is made: it may ask which backend it has, mojoui.gpu2d_backend)
         self.rt = Runtime(Self.A())

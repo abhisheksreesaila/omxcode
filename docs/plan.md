@@ -49,11 +49,11 @@ Glossary: `GLOSSARY.md`
   - [x] Sonnet ticket review PASS
 
 ### F-004 · Starter repackage & local Docker proof
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Update `scripts/starter.py` (`story.json` 4-step tour + Episode Slice & grip-loss SQL, no PDF required for tour), rebuild `build/starter/robot-small`, build `Dockerfile.web` locally, and run the Playwright check against the local container under 8 GB / 8 vCPU limits.
 - **Checks:**
-  - [ ] Local Docker container builds and passes all 4 guided tour steps + session-cap checks with zero page errors
-  - [ ] Sonnet ticket review PASS
+  - [x] Local Docker container builds and passes all 4 guided tour steps + session-cap checks with zero page errors
+  - [x] Sonnet ticket review PASS
 
 ### F-005 · Deploy to `app.omxlabs.tech` & live verification (needs owner `go` before deploy)
 - **Status:** `todo`

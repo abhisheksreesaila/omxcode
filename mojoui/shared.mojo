@@ -1,6 +1,7 @@
 # mojoui.shared: a process-wide registry for data built once by App.init_shared() and read by every
-# session (web tabs, windows). Mojo has no global variables, so the addresses live in the process
-# environment (MOJOUI_SHARED_<slot>): every host and platform has one.
+# session (web tabs, windows). Mojo has no global variables, so one atomic Int64 slot table's address
+# lives in the process environment (MOJOUI_SHARED_<pid>): every host seeds it once before threads start
+# (ensure_shared), and later get_shared / put_shared / count_add / count_of touch only that atomic table.
 #
 #   @staticmethod
 #   def init_shared():
@@ -13,22 +14,67 @@ from std.math import floor
 from std.os import getenv, setenv, makedirs
 from std.sys import argv, exit
 from std.ffi import external_call, c_int
-from std.memory.alloc import alloc, Layout
+from std.memory.alloc import alloc, unsafe_alloc, Layout
 from std.atomic import Atomic
 from mojoui import libc
 from mojoui.clock import now_ns
 
 
+comptime _SLOTS = 512
+comptime _A = Atomic[Scalar[DType.int64]]
+comptime _P = Pointer[Int64, MutUntrackedOrigin]
+
+
+def _word(base: Int, k: Int) -> _P:
+    return _P(unsafe_from_address=base + 8 * k)
+
+
+def _table() -> Int:
+    """The process's shared slot table (2 * _SLOTS Int64 words: values then counts), published in the environment once
+    per pid so later get_shared/put_shared/count_add never call setenv beside another thread's getenv or popen."""
+    var k = "MOJOUI_SHARED_" + String(libc.getpid())
+    var text = getenv(k, "")
+    if text != "":
+        try:
+            return Int(text)
+        except:
+            pass
+    var words = unsafe_alloc[Int64](2 * _SLOTS)
+    var base = Int(words)
+    for i in range(2 * _SLOTS):
+        _A.store(_word(base, i), 0)
+    _ = setenv(k, String(base), False)
+    var got = getenv(k, "")
+    var addr = base
+    try:
+        addr = Int(got)
+    except:
+        pass
+    if addr != base:
+        words.unsafe_free()
+    return addr
+
+
+def ensure_shared():
+    """Seeds the process's shared slot table on the main thread before any worker thread or child process starts."""
+    _ = _table()
+
+
 def key(slot: Int) -> String:
-    """MOJOUI_SHARED_<pid>_<slot>: a child process inherits the environment but must not follow a parent's addresses."""
+    """MOJOUI_SHARED_<pid>_<slot>: fallback key for slots outside 0 .. _SLOTS - 1."""
     return "MOJOUI_SHARED_" + String(libc.getpid()) + "_" + String(slot)
 
 
 def put_shared(slot: Int, addr: Int):
+    if slot >= 0 and slot < _SLOTS:
+        _A.store(_word(_table(), slot), Int64(addr))
+        return
     _ = setenv(key(slot), String(addr), True)
 
 
 def get_shared(slot: Int) -> Int:
+    if slot >= 0 and slot < _SLOTS:
+        return Int(_A.load(_word(_table(), slot)))
     var text = getenv(key(slot), "")
     if text == "":
         return 0
@@ -61,13 +107,16 @@ def exit_with(code: Int):
     exit(code)
 
 
+comptime SLOT_LOADS = 99  # mojoui.shared slot: how many times init_shared() built its data in this process
+
+
 def shared_loads() -> Int:
     """How many times init_shared() built its data in this process (hosts report it)."""
-    return get_shared(99)
+    return get_shared(SLOT_LOADS)
 
 
 def count_load():
-    put_shared(99, shared_loads() + 1)
+    put_shared(SLOT_LOADS, shared_loads() + 1)
 
 
 def keep[T: Movable](var value: T) -> Int:
@@ -82,9 +131,9 @@ def at[T: Movable](addr: Int) -> Pointer[T, MutUntrackedOrigin]:
 
 
 def count_at(slot: Int) -> Int:
-    """The address of a process-wide count at `slot` (an Int64 every thread changes atomically: count_add, count_of),
-    made the first time it's asked for. The first thread's wins (setenv won't overwrite, under the C library's lock), so
-    two threads asking at once share one count."""
+    """The address of a process-wide count at `slot` (an Int64 every thread changes atomically: count_add, count_of)."""
+    if slot >= 0 and slot < _SLOTS:
+        return _table() + 8 * (_SLOTS + slot)
     var addr = get_shared(slot)
     if addr != 0:
         return addr

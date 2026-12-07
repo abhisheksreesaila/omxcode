@@ -20,9 +20,9 @@ from std.memory import Pointer
 from std.python import Python
 from mojoui.shared import get_shared, put_shared
 
-comptime SLOT_LENT = 94  # mojoui.shared slots: how many lenders (count + 1, 0: never set)
-comptime SLOT_SAVED = 95  # the UI thread's saved thread state (address + 1)
-comptime SLOT_HOSTED = 96  # 0: not asked yet, 1: Mojo started CPython, 2: a Python program hosts this app (D-1260)
+comptime SLOT_LENT = 240  # mojoui.shared slots: how many lenders (count + 1, 0: never set; 94-97 belong to sqlite/dbus)
+comptime SLOT_SAVED = 241  # the UI thread's saved thread state (address + 1)
+comptime SLOT_HOSTED = 242  # 0: not asked yet, 1: Mojo started CPython, 2: a Python program hosts this app (D-1260)
 
 
 def _sym(name: String) -> Int:

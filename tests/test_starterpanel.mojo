@@ -14,7 +14,7 @@ from mojoui.tablecard import TableCards
 from mojoui.tablejobs import TableWork
 from mojoui.links import Links, Selection, parse_link
 from mojoui.starter import Starter, share_starter
-from mojoui.starterpanel import (StarterPanel, ConclusionStats, rail_height, STORY_RAIL_H, STORY_RAIL_PHONE_H,
+from mojoui.starterpanel import (StarterPanel, ConclusionStats, know_starter_tables, rail_height, STORY_RAIL_H, STORY_RAIL_PHONE_H,
                                  SP_START, SP_TOGGLE, SP_NEXT, SP_BACK, SP_SKIP, SP_RESTART, SP_SQL_TOGGLE,
                                  SP_EXPLORE, SP_STEP_BASE, SP_RUN_BASE, SP_ACT_START, SP_ACT_TOGGLE,
                                  SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART, SP_ACT_EXPLORE, SP_ACT_SQL, SP_ACT_QUESTION)
@@ -150,6 +150,41 @@ def main() raises:
     assert_true(Bool(ans), "TableWork.ask with extra_paths produced an Answer")
     assert_equal(ans.value().card.sheet.rows(), 244)
     print("extra-paths-query: ok")
+
+    # Prove know_starter_tables registers shared starter tables when absent, and skips when the page or a TableCard
+    # already carries that SQL name (so a user's own telemetry.csv keeps its schema and links, F-004 review).
+    var starter_links = Links()
+    _ = starter_links.know("fleet", ["episode", "outcome"])
+    know_starter_tables(starter, starter_links, True, "fleet", empty_cards)
+    _ = starter_links.add(parse_link("telemetry.t = fleet.episode"))
+    assert_equal(len(starter_links), 1, "shared starter telemetry registered when absent from page and board")
+    var bogus_raised = False
+    try:
+        _ = starter_links.add(parse_link("telemetry.nope = fleet.episode"))
+    except:
+        bogus_raised = True
+    assert_true(bogus_raised, "know_starter_tables registered telemetry columns so unknown column raises")
+
+    var page_links = Links()
+    _ = page_links.know("fleet", ["episode", "outcome"])
+    _ = page_links.know("Telemetry", ["run_id", "voltage"])  # file_stem("Telemetry.csv") -> sql_name "telemetry"
+    _ = page_links.add(parse_link("telemetry.run_id = fleet.episode"))
+    assert_equal(len(page_links), 1)
+    know_starter_tables(starter, page_links, True, "Telemetry", empty_cards)
+    assert_equal(len(page_links), 1, "user's own Telemetry.csv page keeps its schema and link")
+    page_links.check(parse_link("telemetry.run_id = fleet.episode"))
+
+    write(dir + "/user_telemetry.csv", "run_id,voltage\nF00118,12.0\n")
+    var user_imp = read_table(dir + "/user_telemetry.csv")
+    var user_cards = TableCards(4200, 230)
+    _ = user_cards.add("Telemetry", Sheet(user_imp.table, False), 0, 0, 400, 300, font, pal)
+    var card_links = Links()
+    _ = card_links.know("fleet", ["episode", "outcome"])
+    _ = card_links.know("Telemetry", ["run_id", "voltage"])
+    _ = card_links.add(parse_link("telemetry.run_id = fleet.episode"))
+    know_starter_tables(starter, card_links, True, "fleet", user_cards)
+    assert_equal(len(card_links), 1, "user's own Telemetry.csv TableCard keeps its schema and link")
+    print("know-starter-tables-collision: ok")
 
     # 3. Live ConclusionStats & rendered conclusion_view text on BOTH 5,000-run sample AND 63,344-run desktop scale
     var stats5k = ConclusionStats.compute("fleet", fleet5k, starter.conclusion, starter.table_paths())

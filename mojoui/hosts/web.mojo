@@ -23,7 +23,7 @@ from mojoui.uijobs import wake_pipe
 from mojoui.pygil import python_hosted, gil_release, gil_restore
 from mojoui.geometry import register_rects, SLOT_RECT_HOST
 from mojoui.json import Json, J_ARRAY, J_OBJECT, json_string
-from mojoui.shared import put_shared
+from mojoui.shared import put_shared, ensure_shared
 from std.ffi import c_int
 
 
@@ -152,12 +152,14 @@ def session_at[A: App](handle: Int) -> Pointer[Runtime[A], MutUntrackedOrigin]:
 
 def web_init_shared[A: App]():
     """Builds the app's shared data once per server process (before any session)."""
+    ensure_shared()
     A.init_shared()
 
 
 def web_new[A: App]() -> Int:
     """Starts one app session (one browser tab) and returns its handle. (Python hosts the app here: said once, under the
     lock, so pygil never needs a Python call to learn it: web_draw paints without the lock.)"""
+    ensure_shared()
     _ = python_hosted()
     var tab = alloc(Layout[WebSession[A]].single()).unsafe_leak()
     tab.unsafe_write(WebSession[A]())

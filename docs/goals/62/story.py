@@ -20,7 +20,47 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness import settle, try_settle, PROBE, OBJECTS, Net, chromium  # noqa: E402
 
-TRUTH = {"fleet": "63,344", "telemetry": "16,847,616", "regrasps": "2,997", "fastest": "4 rows", "hero": "F00118"}
+TRUTH = {
+    "fleet": "63,344",
+    "telemetry": "16,847,616",
+    "regrasps": "2,997",
+    "grip_failures": "6,729",
+    "grip_conclusion": "6,729 of 13,746 failed runs (49%)",
+    "fastest": "4 rows",
+    "hero": "F00118",
+}
+SAMPLE_TRUTH = {
+    "fleet": "5,000",
+    "telemetry": "1,379,295",
+    "regrasps": "420",
+    "grip_failures": "712",
+    "grip_conclusion": "712 of 1,240 failed runs (57%)",
+}
+
+# CSS-pixel Y center of the green selection highlight drawn on a DataGrid canvas below its 30 px header, or null.
+GRID_SELECTION_Y = """(sel) => {
+  const wrap = document.querySelector(sel);
+  const cv = wrap && wrap.querySelector('canvas');
+  if (!cv || !cv.width || !cv.height) return null;
+  const ctx = cv.getContext('2d');
+  const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+  const w = cv.width, h = cv.height;
+  const rect = cv.getBoundingClientRect();
+  const scaleY = rect.height / h;
+  const y0 = Math.min(h - 1, Math.round(34 / scaleY));
+  let sumY = 0, count = 0;
+  for (let y = y0; y < h; y++) {
+    for (let x = 24; x < Math.min(w, 260); x++) {
+      const i = (y * w + x) * 4;
+      const r = d[i], g = d[i + 1], b = d[i + 2], a = d[i + 3];
+      if (a > 200 && g > 140 && g - r > 40 && g - b > 20) {
+        sumY += y * scaleY;
+        count++;
+      }
+    }
+  }
+  return count >= 15 ? {y: sumY / count, x: rect.left + 80, top: rect.top, height: rect.height} : null;
+}"""
 
 # Records when a Board card whose text matches re1 first shows up, and when its text first also matches re2.
 WATCH = """([re1, re2]) => {
@@ -95,28 +135,137 @@ class Visitor:
         return None
 
     # ---- the beats ----
-    def start(self, timeout=180):
+    def start(self, timeout=180, skip_tour=False):
         page = self.page
-        b = page.locator("button", has_text=re.compile(r"Start the robot story")).first
-        b.wait_for(timeout=30000)
+        rail_sel = "[data-tag=story-rail], [data-name=story-rail]"
+        page.locator(rail_sel).first.wait_for(timeout=30000)
         t0 = time.perf_counter()
-        b.click()
-        took = None
-        while time.perf_counter() - t0 < timeout:
-            objs = " | ".join(self.objects())
-            if (TRUTH["fleet"] in page.inner_text("body") and TRUTH["telemetry"] in objs and "video" in objs.lower() and "track" in objs.lower()
-                    and "documents" in objs.lower() and page.locator("[data-tag=questions]").count()):
-                took = time.perf_counter() - t0
+        self.wait_text(re.escape(TRUTH["hero"]), timeout=30)
+        if skip_tour:
+            # Step 1 Skip tour: exercises exit_tour() when len(self.media) == 0 before running starter questions & Export pack
+            page.locator("[data-tag=tour-skip], [data-name=tour-skip]").first.click()
+            page.wait_for_selector(rail_sel, state="detached", timeout=15000)
+            try_settle(page)
+            page.locator("[data-tag=ribbon-tab-view]").first.click()
+            try_settle(page)
+            page.locator("button[data-kind=button]", has_text=re.compile(r"^\s*Story\s*$")).first.click()
+            try_settle(page)
+            took = time.perf_counter() - t0
+            objs = self.objects()
+            self.R["timings"]["start_s"] = round(took, 2)
+            self.R["start_objects"] = objs
+            body = page.inner_text("body")
+            hero = [o for o in objs if o.startswith("video") and TRUTH["hero"] in o]
+            ok = bool(hero) and TRUTH["fleet"] in body
+            return self.beat("start", ok, f"{took:.1f} s (skipped on Step 1 -> story_hero); {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
+
+        # Step 1 -> Step 2 (join video + 244 sensor rows)
+        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
+        self.wait_text(r"\b244 rows\b", timeout=30)
+
+        # Step 2 -> Step 3 (12.73 s drop: verify video is paused & holds at 0:12, row 192 is highlighted, +3 rows stays 0:12, +4 rows seeks 0:13)
+        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
+        self.wait_text(r"0:12 / 0:16", timeout=15)
+        vcard = page.locator("[data-kind=object][data-tag^=video], [data-kind=object][data-name^=video]").first
+        has_play_btn = vcard.locator("button", has_text=re.compile(r"^\s*play\s*$", re.I)).count() > 0
+        has_pause_btn = vcard.locator("button", has_text=re.compile(r"^\s*pause\s*$", re.I)).count() > 0
+        page.wait_for_timeout(1100)  # a playing video at 12.735 s reaches 13.0 s in 265 ms; paused must still read 0:12 / 0:16
+        vtext_hold = vcard.inner_text()
+        step3_paused_hold = has_play_btn and (not has_pause_btn) and ("0:12 / 0:16" in vtext_hold) and ("0:13 / 0:16" not in vtext_hold)
+
+        sel_info = None
+        t_sel = time.time()
+        while time.time() - t_sel < 10:
+            sel_info = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", "[data-tag=tablecard0]") or page.evaluate(
+                "s => (" + GRID_SELECTION_Y + ")(s)", "[data-name=tablecard0]"
+            )
+            if sel_info and sel_info["y"] >= 95:  # centered row 192 (~121 px on 390px phone, ~147 px on 1280px, ~173 px on 1440px)
                 break
-            page.wait_for_timeout(250)
+            page.wait_for_timeout(150)
+        step3_row195_stays_012 = False
+        step3_row196_seeks_013 = False
+        if sel_info:
+            if sel_info["y"] + 104 <= sel_info["height"] - 6:
+                # Desktop/laptop canvas: click +3 rows (78 px -> row 195, 12.933 s -> still 0:12), then +4 rows (104 px -> row 196, 13.000 s -> 0:13)
+                page.mouse.click(sel_info["x"], sel_info["top"] + sel_info["y"] + 78)
+                try_settle(page)
+                page.wait_for_timeout(250)
+                vt195 = vcard.inner_text()
+                step3_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
+                page.mouse.click(sel_info["x"], sel_info["top"] + sel_info["y"] + 104)
+            else:
+                # Compact 390px phone canvas (181 px tall): focus highlighted row, step +3 rows via ArrowDown (still 0:12), then +1 more row (-> 0:13)
+                page.mouse.click(sel_info["x"], sel_info["top"] + sel_info["y"])
+                try_settle(page)
+                for _ in range(3):
+                    page.keyboard.press("ArrowDown")
+                    try_settle(page)
+                page.wait_for_timeout(250)
+                vt195 = vcard.inner_text()
+                step3_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
+                page.keyboard.press("ArrowDown")
+            step3_row196_seeks_013 = self.wait_text(r"0:13 / 0:16", timeout=10) is not None
+        step3_seek_ok = step3_paused_hold and step3_row195_stays_012 and step3_row196_seeks_013
+
+        # Step 3 -> Step 4 (live fleet conclusion: verify live SQL numbers in conclusion-card and grip_failures card)
+        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
+        conc = page.locator("[data-tag=conclusion-card], [data-name=conclusion-card]").first
+        conc.wait_for(timeout=30000)
+        grip_card = page.locator("[data-tag=tablecard1], [data-name=tablecard1]").first
+        grip_card.wait_for(timeout=30000)
+        t_conc = time.time()
+        conc_text, grip_text = "", ""
+        while time.time() - t_conc < 15:
+            conc_text = conc.inner_text()
+            grip_text = grip_card.inner_text()
+            if TRUTH["grip_conclusion"] in conc_text and f"{TRUTH['grip_failures']} rows" in grip_text:
+                break
+            page.wait_for_timeout(150)
+        step4_ok = (
+            TRUTH["grip_conclusion"] in conc_text
+            and "0 violations" in conc_text
+            and "grip_failures" in grip_text
+            and f"{TRUTH['grip_failures']} rows" in grip_text
+        )
+        self.R["tour_checks"] = {
+            "step3_selection": sel_info,
+            "step3_paused_hold": step3_paused_hold,
+            "step3_row195_stays_012": step3_row195_stays_012,
+            "step3_row196_seeks_013": step3_row196_seeks_013,
+            "step3_seek_013": step3_seek_ok,
+            "step4_conclusion": conc_text[:300],
+            "step4_grip_card": grip_text[:200],
+            "step4_ok": step4_ok,
+        }
+
+        # Explore freely -> open View -> Story inspector for follow-up questions
+        page.locator("[data-tag=tour-explore], [data-name=tour-explore]").first.click()
+        page.wait_for_selector(rail_sel, state="detached", timeout=15000)
         try_settle(page)
+        page.locator("[data-tag=ribbon-tab-view]").first.click()
+        try_settle(page)
+        page.locator("button[data-kind=button]", has_text=re.compile(r"^\s*Story\s*$")).first.click()
+        try_settle(page)
+        took = time.perf_counter() - t0
         objs = self.objects()
-        self.R["timings"]["start_s"] = round(took, 2) if took else None
+        self.R["timings"]["start_s"] = round(took, 2)
         self.R["start_objects"] = objs
-        hero = [o for o in objs if o.startswith("video") and TRUTH["hero"] in o]  # (its clip: the fleet's row followed through the links)
-        lanes = [o for o in objs if o.startswith("track") and "244 rows" in o]  # (its telemetry's slice: the key link)
-        ok = took is not None and bool(hero) and bool(lanes)
-        return self.beat("start", ok, f"{'%.1f s' % took if took else 'never'}; {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
+        hero = [o for o in objs if o.startswith("video") and TRUTH["hero"] in o]
+        slices = [o for o in objs if "episode_telemetry" in o and "244 rows" in o]
+        ok = (
+            bool(hero)
+            and bool(slices)
+            and bool(sel_info)
+            and step3_seek_ok
+            and step4_ok
+            and TRUTH["fleet"] in page.inner_text("body")
+        )
+        return self.beat(
+            "start",
+            ok,
+            f"{took:.1f} s (4-step tour, step3_seek={step3_seek_ok}, step4={step4_ok}); {len(objs)} cards: "
+            + "; ".join(o[:60] for o in objs),
+        )
 
     def pivot(self):
         page = self.page
@@ -248,12 +397,15 @@ class Visitor:
         return self.beat("Export pack downloads", bool(pdfs) and bool(clips), f"{path.name}: {len(pdfs)} PDFs, {len(clips)} clips, {path.stat().st_size // 1024} KB")
 
 
-def play(page, out, net, pack=True, video=True):
+def play(page, out, net, pack=True, video=True, skip_tour=False, tour_only=False):
     v = Visitor(page, out, net)
     try:
-        if not v.start():
+        if not v.start(skip_tour=skip_tour):
             return v.R
         v.sql_shown()
+        if tour_only:
+            v.beat("no script errors in the page", not v.page_errors, "; ".join(v.page_errors[:3]) or "none", shot=False)
+            return v.R
         v.pivot()
         if video:
             v.video()
@@ -275,10 +427,19 @@ def main():
     ap.add_argument("--viewport", default="1440x900")
     ap.add_argument("--no-pack", action="store_true")
     ap.add_argument("--no-video", action="store_true")
-    ap.add_argument("--truth", default="", help="other expected counts, e.g. fleet=5,000;telemetry=1,379,295;regrasps=420 (a sampled starter)")
+    ap.add_argument("--skip-tour", action="store_true", help="click Skip tour on Step 1 before running questions and Export pack")
+    ap.add_argument("--tour-only", action="store_true", help="verify the 4-step Guided Story Tour + Story SQL without desktop ribbon beats (for <700px phone viewports)")
+    ap.add_argument(
+        "--truth",
+        default="",
+        help="'sample' for the 5,000-run web starter, or key=value pairs separated by ';' (default: full 63,344-run starter)",
+    )
     ap.add_argument("--hold", type=float, default=0, help="seconds to keep the tab open after the story (at rest)")
     args = ap.parse_args()
-    TRUTH.update(kv.split("=", 1) for kv in args.truth.split(";") if kv)
+    if args.truth == "sample":
+        TRUTH.update(SAMPLE_TRUTH)
+    elif args.truth:
+        TRUTH.update(kv.split("=", 1) for kv in args.truth.split(";") if kv)
     w, h = map(int, args.viewport.split("x"))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -300,7 +461,7 @@ def main():
             page.click("#mojoui-notice .mojoui-notice-go")
             page.wait_for_selector("#mojoui-notice", state="detached", timeout=5000)
         settle(page)
-        R = play(page, out, net, pack=not args.no_pack, video=not args.no_video)
+        R = play(page, out, net, pack=not args.no_pack, video=not args.no_video, skip_tour=args.skip_tour, tour_only=args.tour_only)
         R["first_load_s"] = round(time.perf_counter() - t0, 2)
         R["errors"] = errors[:20]
         R["ok"] = all(b_["ok"] for b_ in R["beats"].values()) and bool(R["beats"])

@@ -28,6 +28,7 @@ from mojoui.png import encode_png
 from mojoui.app import App, Event, Runtime
 from mojoui.canvas import Surface
 from mojoui.clock import now_ns
+from mojoui.shared import ensure_shared
 from mojoui.systemask import SystemAsk, ASK_SHARE, ASK_HAPTIC, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
 from mojoui.location import Fix
 from mojoui.hold import CANCEL
@@ -206,6 +207,7 @@ struct UIKitHost[A: App](Movable):
     var open_msg: Int
 
     def __init__(out self):
+        ensure_shared()
         Self.A.init_shared()
         self.rt = Runtime(Self.A())
         self.canvases = List[AppleCanvas]()

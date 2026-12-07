@@ -145,7 +145,7 @@ from mojoui.datagrid import GRID_HEADER_DRAG, GRID_HEADER_DROP, GRID_NONE, play_
 from mojoui.view import KEY
 from mojoui.links import Selection, CardRows, Follow, Reaction, Link, End, BY_AGENT, BY_PERSON, LINKS_ADD, LINKS_DRAFT, LINKS_PICK, LINKS_MESSAGES, REACT_SEEK, REACT_HIGHLIGHT, REACT_SELECT, parse_link
 from mojoui.starter import Starter, Question, share_starter
-from mojoui.starterpanel import (StarterPanel, ConclusionStats, rail_height, STORY_PHONE_W, STORY_NONE, STORY_SHEET, STORY_TABLES, STORY_DOCS, STORY_READY,
+from mojoui.starterpanel import (StarterPanel, ConclusionStats, know_starter_tables, rail_height, STORY_PHONE_W, STORY_NONE, STORY_SHEET, STORY_TABLES, STORY_DOCS, STORY_READY,
                                  SP_TOGGLE, SP_ACT_NONE, SP_ACT_START, SP_ACT_TOGGLE, SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART,
                                  SP_ACT_EXPLORE, SP_ACT_DOWNLOAD, SP_ACT_SQL, SP_ACT_QUESTION)
 from mojoui.systemask import SystemAsk, SystemAsks
@@ -1816,9 +1816,18 @@ struct Main(App):
         self.fb.seen = self.card_tags()
 
     def exit_tour(mut self):
-        """Dismisses the Option B guided tour and leaves all cards & tools unlocked in a tidy workspace."""
+        """Dismisses the Option B guided tour and leaves all cards, starter links, & tools unlocked in a tidy workspace."""
         self.story.tour_active = False
         self.tour_seek_pending = -1.0
+        self.know_tables()
+        var doc_prefix = sql_name(file_stem(self.starter.documents)) + "." if self.starter.documents != "" else String("")
+        for i in range(len(self.starter.links)):
+            var tc = self.starter.links[i]
+            if doc_prefix == "" or tc.find(doc_prefix) < 0 or len(self.docs) > 0:
+                self.ensure_link(tc)
+        self.resolve_links()
+        if len(self.media) == 0:
+            self.story_hero()
         self.sync_lanes()
         if len(self.media) == 0 and len(self.tables) == 0 and len(self.objects) == 0:
             self.table_touched = False
@@ -2009,6 +2018,7 @@ struct Main(App):
             for c in range(self.tables.cards[k].sheet.columns()):
                 cols.append(self.tables.cards[k].sheet.name(c))
             _ = self.links.know(self.tables.cards[k].name, cols)
+        know_starter_tables(self.starter, self.links, self.has_table, self.name, self.tables)
         for k in range(len(self.media.cards)):  # (the cards a link may name beside the tables: completions offer their columns, goal 73)
             if self.media.cards[k].kind == OBJ_VIDEO:
                 self.links.know_card(self.media.cards[k].title(), ["file", "t", "frame"])
