@@ -103,9 +103,10 @@ def check_rect(rect, size, label):
 
 def m0():
     home = shutil.disk_usage(os.path.expanduser("~")).free / 1e9
-    data = shutil.disk_usage("/mnt/data").free / 1e9 if os.path.isdir("/mnt/data") else 0
+    OUT.mkdir(parents=True, exist_ok=True)
+    data = shutil.disk_usage(OUT.resolve()).free / 1e9  # (build/: /mnt/data here, /content on the Colab VM: D-10607)
     if home < 8 or data < 50:
-        return "BLOCKED", "disk: /home %.1f GB free (need 8), /mnt/data %.1f GB (need 50)" % (home, data)
+        return "BLOCKED", "disk: /home %.1f GB free (need 8), build/ %.1f GB (need 50)" % (home, data)
     for t in OLD_MOJO_TESTS:
         ok, out = mojo_test(t)
         if not ok:
@@ -113,7 +114,7 @@ def m0():
     r = run(["pixi", "run", "python", "tests/test_agui_agent.py"], 600)
     if r.returncode != 0:
         return "FAIL", "test_agui_agent.py: " + tail(r.stdout + r.stderr)
-    return "PASS", "disk /home %.0f GB, /mnt/data %.0f GB; %d AG-UI tests pass" % (home, data, len(OLD_MOJO_TESTS) + 1)
+    return "PASS", "disk /home %.0f GB, build/ %.0f GB; %d AG-UI tests pass" % (home, data, len(OLD_MOJO_TESTS) + 1)
 
 
 def m1():
