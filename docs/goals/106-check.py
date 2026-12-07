@@ -42,7 +42,12 @@ def mojo_test(name, timeout=1800):
     path = ROOT / "tests" / (name + ".mojo")
     if not path.exists():
         return False, "tests/%s.mojo isn't written yet" % name
-    r = run(BUILD + ["pixi", "run", "mojo", "run", "-I", ".", str(path)], timeout)
+    exe = OUT / "tests" / name
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    b = run(BUILD + ["scripts/mxbuild.sh", str(path), "-o", str(exe)], timeout)  # (-I . -I vendor + the engine's link flags: D-10608)
+    if b.returncode != 0:
+        return False, "doesn't build: " + (b.stdout + b.stderr)
+    r = run([str(exe)], timeout)
     out = r.stdout + r.stderr
     return r.returncode == 0, out
 
