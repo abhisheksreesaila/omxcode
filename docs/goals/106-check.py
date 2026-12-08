@@ -195,8 +195,8 @@ def m2():
 
 
 def upstream_matches(fixtures):
-    """Compares each fixture with the raw URL SOURCE.md gives for it; (checked, mismatches). Offline (no answer): (0, []);
-    an HTTP error from the server is a mismatch."""
+    """Compares each fixture with the raw URL SOURCE.md gives for it; (checked, mismatches). Offline part-way (no answer):
+    what was checked and found so far; an HTTP error from the server is a mismatch."""
     src = (fixtures / "SOURCE.md").read_text()
     checked, bad = 0, []
     for f in sorted(fixtures.glob("*.json*")):
@@ -269,7 +269,9 @@ def m3():
             jsonschema.validate(ev, schema)
         except jsonschema.ValidationError as e:
             return "FAIL", "%s: the click's event breaks %s: %s" % (host, client_schema[0].name, e.message[:200])
-    note = "checked against upstream" if checked else "upstream not reachable: not compared"
+    note = ("checked against upstream" if checked == len(samples) else
+            "%d of %d checked against upstream (then offline)" % (checked, len(samples)) if checked else
+            "upstream not reachable: not compared")
     return "PASS", "%d samples render (%s); bound text updates and the click's event validates on GTK and web" % (len(samples), note)
 
 

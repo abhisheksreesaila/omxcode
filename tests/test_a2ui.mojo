@@ -278,7 +278,7 @@ def main() raises:
                           + '{"id":"b","component":"Text","text":{"@call":"formatNumber","args":{"value":12.5,"decimals":1e300}}}]}}'), "")
     var fv = all_views(fx)
     assert_true(says(fv, number_text(1.5e20)) or says(fv, "150,000,000,000,000,000,000"), "1.5e20 keeps its size")
-    assert_true(says(fv, "12.5"), "decimals 1e300 clamped to 10 places")
+    assert_true(says(fv, "12.5000000000"), "decimals 1e300 clamped to 10 places (an overflowed Int would fall back to 12.5)")
     print("format numbers: ok")
     # 3. a createSurface refused for its components leaves nothing: the same id can be sent again
     var z = A2ui(40_000, 3000)
