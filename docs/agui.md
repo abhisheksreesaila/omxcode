@@ -293,6 +293,33 @@ surface drawn; switching through the list; delete; the size cap; a damaged, an e
 threads made, the app ended and started again as a new process, the list and the open thread's words read back the
 same, the budget screen drawn again).
 
+## Against CopilotKit 2.0 (goal 106, 2026-12-07)
+
+CopilotKit 2.0's candidate release (npm `next`, 2.0.0-rc.68; docs/research/agui-copilotkit2-a2ui.md) is one React
+package plus Vue, Angular and React Native on one core, the runtime as a fetch handler, its own catalog API
+(`createGenerativeUI`, 69 standard components), A2UI over AG-UI activity events, pluggable thread storage, a 1 MB
+gzipped chat and a migrate codemod. Goal 106 closed the four gaps we had; this is where that leaves us, judged on what
+both actually ship, not on packaging.
+
+| | CopilotKit 2.0 | omxcode (goal 106) |
+|---|---|---|
+| Where it draws | the browser: React, Vue, Angular; React Native | native GTK and the web host from one Mojo file; Mac and Android hosts exist, **these features unverified there** |
+| The app's own components | Zod-typed components in a catalog (`createGenerativeUI`) | `Catalog`: composed (a template of built-ins, no drawing code, every host at once) or drawn (a Mojo type) |
+| Big catalogs | the whole catalog goes in every run (shortened schemas, shared props listed once) | names only past 48 KB plus a local `describe_components` tool: 1,000 components = 13,853 bytes of tools (the full schema: 618,371); a 200-component screen validates in 1.27 ms |
+| A2UI | renders it; also inline catalogs, its own `copilotkit/standard@1`, A2UI inside chat text | v1.0 basic catalog drawn natively through our own components; all 44 official samples render; actions go back in CopilotKit's envelope. **Not yet**: inline or other catalogs, `@checks` enforced, media fetched, the in-text transport |
+| MCP Apps | yes (HTML in a sandboxed iframe) | **no** (parked, D-10602: needs a web view) |
+| Threads | list, rename, archive, delete; storage in memory, SQLite or their hosted platform; the list UI tied to the hosted platform | `keep_threads()`: SQLite in the app's own folder, list, rename, delete, generated screens and A2UI surfaces come back after a restart; **no** archive, search or sync between devices |
+| The agent | any AG-UI server; built-in agent on TanStack AI | any AG-UI server (LangGraph, Pydantic AI proved, goal 48), or `LlmAgent` in the app's own process, no server (first words ~110 ms on an RTX 3090, goal 72) |
+| Data | rows go through the model's context | datasets by name: the agent sends a few hundred bytes, the app shows a million rows (MX frame, GPU) |
+| First run | `npm install` + a provider and a chat component | docs/quickstart.md: fresh checkout to a card on screen in ~3 min (13 lines; most of it the first Mojo build, 171 s), after a one-time 1.5 GB `pixi install` |
+| What ships | ~1 MB gzipped JS for the chat, plus Node for the runtime | a native binary; no JS runtime on GTK |
+| Speed | not measured against 2.0 | goal 48's numbers below are against **CopilotKit 1.84.1**, not 2.0: **not re-run** |
+| Reach | large community, docs, a codemod | one team; the docs are this file and the quickstart |
+
+Where we're ahead: native drawing, the agent in the same process, big catalogs, datasets by name, threads without a
+hosted platform. Where we're behind: frameworks reached, MCP Apps, A2UI's extras (inline catalogs, checks, media),
+community, and a speed comparison against 2.0 itself.
+
 ## Benchmark (goal 48 M5: the same stream into omxcode and CopilotKit)
 
 Written by `pixi run python scripts/agui_bench.py` from docs/goals/48/bench.json (2026-11-04 16:57, median of 3 runs,
