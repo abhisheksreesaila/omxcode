@@ -9,8 +9,9 @@
 from std.os import listdir
 from std.testing import assert_equal, assert_true, assert_false
 from mojoui.json import Json, json_string, J_OBJECT
-from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message
-from mojoui.agui import LocalAgent, EV_ACTIVITY
+from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message, fixed_text, number_text
+from mojoui.agui import LocalAgent, EV_ACTIVITY, Agent
+from mojoui.clock import now_ns
 from mojoui.agentchat import AgentChat
 from mojoui.view import View, Text, TEXT, BUTTON, FIELD
 from mojoui.app import Event
@@ -229,6 +230,73 @@ def main() raises:
     assert_equal(format_date("2026-01-16T14:30:00Z", "EEEE, d MMMM 'at' HH:mm"), "Friday, 16 January at 14:30", "formatDate")
     assert_equal(action_message('{"version":"1.0","action":{"name":"choose_plan","surfaceId":"s","sourceComponentId":"b","timestamp":"t","context":{"seats":12}}}', ""),
                  "Choose plan\n\nseats: 12", "CopilotKit's words for an action")
+
+    # ---- review round 1 ----
+    # 1. a template that names itself: formatString → ${/x} → the same template, bounded (no stack overflow)
+    var r = A2ui(40_000, 3000)
+    var loop = "${formatString(value: ${/x})}"
+    assert_equal(r.apply('{"version":"1.0","createSurface":{"surfaceId":"loop","catalogId":"' + BASIC_CATALOG + '","dataModel":{"x":' + json_string(loop) + "}}}"), "")
+    var t0 = now_ns()
+    _ = r.apply('{"version":"1.0","updateComponents":{"surfaceId":"loop","components":[{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":{"@path":"/x"}}}}]}}')
+    _ = all_views(r)
+    var fanout = String("")  # (eight self-references a level: the step budget, not 8^8 evaluations)
+    for _ in range(8):
+        fanout += loop
+    _ = r.apply('{"version":"1.0","updateDataModel":{"surfaceId":"loop","path":"/x","value":' + json_string(fanout) + "}}")
+    _ = all_views(r)
+    var deep = String("")  # (${${${…/x…}}}: expression() inside expression(), 5,000 deep)
+    for _ in range(5000):
+        deep += "${"
+    deep += "/x"
+    for _ in range(5000):
+        deep += "}"
+    _ = r.apply('{"version":"1.0","updateComponents":{"surfaceId":"loop","components":[{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":' + json_string(deep) + "}}}]}}")
+    _ = all_views(r)
+    var loop_ms = Float64(now_ns() - t0) / 1e6
+    assert_true(loop_ms < 2000.0, "self-referring templates end quickly: " + String(loop_ms) + " ms")
+    assert_equal(r.count(), 1, "the surface is still there")
+    print("recursion bounded: " + String(loop_ms) + " ms")
+    # 3. a createSurface refused for its components leaves nothing: the same id can be sent again
+    var z = A2ui(40_000, 3000)
+    refused(z, '{"version":"1.0","createSurface":{"surfaceId":"z1","catalogId":"' + BASIC_CATALOG + '","components":[{"id":"root","component":"Carousel"}]}}', "unknown component")
+    assert_equal(z.count(), 0, "no half-made surface")
+    assert_equal(z.apply('{"version":"1.0","createSurface":{"surfaceId":"z1","catalogId":"' + BASIC_CATALOG + '","components":[{"id":"root","component":"Text","text":"second try"}]}}'), "",
+                 "the same surfaceId again: no INTEGRITY_ERROR")
+    assert_true(says(all_views(z), "second try"))
+    # 10. formatNumber past an Int64's reach: written as a number, not overflowed
+    assert_equal(fixed_text(1234.5, 2, True), "1,234.50")
+    assert_equal(fixed_text(1e300, 2, True), number_text(1e300), "1e300 with 2 places")
+    assert_equal(fixed_text(-9.3e16, 2, False), number_text(-9.3e16), "past 2^63 once scaled")
+    assert_equal(fixed_text(9.2e16, 1, False), "92000000000000000.0", "just inside")
+    var big_n = A2ui(40_000, 3000)
+    assert_equal(big_n.apply('{"version":"1.0","createSurface":{"surfaceId":"n","catalogId":"' + BASIC_CATALOG + '","dataModel":{"v":1e300},"components":[{"id":"root","component":"Text","text":{"@call":"formatCurrency","args":{"value":{"@path":"/v"}}}}]}}'), "")
+    assert_true(says(all_views(big_n), "$" + number_text(1e300)), "formatCurrency of 1e300")
+    # 11. the version is required; createSurface has no theme (agent_to_renderer.json: additionalProperties false)
+    var vz = A2ui(40_000, 3000)
+    refused(vz, '{"createSurface":{"surfaceId":"v1","catalogId":"' + BASIC_CATALOG + '"}}', "needs")
+    assert_true(vz.errors[len(vz.errors) - 1].find('"/version"') >= 0, "VALIDATION_FAILED at /version")
+    refused(vz, '{"version":1.0,"createSurface":{"surfaceId":"v1","catalogId":"' + BASIC_CATALOG + '"}}', "1.0 only")
+    refused(vz, '{"version":"1.0","createSurface":{"surfaceId":"v1","catalogId":"' + BASIC_CATALOG + '","theme":{"primaryColor":"#00f"}}}', "removed in A2UI v1.0")
+    assert_equal(vz.count(), 0)
+    # 11. an ACTIVITY_DELTA's add at an explicit index: the end is an append, inside is refused
+    var dd = A2ui(40_000, 3000)
+    assert_equal(dd.activity(ACTIVITY_SURFACE, "genui:d1", '{"operations":[{"version":"1.0","createSurface":{"surfaceId":"d1","catalogId":"' + BASIC_CATALOG + '"}}]}', 0), 0)
+    assert_equal(dd.delta(ACTIVITY_SURFACE, "genui:d1", '[{"op":"add","path":"/operations/1","value":{"version":"1.0","updateComponents":{"surfaceId":"d1","components":[{"id":"root","component":"Text","text":"by index"}]}}}]', 0),
+                 0, "an add at /operations/1 after one operation is the next one")
+    assert_true(says(all_views(dd), "by index"))
+    assert_equal(dd.delta(ACTIVITY_SURFACE, "genui:d1", '[{"op":"add","path":"/operations/0","value":{"version":"1.0","updateComponents":{"surfaceId":"d1","components":[{"id":"root","component":"Text","text":"inserted"}]}}}]', 0),
+                 1, "an insertion before what was applied is refused")
+    assert_false(says(all_views(dd), "inserted"))
+    assert_equal(dd.delta(ACTIVITY_SURFACE, "genui:d1", '[{"op":"add","path":"/operations/-","value":{"version":"1.0","updateDataModel":{"surfaceId":"d1","path":"/a","value":1}}}]', 0), 0, "- still appends")
+    # 11. Agent.clear: a new thread doesn't carry the last thread's activity
+    var ag = Agent("http://unused/", 1, 2)
+    ag.activity_type = ACTIVITY_SURFACE
+    ag.activity_id = "genui:x"
+    ag.activity_json = "{}"
+    ag.activity_delta = True
+    ag.clear("t2")
+    assert_true(ag.activity_type == "" and ag.activity_id == "" and ag.activity_json == "" and not ag.activity_delta, "clear resets the activity")
+    print("review round 1: ok")
 
     # ---- over AG-UI as CopilotKit 2.0 sends it, and the action back the same way ----
     var chat = AgentChat[]("http://unused/", base=20_000, canvas_base=2000)

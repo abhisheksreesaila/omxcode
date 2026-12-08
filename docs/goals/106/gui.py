@@ -223,7 +223,8 @@ def m4():
             env = {"AGUI_URL": srv.url, "OMX_DATA": str(data)}
             first = (f"type:Agent URL={srv.url};type:Message=Hello there;tap:Send;pause:2500;"
                      f"tap:chat-new;type:Message=Budget for three days in Lisbon;tap:Send;pause:3500;"
-                     f"tap:chat-threads;tags:thread:;tap:chat-threads;words:chat-transcript;pause:800")
+                     f"tap:chat-threads;tags:thread:;tap:chat-threads;words:chat-transcript")  # (no pause before the end:
+            # the app's closing() waits for the last save, review round 1)
             out1, pid1 = run("agentcustom", first, env)
             ids1, said1 = read_threads(out1, host, "before the restart")
             second = (f"pause:1500;tap:chat-threads;tags:thread:;tap:chat-threads;words:chat-transcript;tags:own:;shot:{shot};"

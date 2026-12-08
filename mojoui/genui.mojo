@@ -416,6 +416,9 @@ comptime OWN_TAG = "own:"  # an own component's view's tag: OWN_TAG + its name
 comptime OWN_KEY = "$own"  # (inside the filled-in tree only: the template's root carries the composed component's name)
 comptime TAG_KEY = "$tag"  # (a tree the app built itself, GenUi(tagged=True): the node's view gets this tag; an agent's never: mojoui.a2ui)
 comptime MAX_COMPOSE = 4  # composed components inside composed templates: at most this deep
+comptime MAX_FILL_WORK = MAX_NODES * (MAX_COMPOSE + 2)  # components filling in may make or re-read in all (a node is re-read
+#   once by each composed template around it that nests another): past it the UI can't fit MAX_NODES, refused early
+comptime MAX_FILLED_BYTES = 32 * MAX_BYTES  # bytes the filled-in UI may grow to (review round 1: no blow-up before walk())
 comptime _ABSENT = "\x00"  # a slot whose prop wasn't given
 
 
@@ -550,6 +553,17 @@ def slots_in(s: String) -> List[String]:
         out.append(String(s[byte = i + 2 : j]))
         at = j + 1
     return out^
+
+
+def _short(s: String, most: Int) -> String:
+    """At most `most` bytes of `s`, cut at a character's start ("…" added when cut)."""
+    if s.byte_length() <= most:
+        return s
+    var b = s.as_bytes()
+    var end = most
+    while end > 0 and b[end] >= 128 and b[end] < 192:
+        end -= 1
+    return String(s[byte = 0 : end]) + "…"
 
 
 def _repeat(item: String, n: Int) -> String:
@@ -781,16 +795,27 @@ def _interpolated(s: String, j: Json, n: Int) -> String:
     return out^
 
 
-def _children_of(j: Json, n: Int, key: String, kit: Catalog, depth: Int) raises -> String:
+def _spend(mut work: Int, so_far: String) raises:
+    """One more component made or re-read while filling in, and the text so far: past MAX_FILL_WORK or MAX_FILLED_BYTES
+    the UI is refused before it grows any further (an agent nesting a template that repeats ${children} would otherwise
+    double it at every level)."""
+    work -= 1
+    if work < 0 or so_far.byte_length() > MAX_FILLED_BYTES:
+        raise Error("too big: more than " + String(MAX_NODES) + " components once the app's composed components are filled in")
+
+
+def _children_of(j: Json, n: Int, key: String, kit: Catalog, depth: Int, mut work: Int) raises -> String:
     """A children prop's components, filled in, without the brackets ("a,b")."""
     var out = String("")
     var v = j.get(n, key)
     for i in range(j.size(v)):
-        out += ("," if i > 0 else "") + filled_in(j, j.at(v, i), kit, depth)
+        out += ("," if i > 0 else "") + filled_in(j, j.at(v, i), kit, work, depth)
+        if out.byte_length() > MAX_FILLED_BYTES:
+            _spend(work, out)
     return out^
 
 
-def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: Int) raises -> String:
+def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: Int, mut work: Int) raises -> String:
     """Template node `tn` with node n's props in its slots (_ABSENT: a whole slot whose prop wasn't given)."""
     var k = t.kind(tn)
     if k == J_STRING:
@@ -805,7 +830,7 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: In
                 if spec.props[i].name == whole:
                     at = i
             if at >= 0 and spec.props[at].kind == P_CHILDREN:
-                return "[" + _children_of(j, n, whole, kit, depth) + "]"
+                return "[" + _children_of(j, n, whole, kit, depth, work) + "]"
             return dump(j, v)
         if s.find("${") < 0:
             return json_string(s)
@@ -823,14 +848,18 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: In
                         spliced = True
             if spliced:  # ("${children}" in a list: the components given, in its place)
                 if j.get(n, whole) >= 0 and j.size(j.get(n, whole)) > 0:
-                    out += ("," if not first else "") + _children_of(j, n, whole, kit, depth)
+                    out += ("," if not first else "") + _children_of(j, n, whole, kit, depth, work)
                     first = False
+                    if out.byte_length() > MAX_FILLED_BYTES:
+                        _spend(work, out)
                 continue
-            var val = _fill(t, e, j, n, spec, kit, depth)
+            var val = _fill(t, e, j, n, spec, kit, depth, work)
             if val == _ABSENT:
                 continue
             out += ("," if not first else "") + val
             first = False
+            if out.byte_length() > MAX_FILLED_BYTES:
+                _spend(work, out)
         return out + "]"
     if k == J_OBJECT:
         var comp = t.get(tn, "component")
@@ -839,7 +868,7 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: In
         var first = True
         for i in range(t.size(tn)):
             var key = t.key(tn, i)
-            var val = _fill(t, t.at(tn, i), j, n, spec, kit, depth)
+            var val = _fill(t, t.at(tn, i), j, n, spec, kit, depth, work)
             if val == _ABSENT:
                 if at >= 0:
                     for ref p in kit.data[].specs[at].props:
@@ -848,13 +877,18 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: In
                 continue
             out += ("," if not first else "") + json_string(key) + ":" + val
             first = False
+            if out.byte_length() > MAX_FILLED_BYTES:
+                _spend(work, out)
+        if comp >= 0:  # (a component made: counted once it is kept, not for a part left out for a missing prop)
+            _spend(work, out)
         return out + "}"
     return dump(t, tn)
 
 
-def filled_in(j: Json, n: Int, kit: Catalog, depth: Int = 0) raises -> String:
+def filled_in(j: Json, n: Int, kit: Catalog, mut work: Int, depth: Int = 0) raises -> String:
     """Node n as JSON with every composed component replaced by its template filled in (the filled root carries
-    OWN_KEY: the component's name, so the renderer tags it). Drawn and built-in components stay as they are."""
+    OWN_KEY: the component's name, so the renderer tags it). Drawn and built-in components stay as they are. `work`:
+    what filling in may still make (start it at MAX_FILL_WORK): past it, or past MAX_FILLED_BYTES, it raises "too big"."""
     if j.kind(n) != J_OBJECT:
         return dump(j, n)
     var name = j.text(j.get(n, "component"))
@@ -863,14 +897,20 @@ def filled_in(j: Json, n: Int, kit: Catalog, depth: Int = 0) raises -> String:
         if depth >= MAX_COMPOSE:
             raise Error("too deep: composed components nest deeper than " + String(MAX_COMPOSE) + " levels")
         ref own = kit.data[].own[k]
-        var out = _fill(own.tree[], 0, j, n, own.spec, kit, depth + 1)  # (the props' children are filled in already)
+        var out = _fill(own.tree[], 0, j, n, own.spec, kit, depth + 1, work)  # (the props' children are filled in already)
         if out == _ABSENT or out.byte_length() < 3:
             raise Error("bad prop: " + name + "'s template left nothing to show")
         if own.nested:  # (the template itself uses a composed component: fill that in too)
             var root = Json.parse(out)
-            out = filled_in(root, 0, kit, depth + 1)
+            out = filled_in(root, 0, kit, work, depth + 1)
+            var lead = "{" + json_string(OWN_KEY) + ":"
+            if out.startswith(lead):  # (the template's root is itself composed: tagged by this, the outer name, once)
+                var end = out.find(",", lead.byte_length())
+                if end > 0:
+                    out = "{" + String(out[byte = end + 1 :])
         return "{" + json_string(OWN_KEY) + ":" + json_string(name) + "," + String(out[byte = 1 :])
     var out = String("{")
+    _spend(work, out)
     for i in range(j.size(n)):
         var key = j.key(n, i)
         out += ("," if i > 0 else "") + json_string(key) + ":"
@@ -878,7 +918,9 @@ def filled_in(j: Json, n: Int, kit: Catalog, depth: Int = 0) raises -> String:
         if key == "children" and j.kind(v) == J_ARRAY:
             out += "["
             for c in range(j.size(v)):
-                out += ("," if c > 0 else "") + filled_in(j, j.at(v, c), kit, depth)
+                out += ("," if c > 0 else "") + filled_in(j, j.at(v, c), kit, work, depth)
+                if out.byte_length() > MAX_FILLED_BYTES:
+                    _spend(work, out)
             out += "]"
         else:
             out += dump(j, v)
@@ -1051,7 +1093,10 @@ def ui_schema(kit: Catalog = Catalog()) -> String:
 def describe(args: String, kit: Catalog) -> String:
     """describe_components' answer: {"components": {name: its JSON Schema}, "unknown": [names not in the catalog]} for
     "names", {"found": [{"name", "about"}], "more": n} for "query" (the best matches first: most words found). Never
-    raises: a bad call gets {"error": why}."""
+    raises: a bad call gets {"error": why}. Arguments past MAX_BYTES are refused; "unknown" names each name once, the first
+    MAX_DESCRIBE of them (review round 1: an answer never grows with what the agent sent)."""
+    if args.byte_length() > MAX_BYTES:
+        return '{"error":' + json_string("too big: the arguments are " + String(args.byte_length()) + " bytes (at most " + String(MAX_BYTES) + ")") + "}"
     var j: Json
     try:
         j = Json.parse(args if args.byte_length() > 0 else String("{}"))
@@ -1069,6 +1114,7 @@ def describe(args: String, kit: Catalog) -> String:
         var unknown = String("[")
         var given = 0
         var seen = Dict[String, Int]()
+        var missing = Dict[String, Int]()
         for i in range(j.size(names)):
             var v = j.at(names, i)
             if j.kind(v) != J_STRING:
@@ -1076,7 +1122,9 @@ def describe(args: String, kit: Catalog) -> String:
             var name = j.text(v)
             var at = kit.at(name)
             if at < 0:
-                unknown += ("," if unknown.byte_length() > 1 else "") + json_string(name)
+                if len(missing) < MAX_DESCRIBE and name not in missing:
+                    missing[name] = i
+                    unknown += ("," if unknown.byte_length() > 1 else "") + json_string(_short(name, 60))
                 continue
             if given >= MAX_DESCRIBE or name in seen:
                 continue
@@ -1433,7 +1481,8 @@ def checked(args: String, kit: Catalog, tagged: Bool = False) -> Tuple[String, S
     if not kit.composes():
         return (String(""), args)
     try:  # (the composed components filled in, and the result checked against the catalog too)
-        var ui = filled_in(j, j.get(0, "ui"), kit)
+        var work = MAX_FILL_WORK
+        var ui = filled_in(j, j.get(0, "ui"), kit, work)
         var f = Json.parse(ui)
         var filled = 0
         walk(f, 0, 1, "/ui", kit, filled, True, tagged)

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -194,7 +195,8 @@ def m2():
 
 
 def upstream_matches(fixtures):
-    """Compares each fixture with the raw URL SOURCE.md gives for it; (checked, mismatches). Offline: (0, [])."""
+    """Compares each fixture with the raw URL SOURCE.md gives for it; (checked, mismatches). Offline (no answer): (0, []);
+    an HTTP error from the server is a mismatch."""
     src = (fixtures / "SOURCE.md").read_text()
     checked, bad = 0, []
     for f in sorted(fixtures.glob("*.json*")):
@@ -205,6 +207,9 @@ def upstream_matches(fixtures):
         try:
             with urllib.request.urlopen(m.group(1).rstrip(")>`"), timeout=20) as r:
                 remote = r.read()
+        except urllib.error.HTTPError as e:  # (the server answered: a 404 or 500 is a mismatch, not "offline": D-10657)
+            bad.append("%s (upstream answered HTTP %d)" % (f.name, e.code))
+            continue
         except Exception:
             return 0, []
         checked += 1

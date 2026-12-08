@@ -78,7 +78,6 @@ struct ThreadInfo(Copyable, Movable):
     var count: Int  # messages kept
 
 
-@fieldwise_init
 struct SavedThread(Copyable, Movable):
     """What a thread's row holds: enough to show it again."""
 
@@ -91,6 +90,21 @@ struct SavedThread(Copyable, Movable):
     var seq: Int  # the save's sequence number: a row takes only a newer one
     var count: Int  # messages in `messages`
     var updated: Int  # unix ms when the save was made (on the UI thread: the list's order is when the person spoke, not when a job ran)
+    var named: Bool  # `title` is a name the person gave (rename): it lands with the save even when the rename's own write
+    #                  came first, on a row that wasn't there yet (review round 1)
+
+    def __init__(out self, id: String, title: String, messages: String, state: String, surfaces: String, runs: Int, seq: Int,
+                 count: Int, updated: Int, named: Bool = False):
+        self.id = id
+        self.title = title
+        self.messages = messages
+        self.state = state
+        self.surfaces = surfaces
+        self.runs = runs
+        self.seq = seq
+        self.count = count
+        self.updated = updated
+        self.named = named
 
 
 def _open(path: String, busy_ms: Int) raises -> Database:
@@ -121,6 +135,14 @@ def _ready(db: Database) raises -> String:
     return ""
 
 
+def damaged(why: String) -> Bool:
+    """Whether an open or first read failed because the file itself is unusable (SQLITE_NOTADB "file is not a database",
+    SQLITE_CORRUPT "database disk image is malformed", or a file claiming our schema without its table), not because it
+    was busy (another app instance writing: "database is locked"), unreadable for now (I/O, permissions, a full disk) or
+    out of memory: only a damaged file may be moved aside (review round 1)."""
+    return why.find("file is not a database") >= 0 or why.find("malformed") >= 0 or why.find("no such table") >= 0
+
+
 struct ThreadStore(Movable):
     """The threads file, read on the UI thread (list, load); written by jobs (save_thread, thread_op)."""
 
@@ -135,8 +157,9 @@ struct ThreadStore(Movable):
         self.problem = "threads aren't kept"
 
     def __init__(out self, path: String):
-        """Opens (or makes) the file at `path` and its folder. Never raises: a file that isn't a threads database is moved
-        aside to <path>.damaged-<ms> and a fresh one made; when even that fails the store is off and `problem` says why."""
+        """Opens (or makes) the file at `path` and its folder. Never raises: a file that isn't a threads database (damaged())
+        is moved aside to <path>.damaged-<ms> and a fresh one made; any other failure (busy, locked, I/O) leaves the file
+        as it is and turns the store off; when that or the fresh file fails, `problem` says why."""
         self.path = path
         self.db = None
         self.problem = ""
@@ -152,7 +175,11 @@ struct ThreadStore(Movable):
             self.db = db^
             return
         except e:
-            self.problem = "the threads file couldn't be read (" + String(e) + ")"
+            var why = String(e)
+            self.problem = "the threads file couldn't be read (" + why + ")"
+            if not damaged(why):  # (a second instance holding it, a disk error: the file is fine, only not ours now)
+                self.problem += ": left as it is, threads not kept"
+                return
         if not file_exists(path):
             return  # (nothing to move aside: the folder can't be written)
         var aside = path + ".damaged-" + String(wall_ms())
@@ -195,10 +222,10 @@ struct ThreadStore(Movable):
         if not self.db:
             return None
         try:
-            var q = self.db.value().prepare("SELECT id, title, messages, state, surfaces, runs, seq, count, updated FROM threads WHERE id = ?")
+            var q = self.db.value().prepare("SELECT id, title, messages, state, surfaces, runs, seq, count, updated, named FROM threads WHERE id = ?")
             q.bind(1, id)
             if q.step():
-                return SavedThread(q.text(0), q.text(1), q.text(2), q.text(3), q.text(4), q.int(5), q.int(6), q.int(7), q.int(8))
+                return SavedThread(q.text(0), q.text(1), q.text(2), q.text(3), q.text(4), q.int(5), q.int(6), q.int(7), q.int(8), q.int(9) != 0)
         except:
             pass
         return None
@@ -214,8 +241,8 @@ struct ThreadStore(Movable):
 
 def save_thread(path: String, t: SavedThread, busy_ms: Int = JOB_BUSY_MS) raises:
     """Writes a thread's row (on whatever thread calls it, with its own connection): inserted, or updated when `t.seq` is
-    newer than the row's; never for a deleted id; a title the person gave (rename) stays. Then only the MAX_THREADS most
-    recently updated threads are kept."""
+    newer than the row's; never for a deleted id. The title: the save's when it is a given name (`t.named`), else a name
+    the row was given (rename) stays, else the save's. Then only the MAX_THREADS most recently updated threads are kept."""
     var db = _open(path, busy_ms)
     var why = _ready(db)
     if why != "":
@@ -225,8 +252,9 @@ def save_thread(path: String, t: SavedThread, busy_ms: Int = JOB_BUSY_MS) raises
     try:
         var q = db.prepare(
             "INSERT INTO threads(id, title, named, created, updated, seq, runs, count, messages, state, surfaces)"
-            + " SELECT ?1, ?2, 0, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM gone WHERE id = ?1)"
-            + " ON CONFLICT(id) DO UPDATE SET title = CASE WHEN threads.named = 1 THEN threads.title ELSE excluded.title END,"
+            + " SELECT ?1, ?2, ?10, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM gone WHERE id = ?1)"
+            + " ON CONFLICT(id) DO UPDATE SET title = CASE WHEN excluded.named = 1 THEN excluded.title"
+            + " WHEN threads.named = 1 THEN threads.title ELSE excluded.title END, named = max(threads.named, excluded.named),"
             + " updated = excluded.updated, seq = excluded.seq, runs = excluded.runs, count = excluded.count,"
             + " messages = excluded.messages, state = excluded.state, surfaces = excluded.surfaces WHERE excluded.seq > threads.seq")
         q.bind(1, t.id)
@@ -238,6 +266,7 @@ def save_thread(path: String, t: SavedThread, busy_ms: Int = JOB_BUSY_MS) raises
         q.bind(7, t.messages)
         q.bind(8, t.state)
         q.bind(9, t.surfaces)
+        q.bind(10, 1 if t.named else 0)
         q.run()
         var old = db.prepare("DELETE FROM threads WHERE id IN (SELECT id FROM threads ORDER BY updated DESC, rowid DESC LIMIT -1 OFFSET ?)")
         old.bind(1, MAX_THREADS)

@@ -37,6 +37,7 @@ from mojoui.feedback import Note, Warning
 from mojoui.disclosure import Disclosure
 from mojoui.timeline import Timeline, Stage, STAGE_RUNNING, STAGE_DONE
 from mojoui.app import Event
+from std.collections import Dict
 from mojoui.canvas import Surface
 from mojoui.theme import Palette
 from mojoui.http import Http, Request
@@ -203,6 +204,7 @@ struct AgentChat[H: Hub = NoData](Movable):
     var op_jobs: List[Job[String]]  # deletes and renames under way
     var store_error: String  # what went wrong last with the threads file ("" nothing)
     var stamp: Int  # unix ms of this chat's last save
+    var renamed: Dict[String, String]  # names rename_thread gave in this run (id → name): every later save carries it
 
     def __init__(out self, url: String, base: Int = 20_000, canvas_base: Int = 2000, layout: Int = CHAT_PANEL,
                  title: String = "Assistant", welcome: String = "Ask me anything.", show_url: Bool = False, offer_ui: Bool = True):
@@ -246,6 +248,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.op_jobs = List[Job[String]]()
         self.store_error = ""
         self.stamp = 0
+        self.renamed = Dict[String, String]()
         if offer_ui:  # (an app that describes the tool its own way offers it itself: RENDER_UI_ABOUT, mojoui.genui.schema())
             self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, schema()))
 
@@ -365,6 +368,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.screens.reset()
         self.action = event_json
         self.run()
+        self.save()  # (as send(): the person's action is kept even if the app closes mid-run, review round 1)
 
     # ---- threads (goal 106 M4) ----
 
@@ -491,7 +495,25 @@ struct AgentChat[H: Hub = NoData](Movable):
                 self.threads[i].title = name
                 found = True
         if found and self.store.ok():
+            self.renamed[id] = name
             self.op_jobs.append(start_ui_job(ThreadOpJob(self.store.path, OP_RENAME, id, name)))
+            # A save of this thread still under way may be its first: the rename's UPDATE can land before that save's
+            # INSERT (no row yet) and the insert would keep the first message as the title. So the newest such save is
+            # sent again, carrying the name and a newer seq: whichever lands last, the name stays. (Review round 1.)
+            var at = -1
+            for i in range(len(self.saving)):
+                if self.saving[i].id == id:
+                    at = i
+            if at >= 0:
+                var again = self.saving[at].copy()
+                again.title = name
+                again.named = True
+                again.seq = max(again.seq, self.seq if id == self.agent.thread_id else 0) + 1
+                if id == self.agent.thread_id:
+                    self.seq = again.seq
+                self.reap()
+                self.save_jobs.append(start_ui_job(ThreadSaveJob(self.store.path, again.copy())))
+                self.saving.append(again^)
         return found
 
     def save(mut self):
@@ -517,6 +539,9 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.stamp = max(wall_ms(), self.stamp + 1)  # (strictly later than this chat's last save: the list's order)
         var t = SavedThread(self.agent.thread_id, title_of(first), msgs[0], state, surfaces, self.agent.runs, self.seq,
                             len(self.agent.messages) - msgs[1], self.stamp)
+        if t.id in self.renamed:  # (a name given in this run goes with every save: see rename_thread)
+            t.title = self.renamed.get(t.id, t.title)
+            t.named = True
         var at = -1
         for i in range(len(self.threads)):
             if self.threads[i].id == t.id:
@@ -626,6 +651,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent.answer(c.id, '{"decision":"' + ("approved" if approve else "rejected") + '","arguments":' + (c.arguments if c.arguments.byte_length() > 0 else String("{}")) + "}")
         self.decided.append(c.id)
         self.run()
+        self.save()  # (the person's decision kept, as send() keeps what was said)
 
     def choose(mut self, k: Int):
         """The person picks an interrupt's option k: the run resumes with it."""
@@ -635,6 +661,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.chosen = self.options[k]
         self.agent.resume(json_string(self.chosen))
         self.run()
+        self.save()  # (the choice kept, as send() keeps what was said)
 
     def requests(mut self) -> List[Request]:
         return self.http.take()

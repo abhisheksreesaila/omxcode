@@ -40,6 +40,9 @@ comptime MAX_COMPONENTS = 400  # components a surface keeps
 comptime MAX_ITEMS = 40  # a template's items shown
 comptime MAX_NEST = 12  # A2UI components nested in one another (deeper: a placeholder)
 comptime MAX_ERRORS = 32  # error messages waiting for the agent
+comptime MAX_EVAL_DEPTH = 8  # functions and ${…} evaluated inside one another for one value (deeper: null, review round 1)
+comptime MAX_EVALS = 256  # steps one value's evaluation may take in all (more: null): a self-referring template can't fan out
+comptime MAX_INTERPOLATED = 16384  # bytes formatString writes (the rest is dropped)
 
 # what an input on screen writes back into the data model
 comptime IN_TEXT = 0
@@ -163,16 +166,19 @@ def humanized(name: String) -> String:
 
 def number_text(v: Float64) -> String:
     """A number as JavaScript's String(n) writes it for the usual cases: 10, 3.5, -0.25."""
-    if v == Float64(Int(v)) and abs(v) < 1e15:
+    if abs(v) < 1e15 and v == Float64(Int(v)):  # (Int(v) only once it fits: inf and NaN never reach it)
         return String(Int(v))
     return String(v)
 
 
 def fixed_text(v: Float64, decimals: Int, grouping: Bool) -> String:
-    """`v` with exactly `decimals` places, thousands grouped with commas when asked: 1234.5, 2 → "1,234.50"."""
+    """`v` with exactly `decimals` places, thousands grouped with commas when asked: 1234.5, 2 → "1,234.50". A number
+    too big for that many places in an Int64 (or inf, NaN) is written as number_text writes it (review round 1)."""
     var m = 1
     for _ in range(decimals):
         m *= 10
+    if not (abs(v) * Float64(m) < 9.0e18):  # (2^63 ≈ 9.22e18; NaN fails the comparison too)
+        return number_text(v)
     var scaled = Int(abs(v) * Float64(m) + 0.5)
     var whole = scaled // m
     var frac = scaled % m
@@ -466,16 +472,23 @@ struct A2Surface(Copyable, Movable):
         return self.data.dump(n) if n >= 0 else String("null")
 
     def value(self, j: Json, n: Int, scope: String, index: Int) -> String:
-        """A Dynamic* value resolved to JSON: a literal, {"@path": …} read from the data model, or {"@call": …} run."""
-        if n < 0:
+        """A Dynamic* value resolved to JSON: a literal, {"@path": …} read from the data model, or {"@call": …} run.
+        Functions may nest (formatString's ${…} may name a path whose text is itself a template): past MAX_EVAL_DEPTH
+        levels or MAX_EVALS steps the inner value is null, so data an agent writes can't recurse without end."""
+        var budget = MAX_EVALS
+        return self._value(j, n, scope, index, 0, budget)
+
+    def _value(self, j: Json, n: Int, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
+        if n < 0 or depth > MAX_EVAL_DEPTH or budget <= 0:
             return "null"
+        budget -= 1
         if j.kind(n) == J_OBJECT:
             var p = j.get(n, "@path")
             if p >= 0 and j.kind(p) == J_STRING:
                 return self.at(self.pointer(j.text(p), scope))
             var c = j.get(n, "@call")
             if c >= 0 and j.kind(c) == J_STRING:
-                return self.call(j, n, scope, index)
+                return self._call(j, n, scope, index, depth + 1, budget)
         return j.dump(n)
 
     def text(self, j: Json, n: Int, scope: String, index: Int) -> String:
@@ -491,7 +504,7 @@ struct A2Surface(Copyable, Movable):
 
     # ---- the basic catalog's functions ----
 
-    def call(self, j: Json, n: Int, scope: String, index: Int) -> String:
+    def _call(self, j: Json, n: Int, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         var name = j.text(j.get(n, "@call"))
         if name == "@index":
             return String(index) if index >= 0 else String("null")
@@ -506,19 +519,19 @@ struct A2Surface(Copyable, Movable):
             if key == "values" and j.kind(v) == J_ARRAY:  # (and / or: a list of dynamic values)
                 var list = String("[")
                 for k in range(j.size(v)):
-                    list += ("," if k > 0 else "") + self.value(j, j.at(v, k), scope, index)
+                    list += ("," if k > 0 else "") + self._value(j, j.at(v, k), scope, index, depth, budget)
                 args[key] = list + "]"
             elif name == "formatString" and key == "value" and j.kind(v) == J_STRING:
                 args[key] = j.dump(v)  # (the template itself: interpolated below, not resolved first)
             else:
-                args[key] = self.value(j, v, scope, index)
-        return self.run(name, args, scope, index)
+                args[key] = self._value(j, v, scope, index, depth, budget)
+        return self._run(name, args, scope, index, depth, budget)
 
-    def run(self, name: String, args: Dict[String, String], scope: String, index: Int) -> String:
+    def _run(self, name: String, args: Dict[String, String], scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         """A basic-catalog function on resolved arguments (JSON texts) → its result as JSON ("null": unknown or can't)."""
         var v = args.get("value", "null")
         if name == "formatString":
-            return json_string(self.interpolate(json_text(v), scope, index))
+            return json_string(self._interpolate(json_text(v), scope, index, depth + 1, budget))
         if name == "formatNumber" or name == "formatCurrency":
             var x = json_number(v)
             var grouping = json_truthy(args.get("grouping", "true"))
@@ -605,13 +618,16 @@ struct A2Surface(Copyable, Movable):
             return json_bool(not json_truthy(v))
         return "null"  # (regex: the A2UI dialect isn't implemented here; openUrl: only from an action, never run)
 
-    def interpolate(self, template: String, scope: String, index: Int) -> String:
+    def _interpolate(self, template: String, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         """formatString's ${…}: a path (${/a/b}, ${name} in a template's item) or a function (${formatNumber(value: ${/n})}),
-        nested; \\${ is a literal "${"."""
+        nested; \\${ is a literal "${". At most MAX_INTERPOLATED bytes; past the depth or the step budget, ""."""
         var out = String("")
+        if depth > MAX_EVAL_DEPTH or budget <= 0:
+            return out^
+        budget -= 1
         var b = template.as_bytes()
         var i = 0
-        while i < len(b):
+        while i < len(b) and out.byte_length() <= MAX_INTERPOLATED:
             if b[i] == 92 and i + 2 < len(b) and b[i + 1] == 36 and b[i + 2] == 123:  # \${
                 out += "${"
                 i += 3
@@ -629,7 +645,7 @@ struct A2Surface(Copyable, Movable):
                         if depth == 0:
                             break
                     j += 1
-                out += json_text(self.expression(String(template[byte = i + 2 : j]), scope, index))
+                out += json_text(self._expression(String(template[byte = i + 2 : j]), scope, index, depth + 1, budget))
                 i = j + 1
                 continue
             var start = i
@@ -642,11 +658,14 @@ struct A2Surface(Copyable, Movable):
                 out += String(template[byte = start:i])
         return out^
 
-    def expression(self, e: String, scope: String, index: Int) -> String:
+    def _expression(self, e: String, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         """One ${…}'s inside → JSON: a function call `name(key: value, …)` or a path."""
+        if depth > MAX_EVAL_DEPTH or budget <= 0:
+            return "null"
+        budget -= 1
         var s = String(e.strip())
         if s.startswith("${") and s.endswith("}"):
-            return self.expression(String(s[byte = 2 : s.byte_length() - 1]), scope, index)
+            return self._expression(String(s[byte = 2 : s.byte_length() - 1]), scope, index, depth + 1, budget)
         var open = s.find("(")
         if open > 0 and s.endswith(")"):
             var name = String(s[byte = 0:open])
@@ -670,17 +689,17 @@ struct A2Surface(Copyable, Movable):
                         continue
                     var key = String(part[byte = 0:colon].strip())
                     var raw = String(part[byte = colon + 1 :].strip())
-                    args[key] = self.literal_or_path(raw, scope, index)
+                    args[key] = self._literal_or_path(raw, scope, index, depth + 1, budget)
             if name == "formatString" and "value" in args:
-                return json_string(self.interpolate(json_text(args.get("value", "\"\"")), scope, index))
-            return self.run(name, args, scope, index)
+                return json_string(self._interpolate(json_text(args.get("value", "\"\"")), scope, index, depth + 1, budget))
+            return self._run(name, args, scope, index, depth, budget)
         if s == "@index":
             return String(index) if index >= 0 else String("null")
         return self.at(self.pointer(s, scope))
 
-    def literal_or_path(self, raw: String, scope: String, index: Int) -> String:
+    def _literal_or_path(self, raw: String, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         if raw.startswith("${"):
-            return self.expression(raw, scope, index)
+            return self._expression(raw, scope, index, depth, budget)
         if (raw.startswith("'") and raw.endswith("'")) or (raw.startswith("\"") and raw.endswith("\"")):
             return json_string(String(raw[byte = 1 : raw.byte_length() - 1]))
         if raw == "true" or raw == "false" or raw == "null":
@@ -1192,8 +1211,10 @@ struct A2ui(Movable):
     def apply_json(mut self, j: Json, m: Int, via: String = "", after: Int = 0) -> String:
         if j.kind(m) != J_OBJECT:
             return self.fail("VALIDATION_FAILED", "", "/", "an A2UI message must be an object")
-        var ver = j.get(m, "version")
-        if ver >= 0 and j.text(ver) != A2UI_VERSION:
+        var ver = j.get(m, "version")  # (required by agent_to_renderer.json for all six messages: const "1.0")
+        if ver < 0:
+            return self.fail("VALIDATION_FAILED", "", "/version", "an A2UI message needs \"version\": \"1.0\"")
+        if j.kind(ver) != J_STRING or j.text(ver) != A2UI_VERSION:
             return self.fail("VALIDATION_FAILED", "", "/version", "A2UI " + j.dump(ver) + " isn't spoken here (1.0 only)")
         var c = j.get(m, "createSurface")
         if c >= 0:
@@ -1228,6 +1249,12 @@ struct A2ui(Movable):
         var id = j.text(j.get(c, "surfaceId"))
         if id.byte_length() == 0:
             return self.fail("VALIDATION_FAILED", "", "/createSurface/surfaceId", "createSurface needs a surfaceId")
+        for i in range(j.size(c)):  # (agent_to_renderer.json: additionalProperties false; theme was removed in v1.0)
+            var key = j.key(c, i)
+            if not (key == "surfaceId" or key == "catalogId" or key == "sendDataModel" or key == "components" or key == "dataModel"
+                    or key == "metadata"):
+                return self.fail("VALIDATION_FAILED", id, "/createSurface/" + key,
+                                 "createSurface has no " + json_string(key) + (" (removed in A2UI v1.0)" if key == "theme" else String("")))
         if self.find(id) >= 0:
             return self.fail("INTEGRITY_ERROR", id, "", "createSurface: the surface " + json_string(id) + " exists (delete it first)")
         var cat = j.text(j.get(c, "catalogId"))
@@ -1263,7 +1290,9 @@ struct A2ui(Movable):
         var comps = j.get(c, "components")
         if comps >= 0:
             var why = self.upsert(slot, j, comps, "/createSurface/components")
-            if why != "":
+            if why != "":  # (refused whole: no half-made surface stays, so the agent can send it again with the same id)
+                self.surfaces[slot].deleted = True
+                self.uis[slot] = GenUi[NoData]("", self.base + slot * MAX_CONTROLS, self.canvas_base + slot * MAX_NODES)
                 return why
         self.render(slot)
         return self.surfaces[slot].problem
@@ -1387,18 +1416,32 @@ struct A2ui(Movable):
         return refused
 
     def delta(mut self, kind: String, id: String, patch: String, after: Int) -> Int:
-        """An ACTIVITY_DELTA's JSON Patch: each `add` to /operations/- (or /a2ui_operations/-) applied; the rest (status,
-        rejected) only noted. How many were refused."""
+        """An ACTIVITY_DELTA's JSON Patch: each `add` to /operations/- (or /a2ui_operations/-) applied, and an add at an
+        explicit index when that index is the list's end (the same append); an add inside the list is refused (what was
+        applied can't be taken back); the rest (status, rejected) only noted. How many were refused."""
         var refused = 0
         try:
             var j = Json.parse(patch)
             for i in range(j.size(0)):
                 var op = j.at(0, i)
+                if j.text(j.get(op, "op")) != "add":
+                    continue
                 var path = j.text(j.get(op, "path"))
-                if j.text(j.get(op, "op")) == "add" and (path == "/operations/-" or path == "/a2ui_operations/-"):
-                    if self.apply_json(j, j.get(op, "value"), kind, after) != "":
-                        refused += 1
-                    self.activities[id] = self.activities.get(id, 0) + 1
+                var rest = String("")
+                if path.startswith("/operations/"):
+                    rest = String(path[byte = 12 :])
+                elif path.startswith("/a2ui_operations/"):
+                    rest = String(path[byte = 17 :])
+                else:
+                    continue
+                var done = self.activities.get(id, 0)
+                if rest != "-" and rest != String(done):  # (an index that isn't the end: an insertion)
+                    refused += 1
+                    self.log.append("A2UI activity " + id + ": an operation added at " + path + " (applied so far: " + String(done) + ") ignored")
+                    continue
+                if self.apply_json(j, j.get(op, "value"), kind, after) != "":
+                    refused += 1
+                self.activities[id] = done + 1
         except:
             refused += 1
         return refused

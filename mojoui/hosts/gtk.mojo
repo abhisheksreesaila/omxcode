@@ -134,12 +134,22 @@ def seg_set_active(w: Int, index: Int):
     if toggle_groups():
         _ = ccall("adw_toggle_group_set_active", w, c_uint(index))
         return
+    # Linked toggle buttons in one group. Turning a button on fires "toggled", and on_seg_button may then run the app's
+    # update and redraw synchronously (outside writing(): a test step, a burst), which can free `w` and its buttons: so
+    # only the chosen button is touched, last, and nothing after it (the group turns the others off; a button turned off
+    # never reaches the app). index < 0 (none chosen): every button off, none on. (Review round 1.)
     var b = external_call["gtk_widget_get_first_child", Int](w)
-    var j = 0
-    while b != 0:
-        external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1 if j == index else 0))
+    if index < 0:
+        while b != 0:
+            external_call["gtk_toggle_button_set_active", NoneType](b, c_int(0))
+            b = external_call["gtk_widget_get_next_sibling", Int](b)
+        return
+    for _ in range(index):
+        if b == 0:
+            return
         b = external_call["gtk_widget_get_next_sibling", Int](b)
-        j += 1
+    if b != 0:
+        external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1))
 
 
 def seg_active(w: Int) -> Int:
@@ -157,7 +167,15 @@ def seg_active(w: Int) -> Int:
 
 def seg_label(w: Int, index: Int) -> String:
     if toggle_groups():
-        return c_str(ccall("adw_toggle_get_label", ccall("adw_toggle_group_get_toggle", w, c_uint(index))))
+        # AdwToggle *adw_toggle_group_get_toggle (AdwToggleGroup *, guint index): NULL past the end (or for
+        # GTK_INVALID_LIST_POSITION, what get_active answers with nothing chosen); const char *adw_toggle_get_label
+        # (AdwToggle *): may be NULL too (c_str gives ""). (Review round 1; libadwaita 1.7 isn't on the VM: unrun.)
+        if index < 0:
+            return ""
+        var t = ccall("adw_toggle_group_get_toggle", w, c_uint(index))
+        if t == 0:
+            return ""
+        return c_str(ccall("adw_toggle_get_label", t))
     var b = external_call["gtk_widget_get_first_child", Int](w)
     for _ in range(index):
         if b != 0:

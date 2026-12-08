@@ -275,6 +275,10 @@ struct Agent(Movable):
         self.chunk_id = ""
         self.closed_call = False
         self.trimmed = 0
+        self.activity_type = ""  # (review round 1: the last thread's activity isn't this one's)
+        self.activity_id = ""
+        self.activity_json = ""
+        self.activity_delta = False
 
     def restore(mut self, thread_id: String, messages_json: String, state_json: String, runs: Int) -> String:
         """Thread `thread_id` as it was saved (saved_messages' JSON, the state's JSON, its runs so far): "" when read

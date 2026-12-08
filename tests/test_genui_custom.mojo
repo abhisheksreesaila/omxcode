@@ -10,6 +10,8 @@ from mojoui.jsonpatch import JDoc
 from mojoui.genui import (
     GenUi, Catalog, Drawn, Props, Spec, Prop, text, number, kids, action, schema, validate, partial_ui, OWN_TAG, ACT_ACTION,
 )
+from mojoui.genui import describe, checked, numbers, MAX_DESCRIBE
+from mojoui.clock import now_ns
 from mojoui.agentui import Screens
 from mojoui.view import View, Text, Canvas, VStack, HStack, Spacer, TEXT, BUTTON, CAPTION, HEADLINE, SPACE_XS, START
 from mojoui.app import Event
@@ -238,4 +240,49 @@ def main() raises:
     assert_equal(p.problem, "")
     assert_equal(tagged(p.view(blank, 0), OWN_TAG + "PriceTag"), 1)
     print("screens: ok")
+
+    # ---- review round 1 ----
+    # describe_components: arguments past MAX_BYTES refused; unknown names said once each, at most MAX_DESCRIBE of them
+    var asked = String('{"names":[')
+    for i in range(500):
+        asked += ("," if i > 0 else "") + '"Nope' + String(i % 30) + '"'
+    asked += "]}"
+    var dj = Json.parse(describe(asked, cat))
+    assert_equal(dj.size(dj.get(0, "unknown")), MAX_DESCRIBE, "unknown names capped and each once: " + dj.dump(dj.get(0, "unknown")))
+    assert_equal(dj.text(dj.at(dj.get(0, "unknown"), 0)), "Nope0")
+    var huge = String('{"names":["')
+    for _ in range(4000):
+        huge += "ABCDEFGHIJ"
+    huge += '"]}'
+    var dh = describe(huge, cat)
+    assert_true(dh.startswith('{"error"') and dh.find("too big") >= 0, "describe refuses arguments past MAX_BYTES: " + dh)
+    # filling in: a template that repeats ${children}, nested by the agent, is refused before it grows (not after)
+    var blow = Catalog()
+    blow.compose("Twice", "its children eight times", [kids()],
+                 '{"component":"VStack","children":["${children}","${children}","${children}","${children}","${children}","${children}","${children}","${children}"]}')
+    var leaves = String("")
+    for i in range(50):
+        leaves += ("," if i > 0 else "") + '{"component":"Text","text":"leaf ' + String(i) + '"}'
+    var nest = '{"component":"Twice","children":[' + leaves + "]}"
+    for _ in range(3):
+        nest = '{"component":"Twice","children":[' + nest + "]}"
+    var t0 = now_ns()
+    var bw = checked('{"ui":' + nest + "}", blow)
+    var blow_ms = Float64(now_ns() - t0) / 1e6
+    assert_true(bw[0].startswith("too big"), "an 8^4 blow-up refused: " + bw[0])
+    assert_true(blow_ms < 100.0, "and refused early (before the fix: 356 ms, refused only by the walk): " + String(blow_ms) + " ms")
+    # a composed component whose template's root is itself composed: one $own (the outer name)
+    var two = Catalog()
+    two.compose("Inner", "a chip", [text("t", 20, True)], '{"component":"Chip","text":"${t}"}')
+    two.compose("Outer", "an inner chip", [text("t", 20, True)], '{"component":"Inner","t":"${t}"}')
+    var oc = checked('{"ui":{"component":"Outer","t":"hi"}}', two)
+    assert_equal(oc[0], "")
+    var first_own = oc[1].find('"$own"')
+    assert_true(first_own >= 0 and oc[1].find('"$own"', first_own + 1) < 0, "one $own key: " + oc[1])
+    assert_true(oc[1].find('"$own":"Outer"') >= 0, oc[1])
+    # (finding 12, rejected: P_NUMBERS has no minimum, so an empty sample list is valid; a numbers slot into Sparkline composes)
+    var spark = Catalog()
+    spark.compose("Trend", "a trend line", [numbers("values", 50, True)], '{"component":"Sparkline","values":"${values}"}')
+    assert_equal(validate('{"ui":{"component":"Trend","values":[1]}}', spark), "", "one value is a valid Sparkline")
+    print("review round 1: ok (describe capped, blow-up refused in " + String(blow_ms) + " ms, one $own, numbers slot)")
     print("TEST_GENUI_CUSTOM: PASS")

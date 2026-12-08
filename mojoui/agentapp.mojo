@@ -59,6 +59,9 @@ struct AgentApp[make: def() thin raises -> AgentChat[], look: def(Bool) thin -> 
     def requests(mut self) -> List[Request]:
         return self.chat.requests()
 
+    def closing(mut self):
+        self.chat.flush()  # (the thread's last save lands before the process ends)
+
     def update(mut self, e: Event):
         _ = self.chat.update(e)
 

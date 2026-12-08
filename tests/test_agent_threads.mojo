@@ -5,7 +5,7 @@
 # list's buttons, delete; then a damaged file, a missing folder, a folder that can't be written and a newer schema, none
 # of which may crash the chat.
 from std.testing import assert_equal, assert_true
-from std.os import getenv
+from std.os import getenv, listdir
 from mojoui.app import Event
 from mojoui.view import View, TEXT, BUTTON
 from mojoui.json import json_string
@@ -143,6 +143,23 @@ def main() raises:
     assert_true(not store.load("t1"), "a save that lands after the delete doesn't bring the thread back")
     assert_equal(len(store.list()), 1)
     assert_equal(title_of("  a\nb  "), "a b")
+    # a rename on a thread whose first save hasn't landed (review round 1): the rename's UPDATE finds no row, the first
+    # save inserts the first message's title, then the save rename_thread sends again (named, a newer seq) puts the name
+    thread_op(path, OP_RENAME, "t3", "Trip")
+    var first3 = SavedThread("t3", "Hello", '[]', '{}', "", 1, 1, 1, 3000)
+    save_thread(path, first3)
+    assert_equal(store.load("t3").value().title, "Hello", "(the race as it was: the rename lost)")
+    save_thread(path, SavedThread("t3", "Trip", '[]', '{}', "", 1, 2, 1, 3000, True))
+    assert_equal(store.load("t3").value().title, "Trip", "the named save puts the name")
+    assert_true(store.load("t3").value().named, "and marks it given")
+    first3.seq = 3
+    save_thread(path, first3)
+    assert_equal(store.load("t3").value().title, "Trip", "a later save without the name keeps it")
+    save_thread(path, SavedThread("t4", "Trip 2", '[]', '{}', "", 1, 2, 1, 3000, True))
+    save_thread(path, SavedThread("t4", "Hi", '[]', '{}', "", 1, 1, 1, 3000))
+    assert_equal(store.load("t4").value().title, "Trip 2", "the other order: the older unnamed save is turned away")
+    thread_op(path, OP_DELETE, "t3")
+    thread_op(path, OP_DELETE, "t4")
     print("store: ok (round trip, newest first, seq guard, rename, delete, gone)")
 
     # ---- AgentChat keeps its threads ----
@@ -252,6 +269,31 @@ def main() raises:
     assert_equal(same, 1, "a message said after reopening gets an id no kept message has")
     print("cap: ok (" + String(kept) + " of 30 messages kept)")
 
+    # a rename while the thread's first save is under way (review round 1): the name lasts, whichever write lands first
+    var rn = AgentChat("http://unused/", base=B, canvas_base=2000)
+    gone(dir + "/rename.db")
+    rn.keep_threads("test", dir + "/rename.db")
+    say(rn, "Hello there")
+    assert_true(rn.rename_thread(rn.thread_id(), "Lisbon trip"), "renamed at once")
+    rn.flush()
+    var rn2 = AgentChat("http://unused/", base=B, canvas_base=2000)
+    rn2.keep_threads("test", dir + "/rename.db")
+    assert_equal(len(rn2.threads), 1)
+    assert_equal(rn2.threads[0].title, "Lisbon trip", "the name given before the first save landed")
+    plain_reply(rn, "a1", "Hi!")
+    rn.flush()
+    var rn3 = AgentChat("http://unused/", base=B, canvas_base=2000)
+    rn3.keep_threads("test", dir + "/rename.db")
+    assert_equal(rn3.threads[0].title, "Lisbon trip", "and through the saves after it")
+    # an A2UI action is kept as soon as it's sent, as a typed message is (act saves, review round 1)
+    rn.act('{"version":"1.0","action":{"name":"choose_plan","surfaceId":"s","sourceComponentId":"b","timestamp":"t","context":{"seats":12}}}')
+    rn.flush()
+    var rn4 = AgentChat("http://unused/", base=B, canvas_base=2000)
+    rn4.keep_threads("test", dir + "/rename.db")
+    var last = rn4.agent.messages[len(rn4.agent.messages) - 1].content.copy()
+    assert_true(last.startswith("Choose plan"), "the action's message is in the file before its run ends: " + last)
+    print("rename: ok")
+
     # ---- files that can't be used ----
     var bad = dir + "/damaged.db"
     gone(bad)
@@ -285,5 +327,26 @@ def main() raises:
     var c7 = AgentChat("http://unused/", base=B, canvas_base=2000)
     c7.keep_threads("test", empty_file)
     assert_true(c7.store.ok(), "an empty file is a fresh store: " + c7.store.problem)
-    print("files: ok (damaged moved aside, unwritable off, newer schema left alone, empty file)")
+    # a file another connection holds (a second instance of the app writing): busy, not damaged: left where it is
+    var held = dir + "/held.db"
+    gone(held)
+    var holder = Database(held)
+    holder.exec("CREATE TABLE theirs(x); INSERT INTO theirs VALUES (1)")
+    holder.exec("BEGIN EXCLUSIVE")  # (rollback-journal mode: nobody else may even read until it ends)
+    var c8 = AgentChat("http://unused/", base=B, canvas_base=2000)
+    c8.keep_threads("test", held)
+    assert_true(not c8.store.ok() and c8.store.problem.find("locked") >= 0, "a held file turns the store off: " + c8.store.problem)
+    assert_true(c8.store.problem.find("moved aside") < 0, "and isn't called damaged: " + c8.store.problem)
+    for name in listdir(dir):
+        assert_true(not name.startswith("held.db.damaged"), "a held file is never moved aside: " + name)
+    holder.exec("COMMIT")
+    assert_equal(holder.count("SELECT count(*) FROM theirs"), 1, "its data is where it was")
+    say(c8, "works without the file")
+    plain_reply(c8, "a1", "in memory")
+    c8.flush()
+    assert_equal(len(c8.agent.messages), 2, "the chat goes on in memory")
+    var c9 = AgentChat("http://unused/", base=B, canvas_base=2000)
+    c9.keep_threads("test", held)
+    assert_true(c9.store.ok(), "once it's free, the same file is used: " + c9.store.problem)
+    print("files: ok (damaged moved aside, unwritable off, newer schema left alone, empty file, a held file left alone)")
     print("test_agent_threads: all passed")
