@@ -17,6 +17,7 @@
 # Limits beyond the schema (a schema can't count): at most 8 levels deep, 200 components, 32 KB of JSON.
 
 from std.collections import Dict
+from std.memory import ArcPointer
 from mojoui.json import Json, json_string, J_NULL, J_BOOL, J_NUMBER, J_STRING, J_ARRAY, J_OBJECT
 from mojoui.jsonpatch import JDoc
 from mojoui.view import (
@@ -509,6 +510,8 @@ struct OwnComponent(Copyable, Movable):
     var spec: Spec
     var kind: Int  # OWN_COMPOSED or OWN_DRAWN
     var template: String  # composed: one node of catalog components with "${prop}" slots
+    var tree: ArcPointer[Json]  # composed: the template, parsed once (filled in for every use)
+    var nested: Bool  # composed: the template uses one of the app's composed components (filled in once more)
     var view: OwnView  # drawn
     var draw: OwnDraw  # drawn
 
@@ -601,43 +604,106 @@ def sample_value(p: Prop) -> String:
     return "[]"  # (numbers, rows, points: an empty list)
 
 
-struct Catalog(Copyable, Movable):
-    """The app's own components on top of the built-in catalog(): what schema(), validate(), partial_ui() and GenUi read
-    when given one. Catalog() alone is the built-in catalog."""
+def _uses_composed(t: Json, n: Int, kit: Catalog) -> Bool:
+    """Whether template node n (or one inside it) is one of kit's composed components."""
+    var k = t.kind(n)
+    if k == J_OBJECT:
+        var c = t.get(n, "component")
+        if c >= 0 and t.kind(c) == J_STRING:
+            var i = kit.find(t.text(c))
+            if i >= 0 and kit.data[].own[i].kind == OWN_COMPOSED:
+                return True
+    if k == J_OBJECT or k == J_ARRAY:
+        for i in range(t.size(n)):
+            if _uses_composed(t, t.at(n, i), kit):
+                return True
+    return False
+
+
+struct _Kit(Copyable, Movable):
+    """A catalog's contents, shared by its copies (Catalog.data): the built-ins then the app's specs, one index by name."""
 
     var own: List[OwnComponent]
+    var specs: List[Spec]  # catalog(), then own[i].spec at builtins + i
+    var index: Dict[String, Int]  # a component's name → its place in specs
+    var builtins: Int
+    var composed: Int  # own components that are composed
 
     def __init__(out self):
         self.own = List[OwnComponent]()
+        self.specs = catalog()
+        self.index = Dict[String, Int]()
+        for i in range(len(self.specs)):
+            self.index[self.specs[i].name] = i
+        self.builtins = len(self.specs)
+        self.composed = 0
+
+    def push(mut self, var o: OwnComponent):
+        self.index[o.spec.name] = len(self.specs)
+        self.specs.append(o.spec.copy())
+        if o.kind == OWN_COMPOSED:
+            self.composed += 1
+        self.own.append(o^)
+
+    def drop_last(mut self):
+        var o = self.own.pop()
+        _ = self.specs.pop()
+        try:
+            _ = self.index.pop(o.spec.name)
+        except:
+            pass
+        if o.kind == OWN_COMPOSED:
+            self.composed -= 1
+
+
+struct Catalog(Copyable, Movable):
+    """The app's own components on top of the built-in catalog(): what schema(), validate(), partial_ui() and GenUi read
+    when given one. Catalog() alone is the built-in catalog. Copies share one body (an ArcPointer: every screen holds
+    one, and a 1,000-component catalog costs a reference count to hand on, D-10619); compose() and add() copy it first
+    when it is shared, so a copy taken before never changes."""
+
+    var data: ArcPointer[_Kit]
+
+    def __init__(out self):
+        self.data = ArcPointer(_Kit())
 
     def specs(self) -> List[Spec]:
-        """The built-in components, then the app's."""
-        var out = catalog()
-        for ref o in self.own:
-            out.append(o.spec.copy())
-        return out^
+        """The built-in components, then the app's (a copy: the validator reads them in place)."""
+        return self.data[].specs.copy()
+
+    def count(self) -> Int:
+        """Every component an agent may use: the built-ins and the app's."""
+        return len(self.data[].specs)
+
+    def own_count(self) -> Int:
+        return len(self.data[].own)
+
+    def at(self, name: String) -> Int:
+        """The component's place in specs() (-1: not in the catalog): one look-up, any size."""
+        var i = self.data[].index.find(name)
+        return i.value() if i else -1
 
     def find(self, name: String) -> Int:
         """The app's component of that name (-1: none)."""
-        for i in range(len(self.own)):
-            if self.own[i].spec.name == name:
-                return i
-        return -1
+        var i = self.at(name)
+        return i - self.data[].builtins if i >= self.data[].builtins else -1
 
     def drawn_at(self, name: String) -> Int:
         var i = self.find(name)
-        return i if i >= 0 and self.own[i].kind == OWN_DRAWN else -1
+        return i if i >= 0 and self.data[].own[i].kind == OWN_DRAWN else -1
 
     def composes(self) -> Bool:
-        for ref o in self.own:
-            if o.kind == OWN_COMPOSED:
-                return True
-        return False
+        return self.data[].composed > 0
+
+    def _mine(mut self):
+        """The body to change is this catalog's alone (copy-on-write)."""
+        if self.data.count() > 1:
+            self.data = ArcPointer(self.data[].copy())
 
     def _check_spec(self, s: Spec) raises:
         if not is_component_name(s.name):
             raise Error("bad component: " + json_string(s.name) + " isn't a component name (an upper-case letter, then 2 to 39 letters or digits)")
-        if spec_index(catalog(), s.name) >= 0 or self.find(s.name) >= 0:
+        if self.at(s.name) >= 0:
             raise Error("bad component: " + s.name + " is already in the catalog")
         for i in range(len(s.props)):
             var name = s.props[i].name
@@ -669,23 +735,25 @@ struct Catalog(Copyable, Movable):
                     known = True
             if not known:
                 raise Error("bad component: " + name + "'s template has a slot ${" + slot + "} but no prop " + json_string(slot))
-        var trial = self.copy()
-        trial.own.append(OwnComponent(spec.copy(), OWN_COMPOSED, template, _no_view, _no_draw))
+        self._mine()
+        var nested = _uses_composed(t, 0, self)
+        self.data[].push(OwnComponent(spec.copy(), OWN_COMPOSED, template, ArcPointer(t^), nested, _no_view, _no_draw))  # (tried in place, taken back if refused)
         for every in range(2):  # (every prop given, then only the required ones: both must fill in to a screen the catalog takes)
             var node = String('{"component":') + json_string(name)
             for ref p in spec.props:
                 if every == 1 or p.required:
                     node += "," + json_string(p.name) + ":" + sample_value(p)
-            var why = validate('{"ui":' + node + "}}", trial)
+            var why = validate('{"ui":' + node + "}}", self)
             if why != "":
+                self.data[].drop_last()
                 raise Error("bad component: " + name + "'s template doesn't fill in to catalog components (" + why + ")")
-        self.own.append(OwnComponent(spec^, OWN_COMPOSED, template, _no_view, _no_draw))
 
     def add[T: Drawn](mut self) raises:
         """A component the app draws itself (a type that conforms to Drawn). Raises on a taken or bad name."""
         var spec = T.spec()
         self._check_spec(spec)
-        self.own.append(OwnComponent(spec^, OWN_DRAWN, "", _drawn_view[T], _drawn_draw[T]))
+        self._mine()
+        self.data[].push(OwnComponent(spec^, OWN_DRAWN, "", ArcPointer(Json()), False, _drawn_view[T], _drawn_draw[T]))
 
 
 def _interpolated(s: String, j: Json, n: Int) -> String:
@@ -712,16 +780,16 @@ def _interpolated(s: String, j: Json, n: Int) -> String:
     return out^
 
 
-def _children_of(j: Json, n: Int, key: String, specs: List[Spec], kit: Catalog, depth: Int) raises -> String:
+def _children_of(j: Json, n: Int, key: String, kit: Catalog, depth: Int) raises -> String:
     """A children prop's components, filled in, without the brackets ("a,b")."""
     var out = String("")
     var v = j.get(n, key)
     for i in range(j.size(v)):
-        out += ("," if i > 0 else "") + filled_in(j, j.at(v, i), specs, kit, depth)
+        out += ("," if i > 0 else "") + filled_in(j, j.at(v, i), kit, depth)
     return out^
 
 
-def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, specs: List[Spec], kit: Catalog, depth: Int) raises -> String:
+def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: Int) raises -> String:
     """Template node `tn` with node n's props in its slots (_ABSENT: a whole slot whose prop wasn't given)."""
     var k = t.kind(tn)
     if k == J_STRING:
@@ -736,7 +804,7 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, specs: List[Spec], kit:
                 if spec.props[i].name == whole:
                     at = i
             if at >= 0 and spec.props[at].kind == P_CHILDREN:
-                return "[" + _children_of(j, n, whole, specs, kit, depth) + "]"
+                return "[" + _children_of(j, n, whole, kit, depth) + "]"
             return dump(j, v)
         if s.find("${") < 0:
             return json_string(s)
@@ -754,10 +822,10 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, specs: List[Spec], kit:
                         spliced = True
             if spliced:  # ("${children}" in a list: the components given, in its place)
                 if j.get(n, whole) >= 0 and j.size(j.get(n, whole)) > 0:
-                    out += ("," if not first else "") + _children_of(j, n, whole, specs, kit, depth)
+                    out += ("," if not first else "") + _children_of(j, n, whole, kit, depth)
                     first = False
                 continue
-            var val = _fill(t, e, j, n, spec, specs, kit, depth)
+            var val = _fill(t, e, j, n, spec, kit, depth)
             if val == _ABSENT:
                 continue
             out += ("," if not first else "") + val
@@ -765,15 +833,15 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, specs: List[Spec], kit:
         return out + "]"
     if k == J_OBJECT:
         var comp = t.get(tn, "component")
-        var at = spec_index(specs, t.text(comp)) if comp >= 0 and t.kind(comp) == J_STRING else -1
+        var at = kit.at(t.text(comp)) if comp >= 0 and t.kind(comp) == J_STRING else -1
         var out = String("{")
         var first = True
         for i in range(t.size(tn)):
             var key = t.key(tn, i)
-            var val = _fill(t, t.at(tn, i), j, n, spec, specs, kit, depth)
+            var val = _fill(t, t.at(tn, i), j, n, spec, kit, depth)
             if val == _ABSENT:
                 if at >= 0:
-                    for ref p in specs[at].props:
+                    for ref p in kit.data[].specs[at].props:
                         if p.name == key and p.required:
                             return _ABSENT  # (a part that needs this prop isn't shown without it)
                 continue
@@ -783,23 +851,24 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, specs: List[Spec], kit:
     return dump(t, tn)
 
 
-def filled_in(j: Json, n: Int, specs: List[Spec], kit: Catalog, depth: Int = 0) raises -> String:
+def filled_in(j: Json, n: Int, kit: Catalog, depth: Int = 0) raises -> String:
     """Node n as JSON with every composed component replaced by its template filled in (the filled root carries
     OWN_KEY: the component's name, so the renderer tags it). Drawn and built-in components stay as they are."""
     if j.kind(n) != J_OBJECT:
         return dump(j, n)
     var name = j.text(j.get(n, "component"))
     var k = kit.find(name)
-    if k >= 0 and kit.own[k].kind == OWN_COMPOSED:
+    if k >= 0 and kit.data[].own[k].kind == OWN_COMPOSED:
         if depth >= MAX_COMPOSE:
             raise Error("too deep: composed components nest deeper than " + String(MAX_COMPOSE) + " levels")
-        var t = Json.parse(kit.own[k].template)
-        var out = _fill(t, 0, j, n, kit.own[k].spec, specs, kit, depth + 1)
+        ref own = kit.data[].own[k]
+        var out = _fill(own.tree[], 0, j, n, own.spec, kit, depth + 1)  # (the props' children are filled in already)
         if out == _ABSENT or out.byte_length() < 3:
             raise Error("bad prop: " + name + "'s template left nothing to show")
-        var root = Json.parse(out)
-        var inner = filled_in(root, 0, specs, kit, depth + 1)  # (its root may be a composed component too)
-        return "{" + json_string(OWN_KEY) + ":" + json_string(name) + "," + String(inner[byte = 1 :])
+        if own.nested:  # (the template itself uses a composed component: fill that in too)
+            var root = Json.parse(out)
+            out = filled_in(root, 0, kit, depth + 1)
+        return "{" + json_string(OWN_KEY) + ":" + json_string(name) + "," + String(out[byte = 1 :])
     var out = String("{")
     for i in range(j.size(n)):
         var key = j.key(n, i)
@@ -808,7 +877,7 @@ def filled_in(j: Json, n: Int, specs: List[Spec], kit: Catalog, depth: Int = 0) 
         if key == "children" and j.kind(v) == J_ARRAY:
             out += "["
             for c in range(j.size(v)):
-                out += ("," if c > 0 else "") + filled_in(j, j.at(v, c), specs, kit, depth)
+                out += ("," if c > 0 else "") + filled_in(j, j.at(v, c), kit, depth)
             out += "]"
         else:
             out += dump(j, v)
@@ -878,22 +947,27 @@ def prop_schema(p: Prop) -> String:
     return '{"type":"array","maxItems":' + String(p.limit) + ',"items":{"$ref":"#/$defs/node"}' + about + "}"
 
 
+def component_schema(s: Spec) -> String:
+    """One component's JSON Schema (its entry in schema()'s $defs/components, and what describe_components answers)."""
+    var props = String('{"component":{"const":') + json_string(s.name) + "}"
+    var req = String('["component"')
+    for ref p in s.props:
+        props += "," + json_string(p.name) + ":" + prop_schema(p)
+        if p.required:
+            req += "," + json_string(p.name)
+    return '{"type":"object","description":' + json_string(s.about) + ',"properties":' + props + '},"required":' + req + '],"additionalProperties":false}'
+
+
 def schema(kit: Catalog = Catalog()) -> String:
     """The JSON Schema (2020-12) of render_ui's arguments: {"ui": node}, a node being one catalogued component (the
-    built-ins and the app's own in `kit`)."""
-    var specs = kit.specs()
+    built-ins and the app's own in `kit`). Every component's props: ui_schema() picks this or the compact form."""
+    ref specs = kit.data[].specs
     var refs = String("[")
     var comps = String("{")
     for i in range(len(specs)):
         ref s = specs[i]
         refs += ("," if i > 0 else "") + '{"$ref":"#/$defs/components/' + s.name + '"}'
-        var props = String('{"component":{"const":') + json_string(s.name) + "}"
-        var req = String('["component"')
-        for ref p in s.props:
-            props += "," + json_string(p.name) + ":" + prop_schema(p)
-            if p.required:
-                req += "," + json_string(p.name)
-        comps += ("," if i > 0 else "") + json_string(s.name) + ':{"type":"object","description":' + json_string(s.about) + ',"properties":' + props + '},"required":' + req + '],"additionalProperties":false}'
+        comps += ("," if i > 0 else "") + json_string(s.name) + ":" + component_schema(s)
     return ('{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"render_ui",'
             + '"description":"A screen built only from catalogued mojoui components, drawn natively by the app. Data, never code: text is shown as text. Beyond this schema the app refuses more than '
             + String(MAX_DEPTH) + " levels, " + String(MAX_NODES) + " components or " + String(MAX_BYTES) + ' bytes.",'
@@ -902,8 +976,160 @@ def schema(kit: Catalog = Catalog()) -> String:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# catalogs of any size (goal 106 M2, D-10606, D-10618): a small catalog goes to the agent whole (render_ui's schema, every
+# prop); past INLINE_SCHEMA_BYTES render_ui's schema carries the component names only, and a second frontend tool,
+# describe_components, hands the agent any component's props (or finds components by words) from the catalog in the app:
+# no server, no model call, answered as soon as it arrives (Screens.describe, AgentChat; LlmAgent answers it in its run).
+#
+#   ui_schema(kit)                    render_ui's parameters: schema(kit) when it is small, else compact_schema(kit)
+#   describes(kit)                    True when the compact form is used (offer describe_tool's DESCRIBE too)
+#   describe(args, kit)               the answer to {"names": [..]} and/or {"query": "words"}
+# ---------------------------------------------------------------------------------------------------------------------
+
+comptime INLINE_SCHEMA_BYTES = 49_152  # render_ui's whole schema up to 48 KB goes inline (the built-ins alone: ~40 KB)
+comptime NAMES_BUDGET = 12_000  # the compact schema's list of names: at most this many bytes (the rest found by query)
+comptime MAX_DESCRIBE = 20  # names one describe_components call may ask for
+comptime MAX_FOUND = 25  # components a query answers with
+comptime DESCRIBE = "describe_components"
+comptime DESCRIBE_ABOUT = ("The props of the app's UI components as JSON Schemas, answered by the app at once. Before render_ui uses a "
+                           + "component whose props you have not seen in this conversation, ask for it by name (\"names\": up to 20). "
+                           + "\"query\": words, to find components by name or by what they show (names and one-line descriptions).")
+comptime DESCRIBE_PARAMS = ('{"type":"object","properties":{"names":{"type":"array","maxItems":20,"items":{"type":"string","maxLength":40},'
+                            + '"description":"component names, e.g. [\\"Card\\", \\"Chip\\"]"},"query":{"type":"string","maxLength":100,'
+                            + '"description":"words to look for in the names and descriptions"}},"additionalProperties":false}')
+
+
+def describes(kit: Catalog) -> Bool:
+    """Whether render_ui's schema is the compact one (names only) and describe_components carries the props."""
+    var total = 0  # (the schema's size, summed without building it: its components, plus ~1 KB of frame)
+    ref specs = kit.data[].specs
+    for i in range(len(specs)):
+        total += component_schema(specs[i]).byte_length() + specs[i].name.byte_length() * 2 + 40
+        if total > INLINE_SCHEMA_BYTES:
+            return True
+    return False
+
+
+def listed_names(kit: Catalog) -> Int:
+    """How many components compact_schema() names (the first ones, in catalog order, while NAMES_BUDGET lasts)."""
+    ref specs = kit.data[].specs
+    var used = 0
+    for i in range(len(specs)):
+        used += specs[i].name.byte_length() + 1
+        if used > NAMES_BUDGET:
+            return i
+    return len(specs)
+
+
+def compact_schema(kit: Catalog) -> String:
+    """render_ui's parameters for a big catalog: the node's shape (a component name, its props, children) and the names,
+    not each component's props (describe_components has those). Bounded whatever the catalog's size: past NAMES_BUDGET
+    the names stop and a query finds the rest."""
+    ref specs = kit.data[].specs
+    var shown = listed_names(kit)
+    var names = String("")
+    for i in range(shown):
+        names += (" " if i > 0 else "") + specs[i].name
+    var rest = String("") if shown == len(specs) else (" … and " + String(len(specs) - shown) + " more: describe_components with a query finds them.")
+    return ('{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"render_ui",'
+            + '"description":' + json_string(
+                "A screen built only from the app's " + String(len(specs)) + " catalogued components, drawn natively by the app. Data, never code: "
+                + "text is shown as text. A node is {\"component\": Name, ...its props}; containers hold \"children\": [nodes]. This schema leaves "
+                + "each component's props out: call " + DESCRIBE + " with their names first (answered by the app at once). Beyond the props the app refuses more than "
+                + String(MAX_DEPTH) + " levels, " + String(MAX_NODES) + " components or " + String(MAX_BYTES) + " bytes. Components: " + names + rest)
+            + ',"type":"object","properties":{"ui":{"$ref":"#/$defs/node"}},"required":["ui"],"additionalProperties":false,'
+            + '"$defs":{"node":{"type":"object","properties":{"component":{"type":"string","pattern":"^[A-Z][A-Za-z0-9]{2,39}$"},'
+            + '"children":{"type":"array","maxItems":50,"items":{"$ref":"#/$defs/node"}}},"required":["component"]}}}')
+
+
+def ui_schema(kit: Catalog = Catalog()) -> String:
+    """render_ui's parameters as an agent should get them: every prop of a small catalog, the compact form of a big one."""
+    return compact_schema(kit) if describes(kit) else schema(kit)
+
+
+def describe(args: String, kit: Catalog) -> String:
+    """describe_components' answer: {"components": {name: its JSON Schema}, "unknown": [names not in the catalog]} for
+    "names", {"found": [{"name", "about"}], "more": n} for "query" (the best matches first: most words found). Never
+    raises: a bad call gets {"error": why}."""
+    var j: Json
+    try:
+        j = Json.parse(args if args.byte_length() > 0 else String("{}"))
+    except e:
+        return '{"error":' + json_string("the arguments aren't JSON (" + String(e) + ")") + "}"
+    if j.kind(0) != J_OBJECT:
+        return '{"error":"the arguments must be an object: {\\"names\\": [...]} or {\\"query\\": \\"words\\"}"}'
+    var names = j.get(0, "names")
+    var query = j.get(0, "query")
+    if (names < 0 or j.kind(names) != J_ARRAY) and (query < 0 or j.kind(query) != J_STRING):
+        return '{"error":"give \\"names\\" (a list of component names) or \\"query\\" (words)"}'
+    var out = String('{"count":') + String(kit.count())
+    if names >= 0 and j.kind(names) == J_ARRAY:
+        var comps = String("{")
+        var unknown = String("[")
+        var given = 0
+        var seen = Dict[String, Int]()
+        for i in range(j.size(names)):
+            var v = j.at(names, i)
+            if j.kind(v) != J_STRING:
+                continue
+            var name = j.text(v)
+            var at = kit.at(name)
+            if at < 0:
+                unknown += ("," if unknown.byte_length() > 1 else "") + json_string(name)
+                continue
+            if given >= MAX_DESCRIBE or name in seen:
+                continue
+            seen[name] = at
+            comps += ("," if given > 0 else "") + json_string(name) + ":" + component_schema(kit.data[].specs[at])
+            given += 1
+        out += ',"components":' + comps + '},"unknown":' + unknown + "]"
+        if j.size(names) > MAX_DESCRIBE:
+            out += ',"note":"at most ' + String(MAX_DESCRIBE) + ' components a call: ask again for the rest"'
+    if query >= 0 and j.kind(query) == J_STRING:
+        var words = List[String]()
+        for w in j.text(query).lower().split(" "):
+            var word = String(String(w).strip())
+            if word.byte_length() > 0 and len(words) < 8:
+                words.append(word^)
+        ref specs = kit.data[].specs
+        var scores = List[Int](length=len(specs), fill=0)
+        var best = 0
+        for i in range(len(specs)):
+            var hay = (specs[i].name + " " + specs[i].about).lower()
+            for ref w in words:
+                if hay.find(w) >= 0:
+                    scores[i] += 1
+            best = max(best, scores[i])
+        var found = String("[")
+        var n = 0
+        var more = 0
+        for score in range(best, 0, -1):
+            for i in range(len(specs)):
+                if scores[i] != score:
+                    continue
+                if n >= MAX_FOUND:
+                    more += 1
+                    continue
+                found += ("," if n > 0 else "") + '{"name":' + json_string(specs[i].name) + ',"about":' + json_string(specs[i].about) + "}"
+                n += 1
+        out += ',"found":' + found + '],"more":' + String(more)
+    return out + "}"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # validation
 # ---------------------------------------------------------------------------------------------------------------------
+
+def catalog_names(kit: Catalog, most: Int = 60) -> String:
+    """"the catalog: A, B, …" for a refusal: every name in a small catalog, the first `most` and a count in a big one."""
+    ref specs = kit.data[].specs
+    var all = String("the catalog: ")
+    for i in range(min(len(specs), most)):
+        all += (", " if i > 0 else "") + specs[i].name
+    if len(specs) > most:
+        all += " and " + String(len(specs) - most) + " more (describe_components finds them)"
+    return all^
+
 
 def spec_index(specs: List[Spec], name: String) -> Int:
     for i in range(len(specs)):
@@ -1019,14 +1245,18 @@ def check_field(j: Json, v: Int, f: Field, bad: String) raises:
         raise Error(bad + "'s " + f.name + " must be a number from " + String(f.low) + " to " + String(f.limit))
 
 
+def _bad(where: String, comp: String, prop: String) -> String:
+    """The start of a refusal for a prop (built only when one is refused: validation builds no text while it passes)."""
+    return "bad prop: " + where + ": " + comp + "'s " + prop
+
+
 def check_prop(j: Json, v: Int, p: Prop, where: String, comp: String) raises:
-    var bad = "bad prop: " + where + ": " + comp + "'s " + p.name
     var k = j.kind(v)
     if p.kind == P_TEXT:
         if k != J_STRING:
-            raise Error(bad + " must be a string")
+            raise Error(_bad(where, comp, p.name) + " must be a string")
         if chars(j.text(v)) > p.limit:
-            raise Error(bad + " is longer than " + String(p.limit) + " characters")
+            raise Error(_bad(where, comp, p.name) + " is longer than " + String(p.limit) + " characters")
     elif p.kind == P_ENUM:
         var ok = False
         for c in p.choices:
@@ -1036,52 +1266,52 @@ def check_prop(j: Json, v: Int, p: Prop, where: String, comp: String) raises:
             var all = String("")
             for c in p.choices:
                 all += (", " if all.byte_length() > 0 else "") + c
-            raise Error(bad + " must be one of " + all)
+            raise Error(_bad(where, comp, p.name) + " must be one of " + all)
     elif p.kind == P_NUMBER:
         if not within(j, v, Float64(p.low), Float64(p.limit)):
-            raise Error(bad + " must be a number from " + String(p.low) + " to " + String(p.limit))
+            raise Error(_bad(where, comp, p.name) + " must be a number from " + String(p.low) + " to " + String(p.limit))
     elif p.kind == P_BOOL:
         if k != J_BOOL:
-            raise Error(bad + " must be true or false")
+            raise Error(_bad(where, comp, p.name) + " must be true or false")
     elif p.kind == P_TEXTS:
         if k != J_ARRAY or j.size(v) < p.low or j.size(v) > p.limit:
-            raise Error(bad + " must be a list of " + String(p.low) + " to " + String(p.limit) + " strings")
+            raise Error(_bad(where, comp, p.name) + " must be a list of " + String(p.low) + " to " + String(p.limit) + " strings")
         for i in range(j.size(v)):
             if j.kind(j.at(v, i)) != J_STRING or chars(j.text(j.at(v, i))) > 100:
-                raise Error(bad + " must hold strings of at most 100 characters")
+                raise Error(_bad(where, comp, p.name) + " must hold strings of at most 100 characters")
     elif p.kind == P_NUMBERS:
         if k != J_ARRAY or j.size(v) > p.limit:
-            raise Error(bad + " must be a list of at most " + String(p.limit) + " numbers")
+            raise Error(_bad(where, comp, p.name) + " must be a list of at most " + String(p.limit) + " numbers")
         for i in range(j.size(v)):
             if not bounded(j, j.at(v, i)):
-                raise Error(bad + " must hold numbers within ±1e15 only")
+                raise Error(_bad(where, comp, p.name) + " must hold numbers within ±1e15 only")
     elif p.kind == P_ROWS:
         if k != J_ARRAY or j.size(v) > p.limit:
-            raise Error(bad + " must be a list of at most " + String(p.limit) + " rows")
+            raise Error(_bad(where, comp, p.name) + " must be a list of at most " + String(p.limit) + " rows")
         for r in range(j.size(v)):
             var row = j.at(v, r)
             if j.kind(row) != J_ARRAY or j.size(row) > p.low:
-                raise Error(bad + ": each row must be a list of at most " + String(p.low) + " cells")
+                raise Error(_bad(where, comp, p.name) + ": each row must be a list of at most " + String(p.low) + " cells")
             for c in range(j.size(row)):
                 var cell = j.at(row, c)
                 if j.kind(cell) == J_STRING:
                     if chars(j.text(cell)) > 200:
-                        raise Error(bad + ": a cell is longer than 200 characters")
+                        raise Error(_bad(where, comp, p.name) + ": a cell is longer than 200 characters")
                 elif not bounded(j, cell):
-                    raise Error(bad + ": a cell must be a string or a number within ±1e15")
+                    raise Error(_bad(where, comp, p.name) + ": a cell must be a string or a number within ±1e15")
     elif p.kind == P_POINTS:
         if k != J_ARRAY or j.size(v) > p.limit:
-            raise Error(bad + " must be a list of at most " + String(p.limit) + " [latitude, longitude] pairs")
+            raise Error(_bad(where, comp, p.name) + " must be a list of at most " + String(p.limit) + " [latitude, longitude] pairs")
         for i in range(j.size(v)):
             var pt = j.at(v, i)
             if j.kind(pt) != J_ARRAY or j.size(pt) != 2 or not within(j, j.at(pt, 0), -90, 90) or not within(j, j.at(pt, 1), -180, 180):
-                raise Error(bad + ": each point must be [latitude -90…90, longitude -180…180]")
+                raise Error(_bad(where, comp, p.name) + ": each point must be [latitude -90…90, longitude -180…180]")
     elif p.kind == P_ITEMS:
         if k != J_ARRAY or j.size(v) < p.low or j.size(v) > p.limit:
-            raise Error(bad + " must be a list of " + String(p.low) + " to " + String(p.limit) + " objects")
+            raise Error(_bad(where, comp, p.name) + " must be a list of " + String(p.low) + " to " + String(p.limit) + " objects")
         for i in range(j.size(v)):
             var it = j.at(v, i)
-            var at = bad + "[" + String(i) + "]"
+            var at = _bad(where, comp, p.name) + "[" + String(i) + "]"
             if j.kind(it) != J_OBJECT:
                 raise Error(at + " must be an object")
             for ki in range(j.size(it)):
@@ -1101,31 +1331,31 @@ def check_prop(j: Json, v: Int, p: Prop, where: String, comp: String) raises:
                 check_field(j, fv, f, at)
     elif p.kind == P_POINTER:
         if k != J_STRING or not is_pointer(j.text(v)):
-            raise Error(bad + " must be a state path like \"/form/name\"")
+            raise Error(_bad(where, comp, p.name) + " must be a state path like \"/form/name\"")
     elif p.kind == P_WORD:
         if k != J_STRING or not is_word(j.text(v)):
-            raise Error(bad + " must be one lower-case word (letters, digits, _)")
+            raise Error(_bad(where, comp, p.name) + " must be one lower-case word (letters, digits, _)")
     else:
         if k != J_ARRAY or j.size(v) > p.limit:
-            raise Error(bad + " must be a list of at most " + String(p.limit) + " components")
+            raise Error(_bad(where, comp, p.name) + " must be a list of at most " + String(p.limit) + " components")
 
 
-def walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut count: Int, filled: Bool = False) raises:
-    """Node n checked against `specs` (raises why not). `filled`: a tree whose composed components were filled in
+def walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: Int, filled: Bool = False) raises:
+    """Node n checked against the catalog `kit` (raises why not). `filled`: a tree whose composed components were filled in
     (filled_in): their roots carry OWN_KEY, and a refusal inside one names the composed component."""
     if filled and j.kind(n) == J_OBJECT and j.get(n, OWN_KEY) >= 0:
         try:
-            _walk(j, n, depth, where, specs, count, filled)
+            _walk(j, n, depth, where, kit, count, filled)
         except e:
             var why = String(e)
             if why.find("'s template can't show") >= 0:
                 raise Error(why)
             raise Error("bad prop: " + where + ": " + j.text(j.get(n, OWN_KEY)) + "'s template can't show these props (" + why + ")")
         return
-    _walk(j, n, depth, where, specs, count, filled)
+    _walk(j, n, depth, where, kit, count, filled)
 
 
-def _walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut count: Int, filled: Bool) raises:
+def _walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: Int, filled: Bool) raises:
     if depth > (MAX_DEPTH * 2 if filled else MAX_DEPTH):
         raise Error("too deep: " + where + " nests deeper than " + String(MAX_DEPTH) + " levels")
     count += 1
@@ -1137,13 +1367,10 @@ def _walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut cou
     if j.kind(c) != J_STRING:
         raise Error("bad prop: " + where + " has no component name")
     var name = j.text(c)
-    var at = spec_index(specs, name)
+    var at = kit.at(name)  # (a Dict: one look-up whatever the catalog's size, D-10619)
     if at < 0:
-        var all = String("")
-        for s in specs:
-            all += (", " if all.byte_length() > 0 else "") + s.name
-        raise Error("unknown component " + json_string(name) + " at " + where + " (the catalog: " + all + ")")
-    ref spec = specs[at]
+        raise Error("unknown component " + json_string(name) + " at " + where + " (" + catalog_names(kit) + ")")
+    ref spec = kit.data[].specs[at]
     for k in range(j.size(n)):
         var key = j.key(n, k)
         if key == "component" or (filled and key == OWN_KEY):
@@ -1154,9 +1381,8 @@ def _walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut cou
                 found = i
         if found < 0:
             raise Error("bad prop: " + where + ": " + name + " has no prop " + json_string(key))
-        for k2 in range(k + 1, j.size(n)):
-            if j.key(n, k2) == key:
-                raise Error("bad prop: " + where + ": " + name + "'s " + key + " is given twice")
+        if j.get(n, key) != j.at(n, k):  # (get finds a key's first member: a later one with the same key is a repeat)
+            raise Error("bad prop: " + where + ": " + name + "'s " + key + " is given twice")
         check_prop(j, j.at(n, k), spec.props[found], where, name)
     for ref p in spec.props:
         if p.required and j.get(n, p.name) < 0:
@@ -1171,7 +1397,7 @@ def _walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut cou
             raise Error("bad prop: " + where + ": " + why)
     var ch = j.get(n, "children")
     for i in range(j.size(ch)):
-        walk(j, j.at(ch, i), depth + 1, where + "/children/" + String(i), specs, count, filled)
+        walk(j, j.at(ch, i), depth + 1, where + "/children/" + String(i), kit, count, filled)
 
 
 def validate(args: String, kit: Catalog = Catalog()) -> String:
@@ -1198,18 +1424,17 @@ def checked(args: String, kit: Catalog) -> Tuple[String, String]:
         if k != "ui":
             return ("bad prop: the arguments have " + json_string(k) + " besides ui", String(""))
     var count = 0
-    var specs = kit.specs()
     try:
-        walk(j, j.get(0, "ui"), 1, "/ui", specs, count)
+        walk(j, j.get(0, "ui"), 1, "/ui", kit, count)
     except e:
         return (String(e), String(""))
     if not kit.composes():
         return (String(""), args)
     try:  # (the composed components filled in, and the result checked against the catalog too)
-        var ui = filled_in(j, j.get(0, "ui"), specs, kit)
+        var ui = filled_in(j, j.get(0, "ui"), kit)
         var f = Json.parse(ui)
         var filled = 0
-        walk(f, 0, 1, "/ui", specs, filled, True)
+        walk(f, 0, 1, "/ui", kit, filled, True)
         return (String(""), '{"ui":' + ui + "}")
     except e:
         return (String(e), String(""))
@@ -1245,15 +1470,15 @@ def dump(j: Json, n: Int) -> String:
     return "null"
 
 
-def pruned(j: Json, n: Int, specs: List[Spec], depth: Int) -> String:
+def pruned(j: Json, n: Int, kit: Catalog, depth: Int) -> String:
     """A component still arriving, made showable: props that aren't whole yet are left out, and a component that can't
     be shown yet (no name, an unknown one, a required prop missing) is a Skeleton for now."""
     if depth > MAX_DEPTH or j.kind(n) != J_OBJECT:
         return SKELETON_NODE
-    var at = spec_index(specs, j.text(j.get(n, "component")))
+    var at = kit.at(j.text(j.get(n, "component")))
     if at < 0:
         return SKELETON_NODE
-    ref spec = specs[at]
+    ref spec = kit.data[].specs[at]
     if spec.name == "DataGrid" and j.get(n, "dataset") < 0 and (j.get(n, "columns") < 0 or j.get(n, "rows") < 0):
         return SKELETON_NODE  # (its rows haven't come yet)
     if spec.name == "ChartView" and j.get(n, "dataset") < 0 and (j.get(n, "labels") < 0 or j.get(n, "values") < 0):
@@ -1272,7 +1497,7 @@ def pruned(j: Json, n: Int, specs: List[Spec], depth: Int) -> String:
                 continue
             var kids_ = String("[")
             for i in range(min(j.size(v), p.limit)):
-                kids_ += ("," if i > 0 else "") + pruned(j, j.at(v, i), specs, depth + 1)
+                kids_ += ("," if i > 0 else "") + pruned(j, j.at(v, i), kit, depth + 1)
             out += ',"children":' + kids_ + "]"
             continue
         try:
@@ -1298,7 +1523,7 @@ def partial_ui(args: String, kit: Catalog = Catalog()) -> String:
         return LOADING_UI
     if j.kind(0) != J_OBJECT or j.get(0, "ui") < 0:
         return LOADING_UI
-    var ui = pruned(j, j.get(0, "ui"), kit.specs(), 1)
+    var ui = pruned(j, j.get(0, "ui"), kit, 1)
     return LOADING_UI if ui == SKELETON_NODE else '{"ui":' + ui + "}"
 
 
@@ -1718,7 +1943,7 @@ struct GenUi[H: Hub = NoData](Movable):
         var comp = self.str(n, "component")
         var d = self.kit.drawn_at(comp)
         if d >= 0:
-            return self.kit.own[d].view(Props(self.json, n), self.canvas(n), version + self.drawn + self.stamp(n)).tag(OWN_TAG + comp)
+            return self.kit.data[].own[d].view(Props(self.json, n), self.canvas(n), version + self.drawn + self.stamp(n)).tag(OWN_TAG + comp)
         var shown = self.built_in(n, state, version, in_card)
         var own = self.json.get(n, OWN_KEY)
         if own >= 0:
@@ -2254,7 +2479,7 @@ struct GenUi[H: Hub = NoData](Movable):
         elif kind == CV_OWN:
             var d = self.kit.drawn_at(self.str(n, "component"))
             if d >= 0:
-                self.kit.own[d].draw(Props(self.json, n), surface, p, font)
+                self.kit.data[].own[d].draw(Props(self.json, n), surface, p, font)
         elif kind == CV_GRID:
             if self.sources[k] >= 0:
                 self.hub.draw_grid(self.sources[k], self.grids[k], surface, font, p)

@@ -169,7 +169,31 @@ chat.set_catalog(kit^)               # render_ui's schema lists them; the chat v
   raises when it is registered (it is tried with sample props).
 - Each one's view is tagged `own:<Name>` (tests and checkers read its box). Drawn components take no input yet.
 - Example: `examples/agentcustom` with the scripted agent's `custom` scenario; proof `tests/test_genui_custom.mojo`,
-  `docs/goals/106/gui.py M1`. Not yet: the in-process `LlmAgent` still validates against the built-in catalog.
+  `docs/goals/106/gui.py M1`. The in-process `LlmAgent` takes the same catalog: `agent.set_catalog(kit)` (goal 106 M2).
+
+### Catalogs of any size (goal 106 M2, D-10618..D-10622)
+
+CopilotKit 2.0 sends every component's schema with every run (research §3), so its cost grows with the catalog. Ours
+doesn't past a point:
+
+- A small catalog goes whole, as before: `ui_schema(kit)` is `schema(kit)` while that is ≤ 48 KB
+  (`INLINE_SCHEMA_BYTES`; the built-ins alone are ~40 KB), so the model sees every prop and needs no extra turn.
+- Past it, render_ui's parameters are the compact form (`compact_schema(kit)`): the node's shape and the component
+  names (up to 12 KB of names, `NAMES_BUDGET`; more are found by a query), and the chat offers a second frontend tool,
+  `describe_components`: `{"names": [...]}` (≤ 20) answers those components' JSON Schemas, `{"query": "words"}` the
+  best-matching names with their one-line descriptions. `AgentChat.set_catalog` picks the form and offers or withdraws
+  the tool; the chat answers each call from the catalog the moment it ends (`Screens.describe`: no server, no model)
+  and runs the agent again so it reads the answer (at most 8 a turn). `LlmAgent` answers it inside its own run.
+- The catalog is shared by its copies (an `ArcPointer`, copied on write by `compose`/`add`) and indexed by name, so a
+  screen's copy is a reference count and validation is one look-up per component, whatever the size.
+- An in-process agent's follow-up runs (`AgentChat.run_local`) now stay in the process (before, they went to the URL).
+
+Measured (tests/test_genui_big.mojo, Colab L4 VM, 1,000 own components: 990 composed, 10 drawn, on the 43 built-ins):
+the whole schema would be 618,371 bytes; the tools a RunAgentInput carries are 13,853 (render_ui naming 994 of the
+1,043 components, plus describe_components). Validating a 200-component UI (16 KB) takes 1.26 ms (median of 31; it was
+3.0 ms before refusal text became lazy and templates were parsed once); building its screen (GenUi) 1.6 ms; a catalog
+copy 19 ns; registering the 1,000 36 ms. A scripted agent asks describe_components for one component, reads its props
+from the answer and renders it: two runs, both through AgentChat's own event handling.
 
 ## Benchmark (goal 48 M5: the same stream into omxcode and CopilotKit)
 

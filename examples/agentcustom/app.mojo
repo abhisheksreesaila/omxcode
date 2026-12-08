@@ -40,10 +40,11 @@ struct Gauge(Drawn):
         surface.fill(palette.card)
         var w = Float64(surface.width)
         var h = Float64(surface.height)
+        var thick = 12 * surface.scale
+        var edge = 6 * surface.scale  # (room between the stroke and the canvas's edges: the arc's top is never clipped)
         var cx = w / 2
         var cy = h - 10 * surface.scale
-        var r = min(w / 2, h) - 14 * surface.scale
-        var thick = 12 * surface.scale
+        var r = min(w / 2, cy) - thick / 2 - edge  # (the stroke's outer half lies outside r: keep it inside the canvas)
         var share = props.number("value") / 100.0
         for i in range(60):  # the track, then the value over it, as short strokes round the top half
             var a0 = pi + pi * Float64(i) / 60.0

@@ -32,10 +32,10 @@ from mojoui.agui import (
     Agent, Tool, LocalAgent, ToolCall, Message, EV_TEXT, EV_TOOL_START, EV_TOOL_ARGS, EV_TOOL_END, EV_TOOL_RESULT, EV_STATE,
     EV_STREAM_END, EV_CUSTOM, EV_RUN_ERROR, EV_REASONING,
 )
-from mojoui.genui import schema, Catalog, MAX_CONTROLS, MAX_NODES
+from mojoui.genui import schema, ui_schema, describes, Catalog, MAX_CONTROLS, MAX_NODES, DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS
 from mojoui.datahub import Hub, NoData
 from mojoui.album import Album
-from mojoui.agentui import Screens, MAX_RETRIES
+from mojoui.agentui import Screens, MAX_RETRIES, MAX_DESCRIBES
 
 comptime CHAT_PANEL = 0  # fills what it's given (a chat app, a page)
 comptime CHAT_SIDEBAR = 1  # a column beside the app's content, with a close button
@@ -163,6 +163,7 @@ struct AgentChat[H: Hub = NoData](Movable):
     var options: List[String]
     var asked_after: Int  # the message count when it came (the card sits there)
     var chosen: String  # the last interrupt's answer ("" none)
+    var local: Bool  # run_local is feeding an in-process agent's run: a rerun is its loop's, not an HTTP request
 
     def __init__(out self, url: String, base: Int = 20_000, canvas_base: Int = 2000, layout: Int = CHAT_PANEL,
                  title: String = "Assistant", welcome: String = "Ask me anything.", show_url: Bool = False, offer_ui: Bool = True):
@@ -193,6 +194,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.options = List[String]()
         self.asked_after = 0
         self.chosen = ""
+        self.local = False
         if offer_ui:  # (an app that describes the tool its own way offers it itself: RENDER_UI_ABOUT, mojoui.genui.schema())
             self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, schema()))
 
@@ -211,14 +213,21 @@ struct AgentChat[H: Hub = NoData](Movable):
     def set_catalog(mut self, var kit: Catalog):
         """The app's own components (mojoui.genui.Catalog: composed from catalog components, or drawn by a Mojo type) on top
         of the built-ins (goal 106 M1): render_ui's schema lists them from now on (the tool offered already, by the chat or
-        by the app, keeps its description), and the chat validates, previews and renders them like the built-ins."""
+        by the app, keeps its description), and the chat validates, previews and renders them like the built-ins.
+        A big catalog (goal 106 M2: past genui's INLINE_SCHEMA_BYTES) goes as names only, with describe_components
+        offered beside render_ui: the chat answers it from the catalog as soon as a call ends (Screens.describe)."""
         self.screens.kit = kit^
-        var params = schema(self.screens.kit)
+        var params = ui_schema(self.screens.kit)
+        var found = False
         for i in range(len(self.agent.tools)):
             if self.agent.tools[i].name == "render_ui":
                 self.agent.tools[i].parameters = params
-                return
-        self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, params))
+                found = True
+        if not found:
+            self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, params))
+        self.agent.withdraw(DESCRIBE)
+        if describes(self.screens.kit):
+            self.agent.offer(Tool(DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS))
 
     def tell(mut self):
         """The run's context: the datasets and pictures the app holds (each only when there are some)."""
@@ -243,9 +252,18 @@ struct AgentChat[H: Hub = NoData](Movable):
         _ = self.update(Event(self.base + C_ENDED, "", 200))
 
     def run_local[L: LocalAgent](mut self, mut local: L):
-        """A run with an agent in this process: no HTTP; its events go through update() as a stream's would."""
-        var events = local.respond(self.agent.local_input())
-        self.feed(events)
+        """A run with an agent in this process: no HTTP; its events go through update() as a stream's would. A run that
+        needs another (the chat answered describe_components, or refused UI and the agent should hear why) follows here,
+        in this process too, as the HTTP chat's would (at most MAX_RETRIES + MAX_DESCRIBES + 1 runs)."""
+        self.local = True
+        for _ in range(MAX_RETRIES + MAX_DESCRIBES + 1):
+            self.again = False
+            var events = local.respond(self.agent.local_input())
+            self.feed(events)
+            if not self.again or self.stopped:
+                break
+        self.again = False
+        self.local = False
 
     def suggest(mut self, text: String):
         """A suggestion chip the chat offers (the first 20)."""
@@ -448,14 +466,19 @@ struct AgentChat[H: Hub = NoData](Movable):
                         n += 1
         elif k == C_PIECE or k == C_ENDED:
             var what = self.agent.handle(e)
-            if self.agent.closed_call and what != EV_TOOL_END and self.screens.take(self.agent):  # (a call sent as chunks ended)
-                self.again = True
+            if self.agent.closed_call and what != EV_TOOL_END:  # (a call sent as chunks ended)
+                if self.screens.describe(self.agent):
+                    self.again = True
+                if self.screens.take(self.agent):
+                    self.again = True
             if what == EV_TEXT:
                 self.pieces += 1
             elif what == EV_TOOL_START or what == EV_TOOL_ARGS:
                 _ = self.screens.preview(self.agent)  # (render_ui still streaming: what's arrived, drawn now; each canvas
                 # redraws only when its own data changed: genui's stamps, not the chat's version)
             elif what == EV_TOOL_END:
+                if self.screens.describe(self.agent):  # (props asked for: answered here, read with another run)
+                    self.again = True
                 if self.screens.take(self.agent):  # (a refusal: the agent hears why with another run)
                     self.again = True
             elif what == EV_STATE:
@@ -474,7 +497,7 @@ struct AgentChat[H: Hub = NoData](Movable):
                     pass
             elif what == EV_STREAM_END:
                 self.screens.unfinished(self.agent)  # (a screen still streaming when the run stopped: never finished)
-                if self.again and not self.stopped:
+                if self.again and not self.stopped and not self.local:  # (run_local loops itself)
                     self.again = False
                     self.run()
         elif self.screens.owns(e.message):

@@ -248,13 +248,24 @@ struct Agent(Movable):
             one += ',"toolCallId":' + json_string(m.tool_call_id)
         return one + "}"
 
-    def input_json(mut self) -> String:
-        """The next RunAgentInput: thread, run, state, tools, and the newest messages that fit MAX_INPUT_BYTES (the oldest
-        are left out first, never a tool result without the call before it; `trimmed` counts them)."""
+    def tools_json(self) -> String:
+        """The tools as a RunAgentInput carries them (input_json's "tools")."""
         var tools = String("[")
         for i in range(len(self.tools)):
             tools += ("," if i > 0 else "") + '{"name":' + json_string(self.tools[i].name) + ',"description":' + json_string(self.tools[i].description) + ',"parameters":' + self.tools[i].parameters + "}"
-        tools += "]"
+        return tools + "]"
+
+    def withdraw(mut self, name: String):
+        """The tool of that name isn't offered any more (from the next run)."""
+        for i in range(len(self.tools)):
+            if self.tools[i].name == name:
+                _ = self.tools.pop(i)
+                return
+
+    def input_json(mut self) -> String:
+        """The next RunAgentInput: thread, run, state, tools, and the newest messages that fit MAX_INPUT_BYTES (the oldest
+        are left out first, never a tool result without the call before it; `trimmed` counts them)."""
+        var tools = self.tools_json()
         var head = ('{"threadId":' + json_string(self.thread_id) + ',"runId":' + json_string(self.run_id) + ',"state":' + self.state.dump()
                     + ',"tools":' + tools + ',"context":' + (self.context if self.context.byte_length() > 0 else String("[]")) + ',"forwardedProps":' + (self.forwarded if self.forwarded.byte_length() > 0 else String("{}")) + ',"messages":[')
         var room = MAX_INPUT_BYTES - head.byte_length() - 2

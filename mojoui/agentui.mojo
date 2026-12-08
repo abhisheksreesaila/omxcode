@@ -33,7 +33,7 @@ from mojoui.json import Json, J_OBJECT
 from mojoui.tripmap import SHOW_MAP, trip_ui
 from mojoui.explain import EXPLAIN
 from mojoui.iso import explain_ui
-from mojoui.genui import GenUi, Catalog, ACT_ACTION, MAX_CONTROLS, MAX_NODES, partial_ui, LOADING_UI
+from mojoui.genui import GenUi, Catalog, ACT_ACTION, MAX_CONTROLS, MAX_NODES, partial_ui, LOADING_UI, DESCRIBE, describe
 from mojoui.datahub import Hub, NoData
 from mojoui.album import Album
 from mojoui.jsonpatch import JDoc
@@ -48,6 +48,7 @@ from mojoui.app import Event
 from mojoui.text import Font
 
 comptime MAX_SCREENS = 40
+comptime MAX_DESCRIBES = 8  # describe_components calls answered per turn (each asks for another run); later ones are refused
 
 
 def tool_card(name: String, args: String) -> String:
@@ -94,6 +95,7 @@ struct Screens[H: Hub = NoData](Movable):
     var hub: Self.H  # the app's datasets, for screens that name one (goal 48 M5: mojoui.datahub)
     var album: Album  # the app's pictures, for screens that name one (mojoui.album)
     var kit: Catalog  # the app's own components (goal 106 M1: mojoui.genui.Catalog), for every screen and preview
+    var described: Int  # describe_components calls answered since reset() (goal 106 M2)
     var refused: List[String]  # calls adopt() saw refused by an in-process agent (it told its model; nothing is shown)
     var said: List[String]  # what patches and the tiles tool did, for take_log() ("TILES: card=card1 op=promote …")
     var kept_ids: List[String]  # keep(): the app's own tiles on its card, as last sent …
@@ -115,6 +117,7 @@ struct Screens[H: Hub = NoData](Movable):
         self.hub = Self.H()
         self.album = Album()
         self.kit = Catalog()
+        self.described = 0
         self.font = Font()
         self.refused = List[String]()
         self.said = List[String]()
@@ -127,6 +130,24 @@ struct Screens[H: Hub = NoData](Movable):
         """The user spoke: refusals count from zero again."""
         self.streak = 0
         self.gave_up = False
+        self.described = 0
+
+    def describe(mut self, mut agent: Agent) -> Bool:
+        """Answers every finished describe_components call not yet answered, from the app's catalog (mojoui.genui.describe:
+        the components' JSON Schemas, or what a query finds; goal 106 M2). True when one was answered and the agent should
+        run again to read it. Past MAX_DESCRIBES in a turn a call is refused and no run is asked for (an agent that only
+        ever describes can't spin)."""
+        var answered = False
+        for c in agent.pending():
+            if c.name != DESCRIBE:
+                continue
+            if self.described >= MAX_DESCRIBES:
+                agent.answer(c.id, _refused("too many " + String(DESCRIBE) + " calls this turn; build with what you have"))
+                continue
+            self.described += 1
+            agent.answer(c.id, _refused("too big: the arguments are larger than the client keeps") if c.too_big else describe(c.arguments, self.kit))
+            answered = True
+        return answered
 
     def known(self, call_id: String) -> Bool:
         """The call has a screen (shown, refused, or a preview while it streams)."""
