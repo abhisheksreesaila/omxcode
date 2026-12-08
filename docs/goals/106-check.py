@@ -354,9 +354,186 @@ def m6():
     return "PASS", "matrix current, lints clean, old tests pass, comparison written, reviewer PASS"
 
 
-CHECKS = {"M0": m0, "M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6}
+# ---- continuation (2026-12-08): the open items. Remote evidence is stamped with source_hash() and stale when it differs.
+EVID = ROOT / "docs" / "goals" / "106"
+HASHED = ["mojoui", "hosts", "themes"]
+
+
+def source_hash():
+    import hashlib
+    h = hashlib.sha256()
+    files = []
+    for d in HASHED:
+        files += [p for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    files += [p for p in (ROOT / "examples").glob("agent*/**/*") if p.is_file()]
+    for p in sorted(files):
+        h.update(str(p.relative_to(ROOT)).encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def evidence(name):
+    """(dict, None) for current evidence, or (None, (status, why))."""
+    f = EVID / name
+    if not f.exists():
+        return None, ("FAIL", "no docs/goals/106/%s" % name)
+    d = json.loads(f.read_text())
+    if d.get("blocked"):
+        return None, ("BLOCKED", d["blocked"])
+    if d.get("source_hash") != source_hash():
+        return None, ("FAIL", "%s is stale (source hash %s, now %s): re-run %s" % (name, d.get("source_hash"), source_hash(), d.get("rerun", "its script")))
+    return d, None
+
+
+def shots(d, label):
+    for k, v in d.items():
+        if isinstance(v, dict):
+            shots(v, label + "/" + k)
+        elif k.startswith("shot") and isinstance(v, str):
+            check_shot(str(EVID / v) if not os.path.isabs(v) else v, label + " " + k)
+
+
+def apps_ok(d, label):
+    want = {"agentstart": ["card"], "agentcustom": ["composed", "drawn"], "agenta2ui": ["bound_text_changed", "event_valid"], "threads": ["same_transcript"]}
+    bad = []
+    for app, keys in want.items():
+        a = d.get("apps", {}).get(app)
+        if not a:
+            bad.append(app + " missing")
+            continue
+        bad += ["%s.%s" % (app, k) for k in keys if a.get(k) is not True]
+    if bad:
+        return "FAIL", label + ": " + ", ".join(bad)
+    shots(d["apps"], label)
+    return None
+
+
+def c1():
+    v = run(["pkg-config", "--modversion", "libadwaita-1"]).stdout.strip()
+    if tuple(int(x) for x in (v or "0.0").split(".")[:2]) < (1, 7):
+        return "BLOCKED", "libadwaita here is %r, not >= 1.7" % v
+    for m in (m0, m1, m3, m4):
+        st, why = m()
+        if st != "PASS":
+            return st, "%s on this machine: %s" % (m.__name__.upper(), why)
+    paths = set()
+    for m in ("m1", "m3"):
+        f = OUT / (m + ".json")
+        paths |= set(json.loads(f.read_text()).get("gtk", {}).get("segmented_paths", [])) if f.exists() else set()
+    if paths != {"adw_toggle"}:
+        return "FAIL", "the GTK host's segmented control took %s, not only adw_toggle" % (sorted(paths) or "no reported path")
+    return "PASS", "libadwaita %s: M0, M1, M3, M4 pass here; segmented controls took adw_toggle_*" % v
+
+
+def c2():
+    d, bad = evidence("c2-mac.json")
+    if bad:
+        return bad
+    if "Apple" not in d.get("machine", ""):
+        return "FAIL", "c2-mac.json wasn't recorded on the Apple machine (%r)" % d.get("machine")
+    r = apps_ok(d, "Mac")
+    return r or ("PASS", "on %s: card, both custom components, A2UI update and click, threads after a restart" % d["machine"])
+
+
+def c3():
+    d, bad = evidence("c3-android.json")
+    if bad:
+        return bad
+    r = apps_ok(d, "Android")
+    return r or ("PASS", "on the Android emulator: card, both custom components, A2UI update and click, threads after a restart")
+
+
+def c4():
+    d, bad = evidence("c4-model.json")
+    if bad:
+        return bad
+    tasks = d.get("tasks", [])
+    if len(tasks) != 20 or any("reply" not in t for t in tasks):
+        return "FAIL", "c4-model.json needs 20 tasks, each with its replies kept"
+    valid = sum(1 for t in tasks if t.get("valid") is True)
+    right = sum(1 for t in tasks if t.get("right") is True)
+    base = d.get("baseline_48", {})
+    if "valid" not in base:
+        return "FAIL", "no 48-component baseline"
+    st = "PASS" if valid >= 16 and right >= 14 else "FAIL"
+    return st, "%s, 1,000 components: %d/20 validated, %d/20 the named component (baseline, 48: %s/20, %s/20)" % (d.get("model"), valid, right, base.get("valid"), base.get("right"))
+
+
+def c5():
+    d, bad = evidence("c5-runtime.json")
+    if bad:
+        return bad
+    ver = d.get("copilotkit_runtime", "")
+    if not ver.startswith("2."):
+        return "FAIL", "the runtime was %r, not CopilotKit 2.x" % ver
+    miss = [k for k in ("rendered", "click_accepted") if d.get(k) is not True]
+    if miss:
+        return "FAIL", "through CopilotKit's runtime: not " + ", ".join(miss)
+    shots(d, "C5")
+    return "PASS", "AgentChat through @copilotkit/runtime %s (%s): drawn natively, the click's run accepted" % (ver, d.get("agent", "?"))
+
+
+def c6():
+    d, bad = evidence("bench2.json")
+    if bad:
+        return bad
+    ver = d.get("copilotkit_version", "")
+    if not ver.startswith("2."):
+        return "FAIL", "bench2.json raced CopilotKit %r, not 2.x" % ver
+    res = d.get("linux", {})
+    miss = [r for r in ("omxcode-gtk", "omxcode-web", "copilotkit") if not res.get(r)]
+    if miss:
+        return "FAIL", "bench2.json has no Linux result for " + ", ".join(miss)
+    agui = (ROOT / "docs" / "agui.md").read_text()
+    if ver not in agui or d.get("written", "@@") not in agui:
+        return "FAIL", "docs/agui.md's table isn't regenerated from bench2.json (no %s / its timestamp)" % ver
+    mac = "; Mac raced too" if d.get("mac") else "; no Mac race (%s)" % d.get("mac_why", "no reason given")
+    return "PASS", "raced CopilotKit %s on Linux%s" % (ver, mac)
+
+
+def c7():
+    st, out = mojo_test("test_a2ui", timeout=1800)
+    if not st:
+        return "FAIL", "test_a2ui: " + tail(out)
+    need = ["checks enforced", "vertical divider", "image url", "inline catalog"]
+    miss = [n for n in need if ("%s: ok" % n) not in out]
+    if miss:
+        return "FAIL", "test_a2ui lacks passing cases: " + ", ".join(miss)
+    f = OUT / "m3.json"
+    if not f.exists():
+        st, why = m3()
+        if st != "PASS":
+            return st, "M3: " + why
+    g = json.loads(f.read_text()).get("gtk", {})
+    div, card = g.get("divider_rect"), g.get("card_content_rect")
+    if not div or not card or abs(div[2] - card[2]) > 4:
+        return "FAIL", "the GTK Divider (%s) isn't as wide as its card's content (%s)" % (div, card)
+    return "PASS", "checks, vertical dividers, image URLs, inline catalogs tested; the GTK Divider spans its card"
+
+
+def c8():
+    for lint in [["pixi", "run", "python", "scripts/ptr_lifetime.py"], ["pixi", "run", "python", "scripts/decisions_lint.py"]]:
+        r = run(lint)
+        if r.returncode != 0:
+            return "FAIL", " ".join(lint[3:]) + ": " + tail(r.stdout + r.stderr)
+    st, why = m0()
+    if st != "PASS":
+        return st, "M0's tests: " + why
+    report = (ROOT / "docs" / "goals" / "106-report.md").read_text()
+    if "Continuation" not in report:
+        return "FAIL", "the report has no continuation section"
+    review = (ROOT / "docs" / "goals" / "106-review.md").read_text()
+    if not re.search(r"^Continuation verdict: PASS\b", review, re.M):
+        return "FAIL", "no reviewer PASS on the continuation in docs/goals/106-review.md"
+    return "PASS", "docs and report updated, lints clean, M0 passes, reviewer PASS on the continuation"
+
+
+CHECKS = {"M0": m0, "M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6,
+          "C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8}
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--hash"]:
+        print(source_hash())
+        sys.exit(0)
     wanted = [a.upper() for a in sys.argv[1:]] or list(CHECKS)
     worst = 0
     for k in wanted:
