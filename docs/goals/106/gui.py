@@ -107,7 +107,55 @@ def m1():
     return res
 
 
-MILESTONES = {"M1": m1}
+SAYS = re.compile(r"^SAYS: (\S+) = (.*)$", re.M)
+BALANCE = "a2ui:gallery-account-balance:balance"
+
+
+def m3():
+    """A2UI: examples/agenta2ui against the scripted agent's `a2ui` scenario, which sends the official account-balance
+    sample (tests/fixtures/a2ui) as CopilotKit 2.0's AG-UI activities. A screenshot; "Refresh" makes the agent send an
+    updateDataModel and the bound balance is read back from the running app before and after (a second screenshot); then
+    Pay Bill is clicked and the client event the agent received (forwardedProps.copilotkit.ui.metadata.extensions
+    .copilotkit_action, as CopilotKit sends it) goes into m3.json for the checker to validate against the official schema."""
+    import agui_agent
+    build("agenta2ui", "linux", "web")
+    res = {"sample": "account-balance.json", "hosts": {}}
+    for host in ("gtk", "web"):
+        shot, after = OUT / f"m3-{host}.png", OUT / f"m3-{host}-after.png"
+        for p in (shot, after):
+            if p.exists():
+                p.unlink()
+        with agui_agent.Server(scenario="a2ui", record=True) as srv:
+            os.environ["AGUI_URL"] = srv.url
+            steps = (f"type:Agent URL={srv.url};type:Message=Show my balance;tap:Send;pause:3000;say:{BALANCE};tags:a2ui:;shot:{shot};"
+                     f"type:Message=Refresh;tap:Send;pause:3000;say:{BALANCE};shot:{after};tap:Pay Bill;pause:3000")
+            try:
+                out = gtk("agenta2ui", steps) if host == "gtk" else web("agenta2ui", steps)
+            finally:
+                os.environ.pop("AGUI_URL", None)
+            inputs = list(srv.inputs)
+        said = [m.group(2).strip() for m in SAYS.finditer(out) if m.group(1) == BALANCE]
+        if len(said) < 2:
+            raise RuntimeError(f"{host}: the balance wasn't read twice: {out[-1200:]}")
+        events = [((((i.get("forwardedProps") or {}).get("copilotkit") or {}).get("ui") or {}).get("metadata") or {}).get("extensions", {}).get("copilotkit_action")
+                  for i in inputs]
+        events = [e for e in events if e]
+        if not events:
+            raise RuntimeError(f"{host}: no run carried the click's action ({len(inputs)} runs)")
+        users = [m.get("content", "") for m in inputs[-1].get("messages", []) if m.get("role") == "user"]
+        boxes = rects(out, "a2ui:")
+        if not shot.exists() or not after.exists():
+            raise RuntimeError(f"{host}: a screenshot is missing: {out[-800:]}")
+        outline(shot, {k: v for k, v in boxes.items() if k.count(":") == 1}, OUT / f"m3-{host}-rects.png")
+        res["hosts"][host] = {"shot": str(shot.relative_to(ROOT)), "shot_after_update": str(after.relative_to(ROOT)),
+                              "bound_before": said[0], "bound_after": said[1], "client_event": events[-1],
+                              "user_message": users[-1] if users else "", "runs": len(inputs), "rects": boxes}
+        print(f"{host}: balance {said[0]!r} -> {said[1]!r}; click sent {json.dumps(events[-1])}", flush=True)
+    (OUT / "m3.json").write_text(json.dumps(res, indent=1) + "\n")
+    return res
+
+
+MILESTONES = {"M1": m1, "M3": m3}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

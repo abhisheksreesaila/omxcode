@@ -253,8 +253,61 @@ def scenario_custom(inp, r):
     r.call("render_ui", {"ui": custom_ui()}, parent=mid, chunks=6)  # (in pieces: the chat previews it as it streams)
 
 
+A2UI_BASIC = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+A2UI_SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "a2ui", "account-balance.json")
+
+
+def a2ui_envelope(inp):
+    """CopilotKit 2.0's generative-UI envelope in this run's forwardedProps (copilotkit.ui), or {}."""
+    fp = inp.forwarded_props if isinstance(inp.forwarded_props, dict) else {}
+    ui = (fp.get("copilotkit") or {}).get("ui")
+    return ui if isinstance(ui, dict) else {}
+
+
+def a2ui_surface(r, ops, new=False):
+    """A2UI operations as CopilotKit 2.0's runtime emits them (GenerativeUIMiddleware): ACTIVITY_SNAPSHOT for a new
+    surface (its createSurface), then one ACTIVITY_DELTA per operation appended at /operations/-."""
+    from ag_ui.core import ActivityDeltaEvent, ActivitySnapshotEvent
+    sid = [v for k, v in ops[0].items() if k != "version"][0]["surfaceId"]
+    mid = "genui:" + sid
+    rest = ops
+    if new:
+        r.add(ActivitySnapshotEvent(message_id=mid, activity_type="generative-ui-surface", replace=True, content={
+            "surfaceId": sid, "target": "chat", "catalogId": A2UI_BASIC, "operations": [ops[0]], "status": "streaming", "rejected": []}))
+        rest = ops[1:]
+    for op in rest:
+        r.add(ActivityDeltaEvent(message_id=mid, activity_type="generative-ui-surface",
+                                 patch=[{"op": "add", "path": "/operations/-", "value": op}]), 150)
+    r.add(ActivityDeltaEvent(message_id=mid, activity_type="generative-ui-surface",
+                             patch=[{"op": "replace", "path": "/status", "value": "ready"}]))
+
+
+def scenario_a2ui(inp, r):
+    """Goal 106 M3: an A2UI v1.0 surface over AG-UI, CopilotKit 2.0's way, only when the app says it renders A2UI's basic
+    catalog. Run 1 sends the official account-balance sample (tests/fixtures/a2ui, byte for byte from the A2UI repo);
+    "Refresh" sends one updateDataModel (a payment came in: the balance changes); a button's action arrives as
+    CopilotKit sends it (a user message + forwardedProps.copilotkit.ui.metadata.extensions.copilotkit_action)."""
+    ui = a2ui_envelope(inp)
+    if A2UI_BASIC not in ((ui.get("1.0") or {}).get("supportedCatalogIds") or []):
+        r.say("This app doesn't say it renders A2UI's basic catalog, so I won't send a surface.")
+        return
+    action = ((ui.get("metadata") or {}).get("extensions") or {}).get("copilotkit_action")
+    if action:
+        a = action.get("action", {})
+        r.say(f"Got your action {a.get('name')!r} from {a.get('sourceComponentId')!r}.")
+        return
+    if last_user(inp).strip().lower().startswith("refresh"):
+        r.say("A transfer just landed: your balance changed.")
+        a2ui_surface(r, [{"version": "1.0", "updateDataModel": {"surfaceId": "gallery-account-balance", "path": "/balance", "value": 11958.32}}])
+        return
+    with open(A2UI_SAMPLE) as f:
+        ops = json.load(f)["messages"]
+    r.say("Here is your account, as an A2UI surface.", pieces=words("Here is your account, as an A2UI surface."))
+    a2ui_surface(r, ops, new=True)
+
+
 SCENARIOS = {"stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat,
-             "custom": scenario_custom}
+             "custom": scenario_custom, "a2ui": scenario_a2ui}
 
 
 def _goal48():

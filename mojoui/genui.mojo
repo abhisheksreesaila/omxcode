@@ -414,6 +414,7 @@ comptime OWN_COMPOSED = 0
 comptime OWN_DRAWN = 1
 comptime OWN_TAG = "own:"  # an own component's view's tag: OWN_TAG + its name
 comptime OWN_KEY = "$own"  # (inside the filled-in tree only: the template's root carries the composed component's name)
+comptime TAG_KEY = "$tag"  # (a tree the app built itself, GenUi(tagged=True): the node's view gets this tag; an agent's never: mojoui.a2ui)
 comptime MAX_COMPOSE = 4  # composed components inside composed templates: at most this deep
 comptime _ABSENT = "\x00"  # a slot whose prop wasn't given
 
@@ -1340,22 +1341,23 @@ def check_prop(j: Json, v: Int, p: Prop, where: String, comp: String) raises:
             raise Error(_bad(where, comp, p.name) + " must be a list of at most " + String(p.limit) + " components")
 
 
-def walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: Int, filled: Bool = False) raises:
+def walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: Int, filled: Bool = False, tagged: Bool = False) raises:
     """Node n checked against the catalog `kit` (raises why not). `filled`: a tree whose composed components were filled in
-    (filled_in): their roots carry OWN_KEY, and a refusal inside one names the composed component."""
+    (filled_in): their roots carry OWN_KEY, and a refusal inside one names the composed component. `tagged`: a tree the app
+    built itself, whose nodes may carry TAG_KEY (mojoui.a2ui's translation of an A2UI surface)."""
     if filled and j.kind(n) == J_OBJECT and j.get(n, OWN_KEY) >= 0:
         try:
-            _walk(j, n, depth, where, kit, count, filled)
+            _walk(j, n, depth, where, kit, count, filled, tagged)
         except e:
             var why = String(e)
             if why.find("'s template can't show") >= 0:
                 raise Error(why)
             raise Error("bad prop: " + where + ": " + j.text(j.get(n, OWN_KEY)) + "'s template can't show these props (" + why + ")")
         return
-    _walk(j, n, depth, where, kit, count, filled)
+    _walk(j, n, depth, where, kit, count, filled, tagged)
 
 
-def _walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: Int, filled: Bool) raises:
+def _walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: Int, filled: Bool, tagged: Bool = False) raises:
     if depth > (MAX_DEPTH * 2 if filled else MAX_DEPTH):
         raise Error("too deep: " + where + " nests deeper than " + String(MAX_DEPTH) + " levels")
     count += 1
@@ -1373,7 +1375,7 @@ def _walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: I
     ref spec = kit.data[].specs[at]
     for k in range(j.size(n)):
         var key = j.key(n, k)
-        if key == "component" or (filled and key == OWN_KEY):
+        if key == "component" or (filled and key == OWN_KEY) or (tagged and key == TAG_KEY):
             continue
         var found = -1
         for i in range(len(spec.props)):
@@ -1397,7 +1399,7 @@ def _walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: I
             raise Error("bad prop: " + where + ": " + why)
     var ch = j.get(n, "children")
     for i in range(j.size(ch)):
-        walk(j, j.at(ch, i), depth + 1, where + "/children/" + String(i), kit, count, filled)
+        walk(j, j.at(ch, i), depth + 1, where + "/children/" + String(i), kit, count, filled, tagged)
 
 
 def validate(args: String, kit: Catalog = Catalog()) -> String:
@@ -1407,9 +1409,9 @@ def validate(args: String, kit: Catalog = Catalog()) -> String:
     return checked(args, kit)[0]
 
 
-def checked(args: String, kit: Catalog) -> Tuple[String, String]:
+def checked(args: String, kit: Catalog, tagged: Bool = False) -> Tuple[String, String]:
     """(why the arguments can't be shown, "" when they can; the arguments to render: with the app's composed components
-    filled in, the arguments themselves when there are none)."""
+    filled in, the arguments themselves when there are none). `tagged`: the app built them (nodes may carry TAG_KEY)."""
     if args.byte_length() > MAX_BYTES:
         return ("too big: the UI is " + String(args.byte_length()) + " bytes (at most " + String(MAX_BYTES) + ")", String(""))
     var j: Json
@@ -1425,7 +1427,7 @@ def checked(args: String, kit: Catalog) -> Tuple[String, String]:
             return ("bad prop: the arguments have " + json_string(k) + " besides ui", String(""))
     var count = 0
     try:
-        walk(j, j.get(0, "ui"), 1, "/ui", kit, count)
+        walk(j, j.get(0, "ui"), 1, "/ui", kit, count, False, tagged)
     except e:
         return (String(e), String(""))
     if not kit.composes():
@@ -1434,7 +1436,7 @@ def checked(args: String, kit: Catalog) -> Tuple[String, String]:
         var ui = filled_in(j, j.get(0, "ui"), kit)
         var f = Json.parse(ui)
         var filled = 0
-        walk(f, 0, 1, "/ui", kit, filled, True)
+        walk(f, 0, 1, "/ui", kit, filled, True, tagged)
         return (String(""), '{"ui":' + ui + "}")
     except e:
         return (String(e), String(""))
@@ -1648,8 +1650,8 @@ struct GenUi[H: Hub = NoData](Movable):
     var given: String  # the arguments as sent (args(): what a patch applies to, before composed components are filled in)
 
     def __init__(out self, args: String, base: Int, canvas_base: Int, hub: Self.H = Self.H(), album: Album = Album(),
-                 kit: Catalog = Catalog()):
-        var made = checked(args, kit)
+                 kit: Catalog = Catalog(), tagged: Bool = False):
+        var made = checked(args, kit, tagged)
         self.problem = made[0]
         self.kit = kit.copy()
         self.given = args
@@ -1948,6 +1950,9 @@ struct GenUi[H: Hub = NoData](Movable):
         var own = self.json.get(n, OWN_KEY)
         if own >= 0:
             return shown^.tag(OWN_TAG + self.json.text(own))
+        var tag = self.json.get(n, TAG_KEY)
+        if tag >= 0:
+            return shown^.tag(self.json.text(tag))
         return shown^
 
     def built_in(self, n: Int, state: JDoc, version: Int, in_card: Bool) -> View:

@@ -1,0 +1,262 @@
+# Goal 106 M3: A2UI v1.0 (mojoui.a2ui) through the same catalog as render_ui. Every official sample stream in
+# tests/fixtures/a2ui (copied from the A2UI repo: SOURCE.md) renders with no refusal; the data model is bound (an update
+# changes a bound text, an input's edit changes the data model); a surface is created, updated and deleted; a button's
+# action comes back as the spec's client event; unknown catalogs and components are refused (the spec's errors, no
+# fallback); both component-key spellings are read (D-10604); and CopilotKit 2.0's AG-UI activities carry it (D-10605),
+# with the action going back in the next RunAgentInput as CopilotKit sends it.
+# Prints `G106 {"rendered": {<fixture>: {"components": n, "refused": ""}}}` for docs/goals/106-check.py (m3).
+#   scripts/mxbuild.sh tests/test_a2ui.mojo -o build/g106/tests/test_a2ui && build/g106/tests/test_a2ui
+from std.os import listdir
+from std.testing import assert_equal, assert_true, assert_false
+from mojoui.json import Json, json_string, J_OBJECT
+from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message
+from mojoui.agui import LocalAgent, EV_ACTIVITY
+from mojoui.agentchat import AgentChat
+from mojoui.view import View, Text, TEXT, BUTTON, FIELD
+from mojoui.app import Event
+
+comptime FIXTURES = "tests/fixtures/a2ui"
+
+
+def messages(name: String, text: String) raises -> List[String]:
+    """A fixture's messages: one per line (.jsonl), or a gallery example's "messages" list."""
+    var out = List[String]()
+    if name.endswith(".jsonl"):
+        for line in text.splitlines():
+            if String(line).strip().byte_length() > 0:
+                out.append(String(line))
+        return out^
+    var j = Json.parse(text)
+    var m = j.get(0, "messages")
+    for i in range(j.size(m)):
+        out.append(j.dump(j.at(m, i)))
+    return out^
+
+
+def says(v: View, words: String) -> Bool:
+    for ref n in v.nodes:
+        if n.text.find(words) >= 0:
+            return True
+    return False
+
+
+def tagged_at(v: View, tag: String) -> Int:
+    for i in range(len(v.nodes)):
+        if v.nodes[i].name == tag:
+            return i
+    return -1
+
+
+def inner(v: View, at: Int, kind: Int) -> Int:
+    """The first node of `kind` at or under node `at` (a labelled field: the field inside its column)."""
+    if at < 0:
+        return -1
+    if v.nodes[at].kind == kind:
+        return at
+    for c in v.nodes[at].children:
+        var f = inner(v, c, kind)
+        if f >= 0:
+            return f
+    return -1
+
+
+def text_of(v: View, tag: String, kind: Int = TEXT) -> String:
+    var at = inner(v, tagged_at(v, tag), kind)
+    return v.nodes[at].text if at >= 0 else "(no view tagged " + tag + ")"
+
+
+def msg_of(v: View, tag: String, kind: Int) -> Int:
+    var at = inner(v, tagged_at(v, tag), kind)
+    return v.nodes[at].msg if at >= 0 else -1
+
+
+def first_live(a: A2ui) -> Int:
+    for k in range(len(a.surfaces)):
+        if a.live(k):
+            return k
+    return -1
+
+
+def all_views(a: A2ui) -> View:
+    var k = first_live(a)
+    return a.view(k) if k >= 0 else Text("")
+
+
+struct Recorder(LocalAgent, Movable):
+    """An in-process agent: run 1 sends a surface as CopilotKit 2.0's activities (a snapshot with createSurface, then a
+    delta per operation); later runs only keep their input (the action comes back in it)."""
+
+    var inputs: List[String]
+
+    def __init__(out self):
+        self.inputs = List[String]()
+
+    def respond(mut self, input: String) -> List[String]:
+        self.inputs.append(input)
+        var out = List[String]()
+        out.append('{"type":"RUN_STARTED","threadId":"t","runId":"r' + String(len(self.inputs)) + '"}')
+        if len(self.inputs) == 1:
+            var create = '{"version":"1.0","createSurface":{"surfaceId":"plans","catalogId":"' + BASIC_CATALOG + '","sendDataModel":true}}'
+            out.append('{"type":"ACTIVITY_SNAPSHOT","messageId":"genui:plans","activityType":"generative-ui-surface","replace":true,"content":{"surfaceId":"plans","target":"chat","catalogId":"'
+                       + BASIC_CATALOG + '","operations":[' + create + '],"status":"streaming","rejected":[]}}')
+            var comps = ('{"version":"1.0","updateComponents":{"surfaceId":"plans","components":[{"id":"root","component":"Card","child":"col"},'
+                         + '{"id":"col","component":"Column","children":["who","go"]},{"id":"who","component":"Text","text":{"@path":"/plan"}},'
+                         + '{"id":"go","component":"Button","child":"go_label","variant":"primary","action":{"event":{"name":"choose_plan","context":{"plan":{"@path":"/plan"},"seats":12}}}},'
+                         + '{"id":"go_label","component":"Text","text":"Choose"}]}}')
+            out.append('{"type":"ACTIVITY_DELTA","messageId":"genui:plans","activityType":"generative-ui-surface","patch":[{"op":"add","path":"/operations/-","value":' + comps + "}]}")
+            var data = '{"version":"1.0","updateDataModel":{"surfaceId":"plans","path":"/plan","value":"Team"}}'
+            out.append('{"type":"ACTIVITY_DELTA","messageId":"genui:plans","activityType":"generative-ui-surface","patch":[{"op":"add","path":"/operations/-","value":' + data
+                       + '},{"op":"replace","path":"/status","value":"ready"}]}')
+        out.append('{"type":"RUN_FINISHED","threadId":"t","runId":"r' + String(len(self.inputs)) + '"}')
+        return out^
+
+
+def refused(mut a: A2ui, msg: String, words: String) raises:
+    var why = a.apply(msg)
+    assert_true(why.find(words) >= 0, "refused with '" + words + "': got '" + why + "'")
+
+
+def main() raises:
+    # ---- every official sample renders ----
+    var names = listdir(FIXTURES)
+    sort(names)
+    var rendered = String("")
+    var count = 0
+    for name in names:
+        if not (name.endswith(".json") or name.endswith(".jsonl")):
+            continue
+        var text: String
+        with open(String(FIXTURES) + "/" + name, "r") as f:
+            text = f.read()
+        var a = A2ui(40_000, 3000)
+        var first = String("")
+        for ref m in messages(name, text):
+            var why = a.apply(m)
+            if why != "" and first == "":
+                first = why
+            for k in range(len(a.surfaces)):  # (every surface on screen after every message: views build, nothing refused)
+                if a.live(k):
+                    _ = a.view(k)
+                    if a.surfaces[k].problem != "" and first == "":
+                        first = a.surfaces[k].problem
+        var most = 0
+        for ref s in a.surfaces:
+            most = max(most, s.most)
+        print(name + ": " + String(most) + " components" + ((" REFUSED " + first) if first != "" else String("")))
+        rendered += ("," if count > 0 else "") + json_string(name) + ':{"components":' + String(most) + ',"refused":' + json_string(first) + "}"
+        count += 1
+    assert_true(count >= 3, "at least three fixtures")
+
+    # ---- the contact form: created, updated, data bound both ways, a click's event, deleted ----
+    var text: String
+    with open(String(FIXTURES) + "/contact_form_example.jsonl", "r") as f:
+        text = f.read()
+    var lines = messages("contact_form_example.jsonl", text)
+    var a = A2ui(40_000, 3000)
+    assert_equal(a.apply(lines[0]), "", "createSurface")
+    assert_equal(a.count(), 1, "one surface")
+    assert_equal(a.apply(lines[1]), "", "updateComponents")
+    var v = all_views(a)
+    assert_true(says(v, "Contact Us"), "the heading shows")
+    assert_true(says(v, "Send Message"), "the button's words show")
+    assert_equal(a.apply(lines[2]), "", "updateDataModel")
+    v = all_views(a)
+    assert_equal(text_of(v, "a2ui:contact_form_1:first_name_field", FIELD), "John", "the first-name field shows /contact/firstName")
+    # an edit on screen goes into the data model
+    var field = msg_of(v, "a2ui:contact_form_1:last_name_field", FIELD)
+    assert_true(field >= 0, "the last-name field has a message")
+    assert_equal(a.handle(Event(field, "Smith", 0)), "", "an edit is no action")
+    assert_equal(a.surfaces[0].data.text_at("/contact/lastName"), "Smith", "the edit reached the data model")
+    # the button's action, clicked
+    v = all_views(a)
+    var button = msg_of(v, "a2ui:contact_form_1:submit_button", BUTTON)
+    var ev = a.handle(Event(button, "", 0))
+    print("CLICK: " + ev)
+    var j = Json.parse(ev)
+    assert_equal(j.text(j.get(0, "version")), "1.0", "the event's version")
+    var act = j.get(0, "action")
+    assert_equal(j.text(j.get(act, "name")), "submitContactForm", "the action's name")
+    assert_equal(j.text(j.get(act, "surfaceId")), "contact_form_1", "its surface")
+    assert_equal(j.text(j.get(act, "sourceComponentId")), "submit_button", "its component")
+    assert_true(j.text(j.get(act, "timestamp")).endswith("Z") and j.text(j.get(act, "timestamp")).byte_length() == 24, "an ISO 8601 UTC timestamp")
+    var ctx = j.get(act, "context")
+    assert_equal(j.text(j.get(ctx, "formId")), "contact_form_1", "a literal in the context")
+    assert_true(j.flag(j.get(ctx, "isNewsletterSubscribed")), "a bound value in the context")
+    assert_equal(j.text(j.get(ctx, "clientTime")), "Mon Feb 2, 2026 3:17 PM", "a function in the context (formatDate)")
+    assert_equal(a.apply(lines[3]), "", "deleteSurface")
+    assert_equal(a.count(), 0, "the surface is gone")
+    refused(a, '{"version":"1.0","updateDataModel":{"surfaceId":"contact_form_1","path":"/x","value":1}}', "no surface")
+
+    # ---- a data-model update changes a bound text; templates repeat over a list ----
+    with open(String(FIXTURES) + "/child-list-template.json", "r") as f:
+        text = f.read()
+    var b = A2ui(40_000, 3000)
+    for ref m in messages("child-list-template.json", text):
+        assert_equal(b.apply(m), "", "child-list-template applies")
+    v = all_views(b)
+    assert_equal(text_of(v, "a2ui:gallery-child-list-template:item_name:1"), "Banana", "item 1's bound name")
+    assert_equal(text_of(v, "a2ui:gallery-child-list-template:item_qty:2"), "20", "item 2's bound number")
+    assert_equal(b.apply('{"version":"1.0","updateDataModel":{"surfaceId":"gallery-child-list-template","path":"/items/1/name","value":"Blueberry"}}'), "", "a data update")
+    v = all_views(b)
+    assert_equal(text_of(v, "a2ui:gallery-child-list-template:item_name:1"), "Blueberry", "the bound text changed with the data model")
+    assert_false(says(v, "Banana"), "the old value is gone")
+    assert_equal(b.apply('{"version":"1.0","updateDataModel":{"surfaceId":"gallery-child-list-template","path":"/items/-","value":{"name":"Date","quantity":1}}}'), "", "an item appended")
+    assert_true(says(all_views(b), "Date"), "the template grew with the list")
+    assert_equal(b.apply('{"version":"1.0","updateDataModel":{"surfaceId":"gallery-child-list-template","path":"/items/0"}}'), "", "no value removes")
+    assert_false(says(all_views(b), "Apple"), "the removed item is gone")
+
+    # ---- refusals: the spec's errors, no fallback ----
+    var c = A2ui(40_000, 3000)
+    refused(c, '{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"https://example.com/other/catalog.json"}}', "isn't supported")
+    assert_true(c.errors[len(c.errors) - 1].find('"VALIDATION_FAILED"') >= 0, "the agent hears VALIDATION_FAILED: " + c.errors[len(c.errors) - 1])
+    assert_equal(c.count(), 0, "no surface for an unknown catalog")
+    assert_equal(c.apply('{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"' + BASIC_CATALOG + '"}}'), "", "the basic catalog")
+    refused(c, '{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"' + BASIC_CATALOG + '"}}', "exists")
+    assert_true(c.errors[len(c.errors) - 1].find("INTEGRITY_ERROR") >= 0, "a second createSurface: INTEGRITY_ERROR")
+    refused(c, '{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Carousel"}]}}', "unknown component")
+    refused(c, '{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Text","text":"x","@catalogId":"acme/x@1"}]}}', "isn't supported")
+    refused(c, '{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Text","text":"x","catalogId":"acme/x@1"}]}}', "isn't supported")
+    refused(c, '{"version":"0.9","updateComponents":{"surfaceId":"s1","components":[]}}', "1.0 only")
+    # both spellings of the envelope keys (D-10604)
+    assert_equal(c.apply('{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Column","children":["a","b"]},'
+                         + '{"id":"a","component":"Text","text":"old keys","accessibility":{"label":"A"},"checks":[],"catalogId":"' + BASIC_CATALOG + '"},'
+                         + '{"id":"b","component":"Text","text":"new keys","@accessibility":{"label":"B"},"@checks":[],"@catalogId":"' + BASIC_CATALOG + '"}]}}'), "", "both key spellings")
+    v = all_views(c)
+    assert_true(says(v, "old keys") and says(v, "new keys"), "both show")
+    # a cycle refused, not hung
+    _ = c.apply('{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Card","child":"loop"},{"id":"loop","component":"Card","child":"root"}]}}')
+    assert_true(c.surfaces[first_live(c)].problem.find("inside itself") >= 0, "a cycle is refused: " + c.surfaces[first_live(c)].problem)
+    assert_equal(format_date("2026-01-16T14:30:00Z", "EEEE, d MMMM 'at' HH:mm"), "Friday, 16 January at 14:30", "formatDate")
+    assert_equal(action_message('{"version":"1.0","action":{"name":"choose_plan","surfaceId":"s","sourceComponentId":"b","timestamp":"t","context":{"seats":12}}}', ""),
+                 "Choose plan\n\nseats: 12", "CopilotKit's words for an action")
+
+    # ---- over AG-UI as CopilotKit 2.0 sends it, and the action back the same way ----
+    var chat = AgentChat[]("http://unused/", base=20_000, canvas_base=2000)
+    chat.speak_a2ui()
+    var agent = Recorder()
+    chat.agent.say("Pick a plan")
+    chat.run_local(agent)
+    assert_equal(chat.a2ui.count(), 1, "the activity made a surface")
+    var cv = chat.view()
+    assert_equal(text_of(cv, "a2ui:plans:who"), "Team", "the surface shows in the chat, bound to its data model")
+    var first_in = Json.parse(agent.inputs[0])
+    var ui = first_in.get(first_in.get(first_in.get(0, "forwardedProps"), "copilotkit"), "ui")
+    assert_equal(first_in.text(first_in.at(first_in.get(first_in.get(ui, "1.0"), "supportedCatalogIds"), 0)), BASIC_CATALOG, "every run names the basic catalog")
+    _ = chat.update(Event(msg_of(cv, "a2ui:plans:go", BUTTON), "", 0))  # (the click: the chat posts the next run over HTTP)
+    var reqs = chat.requests()
+    assert_equal(len(reqs), 1, "the click started a run")
+    print("RUN AFTER CLICK: " + reqs[0].body)
+    var sent = Json.parse(reqs[0].body)
+    var msgs = sent.get(0, "messages")
+    var said = sent.at(msgs, sent.size(msgs) - 1)
+    assert_equal(sent.text(sent.get(said, "role")), "user", "a visible user message")
+    assert_equal(sent.text(sent.get(said, "content")), "Choose\n\nplan: Team\nseats: 12", "CopilotKit's words: the button's, then the context")
+    var ext = sent.get(sent.get(sent.get(sent.get(sent.get(0, "forwardedProps"), "copilotkit"), "ui"), "metadata"), "extensions")
+    var ca = sent.get(sent.get(ext, "copilotkit_action"), "action")
+    assert_equal(sent.text(sent.get(ca, "name")), "choose_plan", "copilotkit_action carries the A2UI action")
+    assert_equal(sent.text(sent.get(sent.get(ca, "context"), "plan")), "Team", "with its bound context")
+    var dm = sent.get(sent.get(sent.get(sent.get(0, "forwardedProps"), "a2uiRendererDataModel"), "surfaces"), "plans")
+    assert_equal(sent.text(sent.get(dm, "plan")), "Team", "sendDataModel: the data model goes with it")
+    print("A2UI over AG-UI: surface shown, action sent")
+    print('G106 {"rendered": {' + rendered + "}}")
+    print("all passed")

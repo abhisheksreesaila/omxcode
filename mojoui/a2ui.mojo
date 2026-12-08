@@ -1,0 +1,1506 @@
+# mojoui.a2ui: A2UI v1.0 surfaces drawn by mojoui's own components (goal 106 M3, D-10604, D-10623). A2UI
+# (a2ui.org, github.com/a2ui-project/a2ui) is Google's declarative UI format for agents: an agent sends createSurface,
+# updateComponents (a flat list of components that name their children by id), updateDataModel (JSON the components
+# bind to with {"@path": "/a/b"}) and deleteSurface; the renderer sends the user's actions back as
+# {"version": "1.0", "action": {...}}. Here every surface is translated into render_ui's JSON (mojoui.genui) and goes
+# through the same catalog, validator and renderer as the agent's own UI: the 18 basic-catalog components each map onto
+# catalogued components (docs/agui.md, "A2UI"), so nothing is drawn that the catalog couldn't draw.
+#
+#   var a2 = A2ui(base=40_000, canvas_base=3000)
+#   var why = a2.apply(message_json)          # one agent-to-renderer message ("" applied; else why, and a2.errors has
+#                                              # the spec's error message for the agent)
+#   a2.view(k)                                 # surface k as native views (a2.live(k): not deleted, has a root)
+#   var event = a2.handle(e)                   # an input edited the data model, or a button's action: the client event
+#                                              # JSON ({"version":"1.0","action":{…}}; "" none)
+#
+# Only the basic catalog (BASIC_CATALOG) is spoken: a surface or component naming any other catalog is refused with an
+# error (the spec's rule: no fallback). Media from URLs (Image, Video, AudioPlayer) show as a labelled icon: a renderer
+# here fetches nothing. Checks (@checks) are read, not enforced; renderer functions the agent calls are refused.
+
+from std.collections import Dict
+from mojoui.json import Json, json_string, J_NULL, J_BOOL, J_NUMBER, J_STRING, J_ARRAY, J_OBJECT
+from mojoui.jsonpatch import JDoc
+from mojoui.genui import GenUi, MAX_CONTROLS, MAX_NODES, ACT_ACTION, ACT_STATE, ACT_NONE, TAG_KEY
+from mojoui.datahub import NoData
+from mojoui.view import View, Text, VStack, CAPTION, HEADLINE, SPACE_S, START
+from mojoui.feedback import Warning
+from mojoui.app import Event
+from mojoui.canvas import Surface
+from mojoui.theme import Palette
+from mojoui.text import Font
+from mojoui.clock import wall_seconds
+from mojoui.numformat import civil, two
+
+comptime A2UI_VERSION = "1.0"
+comptime BASIC_CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+comptime ACTIVITY_SURFACE = "generative-ui-surface"  # CopilotKit 2.0's AG-UI activity type for an A2UI surface (D-10605)
+comptime ACTIVITY_LEGACY = "a2ui-surface"  # @ag-ui/a2ui-middleware's (content {a2ui_operations: [...]})
+comptime MAX_SURFACES = 24  # surfaces one A2ui shows (messages: base … base + MAX_SURFACES × MAX_CONTROLS)
+comptime MAX_COMPONENTS = 400  # components a surface keeps
+comptime MAX_ITEMS = 40  # a template's items shown
+comptime MAX_NEST = 12  # A2UI components nested in one another (deeper: a placeholder)
+comptime MAX_ERRORS = 32  # error messages waiting for the agent
+
+# what an input on screen writes back into the data model
+comptime IN_TEXT = 0
+comptime IN_NUMBER = 1  # a TextField of variant number: a number when it reads as one
+comptime IN_BOOL = 2
+comptime IN_ONE = 3  # a ChoicePicker of one value: the option's value, as a list of one
+comptime IN_MANY = 4  # one option of a multiple-selection ChoicePicker: adds or removes values[0]
+comptime IN_SLIDER = 5
+comptime IN_DATE = 6  # a DateTimeInput's date (its time part kept)
+
+comptime COMPONENTS: List[String] = ["Text", "Image", "Icon", "Video", "AudioPlayer", "Row", "Column", "List", "Card", "Tabs", "Modal",
+                       "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"]
+comptime MONTHS: List[String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                   "November", "December"]
+comptime DAYS: List[String] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+
+def basic_component(name: String) -> Bool:
+    for c in materialize[COMPONENTS]():
+        if c == name:
+            return True
+    return False
+
+
+def lucide_name(name: String) -> String:
+    """A basic-catalog icon (Material's names) as the nearest of the hosts' Lucide icons (mojoui/hosts/static/icons)."""
+    if name == "accountCircle" or name == "person":
+        return "users"
+    if name == "add":
+        return "row-plus"
+    if name == "arrowBack" or name == "skipPrevious":
+        return "back"
+    if name == "arrowForward" or name == "skipNext":
+        return "chevron-right"
+    if name == "attachFile" or name == "print":
+        return "file"
+    if name == "calendarToday":
+        return "calendar"
+    if name == "call" or name == "phone":
+        return "phone"
+    if name == "close":
+        return "x"
+    if name == "delete":
+        return "trash-2"
+    if name == "edit":
+        return "rename"
+    if name == "event":
+        return "calendar-days"
+    if name == "error":
+        return "circle-alert"
+    if name == "fastForward" or name == "play":
+        return "play"
+    if name == "favorite" or name == "favoriteOff":
+        return "heart"
+    if name == "folder":
+        return "open"
+    if name == "help" or name == "info":
+        return "info"
+    if name == "locationOn":
+        return "map-pin"
+    if name == "lockOpen":
+        return "unlock"
+    if name == "mail":
+        return "file-text"
+    if name == "menu":
+        return "list"
+    if name == "moreVert" or name == "moreHoriz":
+        return "ellipsis"
+    if name == "notifications" or name == "notificationsOff":
+        return "bell"
+    if name == "payment":
+        return "wallet"
+    if name == "photo":
+        return "image"
+    if name == "refresh":
+        return "refresh-cw"
+    if name == "rewind":
+        return "rotate-ccw"
+    if name == "send":
+        return "arrow-up"
+    if name == "shoppingCart":
+        return "shopping-cart"
+    if name == "star" or name == "starHalf" or name == "starOff":
+        return "star"
+    if name == "stop":
+        return "square"
+    if name == "visibility" or name == "visibilityOff":
+        return "view"
+    if name == "volumeUp" or name == "volumeDown":
+        return "mic"
+    if name == "volumeMute" or name == "volumeOff":
+        return "mic-off"
+    if name == "warning":
+        return "triangle-alert"
+    if (name == "camera" or name == "check" or name == "download" or name == "home" or name == "lock" or name == "pause"
+            or name == "search" or name == "settings" or name == "share" or name == "upload"):
+        return name
+    return "circle"
+
+
+def humanized(name: String) -> String:
+    """`choose_plan`, `choose-plan` and `choosePlan` all read "Choose plan" (CopilotKit's humanize)."""
+    var out = String("")
+    var b = name.as_bytes()
+    for i in range(len(b)):
+        var c = b[i]
+        if c == 95 or c == 45:  # _ -
+            out += " "
+            continue
+        if c >= 65 and c <= 90 and i > 0 and b[i - 1] >= 97 and b[i - 1] <= 122:
+            out += " "
+        out += chr(Int(c) + 32) if (c >= 65 and c <= 90 and i > 0) else chr(Int(c))
+    var t = String(out.strip())
+    if t.byte_length() == 0:
+        return t
+    var first = t.as_bytes()[0]
+    if first >= 97 and first <= 122:
+        return chr(Int(first) - 32) + String(t[byte = 1 :])
+    return t
+
+
+def number_text(v: Float64) -> String:
+    """A number as JavaScript's String(n) writes it for the usual cases: 10, 3.5, -0.25."""
+    if v == Float64(Int(v)) and abs(v) < 1e15:
+        return String(Int(v))
+    return String(v)
+
+
+def fixed_text(v: Float64, decimals: Int, grouping: Bool) -> String:
+    """`v` with exactly `decimals` places, thousands grouped with commas when asked: 1234.5, 2 → "1,234.50"."""
+    var m = 1
+    for _ in range(decimals):
+        m *= 10
+    var scaled = Int(abs(v) * Float64(m) + 0.5)
+    var whole = scaled // m
+    var frac = scaled % m
+    var digits = String(whole)
+    if grouping:
+        var g = String("")
+        var b = digits.as_bytes()
+        for i in range(len(b)):
+            if i > 0 and (len(b) - i) % 3 == 0:
+                g += ","
+            g += chr(Int(b[i]))
+        digits = g^
+    var out = digits
+    if decimals > 0:
+        var f = String(frac)
+        while f.byte_length() < decimals:
+            f = "0" + f
+        out += "." + f
+    return ("-" if v < 0 and scaled > 0 else "") + out
+
+
+def json_text(v: String) -> String:
+    """A JSON value as the words it shows: a string as is, a number as JavaScript writes it, true/false, null as ""."""
+    try:
+        var j = Json.parse(v)
+        var k = j.kind(0)
+        if k == J_STRING:
+            return j.text(0)
+        if k == J_NUMBER:
+            return number_text(j.real(0))
+        if k == J_BOOL:
+            return "true" if j.flag(0) else "false"
+        if k == J_NULL:
+            return ""
+        return v
+    except:
+        return v
+
+
+def json_number(v: String) -> Float64:
+    try:
+        var j = Json.parse(v)
+        if j.kind(0) == J_NUMBER:
+            return j.real(0)
+        if j.kind(0) == J_STRING:
+            return atof(j.text(0))
+        if j.kind(0) == J_BOOL:
+            return 1.0 if j.flag(0) else 0.0
+    except:
+        pass
+    return 0.0
+
+
+def json_truthy(v: String) -> Bool:
+    try:
+        var j = Json.parse(v)
+        var k = j.kind(0)
+        if k == J_BOOL:
+            return j.flag(0)
+        if k == J_NUMBER:
+            return j.real(0) != 0
+        if k == J_STRING:
+            return j.text(0).byte_length() > 0
+        if k == J_ARRAY or k == J_OBJECT:
+            return True
+    except:
+        pass
+    return False
+
+
+def json_bool(b: Bool) -> String:
+    return "true" if b else "false"
+
+
+def _digits(s: String, at: Int, n: Int) -> Int:
+    """The n digits of s at byte `at` as a number (-1 when they aren't digits)."""
+    var b = s.as_bytes()
+    if at + n > len(b):
+        return -1
+    var v = 0
+    for i in range(at, at + n):
+        if b[i] < 48 or b[i] > 57:
+            return -1
+        v = v * 10 + Int(b[i]) - 48
+    return v
+
+
+def days_from_civil(y: Int, m: Int, d: Int) -> Int:
+    """Days since 1970-01-01 of a civil date (Howard Hinnant's days_from_civil)."""
+    var yy = y - (1 if m <= 2 else 0)
+    var era = (yy if yy >= 0 else yy - 399) // 400
+    var yoe = yy - era * 400
+    var mp = m - 3 if m > 2 else m + 9
+    var doy = (153 * mp + 2) // 5 + d - 1
+    var doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def format_date(value: String, pattern: String) -> String:
+    """An ISO 8601 date or date-time ("2026-02-02", "2026-02-02T15:17:00Z") through a Unicode TR35 pattern (the tokens the
+    basic catalog lists: y M d E h H m s a, and 'quoted' words). The time is shown as written (no zone conversion).
+    A value that isn't a date comes back as it was."""
+    var y = _digits(value, 0, 4)
+    var mo = _digits(value, 5, 2)
+    var d = _digits(value, 8, 2)
+    if y < 0 or mo < 1 or mo > 12 or d < 1 or d > 31:
+        return value
+    var hh = 0
+    var mi = 0
+    var ss = 0
+    if value.byte_length() >= 16:
+        hh = max(0, _digits(value, 11, 2))
+        mi = max(0, _digits(value, 14, 2))
+        if value.byte_length() >= 19:
+            ss = max(0, _digits(value, 17, 2))
+    var wd = (days_from_civil(y, mo, d) + 4) % 7
+    if wd < 0:
+        wd += 7
+    var out = String("")
+    var b = pattern.as_bytes()
+    var i = 0
+    while i < len(b):
+        var c = b[i]
+        if c >= 128:  # (a non-ASCII run: copied whole)
+            var j0 = i
+            while i < len(b) and b[i] >= 128:
+                i += 1
+            out += String(pattern[byte = j0:i])
+            continue
+        if c == 39:  # 'literal'
+            var j = i + 1
+            while j < len(b) and b[j] != 39:
+                j += 1
+            out += String(pattern[byte = i + 1 : j]) if j > i + 1 else String("'")
+            i = j + 1
+            continue
+        var n = 1
+        while i + n < len(b) and b[i + n] == c:
+            n += 1
+        var ch = chr(Int(c))
+        if ch == "y" or ch == "Y":
+            out += two(y % 100) if n == 2 else String(y)
+        elif ch == "M" or ch == "L":
+            if n >= 4:
+                out += materialize[MONTHS]()[mo - 1]
+            elif n == 3:
+                out += String(materialize[MONTHS]()[mo - 1][byte = 0:3])
+            elif n == 2:
+                out += two(mo)
+            else:
+                out += String(mo)
+        elif ch == "d":
+            out += two(d) if n >= 2 else String(d)
+        elif ch == "E":
+            out += materialize[DAYS]()[wd] if n >= 4 else String(materialize[DAYS]()[wd][byte = 0:3])
+        elif ch == "h":
+            var h12 = hh % 12
+            if h12 == 0:
+                h12 = 12
+            out += two(h12) if n >= 2 else String(h12)
+        elif ch == "H":
+            out += two(hh) if n >= 2 else String(hh)
+        elif ch == "m":
+            out += two(mi)
+        elif ch == "s":
+            out += two(ss)
+        elif ch == "a":
+            out += "AM" if hh < 12 else "PM"
+        else:
+            for _ in range(n):
+                out += ch
+        i += n
+    return out^
+
+
+def iso_now() -> String:
+    """Now in UTC as ISO 8601 with milliseconds: "2026-12-08T09:30:00.250Z" (a client event's timestamp)."""
+    var t = wall_seconds()
+    var secs = Int(t)
+    var ms = Int((t - Float64(secs)) * 1000.0)
+    var days = secs // 86400
+    var rem = secs - days * 86400
+    var ymd = civil(days)
+    var msx = String(ms)
+    while msx.byte_length() < 3:
+        msx = "0" + msx
+    return (String(ymd[0]) + "-" + two(ymd[1]) + "-" + two(ymd[2]) + "T" + two(rem // 3600) + ":" + two((rem % 3600) // 60)
+            + ":" + two(rem % 60) + "." + msx + "Z")
+
+
+def currency_symbol(code: String) -> String:
+    if code == "USD":
+        return "$"
+    if code == "EUR":
+        return "€"
+    if code == "GBP":
+        return "£"
+    if code == "JPY" or code == "CNY":
+        return "¥"
+    if code == "INR":
+        return "₹"
+    return code + " "
+
+
+def _key(j: Json, n: Int, bare: String) -> Int:
+    """A component's envelope key in either spelling (D-10604): "@accessibility" (the spec now) or "accessibility"
+    (October's v1.0, which CopilotKit 2.0 follows)."""
+    var at = j.get(n, "@" + bare)
+    return at if at >= 0 else j.get(n, bare)
+
+
+@fieldwise_init
+struct Input(Copyable, Movable):
+    """One input on a surface: where its edits go in the data model, and how."""
+
+    var path: String  # the data model's pointer ("": the value was a literal; an edit stays on screen until a render)
+    var kind: Int  # IN_*
+    var values: List[String]  # IN_ONE: the options' values, in order; IN_MANY: the one option's value
+    var labels: List[String]  # IN_ONE: what each option shows (genui's options)
+    var rest: String  # IN_DATE: the value's time part after its date ("T15:17:00Z"), kept on an edit
+
+
+@fieldwise_init
+struct Act(Copyable, Movable):
+    """A button's action on screen: its component, and the template item it sits in."""
+
+    var comp: String
+    var scope: String  # the item's pointer ("" outside a template)
+    var index: Int  # the item's position (-1)
+
+
+struct A2Surface(Copyable, Movable):
+    """One surface: its components by id, its data model, and the render_ui JSON it last became."""
+
+    var id: String
+    var catalog: String
+    var send_data: Bool  # createSurface's sendDataModel: the data model goes with every message to the agent
+    var via: String  # the AG-UI activity type it came by ("" raw A2UI)
+    var after: Int  # a chat shows it after this many messages
+    var order: List[String]  # component ids, first sent first
+    var comps: Dict[String, String]  # id → the component as sent (JSON)
+    var data: JDoc  # the data model
+    var shown_state: JDoc  # what the inputs show (genui's state: /v/i<k>)
+    var inputs: List[Input]
+    var acts: List[Act]
+    var deleted: Bool
+    var problem: String  # why it can't be shown ("" it can)
+    var shown: Int  # A2UI components on screen at the last render
+    var most: Int  # the most ever on screen at once
+    var slot: Int  # its messages: base + slot × MAX_CONTROLS
+    var ui_json: String  # render_ui's JSON it last became
+    var cycle: String  # a component found inside itself while translating ("" none)
+
+    def __init__(out self, id: String, catalog: String, slot: Int):
+        self.id = id
+        self.catalog = catalog
+        self.send_data = False
+        self.via = ""
+        self.after = 0
+        self.order = List[String]()
+        self.comps = Dict[String, String]()
+        self.data = JDoc()
+        try:
+            self.data = JDoc.parse("{}")
+        except:
+            pass
+        self.shown_state = JDoc()
+        self.inputs = List[Input]()
+        self.acts = List[Act]()
+        self.deleted = False
+        self.problem = ""
+        self.shown = 0
+        self.most = 0
+        self.slot = slot
+        self.ui_json = ""
+        self.cycle = ""
+
+    # ---- reading the data model ----
+
+    def pointer(self, p: String, scope: String) -> String:
+        """A binding's path as an absolute JSON pointer: "/a/b" as is, "name" inside a template's item, "/" the root."""
+        if p == "/" or p == "":
+            return scope
+        if p.startswith("/"):
+            return p
+        return scope + "/" + p
+
+    def at(self, pointer: String) -> String:
+        """The data model's value at `pointer` as JSON ("null" when absent)."""
+        var n = self.data.find(pointer)
+        return self.data.dump(n) if n >= 0 else String("null")
+
+    def value(self, j: Json, n: Int, scope: String, index: Int) -> String:
+        """A Dynamic* value resolved to JSON: a literal, {"@path": …} read from the data model, or {"@call": …} run."""
+        if n < 0:
+            return "null"
+        if j.kind(n) == J_OBJECT:
+            var p = j.get(n, "@path")
+            if p >= 0 and j.kind(p) == J_STRING:
+                return self.at(self.pointer(j.text(p), scope))
+            var c = j.get(n, "@call")
+            if c >= 0 and j.kind(c) == J_STRING:
+                return self.call(j, n, scope, index)
+        return j.dump(n)
+
+    def text(self, j: Json, n: Int, scope: String, index: Int) -> String:
+        return json_text(self.value(j, n, scope, index))
+
+    def bound(self, j: Json, n: Int, scope: String) -> String:
+        """The pointer a two-way input writes to ("" when its value is a literal or a function's)."""
+        if n >= 0 and j.kind(n) == J_OBJECT:
+            var p = j.get(n, "@path")
+            if p >= 0 and j.kind(p) == J_STRING:
+                return self.pointer(j.text(p), scope)
+        return ""
+
+    # ---- the basic catalog's functions ----
+
+    def call(self, j: Json, n: Int, scope: String, index: Int) -> String:
+        var name = j.text(j.get(n, "@call"))
+        if name == "@index":
+            return String(index) if index >= 0 else String("null")
+        var cat = j.get(n, "catalogId")
+        if cat >= 0 and j.text(cat) != BASIC_CATALOG:
+            return "null"
+        var args = Dict[String, String]()
+        var a = j.get(n, "args")
+        for i in range(j.size(a)):
+            var key = j.key(a, i)
+            var v = j.at(a, i)
+            if key == "values" and j.kind(v) == J_ARRAY:  # (and / or: a list of dynamic values)
+                var list = String("[")
+                for k in range(j.size(v)):
+                    list += ("," if k > 0 else "") + self.value(j, j.at(v, k), scope, index)
+                args[key] = list + "]"
+            elif name == "formatString" and key == "value" and j.kind(v) == J_STRING:
+                args[key] = j.dump(v)  # (the template itself: interpolated below, not resolved first)
+            else:
+                args[key] = self.value(j, v, scope, index)
+        return self.run(name, args, scope, index)
+
+    def run(self, name: String, args: Dict[String, String], scope: String, index: Int) -> String:
+        """A basic-catalog function on resolved arguments (JSON texts) → its result as JSON ("null": unknown or can't)."""
+        var v = args.get("value", "null")
+        if name == "formatString":
+            return json_string(self.interpolate(json_text(v), scope, index))
+        if name == "formatNumber" or name == "formatCurrency":
+            var x = json_number(v)
+            var grouping = json_truthy(args.get("grouping", "true"))
+            var code = json_text(args.get("currency", "\"USD\""))
+            var dflt = 2 if name == "formatCurrency" and code != "JPY" else -1
+            var d = Int(json_number(args.get("decimals", String(dflt))))
+            var shown = String("")
+            if d >= 0:
+                shown = fixed_text(x, min(d, 10), grouping)
+            else:  # (as Intl does by default: up to three places, no trailing zeros)
+                shown = fixed_text(x, 3, grouping)
+                if shown.find(".") >= 0:
+                    while shown.endswith("0"):
+                        var shorter = String(shown[byte = 0 : shown.byte_length() - 1])
+                        shown = shorter^
+                    if shown.endswith("."):
+                        var shorter = String(shown[byte = 0 : shown.byte_length() - 1])
+                        shown = shorter^
+            if name == "formatCurrency":
+                var neg = shown.startswith("-")
+                var body = String(shown[byte = 1 :]) if neg else shown
+                shown = ("-" if neg else "") + currency_symbol(code) + body
+            return json_string(shown)
+        if name == "formatDate":
+            return json_string(format_date(json_text(v), json_text(args.get("format", "\"yyyy-MM-dd\""))))
+        if name == "pluralize":
+            var x = json_number(v)
+            if x == 0 and "zero" in args:
+                return args.get("zero", "null")
+            if x == 1 and "one" in args:
+                return args.get("one", "null")
+            if x == 2 and "two" in args:
+                return args.get("two", "null")
+            return args.get("other", "null")
+        if name == "required":
+            var t = v.copy()
+            return json_bool(t != "null" and t != "\"\"" and t != "[]")
+        if name == "email":
+            var s = json_text(v)
+            var at = s.find("@")
+            var ok = at > 0 and s.find("@", at + 1) < 0 and s.find(" ") < 0 and s.find(".", at) > at + 1 and not s.endswith(".")
+            return json_bool(ok)
+        if name == "length":
+            var s = json_text(v)
+            var c = 0
+            for _ in s.codepoints():
+                c += 1
+            var ok = True
+            if "min" in args:
+                ok = ok and Float64(c) >= json_number(args.get("min", "0"))
+            if "max" in args:
+                ok = ok and Float64(c) <= json_number(args.get("max", "0"))
+            return json_bool(ok)
+        if name == "numeric":
+            var ok = True
+            try:
+                var j = Json.parse(v)
+                if j.kind(0) == J_STRING:
+                    _ = atof(j.text(0))
+                elif j.kind(0) != J_NUMBER:
+                    ok = False
+            except:
+                ok = False
+            var x = json_number(v)
+            if ok and "min" in args:
+                ok = x >= json_number(args.get("min", "0"))
+            if ok and "max" in args:
+                ok = x <= json_number(args.get("max", "0"))
+            return json_bool(ok)
+        if name == "and" or name == "or":
+            var all = name == "and"
+            try:
+                var j = Json.parse(args.get("values", "[]"))
+                for i in range(j.size(0)):
+                    var t = json_truthy(j.dump(j.at(0, i)))
+                    if name == "and" and not t:
+                        all = False
+                    if name == "or" and t:
+                        all = True
+            except:
+                pass
+            return json_bool(all)
+        if name == "not":
+            return json_bool(not json_truthy(v))
+        return "null"  # (regex: the A2UI dialect isn't implemented here; openUrl: only from an action, never run)
+
+    def interpolate(self, template: String, scope: String, index: Int) -> String:
+        """formatString's ${…}: a path (${/a/b}, ${name} in a template's item) or a function (${formatNumber(value: ${/n})}),
+        nested; \\${ is a literal "${"."""
+        var out = String("")
+        var b = template.as_bytes()
+        var i = 0
+        while i < len(b):
+            if b[i] == 92 and i + 2 < len(b) and b[i + 1] == 36 and b[i + 2] == 123:  # \${
+                out += "${"
+                i += 3
+                continue
+            if b[i] == 36 and i + 1 < len(b) and b[i + 1] == 123:  # ${
+                var depth = 1
+                var j = i + 2
+                while j < len(b) and depth > 0:
+                    if b[j] == 36 and j + 1 < len(b) and b[j + 1] == 123:
+                        depth += 1
+                        j += 2
+                        continue
+                    if b[j] == 125:
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                out += json_text(self.expression(String(template[byte = i + 2 : j]), scope, index))
+                i = j + 1
+                continue
+            var start = i
+            while i < len(b) and not (b[i] == 36 or b[i] == 92):
+                i += 1
+            if i == start:
+                out += chr(Int(b[i]))
+                i += 1
+            else:
+                out += String(template[byte = start:i])
+        return out^
+
+    def expression(self, e: String, scope: String, index: Int) -> String:
+        """One ${…}'s inside → JSON: a function call `name(key: value, …)` or a path."""
+        var s = String(e.strip())
+        if s.startswith("${") and s.endswith("}"):
+            return self.expression(String(s[byte = 2 : s.byte_length() - 1]), scope, index)
+        var open = s.find("(")
+        if open > 0 and s.endswith(")"):
+            var name = String(s[byte = 0:open])
+            var inside = String(s[byte = open + 1 : s.byte_length() - 1])
+            var args = Dict[String, String]()
+            var depth = 0
+            var start = 0
+            var ib = inside.as_bytes()
+            for k in range(len(ib) + 1):
+                var at_end = k == len(ib)
+                if not at_end:
+                    if ib[k] == 123 or ib[k] == 40:
+                        depth += 1
+                    elif ib[k] == 125 or ib[k] == 41:
+                        depth -= 1
+                if at_end or (ib[k] == 44 and depth == 0):
+                    var part = String(inside[byte = start:k].strip())
+                    start = k + 1
+                    var colon = part.find(":")
+                    if colon <= 0:
+                        continue
+                    var key = String(part[byte = 0:colon].strip())
+                    var raw = String(part[byte = colon + 1 :].strip())
+                    args[key] = self.literal_or_path(raw, scope, index)
+            if name == "formatString" and "value" in args:
+                return json_string(self.interpolate(json_text(args.get("value", "\"\"")), scope, index))
+            return self.run(name, args, scope, index)
+        if s == "@index":
+            return String(index) if index >= 0 else String("null")
+        return self.at(self.pointer(s, scope))
+
+    def literal_or_path(self, raw: String, scope: String, index: Int) -> String:
+        if raw.startswith("${"):
+            return self.expression(raw, scope, index)
+        if (raw.startswith("'") and raw.endswith("'")) or (raw.startswith("\"") and raw.endswith("\"")):
+            return json_string(String(raw[byte = 1 : raw.byte_length() - 1]))
+        if raw == "true" or raw == "false" or raw == "null":
+            return raw
+        try:
+            var x = atof(raw)
+            return number_text(x)
+        except:
+            pass
+        return self.at(self.pointer(raw, scope))
+
+    # ---- translating into render_ui's JSON ----
+
+    def translate(mut self) -> String:
+        """The surface as render_ui's arguments ({"ui": …}) built from catalog components; its inputs and actions noted."""
+        self.inputs = List[Input]()
+        self.acts = List[Act]()
+        self.shown = 0
+        self.cycle = ""
+        var view = String("{")
+        var stack = List[String]()
+        var ui = self.node("root", "", -1, stack, view)
+        try:
+            self.shown_state = JDoc.parse('{"v":' + view + "}}")
+        except:
+            self.shown_state = JDoc()
+        return '{"ui":' + ui + "}"
+
+    def tag(self, id: String, index: Int) -> String:
+        return "a2ui:" + self.id + ":" + id + ((":" + String(index)) if index >= 0 else String(""))
+
+    def node(mut self, id: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> String:
+        var tag = self.tag(id, index)
+        if id not in self.comps or len(stack) >= MAX_NEST:  # (a child not sent yet: a placeholder, as the spec says)
+            return '{"component":"Skeleton","lines":1,"$tag":' + json_string(tag) + "}"
+        for ref s in stack:
+            if s == id:
+                self.cycle = id
+                return '{"component":"Text","text":"","$tag":' + json_string(tag) + "}"
+        var j: Json
+        try:
+            j = Json.parse(self.comps.get(id, "{}"))
+        except:
+            return '{"component":"Skeleton","lines":1,"$tag":' + json_string(tag) + "}"
+        stack.append(id)
+        var out = self.component(j, id, tag, scope, index, stack, view)
+        _ = stack.pop()
+        self.shown += 1
+        return out^
+
+    def kids(mut self, j: Json, key: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> List[String]:
+        """A ChildList's components: ids in order, or a template {componentId, path} repeated for each item of a list."""
+        var out = List[String]()
+        var ch = j.get(0, key)
+        if j.kind(ch) == J_ARRAY:
+            for i in range(j.size(ch)):
+                if j.kind(j.at(ch, i)) == J_STRING:
+                    out.append(self.node(j.text(j.at(ch, i)), scope, index, stack, view))
+        elif j.kind(ch) == J_OBJECT:
+            var tpl = j.text(j.get(ch, "componentId"))
+            var base = self.pointer(j.text(j.get(ch, "path")), scope)
+            var list = self.data.find(base)
+            if list >= 0 and (self.data.kinds[list] == J_ARRAY or self.data.kinds[list] == J_OBJECT):
+                var n = min(len(self.data.kids[list]), MAX_ITEMS)
+                for i in range(n):
+                    var item = base + "/" + (String(i) if self.data.kinds[list] == J_ARRAY else self.data.keys[list][i])
+                    out.append(self.node(tpl, item, i, stack, view))
+        return out^
+
+    def child(mut self, j: Json, key: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> String:
+        var c = j.get(0, key)
+        if j.kind(c) != J_STRING:
+            return ""
+        return self.node(j.text(c), scope, index, stack, view)
+
+    def first_text(self, id: String, scope: String, index: Int, depth: Int = 0) -> String:
+        """The words a button's child shows: the first Text in it (a Row of an Icon and a Text: the Text)."""
+        if depth > 6 or id not in self.comps:
+            return ""
+        try:
+            var j = Json.parse(self.comps.get(id, "{}"))
+            var name = j.text(j.get(0, "component"))
+            if name == "Text":
+                return self.text(j, j.get(0, "text"), scope, index)
+            if name == "Icon":
+                return ""
+            var c = j.get(0, "child")
+            if j.kind(c) == J_STRING:
+                return self.first_text(j.text(c), scope, index, depth + 1)
+            var ch = j.get(0, "children")
+            for i in range(j.size(ch)):
+                var t = self.first_text(j.text(j.at(ch, i)), scope, index, depth + 1)
+                if t.byte_length() > 0:
+                    return t
+        except:
+            pass
+        return ""
+
+    def first_icon(self, id: String, depth: Int = 0) -> String:
+        if depth > 6 or id not in self.comps:
+            return ""
+        try:
+            var j = Json.parse(self.comps.get(id, "{}"))
+            var name = j.text(j.get(0, "component"))
+            if name == "Icon":
+                return lucide_name(j.text(j.get(0, "name")))
+            var c = j.get(0, "child")
+            if j.kind(c) == J_STRING:
+                return self.first_icon(j.text(c), depth + 1)
+            var ch = j.get(0, "children")
+            for i in range(j.size(ch)):
+                var t = self.first_icon(j.text(j.at(ch, i)), depth + 1)
+                if t.byte_length() > 0:
+                    return t
+        except:
+            pass
+        return ""
+
+    def input(mut self, var one: Input, value_json: String, mut view: String) -> String:
+        """A new input whose screen value is `value_json`; its genui bind pointer."""
+        var k = len(self.inputs)
+        self.inputs.append(one^)
+        view += ("," if k > 0 else "") + '"i' + String(k) + '":' + value_json
+        return "/v/i" + String(k)
+
+    def component(mut self, j: Json, id: String, tag: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> String:
+        var name = j.text(j.get(0, "component"))
+        var t = ',"$tag":' + json_string(tag) + "}"
+        if name == "Text":
+            var words = self.text(j, j.get(0, "text"), scope, index)
+            var caption = j.text(j.get(0, "variant")) == "caption"
+            var hashes = 0
+            var wb = words.as_bytes()
+            while hashes < len(wb) and wb[hashes] == 35:
+                hashes += 1
+            if hashes > 0 and hashes <= 6 and hashes < len(wb) and wb[hashes] == 32 and words.find("\n") < 0:
+                var head = String(words[byte = hashes + 1 :].strip())
+                return '{"component":"Text","text":' + json_string(_cut(head, 2000)) + ',"style":"' + ("title" if hashes <= 2 else "headline") + '"' + t
+            if (words.find("**") >= 0 or words.find("__") >= 0 or words.find("`") >= 0 or words.find("\n") >= 0
+                    or words.startswith("- ") or words.startswith("* ") or words.byte_length() > 2000) and not caption:
+                return '{"component":"Markdown","text":' + json_string(_cut(words, 8000)) + t
+            return '{"component":"Text","text":' + json_string(_cut(words, 2000)) + (',"style":"caption"' if caption else String("")) + t
+        if name == "Row" or name == "List" or name == "Column":
+            var row = name == "Row" or (name == "List" and j.text(j.get(0, "direction")) == "horizontal")
+            var items = self.kids(j, "children", scope, index, stack, view)
+            var justify = j.text(j.get(0, "justify"))
+            var parts = List[String]()
+            var spacer = String('{"component":"Spacer"}')
+            if row and (justify == "end" or justify == "center" or justify == "spaceAround" or justify == "spaceEvenly"):
+                parts.append(spacer)
+            for i in range(len(items)):
+                if row and i > 0 and (justify == "spaceBetween" or justify == "spaceAround" or justify == "spaceEvenly"):
+                    parts.append(spacer)
+                parts.append(items[i])
+            if row and (justify == "center" or justify == "spaceAround" or justify == "spaceEvenly"):
+                parts.append(spacer)
+            var body = String("")
+            for i in range(min(len(parts), 50)):
+                body += ("," if i > 0 else "") + parts[i]
+            return '{"component":"' + ("HStack" if row else "VStack") + '","children":[' + body + "]" + t
+        if name == "Card":
+            var inner = self.child(j, "child", scope, index, stack, view)
+            return '{"component":"Card","children":[' + inner + "]" + t
+        if name == "Divider":
+            return '{"component":"Divider"' + t
+        if name == "Icon":
+            var nv = j.get(0, "name")
+            var icon = lucide_name(self.text(j, nv, scope, index)) if j.kind(nv) != J_OBJECT or j.get(nv, "svgPath") < 0 else String("circle")
+            return '{"component":"Icon","name":' + json_string(icon) + ',"size":20' + t
+        if name == "Image" or name == "Video" or name == "AudioPlayer":  # (nothing is fetched: a labelled icon)
+            var variant = j.text(j.get(0, "variant"))
+            var icon = String("video") if name == "Video" else (String("play") if name == "AudioPlayer" else (String("users") if variant == "avatar" else String("image")))
+            var about = self.text(j, j.get(0, "description"), scope, index)
+            if about.byte_length() == 0:
+                about = name if name != "AudioPlayer" else String("Audio")
+            return ('{"component":"HStack","gap":"s","children":[{"component":"Icon","name":"' + icon + '","size":' + ("16" if variant == "icon" else "24")
+                    + '},{"component":"Text","text":' + json_string(_cut(about, 200)) + ',"style":"caption"}]' + t)
+        if name == "Tabs":
+            var titles = List[String]()
+            var bodies = List[String]()
+            var tl = j.get(0, "tabs")
+            for i in range(min(j.size(tl), 8)):
+                var tab = j.at(tl, i)
+                titles.append(_cut(self.text(j, j.get(tab, "title"), scope, index), 100))
+                var c = j.get(tab, "child")
+                bodies.append(self.node(j.text(c), scope, index, stack, view) if j.kind(c) == J_STRING else String('{"component":"Spacer"}'))
+            if len(titles) == 1:
+                return '{"component":"VStack","children":[{"component":"Text","text":' + json_string(titles[0]) + ',"style":"headline"},' + bodies[0] + "]" + t
+            var ts = String("")
+            var bs = String("")
+            for i in range(len(titles)):
+                ts += ("," if i > 0 else "") + json_string(titles[i])
+                bs += ("," if i > 0 else "") + bodies[i]
+            return '{"component":"Tabs","tabs":[' + ts + '],"children":[' + bs + "]" + t
+        if name == "Modal":  # (a section the trigger's words open: Disclosure)
+            var trig = j.text(j.get(0, "trigger"))
+            var title = self.first_text(trig, scope, index)
+            var inner = self.child(j, "content", scope, index, stack, view)
+            return '{"component":"Disclosure","title":' + json_string(_cut(title if title.byte_length() > 0 else String("More"), 200)) + ',"children":[' + inner + "]" + t
+        if name == "Button":
+            var c = j.text(j.get(0, "child"))
+            var label = self.first_text(c, scope, index)
+            var act = j.get(0, "action")
+            var ev = j.get(act, "event")
+            if label.byte_length() == 0:
+                label = humanized(j.text(j.get(ev, "name"))) if ev >= 0 else String("OK")
+            var icon = self.first_icon(c)
+            var variant = j.text(j.get(0, "variant"))
+            var k = len(self.acts)
+            self.acts.append(Act(id, scope, index))
+            return ('{"component":"Button","label":' + json_string(_cut(label, 100)) + ',"action":"a2ui_' + String(k) + '"'
+                    + (',"style":"prominent"' if variant == "primary" else String("")) + ((',"icon":' + json_string(icon)) if icon.byte_length() > 0 else String("")) + t)
+        if name == "TextField":
+            var vn = j.get(0, "value")
+            var variant = j.text(j.get(0, "variant"))
+            var bind = self.input(Input(self.bound(j, vn, scope), IN_NUMBER if variant == "number" else IN_TEXT, List[String](), List[String](), ""),
+                                  json_string(self.text(j, vn, scope, index)), view)
+            var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
+            var hint = _cut(self.text(j, j.get(0, "placeholder"), scope, index), 200)
+            return ('{"component":"' + ("TextArea" if variant == "longText" else "TextField") + '","label":' + json_string(label)
+                    + ((',"placeholder":' + json_string(hint)) if hint.byte_length() > 0 else String("")) + ',"bind":"' + bind + '"' + t)
+        if name == "CheckBox":
+            var vn = j.get(0, "value")
+            var bind = self.input(Input(self.bound(j, vn, scope), IN_BOOL, List[String](), List[String](), ""),
+                                  json_bool(json_truthy(self.value(j, vn, scope, index))), view)
+            var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
+            return '{"component":"Checkbox","label":' + json_string(label if label.byte_length() > 0 else String(" ")) + ',"bind":"' + bind + '"' + t
+        if name == "ChoicePicker":
+            var vn = j.get(0, "value")
+            var chosen = List[String]()
+            try:
+                var cj = Json.parse(self.value(j, vn, scope, index))
+                if cj.kind(0) == J_ARRAY:
+                    for i in range(cj.size(0)):
+                        chosen.append(json_text(cj.dump(cj.at(0, i))))
+                elif cj.kind(0) == J_STRING:
+                    chosen.append(cj.text(0))
+            except:
+                pass
+            var labels = List[String]()
+            var values = List[String]()
+            var on = j.get(0, "options")
+            for i in range(min(j.size(on), 30)):
+                var o = j.at(on, i)
+                labels.append(_cut(self.text(j, j.get(o, "label"), scope, index), 100))
+                values.append(json_text(j.dump(j.get(o, "value"))))
+            var path = self.bound(j, vn, scope)
+            var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
+            var many = j.text(j.get(0, "variant")) == "multipleSelection" or len(values) < 2
+            if many:
+                var boxes = String("")
+                if label.byte_length() > 0:
+                    boxes = '{"component":"Text","text":' + json_string(label) + ',"style":"caption"}'
+                for i in range(len(values)):
+                    var on_ = False
+                    for ref c in chosen:
+                        if c == values[i]:
+                            on_ = True
+                    var bind = self.input(Input(path, IN_MANY, [values[i]], List[String](), ""), json_bool(on_), view)
+                    boxes += ("," if boxes.byte_length() > 0 else "") + '{"component":"Checkbox","label":' + json_string(labels[i] if labels[i].byte_length() > 0 else String(" ")) + ',"bind":"' + bind + '"}'
+                return '{"component":"VStack","gap":"xs","children":[' + boxes + "]" + t
+            var shown = String("")
+            for i in range(len(values)):
+                if len(chosen) > 0 and chosen[0] == values[i]:
+                    shown = labels[i]
+            var opts = String("")
+            for i in range(len(labels)):
+                opts += ("," if i > 0 else "") + json_string(labels[i])
+            var kind = String("Segmented") if j.text(j.get(0, "displayStyle")) == "chips" and len(labels) <= 8 else (String("Radio") if len(labels) <= 8 else String("Dropdown"))
+            var bind = self.input(Input(path, IN_ONE, values^, labels^, ""), json_string(shown), view)
+            return ('{"component":"' + kind + '","options":[' + opts + "]" + ((',"label":' + json_string(label)) if label.byte_length() > 0 else String(""))
+                    + ',"bind":"' + bind + '"' + t)
+        if name == "Slider":
+            var vn = j.get(0, "value")
+            var lo = j.real(j.get(0, "min"), 0)
+            var hi = j.real(j.get(0, "max"), 100)
+            lo = max(-1_000_000.0, min(1_000_000.0, lo))
+            hi = max(-1_000_000.0, min(1_000_000.0, hi))
+            var steps = j.get(0, "steps")
+            var step = String("")
+            if steps >= 0 and j.real(steps) >= 1 and (hi - lo) / j.real(steps) >= 1:
+                step = ',"step":' + number_text((hi - lo) / j.real(steps))
+            var bind = self.input(Input(self.bound(j, vn, scope), IN_SLIDER, List[String](), List[String](), ""),
+                                  number_text(json_number(self.value(j, vn, scope, index))), view)
+            var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
+            return ('{"component":"Slider","label":' + json_string(label) + ',"min":' + number_text(lo) + ',"max":' + number_text(hi) + step
+                    + ',"bind":"' + bind + '"' + t)
+        if name == "DateTimeInput":
+            var vn = j.get(0, "value")
+            var now = self.text(j, vn, scope, index)
+            var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
+            var dated = j.flag(j.get(0, "enableDate")) or not j.flag(j.get(0, "enableTime"))
+            if dated:
+                var day = String(now[byte = 0:10]) if now.byte_length() >= 10 else now
+                var rest = String(now[byte = 10:]) if now.byte_length() > 10 else String("")
+                var bind = self.input(Input(self.bound(j, vn, scope), IN_DATE, List[String](), List[String](), rest), json_string(day), view)
+                return '{"component":"DatePicker","label":' + json_string(label) + ',"bind":"' + bind + '"' + t
+            var bind = self.input(Input(self.bound(j, vn, scope), IN_TEXT, List[String](), List[String](), ""), json_string(now), view)
+            return '{"component":"TextField","label":' + json_string(label) + ',"placeholder":"HH:MM","bind":"' + bind + '"' + t
+        return '{"component":"Skeleton","lines":1' + t  # (never: names are checked when components arrive)
+
+    # ---- the user's edits and actions ----
+
+    def edit(mut self, k: Int, value_json: String) -> Bool:
+        """Input k changed on screen to `value_json` (genui's value): the data model updated at its path. False: nothing to do."""
+        if k < 0 or k >= len(self.inputs):
+            return False
+        var one = self.inputs[k].copy()
+        if one.path.byte_length() == 0:
+            return False
+        var out = value_json.copy()
+        if one.kind == IN_NUMBER:
+            try:
+                out = number_text(atof(json_text(value_json)))
+            except:
+                pass
+        elif one.kind == IN_ONE:
+            var shown = json_text(value_json)
+            for i in range(len(one.labels)):
+                if one.labels[i] == shown:
+                    out = "[" + json_string(one.values[i]) + "]"
+        elif one.kind == IN_MANY:
+            var on = value_json == "true"
+            var list = List[String]()
+            try:
+                var cj = Json.parse(self.at(one.path))
+                for i in range(cj.size(0)):
+                    var v = json_text(cj.dump(cj.at(0, i)))
+                    if v != one.values[0]:
+                        list.append(v)
+            except:
+                pass
+            if on:
+                list.append(one.values[0])
+            out = "["
+            for i in range(len(list)):
+                out += ("," if i > 0 else "") + json_string(list[i])
+            out += "]"
+        elif one.kind == IN_DATE:
+            out = json_string(json_text(value_json) + one.rest)
+        try:
+            self.data.set(one.path, out)
+            return True
+        except:
+            return False
+
+    def context(self, a: Act) -> String:
+        """A button's action.event.context with its bindings resolved, as JSON."""
+        try:
+            var j = Json.parse(self.comps.get(a.comp, "{}"))
+            var ev = j.get(j.get(0, "action"), "event")
+            var ctx = j.get(ev, "context")
+            var out = String("{")
+            for i in range(j.size(ctx)):
+                out += ("," if i > 0 else "") + json_string(j.key(ctx, i)) + ":" + self.value(j, j.at(ctx, i), a.scope, a.index)
+            return out + "}"
+        except:
+            return "{}"
+
+    def event(self, k: Int) -> String:
+        """Button k's action as the client event: {"version":"1.0","action":{name, surfaceId, sourceComponentId, timestamp,
+        context[, userMessage]}} ("" when its action is a local function call, which isn't sent)."""
+        if k < 0 or k >= len(self.acts):
+            return ""
+        ref a = self.acts[k]
+        try:
+            var j = Json.parse(self.comps.get(a.comp, "{}"))
+            var ev = j.get(j.get(0, "action"), "event")
+            if ev < 0:
+                return ""
+            var out = ('{"version":"1.0","action":{"name":' + json_string(j.text(j.get(ev, "name"))) + ',"surfaceId":' + json_string(self.id)
+                       + ',"sourceComponentId":' + json_string(a.comp) + ',"timestamp":' + json_string(iso_now()))
+            var said = j.get(ev, "userMessage")
+            if said >= 0:
+                out += ',"userMessage":' + json_string(self.text(j, said, a.scope, a.index))
+            return out + ',"context":' + self.context(a) + "}}"
+        except:
+            return ""
+
+    def label_of(self, k: Int) -> String:
+        """Button k's words (CopilotKit's visible user message falls back to them)."""
+        if k < 0 or k >= len(self.acts):
+            return ""
+        ref a = self.acts[k]
+        try:
+            var j = Json.parse(self.comps.get(a.comp, "{}"))
+            return self.first_text(j.text(j.get(0, "child")), a.scope, a.index)
+        except:
+            return ""
+
+
+def _cut(s: String, most: Int) -> String:
+    """At most `most` characters of s (whole characters)."""
+    var n = 0
+    var end = 0
+    for c in s.codepoints():
+        if n == most:
+            return String(s[byte = 0:end])
+        n += 1
+        end += c.utf8_byte_length()
+    return s
+
+
+def action_message(event_json: String, label: String) -> String:
+    """The visible user message CopilotKit 2.0 writes for an action (buildActionMessageText): userMessage, else the
+    context's message or label, else the button's words, else the action's name made readable; then a `key: value` line
+    for each other context field."""
+    try:
+        var j = Json.parse(event_json)
+        var a = j.get(0, "action")
+        var ctx = j.get(a, "context")
+        var head = j.text(j.get(a, "userMessage"))
+        if head.strip().byte_length() == 0:
+            head = j.text(j.get(ctx, "message"))
+        if head.strip().byte_length() == 0:
+            head = j.text(j.get(ctx, "label"))
+        if head.strip().byte_length() == 0:
+            head = label
+        if head.strip().byte_length() == 0:
+            head = humanized(j.text(j.get(a, "name")))
+        var lines = String("")
+        for i in range(j.size(ctx)):
+            var key = j.key(ctx, i)
+            var v = j.at(ctx, i)
+            if key == "message" or key == "label" or j.kind(v) == J_NULL:
+                continue
+            var shown = j.dump(v) if (j.kind(v) == J_OBJECT or j.kind(v) == J_ARRAY) else json_text(j.dump(v))
+            lines += ("\n" if lines.byte_length() > 0 else "") + key + ": " + shown
+        return String(head.strip()) + (("\n\n" + lines) if lines.byte_length() > 0 else String(""))
+    except:
+        return label
+
+
+struct A2ui(Movable):
+    """Every A2UI surface an agent made, each shown through mojoui.genui (the same catalog as render_ui)."""
+
+    var surfaces: List[A2Surface]
+    var uis: List[GenUi[NoData]]  # surface k's screen
+    var base: Int
+    var canvas_base: Int
+    var catalogs: List[String]  # the catalog ids this renderer speaks (only the basic catalog)
+    var errors: List[String]  # error messages for the agent (renderer to agent), oldest first: take_errors()
+    var log: List[String]
+    var version: Int  # moves on whenever a surface changes
+    var font: Font
+    var activities: Dict[String, Int]  # AG-UI activity message id → operations applied from it
+
+    def __init__(out self, base: Int, canvas_base: Int):
+        self.surfaces = List[A2Surface]()
+        self.uis = List[GenUi[NoData]]()
+        self.base = base
+        self.canvas_base = canvas_base
+        self.catalogs = [String(BASIC_CATALOG)]
+        self.errors = List[String]()
+        self.log = List[String]()
+        self.version = 0
+        self.font = Font()
+        self.activities = Dict[String, Int]()
+
+    def owns(self, message: Int) -> Bool:
+        return message >= self.base and message < self.base + MAX_SURFACES * MAX_CONTROLS
+
+    def find(self, id: String) -> Int:
+        """The live (not deleted) surface of that id, or -1."""
+        for k in range(len(self.surfaces)):
+            if self.surfaces[k].id == id and not self.surfaces[k].deleted:
+                return k
+        return -1
+
+    def live(self, k: Int) -> Bool:
+        return k >= 0 and k < len(self.surfaces) and not self.surfaces[k].deleted
+
+    def count(self) -> Int:
+        var n = 0
+        for ref s in self.surfaces:
+            if not s.deleted:
+                n += 1
+        return n
+
+    def fail(mut self, code: String, surface: String, path: String, why: String) -> String:
+        """Notes the spec's error message for the agent and returns `why`. VALIDATION_FAILED carries a path; a surface
+        id or nothing else identifies the others."""
+        var body = '{"code":' + json_string(code)
+        if code == "VALIDATION_FAILED":
+            body += ',"surfaceId":' + json_string(surface) + ',"path":' + json_string(path)
+        elif surface.byte_length() > 0:
+            body += ',"surfaceId":' + json_string(surface)
+        body += ',"message":' + json_string(why) + "}"
+        if len(self.errors) < MAX_ERRORS:
+            self.errors.append('{"version":"1.0","error":' + body + "}")
+        self.log.append("A2UI refused: " + why)
+        return why
+
+    def take_errors(mut self) -> List[String]:
+        var out = self.errors^
+        self.errors = List[String]()
+        return out^
+
+    # ---- the agent's messages ----
+
+    def apply(mut self, message: String, via: String = "", after: Int = 0) -> String:
+        """One agent-to-renderer message (JSON text). "" when applied; else why not (the spec's error is in `errors`)."""
+        try:
+            var j = Json.parse(message)
+            return self.apply_json(j, 0, via, after)
+        except e:
+            return self.fail("VALIDATION_FAILED", "", "/", "an A2UI message that isn't JSON (" + String(e) + ")")
+
+    def apply_json(mut self, j: Json, m: Int, via: String = "", after: Int = 0) -> String:
+        if j.kind(m) != J_OBJECT:
+            return self.fail("VALIDATION_FAILED", "", "/", "an A2UI message must be an object")
+        var ver = j.get(m, "version")
+        if ver >= 0 and j.text(ver) != A2UI_VERSION:
+            return self.fail("VALIDATION_FAILED", "", "/version", "A2UI " + j.dump(ver) + " isn't spoken here (1.0 only)")
+        var c = j.get(m, "createSurface")
+        if c >= 0:
+            return self.create(j, c, via, after)
+        var u = j.get(m, "updateComponents")
+        if u >= 0:
+            return self.update_components(j, u)
+        var d = j.get(m, "updateDataModel")
+        if d >= 0:
+            return self.update_data(j, d)
+        var x = j.get(m, "deleteSurface")
+        if x >= 0:
+            var k = self.find(j.text(j.get(x, "surfaceId")))
+            if k < 0:
+                return self.fail("SURFACE_NOT_FOUND", j.text(j.get(x, "surfaceId")), "", "deleteSurface: no surface " + json_string(j.text(j.get(x, "surfaceId"))))
+            self.surfaces[k].deleted = True
+            self.uis[k] = GenUi[NoData]("", self.base + self.surfaces[k].slot * MAX_CONTROLS, self.canvas_base + self.surfaces[k].slot * MAX_NODES)
+            self.version += 1
+            return ""
+        var f = j.get(m, "callRendererFunction")
+        if f >= 0:  # (none of the basic catalog's functions may be called by the agent: all are rendererOnly)
+            var body = ('{"code":"INVALID_FUNCTION_CALL","message":' + json_string("no function here may be called by the agent")
+                        + ',"functionCallId":' + json_string(j.text(j.get(f, "functionCallId"))) + "}")
+            if len(self.errors) < MAX_ERRORS:
+                self.errors.append('{"version":"1.0","error":' + body + "}")
+            return "callRendererFunction refused (INVALID_FUNCTION_CALL)"
+        if j.get(m, "agentFunctionResponse") >= 0:
+            return ""  # (this renderer never calls the agent's functions: an answer nobody asked for)
+        return self.fail("VALIDATION_FAILED", "", "/", "not an A2UI v1.0 message (no createSurface, updateComponents, updateDataModel or deleteSurface)")
+
+    def create(mut self, j: Json, c: Int, via: String, after: Int) -> String:
+        var id = j.text(j.get(c, "surfaceId"))
+        if id.byte_length() == 0:
+            return self.fail("VALIDATION_FAILED", "", "/createSurface/surfaceId", "createSurface needs a surfaceId")
+        if self.find(id) >= 0:
+            return self.fail("INTEGRITY_ERROR", id, "", "createSurface: the surface " + json_string(id) + " exists (delete it first)")
+        var cat = j.text(j.get(c, "catalogId"))
+        if not self.speaks(cat):
+            return self.fail("VALIDATION_FAILED", id, "/createSurface/catalogId",
+                             "the catalog " + json_string(cat) + " isn't supported (this renderer speaks " + BASIC_CATALOG + ")")
+        var slot = len(self.surfaces)
+        for k in range(len(self.surfaces)):  # (a deleted surface's messages are free again)
+            if self.surfaces[k].deleted:
+                slot = k
+                break
+        if slot >= MAX_SURFACES:
+            return self.fail("SURFACE_LIMIT", id, "", "more than " + String(MAX_SURFACES) + " surfaces at once")
+        var s = A2Surface(id, cat, slot)
+        s.send_data = j.flag(j.get(c, "sendDataModel"))
+        s.via = via
+        s.after = after
+        var dm = j.get(c, "dataModel")
+        if dm >= 0:
+            if j.kind(dm) != J_OBJECT:
+                return self.fail("VALIDATION_FAILED", id, "/createSurface/dataModel", "the data model must be an object")
+            try:
+                s.data = JDoc.of(j, dm)
+            except e:
+                return self.fail("VALIDATION_FAILED", id, "/createSurface/dataModel", String(e))
+        var empty = GenUi[NoData]("", self.base + slot * MAX_CONTROLS, self.canvas_base + slot * MAX_NODES)
+        if slot == len(self.surfaces):
+            self.surfaces.append(s^)
+            self.uis.append(empty^)
+        else:
+            self.surfaces[slot] = s^
+            self.uis[slot] = empty^
+        var comps = j.get(c, "components")
+        if comps >= 0:
+            var why = self.upsert(slot, j, comps, "/createSurface/components")
+            if why != "":
+                return why
+        self.render(slot)
+        return self.surfaces[slot].problem
+
+    def speaks(self, catalog: String) -> Bool:
+        for ref c in self.catalogs:
+            if c == catalog:
+                return True
+        return False
+
+    def upsert(mut self, k: Int, j: Json, list: Int, where: String) -> String:
+        """Components added or replaced on surface k (each checked: an id, a basic-catalog component, its catalog)."""
+        var id = self.surfaces[k].id
+        if j.kind(list) != J_ARRAY:
+            return self.fail("VALIDATION_FAILED", id, where, "components must be a list")
+        for i in range(j.size(list)):
+            var c = j.at(list, i)
+            var at = where + "/" + String(i)
+            var cid = j.text(j.get(c, "id"))
+            if j.kind(c) != J_OBJECT or cid.byte_length() == 0:
+                return self.fail("VALIDATION_FAILED", id, at + "/id", "a component without its id")
+            var cat = _key(j, c, "catalogId")
+            if cat >= 0 and not self.speaks(j.text(cat)):
+                return self.fail("VALIDATION_FAILED", id, at + "/@catalogId", "the catalog " + json_string(j.text(cat)) + " isn't supported")
+            var name = j.text(j.get(c, "component"))
+            if not basic_component(name):
+                return self.fail("VALIDATION_FAILED", id, at + "/component", "unknown component " + json_string(name) + " (not in the basic catalog)")
+            if cid not in self.surfaces[k].comps:
+                if len(self.surfaces[k].order) >= MAX_COMPONENTS:
+                    return self.fail("VALIDATION_FAILED", id, at, "more than " + String(MAX_COMPONENTS) + " components")
+                self.surfaces[k].order.append(cid)
+            self.surfaces[k].comps[cid] = j.dump(c)
+        return ""
+
+    def update_components(mut self, j: Json, u: Int) -> String:
+        var sid = j.text(j.get(u, "surfaceId"))
+        var k = self.find(sid)
+        if k < 0:
+            return self.fail("SURFACE_NOT_FOUND", sid, "", "updateComponents: no surface " + json_string(sid))
+        var why = self.upsert(k, j, j.get(u, "components"), "/updateComponents/components")
+        if why != "":
+            return why
+        self.render(k)
+        return self.surfaces[k].problem
+
+    def update_data(mut self, j: Json, d: Int) -> String:
+        var sid = j.text(j.get(d, "surfaceId"))
+        var k = self.find(sid)
+        if k < 0:
+            return self.fail("SURFACE_NOT_FOUND", sid, "", "updateDataModel: no surface " + json_string(sid))
+        var pn = j.get(d, "path")
+        var path = j.text(pn) if pn >= 0 else String("/")
+        if path == "/":
+            path = ""
+        var v = j.get(d, "value")
+        try:
+            if v < 0 or j.kind(v) == J_NULL:  # (no value, or null: the key goes)
+                if path == "":
+                    self.surfaces[k].data = JDoc.parse("{}")
+                elif self.surfaces[k].data.find(path) >= 0:
+                    self.surfaces[k].data.patch('[{"op":"remove","path":' + json_string(path) + "}]")
+            elif path == "":
+                if j.kind(v) != J_OBJECT:
+                    return self.fail("VALIDATION_FAILED", sid, "/updateDataModel/value", "the data model's root must be an object")
+                self.surfaces[k].data = JDoc.of(j, v)
+            else:
+                try:
+                    self.surfaces[k].data.set(path, j.dump(v))
+                except:  # (an index one past a list's end, or "-": the item is added, as JSON Patch's add does)
+                    self.surfaces[k].data.patch('[{"op":"add","path":' + json_string(path) + ',"value":' + j.dump(v) + "}]")
+        except e:
+            return self.fail("VALIDATION_FAILED", sid, "/updateDataModel/path", "updateDataModel " + json_string(path) + ": " + String(e))
+        self.render(k)
+        return self.surfaces[k].problem
+
+    def render(mut self, k: Int):
+        """Surface k translated and handed to genui again (what the person had open, a tab or a section, stays)."""
+        self.version += 1
+        var slot = self.surfaces[k].slot
+        var base = self.base + slot * MAX_CONTROLS
+        var canvases = self.canvas_base + slot * MAX_NODES
+        if "root" not in self.surfaces[k].comps:  # (nothing shows until there's a root: a card loading)
+            self.surfaces[k].problem = ""
+            self.surfaces[k].shown = 0
+            self.uis[k] = GenUi[NoData]('{"ui":{"component":"Card","children":[{"component":"Skeleton","lines":2}]}}', base, canvases)
+            return
+        var args = self.surfaces[k].translate()
+        self.surfaces[k].ui_json = args
+        var fresh = GenUi[NoData](args, base, canvases, tagged=True)
+        var why = fresh.problem.copy()
+        if self.surfaces[k].cycle != "":
+            why = "the component " + json_string(self.surfaces[k].cycle) + " is inside itself"
+        if why != "" and why != self.surfaces[k].problem:
+            var sid = self.surfaces[k].id.copy()
+            _ = self.fail("VALIDATION_FAILED", sid, "/updateComponents", why)
+        self.surfaces[k].problem = why
+        if why == "":
+            self.surfaces[k].most = max(self.surfaces[k].most, self.surfaces[k].shown)
+            if len(fresh.controls) == len(self.uis[k].controls):
+                fresh.picks = self.uis[k].picks.copy()
+        self.uis[k] = fresh^
+
+    # ---- AG-UI activities (CopilotKit 2.0's way, D-10605) ----
+
+    def activity(mut self, kind: String, id: String, content: String, after: Int) -> Int:
+        """An ACTIVITY_SNAPSHOT's content (or an ACTIVITY_DELTA's appended operations, as {"operations": [...]}) of an A2UI
+        activity: the operations not applied yet from that activity message, applied in order. How many were refused."""
+        var refused = 0
+        try:
+            var j = Json.parse(content)
+            var ops = j.get(0, "operations")
+            if ops < 0:
+                ops = j.get(0, "a2ui_operations")
+            var done = self.activities.get(id, 0)
+            for i in range(done, j.size(ops)):
+                if self.apply_json(j, j.at(ops, i), kind, after) != "":
+                    refused += 1
+            self.activities[id] = max(done, j.size(ops))
+        except:
+            refused += 1
+        return refused
+
+    def delta(mut self, kind: String, id: String, patch: String, after: Int) -> Int:
+        """An ACTIVITY_DELTA's JSON Patch: each `add` to /operations/- (or /a2ui_operations/-) applied; the rest (status,
+        rejected) only noted. How many were refused."""
+        var refused = 0
+        try:
+            var j = Json.parse(patch)
+            for i in range(j.size(0)):
+                var op = j.at(0, i)
+                var path = j.text(j.get(op, "path"))
+                if j.text(j.get(op, "op")) == "add" and (path == "/operations/-" or path == "/a2ui_operations/-"):
+                    if self.apply_json(j, j.get(op, "value"), kind, after) != "":
+                        refused += 1
+                    self.activities[id] = self.activities.get(id, 0) + 1
+        except:
+            refused += 1
+        return refused
+
+    # ---- what the person does ----
+
+    def surface_of(self, message: Int) -> Int:
+        var slot = (message - self.base) // MAX_CONTROLS
+        for k in range(len(self.surfaces)):
+            if self.surfaces[k].slot == slot and not self.surfaces[k].deleted:
+                return k
+        return -1
+
+    def handle(mut self, e: Event) -> String:
+        """A control on a surface was used: an input's edit goes into the data model (and the surface re-renders); a button's
+        action comes back as the client event JSON ("" for anything else)."""
+        var k = self.surface_of(e.message)
+        if k < 0:
+            return ""
+        var act = self.uis[k].handle(e, self.surfaces[k].shown_state, self.font)
+        if act.kind == ACT_STATE and act.bind.startswith("/v/i"):
+            try:
+                var i = atol(String(act.bind[byte = 4 :]))
+                if self.surfaces[k].edit(Int(i), act.value):
+                    self.render(k)
+            except:
+                pass
+            self.version += 1
+            return ""
+        if act.kind == ACT_ACTION and act.action.startswith("a2ui_"):
+            try:
+                var i = Int(atol(String(act.action[byte = 5 :])))
+                var ev = self.surfaces[k].event(i)
+                if ev == "":
+                    self.log.append("A2UI: a local function call (not run here)")
+                return ev
+            except:
+                return ""
+        self.version += 1
+        return ""
+
+    def press(mut self, surface: String, component: String) -> String:
+        """The client event of the button `component` on `surface` as a click would send it (tests; "" when not shown)."""
+        var k = self.find(surface)
+        if k < 0:
+            return ""
+        for i in range(len(self.surfaces[k].acts)):
+            if self.surfaces[k].acts[i].comp == component:
+                return self.surfaces[k].event(i)
+        return ""
+
+    def label_for(self, event_json: String) -> String:
+        """The words of the button an event came from."""
+        try:
+            var j = Json.parse(event_json)
+            var a = j.get(0, "action")
+            var k = self.find(j.text(j.get(a, "surfaceId")))
+            if k < 0:
+                return ""
+            for i in range(len(self.surfaces[k].acts)):
+                if self.surfaces[k].acts[i].comp == j.text(j.get(a, "sourceComponentId")):
+                    return self.surfaces[k].label_of(i)
+        except:
+            pass
+        return ""
+
+    def data_models(self) -> String:
+        """A2UI's a2uiRendererDataModel for the surfaces made with sendDataModel ("" when none)."""
+        var parts = String("")
+        for ref s in self.surfaces:
+            if s.send_data and not s.deleted:
+                parts += ("," if parts.byte_length() > 0 else "") + json_string(s.id) + ":" + s.data.dump()
+        if parts.byte_length() == 0:
+            return ""
+        return '{"version":"1.0","surfaces":{' + parts + "}}"
+
+    def legacy(self, event_json: String) -> Bool:
+        """The event's surface came by the older `a2ui-surface` activity (its agent reads forwardedProps.a2uiAction)."""
+        try:
+            var j = Json.parse(event_json)
+            var k = self.find(j.text(j.get(j.get(0, "action"), "surfaceId")))
+            return k >= 0 and self.surfaces[k].via == ACTIVITY_LEGACY
+        except:
+            return False
+
+    # ---- the screen ----
+
+    def view(self, k: Int, version: Int = 0) -> View:
+        ref s = self.surfaces[k]
+        if s.problem != "":
+            return Warning([Text("This screen from the agent can't be shown", style=HEADLINE), Text(s.problem, style=CAPTION)]).tag("a2ui:" + s.id)
+        return self.uis[k].view(s.shown_state, version + self.version).tag("a2ui:" + s.id)
+
+    def shown_after(self, after: Int) -> List[Int]:
+        """The live surfaces a chat shows after its `after`-th message, in the order they came."""
+        var out = List[Int]()
+        for k in range(len(self.surfaces)):
+            if not self.surfaces[k].deleted and self.surfaces[k].after == after:
+                out.append(k)
+        return out^
+
+    def draw(mut self, canvas: Int, mut surface: Surface, p: Palette):
+        for k in range(len(self.uis)):
+            if self.uis[k].draws(canvas):
+                self.uis[k].draw(canvas, surface, p, self.surfaces[k].shown_state, self.font)

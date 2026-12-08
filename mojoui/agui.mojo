@@ -18,7 +18,7 @@ from mojoui.http import Http, Request, SseReader
 from mojoui.json import Json, json_string, J_STRING, J_ARRAY, J_OBJECT
 from mojoui.jsonpatch import JDoc
 
-# what handle() saw (one per AG-UI event; EV_OTHER for types this client only counts: RAW, ACTIVITY_*, …)
+# what handle() saw (one per AG-UI event; EV_OTHER for types this client only counts: RAW, …)
 comptime EV_NONE = 0
 comptime EV_RUN_STARTED = 1
 comptime EV_RUN_FINISHED = 2
@@ -39,6 +39,7 @@ comptime EV_OTHER = 16
 comptime EV_BAD = 17  # not an AG-UI event (not JSON, no type)
 comptime EV_STREAM_END = 18  # the HTTP stream ended (ended says how the run went)
 comptime EV_REASONING = 19  # the model's thinking began, grew or ended (a "reasoning" message; reasoning_open)
+comptime EV_ACTIVITY = 20  # an ACTIVITY_SNAPSHOT or ACTIVITY_DELTA (goal 106 M3): activity_type, activity_id, and its content or patch
 
 # the *_CHUNK event open (AG-UI's chunks: only the first names its message or call; the next event of another kind
 # ends it, as @ag-ui/client's transformChunks does)
@@ -151,6 +152,10 @@ struct Agent(Movable):
     var chunk_id: String
     var closed_call: Bool  # the last event also ended a tool call sent as chunks (an implied TOOL_CALL_END: see pending())
     var send_reasoning: Bool  # the thinking goes back with the next run (False: for an agent on an SDK older than REASONING_*)
+    var activity_type: String  # the last ACTIVITY_* event's activityType ("generative-ui-surface": an A2UI surface, mojoui.a2ui)
+    var activity_id: String  # … its messageId
+    var activity_json: String  # … a snapshot's content, or a delta's JSON Patch (as JSON)
+    var activity_delta: Bool  # … True for ACTIVITY_DELTA
 
     def __init__(out self, url: String, piece_msg: Int, end_msg: Int, thread_id: String = "thread-1", tag: Int = 3500):
         self.url = url
@@ -185,6 +190,10 @@ struct Agent(Movable):
         self.chunk_id = ""
         self.closed_call = False
         self.send_reasoning = True
+        self.activity_type = ""
+        self.activity_id = ""
+        self.activity_json = ""
+        self.activity_delta = False
 
     # ---- the app's side ----
 
@@ -639,6 +648,17 @@ struct Agent(Movable):
             if self.reasoning_open == j.text(j.get(0, "messageId")):
                 self.reasoning_open = ""
             return EV_REASONING
+        if t == "ACTIVITY_SNAPSHOT" or t == "ACTIVITY_DELTA":  # (AG-UI activities: what the app renders, never sent back)
+            var delta = t == "ACTIVITY_DELTA"
+            var body = j.get(0, "patch" if delta else "content")
+            if body < 0 or j.text(j.get(0, "messageId")).byte_length() == 0:
+                self.problem = "an activity without its messageId or " + ("patch" if delta else "content")
+                return EV_BAD
+            self.activity_type = j.text(j.get(0, "activityType"))
+            self.activity_id = j.text(j.get(0, "messageId"))
+            self.activity_json = j.dump(body)
+            self.activity_delta = delta
+            return EV_ACTIVITY
         if t == "CUSTOM":
             self.custom_name = j.text(j.get(0, "name"))
             try:

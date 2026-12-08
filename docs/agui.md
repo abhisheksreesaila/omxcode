@@ -195,6 +195,63 @@ the whole schema would be 618,371 bytes; the tools a RunAgentInput carries are 1
 copy 19 ns; registering the 1,000 36 ms. A scripted agent asks describe_components for one component, reads its props
 from the answer and renders it: two runs, both through AgentChat's own event handling.
 
+### A2UI v1.0 (goal 106 M3, mojoui.a2ui, D-10623..D-10630)
+
+Agents written for Google's declarative UI format ([A2UI](https://a2ui.org), v1.0, the version the official repo marks
+current) drive our screens. `A2ui.apply(message)` takes the agent-to-renderer messages (`createSurface`,
+`updateComponents`, `updateDataModel`, `deleteSurface`; `callRendererFunction` is answered with
+`INVALID_FUNCTION_CALL`); each surface is translated into render_ui's JSON and goes through **the same catalog,
+validator and renderer** as the agent's own UI (`GenUi(…, tagged=True)`), so nothing is drawn the catalog couldn't draw.
+In a chat (`AgentChat`): surfaces arrive as AG-UI activities, the way CopilotKit 2.0's runtime sends them
+(`ACTIVITY_SNAPSHOT` / `ACTIVITY_DELTA`, activity type `generative-ui-surface`, operations appended at `/operations/-`;
+the older `a2ui-surface` with `a2ui_operations` too), and sit in the transcript where they arrived. `chat.speak_a2ui()`
+puts CopilotKit's envelope in every run's `forwardedProps.copilotkit.ui` (A2UI renderer capabilities: the basic
+catalog's id). A button's action goes back as CopilotKit sends it: a visible user message (its `buildActionMessageText`
+words) and the A2UI client event `{"version":"1.0","action":{name, surfaceId, sourceComponentId, timestamp, context}}`
+in `forwardedProps.copilotkit.ui.metadata.extensions.copilotkit_action` (plus `forwardedProps.a2uiAction.userAction`
+for an `a2ui-surface`, and `a2uiRendererDataModel` for surfaces made with `sendDataModel`).
+
+| Basic catalog | Ours | Notes |
+|---|---|---|
+| Text | Text / Markdown | `# ` headings → title or headline style; `**`, lists, code, line breaks → Markdown; `caption` → caption |
+| Row, Column, List | HStack, VStack | a Row's `justify` (end, center, spaceBetween/Around/Evenly) → Spacers; `align`, `weight` ignored |
+| Card | Card | its `child` |
+| Tabs | Tabs | up to 8; one tab → its title over its child |
+| Modal | Disclosure | titled with the trigger's words: a section that opens in place, not a dialog |
+| Divider | Divider | `axis: vertical` drawn horizontal |
+| Icon | Icon | the 59 Material names → the nearest of the hosts' Lucide icons (some approximate: mail → file-text, volume → mic) |
+| Image, Video, AudioPlayer | an Icon and a caption (HStack) | **nothing is fetched from URLs**; the description (or the kind) is shown |
+| Button | Button | label = the first Text in its child, icon = the first Icon; `primary` → prominent |
+| TextField | TextField / TextArea | `longText` → TextArea; `number` writes a number back; `obscured` isn't hidden (genui has no secure field) |
+| CheckBox | Checkbox | |
+| ChoicePicker | Radio, Segmented (`chips`), Dropdown (> 8), or Checkboxes (`multipleSelection`) | the value stays A2UI's list of strings |
+| Slider | Slider | `steps` → step size |
+| DateTimeInput | DatePicker (date) / TextField (time only) | a date edit keeps the value's time part |
+
+Bindings: `{"@path"}` (absolute, or relative inside a template), `{"@call"}` with the basic functions (`formatString`
+with nested `${…}`, `formatNumber`, `formatCurrency`, `formatDate` (TR35 tokens, shown as written: no zone
+conversion), `pluralize` (English rules), `required`, `email`, `length`, `numeric`, `and`, `or`, `not`, `@index`), child
+templates `{componentId, path}` (up to 40 items), two-way inputs (an edit writes the data model and re-renders).
+`updateDataModel` replaces at a pointer, adds past a list's end, removes on a missing or null value.
+Refused, as the spec says, with its error message for the agent (`A2ui.errors`, sent in the next run's envelope as
+`omx_a2ui_errors`): a catalog other than the basic one (surface or component, both `@catalogId` and `catalogId`
+spellings: D-10604), a component outside the basic catalog, a second `createSurface` (`INTEGRITY_ERROR`), a version other
+than 1.0, a component inside itself. A missing child shows as a placeholder; nothing shows until `root` exists.
+
+**Not supported (yet):** `@checks` are read but not enforced (no validation messages, a failing Button isn't disabled:
+genui has no disabled state); the `regex` function (the A2UI regex dialect) answers null; `openUrl` and other local
+function-call actions aren't run; renderer functions the agent calls are refused; inline catalogs and other catalogs
+(CopilotKit's own `copilotkit/standard@1` included: its agents must target the basic catalog); `weight`, `align`,
+`Image.fit`, vertical dividers; the markdown transport (`a2ui` fences in text). Mac and Android: the code is host-free
+but only GTK and the web ran it.
+
+Proof: `tests/test_a2ui.mojo` renders all 44 official samples in `tests/fixtures/a2ui` (every v1.0 basic-catalog
+gallery example and the spec's contact-form stream, byte for byte from the A2UI repo at a pinned commit:
+`SOURCE.md`, `scripts/a2ui_fixtures.py`) with no refusal, and checks binding, edits, the click's event, deletion,
+refusals and the AG-UI round trip; `docs/goals/106/gui.py M3` runs `examples/agenta2ui` against the scripted agent's
+`a2ui` scenario on GTK and the web (the official account-balance sample; "Refresh" sends an `updateDataModel` and the
+balance on screen changes; Pay Bill's event validates against the official client-to-server schema).
+
 ## Benchmark (goal 48 M5: the same stream into omxcode and CopilotKit)
 
 Written by `pixi run python scripts/agui_bench.py` from docs/goals/48/bench.json (2026-11-04 16:57, median of 3 runs,

@@ -9,7 +9,14 @@
 #   chat.suggest("Show me sales as a chart")
 #   App: requests() → chat.requests(); update(e) → chat.update(e); view() → chat.view(); draw(c, s) → chat.draw(c, s, palette)
 #
-# Messages: base … base + 9_999 are the chat's own; its screens use base + 10_000 … (Screens: 1,000 each).
+# Messages: base … base + 9_999 are the chat's own; its screens use base + 10_000 … (Screens: 1,000 each); then its A2UI
+# surfaces (mojoui.a2ui, 1,000 each).
+#
+# A2UI (goal 106 M3, D-10605): surfaces an agent sends as AG-UI activities (ACTIVITY_SNAPSHOT / ACTIVITY_DELTA of type
+# "generative-ui-surface", CopilotKit 2.0's, or the older "a2ui-surface") are shown in the transcript where they arrived,
+# drawn through the same catalog as render_ui. speak_a2ui() also tells the agent so on every run (CopilotKit's envelope in
+# forwardedProps.copilotkit.ui: the basic catalog's id), and a button's action goes back as CopilotKit sends it: a visible
+# user message and the A2UI action in forwardedProps.copilotkit.ui.metadata.extensions.copilotkit_action.
 
 from mojoui.view import (
     View, Text, Button, TextField, VStack, HStack, Card, Spacer, Scroll, Divider, Icon, Overlay,
@@ -30,8 +37,9 @@ from mojoui.http import Http, Request
 from mojoui.json import Json, json_string, J_ARRAY, J_STRING
 from mojoui.agui import (
     Agent, Tool, LocalAgent, ToolCall, Message, EV_TEXT, EV_TOOL_START, EV_TOOL_ARGS, EV_TOOL_END, EV_TOOL_RESULT, EV_STATE,
-    EV_STREAM_END, EV_CUSTOM, EV_RUN_ERROR, EV_REASONING,
+    EV_STREAM_END, EV_CUSTOM, EV_RUN_ERROR, EV_REASONING, EV_ACTIVITY,
 )
+from mojoui.a2ui import A2ui, ACTIVITY_SURFACE, ACTIVITY_LEGACY, BASIC_CATALOG, MAX_SURFACES, action_message
 from mojoui.genui import schema, ui_schema, describes, Catalog, MAX_CONTROLS, MAX_NODES, DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS
 from mojoui.datahub import Hub, NoData
 from mojoui.album import Album
@@ -164,6 +172,9 @@ struct AgentChat[H: Hub = NoData](Movable):
     var asked_after: Int  # the message count when it came (the card sits there)
     var chosen: String  # the last interrupt's answer ("" none)
     var local: Bool  # run_local is feeding an in-process agent's run: a rerun is its loop's, not an HTTP request
+    var a2ui: A2ui  # the agent's A2UI surfaces (goal 106 M3)
+    var a2ui_on: Bool  # speak_a2ui(): every run carries CopilotKit's generative-UI envelope (the basic catalog)
+    var action: String  # the A2UI action the next run carries ("" none): its client event JSON
 
     def __init__(out self, url: String, base: Int = 20_000, canvas_base: Int = 2000, layout: Int = CHAT_PANEL,
                  title: String = "Assistant", welcome: String = "Ask me anything.", show_url: Bool = False, offer_ui: Bool = True):
@@ -195,6 +206,9 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.asked_after = 0
         self.chosen = ""
         self.local = False
+        self.a2ui = A2ui(base + C_SCREENS + MAX_UIS * MAX_CONTROLS, canvas_base + MAX_UIS * MAX_NODES)
+        self.a2ui_on = False
+        self.action = ""
         if offer_ui:  # (an app that describes the tool its own way offers it itself: RENDER_UI_ABOUT, mojoui.genui.schema())
             self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, schema()))
 
@@ -258,12 +272,62 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.local = True
         for _ in range(MAX_RETRIES + MAX_DESCRIBES + 1):
             self.again = False
+            self.ready_props()
             var events = local.respond(self.agent.local_input())
             self.feed(events)
             if not self.again or self.stopped:
                 break
         self.again = False
         self.local = False
+
+    def speak_a2ui(mut self):
+        """Tells the agent on every run that this chat renders A2UI v1.0's basic catalog (CopilotKit 2.0's envelope,
+        forwardedProps.copilotkit.ui). Surfaces sent as activities are shown either way."""
+        self.a2ui_on = True
+
+    def envelope(self) -> String:
+        """forwardedProps for the next run: CopilotKit 2.0's generative-UI envelope (A2UI v1.0 renderer capabilities: the
+        basic catalog), the A2UI action that started the run if a button did (copilotkit_action; `a2uiAction.userAction`
+        too for a surface that came by the older a2ui-surface activity), the data models of surfaces made with
+        sendDataModel (a2uiRendererDataModel), and A2UI errors this chat raised (omx_a2ui_errors)."""
+        var ext = '{"copilotkit_format":3,"copilotkit_transport":"tool","copilotkit_targets":[{"id":"chat","kind":"chat"}],"copilotkit_surfaces":{},"copilotkit_contextSent":false'
+        if self.action.byte_length() > 0:
+            ext += ',"copilotkit_action":' + self.action
+        var errors = String("")
+        for ref e in self.a2ui.errors:
+            errors += ("," if errors.byte_length() > 0 else "") + e
+        if errors.byte_length() > 0:
+            ext += ',"omx_a2ui_errors":[' + errors + "]"
+        var out = '{"copilotkit":{"ui":{"1.0":{"supportedCatalogIds":[' + json_string(BASIC_CATALOG) + ']},"metadata":{"extensions":' + ext + "}}}}}"
+        var data = self.a2ui.data_models()
+        if data.byte_length() > 0:
+            out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiRendererDataModel":' + data + "}"
+        if self.action.byte_length() > 0 and self.a2ui.legacy(self.action):
+            try:
+                var j = Json.parse(self.action)
+                out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiAction":{"userAction":' + j.dump(j.get(0, "action")) + "}}"
+            except:
+                pass
+        return out^
+
+    def ready_props(mut self):
+        """The next run's forwardedProps, when A2UI is spoken (an interrupt's resume, already set, goes alone)."""
+        if (self.a2ui_on or self.action.byte_length() > 0) and self.agent.forwarded.byte_length() == 0:
+            self.agent.forwarded = self.envelope()
+            self.action = ""
+            _ = self.a2ui.take_errors()
+
+    def act(mut self, event_json: String):
+        """A button on an A2UI surface was used: a visible user message (CopilotKit's words for it) and the action itself
+        in the run's forwardedProps, then the agent runs. Dropped while a run is going (a double click), as CopilotKit does."""
+        if self.agent.running:
+            return
+        for c in self.agent.pending():
+            self.agent.answer(c.id, '{"decision":"dismissed"}' if self.asks_first(c.name) else '{"shown":true}')
+        self.agent.say(action_message(event_json, self.a2ui.label_for(event_json)))
+        self.screens.reset()
+        self.action = event_json
+        self.run()
 
     def suggest(mut self, text: String):
         """A suggestion chip the chat offers (the first 20)."""
@@ -329,10 +393,12 @@ struct AgentChat[H: Hub = NoData](Movable):
     # ---- what happens ----
 
     def owns(self, message: Int) -> Bool:
-        return message >= self.base and message < self.base + C_SCREENS + MAX_UIS * MAX_CONTROLS
+        return message >= self.base and message < self.base + C_SCREENS + MAX_UIS * MAX_CONTROLS + MAX_SURFACES * MAX_CONTROLS
 
     def run(mut self):
         self.stopped = False
+        if not self.agent.running:
+            self.ready_props()
         if not self.agent.run(self.http):
             self.again = True
 
@@ -483,6 +549,13 @@ struct AgentChat[H: Hub = NoData](Movable):
                     self.again = True
             elif what == EV_STATE:
                 self.version += 1
+            elif what == EV_ACTIVITY and (self.agent.activity_type == ACTIVITY_SURFACE or self.agent.activity_type == ACTIVITY_LEGACY):
+                var at = len(self.agent.messages)
+                if self.agent.activity_delta:
+                    _ = self.a2ui.delta(self.agent.activity_type, self.agent.activity_id, self.agent.activity_json, at)
+                else:
+                    _ = self.a2ui.activity(self.agent.activity_type, self.agent.activity_id, self.agent.activity_json, at)
+                self.version += 1
             elif what == EV_CUSTOM and (self.agent.custom_name == "interrupt" or self.agent.custom_name == "on_interrupt"):
                 var value = self.agent.custom_value.copy()
                 self.ask(value)
@@ -504,10 +577,16 @@ struct AgentChat[H: Hub = NoData](Movable):
             self.version += 1
             if self.screens.handle(e, self.agent):
                 self.run()
+        elif self.a2ui.owns(e.message):
+            self.version += 1
+            var ev = self.a2ui.handle(e)
+            if ev.byte_length() > 0:
+                self.act(ev)
         return True
 
     def draw(mut self, canvas: Int, mut surface: Surface, p: Palette):
         self.screens.draw(canvas, surface, p, self.agent.state)
+        self.a2ui.draw(canvas, surface, p)
 
     # ---- the screen ----
 
@@ -691,6 +770,8 @@ struct AgentChat[H: Hub = NoData](Movable):
         for i in range(n):
             if self.agent.messages[i].role == "assistant":
                 last_reply = i
+        for k in self.a2ui.shown_after(0):
+            items.append(self.a2ui.view(k, self.version).arrive())
         for i in range(n):
             ref m = self.agent.messages[i]
             if m.role == "user":
@@ -701,9 +782,10 @@ struct AgentChat[H: Hub = NoData](Movable):
                 if m.content.byte_length() > 0:
                     items.append(self.reasoning_view(i).arrive())
             elif m.role == "assistant":
-                if m.content.byte_length() == 0 and len(m.calls) == 0 and len(self.screens.of_message(m.id)) == 0:
-                    continue
-                items.append(self.reply_view(i, i == last_reply).arrive())
+                if m.content.byte_length() > 0 or len(m.calls) > 0 or len(self.screens.of_message(m.id)) > 0:
+                    items.append(self.reply_view(i, i == last_reply).arrive())
+            for k in self.a2ui.shown_after(i + 1):  # (an A2UI surface, where it arrived)
+                items.append(self.a2ui.view(k, self.version).arrive())
             if i == self.asked_after - 1 and self.chosen.byte_length() > 0:  # (an interrupt answered: what was chosen, where it was asked)
                 items.append(HStack(Spacer(), Chip("You chose " + self.chosen, 1), spacing=0).fill())
         var waiting = self.agent.running  # (until the agent has said or started something since the question)

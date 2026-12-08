@@ -175,9 +175,11 @@ def settle(page):
 
 def step(page, s):
     verb, _, rest = s.partition(":")
-    if verb == "say":  # say:TAG: what the view tagged TAG says now (its tooltip: a drawn view's words), mid-run
-        el = page.locator(f"[data-tag={rest}]").first
-        return f"SAYS: {rest} = " + (el.get_attribute("data-tip") or "")
+    if verb == "say":  # say:TAG: what the view tagged TAG says now (its tooltip: a drawn view's words; else its words, as GTK's step), mid-run
+        el = page.locator(f'[data-tag="{rest}"]').first
+        if not el.count():
+            return f"TEST: nothing tagged {rest}"
+        return f"SAYS: {rest} = " + (el.get_attribute("data-tip") or el.inner_text().strip())
     if verb == "hold" and not page.locator("[data-kind=button]").filter(has_text=exact(rest.partition("=")[0])).count():
         # hold:<card>=ms: a press on the Board card titled <card> (its headline), held still that long and left pressed
         # (release: lets go), as GTK's step does
