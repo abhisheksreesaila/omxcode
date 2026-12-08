@@ -20,7 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
-CHROMIUM = "/usr/bin/chromium"
+CHROMIUM = "/usr/bin/chromium" if os.path.exists("/usr/bin/chromium") else None  # (None: Playwright's own Chromium, e.g. on the Colab VM: D-10611)
 
 DUMP = """() => { const mojouiRect = e => {  // (a view whose parts join its row, display: contents, has no box: its parts' union is)
   if (getComputedStyle(e).display !== 'contents') return e.getBoundingClientRect();

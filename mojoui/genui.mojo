@@ -514,7 +514,7 @@ struct OwnComponent(Copyable, Movable):
 
 
 def is_component_name(s: String) -> Bool:
-    """An upper-case letter, then 2 to 39 letters or digits (PriceTag, Gauge2)."""
+    """An upper-case letter, then 2 to 39 letters or digits (Badge, Dial2)."""
     var b = s.as_bytes()
     if len(b) < 3 or len(b) > 40 or b[0] < 65 or b[0] > 90:
         return False
@@ -545,6 +545,14 @@ def slots_in(s: String) -> List[String]:
             break
         out.append(String(s[byte = i + 2 : j]))
         at = j + 1
+    return out^
+
+
+def _repeat(item: String, n: Int) -> String:
+    """`item` n times, comma-separated."""
+    var out = String("")
+    for i in range(n):
+        out += ("," if i > 0 else "") + item
     return out^
 
 
@@ -583,13 +591,13 @@ def sample_value(p: Prop) -> String:
             elif f.kind == P_BOOL:
                 v = "true"
             elif f.kind == P_TEXTS:
-                v = "[" + ",".join(List[String](length=f.low, fill='"x"')) + "]"
+                v = "[" + _repeat('"x"', f.low) + "]"
             elif f.kind == P_ITEMS:
-                v = "[" + ",".join(List[String](length=f.low, fill="{" + json_string(f.choices[0]) + ':"x"}' if len(f.choices) > 0 else "{}")) + "]"
+                v = "[" + _repeat("{" + json_string(f.choices[0]) + ':"x"}' if len(f.choices) > 0 else String("{}"), f.low) + "]"
             one += ("," if not first else "") + json_string(f.name) + ":" + v
             first = False
         one += "}"
-        return "[" + ",".join(List[String](length=p.low, fill=one)) + "]"
+        return "[" + _repeat(one, p.low) + "]"
     return "[]"  # (numbers, rows, points: an empty list)
 
 
@@ -870,9 +878,10 @@ def prop_schema(p: Prop) -> String:
     return '{"type":"array","maxItems":' + String(p.limit) + ',"items":{"$ref":"#/$defs/node"}' + about + "}"
 
 
-def schema() -> String:
-    """The JSON Schema (2020-12) of render_ui's arguments: {"ui": node}, a node being one catalogued component."""
-    var specs = catalog()
+def schema(kit: Catalog = Catalog()) -> String:
+    """The JSON Schema (2020-12) of render_ui's arguments: {"ui": node}, a node being one catalogued component (the
+    built-ins and the app's own in `kit`)."""
+    var specs = kit.specs()
     var refs = String("[")
     var comps = String("{")
     for i in range(len(specs)):
@@ -1101,12 +1110,27 @@ def check_prop(j: Json, v: Int, p: Prop, where: String, comp: String) raises:
             raise Error(bad + " must be a list of at most " + String(p.limit) + " components")
 
 
-def walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut count: Int) raises:
-    if depth > MAX_DEPTH:
+def walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut count: Int, filled: Bool = False) raises:
+    """Node n checked against `specs` (raises why not). `filled`: a tree whose composed components were filled in
+    (filled_in): their roots carry OWN_KEY, and a refusal inside one names the composed component."""
+    if filled and j.kind(n) == J_OBJECT and j.get(n, OWN_KEY) >= 0:
+        try:
+            _walk(j, n, depth, where, specs, count, filled)
+        except e:
+            var why = String(e)
+            if why.find("'s template can't show") >= 0:
+                raise Error(why)
+            raise Error("bad prop: " + where + ": " + j.text(j.get(n, OWN_KEY)) + "'s template can't show these props (" + why + ")")
+        return
+    _walk(j, n, depth, where, specs, count, filled)
+
+
+def _walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut count: Int, filled: Bool) raises:
+    if depth > (MAX_DEPTH * 2 if filled else MAX_DEPTH):
         raise Error("too deep: " + where + " nests deeper than " + String(MAX_DEPTH) + " levels")
     count += 1
     if count > MAX_NODES:
-        raise Error("too big: more than " + String(MAX_NODES) + " components")
+        raise Error("too big: more than " + String(MAX_NODES) + " components" + (" once the app's composed components are filled in" if filled else ""))
     if j.kind(n) != J_OBJECT:
         raise Error("bad prop: " + where + " must be a component (an object)")
     var c = j.get(n, "component")
@@ -1122,7 +1146,7 @@ def walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut coun
     ref spec = specs[at]
     for k in range(j.size(n)):
         var key = j.key(n, k)
-        if key == "component":
+        if key == "component" or (filled and key == OWN_KEY):
             continue
         var found = -1
         for i in range(len(spec.props)):
@@ -1147,31 +1171,48 @@ def walk(j: Json, n: Int, depth: Int, where: String, specs: List[Spec], mut coun
             raise Error("bad prop: " + where + ": " + why)
     var ch = j.get(n, "children")
     for i in range(j.size(ch)):
-        walk(j, j.at(ch, i), depth + 1, where + "/children/" + String(i), specs, count)
+        walk(j, j.at(ch, i), depth + 1, where + "/children/" + String(i), specs, count, filled)
 
 
-def validate(args: String) -> String:
+def validate(args: String, kit: Catalog = Catalog()) -> String:
     """Why render_ui's arguments can't be shown ("" when they can): too big, not JSON, not {"ui": node}, an unknown
-    component, a bad prop (unknown, wrong type, out of range, missing), too deep or too many components."""
+    component, a bad prop (unknown, wrong type, out of range, missing), too deep or too many components. `kit`: the
+    app's own components besides the built-ins."""
+    return checked(args, kit)[0]
+
+
+def checked(args: String, kit: Catalog) -> Tuple[String, String]:
+    """(why the arguments can't be shown, "" when they can; the arguments to render: with the app's composed components
+    filled in, the arguments themselves when there are none)."""
     if args.byte_length() > MAX_BYTES:
-        return "too big: the UI is " + String(args.byte_length()) + " bytes (at most " + String(MAX_BYTES) + ")"
+        return ("too big: the UI is " + String(args.byte_length()) + " bytes (at most " + String(MAX_BYTES) + ")", String(""))
     var j: Json
     try:
         j = Json.parse(args)
     except e:
-        return "bad prop: the arguments aren't JSON (" + String(e) + ")"
+        return ("bad prop: the arguments aren't JSON (" + String(e) + ")", String(""))
     if j.kind(0) != J_OBJECT or j.get(0, "ui") < 0:
-        return "bad prop: the arguments must be {\"ui\": a component}"
+        return (String("bad prop: the arguments must be {\"ui\": a component}"), String(""))
     for ki in range(j.size(0)):
         var k = j.key(0, ki)
         if k != "ui":
-            return "bad prop: the arguments have " + json_string(k) + " besides ui"
+            return ("bad prop: the arguments have " + json_string(k) + " besides ui", String(""))
     var count = 0
+    var specs = kit.specs()
     try:
-        walk(j, j.get(0, "ui"), 1, "/ui", catalog(), count)
+        walk(j, j.get(0, "ui"), 1, "/ui", specs, count)
     except e:
-        return String(e)
-    return ""
+        return (String(e), String(""))
+    if not kit.composes():
+        return (String(""), args)
+    try:  # (the composed components filled in, and the result checked against the catalog too)
+        var ui = filled_in(j, j.get(0, "ui"), specs, kit)
+        var f = Json.parse(ui)
+        var filled = 0
+        walk(f, 0, 1, "/ui", specs, filled, True)
+        return (String(""), '{"ui":' + ui + "}")
+    except e:
+        return (String(e), String(""))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1244,7 +1285,7 @@ def pruned(j: Json, n: Int, specs: List[Spec], depth: Int) -> String:
     return out + "}"
 
 
-def partial_ui(args: String) -> String:
+def partial_ui(args: String, kit: Catalog = Catalog()) -> String:
     """render_ui's arguments so far, as arguments that can be shown now ("" when nothing has arrived worth showing):
     closed (mojoui.partialjson), pruned to what's whole, a Skeleton at the end of each children list still open."""
     var whole = complete(args, "children", SKELETON_NODE)
@@ -1257,7 +1298,7 @@ def partial_ui(args: String) -> String:
         return LOADING_UI
     if j.kind(0) != J_OBJECT or j.get(0, "ui") < 0:
         return LOADING_UI
-    var ui = pruned(j, j.get(0, "ui"), catalog(), 1)
+    var ui = pruned(j, j.get(0, "ui"), kit.specs(), 1)
     return LOADING_UI if ui == SKELETON_NODE else '{"ui":' + ui + "}"
 
 
@@ -1285,6 +1326,7 @@ comptime CV_WORD = 6  # a WordCard's big word, typed in letter by letter
 comptime CV_SIGHT = 7  # a Sight card: the camera's still with its labelled boxes
 comptime CV_TRIP = 8  # a TripMap: tiles from the web, numbered stops, a route; flies to a stop when it is pointed at (goal 77 M3)
 comptime CV_ISO = 9  # an isometric diagram (mojoui.iso)
+comptime CV_OWN = 11  # an app's drawn component (Catalog.add): its own draw()
 comptime CV_TILES = 10  # live tiles (mojoui.livetiles): the centre tiles on a 4x3 grid that glide when the agent patches them (goal 77 M7c)
 
 
@@ -1377,9 +1419,15 @@ struct GenUi[H: Hub = NoData](Movable):
     var tiles: List[LiveTiles]  # per canvas (CV_TILES: its tiles and their motion; carried over a patch, so they glide: carry())
     var tile_ns: List[Int]  # per canvas: now_ns() of its last drawn frame (the tiles' springs step by wall time; 0: start again)
     var tile_resize: List[String]  # per canvas: a grip resize seen during a drag, reported when the drag ends
+    var kit: Catalog  # the app's own components (goal 106 M1): composed ones are filled in in `json`, drawn ones draw here
+    var given: String  # the arguments as sent (args(): what a patch applies to, before composed components are filled in)
 
-    def __init__(out self, args: String, base: Int, canvas_base: Int, hub: Self.H = Self.H(), album: Album = Album()):
-        self.problem = validate(args)
+    def __init__(out self, args: String, base: Int, canvas_base: Int, hub: Self.H = Self.H(), album: Album = Album(),
+                 kit: Catalog = Catalog()):
+        var made = checked(args, kit)
+        self.problem = made[0]
+        self.kit = kit.copy()
+        self.given = args
         self.base = base
         self.canvas_base = canvas_base
         self.controls = List[Int]()
@@ -1417,7 +1465,7 @@ struct GenUi[H: Hub = NoData](Movable):
             self.json = Json()
             return
         try:
-            self.json = Json.parse(args)
+            self.json = Json.parse(made[1])
         except:
             self.json = Json()
             self.problem = "bad prop: not JSON"
@@ -1432,6 +1480,8 @@ struct GenUi[H: Hub = NoData](Movable):
     def summary(self, n: Int = -1) -> String:
         """The components as a short outline: Card(Text,TextField,Button)."""
         var at = self.json.get(0, "ui") if n < 0 else n
+        if self.json.get(at, OWN_KEY) >= 0:  # (a composed component: by its name, not its template)
+            return self.json.text(self.json.get(at, OWN_KEY))
         var out = self.json.text(self.json.get(at, "component"))
         var ch = self.json.get(at, "children")
         if self.json.size(ch) > 0:
@@ -1481,7 +1531,7 @@ struct GenUi[H: Hub = NoData](Movable):
             self.roles.append(ROLE_MAIN)
             self.controls.append(n)
             self.roles.append(ROLE_REJECT)
-        var kind = canvas_kind(comp)
+        var kind = CV_OWN if self.kit.drawn_at(comp) >= 0 else canvas_kind(comp)
         if kind >= 0:
             self.canvas_of[n] = len(self.canvases)
             self.canvases.append(n)
@@ -1663,6 +1713,19 @@ struct GenUi[H: Hub = NoData](Movable):
         return (lo, hi, max(self.num(n, "step", 1), 1e-9))
 
     def node(self, n: Int, state: JDoc, version: Int, in_card: Bool) -> View:
+        """Node n as native components; the app's own are tagged OWN_TAG + their name (a drawn one: its view, on its
+        canvas; a composed one: its filled-in template)."""
+        var comp = self.str(n, "component")
+        var d = self.kit.drawn_at(comp)
+        if d >= 0:
+            return self.kit.own[d].view(Props(self.json, n), self.canvas(n), version + self.drawn + self.stamp(n)).tag(OWN_TAG + comp)
+        var shown = self.built_in(n, state, version, in_card)
+        var own = self.json.get(n, OWN_KEY)
+        if own >= 0:
+            return shown^.tag(OWN_TAG + self.json.text(own))
+        return shown^
+
+    def built_in(self, n: Int, state: JDoc, version: Int, in_card: Bool) -> View:
         var comp = self.str(n, "component")
         var v = version + self.drawn
         # layout
@@ -2024,6 +2087,8 @@ struct GenUi[H: Hub = NoData](Movable):
 
     def args(self) -> String:
         """The screen as render_ui arguments again ({"ui": …}): what a patch (Screens.patch) applies to."""
+        if self.kit.composes():  # (as sent: the composed components by name, not filled in)
+            return self.given
         return '{"ui":' + dump(self.json, self.json.get(0, "ui")) + "}"
 
     def pointer_to(self, target: Int) -> String:
@@ -2186,6 +2251,10 @@ struct GenUi[H: Hub = NoData](Movable):
             if self.shown[k] >= 0:
                 ref pic = self.album.pictures[self.shown[k]][]
                 draw_sight(surface, pic.pixels, pic.width, pic.height, self.sight_boxes(n, pic.width, pic.height), font, p)
+        elif kind == CV_OWN:
+            var d = self.kit.drawn_at(self.str(n, "component"))
+            if d >= 0:
+                self.kit.own[d].draw(Props(self.json, n), surface, p, font)
         elif kind == CV_GRID:
             if self.sources[k] >= 0:
                 self.hub.draw_grid(self.sources[k], self.grids[k], surface, font, p)

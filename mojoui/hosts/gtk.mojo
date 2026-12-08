@@ -122,6 +122,49 @@ def ccall[T: RegisterPassable = Int, *A: AnyType](name: String, *args: *A) -> T:
     return f(*args)
 
 
+def toggle_groups() -> Bool:
+    """Has this libadwaita AdwToggleGroup, GNOME's segmented control (1.7 on)? Looked up at run time, so one build links
+    against older ones too (Ubuntu 24.04's 1.5, D-10610): Segmented and Tabs are then linked GtkToggleButtons."""
+    var n = String("adw_toggle_group_new")
+    return external_call["dlsym", Int](RTLD_DEFAULT, n.as_c_string_span()) != 0
+
+
+def seg_set_active(w: Int, index: Int):
+    """A Segmented's (or Tabs') chosen option, either build of it (toggle_groups)."""
+    if toggle_groups():
+        _ = ccall("adw_toggle_group_set_active", w, c_uint(index))
+        return
+    var b = external_call["gtk_widget_get_first_child", Int](w)
+    var j = 0
+    while b != 0:
+        external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1 if j == index else 0))
+        b = external_call["gtk_widget_get_next_sibling", Int](b)
+        j += 1
+
+
+def seg_active(w: Int) -> Int:
+    if toggle_groups():
+        return Int(ccall[c_uint]("adw_toggle_group_get_active", w))
+    var b = external_call["gtk_widget_get_first_child", Int](w)
+    var j = 0
+    while b != 0:
+        if external_call["gtk_toggle_button_get_active", c_int](b) != 0:
+            return j
+        b = external_call["gtk_widget_get_next_sibling", Int](b)
+        j += 1
+    return 0
+
+
+def seg_label(w: Int, index: Int) -> String:
+    if toggle_groups():
+        return c_str(ccall("adw_toggle_get_label", ccall("adw_toggle_group_get_toggle", w, c_uint(index))))
+    var b = external_call["gtk_widget_get_first_child", Int](w)
+    for _ in range(index):
+        if b != 0:
+            b = external_call["gtk_widget_get_next_sibling", Int](b)
+    return c_str(external_call["gtk_button_get_label", Int](b)) if b != 0 else String("")
+
+
 def connect(obj: Int, signal: String, callback: def(Int, Int) thin abi("C"), data: Int):
     var s = signal
     _ = ccall("g_signal_connect_data", obj, s.as_c_string_span(), callback, data, 0, 0)
@@ -2053,16 +2096,33 @@ struct GtkHost[A: App](Movable):
                 external_call["gtk_widget_set_can_target", NoneType](holder, c_int(0))
             w = holder
         elif node.kind == SEGMENTED or node.kind == TABS:
-            w = external_call["adw_toggle_group_new", Int]()  # GNOME's own segmented control
-            for j in range(len(node.options)):
-                var t = external_call["adw_toggle_new", Int]()
-                var label = node.options[j]
-                external_call["adw_toggle_set_label", NoneType](t, label.as_c_string_span())
-                external_call["adw_toggle_group_add", NoneType](w, t)
-            external_call["adw_toggle_group_set_active", NoneType](w, c_uint(node.value))
+            if toggle_groups():
+                w = ccall("adw_toggle_group_new")  # GNOME's own segmented control
+                for j in range(len(node.options)):
+                    var t = ccall("adw_toggle_new")
+                    var label = node.options[j]
+                    _ = ccall("adw_toggle_set_label", t, label.as_c_string_span())
+                    _ = ccall("adw_toggle_group_add", w, t)
+                seg_set_active(w, node.value)
+                connect3(w, "notify::active", on_toggle_group[Self.A], self_addr)
+            else:  # (libadwaita before 1.7: linked toggle buttons, one chosen at a time)
+                w = external_call["gtk_box_new", Int](c_int(HORIZONTAL), c_int(0))
+                add_class(w, "linked")
+                var first = 0
+                for j in range(len(node.options)):
+                    var label = node.options[j]
+                    var b = external_call["gtk_toggle_button_new_with_label", Int](label.as_c_string_span())
+                    if first == 0:
+                        first = b
+                    else:
+                        external_call["gtk_toggle_button_set_group", NoneType](b, first)
+                    external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1 if j == node.value else 0))
+                    set_node(b, i)
+                    set_index(b, j)
+                    connect(b, "toggled", on_seg_button[Self.A], self_addr)
+                    external_call["gtk_box_append", NoneType](w, b)
             if node.kind == TABS:
                 add_class(w, "round")
-            connect3(w, "notify::active", on_toggle_group[Self.A], self_addr)
         elif node.kind == RADIO:
             w = external_call["gtk_box_new", Int](c_int(VERTICAL), c_int(4))
             var first = 0
@@ -3433,7 +3493,7 @@ struct GtkHost[A: App](Movable):
                 var t = p.text
                 external_call["gtk_label_set_text", NoneType](title, t.as_c_string_span())
             elif p.op == SET_VALUE and (kind == SEGMENTED or kind == TABS):
-                external_call["adw_toggle_group_set_active", NoneType](w, c_uint(p.number))
+                seg_set_active(w, p.number)
             elif p.op == SET_VALUE and kind == RADIO:
                 var b = external_call["gtk_widget_get_first_child", Int](w)
                 var j = 0
@@ -8117,7 +8177,14 @@ def on_selected[A: App](dropdown: Int, pspec: Int, host_addr: Int) abi("C"):
 def on_toggle_group[A: App](group: Int, pspec: Int, host_addr: Int) abi("C"):
     if writing():
         return
-    host_at[A](host_addr)[].send_option(get_node(group), Int(external_call["adw_toggle_group_get_active", c_uint](group)), host_addr)
+    host_at[A](host_addr)[].send_option(get_node(group), seg_active(group), host_addr)
+
+
+def on_seg_button[A: App](button: Int, host_addr: Int) abi("C"):
+    """A Segmented's button chosen, when it is built of linked toggle buttons (libadwaita before 1.7: toggle_groups)."""
+    if writing() or external_call["gtk_toggle_button_get_active", c_int](button) == 0:
+        return  # (the button being switched off also fires)
+    host_at[A](host_addr)[].send_option(get_node(button), get_index(button), host_addr)
 
 
 def on_radio[A: App](button: Int, host_addr: Int) abi("C"):
@@ -8609,7 +8676,7 @@ def burst[A: App](host_addr: Int, line: String):
         elif kind == SLIDER:
             external_call["gtk_range_set_value", NoneType](w, Float64(to_int(value)))
         elif kind == SEGMENTED:
-            external_call["adw_toggle_group_set_active", NoneType](w, c_uint(to_int(value)))
+            seg_set_active(w, to_int(value))
         elif kind == RADIO:
             var b = external_call["gtk_widget_get_first_child", Int](w)
             for _ in range(to_int(value)):
@@ -8896,7 +8963,7 @@ def run_step[A: App](host_addr: Int, step: String):
                 b = external_call["gtk_widget_get_next_sibling", Int](b)
             external_call["gtk_check_button_set_active", NoneType](b, c_int(1))
         else:
-            external_call["adw_toggle_group_set_active", NoneType](host[].widgets[i], c_uint(index))
+            seg_set_active(host[].widgets[i], index)
     elif verb == "textarea":
         var kv = split_at(rest, "=")
         var i = find(host[], TEXTAREA, "", to_int(kv[0]))
@@ -10299,9 +10366,7 @@ def report_pass[A: App](host_addr: Int, alerts: Bool):
         elif n.kind == PROGRESS:
             print("PROGRESS: " + String(Int(external_call["gtk_progress_bar_get_fraction", Float64](w) * 100.0 + 0.5)))
         elif n.kind == SEGMENTED or n.kind == TABS:
-            var index = external_call["adw_toggle_group_get_active", c_uint](w)
-            var t = external_call["adw_toggle_group_get_toggle", Int](w, index)
-            print(("SEGMENTED: " if n.kind == SEGMENTED else "TABS: ") + c_str(external_call["adw_toggle_get_label", Int](t)))
+            print(("SEGMENTED: " if n.kind == SEGMENTED else "TABS: ") + seg_label(w, seg_active(w)))
         elif n.kind == RADIO:
             var b = external_call["gtk_widget_get_first_child", Int](w)
             while b != 0:

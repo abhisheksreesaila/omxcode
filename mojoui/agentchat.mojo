@@ -32,7 +32,7 @@ from mojoui.agui import (
     Agent, Tool, LocalAgent, ToolCall, Message, EV_TEXT, EV_TOOL_START, EV_TOOL_ARGS, EV_TOOL_END, EV_TOOL_RESULT, EV_STATE,
     EV_STREAM_END, EV_CUSTOM, EV_RUN_ERROR, EV_REASONING,
 )
-from mojoui.genui import schema, MAX_CONTROLS, MAX_NODES
+from mojoui.genui import schema, Catalog, MAX_CONTROLS, MAX_NODES
 from mojoui.datahub import Hub, NoData
 from mojoui.album import Album
 from mojoui.agentui import Screens, MAX_RETRIES
@@ -207,6 +207,18 @@ struct AgentChat[H: Hub = NoData](Movable):
         what each shows in each run's context, and never sends pixels."""
         self.screens.album = album^
         self.tell()
+
+    def set_catalog(mut self, var kit: Catalog):
+        """The app's own components (mojoui.genui.Catalog: composed from catalog components, or drawn by a Mojo type) on top
+        of the built-ins (goal 106 M1): render_ui's schema lists them from now on (the tool offered already, by the chat or
+        by the app, keeps its description), and the chat validates, previews and renders them like the built-ins."""
+        self.screens.kit = kit^
+        var params = schema(self.screens.kit)
+        for i in range(len(self.agent.tools)):
+            if self.agent.tools[i].name == "render_ui":
+                self.agent.tools[i].parameters = params
+                return
+        self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, params))
 
     def tell(mut self):
         """The run's context: the datasets and pictures the app holds (each only when there are some)."""

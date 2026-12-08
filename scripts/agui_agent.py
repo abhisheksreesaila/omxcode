@@ -222,7 +222,39 @@ def scenario_stubborn(inp, r):
     r.call("render_ui", {"ui": {"component": "Script", "code": "EVIL()"}}, parent=mid)
 
 
-SCENARIOS = {"stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat}
+def offered_components(inp):
+    """The component names render_ui's schema lists in this run (the built-ins and the app's own)."""
+    for t in inp.tools or []:
+        if t.name == "render_ui":
+            return set(((t.parameters or {}).get("$defs") or {}).get("components", {}).keys())
+    return set()
+
+
+def custom_ui():
+    """Goal 106 M1: a trip budget built from the app's own components (examples/agentcustom registers them)."""
+    return {"component": "Card", "title": "Lisbon, three days", "children": [
+        {"component": "Text", "text": "Your passes and how much of the budget they use.", "style": "caption"},
+        {"component": "PriceTag", "name": "Lisbon tram pass", "price": "€6.40", "note": "24 hours, every tram and bus"},
+        {"component": "Gauge", "label": "Budget used", "value": 72, "unit": "%"},
+    ]}
+
+
+def scenario_custom(inp, r):
+    """Uses the app's own components, PriceTag (composed) and Gauge (drawn), only when render_ui's schema offers them."""
+    tool = last_tool(inp)
+    if tool is not None:
+        r.say("Couldn't show it: " + tool.content if "error" in tool.content else "Noted.")
+        return
+    missing = {"PriceTag", "Gauge"} - offered_components(inp)
+    if missing:
+        r.say("This app's catalog has no " + " or ".join(sorted(missing)) + ", so I can't use them.")
+        return
+    mid = r.say("Here is your budget, with the app's own components.", pieces=words("Here is your budget, with the app's own components."))
+    r.call("render_ui", {"ui": custom_ui()}, parent=mid, chunks=6)  # (in pieces: the chat previews it as it streams)
+
+
+SCENARIOS = {"stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat,
+             "custom": scenario_custom}
 
 
 def _goal48():

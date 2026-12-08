@@ -33,7 +33,7 @@ from mojoui.json import Json, J_OBJECT
 from mojoui.tripmap import SHOW_MAP, trip_ui
 from mojoui.explain import EXPLAIN
 from mojoui.iso import explain_ui
-from mojoui.genui import GenUi, ACT_ACTION, MAX_CONTROLS, MAX_NODES, partial_ui, LOADING_UI
+from mojoui.genui import GenUi, Catalog, ACT_ACTION, MAX_CONTROLS, MAX_NODES, partial_ui, LOADING_UI
 from mojoui.datahub import Hub, NoData
 from mojoui.album import Album
 from mojoui.jsonpatch import JDoc
@@ -93,6 +93,7 @@ struct Screens[H: Hub = NoData](Movable):
     var font: Font  # one for every screen's canvases (a Font costs ~1 ms to make)
     var hub: Self.H  # the app's datasets, for screens that name one (goal 48 M5: mojoui.datahub)
     var album: Album  # the app's pictures, for screens that name one (mojoui.album)
+    var kit: Catalog  # the app's own components (goal 106 M1: mojoui.genui.Catalog), for every screen and preview
     var refused: List[String]  # calls adopt() saw refused by an in-process agent (it told its model; nothing is shown)
     var said: List[String]  # what patches and the tiles tool did, for take_log() ("TILES: card=card1 op=promote …")
     var kept_ids: List[String]  # keep(): the app's own tiles on its card, as last sent …
@@ -113,6 +114,7 @@ struct Screens[H: Hub = NoData](Movable):
         self.sizes = List[Int]()
         self.hub = Self.H()
         self.album = Album()
+        self.kit = Catalog()
         self.font = Font()
         self.refused = List[String]()
         self.said = List[String]()
@@ -158,9 +160,9 @@ struct Screens[H: Hub = NoData](Movable):
 
     def preview_of(self, args: String, k: Int) -> GenUi[Self.H]:
         """What has arrived of a screen, drawable (a dataset name still being written: the loading card)."""
-        var ui = GenUi[Self.H](partial_ui(args), self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+        var ui = GenUi[Self.H](partial_ui(args, self.kit), self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
         if ui.problem != "":
-            return GenUi[Self.H](LOADING_UI, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+            return GenUi[Self.H](LOADING_UI, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
         return ui^
 
     def preview(mut self, agent: Agent, tool: String = "render_ui") -> Bool:
@@ -205,7 +207,7 @@ struct Screens[H: Hub = NoData](Movable):
                     if c.id == self.calls[k] and c.done:
                         done = True
             if not done:
-                self.uis[k] = GenUi[Self.H]('{"ui":{"component":"Script"}}', self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+                self.uis[k] = GenUi[Self.H]('{"ui":{"component":"Script"}}', self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
                 self.uis[k].problem = "the agent stopped before this screen was finished"
                 self.live[k] = False
 
@@ -231,7 +233,7 @@ struct Screens[H: Hub = NoData](Movable):
                     self.live[was] = False
                 continue
             var k = was if was >= 0 else len(self.uis)
-            var ui = GenUi[Self.H](c.arguments, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+            var ui = GenUi[Self.H](c.arguments, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
             if ui.problem != "":
                 agent.answer(c.id, '{"error":' + json_string("refused: " + ui.problem) + "}")
                 refused = True
@@ -281,7 +283,7 @@ struct Screens[H: Hub = NoData](Movable):
                     self.refused.append(c.id)
                     continue
                 var k = len(self.uis)
-                var ui = GenUi[Self.H](made if made != "" else card(c.arguments), self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+                var ui = GenUi[Self.H](made if made != "" else card(c.arguments), self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
                 if ui.problem != "":
                     self.refused.append(c.id)
                     continue
@@ -303,7 +305,7 @@ struct Screens[H: Hub = NoData](Movable):
             if len(self.uis) >= self.max:
                 return "there are already " + String(self.max) + " screens"
             k = len(self.uis)
-        var made = GenUi[Self.H](ui_json, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+        var made = GenUi[Self.H](ui_json, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
         if made.problem != "":
             return made.problem
         if k < len(self.uis):
@@ -581,7 +583,7 @@ struct Screens[H: Hub = NoData](Movable):
             doc.patch(patch_json)
         except e:
             return "the patch doesn't apply to " + self.uis[k].card + ": " + String(e)
-        var made = GenUi[Self.H](doc.dump(), self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album)
+        var made = GenUi[Self.H](doc.dump(), self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
         if made.problem != "":
             return made.problem
         made.carry(self.uis[k])

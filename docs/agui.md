@@ -11,7 +11,7 @@ it with generic pieces any app can use; `examples/agentchat` (60 lines) only com
 | `mojoui.http` streams | `Request.stream(END)`: each SSE event is its own Event in `update()`, then the end (docs/http.md) |
 | `mojoui.jsonpatch` | `JDoc`, a JSON document you can change, and RFC 6902 JSON Patch on it (atomic) |
 | `mojoui.agui` | `Agent`: runs the agent, reads every event, keeps the conversation, the shared state and the run's steps, frontend tools, `resume()` for interrupts, `context`; `LocalAgent`: an agent in the app's own process |
-| `mojoui.genui` | the catalog (38 components) → JSON Schema, the validated "UI from data" renderer, `partial_ui` (a screen still streaming, drawable) |
+| `mojoui.genui` | the catalog (38 components, plus the app's own: `Catalog`) → JSON Schema, the validated "UI from data" renderer, `partial_ui` (a screen still streaming, drawable) |
 | `mojoui.partialjson` | `complete()`: JSON still arriving, cut to its last whole value and closed |
 | `mojoui.agentui` | `Screens`: an agent's render_ui calls previewed while they stream, shown or refused (told why), their actions answered |
 | `mojoui.agentchat` | `AgentChat`: the chat any app drops in (panel, sidebar, popup) with everything below |
@@ -144,6 +144,32 @@ An agent builds UI by calling the frontend tool `render_ui` with `{"ui": node}`;
   agent hears the names and what each shows in the run's context, and an unknown name, or a link, is refused.
 - `bind` reads and edits the shared state at a JSON pointer; `action` reports a word back: the first one is render_ui's
   tool result (`{"action": "submit"}`), and the edited state goes with the run.
+
+### The app's own components (goal 106 M1, D-10601, D-10612..D-10617)
+
+An app adds components to the agent's catalog at run time, two ways, and hands the `Catalog` to the chat:
+
+```mojo
+var kit = Catalog()
+kit.compose("PriceTag", "a product with its price as a tag",            # composed: catalog components with slots,
+    [text("name", 60, True), text("price", 20, True), text("note", 120)],    # no drawing code: every host draws it
+    '{"component":"Card","title":"${name}","children":[{"component":"Chip","text":"${price}"},{"component":"Text","text":"${note}"}]}')
+kit.add[Gauge]()                     # drawn: struct Gauge(Drawn) with static spec() -> Spec, view(props, canvas, version) -> View, draw(props, surface, palette, font)
+chat.set_catalog(kit^)               # render_ui's schema lists them; the chat validates, previews and renders them
+```
+
+- `schema(kit)`, `validate(args, kit)`, `partial_ui(args, kit)`, `GenUi(args, …, kit=kit)` and `Screens.kit` all read it;
+  without one they are the built-in catalog, unchanged.
+- A slot that is exactly `"${p}"` takes the prop's value as sent (a `kids()` prop's components splice into a list);
+  `"${p}"` inside text takes its words. A slot whose prop wasn't given drops its key, and the part that then misses a
+  required prop isn't shown. Composed templates may hold controls (a Button's action reaches the agent) and the app's
+  drawn components.
+- Bad props are refused with the component's own reason first (`PriceTag needs "price"`, `Gauge's value must be a number
+  from 0 to 100`), then the filled-in tree against the catalog. A bad template, a taken name or a slot naming no prop
+  raises when it is registered (it is tried with sample props).
+- Each one's view is tagged `own:<Name>` (tests and checkers read its box). Drawn components take no input yet.
+- Example: `examples/agentcustom` with the scripted agent's `custom` scenario; proof `tests/test_genui_custom.mojo`,
+  `docs/goals/106/gui.py M1`. Not yet: the in-process `LlmAgent` still validates against the built-in catalog.
 
 ## Benchmark (goal 48 M5: the same stream into omxcode and CopilotKit)
 
