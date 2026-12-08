@@ -3,9 +3,9 @@
  "machine": "Apple M4, macOS 27.2.1, Bhoomijas-MacBook-Pro",
  "host": "AppKit (mojoui/hosts/appkit.mojo), native arm64 build on the Mac",
  "agent": "scripts/agui_agent.py on this box, reached from the Mac through ssh -R",
- "source_hash": "20f95f1582d1fd7c",
+ "source_hash": "038cca49967c1051",
  "rerun": "pixi run python docs/goals/106/mac.py",
- "when": "2026-12-08 11:08:46",
+ "when": "2026-12-08 14:22:41",
  "apps": {
   "agentstart": {
    "card": true,
@@ -18,20 +18,20 @@
     ]
    },
    "window_pt": [
-    548,
+    900,
     820
    ],
    "transcript": "Plan a day in Lisbon | Here is a day in Lisbon, priced with your app's own PriceTag. | A day in Lisbon | Ride the old tram up, eat on the way, end at the castle. | Tram 28, day pass | €6.40 | Two pastéis de nata | €2.60 | Castle ticket | €15.00",
    "card_words_missing": [],
    "runs": 1,
    "shot": "c2-mac-agentstart.png",
-   "report": "build/mac-ssh/agentstart-20261208-110408",
+   "report": "build/mac-ssh/agentstart-20261208-141758",
    "shot_rects": "c2-mac-agentstart-rects.png"
   },
   "agentcustom": {
    "composed": true,
    "drawn": true,
-   "gauge_ink_share": 0.0363,
+   "gauge_ink_share": 0.0209,
    "components": {
     "PriceTag": "composed",
     "Gauge": "drawn"
@@ -40,18 +40,18 @@
     "PriceTag": [
      44,
      261,
-     515,
+     892,
      84
     ],
     "Gauge": [
      44,
      357,
-     515,
+     892,
      133
     ]
    },
    "window_pt": [
-    603,
+    980,
     820
    ],
    "offered": [
@@ -62,7 +62,7 @@
    "runs": 1,
    "shot": "c2-mac-agentcustom.png",
    "shot_rects": "c2-mac-agentcustom-rects.png",
-   "report": "build/mac-ssh/agentcustom-20261208-110514"
+   "report": "build/mac-ssh/agentcustom-20261208-141905"
   },
   "agenta2ui": {
    "bound_text_changed": true,
@@ -76,7 +76,7 @@
      "name": "pay_bill",
      "surfaceId": "gallery-account-balance",
      "sourceComponentId": "pay_btn",
-     "timestamp": "2026-12-08T19:07:30.147Z",
+     "timestamp": "2026-12-08T22:21:24.432Z",
      "context": {}
     }
    },
@@ -86,13 +86,13 @@
     "gallery-account-balance": [
      28,
      234,
-     401,
+     924,
      159
     ],
     "gallery-account-balance:main_column": [
      44,
      250,
-     369,
+     892,
      127
     ],
     "gallery-account-balance:header": [
@@ -152,19 +152,19 @@
     "g106-extras": [
      28,
      409,
-     401,
+     924,
      164
     ],
     "g106-extras:col": [
      44,
      425,
-     369,
+     892,
      132
     ],
     "g106-extras:pick": [
      44,
      425,
-     369,
+     892,
      54
     ],
     "g106-extras:terms": [
@@ -199,57 +199,57 @@
     ]
    },
    "window_pt": [
-    457,
+    980,
     820
    ],
    "shot": "c2-mac-agenta2ui.png",
    "shot_after_update": "c2-mac-agenta2ui-after.png",
    "shot_rects": "c2-mac-agenta2ui-rects.png",
-   "report": "build/mac-ssh/agenta2ui-20261208-110618"
+   "report": "build/mac-ssh/agenta2ui-20261208-142011"
   },
   "threads": {
    "same_transcript": true,
    "problems": [],
    "before": {
     "threads": [
-     "t41cd1443a27182",
-     "t41ccf1ceb01701"
+     "t427662a615d302",
+     "t4276402c92c501"
     ],
     "transcript": "Budget for three days in Lisbon | Here is your budget, with the app's own components. | Lisbon, three days | Your passes and how much of the budget they use. | Lisbon tram pass | €6.40 | 24 hours, every tram and bus | Budget used | 72%",
-    "report": "build/mac-ssh/agentcustom-20261208-110738"
+    "report": "build/mac-ssh/agentcustom-20261208-142132"
    },
    "after_restart": {
     "threads": [
-     "t41cd1443a27182",
-     "t41ccf1ceb01701"
+     "t427662a615d302",
+     "t4276402c92c501"
     ],
     "transcript": "Budget for three days in Lisbon | Here is your budget, with the app's own components. | Lisbon, three days | Your passes and how much of the budget they use. | Lisbon tram pass | €6.40 | 24 hours, every tram and bus | Budget used | 72%",
-    "other_thread": "Hello there | Hello! This is thread t41ccf1ceb01701; ask me for a budget.",
-    "report": "build/mac-ssh/agentcustom-20261208-110822"
+    "other_thread": "Hello there | Hello! This is thread t4276402c92c501; ask me for a budget.",
+    "report": "build/mac-ssh/agentcustom-20261208-142217"
    },
    "relaunched": "two mac-ssh runs: the app quit after the first (its closing() saves), a new process for the second",
-   "data_folder": "{data}/g106-threads-1796756858",
+   "data_folder": "{data}/g106-threads-1796768492",
    "run_thread_ids": [
-    "t41ccf1ceb01701",
-    "t41cd1443a27182"
+    "t4276402c92c501",
+    "t427662a615d302"
    ],
    "runs": 2,
    "own_rects_pt": {
     "PriceTag": [
      44,
      261,
-     515,
+     892,
      84
     ],
     "Gauge": [
      44,
      357,
-     515,
+     892,
      133
     ]
    },
    "window_pt": [
-    603,
+    980,
     820
    ],
    "shot": "c2-mac-threads.png"

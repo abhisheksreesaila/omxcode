@@ -442,11 +442,18 @@ def c2():
     r = apps_ok(d, "Mac")
     if r:
         return r
+    a2 = d["apps"]["agenta2ui"]
+    div, card = a2.get("divider_rect"), a2.get("card_content_rect")
+    if not div or not card or abs(div[2] - card[2]) > 4:
+        return "FAIL", "Mac: the A2UI card's Divider (%s) isn't as wide as its content (%s)" % (div, card)
     s, bad = evidence("apple-stream.json")  # (the Apple transport streams: AgentChat draws during the run, not at its end)
     if bad:
         return bad[0], "Apple streaming: " + bad[1]
     a = s.get("arrivals_ms", [])
-    if s.get("status") != "PASS" or not all(s.get("checks", {}).values()) or len(a) != s.get("events") or a[-1] - a[0] < (len(a) - 2) * s.get("gap_ms", 0):
+    want = ["every_event_its_own_piece", "first_within_one_gap", "spread_over_the_stream", "status_200", "cancel_returns_soon"]
+    gap = s.get("gap_ms", 0)
+    if (s.get("status") != "PASS" or any(s.get("checks", {}).get(k) is not True for k in want) or len(a) < 4 or len(a) != s.get("events")
+            or not gap or gap <= 0 or a[-1] - a[0] < (len(a) - 2) * gap):
         return "FAIL", "Apple streaming: events didn't arrive as separate, spread pieces (%s)" % a
     return "PASS", "on %s: card, both custom components, A2UI update and click, threads after a restart; the Apple transport streams (%d pieces over %d ms)" % (d["machine"], len(a), a[-1] - a[0])
 
@@ -470,7 +477,7 @@ def c4():
     right = sum(1 for t in tasks if t.get("right") is True)
     base = d.get("baseline_48", {})
     btasks = base.get("tasks", [])
-    if len(btasks) != 20 or not isinstance(base.get("valid"), int) or not isinstance(base.get("right"), int):
+    if len(btasks) != 20 or any("reply" not in t for t in btasks) or type(base.get("valid")) is not int or type(base.get("right")) is not int:
         return "FAIL", "the baseline needs its 20 tasks and integer valid/right counts"
     if base["valid"] != sum(1 for t in btasks if t.get("valid") is True) or base["right"] != sum(1 for t in btasks if t.get("right") is True):
         return "FAIL", "the baseline's counts don't match its tasks"
@@ -509,7 +516,16 @@ def c6():
     if ver not in agui or d.get("written", "@@") not in agui:
         return "FAIL", "docs/agui.md's table isn't regenerated from bench2.json (no %s / its timestamp)" % ver
     shots(d, "C6")
-    mac = "; Mac raced too" if d.get("mac") else "; no Mac race (%s)" % d.get("mac_why", "no reason given")
+    m = d.get("mac")
+    if m:  # (the Mac race rides in the same file: it must be as current as the Linux one, review C2)
+        if m.get("source_hash") != source_hash():
+            return "FAIL", "bench2.json's Mac race is stale (source hash %s, now %s): re-run scripts/agui_bench.py --mac" % (m.get("source_hash"), source_hash())
+        miss = [r for r in ("omxcode-appkit", "omxcode-web", "copilotkit") if not m.get("runners", {}).get(r)]
+        if miss:
+            return "FAIL", "bench2.json's Mac race has no result for " + ", ".join(miss)
+        if m.get("written", "@@") not in agui:
+            return "FAIL", "docs/agui.md's Mac section isn't regenerated from bench2.json (no %s)" % m.get("written")
+    mac = "; Mac raced too" if m else "; no Mac race (%s)" % d.get("mac_why", "no reason given")
     return "PASS", "raced CopilotKit %s on Linux%s" % (ver, mac)
 
 

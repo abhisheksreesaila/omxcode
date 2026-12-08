@@ -774,6 +774,18 @@ def review_checks() raises:
         var ms = Float64(clock_ns() - t0) / 1e6
         print("REGEX BOMB " + bad + ": refused=" + String(refused) + " in " + String(ms) + " ms")
         assert_true(refused and ms < 500, bad + " is refused quickly")
+    # a class's ranges are work too (review C2): many ranges in one class, repeated, stay under 2,000 instructions
+    var ranged = String("[")
+    for k in range(60):
+        ranged += chr(0x4E00 + 4 * k) + "-" + chr(0x4E00 + 4 * k + 1)
+    ranged += "]{40}"
+    var ranged_refused = False
+    try:
+        _ = a2ui_regex(ranged, long)
+    except:
+        ranged_refused = True
+    assert_true(ranged_refused, "60 ranges × 40 repeats is refused by weight, not let through by its instruction count")
+    assert_true(a2ui_regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,24}$", "ana@example.org"), "an ordinary email pattern still runs")
     var cache = RegexCache()
     for _ in range(50):
         _ = a2ui_regex("^\\d{3}-\\d{4}$", "555-0100", cache)

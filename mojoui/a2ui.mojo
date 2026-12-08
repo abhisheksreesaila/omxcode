@@ -300,7 +300,19 @@ def dyn_bool(v: String) -> Bool:
 
 
 comptime REGEX_MAX_PROGRAM = 2000  # A2UI's regex: compiled instructions at most (vendor/json allows 100,000)
-comptime REGEX_MAX_STEPS = 2_000_000  # instructions × text characters at most: the NFA's worst case per check
+comptime REGEX_MAX_STEPS = 2_000_000  # weight × text characters at most: the NFA's worst case per check
+
+
+def regex_weight(re: Regex) -> Int:
+    """The NFA's work per text character, at most: one step per instruction, plus one per range a character class scans
+    (vendor/json tests a code point against a class's ranges one by one; review C2: a class of ~1,000 ranges repeated
+    stayed under an instruction cap while costing ~1,000× per step)."""
+    var w = 0
+    for ref inst in re.prog:
+        w += 1
+        if inst.op == 2 or inst.op == 3:  # (CLASS, NCLASS: vendor/json's _OP_CLASS and _OP_NCLASS)
+            w += Int(inst.b)
+    return w
 comptime REGEX_CACHE = 32  # compiled patterns kept per surface
 
 
@@ -350,7 +362,7 @@ def a2ui_regex_program(pattern: String) -> String:
     to each top-level alternative: `^a|b$` is "starts with a, or ends with b". Per alternative, a leading `^` anchors
     the start and a trailing unescaped `$` (an odd run of backslashes before it escapes it: backslash-dollar is a dollar sign,
     two backslashes then a dollar a backslash at the end) anchors the end; an unanchored side matches anything, so no anchors at all means a
-    match anywhere. Anchors inside a group stay as I-Regexp reads them (an error: the check fails)."""
+    match anywhere. Anchors inside a group stay as I-Regexp reads them: literal `^` and `$` characters (RFC 9485 has no anchors), so `(^a)` matches the text `^a`."""
     var out = String("")
     var alts = _alternatives(pattern)
     for i in range(len(alts)):
@@ -389,8 +401,9 @@ struct RegexCache(Movable):
         self.compiles += 1
         try:
             var re = Regex.compile(a2ui_regex_program(pattern))
-            if len(re.prog) > REGEX_MAX_PROGRAM:
-                raise Error("regex: compiles to " + String(len(re.prog)) + " instructions, more than " + String(REGEX_MAX_PROGRAM))
+            var weight = regex_weight(re)
+            if weight > REGEX_MAX_PROGRAM:
+                raise Error("regex: compiles to a weight of " + String(weight) + " (instructions and class ranges), more than " + String(REGEX_MAX_PROGRAM))
             if len(self.patterns) >= REGEX_CACHE:
                 _ = self.patterns.pop(0)
                 _ = self.compiled.pop(0)
@@ -413,7 +426,7 @@ def a2ui_regex(pattern: String, text: String, mut cache: RegexCache) raises -> B
     if pattern.byte_length() > 512 or text.byte_length() > 10_000:
         raise Error("regex: pattern or text too long")
     var re = cache.get(pattern)
-    if len(re[].prog) * max(1, text.byte_length()) > REGEX_MAX_STEPS:
+    if regex_weight(re[]) * max(1, text.byte_length()) > REGEX_MAX_STEPS:
         raise Error("regex: too much work for this text")
     return re[].full_match(text)
 

@@ -240,6 +240,8 @@ def agenta2ui():
             "bound_before": said[0] if said else None, "bound_after": said[1] if len(said) > 1 else None,
             "event_valid": valid, "event_invalid_why": why, "client_event": events[-1] if events else None,
             "schema": str(schema_file.relative_to(ROOT)), "runs": len(inputs), "rects_pt": boxes, "window_pt": list(size),
+            # (C7 on the Mac: the sample's Divider against its card's content column, as GTK's gui.py reads them)
+            "divider_rect": boxes.get("gallery-account-balance:divider"), "card_content_rect": boxes.get("gallery-account-balance:main_column"),
             "shot": shot, "shot_after_update": after,
             "shot_rects": outline(shot, {k: v for k, v in boxes.items() if k.count(":") == 1}, scale, "agenta2ui"),
             "report": str(report.relative_to(ROOT))}

@@ -1039,7 +1039,8 @@ struct AppKitHost[A: App](Movable):
             if (self.in_row(i) and not sized) or node.value == DIVIDER_VERTICAL:  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
                 # (or Divider(vertical=True) anywhere: it stands up, goal 106 C7)
                 # (a 280 pt line each: four of them made omxplorer's window at least 1,554 pt wide, GitHub's Mac, 2026-10-23)
-                constrain(w, "widthAnchor", Float64(1))
+                if not node.sized_width():  # (an upright line the app gave a width keeps it)
+                    constrain(w, "widthAnchor", Float64(1))
                 if not node.sized_height():  # a control high (the web's .hstack > hr: 28)
                     constrain(w, "heightAnchor", Float64(28))
             else:
@@ -1669,7 +1670,8 @@ struct AppKitHost[A: App](Movable):
                     var nothing = msg(msg(child, "widthAnchor"), "constraintEqualToConstant:", Float64(0))
                     _ = msg(nothing, "setPriority:", Float32(251))
                     _ = msg(nothing, "setActive:", 1)
-                if cn.fills or node.align_items == STRETCH or wrapper or spans:  # stretch across: match the stack minus its insets
+                var rule = vertical and cn.kind == DIVIDER and cn.value != DIVIDER_VERTICAL and not cn.sized_width()  # (a column's line spans it, as GTK's and the web's hr; it stood 280 pt in an A2UI card, goal 106)
+                if cn.fills or node.align_items == STRETCH or wrapper or spans or rule:  # stretch across: match the stack minus its insets
                     var side = "widthAnchor" if vertical else "heightAnchor"
                     var inset = Float64(inset_x if vertical else inset_y)
                     var c2 = msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset)
@@ -2353,6 +2355,19 @@ struct AppKitHost[A: App](Movable):
                 away.append(i)
         self.pin_away = away^
 
+    def remap_pins(mut self, d: Diff):
+        """After a rebuild: the Scrolls the person had scrolled away from keep that, by the nodes the diff kept (a full
+        rebuild keeps none: every pinned Scroll follows its end again). The theme switch's rebuild takes it too (review C2:
+        node numbers from before a shape change matched unrelated nodes)."""
+        if d.partial:
+            var away = List[Int]()
+            for j in range(len(d.kept)):
+                if d.kept[j] >= 0 and d.kept[j] in self.pin_away:
+                    away.append(j)
+            self.pin_away = away^
+        else:
+            self.pin_away = List[Int]()
+
     def follow_ends(mut self):
         """After a change (patches, a rebuild, a new size): each pinned Scroll (a log, a chat's transcript) back at its end,
         as GTK's on_pin_changed does when its content or size changes, unless the person had scrolled away from it
@@ -2419,6 +2434,8 @@ struct AppKitHost[A: App](Movable):
             self.queue_snapshot(self_addr)
             self.rebuilds += 1
             self.show(self_addr)
+            if d.rebuild:  # (new views on the same tick: the scrolled-away Scrolls by the nodes the diff kept, as below)
+                self.remap_pins(d)
             self.follow_ends()
             return
         if d.rebuild or len(d.patches) > 0:
@@ -2431,14 +2448,7 @@ struct AppKitHost[A: App](Movable):
             self.show(self_addr)
             self.prof[PROF_SHOW] += Int(now_ns()) - shown_at
             self.prof[PROF_REBUILDS] += 1
-            if d.partial:  # (the Scrolls the person had scrolled away from keep that, by the nodes the diff kept)
-                var away = List[Int]()
-                for j in range(len(d.kept)):
-                    if d.kept[j] >= 0 and d.kept[j] in self.pin_away:
-                        away.append(j)
-                self.pin_away = away^
-            else:
-                self.pin_away = List[Int]()
+            self.remap_pins(d)
             self.follow_ends()
             return
         var patched_at = Int(now_ns())
