@@ -67,6 +67,16 @@ from mojoui.hosts.objc import (
 )
 
 comptime NODE_BITS = 16
+comptime HOLD_SIZE = Float32(990)  # the window keeps its size over its content's pulls (hugs 740-751, resistance 760; under a table column's 999 and required minimums)
+comptime PROF_POLL = 0  # (MOJOUI_PROFILE: the watch step's per-turn phases) the runtime's poll: update, view, diff
+comptime PROF_SHOW = 1  # a whole rebuild (show)
+comptime PROF_BUILD = 2  # its views made (build)
+comptime PROF_FIT = 3  # its fit_tables and fit_wraps (each lays the content out)
+comptime PROF_PATCH = 4  # patches applied
+comptime PROF_REBUILDS = 5  # how many rebuilds
+comptime PROF_PATCHES = 6  # how many patches
+comptime PROF_N = 8
+comptime HOLD_LIVE = Float32(490)  # while the person drags an edge: under AppKit's drag (510), so the drag moves it
 comptime LINGER_NS = 1_000_000_000  # (D-8060) how long the frame clock keeps ticking with nothing to draw: the next event of a gesture meets a running one
 comptime MASK_SHIFT = 1 << 17  # NSEventModifierFlags
 comptime MASK_OPTION = 1 << 19
@@ -352,6 +362,10 @@ struct AppKitHost[A: App](Movable):
     var pan_frame: CGRect  # its frame when the drag began
     var asked_w: Int  # a size the host itself set (a test's resize:, a window too big for its screen): asked once more after
     var asked_h: Int  # the app lays out to what it got, when the old screen's minimum stopped it short (0: none)
+    var hold_w: Int  # the content view's width and height held at the window's size (HOLD_SIZE; 0: none yet), so a row
+    var hold_h: Int  # hugging its views at 750 can't shrink the window to them (AppKit's window gives way at 500)
+    var live_resize: Bool  # the person is dragging an edge (the holds wait at HOLD_LIVE)
+    var prof: List[Int]  # (MOJOUI_PROFILE=1, the watch: step) a turn's phases in ns: PROF_* below
     var drew_tick_ns: Int  # when the last tick that drew a canvas began (the paced bench's gaps)
     var ticks: Int  # ticks so far (the Mac report logs the first)
     var last_frame: Float64  # the link's last timestamp (seconds)
@@ -367,6 +381,7 @@ struct AppKitHost[A: App](Movable):
     var clip_version: Int  # the Clipboard view's version last copied (unverified on hardware)
     var embed_version: Int  # the WebFrame's version last opened in the browser (unverified on hardware)
     var pinned: List[Int]  # Scroll nodes pinned to their end (follow_ends)
+    var pin_away: List[Int]  # pinned Scrolls the person scrolled away from their end: they don't follow it (note_pins)
     var toast_text: String
     var toast_claimed: Bool
     var has_menubar: Bool  # the screen put its own menus in the system menu bar (D-150)
@@ -469,6 +484,10 @@ struct AppKitHost[A: App](Movable):
         self.resize_pending = False
         self.asked_w = 0
         self.asked_h = 0
+        self.hold_w = 0
+        self.hold_h = 0
+        self.live_resize = False
+        self.prof = List[Int](length=PROF_N, fill=0)
         self.pan_mode = 0
         self.pan_frame = CGRect(0, 0, 0, 0)
         self.last_frame = 0
@@ -487,6 +506,7 @@ struct AppKitHost[A: App](Movable):
         self.clip_version = 0
         self.embed_version = 0
         self.pinned = List[Int]()
+        self.pin_away = List[Int]()
         self.toast_text = ""
         self.toast_claimed = False
         self.has_menubar = False
@@ -2260,8 +2280,12 @@ struct AppKitHost[A: App](Movable):
         if len(self.rt.shown.nodes) >= (1 << NODE_BITS):
             var note = msg(cls("NSTextField"), "labelWithString:", ns_string("Too many items to show (limit 65,535)."))
             _ = msg(self.window, "setContentView:", note)  # no stale controls left to use
+            self.hold_size()
             return
+        var built_at = Int(now_ns())
+        self.pinned = List[Int]()  # (the new screen's pinned Scrolls: build() lists them)
         var root = self.build(0, self_addr)
+        self.prof[PROF_BUILD] += Int(now_ns()) - built_at
         if not self.has_menubar:
             make_menu(msg(cls("NSApplication"), "sharedApplication"), self.rt.app.title())
         if self.toast != 0 and not self.toast_claimed:  # the new screen has no toast: the old one goes
@@ -2289,6 +2313,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(fill, "setPriority:", Float32(490))  # (fills a short screen; a taller one's words hold at 750)
             _ = msg(fill, "setActive:", 1)
             _ = msg(self.window, "setContentView:", page)
+            self.hold_size()
         else:
             var holder = new("NSStackView")  # centres the app's root in the window
             _ = msg(holder, "setOrientation:", 1)
@@ -2296,9 +2321,12 @@ struct AppKitHost[A: App](Movable):
             _ = msg(holder, "setEdgeInsets:", Float64(32), Float64(32), Float64(32), Float64(32))
             _ = msg(holder, "addArrangedSubview:", root)
             _ = msg(self.window, "setContentView:", holder)
+            self.hold_size()
         self.attach_toast()
+        var fit_at = Int(now_ns())
         self.fit_tables()
         self.fit_wraps()
+        self.prof[PROF_FIT] += Int(now_ns()) - fit_at
         self.dash_paths()
         self.start_frames()
         if 0 <= self.focus < len(self.widgets) and self.rt.shown.nodes[self.focus].kind == FIELD:
@@ -2309,18 +2337,40 @@ struct AppKitHost[A: App](Movable):
         self.add_debug_menu(self_addr)
         self.sync_webviews(self_addr)
 
+    def pinned_scroll(self, i: Int) -> Int:
+        """Node i's scroll view when it's a pinned Scroll that's built (0: not one)."""
+        if i < len(self.widgets) and i < len(self.rt.shown.nodes) and self.rt.shown.nodes[i].kind == SCROLL and self.rt.shown.nodes[i].value == 1:
+            return self.widgets[i]
+        return 0
+
+    def note_pins(mut self):
+        """Before a change: the pinned Scrolls the person scrolled away from their end (more than 4 pt, GTK's on_pin_moved)
+        stop following it; back at the end they follow again."""
+        var away = List[Int]()
+        for i in self.pinned:
+            var w = self.pinned_scroll(i)
+            if w != 0 and scroll_from_end(w) > 4.0 and i not in away:
+                away.append(i)
+        self.pin_away = away^
+
     def follow_ends(mut self):
-        """Pinned Scrolls (a log) to their end after a change (its content may have grown). Unlike GTK and the web, it
-        doesn't yet notice the person scrolled up to read (unverified on a Mac)."""
+        """After a change (patches, a rebuild, a new size): each pinned Scroll (a log, a chat's transcript) back at its end,
+        as GTK's on_pin_changed does when its content or size changes, unless the person had scrolled away from it
+        (note_pins). The window is laid out first, once, so the content's new height is known. (It ran before the change
+        once, and a rebuilt Scroll was left at its top: goal 106's Mac race shots showed the transcript's top.)"""
+        var laid = False
         var keep = List[Int]()
         for i in self.pinned:
-            if i < len(self.widgets) and i < len(self.rt.shown.nodes) and self.rt.shown.nodes[i].kind == SCROLL and self.rt.shown.nodes[i].value == 1 and self.widgets[i] != 0:
-                var doc = msg(self.widgets[i], "documentView")
-                if doc != 0:
-                    _ = msg(doc, "layoutSubtreeIfNeeded")
-                    _ = msg(doc, "scrollPoint:", Float64(0), msg[CGRect](doc, "frame").height)  # (the clip counts y from the top)
-                if i not in keep:
-                    keep.append(i)
+            var w = self.pinned_scroll(i)
+            if w == 0 or i in keep:
+                continue
+            keep.append(i)
+            if i in self.pin_away:
+                continue
+            if not laid and self.window != 0:
+                _ = msg(msg(self.window, "contentView"), "layoutSubtreeIfNeeded")
+                laid = True
+            scroll_to_end(w)
         self.pinned = keep^
 
     def copy_if_asked(mut self):
@@ -2362,13 +2412,14 @@ struct AppKitHost[A: App](Movable):
         self.schedule_effects(self_addr)  # (every event comes through here: what it asked for gets its poll)
         self.copy_if_asked()
         self.open_if_asked()
-        self.follow_ends()
+        self.note_pins()  # (followed after the change below: follow_ends)
         if self.window != 0 and self.rt.app.theme().key() != self.theme_key:
             # the theme switched (light/dark, a skin) with or without new views: native views and drawn canvases carry
             # its colours, so the screen is built again (the widgets' views are kept and get the new tokens, D-673)
             self.queue_snapshot(self_addr)
             self.rebuilds += 1
             self.show(self_addr)
+            self.follow_ends()
             return
         if d.rebuild or len(d.patches) > 0:
             self.queue_snapshot(self_addr)
@@ -2376,8 +2427,22 @@ struct AppKitHost[A: App](Movable):
             self.resized_in_place += 1
         elif d.rebuild:
             self.rebuilds += 1
+            var shown_at = Int(now_ns())
             self.show(self_addr)
+            self.prof[PROF_SHOW] += Int(now_ns()) - shown_at
+            self.prof[PROF_REBUILDS] += 1
+            if d.partial:  # (the Scrolls the person had scrolled away from keep that, by the nodes the diff kept)
+                var away = List[Int]()
+                for j in range(len(d.kept)):
+                    if d.kept[j] >= 0 and d.kept[j] in self.pin_away:
+                        away.append(j)
+                self.pin_away = away^
+            else:
+                self.pin_away = List[Int]()
+            self.follow_ends()
             return
+        var patched_at = Int(now_ns())
+        self.prof[PROF_PATCHES] += len(d.patches)
         for p in d.patches:
             var w = self.widgets[p.node]
             var kind = self.rt.shown.nodes[p.node].kind
@@ -2452,6 +2517,9 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(self.widgets[k], "reloadData")
         self.sync_webviews(self_addr)
         self.wake()
+        self.prof[PROF_PATCH] += Int(now_ns()) - patched_at
+        if len(d.patches) > 0 or d.rebuild:
+            self.follow_ends()
 
     def attach_toast(self):
         """The toast floats over the window's content, near its bottom. Attached once the new screen is the content: built
@@ -3088,6 +3156,41 @@ struct AppKitHost[A: App](Movable):
         if mac_at(self.webviews)[].core.state == 1:  # each WebComponent's view, as the host saw it (GTK's WEBVIEW:/WIDGET: lines)
             out += "\n" + webview_report(self.webviews)
         return out^
+
+    def hold_size(mut self):
+        """The window's new content view held at the window's content size (HOLD_SIZE). AppKit lets any constraint above
+        NSLayoutPriorityWindowSizeStayPut (500) resize a window, and a stack hugs its views along its axis at 750 (hug()):
+        a row stretched across the window (root width == the page's clip == the window, required) pulled the window in to
+        its own views, 1,100 pt to 771 at the first layout and to 435 when agentchat's reply came (goal 106's Mac race,
+        agent A's C2 shots). GTK's window keeps the size it was given or dragged to, and only a minimum grows it: so here.
+        Its constants follow every resize (follow_size, from windowDidResize:); a drag relaxes them (live_resize)."""
+        var content = msg(self.window, "contentView")
+        if content == 0:
+            return
+        var b = msg[CGRect](content, "bounds")
+        self.hold_w = msg(msg(content, "widthAnchor"), "constraintEqualToConstant:", b.width)
+        self.hold_h = msg(msg(content, "heightAnchor"), "constraintEqualToConstant:", b.height)
+        for c in [self.hold_w, self.hold_h]:
+            _ = msg(c, "setPriority:", HOLD_LIVE if self.live_resize else HOLD_SIZE)
+            _ = msg(c, "setActive:", 1)
+
+    def follow_size(mut self):
+        """The holds take the window's content size now (windowDidResize:, sent from inside the resize, before the next
+        layout pass reads them: a test's resize:, the zoom button, a window fitted to its screen, the end of a drag)."""
+        if self.hold_w == 0 or self.window == 0:
+            return
+        var b = msg[CGRect](msg(self.window, "contentView"), "bounds")
+        _ = msg(self.hold_w, "setConstant:", b.width)
+        _ = msg(self.hold_h, "setConstant:", b.height)
+
+    def live_resizing(mut self, on: Bool):
+        """A drag of the window's edge began or ended: the holds step under AppKit's drag (510), then hold the new size."""
+        self.live_resize = on
+        if not on:
+            self.follow_size()
+        if self.hold_w != 0:
+            for c in [self.hold_w, self.hold_h]:
+                _ = msg(c, "setPriority:", HOLD_LIVE if on else HOLD_SIZE)
 
     def queue_resize(mut self, self_addr: Int):
         """The window says its size changed, often from inside AppKit's own layout pass: the app lays out to the new
@@ -4842,6 +4945,32 @@ def is_flipped(view: Int, cmd: Int) abi("C") -> Int8:
     return 1  # a Board's content and a scroll view's clip count y from the top, like every other host
 
 
+def scroll_from_end(scroll: Int) -> Float64:
+    """How far (pt) a scroll view's visible part is from its content's end: its clip's place against the content's height
+    (a MojoTopClipView counts y from the top; AppKit's own clip, from the bottom)."""
+    var clip = msg(scroll, "contentView")
+    var doc = msg(scroll, "documentView")
+    if clip == 0 or doc == 0:
+        return 0
+    var at = msg[CGRect](clip, "bounds")
+    var end = max(msg[CGRect](doc, "frame").height - at.height, 0)
+    return (end - at.y) if msg[Int8](clip, "isFlipped") != 0 else at.y
+
+
+def scroll_to_end(scroll: Int):
+    """A scroll view's visible part at its content's end (the last line at the bottom), its scroll bar told."""
+    var clip = msg(scroll, "contentView")
+    var doc = msg(scroll, "documentView")
+    if clip == 0 or doc == 0:
+        return
+    var at = msg[CGRect](clip, "bounds")
+    var y = max(msg[CGRect](doc, "frame").height - at.height, 0) if msg[Int8](clip, "isFlipped") != 0 else Float64(0)
+    if abs(at.y - y) < 0.5:
+        return
+    _ = msg(clip, "scrollToPoint:", at.x, y)
+    _ = msg(scroll, "reflectScrolledClipView:", clip)
+
+
 def top_scroll_view(across: Bool) -> Int:
     """A scroll view whose clip view counts y from the top: content shorter than the view sits at its top, as on every
     other host (AppKit's own clip view keeps it at the bottom: the owner's Report and inspector pages, 2026-10-23)."""
@@ -4985,7 +5114,9 @@ def on_effects_due[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     var addr = msg(number, "longLongValue")
     var host = host_at[A](addr)
     host[].fx_due = -1
+    var polled_at = Int(now_ns())
     var d = host[].rt.poll(now_ns() // 1000)
+    host[].prof[PROF_POLL] += Int(now_ns()) - polled_at
     host[].apply(d, addr)
 
 
@@ -6335,11 +6466,26 @@ def run_step[A: App](host_addr: Int, step: String):
         var stalls = 0
         var worst = 0
         var turns = 0
+        var profile = env("MOJOUI_PROFILE") == "1"
+        var total = List[Int](length=PROF_N + 1, fill=0)  # (the phases summed over every turn; [PROF_N]: AppKit's own, the rest)
         while Int(now_ns()) < until:
+            for k in range(PROF_N):
+                host[].prof[k] = 0
             var a = Int(now_ns())
             pump_run_loop(0.001)
             var d = Int(now_ns()) - a
             turns += 1
+            var ours = host[].prof[PROF_POLL] + host[].prof[PROF_SHOW] + host[].prof[PROF_PATCH]
+            for k in range(PROF_N):
+                total[k] += host[].prof[k]
+            total[PROF_N] += max(d - ours, 0)
+            if profile and d > 16_700_000:  # (a slow turn: where its time went, ms; other = AppKit's layout, display, timers)
+                ref f = host[].prof
+                print("PROF: turn=" + String(Float64(d // 1000) / 1000.0) + " poll=" + String(Float64(f[PROF_POLL] // 1000) / 1000.0)
+                      + " show=" + String(Float64(f[PROF_SHOW] // 1000) / 1000.0) + " build=" + String(Float64(f[PROF_BUILD] // 1000) / 1000.0)
+                      + " fit=" + String(Float64(f[PROF_FIT] // 1000) / 1000.0) + " patch=" + String(Float64(f[PROF_PATCH] // 1000) / 1000.0)
+                      + " rebuilds=" + String(f[PROF_REBUILDS]) + " patches=" + String(f[PROF_PATCHES])
+                      + " other=" + String(Float64(max(d - ours, 0) // 1000) / 1000.0), flush=True)
             if d > 16_700_000:
                 stalls += 1
             worst = max(worst, d)
@@ -6355,6 +6501,11 @@ def run_step[A: App](host_addr: Int, step: String):
         print("WATCH: first=" + String(Float64(first) / 1000.0) + " last=" + String(Float64(last) / 1000.0) + " stalls=" + String(stalls)
               + " worst=" + String(Float64(worst // 1000) / 1000.0) + " turns=" + String(turns) + " peak_mb=" + String(peak)
               + " lead=" + String(Float64((start - t0) // 1000) / 1000.0), flush=True)
+        if profile:
+            print("PROFTOTAL: poll=" + String(total[PROF_POLL] // 1_000_000) + " show=" + String(total[PROF_SHOW] // 1_000_000) + " build="
+                  + String(total[PROF_BUILD] // 1_000_000) + " fit=" + String(total[PROF_FIT] // 1_000_000) + " patch=" + String(total[PROF_PATCH] // 1_000_000)
+                  + " rebuilds=" + String(total[PROF_REBUILDS]) + " patches=" + String(total[PROF_PATCHES]) + " other=" + String(total[PROF_N] // 1_000_000)
+                  + " (ms)", flush=True)
     elif verb != "wait" and verb != "pause" and verb != "waitfor":  # (pause:ms as GTK's and the web's; wait:ms the Mac's older word)
         host[].report.note("TEST: unknown step " + step)
 
@@ -6470,7 +6621,18 @@ def on_jobs_ended[A: App](target: Int, cmd: Int, nothing: Int) abi("C"):
 def on_window_resized[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
     var window = msg(notification, "object")
     var addr = msg(msg(window, "identifier"), "longLongValue")
+    host_at[A](addr)[].follow_size()  # (now, inside the resize: the holds keep the new size, not the old)
     host_at[A](addr)[].queue_resize(addr)
+
+
+def on_live_resize_start[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
+    var addr = msg(msg(msg(notification, "object"), "identifier"), "longLongValue")
+    host_at[A](addr)[].live_resizing(True)
+
+
+def on_live_resize_end[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
+    var addr = msg(msg(msg(notification, "object"), "identifier"), "longLongValue")
+    host_at[A](addr)[].live_resizing(False)
 
 
 def on_window_resize_later[A: App](target: Int, cmd: Int, number: Int) abi("C"):
@@ -6937,6 +7099,8 @@ def run[A: App]() -> c_int:
     add_method(c, "systemAppearance:", on_system_appearance[A], "v@:@")
     add_method(c, "appearanceLater:", on_appearance_later[A], "v@:@")
     add_method(c, "windowDidResize:", on_window_resized[A], "v@:@")
+    add_method(c, "windowWillStartLiveResize:", on_live_resize_start[A], "v@:@")
+    add_method(c, "windowDidEndLiveResize:", on_live_resize_end[A], "v@:@")
     add_method(c, "windowDidChangeOcclusionState:", on_occlusion[A], "v@:@")
     add_method(c, "jobsEnded:", on_jobs_ended[A], "v@:@")  # (mojoui.uijobs: a background job ended → App.jobs_message)
     add_method(c, "windowResizeLater:", on_window_resize_later[A], "v@:@")
@@ -7042,6 +7206,7 @@ def run[A: App]() -> c_int:
     if forced != "":  # (a window larger than its screen was shrunk to fit: the runner's screen is 1024 pt wide)
         _ = msg(host[].window, "setContentSize:", Float64(size[0]), Float64(size[1]))
     _ = msg(host[].window, "setDelegate:", host[].target)  # windowDidResize: → App.resize
+    host[].follow_size()  # (a window fitted to its screen above, before the delegate listened: the holds take that size)
     # the size it really got: a window larger than its screen is shrunk before the delegate listens (GitHub's
     # 1024 pt screen: the app laid out to 1,432 pt in a 1,410 pt window, cutting the Report's right edge)
     host[].queue_resize(addr)

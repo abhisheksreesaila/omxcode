@@ -551,8 +551,9 @@ NOTES = {"Android theme roles (a tagged view paints its role from the theme's Lo
              "phonecheck's 120×80 PNG is written and read back valid on GTK and the web, written on the iOS Simulator, the Mac and Android",
          "HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)":
              "goal 84 (D-9005): one ephemeral session per process with a delegate class registered once; the Mac probe "
-             "(tests/http_apple_probe.mojo) measures what a request keeps. stream() delivers SSE at the end, not piece by piece, and its "
-             "timeout bounds the whole exchange (30 s by default), not the longest silence: a long stream is cut there (docs/http.md)",
+             "(tests/http_apple_probe.mojo) measures what a request keeps. send()'s timeout bounds the whole exchange (30 s by default); "
+             "stream() hands each SSE event on as it arrives, its timeout the longest silence (goal 106: tests/http_apple_stream.mojo "
+             "on the M4, docs/goals/106/apple_stream.py; docs/http.md)",
          "File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread)":
              "goal 82 M7: a write to a file its writer keeps open (SQLite's WAL) is heard in under 2 ms (tests/test_filewatch: in place, "
              "a rename onto the name, a second SQLite connection's commits; others in the folder not counted). Linux: inotify IN_MODIFY on "

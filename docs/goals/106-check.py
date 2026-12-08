@@ -440,7 +440,15 @@ def c2():
     if "Apple" not in d.get("machine", ""):
         return "FAIL", "c2-mac.json wasn't recorded on the Apple machine (%r)" % d.get("machine")
     r = apps_ok(d, "Mac")
-    return r or ("PASS", "on %s: card, both custom components, A2UI update and click, threads after a restart" % d["machine"])
+    if r:
+        return r
+    s, bad = evidence("apple-stream.json")  # (the Apple transport streams: AgentChat draws during the run, not at its end)
+    if bad:
+        return bad[0], "Apple streaming: " + bad[1]
+    a = s.get("arrivals_ms", [])
+    if s.get("status") != "PASS" or not all(s.get("checks", {}).values()) or len(a) != s.get("events") or a[-1] - a[0] < (len(a) - 2) * s.get("gap_ms", 0):
+        return "FAIL", "Apple streaming: events didn't arrive as separate, spread pieces (%s)" % a
+    return "PASS", "on %s: card, both custom components, A2UI update and click, threads after a restart; the Apple transport streams (%d pieces over %d ms)" % (d["machine"], len(a), a[-1] - a[0])
 
 
 def c3():

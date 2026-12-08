@@ -258,8 +258,12 @@ calls are refused; other catalogs (CopilotKit's own `copilotkit/standard@1` incl
 catalog or the app's inline one); `weight`, `align`, `Image.fit`; Video and AudioPlayer media; a check message in a
 dedicated error colour (themes have no error role: the warn tone stands in); the image cap is checked after the
 download, not while it streams; AG-UI has no standard place for the agent's own capabilities, so the app passes
-them to `a2ui_agent()`; the markdown transport (`a2ui` fences in text). Mac, iPhone and Android: the A2UI code is
-host-free and the hosts gained the disabled Button and the upright Divider, but only GTK and the web ran it.
+them to `a2ui_agent()`; the markdown transport (`a2ui` fences in text). Hosts: GTK and the web run all of it
+(checks, upright dividers, nothing-picked chips); the owner's M4 Mac (AppKit) and the Android emulator ran the A2UI card,
+its data update and the click (goal 106 C2/C3: docs/goals/106/c2-mac.json, c3-android.json); the iPhone build compiles
+and links but hasn't run; on the Mac and Android the disabled Button, the upright Divider and fetched images are built
+but only seen where the scenario's card shows them; on the iPhone a fetched image won't decode (its picture path is an
+ffmpeg pipe).
 
 Proof: `tests/test_a2ui.mojo` renders all 44 official samples in `tests/fixtures/a2ui` (every v1.0 basic-catalog
 gallery example and the spec's contact-form stream, byte for byte from the A2UI repo at a pinned commit:
@@ -319,7 +323,7 @@ both actually ship, not on packaging.
 
 | | CopilotKit 2.0 | omxcode (goal 106) |
 |---|---|---|
-| Where it draws | the browser: React, Vue, Angular; React Native | native GTK and the web host from one Mojo file; Mac and Android hosts exist, **these features unverified there** |
+| Where it draws | the browser: React, Vue, Angular; React Native | native GTK, AppKit (Mac), Android and the web host from one Mojo file: your own components, A2UI and the five-minute app ran on all four (goal 106 C2/C3); threads last on GTK, the web and the Mac, **not on Android** (no SQLite an app may load there); iPhone builds, not run |
 | The app's own components | Zod-typed components in a catalog (`createGenerativeUI`) | `Catalog`: composed (a template of built-ins, no drawing code, every host at once) or drawn (a Mojo type) |
 | Big catalogs | the whole catalog goes in every run (shortened schemas, shared props listed once) | names only past 48 KB plus a local `describe_components` tool: 1,000 components = 13,853 bytes of tools (the full schema: 618,371); a 200-component screen validates in 1.27 ms |
 | A2UI | renders it; also inline catalogs, its own `copilotkit/standard@1`, A2UI inside chat text | v1.0 basic catalog drawn natively through our own components; all 44 official samples render; actions go back in CopilotKit's envelope. `@checks` enforced (messages, disabled Buttons), inline catalogs of the app's own components (schema-validated), Image URLs fetched when the app allows it. **Not yet**: other catalogs, video and audio, the in-text transport |
@@ -375,28 +379,28 @@ What it says:
 
 ### On the Mac (Bhoomijas-MacBook-Pro.local · Apple M4 · macOS 27.2.1)
 
-Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written 2026-12-08 13:26:11 on the Mac, median of
+Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written 2026-12-08 14:16:23 on the Mac, median of
 3 runs). Everything ran on the Mac itself: the scripted agent (scripts/agui_agent.py, the same recorded bench stream); omxcode's AppKit build (its own window, 1100×900,
 timed by the host's `watch:` step, GTK's mirrored: run-loop turns over 16.7 ms, peak RSS from getrusage); the web host and
 CopilotKit 2.0.0-rc.68 (its runtime on the Mac's node) in the Mac's Google Chrome 158.0.8127.108, headless, driven by Playwright. Each
-run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen 2.2 to 3.0).
-AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "clicked"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took 29.3 to 47.2 ms); the browsers' at the click. The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
+run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen 2.5 to 3.3).
+AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "clicked"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took 29.7 to 47.4 ms); the browsers' at the click. The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
 
 | Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced | Peak memory |
 |---|---|---|---|---|---|
-| omxcode, native AppKit | 150 ms | 150 ms | 1 (worst 94 ms) | 1 (worst 117 ms) | 132 MB (process) |
-| omxcode, web host | 191 ms | 291 ms | 1 (worst 133 ms) | 1 (worst 117 ms) | 5 MB (JS heap) |
-| CopilotKit 2.0.0-rc.68 (React) | 71 ms | 212 ms | 1 (worst 117 ms) | 0 (worst 17 ms) | 16 MB (JS heap) |
+| omxcode, native AppKit | 141 ms | 141 ms | 1 (worst 90 ms) | 45 (worst 77 ms) | 132 MB (process) |
+| omxcode, web host | 195 ms | 294 ms | 1 (worst 133 ms) | 1 (worst 117 ms) | 5 MB (JS heap) |
+| CopilotKit 2.0.0-rc.68 (React) | 71 ms | 204 ms | 1 (worst 117 ms) | 0 (worst 17 ms) | 16 MB (JS heap) |
 
-- **Native AppKit**: final screen 1.4× sooner than CopilotKit (150 ms vs 212 ms); first UI 2.1× later (150 ms vs 71 ms).
-- **The web host**: final screen 1.4× later than CopilotKit (291 ms vs 212 ms).
-- **Loss (Mac): AppKit doesn't stream yet.** Paced, its first UI comes at the stream's end (12306 ms, CopilotKit 2043 ms): the Apple HTTP transport (mojoui/http_apple.mojo, NSURLSession) reads the whole SSE body, then hands its events on (its documented limit: no piece-by-piece delivery from didReceiveData: yet). So on the Mac the words and the screen appear when the run ends; the burst numbers are the drawing of the whole reply at once. GTK's and the web host's transports stream.
-- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode AppKit** (71 ms vs 150 ms).
-- **Loss (Mac): omxcode AppKit drops more frames under a steady stream** (1 vs 0).
-- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode web host** (71 ms vs 191 ms).
-- **Loss (Mac): CopilotKit 2.0.0-rc.68 reaches the final screen sooner than omxcode web host** (212 ms vs 291 ms).
+- **Native AppKit**: final screen 1.5× sooner than CopilotKit (141 ms vs 204 ms); first UI 2.0× later (141 ms vs 71 ms).
+- **The web host**: final screen 1.4× later than CopilotKit (294 ms vs 204 ms).
+- **AppKit streams** (the Apple HTTP transport hands each SSE event on as didReceiveData: brings it, since goal 106's fix; proof: docs/goals/106/apple-stream.json): paced, its first UI at 2012 ms of a 12183 ms stream (CopilotKit 2046 ms).
+- **AppKit's window kept its size** (1100 pt wide in every run, asked 1100): the host holds the window's content size above its rows' hugging (it had shrunk to 435 pt when the reply came, goal 106's fix).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode AppKit** (71 ms vs 141 ms).
+- **Loss (Mac): omxcode AppKit drops more frames under a steady stream** (45 vs 0) (worst 77 ms). Cause, measured (MOJOUI_PROFILE on the M4, docs/goals/106/appkit-profile.txt): each slow turn is one whole-window rebuild, since the AppKit host has no partial rebuild: a new component (a change of the screen's shape) builds every view again, 20-75 ms per turn (views made 9-48 ms, fit_tables/fit_wraps 5-18 ms; the runtime's poll 0.5 ms, patches 0, AppKit's own layout and display 2.5 ms), ~194 times in the run. GTK keeps its widgets through Diff.partial (only new views built, only changed stacks re-laid); porting that to AppKit is the fix, not done yet.
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode web host** (71 ms vs 195 ms).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 reaches the final screen sooner than omxcode web host** (204 ms vs 294 ms).
 - **Loss (Mac): omxcode web host drops more frames under a steady stream** (1 vs 0).
-- **Not like for like (Mac): AppKit's window shrank** to 435 pt wide when the reply arrived, from the 1100×900 it opened at (the browsers kept theirs): the AppKit host lets a window give way to its content's width, a layout bug of its own (goal 106 C2's Mac screenshots show it too), so its row is for a narrower window, the long reply clipped at its edge.
 
 ## Gallery (goal 48: scripted agents, our components, drawn natively)
 

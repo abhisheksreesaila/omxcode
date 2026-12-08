@@ -92,10 +92,11 @@ No app changes: apps only see `Request`, `Http` and the reply `Event`. tests/tes
 - iPhone and Android: not wired yet (out of goal 33's bounds). An app there gets no replies.
 
 ## Limits today
-- **Apple builds (`-D MOJOUI_APPLE_HTTP`, NSURLSession: `mojoui/http_apple.mojo`, goal 84):** `stream()` hands the events over
-  only when the whole reply has arrived, and a request's `timeout` bounds the whole exchange (the socket and Flare transports
-  bound the longest silence). A long-lived stream (an LLM's SSE) on iPhone or a Linux-made Mac build is cut at its timeout
-  and its events are lost: give it a long timeout, or wait for piece-by-piece delivery from the delegate's `didReceiveData:`.
+- **Apple builds (`-D MOJOUI_APPLE_HTTP`, NSURLSession: `mojoui/http_apple.mojo`, goal 84):** `send()`'s `timeout` bounds the
+  whole exchange (the socket and Flare transports bound the longest silence). `stream()` keeps the socket transport's contract
+  since goal 106: each event (or piece) is handed on as the delegate's `didReceiveData:` brings it, its timeout is the longest
+  silence, `stream_max_ms` / `stream_max_bytes` bound it and a cancel cancels the task (proof on the M4:
+  `docs/goals/106/apple_stream.py`, a slow stream's 8 events arrive 300 ms apart, not at the end).
 
 IPv4 and `localhost` only (IPv6 literals are refused), no TLS, no redirects followed, no keep-alive, a 256 MB cap
 (streams: per error body).

@@ -330,7 +330,14 @@ def mac_section(m, ver):
         if r["frames_over_16ms"] > c["frames_over_16ms"]:
             loss.append(f"- **Loss (Mac): {n} drops more frames in a burst** ({r['frames_over_16ms']:.0f}, worst {r['worst_ms']:.0f} ms, vs {c['frames_over_16ms']:.0f}, worst {c['worst_ms']:.0f} ms).")
         if r["paced"]["frames_over_16ms"] > c["paced"]["frames_over_16ms"]:
-            loss.append(f"- **Loss (Mac): {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} vs {c['paced']['frames_over_16ms']:.0f}).")
+            why = (f" (worst {r['paced']['worst_ms']:.0f} ms). Cause, measured (MOJOUI_PROFILE on the M4, docs/goals/106/appkit-profile.txt): each "
+                   "slow turn is one whole-window rebuild, since the AppKit host has no partial rebuild: a new component (a change of the "
+                   "screen's shape) builds every view again, 20-75 ms per turn (views made 9-48 ms, fit_tables/fit_wraps 5-18 ms; the "
+                   "runtime's poll 0.5 ms, patches 0, AppKit's own layout and display 2.5 ms), ~194 times in the run. GTK keeps its "
+                   "widgets through Diff.partial (only new views built, only changed stacks re-laid); porting that to AppKit is the fix, "
+                   "not done yet"
+                   if r is a and a["paced"]["first_ui_ms"] < 0.95 * a["paced"]["last_event_ms"] else "")
+            loss.append(f"- **Loss (Mac): {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} vs {c['paced']['frames_over_16ms']:.0f}){why}.")
         if r["paced"]["last_event_ms"] > c["paced"]["last_event_ms"]:
             loss.append(f"- **Loss (Mac, small): paced, CopilotKit's final screen lands sooner than {n}'s** ({c['paced']['last_event_ms']:.0f} ms vs "
                         f"{r['paced']['last_event_ms']:.0f} ms; the stream sets the pace).")
@@ -351,6 +358,14 @@ def mac_section(m, ver):
                     + f" pt wide when the reply arrived, from the {m['viewport'][0]}×{m['viewport'][1]} it opened at (the browsers kept theirs): the AppKit "
                     "host lets a window give way to its content's width, a layout bug of its own (goal 106 C2's Mac screenshots show it "
                     "too), so its row is for a narrower window, the long reply clipped at its edge.")
+    fixed = ""
+    if a["paced"]["first_ui_ms"] < 0.95 * a["paced"]["last_event_ms"]:
+        fixed += (f"- **AppKit streams** (the Apple HTTP transport hands each SSE event on as didReceiveData: brings it, since goal 106's "
+                  f"fix; proof: docs/goals/106/apple-stream.json): paced, its first UI at {a['paced']['first_ui_ms']:.0f} ms of a "
+                  f"{a['paced']['last_event_ms']:.0f} ms stream (CopilotKit {c['paced']['first_ui_ms']:.0f} ms).\n")
+    if widths and widths[0] >= m["viewport"][0] - 20:
+        fixed += (f"- **AppKit's window kept its size** ({widths[0]} pt wide in every run, asked {m['viewport'][0]}): the host holds the "
+                  "window's content size above its rows' hugging (it had shrunk to 435 pt when the reply came, goal 106's fix).\n")
     clock = (f"AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "
              f"\"clicked\"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took {min(leads):.1f} to "
              f"{max(leads):.1f} ms); the browsers' at the click. " if leads else "")
@@ -372,7 +387,7 @@ run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does
 
 - **Native AppKit**: final screen {faster(c['last_event_ms'], a['last_event_ms'])} than CopilotKit ({a['last_event_ms']:.0f} ms vs {c['last_event_ms']:.0f} ms); first UI {faster(c['first_ui_ms'], a['first_ui_ms'])} ({a['first_ui_ms']:.0f} ms vs {c['first_ui_ms']:.0f} ms).
 - **The web host**: final screen {faster(c['last_event_ms'], w['last_event_ms'])} than CopilotKit ({w['last_event_ms']:.0f} ms vs {c['last_event_ms']:.0f} ms).
-{chr(10).join(loss)}
+{fixed}{chr(10).join(loss)}
 """
 
 
