@@ -119,6 +119,27 @@ def content_text(j: Json, n: Int) -> String:
     return out
 
 
+def read_messages(j: Json, list: Int) -> List[Message]:
+    """Messages as AG-UI writes them (a MESSAGES_SNAPSHOT's, a RunAgentInput's: toolCalls with function name and
+    arguments), the newest MAX_MESSAGES; each tool call done; arguments past MAX_ARGS dropped (too_big)."""
+    var fresh = List[Message]()
+    for i in range(max(j.size(list) - MAX_MESSAGES, 0), j.size(list)):  # (the newest MAX_MESSAGES)
+        var m = j.at(list, i)
+        var calls = List[ToolCall]()
+        var tc = j.get(m, "toolCalls")
+        for k in range(j.size(tc)):
+            var c = j.at(tc, k)
+            var f = j.get(c, "function")
+            var args = j.text(j.get(f, "arguments"))
+            var big = args.byte_length() > MAX_ARGS
+            calls.append(ToolCall(j.text(j.get(c, "id")), j.text(j.get(f, "name")), String("") if big else args, True, big))
+        var content = content_text(j, j.get(m, "content"))
+        if content.byte_length() > MAX_TEXT:
+            content = "(too long to keep)"
+        fresh.append(Message(j.text(j.get(m, "id")), j.text(j.get(m, "role")), content, calls^, j.text(j.get(m, "toolCallId"))))
+    return fresh^
+
+
 struct Agent(Movable):
     var url: String
     var piece_msg: Int
@@ -206,8 +227,75 @@ struct Agent(Movable):
         self.forwarded = '{"command":{"resume":' + value_json + "}}"
 
     def say(mut self, text: String):
-        """A user message (sent with the next run)."""
-        self.messages.append(Message("u" + String(len(self.messages) + 1), "user", text, List[ToolCall](), ""))
+        """A user message (sent with the next run), with an id no message of the thread has."""
+        var n = len(self.messages) + 1
+        while self.find_message("u" + String(n)) >= 0:  # (a thread reopened with its oldest messages left out)
+            n += 1
+        self.messages.append(Message("u" + String(n), "user", text, List[ToolCall](), ""))
+
+    # ---- threads (goal 106 M4: mojoui.agentthreads keeps them) ----
+
+    def saved_messages(self, most: Int) -> Tuple[String, Int]:
+        """The conversation as JSON in a RunAgentInput's form (read back with read_messages), the newest messages that
+        fit `most` bytes (never a tool result without the call before it), and how many of the oldest were left out."""
+        var parts = List[String]()
+        var used = 0
+        var start = len(self.messages)
+        while start > 0:
+            var one = self.message_json(start - 1)
+            if used + one.byte_length() + 1 > most:
+                break
+            used += one.byte_length() + 1
+            parts.append(one^)
+            start -= 1
+        while start < len(self.messages) and self.messages[start].role == "tool":
+            _ = parts.pop()
+            start += 1
+        var out = String("[")
+        for k in range(len(parts) - 1, -1, -1):
+            out += ("," if k < len(parts) - 1 else "") + parts[k]
+        return (out + "]", start)
+
+    def clear(mut self, thread_id: String):
+        """A new, empty thread called `thread_id` (the tools, URL and context stay)."""
+        self.thread_id = thread_id
+        self.messages = List[Message]()
+        self.state = JDoc()
+        self.runs = 0
+        self.run_id = ""
+        self.running = False
+        self.ended = "open"
+        self.state_error = ""
+        self.step = ""
+        self.steps = List[String]()
+        self.steps_done = List[Bool]()
+        self.forwarded = ""
+        self.reasoning_open = ""
+        self.chunk_kind = CHUNK_NONE
+        self.chunk_id = ""
+        self.closed_call = False
+        self.trimmed = 0
+
+    def restore(mut self, thread_id: String, messages_json: String, state_json: String, runs: Int) -> String:
+        """Thread `thread_id` as it was saved (saved_messages' JSON, the state's JSON, its runs so far): "" when read
+        whole, else what couldn't be read (that part starts empty; never raises)."""
+        self.clear(thread_id)
+        self.runs = max(runs, 0)
+        var why = String("")
+        try:
+            var j = Json.parse(messages_json)
+            if j.kind(0) != J_ARRAY:
+                why = "its messages aren't a list"
+            else:
+                self.messages = read_messages(j, 0)
+        except e:
+            why = "its messages: " + String(e)
+        if state_json.byte_length() > 0:
+            try:
+                self.state = JDoc.parse(state_json)
+            except e:
+                why += ("; " if why.byte_length() > 0 else "") + "its state: " + String(e)
+        return why^
 
     def offered(self, name: String) -> Bool:
         for t in self.tools:
@@ -583,23 +671,7 @@ struct Agent(Movable):
                 self.state_error = String(err)
                 return EV_STATE_REFUSED
         if t == "MESSAGES_SNAPSHOT":
-            var list = j.get(0, "messages")
-            var fresh = List[Message]()
-            for i in range(max(j.size(list) - MAX_MESSAGES, 0), j.size(list)):  # (the newest MAX_MESSAGES)
-                var m = j.at(list, i)
-                var calls = List[ToolCall]()
-                var tc = j.get(m, "toolCalls")
-                for k in range(j.size(tc)):
-                    var c = j.at(tc, k)
-                    var f = j.get(c, "function")
-                    var args = j.text(j.get(f, "arguments"))
-                    var big = args.byte_length() > MAX_ARGS
-                    calls.append(ToolCall(j.text(j.get(c, "id")), j.text(j.get(f, "name")), String("") if big else args, True, big))
-                var content = content_text(j, j.get(m, "content"))
-                if content.byte_length() > MAX_TEXT:
-                    content = "(too long to keep)"
-                fresh.append(Message(j.text(j.get(m, "id")), j.text(j.get(m, "role")), content, calls^, j.text(j.get(m, "toolCallId"))))
-            self.messages = fresh^
+            self.messages = read_messages(j, j.get(0, "messages"))
             return EV_MESSAGES
         if t == "STEP_STARTED":
             self.step = j.text(j.get(0, "stepName"))

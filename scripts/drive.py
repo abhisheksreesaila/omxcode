@@ -180,6 +180,12 @@ def step(page, s):
         if not el.count():
             return f"TEST: nothing tagged {rest}"
         return f"SAYS: {rest} = " + (el.get_attribute("data-tip") or el.inner_text().strip())
+    if verb == "words":  # words:TAG: the words every text inside the view tagged TAG shows, in order (`WORDS: TAG = a | b`), as GTK's step
+        el = page.locator(f'[data-tag="{rest}"]').first
+        if not el.count():
+            return f"TEST: nothing tagged {rest}"
+        said = el.evaluate("e => [...e.querySelectorAll('[data-kind=label],[data-kind=paragraph]')].map(x => x.textContent.trim()).filter(t => t)")
+        return f"WORDS: {rest} = " + " | ".join(said)
     if verb == "hold" and not page.locator("[data-kind=button]").filter(has_text=exact(rest.partition("=")[0])).count():
         # hold:<card>=ms: a press on the Board card titled <card> (its headline), held still that long and left pressed
         # (release: lets go), as GTK's step does
@@ -576,7 +582,7 @@ def web_run(module_dir, steps, shot=None, viewport=(900, 900), tabs=1, rects=Non
             if during:
                 extra += during(page) or ""
                 settle(page)
-            out = "NATIVE: Chromium " + browser.version + "\n" + extra + page.evaluate(DUMP) + "\n"
+            out = "NATIVE: Chromium " + browser.version + "\n" + f"HOST PID: {server.pid}\n" + extra + page.evaluate(DUMP) + "\n"
             if rects:
                 Path(rects).write_text(page.evaluate(RECTS) + "\n")
             if shot:

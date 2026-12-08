@@ -317,6 +317,55 @@ struct Screens[H: Hub = NoData](Movable):
                 added += 1
         return added
 
+    def clear(mut self):
+        """No screens (another thread opens): the app's hub, album, catalog and font stay."""
+        self.uis = List[GenUi[Self.H]]()
+        self.calls = List[String]()
+        self.messages = List[String]()
+        self.live = List[Bool]()
+        self.sizes = List[Int]()
+        self.refused = List[String]()
+        self.said = List[String]()
+        self.kept_ids = List[String]()
+        self.kept = List[String]()
+        self.kept_lead = String("")
+        self.kept_failed = List[String]()
+        self.reset()
+
+    def restore(mut self, agent: Agent, tool: String = "render_ui") -> Int:
+        """The screens of a thread read back from its messages (goal 106 M4: a thread reopened after a restart): every finished
+        `tool` call that wasn't refused (answered or not: a screen nobody used yet is shown again, and still answers its call),
+        and every card tool's answered call (show_map, explain), drawn again from their arguments, in order. A call whose
+        arguments no longer validate (the app's catalog changed) is left out. Returns how many were made."""
+        var made = 0
+        for ref m in agent.messages:
+            for ref c in m.calls:
+                if not c.done or c.too_big or self.index_of(c.id) >= 0 or len(self.uis) >= self.max:
+                    continue
+                var card = tool_card(c.name, c.arguments) if c.name != tool else String("")
+                if c.name != tool and card == "":
+                    continue
+                var answer = String("")
+                var answered = False
+                for ref r in agent.messages:
+                    if r.role == "tool" and r.tool_call_id == c.id:
+                        answer = r.content
+                        answered = True
+                if answer.startswith('{"error"') or (card != "" and not answered):
+                    continue
+                var k = len(self.uis)
+                var ui = GenUi[Self.H](card if card != "" else c.arguments, self.base + k * MAX_CONTROLS, self.canvas_base + k * MAX_NODES, self.hub, self.album, self.kit)
+                if ui.problem != "":
+                    continue
+                ui.card = "card" + String(k + 1)
+                self.uis.append(ui^)
+                self.calls.append(c.id)
+                self.messages.append(m.id)
+                self.live.append(False)
+                self.sizes.append(c.arguments.byte_length())
+                made += 1
+        return made
+
     def show(mut self, name: String, ui_json: String) -> String:
         """An app's own card: render_ui's arguments ({"ui": …}) built by the app, shown as screen `name` (a word that isn't
         cardN, so the agent's cards keep their names), or swapped in for the card of that name keeping what it holds (its tiles

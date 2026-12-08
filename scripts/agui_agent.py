@@ -8,7 +8,9 @@ EventEncoder) over HTTP, server-sent events back.
 
 Scripted scenarios (every check uses them): "tools" (state snapshot + delta, a frontend tool call ask_user, answered in
 the next run), "ui" (a signup form built with render_ui; its Submit comes back as the tool result), "bad" (UI outside
-the catalog: the app refuses it and says why), "chat" (streamed words, a chart whose range the user edits).
+the catalog: the app refuses it and says why), "chat" (streamed words, a chart whose range the user edits); goal 106's "custom" (the app's own components), "a2ui"
+(an A2UI surface over AG-UI activities) and "threads" (a plain reply naming the run's threadId, or the custom screen for
+a budget question).
 
 Live (owner, 2026-10-27, D-710): one OpenAI-compatible path. By default the OMX Console (mxconsole) on this machine:
   AGUI_LLM_BASE_URL   http://127.0.0.1:11435/v1   (the console's OpenAI-compatible endpoint)
@@ -306,8 +308,19 @@ def scenario_a2ui(inp, r):
     a2ui_surface(r, ops, new=True)
 
 
+def scenario_threads(inp, r):
+    """Goal 106 M4: a budget question gets the custom scenario's screen (PriceTag and Gauge); anything else a plain reply
+    naming the thread the run came on (its threadId: the app's thread id rides in RunAgentInput)."""
+    tool = last_tool(inp)
+    if tool is None and "budget" not in last_user(inp).lower():
+        text = f"Hello! This is thread {inp.thread_id}; ask me for a budget."
+        r.say(text, pieces=words(text))
+        return
+    scenario_custom(inp, r)
+
+
 SCENARIOS = {"stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat,
-             "custom": scenario_custom, "a2ui": scenario_a2ui}
+             "custom": scenario_custom, "a2ui": scenario_a2ui, "threads": scenario_threads}
 
 
 def _goal48():

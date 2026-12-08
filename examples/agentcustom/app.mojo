@@ -82,6 +82,7 @@ struct Main(App):
                               show_url=True)
         self.chat.set_catalog(own_components())  # (render_ui's schema now lists PriceTag and Gauge)
         self.chat.suggest("Plan my Lisbon budget")
+        self.chat.keep_threads("agentcustom")  # (goal 106 M4: threads kept in the app's data folder, back after a restart)
         self.themed = omxqua(False)
 
     def title(self) -> String:

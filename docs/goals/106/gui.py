@@ -72,6 +72,16 @@ def outline(shot, boxes, path):
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+def fresh_data(name):
+    """An empty data folder for one run ($OMX_DATA: where the app keeps its threads, mojoui.agentthreads), so a run never
+    opens what an earlier run left."""
+    import shutil
+    d = OUT / name
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    return d
+
+
 def m1():
     """Your own components: examples/agentcustom registers PriceTag (composed) and Gauge (drawn); the scripted agent's
     `custom` scenario renders both (only if render_ui's schema lists them); their boxes are read from the running app."""
@@ -85,12 +95,14 @@ def m1():
             shot.unlink()
         with agui_agent.Server(scenario="custom", record=True) as srv:
             os.environ["AGUI_URL"] = srv.url  # (the app reads it at start; the step sets the field too)
+            os.environ["OMX_DATA"] = str(fresh_data(f"m1-{host}-data"))  # (agentcustom keeps threads since M4: start empty)
             steps = (f"type:Agent URL={srv.url};type:Message=Plan my Lisbon budget;tap:Send;pause:3000;"
                      f"tags:own:;shot:{shot}")
             try:
                 out = gtk("agentcustom", steps) if host == "gtk" else web("agentcustom", steps)
             finally:
                 os.environ.pop("AGUI_URL", None)
+                os.environ.pop("OMX_DATA", None)
             inputs = list(srv.inputs)
         boxes = rects(out, "own:")
         tools = [t for i in inputs for t in (i.get("tools") or []) if t.get("name") == "render_ui"]
@@ -155,7 +167,91 @@ def m3():
     return res
 
 
-MILESTONES = {"M1": m1, "M3": m3}
+WORDS = re.compile(r"^WORDS: (\S+) = (.*)$", re.M)
+PID = re.compile(r"^HOST PID: (\d+)$", re.M)
+
+
+def gtk_pid(example, steps, env):
+    """The GTK build run to its end (a real process exit) with `steps` and `env`: (its output, its pid)."""
+    import headless
+    headless.ensure()
+    exe = BUILD / example / "linux" / example
+    p = subprocess.Popen([str(exe)], cwd=ROOT, env=dict(os.environ, MOJOUI_TEST=steps, **env), stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    out, _ = p.communicate(timeout=300)
+    if p.returncode != 0 or "CRITICAL" in out or "TEST: " in out:
+        raise RuntimeError(f"GTK run failed (exit {p.returncode}): {out[-1500:]}")
+    return out, p.pid
+
+
+def web_pid(example, steps, env):
+    """The web build: its host process started, the page loaded and driven, the host ended: (output, the host's pid)."""
+    import drive
+    r, out = drive.web_run(BUILD / example / "web", steps, env=env)
+    if r.returncode != 0 or "PAGE ERRORS" in out or "TEST: " in out:
+        raise RuntimeError("web run failed: " + out[-1500:])
+    m = PID.search(out)
+    return out, int(m.group(1)) if m else -1
+
+
+def read_threads(out, host, when):
+    """What the running app showed: the thread list's ids (its rows' tags) and the transcripts (`words:` lines, in order)."""
+    ids = list(rects(out, "thread:").keys())
+    said = [m.group(2) for m in WORDS.finditer(out) if m.group(1) == "chat-transcript"]
+    if not said:
+        raise RuntimeError(f"{host} {when}: no transcript read: {out[-1200:]}")
+    return ids, said
+
+
+def m4():
+    """Threads that last: examples/agentcustom (keep_threads) against the scripted agent's `threads` scenario with an empty
+    data folder. Run 1: "Hello there" (a plain reply naming the thread), New chat, a budget question (the PriceTag and
+    Gauge screen); the thread list's ids and the open thread's transcript are read from the running app; the app ends.
+    Run 2, a new process on the same folder: the list and the open thread's transcript read again, a screenshot (the
+    budget screen drawn again), then the other thread opened from the list and read. Every run's threadId is checked
+    against the listed ids. For the web host each run is its own host process (a new pid) and a fresh page."""
+    import agui_agent
+    build("agentcustom", "linux", "web")
+    res = {"hosts": {}}
+    for host in ("gtk", "web"):
+        shot = OUT / f"m4-{host}.png"
+        if shot.exists():
+            shot.unlink()
+        data = fresh_data(f"m4-{host}-data")
+        run = gtk_pid if host == "gtk" else web_pid
+        with agui_agent.Server(scenario="threads", record=True) as srv:
+            env = {"AGUI_URL": srv.url, "OMX_DATA": str(data)}
+            first = (f"type:Agent URL={srv.url};type:Message=Hello there;tap:Send;pause:2500;"
+                     f"tap:chat-new;type:Message=Budget for three days in Lisbon;tap:Send;pause:3500;"
+                     f"tap:chat-threads;tags:thread:;tap:chat-threads;words:chat-transcript;pause:800")
+            out1, pid1 = run("agentcustom", first, env)
+            ids1, said1 = read_threads(out1, host, "before the restart")
+            second = (f"pause:1500;tap:chat-threads;tags:thread:;tap:chat-threads;words:chat-transcript;tags:own:;shot:{shot};"
+                      f"tap:chat-threads;tap:Hello there;pause:800;words:chat-transcript")
+            out2, pid2 = run("agentcustom", second, env)
+            ids2, said2 = read_threads(out2, host, "after the restart")
+            inputs = list(srv.inputs)
+        sent = sorted(set(i.get("threadId") for i in inputs))
+        if sorted(ids1) != sent:
+            raise RuntimeError(f"{host}: the runs came on threads {sent}, the list shows {ids1}")
+        other = said2[1] if len(said2) > 1 else ""
+        if "Hello there" not in other or ids1[-1] not in other:
+            raise RuntimeError(f"{host}: the other thread, opened from the list after the restart, reads {other!r}")
+        if not shot.exists():
+            raise RuntimeError(f"{host}: no screenshot at {shot}: {out2[-800:]}")
+        boxes = rects(out2, "own:")
+        res["hosts"][host] = {
+            "before": {"threads": ids1, "transcript": said1[0], "pid": pid1},
+            "after_restart": {"threads": ids2, "transcript": said2[0], "pid": pid2, "other_thread": other},
+            "run_thread_ids": sent, "runs": len(inputs), "shot": str(shot.relative_to(ROOT)), "own_rects": boxes,
+        }
+        print(f"{host}: threads {ids1} (pid {pid1}) -> {ids2} (pid {pid2}); transcript same: {said1[0] == said2[0]}", flush=True)
+        print(f"{host}: open thread reads {said2[0]!r}", flush=True)
+    (OUT / "m4.json").write_text(json.dumps(res, indent=1) + "\n")
+    return res
+
+
+MILESTONES = {"M1": m1, "M3": m3, "M4": m4}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

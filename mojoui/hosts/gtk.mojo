@@ -9876,6 +9876,28 @@ def run_step[A: App](host_addr: Int, step: String):
             print("SAYS: " + rest + " = " + (n.tip if n.tip != "" else n.text), flush=True)
         else:
             print("TEST: nothing tagged " + rest, flush=True)
+    elif verb == "words":  # words:TAG: the words every text inside the first view tagged TAG shows, in order, as the labels hold them (`WORDS: TAG = a | b`; goal 106 M4: a chat's transcript read back)
+        pump()
+        var top = -1
+        for k in range(len(host[].rt.shown.nodes)):
+            if top < 0 and host[].rt.shown.nodes[k].name == rest:
+                top = k
+        if top < 0:
+            print("TEST: nothing tagged " + rest, flush=True)
+        else:
+            var said = String("")
+            var stack = List[Int]()
+            stack.append(top)
+            while len(stack) > 0:
+                var k = stack.pop()
+                ref n = host[].rt.shown.nodes[k]
+                if (n.kind == TEXT or n.kind == PARAGRAPH) and k < len(host[].widgets) and host[].widgets[k] != 0:
+                    var shown = plain_words(c_str(external_call["gtk_label_get_text", Int](host[].widgets[k])))
+                    if shown != "":
+                        said += (" | " if said != "" else "") + shown
+                for c in range(len(n.children) - 1, -1, -1):  # (first child on top: the views in reading order)
+                    stack.append(n.children[c])
+            print("WORDS: " + rest + " = " + said, flush=True)
     elif verb == "gaps":  # gaps:start forgets the frames painted so far; gaps:N runs the main loop N ms, then prints the longest gap between painted frames
         # (a freeze detector, D-1309: gaps:start shows the window if a test hasn't, listens to its paints as MOJOUI_TRACE
         # does, and asks for a redraw on every frame until gaps:N ends, so a window with nothing moving still paints at the

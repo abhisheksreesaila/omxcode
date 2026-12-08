@@ -1403,6 +1403,64 @@ struct A2ui(Movable):
             refused += 1
         return refused
 
+    # ---- threads (goal 106 M4: mojoui.agentthreads keeps a thread's surfaces) ----
+
+    def clear(mut self):
+        """No surfaces (another thread opens)."""
+        self.surfaces = List[A2Surface]()
+        self.uis = List[GenUi[NoData]]()
+        self.errors = List[String]()
+        self.log = List[String]()
+        self.activities = Dict[String, Int]()
+        self.version += 1
+
+    def snapshot(self, dropped: Int = 0) -> String:
+        """The live surfaces as they stand, to make them again with restore(): each as one createSurface carrying its
+        components (in the order sent) and its data model, with the AG-UI activity it came by and where the chat shows it
+        (`dropped`: messages left out of the saved thread before it, so its place moves up), and how many operations each
+        activity message has applied (a later delta of the same activity goes on from there)."""
+        var out = String('{"surfaces":[')
+        var n = 0
+        for ref s in self.surfaces:
+            if s.deleted:
+                continue
+            var comps = String("[")
+            for i in range(len(s.order)):
+                comps += ("," if i > 0 else "") + s.comps.get(s.order[i], String("{}"))
+            var create = ('{"version":"1.0","createSurface":{"surfaceId":' + json_string(s.id) + ',"catalogId":' + json_string(s.catalog)
+                          + ',"sendDataModel":' + ("true" if s.send_data else "false") + ',"dataModel":' + s.data.dump() + ',"components":' + comps + "]}}")
+            out += ("," if n > 0 else "") + '{"via":' + json_string(s.via) + ',"after":' + String(max(s.after - dropped, 0)) + ',"message":' + create + "}"
+            n += 1
+        out += '],"activities":{'
+        var k = 0
+        for e in self.activities.items():
+            out += ("," if k > 0 else "") + json_string(e.key) + ":" + String(e.value)
+            k += 1
+        return out + "}}"
+
+    def restore(mut self, snapshot: String) -> Int:
+        """The surfaces snapshot() wrote, made again (any before go); how many couldn't be (a damaged snapshot: none). Errors
+        met on the way aren't sent to the agent: it never saw these surfaces fail."""
+        self.clear()
+        var refused = 0
+        if snapshot.byte_length() == 0:
+            return 0
+        try:
+            var j = Json.parse(snapshot)
+            var list = j.get(0, "surfaces")
+            for i in range(min(j.size(list), MAX_SURFACES)):
+                var one = j.at(list, i)
+                var after = j.get(one, "after")
+                if self.apply_json(j, j.get(one, "message"), j.text(j.get(one, "via")), Int(j.number(after)) if after >= 0 else 0) != "":
+                    refused += 1
+            var acts = j.get(0, "activities")
+            for i in range(j.size(acts)):
+                self.activities[j.key(acts, i)] = Int(j.number(j.at(acts, i)))
+        except:
+            refused += 1
+        self.errors = List[String]()
+        return refused
+
     # ---- what the person does ----
 
     def surface_of(self, message: Int) -> Int:

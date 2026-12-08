@@ -252,6 +252,45 @@ refusals and the AG-UI round trip; `docs/goals/106/gui.py M3` runs `examples/age
 `a2ui` scenario on GTK and the web (the official account-balance sample; "Refresh" sends an `updateDataModel` and the
 balance on screen changes; Pay Bill's event validates against the official client-to-server schema).
 
+## Threads that last (goal 106 M4, mojoui.agentthreads, D-10632..D-10637)
+
+One line keeps every conversation:
+
+```mojo
+self.chat.keep_threads("myapp")   # <data folder>/myapp/agent-threads.db ($OMX_DATA moves it; a second argument names a file)
+```
+
+The header gains **Chats** (the thread list: each thread by its first message, the open one marked, its message count,
+Delete) and **New chat**. On start the most recently used thread opens. Its messages, shared state, render_ui screens and
+A2UI surfaces come back drawn, not as text: screens are made again from the render_ui calls in the saved messages
+(`Screens.restore`: a call the catalog no longer accepts is left out), surfaces from a snapshot of each live surface
+(`A2ui.snapshot`/`restore`: one createSurface with its components and data model). The thread id is the `threadId` of
+every RunAgentInput, and run ids go on from the saved run count. For the app: `new_thread()`, `open_thread(id)`,
+`delete_thread(id)`, `rename_thread(id, title)`, `thread_id()`, `threads` (the list), `flush()` (wait for saves: a test,
+an app's closing()).
+
+How it's kept (CopilotKit 2.0 keeps threads in its runtime's storage and replays stored events; here the client keeps them,
+in the app's own SQLite file, so a desktop app needs no server):
+- One row per thread: messages (RunAgentInput form), state, surfaces, run count, title, a save number. Schema versioned with
+  `PRAGMA user_version` (1); a file from a newer version is left alone and threads aren't kept.
+- Saved when the person sends and when a run ends, by a job on its own connection (`ThreadSaveJob`): no write on the UI
+  thread. A save lands only if its number is newer than the row's; a deleted id is remembered, so a save still under way
+  never brings it back. A thread opened before its save lands is read from that save.
+- Bounded: the newest messages up to 2 MB a thread (never a tool result without its call), state up to 1 MB, surfaces up to
+  1 MB; the 500 most recently used threads.
+- A file that isn't a database is moved aside (`.damaged-<ms>`) and a new one made; a folder that can't be written turns
+  the store off (`store.problem`) and the chat carries on in memory.
+
+Not yet: search across threads, archive, syncing between devices, keeping which screen button was pressed (a reopened
+screen's inputs show the shared state; an action already answered isn't marked).
+
+Proof: `tests/test_agent_threads.mojo` (the store's round trip, the save number, rename, delete and `gone`; two threads
+through AgentChat with the threadId in each run; a fresh chat on the same file showing the newest thread's screen and
+surface drawn; switching through the list; delete; the size cap; a damaged, an empty, an unwritable and a newer file);
+`docs/goals/106/gui.py M4` (examples/agentcustom on GTK and the web against the scripted agent's `threads` scenario: two
+threads made, the app ended and started again as a new process, the list and the open thread's words read back the
+same, the budget screen drawn again).
+
 ## Benchmark (goal 48 M5: the same stream into omxcode and CopilotKit)
 
 Written by `pixi run python scripts/agui_bench.py` from docs/goals/48/bench.json (2026-11-04 16:57, median of 3 runs,
