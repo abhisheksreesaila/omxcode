@@ -377,19 +377,27 @@ def evidence(name):
     if not f.exists():
         return None, ("FAIL", "no docs/goals/106/%s" % name)
     d = json.loads(f.read_text())
-    if d.get("blocked"):
-        return None, ("BLOCKED", d["blocked"])
     if d.get("source_hash") != source_hash():
         return None, ("FAIL", "%s is stale (source hash %s, now %s): re-run %s" % (name, d.get("source_hash"), source_hash(), d.get("rerun", "its script")))
+    if d.get("blocked"):
+        return None, ("BLOCKED", d["blocked"])
     return d, None
 
 
-def shots(d, label):
+def shots(d, label, need=1):
+    """Checks every shot* picture in d (nested); raises unless at least `need` were found."""
+    found = 0
     for k, v in d.items():
         if isinstance(v, dict):
-            shots(v, label + "/" + k)
-        elif k.startswith("shot") and isinstance(v, str):
+            found += shots(v, label + "/" + k, 0)
+        elif k.startswith("shot"):
+            if not isinstance(v, str) or not v:
+                raise AssertionError("%s %s names no picture" % (label, k))
             check_shot(str(EVID / v) if not os.path.isabs(v) else v, label + " " + k)
+            found += 1
+    if found < need:
+        raise AssertionError("%s: %d screenshot(s), need at least %d" % (label, found, need))
+    return found
 
 
 def apps_ok(d, label):
@@ -403,7 +411,8 @@ def apps_ok(d, label):
         bad += ["%s.%s" % (app, k) for k in keys if a.get(k) is not True]
     if bad:
         return "FAIL", label + ": " + ", ".join(bad)
-    shots(d["apps"], label)
+    for app in want:
+        shots(d["apps"][app], "%s %s" % (label, app))
     return None
 
 
@@ -452,8 +461,13 @@ def c4():
     valid = sum(1 for t in tasks if t.get("valid") is True)
     right = sum(1 for t in tasks if t.get("right") is True)
     base = d.get("baseline_48", {})
-    if "valid" not in base:
-        return "FAIL", "no 48-component baseline"
+    btasks = base.get("tasks", [])
+    if len(btasks) != 20 or not isinstance(base.get("valid"), int) or not isinstance(base.get("right"), int):
+        return "FAIL", "the baseline needs its 20 tasks and integer valid/right counts"
+    if base["valid"] != sum(1 for t in btasks if t.get("valid") is True) or base["right"] != sum(1 for t in btasks if t.get("right") is True):
+        return "FAIL", "the baseline's counts don't match its tasks"
+    if d.get("valid") not in (None, valid) or d.get("right") not in (None, right):
+        return "FAIL", "c4-model.json's totals don't match its tasks"
     st = "PASS" if valid >= 16 and right >= 14 else "FAIL"
     return st, "%s, 1,000 components: %d/20 validated, %d/20 the named component (baseline, 48: %s/20, %s/20)" % (d.get("model"), valid, right, base.get("valid"), base.get("right"))
 
@@ -486,6 +500,7 @@ def c6():
     agui = (ROOT / "docs" / "agui.md").read_text()
     if ver not in agui or d.get("written", "@@") not in agui:
         return "FAIL", "docs/agui.md's table isn't regenerated from bench2.json (no %s / its timestamp)" % ver
+    shots(d, "C6")
     mac = "; Mac raced too" if d.get("mac") else "; no Mac race (%s)" % d.get("mac_why", "no reason given")
     return "PASS", "raced CopilotKit %s on Linux%s" % (ver, mac)
 
@@ -498,12 +513,10 @@ def c7():
     miss = [n for n in need if ("%s: ok" % n) not in out]
     if miss:
         return "FAIL", "test_a2ui lacks passing cases: " + ", ".join(miss)
-    f = OUT / "m3.json"
-    if not f.exists():
-        st, why = m3()
-        if st != "PASS":
-            return st, "M3: " + why
-    g = json.loads(f.read_text()).get("gtk", {})
+    st, why = m3()  # (fresh every time: an old build/g106/m3.json says nothing about today's Divider)
+    if st != "PASS":
+        return st, "M3: " + why
+    g = json.loads((OUT / "m3.json").read_text()).get("gtk", {})
     div, card = g.get("divider_rect"), g.get("card_content_rect")
     if not div or not card or abs(div[2] - card[2]) > 4:
         return "FAIL", "the GTK Divider (%s) isn't as wide as its card's content (%s)" % (div, card)
@@ -511,20 +524,16 @@ def c7():
 
 
 def c8():
-    for lint in [["pixi", "run", "python", "scripts/ptr_lifetime.py"], ["pixi", "run", "python", "scripts/decisions_lint.py"]]:
-        r = run(lint)
-        if r.returncode != 0:
-            return "FAIL", " ".join(lint[3:]) + ": " + tail(r.stdout + r.stderr)
-    st, why = m0()
+    st, why = m6()  # (the matrix current, lints, M0, the comparison, the first review's PASS)
     if st != "PASS":
-        return st, "M0's tests: " + why
+        return st, "M6: " + why
     report = (ROOT / "docs" / "goals" / "106-report.md").read_text()
     if "Continuation" not in report:
         return "FAIL", "the report has no continuation section"
     review = (ROOT / "docs" / "goals" / "106-review.md").read_text()
     if not re.search(r"^Continuation verdict: PASS\b", review, re.M):
         return "FAIL", "no reviewer PASS on the continuation in docs/goals/106-review.md"
-    return "PASS", "docs and report updated, lints clean, M0 passes, reviewer PASS on the continuation"
+    return "PASS", "matrix current, lints clean, M0 passes, docs and report updated, reviewer PASS on the continuation"
 
 
 CHECKS = {"M0": m0, "M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5": m5, "M6": m6,

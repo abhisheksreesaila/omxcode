@@ -123,7 +123,9 @@ build_linux() {
 build_web() {
   local out="build/$EX/web"; mkdir -p "$out"; rm -f "$out/mojoui_app.so"
   echo "== Web ($EX): Mojo Python module for FastHTML"
-  mojo_build hosts/web_main.mojo --emit shared-lib "${LINK[@]}" -o "$out/mojoui_app.so"
+  local apple=()  # (macOS: mojoui's media code calls the Objective-C runtime by name; the library must link it, goal 106 C6)
+  if [ "$(uname)" = Darwin ]; then apple=(-Xlinker -lobjc -Xlinker -framework -Xlinker Foundation); fi
+  mojo_build hosts/web_main.mojo --emit shared-lib ${LINK[@]+"${LINK[@]}"} ${apple[@]+"${apple[@]}"} -o "$out/mojoui_app.so"
   # Its JavaScript and CSS (docs/js.md), for every app: examples/$EX/web/widgets/* bundled by esbuild into $out/assets
   # by content hash (a web/package.json is installed first with npm ci from its lockfile, into build/$EX/npm), then
   # the lint: every asset App.web_assets() lists was bundled, and nothing else is there

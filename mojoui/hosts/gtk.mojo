@@ -1775,11 +1775,13 @@ struct GtkHost[A: App](Movable):
             var plain = String("mui-divider")
             external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
             add_class(sep, "mui-divider-up")
-        elif self.rt.shown.nodes[c].kind == DIVIDER and self.rt.shown.nodes[c].value == DIVIDER_VERTICAL and not self.rt.shown.nodes[c].sized_height():
-            # Divider(vertical=True) outside a row stands up too: 1 px wide, a control high (goal 106 C7, A2UI's axis "vertical")
+        elif self.rt.shown.nodes[c].kind == DIVIDER and self.rt.shown.nodes[c].value == DIVIDER_VERTICAL:
+            # Divider(vertical=True) outside a row stands up too: 1 px wide, a control high unless the app gave it a
+            # height (goal 106 C7, A2UI's axis "vertical"; a sized one stands up too: review S2)
             var sep = self.widgets[c]
             external_call["gtk_orientable_set_orientation", NoneType](sep, c_int(VERTICAL))
-            external_call["gtk_widget_set_size_request", NoneType](sep, c_int(-1), c_int(28))
+            if not self.rt.shown.nodes[c].sized_height():
+                external_call["gtk_widget_set_size_request", NoneType](sep, c_int(-1), c_int(28))
             var plain = String("mui-divider")
             external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
             add_class(sep, "mui-divider-up")

@@ -429,6 +429,51 @@ def read_fd(fd: Int, addr: Int, n: Int) -> Int:
     return Int(Pointer(to=f).unsafe_bitcast[def(c_int, Int, c_size_t) thin abi("C") -> c_ssize_t]()[](c_int(fd), addr, c_size_t(n)))
 
 
+comptime EINTR = 4  # (the same on Linux, Android and Darwin)
+
+
+def errno() -> Int:
+    """The calling thread's errno, through the libc's own accessor (glibc __errno_location, Darwin __error, bionic
+    __errno: each returns an int *), looked up by name so nothing is declared twice; 0 when none is found."""
+    for name in ["__errno_location", "__error", "__errno"]:
+        var f = _sym(name)
+        if f != 0:
+            var at = Int(Pointer(to=f).unsafe_bitcast[def() thin abi("C") -> Int]()[]())
+            if at == 0:
+                return 0
+            return Int(Pointer[Int32, MutUntrackedOrigin](unsafe_from_address=at)[])
+    return 0
+
+
+def file_mode(path: String) -> Int:
+    """stat(path)'s st_mode (the file type and permission bits), or -1 when stat fails. Called by name: std.os.stat goes
+    through glibc's __xstat, which Android's and Darwin's libcs don't have. st_mode's place in struct stat: byte 24 on
+    x86_64 (glibc and bionic), byte 16 on arm64 Linux and Android (the generic layout), byte 4 on Darwin (the 64-bit
+    inode layout: `stat` on arm64, `stat$INODE64` on Intel Macs)."""
+    var name = String("stat")
+    var offset = 16
+    if _darwin():
+        offset = 4
+        comptime if CompilationTarget.is_x86():
+            name = "stat$INODE64"
+    else:
+        comptime if CompilationTarget.is_x86():
+            offset = 24
+    var f = _sym(name)
+    if f == 0 or path.byte_length() == 0:
+        return -1
+    var buf = List[UInt8](length=256, fill=0)  # (struct stat is 128 bytes on Linux arm64, 144 on x86_64 and Darwin)
+    var p = path
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())))
+    _ = p  # (keep-alive: read by address)
+    if rc != 0:
+        return -1
+    var mode = Int(buf[offset]) | (Int(buf[offset + 1]) << 8)
+    if not _darwin():  # (a 32-bit st_mode; Darwin's is 16 bits)
+        mode |= (Int(buf[offset + 2]) << 16) | (Int(buf[offset + 3]) << 24)
+    return mode
+
+
 def nofile_limit() -> Tuple[Int, Int]:
     """getrlimit(RLIMIT_NOFILE): (soft, hard) open-file limits ((0, 0) when it can't say). Looked up (_sym): no
     declaration to clash with, no symbol for the Mac's stub."""

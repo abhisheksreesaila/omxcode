@@ -21,6 +21,8 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROMIUM = "/usr/bin/chromium" if os.path.exists("/usr/bin/chromium") else None  # (None: Playwright's own Chromium, e.g. on the Colab VM: D-10611)
+if sys.platform == "darwin" and os.path.exists("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
+    CHROMIUM = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"  # (the Mac's installed Chrome: no browser download; goal 106 C6)
 
 DUMP = """() => { const mojouiRect = e => {  // (a view whose parts join its row, display: contents, has no box: its parts' union is)
   if (getComputedStyle(e).display !== 'contents') return e.getBoundingClientRect();

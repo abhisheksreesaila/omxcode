@@ -33,8 +33,9 @@ from mojoui.picture import Picture
 from mojoui.webcache import CachedFetch, fetch_cached
 from std.memory import ArcPointer
 from std.os import getenv
+from mojoui.devicefile import write_file
 from mojoui import libc
-from json.regex import regex_full_match, regex_search  # (vendor/json: I-Regexp, a Thompson NFA, no backtracking)
+from json.regex import Regex  # (vendor/json: I-Regexp, a Thompson NFA, no backtracking)
 from mojoui.view import View, Text, VStack, CAPTION, HEADLINE, SPACE_S, START
 from mojoui.feedback import Warning
 from mojoui.app import Event
@@ -298,30 +299,129 @@ def dyn_bool(v: String) -> Bool:
     return False
 
 
-def a2ui_regex(pattern: String, text: String) raises -> Bool:
-    """A2UI's `regex` (the text contains a match of the pattern) through vendor/json's I-Regexp engine (RFC 9485: no
-    backreferences, no lookaround; a Thompson NFA, so no pattern can make it run long). A leading `^` and a trailing `$`
-    (A2UI's anchors; I-Regexp has none) anchor the match: both, the whole text; one, its start or its end; neither, a
-    match anywhere. Raises on a pattern that dialect can't read (the check then fails, as the spec's EXPRESSION_ERROR).
-    Patterns past 512 bytes or texts past 10,000 are refused (raise)."""
+comptime REGEX_MAX_PROGRAM = 2000  # A2UI's regex: compiled instructions at most (vendor/json allows 100,000)
+comptime REGEX_MAX_STEPS = 2_000_000  # instructions × text characters at most: the NFA's worst case per check
+comptime REGEX_CACHE = 32  # compiled patterns kept per surface
+
+
+def _escaped(p: String, at: Int) -> Bool:
+    """Whether the byte at `at` is escaped: an odd run of backslashes right before it."""
+    var b = p.as_bytes()
+    var n = 0
+    var k = at - 1
+    while k >= 0 and b[k] == 0x5C:
+        n += 1
+        k -= 1
+    return n % 2 == 1
+
+
+def _alternatives(p: String) -> List[String]:
+    """The pattern split at its top-level `|` (not inside a group or a class, not escaped)."""
+    var out = List[String]()
+    var b = p.as_bytes()
+    var depth = 0
+    var in_class = False
+    var start = 0
+    var i = 0
+    while i < len(b):
+        var c = b[i]
+        if c == 0x5C:  # (\x: skip the escaped byte)
+            i += 2
+            continue
+        if in_class:
+            if c == 0x5D:
+                in_class = False
+        elif c == 0x5B:
+            in_class = True
+        elif c == 0x28:
+            depth += 1
+        elif c == 0x29:
+            depth -= 1
+        elif c == 0x7C and depth == 0:
+            out.append(String(p[byte = start : i]))
+            start = i + 1
+        i += 1
+    out.append(String(p[byte = start : len(b)]))
+    return out^
+
+
+def a2ui_regex_program(pattern: String) -> String:
+    """A2UI's regex as one I-Regexp pattern matched against the whole text. A2UI's anchors (I-Regexp has none) belong
+    to each top-level alternative: `^a|b$` is "starts with a, or ends with b". Per alternative, a leading `^` anchors
+    the start and a trailing unescaped `$` (an odd run of backslashes before it escapes it: backslash-dollar is a dollar sign,
+    two backslashes then a dollar a backslash at the end) anchors the end; an unanchored side matches anything, so no anchors at all means a
+    match anywhere. Anchors inside a group stay as I-Regexp reads them (an error: the check fails)."""
+    var out = String("")
+    var alts = _alternatives(pattern)
+    for i in range(len(alts)):
+        var a = alts[i]
+        var first = a.startswith("^")
+        var last = a.byte_length() > (1 if first else 0) and a.endswith("$") and not _escaped(a, a.byte_length() - 1)
+        var lo = 1 if first else 0
+        var hi = a.byte_length() - (1 if last else 0)
+        var core = String(a[byte = lo : max(lo, hi)])
+        var body = ("(" + core + ")") if core.byte_length() > 0 else String("")
+        out += ("|" if i > 0 else "") + ("" if first else "[\\s\\S]*") + body + ("" if last else "[\\s\\S]*")
+    return out^
+
+
+struct RegexCache(Movable):
+    """Compiled A2UI patterns (and the ones refused), so a check isn't compiled again on every keystroke."""
+
+    var patterns: List[String]
+    var compiled: List[ArcPointer[Regex]]
+    var refused: List[String]  # patterns that didn't compile or passed REGEX_MAX_PROGRAM
+    var compiles: Int  # how many times a pattern was compiled (tests read it)
+
+    def __init__(out self):
+        self.patterns = List[String]()
+        self.compiled = List[ArcPointer[Regex]]()
+        self.refused = List[String]()
+        self.compiles = 0
+
+    def get(mut self, pattern: String) raises -> ArcPointer[Regex]:
+        for i in range(len(self.patterns)):
+            if self.patterns[i] == pattern:
+                return self.compiled[i].copy()
+        for ref r in self.refused:
+            if r == pattern:
+                raise Error("regex: refused before")
+        self.compiles += 1
+        try:
+            var re = Regex.compile(a2ui_regex_program(pattern))
+            if len(re.prog) > REGEX_MAX_PROGRAM:
+                raise Error("regex: compiles to " + String(len(re.prog)) + " instructions, more than " + String(REGEX_MAX_PROGRAM))
+            if len(self.patterns) >= REGEX_CACHE:
+                _ = self.patterns.pop(0)
+                _ = self.compiled.pop(0)
+            self.patterns.append(pattern)
+            self.compiled.append(ArcPointer(re^))
+            return self.compiled[len(self.compiled) - 1].copy()
+        except e:
+            if len(self.refused) >= REGEX_CACHE:
+                _ = self.refused.pop(0)
+            self.refused.append(pattern)
+            raise e^
+
+
+def a2ui_regex(pattern: String, text: String, mut cache: RegexCache) raises -> Bool:
+    """A2UI's `regex` (the text contains a match of the pattern, A2UI's anchors as a2ui_regex_program says) through
+    vendor/json's I-Regexp engine (RFC 9485: no backreferences, no lookaround; a Thompson NFA). Bounded for a check run
+    on the UI thread at every keystroke: patterns past 512 bytes, texts past 10,000, programs past REGEX_MAX_PROGRAM
+    instructions and program × text past REGEX_MAX_STEPS are refused (raise: the check fails, as the spec's
+    EXPRESSION_ERROR); compiled patterns are kept in `cache`."""
     if pattern.byte_length() > 512 or text.byte_length() > 10_000:
         raise Error("regex: pattern or text too long")
-    var p = pattern
-    var first = p.startswith("^")
-    var last = p.endswith("$") and not p.endswith("\\$")
-    if first:
-        var cut = String(p[byte = 1 :])
-        p = cut^
-    if last:
-        var cut = String(p[byte = 0 : p.byte_length() - 1])
-        p = cut^
-    if first and last:
-        return regex_full_match(p, text)
-    if first:
-        return regex_full_match("(" + p + ")[\\s\\S]*", text)
-    if last:
-        return regex_full_match("[\\s\\S]*(" + p + ")", text)
-    return regex_search(p, text)
+    var re = cache.get(pattern)
+    if len(re[].prog) * max(1, text.byte_length()) > REGEX_MAX_STEPS:
+        raise Error("regex: too much work for this text")
+    return re[].full_match(text)
+
+
+def a2ui_regex(pattern: String, text: String) raises -> Bool:
+    """a2ui_regex with a cache of its own (tests; one-off checks)."""
+    var cache = RegexCache()
+    return a2ui_regex(pattern, text, cache)
 
 
 def url_key(url: String) -> String:
@@ -338,11 +438,42 @@ def url_key(url: String) -> String:
 
 
 def image_dir() -> String:
-    """Where fetched images are kept: $XDG_CACHE_HOME/omxcode/a2ui-images, else ~/.cache/omxcode/a2ui-images."""
+    """Where fetched images are kept: $XDG_CACHE_HOME/omxcode/a2ui-images, else $HOME/.cache/omxcode/a2ui-images, else
+    $TMPDIR/omxcode/a2ui-images (Android's app processes have no HOME); "" when there is none of them (fetching then
+    stays off, with that reason: A2ui.allow_images)."""
     var base = getenv("XDG_CACHE_HOME")
+    if not base.startswith("/"):
+        var home = getenv("HOME")
+        base = home + "/.cache" if home.startswith("/") and home != "/" else String("")
     if base == "":
-        base = getenv("HOME") + "/.cache"
-    return base + "/omxcode/a2ui-images"
+        var tmp = getenv("TMPDIR")
+        base = tmp if tmp.startswith("/") else String("")
+    if base == "":
+        return ""
+    return (String(base[byte = 0 : base.byte_length() - 1]) if base.endswith("/") else base) + "/omxcode/a2ui-images"
+
+
+def image_kind(body: Span[UInt8, _]) -> String:
+    """A fetched picture's kind from its first bytes (its magic number), as a file extension the decoders know
+    (mojoui.avmedia.is_still on the Mac): png, jpg, gif, webp, bmp, tif or heic; "" for anything else."""
+    var n = len(body)
+    if n >= 8 and body[0] == 0x89 and body[1] == 0x50 and body[2] == 0x4E and body[3] == 0x47:
+        return "png"
+    if n >= 3 and body[0] == 0xFF and body[1] == 0xD8 and body[2] == 0xFF:
+        return "jpg"
+    if n >= 6 and body[0] == 0x47 and body[1] == 0x49 and body[2] == 0x46 and body[3] == 0x38:
+        return "gif"
+    if n >= 12 and body[0] == 0x52 and body[1] == 0x49 and body[2] == 0x46 and body[3] == 0x46 and body[8] == 0x57 and body[9] == 0x45 and body[10] == 0x42 and body[11] == 0x50:
+        return "webp"
+    if n >= 14 and body[0] == 0x42 and body[1] == 0x4D:
+        return "bmp"
+    if n >= 4 and ((body[0] == 0x49 and body[1] == 0x49 and body[2] == 0x2A and body[3] == 0) or (body[0] == 0x4D and body[1] == 0x4D and body[2] == 0 and body[3] == 0x2A)):
+        return "tif"
+    if n >= 12 and body[4] == 0x66 and body[5] == 0x74 and body[6] == 0x79 and body[7] == 0x70:  # (ISO-BMFF "ftyp": HEIC/HEIF/AVIF brands)
+        var brand = String(StringSlice(unsafe_from_utf8=body[8:12]))
+        if brand == "heic" or brand == "heix" or brand == "mif1" or brand == "msf1" or brand == "hevc":
+            return "heic"
+    return ""
 
 
 def checkable(name: String) -> Bool:
@@ -546,6 +677,7 @@ struct A2Surface(Copyable, Movable):
     var wants: List[String]  # image URLs this translate met that nobody asked for yet (A2ui fetches them)
     var kit: Catalog  # the app's own components (the inline catalog), set before each translate
     var own_id: String  # their catalogId ("" when the inline catalog isn't spoken)
+    var regexes: ArcPointer[RegexCache]  # compiled `regex` patterns (shared by copies: a cache)
 
     def __init__(out self, id: String, catalog: String, slot: Int):
         self.id = id
@@ -577,6 +709,7 @@ struct A2Surface(Copyable, Movable):
         self.wants = List[String]()
         self.kit = Catalog()
         self.own_id = ""
+        self.regexes = ArcPointer(RegexCache())
 
     # ---- reading the data model ----
 
@@ -741,7 +874,7 @@ struct A2Surface(Copyable, Movable):
             return json_bool(not dyn_bool(v))
         if name == "regex":
             try:
-                return json_bool(a2ui_regex(json_text(args.get("pattern", "\"\"")), json_text(v)))
+                return json_bool(a2ui_regex(json_text(args.get("pattern", "\"\"")), json_text(v), self.regexes[]))
             except:
                 return "null"  # (a pattern I-Regexp can't read: the check fails, as the spec's EXPRESSION_ERROR)
         return "null"  # (openUrl: only from an action, never run)
@@ -1381,6 +1514,8 @@ struct A2ui(Movable):
     var img_jobs: List[ArcPointer[CachedFetch]]  # the fetch, on its own thread
     var img_pics: List[Optional[ArcPointer[Picture]]]  # the decode, on its own thread (Picture.opening)
     var img_why: List[String]  # why it failed ("" it didn't)
+    var img_files: List[String]  # the picture as decoded: the cache file's bytes under the extension its magic says ("" not yet)
+    var images_off: String  # why fetching stayed off though allowed ("" it didn't)
 
     def __init__(out self, base: Int, canvas_base: Int):
         self.surfaces = List[A2Surface]()
@@ -1407,6 +1542,8 @@ struct A2ui(Movable):
         self.img_jobs = List[ArcPointer[CachedFetch]]()
         self.img_pics = List[Optional[ArcPointer[Picture]]]()
         self.img_why = List[String]()
+        self.img_files = List[String]()
+        self.images_off = ""
 
     # ---- catalogs: the basic one, and the app's own as an inline catalog (goal 106 C7) ----
 
@@ -1478,9 +1615,12 @@ struct A2ui(Movable):
         image_dir()), fetched on a thread of their own and decoded on another (mojoui.picture), then drawn as genui's
         Picture. Call poll() often while fetching() (AgentChat does, on its every() timer). Off by default: an agent's
         screen fetches nothing."""
-        self.fetch_images = True
         self.image_cap = max(max_bytes, 1)
         self.image_dir = cache_dir if cache_dir.byte_length() > 0 else image_dir()
+        self.fetch_images = self.image_dir.byte_length() > 0
+        self.images_off = "" if self.fetch_images else "no folder to keep images in (no XDG_CACHE_HOME, HOME or TMPDIR)"
+        if not self.fetch_images:
+            self.log.append("A2UI images stay off: " + self.images_off)
         for k in range(len(self.surfaces)):
             if self.live(k):
                 self.render(k)
@@ -1508,8 +1648,14 @@ struct A2ui(Movable):
         self.img_jobs.append(ArcPointer(fetch_cached(url, path, IMAGE_AGENT, decode=False)))
         self.img_pics.append(None)
         self.img_why.append("")
+        self.img_files.append("")
 
     def image_failed(mut self, i: Int, why: String):
+        """Image i didn't show: its caption stays, and its files go (so a bad download isn't read from the cache
+        again: the next run fetches it afresh)."""
+        _ = libc.unlink(self.img_paths[i])  # (libc's: std.os.remove reads errno through get_errno, which Android and iOS refuse)
+        if self.img_files[i].byte_length() > 0:
+            _ = libc.unlink(self.img_files[i])
         self.img_state[i] = IMG_FAILED
         self.img_why[i] = why
         self.pics[self.img_urls[i]] = "-"
@@ -1523,21 +1669,31 @@ struct A2ui(Movable):
             if self.img_state[i] == IMG_FETCHING and self.img_jobs[i][].ready():
                 var status = self.img_jobs[i][].status()
                 var problem = self.img_jobs[i][].problem()
-                var size = len(self.img_jobs[i][].take_body())
+                var body = self.img_jobs[i][].take_body()
+                var size = len(body)
                 changed = True
                 if status != 200:
                     self.image_failed(i, problem if problem.byte_length() > 0 else "the server answered " + String(status))
                 elif size > self.image_cap:
                     self.image_failed(i, "larger than " + String(self.image_cap) + " bytes (" + String(size) + ")")
-                    _ = libc.unlink(self.img_paths[i])  # (libc's: std.os.remove reads errno through get_errno, which Android and iOS refuse)
                 elif size == 0:
                     self.image_failed(i, "an empty reply")
                 else:
-                    try:
-                        self.img_pics[i] = ArcPointer(Picture.opening(self.img_paths[i]))
-                        self.img_state[i] = IMG_DECODING
-                    except e:
-                        self.image_failed(i, String(e))
+                    # the decoders choose by extension (the Mac's AVFoundation reads anything not named as a still
+                    # as a video): the bytes say what it is, and a copy is named for it beside the cache file
+                    var kind = image_kind(Span(body))
+                    var named = self.img_paths[i] + "." + kind
+                    if kind == "":
+                        self.image_failed(i, "not a picture (not PNG, JPEG, GIF, WebP, BMP, TIFF or HEIC)")
+                    elif not write_file(named, Span(body)):
+                        self.image_failed(i, "couldn't keep it in " + self.image_dir)
+                    else:
+                        self.img_files[i] = named
+                        try:
+                            self.img_pics[i] = ArcPointer(Picture.opening(named))
+                            self.img_state[i] = IMG_DECODING
+                        except e:
+                            self.image_failed(i, String(e))
             elif self.img_state[i] == IMG_DECODING and self.img_pics[i]:
                 var pic = self.img_pics[i].value().copy()
                 _ = pic[].poll()

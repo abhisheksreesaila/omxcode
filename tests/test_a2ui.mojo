@@ -12,11 +12,16 @@
 # composed and one drawn, advertised only when the agent accepts inline catalogs, validated against the official
 # catalog_definition.json / renderer_capabilities.json by scripts/a2ui_catalog_check.py, and drawn on their catalogId).
 #   scripts/mxbuild.sh tests/test_a2ui.mojo -o build/g106/tests/test_a2ui && build/g106/tests/test_a2ui
-from std.os import listdir, makedirs, getenv
+from std.os import listdir, makedirs, getenv, setenv
 from std.os.path import exists
 from std.testing import assert_equal, assert_true, assert_false
 from mojoui.json import Json, json_string, J_OBJECT
-from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message, fixed_text, number_text, a2ui_regex
+from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message, fixed_text, number_text, a2ui_regex, RegexCache, image_kind, image_dir
+from mojoui.pngread import decode_png
+from mojoui.pixelcap import pixels_problem
+from mojoui.devicefile import is_file, read_bytes, path_exists
+from mojoui.shared import make_dir
+from mojoui.clock import now_ns as clock_ns
 from mojoui.view import DIVIDER, CANVAS, DIVIDER_VERTICAL, BUTTON_DISABLED, TONE_WARN, Canvas, VStack, CAPTION, START, SPACE_XS
 from mojoui.genui import Catalog, Drawn, Props, Spec, text, number, OWN_TAG
 from mojoui.canvas import Surface
@@ -411,6 +416,7 @@ def main() raises:
     c7_images()
     c7_inline()
     c7_segmented_none()
+    review_checks()
     print('G106 {"rendered": {' + rendered + "}}")
     print("all passed")
 
@@ -570,6 +576,7 @@ def c7_images() raises:
     assert_true(on.fetching(), "on: the image is on its way")
     assert_true(wait_images(on), "the image landed within 20 s")
     assert_equal(on.image_problem(url), "", "no problem")
+    assert_true(on.img_files[0].endswith(".png") and path_exists(on.img_files[0]), "decoded from a copy named for its bytes (review M2): " + on.img_files[0])
     var v = all_views(on)
     var c = node_at(v, "a2ui:im:pic", CANVAS)
     assert_true(c >= 0, "on: a picture canvas where the Image is")
@@ -594,6 +601,28 @@ def c7_images() raises:
     local.allow_images(1_000_000, dir + "/cache")
     assert_equal(local.apply(surface.replace(url, "file:///etc/hostname")), "")
     assert_false(local.fetching(), "a file:// URL isn't fetched")
+    # not a picture (its bytes say so, whatever the URL says): refused, and nothing of it stays in the cache
+    with open(dir + "/www/notpic.png", "w") as f:
+        f.write("hello, not a picture")
+    var nurl = "http://127.0.0.1:" + String(port) + "/notpic.png?" + String(libc.getpid())
+    var np = A2ui(40_000, 3000)
+    np.allow_images(1_000_000, dir + "/cache")
+    assert_equal(np.apply(surface.replace(url, nurl)), "")
+    assert_true(wait_images(np), "the non-picture's fetch ended")
+    assert_true(np.image_problem(nurl).find("not a picture") >= 0, "refused by its bytes: " + np.image_problem(nurl))
+    assert_false(path_exists(np.img_paths[0]), "its cache file is gone (review S5)")
+    # a pixel bomb (a small PNG that declares 65535 × 65535): refused before anything that size is allocated
+    with open(dir + "/www/bomb.png", "w") as f:
+        f.write_bytes(Span(bomb_png()))
+    var burl = "http://127.0.0.1:" + String(port) + "/bomb.png?" + String(libc.getpid())
+    var bp = A2ui(40_000, 3000)
+    bp.allow_images(1_000_000, dir + "/cache")
+    assert_equal(bp.apply(surface.replace(url, burl)), "")
+    assert_true(wait_images(bp), "the bomb's fetch and probe ended")
+    print("PIXEL BOMB: " + bp.image_problem(burl))
+    assert_true(bp.image_problem(burl).byte_length() > 0, "the bomb didn't decode")
+    assert_true(says(all_views(bp), "A red square") and node_at(all_views(bp), "a2ui:im:pic", CANVAS) < 0, "bomb: the caption, no picture")
+    assert_false(path_exists(bp.img_paths[0]) or path_exists(bp.img_files[0]), "the bomb's files are gone (review S5)")
     _ = server.stop(2000)
     print("image url: ok")
 
@@ -689,3 +718,115 @@ def c7_segmented_none() raises:
     v = all_views(a)
     assert_equal(v.nodes[node_at(v, "a2ui:pk:pick", SEGMENTED)].value, 0, "checking: the first")
     print("segmented none: ok")
+
+
+# ---- goal 106 C7 review (Neon, 74f5faaa) ----------------------------------------------------------------------------
+
+def crc32(data: List[UInt8]) -> UInt32:
+    var c: UInt32 = 0xFFFFFFFF
+    for b in data:
+        c ^= UInt32(b)
+        for _ in range(8):
+            c = (c >> 1) ^ (UInt32(0xEDB88320) if (c & 1) != 0 else UInt32(0))
+    return c ^ 0xFFFFFFFF
+
+
+def _chunk(mut out: List[UInt8], kind: String, data: List[UInt8]):
+    var n = len(data)
+    for sh in [24, 16, 8, 0]:
+        out.append(UInt8((n >> sh) & 0xFF))
+    var body = List[UInt8]()
+    for b in kind.as_bytes():
+        body.append(b)
+    for b in data:
+        body.append(b)
+    for b in body:
+        out.append(b)
+    var c = crc32(body)
+    for sh in [24, 16, 8, 0]:
+        out.append(UInt8((c >> UInt32(sh)) & 0xFF))
+
+
+def bomb_png(w: Int = 65535, h: Int = 65535) -> List[UInt8]:
+    """A valid 70-byte PNG that declares w × h RGBA pixels (65535²: 17 GB decoded), with an empty zlib stream."""
+    var out: List[UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    _chunk(out, "IHDR", [UInt8(w >> 24), UInt8((w >> 16) & 0xFF), UInt8((w >> 8) & 0xFF), UInt8(w & 0xFF),
+                         UInt8(h >> 24), UInt8((h >> 16) & 0xFF), UInt8((h >> 8) & 0xFF), UInt8(h & 0xFF), 8, 6, 0, 0, 0])
+    _chunk(out, "IDAT", [0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01])
+    _chunk(out, "IEND", List[UInt8]())
+    return out^
+
+
+def review_checks() raises:
+    # regex: anchors per top-level alternative, escaped dollars counted, blow-ups refused fast, compiled once
+    assert_true(a2ui_regex("^a|b$", "axx") and a2ui_regex("^a|b$", "xxb") and not a2ui_regex("^a|b$", "xbx"), "^a|b$ is (^a)|(b$)")
+    assert_true(a2ui_regex("^foo\\\\$", "foo\\") and not a2ui_regex("^foo\\\\$", "foo\\x"), "^foo\\\\$: an escaped backslash, then the end")
+    assert_true(a2ui_regex("^cost\\$", "cost$5") and not a2ui_regex("^cost\\$", "cost"), "^cost\\$: a dollar sign, not the end")
+    assert_true(a2ui_regex("x|^y", "y1") and a2ui_regex("x|^y", "1x1") and not a2ui_regex("x|^y", "1y"), "anchors in one alternative only")
+    var long = String("a") * 10_000
+    for bad in ["(a{100}){400}", "(a?){999}", "(a{1000}){100}"]:
+        var t0 = clock_ns()
+        var refused = False
+        try:
+            _ = a2ui_regex(bad, long)
+        except:
+            refused = True
+        var ms = Float64(clock_ns() - t0) / 1e6
+        print("REGEX BOMB " + bad + ": refused=" + String(refused) + " in " + String(ms) + " ms")
+        assert_true(refused and ms < 500, bad + " is refused quickly")
+    var cache = RegexCache()
+    for _ in range(50):
+        _ = a2ui_regex("^\\d{3}-\\d{4}$", "555-0100", cache)
+        try:
+            _ = a2ui_regex("(a{100}){400}", "aaa", cache)
+        except:
+            pass
+    assert_equal(cache.compiles, 2, "each pattern compiled once over 50 checks (the refused one too)")
+    assert_true(a2ui_regex("^\\d{3}-\\d{4}$", "555-0100", cache) and not a2ui_regex("^\\d{3}-\\d{4}$", "555-01000", cache))
+    print("regex bounded: ok")
+
+    # pictures: named by their bytes; a declared size past the cap is refused before allocating
+    var px = List[UInt32](length=4, fill=UInt32(0xFF0000FF))
+    assert_equal(image_kind(Span(encode_png(px, 2, 2))), "png")
+    var jpg: List[UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]
+    var gif: List[UInt8] = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]
+    var txt: List[UInt8] = [0x68, 0x69, 0x21, 0x21, 0x21, 0x21, 0x21, 0x21, 0x21, 0x21, 0x21, 0x21]
+    assert_true(image_kind(Span(jpg)) == "jpg" and image_kind(Span(gif)) == "gif" and image_kind(Span(txt)) == "", "jpeg, gif, text")
+    var refused = String("")
+    try:
+        _ = decode_png(bomb_png(16384, 16384))  # (each side within decode_png's old 16,384 check; 268M pixels in all)
+    except e:
+        refused = String(e)
+    assert_true(refused.find("too many pixels") >= 0, "decode_png refuses 16384 × 16384 before allocating: " + refused)
+    assert_true(pixels_problem(16384, 1024) == "" and pixels_problem(16385, 1) != "" and pixels_problem(5000, 5000) != "", "the limits")
+    print("pixel cap: ok")
+
+    # libc file calls: a regular file only, no partial reads, folders made
+    var d = "build/g106/review-files"
+    make_dir(d + "/a/b")
+    with open(d + "/a/f.txt", "w") as f:
+        f.write("x")
+    assert_true(is_file(d + "/a/f.txt") and not is_file(d + "/a/b") and not is_file("/dev/null") and not is_file(d + "/none"), "is_file: S_ISREG only")
+    assert_equal(len(read_bytes(d + "/a/b")), 0, "reading a folder fails: nothing, not part of something")
+    assert_equal(len(read_bytes(d + "/a/f.txt")), 1)
+    print("device files: ok")
+
+    # the image folder: XDG_CACHE_HOME, HOME, TMPDIR, else fetching stays off with a reason
+    var keep_x = getenv("XDG_CACHE_HOME")
+    var keep_h = getenv("HOME")
+    var keep_t = getenv("TMPDIR")
+    _ = setenv("XDG_CACHE_HOME", "", True)
+    _ = setenv("HOME", "", True)
+    _ = setenv("TMPDIR", "/data/local/tmp/", True)
+    var droid = image_dir()
+    _ = setenv("TMPDIR", "", True)
+    var none = image_dir()
+    var off = A2ui(40_000, 3000)
+    off.allow_images()
+    _ = setenv("XDG_CACHE_HOME", keep_x, True)
+    _ = setenv("HOME", keep_h, True)
+    _ = setenv("TMPDIR", keep_t, True)
+    assert_equal(droid, "/data/local/tmp/omxcode/a2ui-images", "no HOME (Android): TMPDIR")
+    assert_equal(none, "", "none of them: no folder")
+    assert_true(not off.fetch_images and off.images_off.find("no folder") >= 0, "then fetching stays off, with the reason")
+    print("image folder: ok")

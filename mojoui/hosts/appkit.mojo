@@ -393,6 +393,7 @@ struct AppKitHost[A: App](Movable):
     var step_wait_from: Int  # (test steps) when the next step started waiting for the pages (ns; 0: not waiting)
     var wait_title: String  # (test steps) waitfor:Title=N: the button being waited for ("" when none)
     var wait_until: Int  # (test steps) its deadline (now_ns)
+    var step_began: List[Int]  # (test steps) when each step ran (now_ns): watch: times from the step before it (the tap on Send)
     var probe_pending: Bool  # (test steps) a webjs: step's answer is still to be written in the log
     var dark_told: Int  # the system's light (0) or dark (1) mode as the app last heard it (App.appearance); -1: not yet
     # goal 75 M3: Canvas(…).gpu() canvases whose app draws a Scene are drawn by mojoui.gpu2d on Metal (gpu2d_metal)
@@ -505,6 +506,7 @@ struct AppKitHost[A: App](Movable):
         self.step_wait_from = 0
         self.wait_title = ""
         self.wait_until = 0
+        self.step_began = List[Int]()
         self.probe_pending = False
         self.dark_told = -1
         self.g2d = 0
@@ -1014,7 +1016,7 @@ struct AppKitHost[A: App](Movable):
         elif node.kind == DIVIDER:
             w = new("NSBox")
             _ = msg(w, "setBoxType:", 2)  # NSBoxSeparator
-            if (self.in_row(i) and not sized) or (node.value == DIVIDER_VERTICAL and not node.sized_height()):  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
+            if (self.in_row(i) and not sized) or node.value == DIVIDER_VERTICAL:  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
                 # (or Divider(vertical=True) anywhere: it stands up, goal 106 C7)
                 # (a 280 pt line each: four of them made omxplorer's window at least 1,554 pt wide, GitHub's Mac, 2026-10-23)
                 constrain(w, "widthAnchor", Float64(1))
@@ -2402,7 +2404,8 @@ struct AppKitHost[A: App](Movable):
                         _ = msg(w, "setAttributedTitle:", self.icon_spaced(w, msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(p.text), attrs), role))
                     else:
                         _ = msg(w, "setTitle:", ns_string(p.text))
-            elif p.op == SET_VALUE:
+            elif p.op == SET_VALUE and (kind == TOGGLE or kind == DROPDOWN or kind == SLIDER or kind == PROGRESS):
+                # (only these: a bare SET_VALUE here kept Segmented, Tabs and Radio below from ever being updated, review S3)
                 if kind == TOGGLE:
                     _ = msg(w, "setState:", p.number)
                     for q in range(len(self.tick_boxes)):  # (a drawn tick box: its fill and tick again)
@@ -5903,6 +5906,14 @@ def run_step[A: App](host_addr: Int, step: String):
             _ = msg(w, "performClick:", 0)  # AppKit's own click: the button's target and action, as a real click
         else:
             host[].send(i, False, "", 0, host_addr)
+    elif verb == "tapnow":  # (the tap before a watch:) the button's message at once, as GTK's step emits "clicked": no
+        # performClick: highlight (~110 ms on the M4 before the action fires), which no person's click waits for
+        var t = split_at(rest, "@")
+        var i = find_node(host[], BUTTON, t[0], to_int(t[1]))
+        if i < 0:
+            host[].report.note("TEST: no button " + rest)
+            return
+        host[].send(i, False, "", 0, host_addr)
     elif verb == "pick":  # a FilePicker returning that file (a native dialog can't be driven)
         var i = find_node(host[], BUTTON, kv[0], 0)
         if i < 0:
@@ -6306,6 +6317,44 @@ def run_step[A: App](host_addr: Int, step: String):
         host[].asked_w = to_int(wh[0])
         host[].asked_h = to_int(wh[1])
         _ = msg(host[].window, "setContentSize:", Float64(to_int(wh[0])), Float64(to_int(wh[1])))
+    elif verb == "watch":  # watch:First|Last=N (GTK's step, goal 48's benchmark; goal 106 C6 on the Mac): run the run loop
+        # until a button or text Last exists (N ms at most), timing each turn as GTK's does; prints the same line:
+        # WATCH: first=<ms until a text First showed> last=<ms> stalls=<run-loop turns over 16.7 ms> worst=<ms> turns=<n> peak_mb=<peak RSS>
+        # (a turn: pump_run_loop(0.001), which fires due timers (the runtime's effects: HTTP replies) and AppKit's display
+        # observers, waiting at most 1 ms when idle: GTK's pump(), one non-blocking iteration, sleeps 1 ms when idle)
+        var names = split_at(kv[0], "|")
+        host[].report.measure(True)  # (a measured step: no report picture or log write inside it, as framebench's)
+        var start = Int(now_ns())
+        # (the clock starts when the step before it began, the tap on Send (run as tapnow:, in this same run-loop turn);
+        # lead= is the tap's own time. GTK's starts after its tap and settle(); the web runners', at the click)
+        var nb = len(host[].step_began)
+        var t0 = host[].step_began[nb - 2] if nb >= 2 else start
+        var until = start + to_int(kv[1]) * 1_000_000
+        var first = -1
+        var last = -1
+        var stalls = 0
+        var worst = 0
+        var turns = 0
+        while Int(now_ns()) < until:
+            var a = Int(now_ns())
+            pump_run_loop(0.001)
+            var d = Int(now_ns()) - a
+            turns += 1
+            if d > 16_700_000:
+                stalls += 1
+            worst = max(worst, d)
+            if first < 0 and find_node(host[], TEXT, names[0], 0) >= 0:
+                first = (Int(now_ns()) - t0) // 1000
+            if find_node(host[], TEXT, names[1], 0) >= 0 or find_node(host[], BUTTON, names[1], 0) >= 0:
+                last = (Int(now_ns()) - t0) // 1000
+                break
+        var ru = List[Int](length=18, fill=0)  # (macOS's struct rusage: two timevals, then longs; ru_maxrss in bytes)
+        _ = external_call["getrusage", c_int](c_int(0), Int(ru.unsafe_ptr()))  # RUSAGE_SELF
+        var peak = ru[4] // (1024 * 1024)  # (MiB, as GTK's VmHWM kB // 1024)
+        host[].report.measure(False)
+        print("WATCH: first=" + String(Float64(first) / 1000.0) + " last=" + String(Float64(last) / 1000.0) + " stalls=" + String(stalls)
+              + " worst=" + String(Float64(worst // 1000) / 1000.0) + " turns=" + String(turns) + " peak_mb=" + String(peak)
+              + " lead=" + String(Float64((start - t0) // 1000) / 1000.0), flush=True)
     elif verb != "wait" and verb != "pause" and verb != "waitfor":  # (pause:ms as GTK's and the web's; wait:ms the Mac's older word)
         host[].report.note("TEST: unknown step " + step)
 
@@ -6357,7 +6406,18 @@ def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
         host[].wait_until = Int(now_ns()) + to_int(kw[1]) * 1_000_000
         _ = msg(host[].target, "performSelector:withObject:afterDelay:", sel("testStep:"), ns_number(addr), Float64(0.1))
         return
-    run_step[A](addr, step)
+    host[].step_began.append(Int(now_ns()))
+    var then_watch = host[].step_at < len(host[].steps) and host[].steps[host[].step_at].startswith("watch:")
+    if then_watch and step.startswith("tap:"):
+        run_step[A](addr, "tapnow:" + split_at(step, ":")[1])
+    else:
+        run_step[A](addr, step)
+    if then_watch:  # (GTK runs the two back to back: the watch begins in this same turn, so no turn after the tap goes untimed)
+        var w = host[].steps[host[].step_at]
+        host[].step_at += 1
+        host[].report.note("step " + String(host[].step_at) + ": " + w)
+        host[].step_began.append(Int(now_ns()))
+        run_step[A](addr, w)
     host[].report.cause = "step-" + String(host[].step_at)
     host[].queue_snapshot(addr)
     var wait = 1.5

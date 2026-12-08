@@ -20,6 +20,7 @@ from std.memory import Pointer
 from mojoui.hosts.objc import cls, msg, ns_string, pool_push
 from mojoui import libc
 from mojoui.hosts.apple_canvas import cfunc, CGPoint
+from mojoui.pixelcap import pixels_problem
 
 comptime _FRAMEWORKS = "/System/Library/Frameworks/"
 comptime _BGRA = 0x42475241  # kCVPixelFormatType_32BGRA ('BGRA')
@@ -205,6 +206,10 @@ def av_picture(path: String) raises -> Tuple[List[UInt32], Int, Int]:
         raise Error("Picture: no picture in " + path)
     var w = cfunc("CGImageGetWidth", image)
     var h = cfunc("CGImageGetHeight", image)
+    var why = pixels_problem(w, h)
+    if why != "":  # (before the w × h buffer: a small file can declare 65535 × 65535)
+        cfunc[NoneType]("CGImageRelease", image)
+        raise Error("Picture: " + why + ": " + path)
     var pixels = List[UInt32](length=w * h, fill=0)
     var space = cfunc("CGColorSpaceCreateDeviceRGB")
     # premultiplied RGBA (the only 8-bit RGBA CoreGraphics draws into), un-premultiplied below

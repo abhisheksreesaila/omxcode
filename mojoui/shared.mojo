@@ -177,7 +177,7 @@ def new_key(prefix: String) -> String:
 
 def make_dir(path: String):
     """Makes a folder (and its parents) if it isn't there: apps keep their settings with it (no std imports in apps).
-    Each folder of the path is made with libc's mkdir(path, 0755), on every platform: std.os.makedirs doesn't compile for
+    Each folder of the path is made with libc's mkdir(path, 0777: the umask applies), on every platform: std.os.makedirs doesn't compile for
     Android or iOS (it reads errno through get_errno, which Mojo refuses on those targets: goal 106 C3, C7)."""
     var f = libc._sym("mkdir")
     if f == 0 or path.byte_length() == 0:
@@ -190,7 +190,7 @@ def make_dir(path: String):
             continue
         at = at + "/" + piece if (i > 0 or path.startswith("/")) else piece
         var p = at
-        _ = Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), UInt32(0o755))
+        _ = Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), UInt32(0o777))  # (the umask takes its bits off, as std.os.makedirs)
         _ = p  # (keep-alive: its bytes were read by address)
 
 

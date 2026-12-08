@@ -171,24 +171,29 @@ void serve(Engine * e, Req & r) {
     }
     std::string fr = str(ch, "finish_reason");
     json usage = j.value("usage", json::object()), tm = j.value("timings", json::object());
-    int64_t n_prompt = usage.value("prompt_tokens", (int64_t) 0), n_gen = usage.value("completion_tokens", (int64_t) 0);
+    int64_t n_gen = usage.value("completion_tokens", (int64_t) 0);
     int64_t n_cached = tm.value("cache_n", (int64_t) 0);
-    emit(e, r, json{{"t", "done"}, {"reason", fr == "length" ? "length" : "stop"}, {"n_prompt", n_prompt + n_cached}, {"n_cached", n_cached},
+    // (llama-server's timings say both halves: prompt_n evaluated, cache_n reused; without timings, usage's prompt_tokens is
+    // the whole prompt, as OpenAI counts it, cached tokens included)
+    int64_t n_prompt = tm.contains("prompt_n") ? tm.value("prompt_n", (int64_t) 0) + n_cached : usage.value("prompt_tokens", (int64_t) 0);
+    emit(e, r, json{{"t", "done"}, {"reason", fr == "length" ? "length" : "stop"}, {"n_prompt", n_prompt}, {"n_cached", n_cached},
                     {"n_gen", n_gen}, {"prefill_ms", tm.value("prompt_ms", 0.0)}, {"ttft_ms", ms}, {"tps", tm.value("predicted_per_second", 0.0)}}.dump());
 }
 
 void engine_main(Engine * e) {
     while (true) {
         std::shared_ptr<Req> r;
+        int fault = 0;
         {
             std::unique_lock<std::mutex> l(e->mu);
             e->cv.wait(l, [&] { return e->quit || !e->queue.empty(); });
             if (e->quit) return;
             r = e->queue.front();
             e->queue.pop_front();
-        }
-        if (e->fault) {
+            fault = e->fault;  // (read and cleared under the lock: llm_test_fault sets it from another thread)
             e->fault = 0;
+        }
+        if (fault) {
             emit(e, *r, R"({"t":"error","s":"test fault"})");
         } else if (r->cancel.load()) {
             emit(e, *r, R"({"t":"done","reason":"cancel","n_prompt":0,"n_cached":0,"n_gen":0,"prefill_ms":0,"ttft_ms":0,"tps":0})");
@@ -276,6 +281,7 @@ int64_t llm_poll(int64_t h, int64_t req, char * buf, int64_t cap) {
     if (it == e->reqs.end()) return -1;
     Req & r = *it->second;
     size_t take = 0;
+    if (!r.out.empty() && cap <= 0) return -(int64_t) (r.out.find('\n') + 1) - 1;  // (no room at all: say what one line needs)
     if (!r.out.empty()) {
         if (r.out.size() <= (size_t) cap) {
             take = r.out.size();
@@ -316,6 +322,7 @@ void llm_free(int64_t h) {
         std::lock_guard<std::mutex> l(e->mu);
         e->quit = true;
         for (auto & r : e->queue) r->cancel = true;
+        for (auto & kv : e->reqs) kv.second->cancel = true;  // (the one in flight too: its transfer aborts within a moment)
     }
     e->cv.notify_all();
     e->th.join();

@@ -108,8 +108,8 @@ def _keep(path: String, body: List[UInt8], tag: Int):
     mojoui.devicefile's libc calls on every platform (std's makedirs and open() don't compile for Android or iOS)."""
     var tmp = path + ".part" + String(tag)
     make_dir(dirname(path))
-    if write_file(tmp, Span(body)):
-        _ = libc.rename(tmp, path)
+    if not write_file(tmp, Span(body)) or libc.rename(tmp, path) != 0:
+        _ = libc.unlink(tmp)  # (a failed write or rename leaves no .part file behind)
 
 
 def _get(mut job: _Fetch):

@@ -9,6 +9,9 @@
 #
 # Reads: every colour type (grey, RGB, palette, grey + alpha, RGBA), bit depths 1, 2, 4, 8 and 16 (16 keeps the high byte),
 # a palette's tRNS alpha. Not read: interlaced (Adam7) pictures (raises), colour profiles and gamma (ignored).
+# A declared size past mojoui.pixelcap's limits raises before anything is allocated (a pixel bomb).
+
+from mojoui.pixelcap import check_pixels
 
 
 struct _Huffman(Movable):
@@ -315,6 +318,7 @@ def decode_png(bytes: List[UInt8]) raises -> PngImage:
         raise Error("png: bit depth " + String(depth))
     if ctype == 3 and len(palette) == 0:
         raise Error("png: a palette picture with no palette")
+    check_pixels(width, height, "png")  # (before the inflate buffer and the w × h pixels: a pixel bomb)
     var bits_pp = channels * depth
     var stride = (width * bits_pp + 7) // 8
     var bpp = max(1, bits_pp // 8)

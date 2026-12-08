@@ -4,6 +4,8 @@ the same Chromium; writes docs/goals/48/bench.json.
   pixi run python scripts/agui_bench.py [--runs 3] [--only omxcode-gtk,omxcode-web,copilotkit]
   pixi run python scripts/agui_bench.py --copilotkit2 [--runs 3]   (goal 106 C6: the same race against CopilotKit 2.0,
       bench/copilotkit2; writes docs/goals/106/bench2.json and regenerates docs/agui.md's Benchmark section from it)
+  pixi run python scripts/agui_bench.py --mac [--runs 3]   (goal 106 C6 on the owner's M4: the same race run on the Mac
+      itself, omxcode AppKit + the web host + CopilotKit 2.0 in the Mac's Chrome; results into bench2.json's "mac")
 
 The stream: the scripted agent's "bench" scenario (scripts/agui_scenarios.py), > 2,000 events: 300 words, then a
 40-component dashboard as render_ui's arguments three bytes at a time, with state deltas between. "burst" sends them as
@@ -171,6 +173,209 @@ def source_hash():
     return m.source_hash()
 
 
+MAC_OUT = ROOT / "build" / "mac-race"
+
+
+def mac_quiet(limit=3.0):
+    """(on the Mac) Wait for a quiet machine, 4 minutes at most, as scripts/mac-ssh does: the load average it saw."""
+    ld = 99.0
+    for _ in range(48):
+        ld = float(subprocess.run(["sysctl", "-n", "vm.loadavg"], capture_output=True, text=True).stdout.split()[1])  # ("{ 1-min 5-min 15-min }")
+        if ld < limit:
+            break
+        time.sleep(5)
+    return ld
+
+
+def appkit_run(scenario):
+    """(on the Mac) omxcode's AppKit build, timed by the host's watch: step (GTK's, mirrored in mojoui/hosts/appkit.mojo)."""
+    import agui_agent
+    import plistlib
+    import tempfile
+    bundle = sorted((ROOT / "build" / "agentchat" / "mac").glob("*.app"))[0]
+    exe = bundle / "Contents" / "MacOS" / plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())["CFBundleExecutable"]
+    load = mac_quiet()
+    shot = MAC_OUT / f"bench-mac-appkit-{scenario}.png"
+    with agui_agent.Server(scenario=scenario) as srv:
+        steps = f"type:Agent URL={srv.url};type:Message={PROMPT};tap:Send;watch:{FIRST}|{LAST}=90000;tags:chat;shot:{shot}"
+        r = subprocess.run([str(exe)], cwd=ROOT, capture_output=True, text=True, timeout=240,
+                           env=dict(os.environ, MOJOUI_TEST=steps, AGUI_URL=srv.url, MOJOUI_WINDOW=f"{VIEW[0]}x{VIEW[1]}", AGENTCHAT_ORDERS="0",
+                                    OMX_CONFIG=tempfile.mkdtemp()))
+    m = re.search(r"WATCH: first=([\d.-]+) last=([\d.-]+) stalls=(\d+) worst=([\d.]+) turns=(\d+) peak_mb=(\d+) lead=([\d.-]+)", r.stdout)
+    if not m or float(m.group(2)) < 0:
+        raise RuntimeError("AppKit run: no WATCH line or never finished:\n" + (r.stdout + r.stderr)[-800:])
+    return {"first_ui_ms": float(m.group(1)), "last_event_ms": float(m.group(2)), "frames_over_16ms": int(m.group(3)),
+            "worst_ms": float(m.group(4)), "peak_mb": int(m.group(6)), "lead_ms": float(m.group(7)), "turns": int(m.group(5)), "load": load,
+            "window_pt": [int(x) for x in (re.search(r"^TAG: chat -?\d+,-?\d+ (\d+)x(\d+)$", r.stdout, re.M) or re.search("()()", "")).groups() if x]}
+
+
+def mac_web_run(scenario):
+    load = mac_quiet()
+    row = web_run(scenario)
+    row["load"] = load
+    return row
+
+
+def mac_copilotkit2_run(scenario):
+    load = mac_quiet()
+    row = copilotkit_run(scenario, app="copilotkit2", env={"GENUI": "off"}, shots=MAC_OUT)
+    row["load"] = load
+    return row
+
+
+def main_mac_local(runs):
+    """--mac-local (run on the Mac by --mac): the three runners, median of `runs`, into build/mac-race/mac.json."""
+    MAC_OUT.mkdir(parents=True, exist_ok=True)
+    import drive
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=drive.CHROMIUM, headless=True)
+        chrome = b.version
+        b.close()
+    runners = {"omxcode-appkit": appkit_run, "omxcode-web": mac_web_run, "copilotkit": mac_copilotkit2_run}
+    out = {}
+    for name, fn in runners.items():
+        row = {}
+        for scenario in ("bench", "bench_paced"):
+            samples = [fn(scenario) for _ in range(runs)]
+            m = median([{k: v for k, v in x.items() if k not in ("load", "lead_ms", "turns", "window_pt")} for x in samples])
+            m["samples"] = samples
+            row[scenario] = m
+        flat = {k: v for k, v in row["bench"].items() if k != "samples"}
+        flat["burst"] = row["bench"]
+        flat["paced"] = row["bench_paced"]
+        out[name] = flat
+        print(name, "burst:", {k: v for k, v in row["bench"].items() if k != "samples"}, flush=True)
+    hw = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
+    osv = subprocess.run(["sw_vers", "-productVersion"], capture_output=True, text=True).stdout.strip()
+    res = {"machine": f"{platform.node()} · {hw} · macOS {osv}", "chrome": chrome, "runs": runs, "viewport": list(VIEW),
+           "agent": "the scripted agent (scripts/agui_agent.py, the same recorded bench stream)",
+           "copilotkit_runtime": "bench/copilotkit2/server.mjs on the Mac (pixi's node), app built there",
+           "written": time.strftime("%Y-%m-%d %H:%M:%S"), "runners": out}
+    (MAC_OUT / "mac.json").write_text(json.dumps(res, indent=1) + "\n")
+    print("MACRACE: " + str(MAC_OUT / "mac.json"), flush=True)
+
+
+MAC_FILES = ["pixi.toml", "pixi.lock", "scripts/build.sh", "scripts/mxlink.sh", "scripts/web_assets.py", "scripts/agui_bench.py",
+             "scripts/agui_agent.py", "scripts/agui_scenarios.py", "scripts/drive.py", "mojoui", "themes", "hosts", "examples/agentchat",
+             "apple", "vendor", "fonts", "bridge/mac_ime.m", "bridge/swift", "scripts/swift_bridge.sh", "bench/copilotkit2"]
+
+
+def main_mac(runs):
+    """--mac: the race on the owner's Mac (MAC_SSH, MAC_SSH_KEY, MAC_SSH_DIR as scripts/mac-ssh), into bench2.json's "mac"."""
+    host = os.environ.get("MAC_SSH", "bhoomijaprasad@10.0.0.74")
+    key = os.path.expanduser(os.environ.get("MAC_SSH_KEY", "~/.ssh/edx_mac"))
+    remote = os.environ.get("MAC_SSH_DIR", "omxcode-g106")
+    ssh = ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host]
+    subprocess.run(["ping", "-c", "2", "-W", "3", host.split("@")[-1]], capture_output=True)  # (it sleeps after a minute idle)
+    subprocess.run(ssh + ["nohup caffeinate -is -t 21600 >/dev/null 2>&1 &"], check=True, timeout=60)
+    MAC_OUT.mkdir(parents=True, exist_ok=True)
+    tar = MAC_OUT / "src.tar.gz"
+    subprocess.run(["tar", "-czf", str(tar), "--exclude=__pycache__", "--exclude=node_modules", "--exclude=dist"] + MAC_FILES, cwd=ROOT, check=True)
+    lock = ["flock", "-w", "5400", os.path.expanduser("~/.cache/omx-mac.lock")]
+    subprocess.run(lock + ["scp", "-q", "-i", key, str(tar), f"{host}:{remote}/data/race-src.tar.gz"], check=True)
+    script = f"""set -euo pipefail
+cd ~/{remote} && tar -xzf data/race-src.tar.gz
+export PATH=$HOME/.pixi/bin:$PWD/.pixi/envs/default/bin:$PATH
+pixi install > install.txt 2>&1 || {{ tail -20 install.txt; exit 1; }}
+rm -rf build/mac-race && mkdir -p build/mac-race
+MAC_GPU=metal:1 bash scripts/build.sh agentchat mac > build/mac-race/build-mac.txt 2>&1 || {{ tail -30 build/mac-race/build-mac.txt; exit 1; }}
+bash scripts/build.sh agentchat web > build/mac-race/build-web.txt 2>&1 || {{ tail -30 build/mac-race/build-web.txt; exit 1; }}
+(cd bench/copilotkit2 && npm ci --no-audit --no-fund > ../../build/mac-race/npm.txt 2>&1 && npm run build >> ../../build/mac-race/npm.txt 2>&1) || {{ tail -20 build/mac-race/npm.txt; exit 1; }}
+pixi run python scripts/agui_bench.py --mac-local --runs {runs}
+"""
+    r = subprocess.run(lock + ssh + ["bash", "-s"], input=script, text=True, capture_output=True, timeout=7200)
+    print(r.stdout[-3000:], r.stderr[-1500:], flush=True)
+    if r.returncode != 0 or "MACRACE: " not in r.stdout:
+        sys.exit("the Mac race failed (exit %d)" % r.returncode)
+    subprocess.run(lock + ["scp", "-q", "-i", key, "-r", f"{host}:{remote}/build/mac-race/*", str(MAC_OUT) + "/"], check=True)
+    mac = json.loads((MAC_OUT / "mac.json").read_text())
+    mac["source_hash"] = source_hash()
+    mac["rerun"] = "pixi run python scripts/agui_bench.py --mac"
+    shots = {}
+    for src, dst in (("bench-mac-appkit-bench.png", "bench-mac-appkit.png"), ("bench-mac-appkit-bench_paced.png", "bench-mac-appkit-paced.png"),
+                     ("bench-copilotkit2-bench.png", "bench-mac-copilotkit2.png"), ("bench-copilotkit2-bench_paced.png", "bench-mac-copilotkit2-paced.png")):
+        if (MAC_OUT / src).exists():
+            (OUT2 / dst).write_bytes((MAC_OUT / src).read_bytes())
+            shots["shot_" + dst[len("bench-mac-"):-4].replace("-", "_")] = dst
+    mac.update(shots)
+    b2 = json.loads((OUT2 / "bench2.json").read_text())
+    b2["mac"] = mac
+    b2.pop("mac_why", None)
+    (OUT2 / "bench2.json").write_text(json.dumps(b2, indent=1) + "\n")
+    b1 = json.loads((OUT / "bench.json").read_text()) if (OUT / "bench.json").exists() else None
+    write_doc2(b2, b1)
+    print("wrote bench2.json's mac and docs/agui.md's Benchmark section")
+
+
+def faster(theirs, ours):
+    """'2.0× sooner' or '2.0× later': ours against theirs (ms)."""
+    return f"{theirs / ours:.1f}× sooner" if ours <= theirs else f"{ours / theirs:.1f}× later"
+
+
+def mac_section(m, ver):
+    """The Mac's table and what it says (bench2.json's "mac")."""
+    R = m["runners"]
+    a, w, c = R["omxcode-appkit"], R["omxcode-web"], R["copilotkit"]
+
+    def row(r, label, unit):
+        p = r["paced"]
+        return (f"| {label} | {r['first_ui_ms']:.0f} ms | {r['last_event_ms']:.0f} ms | {r['frames_over_16ms']:.0f} (worst {r['worst_ms']:.0f} ms) "
+                f"| {p['frames_over_16ms']:.0f} (worst {p['worst_ms']:.0f} ms) | {r['peak_mb']:.0f} MB {unit} |")
+    loss = []
+    for n, r in (("omxcode AppKit", a), ("omxcode web host", w)):
+        for key, what in (("first_ui_ms", "shows the first UI sooner"), ("last_event_ms", "reaches the final screen sooner")):
+            if r[key] > c[key]:
+                loss.append(f"- **Loss (Mac): CopilotKit {ver} {what} than {n}** ({c[key]:.0f} ms vs {r[key]:.0f} ms).")
+        if r["frames_over_16ms"] > c["frames_over_16ms"]:
+            loss.append(f"- **Loss (Mac): {n} drops more frames in a burst** ({r['frames_over_16ms']:.0f}, worst {r['worst_ms']:.0f} ms, vs {c['frames_over_16ms']:.0f}, worst {c['worst_ms']:.0f} ms).")
+        if r["paced"]["frames_over_16ms"] > c["paced"]["frames_over_16ms"]:
+            loss.append(f"- **Loss (Mac): {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} vs {c['paced']['frames_over_16ms']:.0f}).")
+        if r["paced"]["last_event_ms"] > c["paced"]["last_event_ms"]:
+            loss.append(f"- **Loss (Mac, small): paced, CopilotKit's final screen lands sooner than {n}'s** ({c['paced']['last_event_ms']:.0f} ms vs "
+                        f"{r['paced']['last_event_ms']:.0f} ms; the stream sets the pace).")
+    if w["peak_mb"] > c["peak_mb"]:
+        loss.append(f"- **Loss (Mac): the web host's page holds more JS heap** ({w['peak_mb']:.0f} MB vs {c['peak_mb']:.0f} MB).")
+    if a["paced"]["first_ui_ms"] >= 0.95 * a["paced"]["last_event_ms"]:
+        loss.insert(0, f"- **Loss (Mac): AppKit doesn't stream yet.** Paced, its first UI comes at the stream's end ({a['paced']['first_ui_ms']:.0f} ms, "
+                    f"CopilotKit {c['paced']['first_ui_ms']:.0f} ms): the Apple HTTP transport (mojoui/http_apple.mojo, NSURLSession) reads the whole "
+                    "SSE body, then hands its events on (its documented limit: no piece-by-piece delivery from didReceiveData: yet). So "
+                    "on the Mac the words and the screen appear when the run ends; the burst numbers are the drawing of the whole "
+                    "reply at once. GTK's and the web host's transports stream.")
+    if not loss:
+        loss.append(f"- **No metric lost** to CopilotKit {ver} on the Mac (medians; samples in bench2.json's mac).")
+    leads = [x["lead_ms"] for sc in ("burst", "paced") for x in a[sc]["samples"] if "lead_ms" in x]
+    widths = sorted({x["window_pt"][0] for sc in ("burst", "paced") for x in a[sc]["samples"] if x.get("window_pt")})
+    if widths and widths[0] < m["viewport"][0] - 20:
+        loss.append(f"- **Not like for like (Mac): AppKit's window shrank** to {widths[0]}" + (f"–{widths[-1]}" if widths[-1] != widths[0] else "")
+                    + f" pt wide when the reply arrived, from the {m['viewport'][0]}×{m['viewport'][1]} it opened at (the browsers kept theirs): the AppKit "
+                    "host lets a window give way to its content's width, a layout bug of its own (goal 106 C2's Mac screenshots show it "
+                    "too), so its row is for a narrower window, the long reply clipped at its edge.")
+    clock = (f"AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "
+             f"\"clicked\"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took {min(leads):.1f} to "
+             f"{max(leads):.1f} ms); the browsers' at the click. " if leads else "")
+    loads = [x["load"] for r in R.values() for sc in ("burst", "paced") for x in r[sc]["samples"] if "load" in x]
+    return f"""### On the Mac ({m['machine']})
+
+Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written {m['written']} on the Mac, median of
+{m['runs']} runs). Everything ran on the Mac itself: {m['agent']}; omxcode's AppKit build (its own window, {m['viewport'][0]}×{m['viewport'][1]},
+timed by the host's `watch:` step, GTK's mirrored: run-loop turns over 16.7 ms, peak RSS from getrusage); the web host and
+CopilotKit {ver} (its runtime on the Mac's node) in the Mac's Google Chrome {m['chrome']}, headless, driven by Playwright. Each
+run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen {min(loads):.1f} to {max(loads):.1f}).
+{clock}The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
+
+| Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced | Peak memory |
+|---|---|---|---|---|---|
+{row(a, 'omxcode, native AppKit', '(process)')}
+{row(w, 'omxcode, web host', '(JS heap)')}
+{row(c, f'CopilotKit {ver} (React)', '(JS heap)')}
+
+- **Native AppKit**: final screen {faster(c['last_event_ms'], a['last_event_ms'])} than CopilotKit ({a['last_event_ms']:.0f} ms vs {c['last_event_ms']:.0f} ms); first UI {faster(c['first_ui_ms'], a['first_ui_ms'])} ({a['first_ui_ms']:.0f} ms vs {c['first_ui_ms']:.0f} ms).
+- **The web host**: final screen {faster(c['last_event_ms'], w['last_event_ms'])} than CopilotKit ({w['last_event_ms']:.0f} ms vs {c['last_event_ms']:.0f} ms).
+{chr(10).join(loss)}
+"""
+
+
 def write_doc2(b2, b1=None):
     """docs/agui.md's Benchmark section from bench2.json (CopilotKit 2.0), with one line pointing at goal 48's 1.84 run."""
     L = b2["linux"]
@@ -210,9 +415,7 @@ def write_doc2(b2, b1=None):
                f"GTK {o['omxcode-gtk']['last_event_ms']:.0f} ms, web host {o['omxcode-web']['last_event_ms']:.0f} ms, CopilotKit 1.84.1 "
                f"{o['copilotkit']['last_event_ms']:.0f} ms; that run is kept, not repeated here.")
     if b2.get("mac"):
-        m = b2["mac"]
-        mac = "- **Mac (" + str(m.get("machine", "the owner's M4")) + ")**: " + "; ".join(
-            f"{k} first UI {v['first_ui_ms']:.0f} ms, final screen {v['last_event_ms']:.0f} ms" for k, v in m.get("runners", {}).items()) + "."
+        mac = "- **Mac**: raced too, see the next section."
     else:
         mac = f"- **Mac: not raced**: {b2.get('mac_why', 'no reason given')}."
     sec = f"""## Benchmark (goal 106 C6: the same stream into omxcode and CopilotKit {ver})
@@ -253,6 +456,8 @@ What it says:
   `render_ui` with A2UI operations; this race uses a frontend tool, as goal 48 did), cold start.
 
 """
+    if b2.get("mac"):
+        sec = sec.rstrip("\n") + "\n\n" + mac_section(b2["mac"], ver) + "\n"
     doc = ROOT / "docs" / "agui.md"
     s = doc.read_text()
     i = s.index("## Benchmark")
@@ -403,6 +608,13 @@ def doc(b1):
 def main():
     if "--doc" in sys.argv:  # (only rewrite the section from the kept numbers)
         doc(json.loads((OUT / "bench.json").read_text()))
+        return
+    runs = int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 3
+    if "--mac-local" in sys.argv:  # (on the Mac, started by --mac)
+        main_mac_local(runs)
+        return
+    if "--mac" in sys.argv:
+        main_mac(runs)
         return
     import headless
     headless.ensure()

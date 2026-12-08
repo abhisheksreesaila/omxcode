@@ -368,10 +368,35 @@ What it says:
 - **The web host**: final screen in 214 ms vs CopilotKit's 411 ms (1.9×), JS heap 4 MB vs 18 MB.
 - **Loss (small): paced, CopilotKit 2.0.0-rc.68's final screen lands sooner** (8696 ms vs omxcode web host 8847 ms): the stream sets the pace there (every runner ends when it does), so this is the tail after its last event, not a speed race; reported, not hidden.
 - **CopilotKit 2.0.0-rc.68's worst frame in a burst**: 167 ms.
-- **Mac: not raced**: not a fair race yet: only the GTK host has the watch: step that times first UI, final screen and main-loop stalls (the WATCH line); the AppKit host has none, and adding it changes mojoui/hosts/appkit.mojo (hashed source: the continuation's fresh Mac and Android evidence would go stale); the Mac also has no Node or Playwright for the CopilotKit side. A CopilotKit-only number on the Mac would not be a race.
+- **Mac**: raced too, see the next section.
 - **Against CopilotKit 1.84.1** (goal 48, 2026-11-04 16:57, docs/goals/48/bench.json, `scripts/agui_bench.py`): final screen GTK 70 ms, web host 131 ms, CopilotKit 1.84.1 553 ms; that run is kept, not repeated here.
 - **Not measured**: a phone, a real model's pacing (the paced run stands in), CopilotKit's A2UI renderer (its
   `render_ui` with A2UI operations; this race uses a frontend tool, as goal 48 did), cold start.
+
+### On the Mac (Bhoomijas-MacBook-Pro.local · Apple M4 · macOS 27.2.1)
+
+Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written 2026-12-08 13:26:11 on the Mac, median of
+3 runs). Everything ran on the Mac itself: the scripted agent (scripts/agui_agent.py, the same recorded bench stream); omxcode's AppKit build (its own window, 1100×900,
+timed by the host's `watch:` step, GTK's mirrored: run-loop turns over 16.7 ms, peak RSS from getrusage); the web host and
+CopilotKit 2.0.0-rc.68 (its runtime on the Mac's node) in the Mac's Google Chrome 158.0.8127.108, headless, driven by Playwright. Each
+run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen 2.2 to 3.0).
+AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "clicked"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took 29.3 to 47.2 ms); the browsers' at the click. The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
+
+| Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced | Peak memory |
+|---|---|---|---|---|---|
+| omxcode, native AppKit | 150 ms | 150 ms | 1 (worst 94 ms) | 1 (worst 117 ms) | 132 MB (process) |
+| omxcode, web host | 191 ms | 291 ms | 1 (worst 133 ms) | 1 (worst 117 ms) | 5 MB (JS heap) |
+| CopilotKit 2.0.0-rc.68 (React) | 71 ms | 212 ms | 1 (worst 117 ms) | 0 (worst 17 ms) | 16 MB (JS heap) |
+
+- **Native AppKit**: final screen 1.4× sooner than CopilotKit (150 ms vs 212 ms); first UI 2.1× later (150 ms vs 71 ms).
+- **The web host**: final screen 1.4× later than CopilotKit (291 ms vs 212 ms).
+- **Loss (Mac): AppKit doesn't stream yet.** Paced, its first UI comes at the stream's end (12306 ms, CopilotKit 2043 ms): the Apple HTTP transport (mojoui/http_apple.mojo, NSURLSession) reads the whole SSE body, then hands its events on (its documented limit: no piece-by-piece delivery from didReceiveData: yet). So on the Mac the words and the screen appear when the run ends; the burst numbers are the drawing of the whole reply at once. GTK's and the web host's transports stream.
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode AppKit** (71 ms vs 150 ms).
+- **Loss (Mac): omxcode AppKit drops more frames under a steady stream** (1 vs 0).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode web host** (71 ms vs 191 ms).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 reaches the final screen sooner than omxcode web host** (212 ms vs 291 ms).
+- **Loss (Mac): omxcode web host drops more frames under a steady stream** (1 vs 0).
+- **Not like for like (Mac): AppKit's window shrank** to 435 pt wide when the reply arrived, from the 1100×900 it opened at (the browsers kept theirs): the AppKit host lets a window give way to its content's width, a layout bug of its own (goal 106 C2's Mac screenshots show it too), so its row is for a narrower window, the long reply clipped at its edge.
 
 ## Gallery (goal 48: scripted agents, our components, drawn natively)
 

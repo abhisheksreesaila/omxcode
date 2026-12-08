@@ -18,6 +18,7 @@ from std.ffi import external_call
 from std.sys import CompilationTarget
 from std.memory import Pointer
 from mojoui.avmedia import AvReader, AvInfo, av_probe, av_picture, is_still
+from mojoui.pixelcap import check_pixels
 
 
 comptime _CHUNK = 4096
@@ -140,7 +141,7 @@ struct VideoSource(Movable):
             raise Error("VideoSource: no such file: " + path)
         comptime if CompilationTarget.is_macos():  # (a Mac has no ffmpeg: AVFoundation and ImageIO, goal 58)
             if is_still(path):
-                var pic = av_picture(path)
+                var pic = av_picture(path)  # (checks the size before it draws: mojoui.pixelcap)
                 self._still = pic[0].copy()
                 self.width = pic[1]
                 self.height = pic[2]
@@ -149,6 +150,7 @@ struct VideoSource(Movable):
                 self.duration = 1.0
             else:
                 var a = av_probe(path)
+                check_pixels(a.width, a.height, "VideoSource")  # (before any frame is allocated: a pixel bomb)
                 self.width = a.width
                 self.height = a.height
                 self.fps = a.fps
@@ -187,6 +189,7 @@ struct VideoSource(Movable):
                 fdur = _num(val)
         if self.width <= 0 or self.height <= 0:
             raise Error("VideoSource: not a video (no picture stream found): " + path)
+        check_pixels(self.width, self.height, "VideoSource")  # (before any frame is allocated: a pixel bomb)
         self.fps = _rate(rate)
         if self.fps <= 0:
             self.fps = _rate(rate_r)
@@ -201,6 +204,7 @@ struct VideoSource(Movable):
         """A decoder for a video already probed (`info` from another VideoSource or a FrameFeed): no ffprobe."""
         if not info.known():
             raise Error("VideoSource: the video's size and rate aren't known yet: " + info.path)
+        check_pixels(info.width, info.height, "VideoSource")
         self.path = info.path
         self.width = info.width
         self.height = info.height
