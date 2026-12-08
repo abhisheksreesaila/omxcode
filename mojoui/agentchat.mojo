@@ -740,6 +740,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             _ = self.agent.messages.pop()
         self.screens.reset()
         self.run()
+        self.save()  # (the shortened thread is kept even if the app closes mid-run, as send(): review round 2)
 
     def retry(mut self):
         """After an error: the same run again (a half-written answer is dropped first)."""
@@ -869,6 +870,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             self.version += 1
             if self.screens.handle(e, self.agent):
                 self.run()
+                self.save()  # (a screen's action answered: kept as send() keeps a message, review round 2)
         elif self.a2ui.owns(e.message):
             self.version += 1
             var ev = self.a2ui.handle(e)

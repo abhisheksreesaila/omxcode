@@ -537,13 +537,14 @@ struct A2Surface(Copyable, Movable):
             var grouping = json_truthy(args.get("grouping", "true"))
             var code = json_text(args.get("currency", "\"USD\""))
             var dflt = 2 if name == "formatCurrency" and code != "JPY" else -1
-            var d = Int(json_number(args.get("decimals", String(dflt))))
+            var dn = json_number(args.get("decimals", String(dflt)))
+            var d = dflt if dn != dn else Int(max(-1.0, min(dn, 10.0)))  # (an agent's number: NaN or 1e300 never reaches Int: review round 2)
             var shown = String("")
             if d >= 0:
                 shown = fixed_text(x, min(d, 10), grouping)
             else:  # (as Intl does by default: up to three places, no trailing zeros)
                 shown = fixed_text(x, 3, grouping)
-                if shown.find(".") >= 0:
+                if shown.find(".") >= 0 and shown.find("e") < 0 and shown.find("E") < 0:  # (never an exponent's zeros: 1.5e+20)
                     while shown.endswith("0"):
                         var shorter = String(shown[byte = 0 : shown.byte_length() - 1])
                         shown = shorter^
@@ -633,16 +634,16 @@ struct A2Surface(Copyable, Movable):
                 i += 3
                 continue
             if b[i] == 36 and i + 1 < len(b) and b[i + 1] == 123:  # ${
-                var depth = 1
+                var braces = 1  # (not `depth`: that is the recursion depth, MAX_EVAL_DEPTH's bound: review round 2)
                 var j = i + 2
-                while j < len(b) and depth > 0:
+                while j < len(b) and braces > 0:
                     if b[j] == 36 and j + 1 < len(b) and b[j + 1] == 123:
-                        depth += 1
+                        braces += 1
                         j += 2
                         continue
                     if b[j] == 125:
-                        depth -= 1
-                        if depth == 0:
+                        braces -= 1
+                        if braces == 0:
                             break
                     j += 1
                 out += json_text(self._expression(String(template[byte = i + 2 : j]), scope, index, depth + 1, budget))
@@ -671,17 +672,17 @@ struct A2Surface(Copyable, Movable):
             var name = String(s[byte = 0:open])
             var inside = String(s[byte = open + 1 : s.byte_length() - 1])
             var args = Dict[String, String]()
-            var depth = 0
+            var nesting = 0  # (brackets open in the arguments; not `depth`, the recursion depth: review round 2)
             var start = 0
             var ib = inside.as_bytes()
             for k in range(len(ib) + 1):
                 var at_end = k == len(ib)
                 if not at_end:
                     if ib[k] == 123 or ib[k] == 40:
-                        depth += 1
+                        nesting += 1
                     elif ib[k] == 125 or ib[k] == 41:
-                        depth -= 1
-                if at_end or (ib[k] == 44 and depth == 0):
+                        nesting -= 1
+                if at_end or (ib[k] == 44 and nesting == 0):
                     var part = String(inside[byte = start:k].strip())
                     start = k + 1
                     var colon = part.find(":")

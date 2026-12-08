@@ -256,6 +256,30 @@ def main() raises:
     assert_true(loop_ms < 2000.0, "self-referring templates end quickly: " + String(loop_ms) + " ms")
     assert_equal(r.count(), 1, "the surface is still there")
     print("recursion bounded: " + String(loop_ms) + " ms")
+    # review round 2: the depth bound itself holds (a local counter once shadowed it): a chain of templates, each naming
+    # the next path, reaches its end when short and stops (null, so not "end") when longer than MAX_EVAL_DEPTH allows
+    for levels in [2, 12]:
+        var chain = A2ui(40_000, 3000)
+        var model = String("{")
+        for k in range(1, levels):
+            model += '"a' + String(k) + '":' + json_string("${formatString(value: ${/a" + String(k + 1) + "})}") + ","
+        model += '"a' + String(levels) + '":"end"}'
+        assert_equal(chain.apply('{"version":"1.0","createSurface":{"surfaceId":"c","catalogId":"' + BASIC_CATALOG + '","dataModel":' + model
+                                 + ',"components":[{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":{"@path":"/a1"}}}}]}}'), "")
+        if levels == 2:
+            assert_true(says(all_views(chain), "end"), "a short chain reaches its end")
+        else:
+            assert_true(not says(all_views(chain), "end"), "12 nested templates stop at the depth bound")
+    print("depth bound: ok")
+    # review round 2: formatNumber's defaults never strip an exponent's zeros; an agent's huge or NaN decimals are clamped
+    var fx = A2ui(40_000, 3000)
+    assert_equal(fx.apply('{"version":"1.0","createSurface":{"surfaceId":"f","catalogId":"' + BASIC_CATALOG + '","dataModel":{"v":1.5e20},"components":[{"id":"root","component":"Column","children":["a","b"]},'
+                          + '{"id":"a","component":"Text","text":{"@call":"formatNumber","args":{"value":{"@path":"/v"}}}},'
+                          + '{"id":"b","component":"Text","text":{"@call":"formatNumber","args":{"value":12.5,"decimals":1e300}}}]}}'), "")
+    var fv = all_views(fx)
+    assert_true(says(fv, number_text(1.5e20)) or says(fv, "150,000,000,000,000,000,000"), "1.5e20 keeps its size")
+    assert_true(says(fv, "12.5"), "decimals 1e300 clamped to 10 places")
+    print("format numbers: ok")
     # 3. a createSurface refused for its components leaves nothing: the same id can be sent again
     var z = A2ui(40_000, 3000)
     refused(z, '{"version":"1.0","createSurface":{"surfaceId":"z1","catalogId":"' + BASIC_CATALOG + '","components":[{"id":"root","component":"Carousel"}]}}', "unknown component")

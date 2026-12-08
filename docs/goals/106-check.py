@@ -211,7 +211,7 @@ def upstream_matches(fixtures):
             bad.append("%s (upstream answered HTTP %d)" % (f.name, e.code))
             continue
         except Exception:
-            return 0, []
+            return checked, bad  # (offline part-way: what was already found wrong still counts, review round 2)
         checked += 1
         def norm(b):
             try:
