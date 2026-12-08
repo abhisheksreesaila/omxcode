@@ -10,7 +10,7 @@ Scripted scenarios (every check uses them): "tools" (state snapshot + delta, a f
 the next run), "ui" (a signup form built with render_ui; its Submit comes back as the tool result), "bad" (UI outside
 the catalog: the app refuses it and says why), "chat" (streamed words, a chart whose range the user edits); goal 106's "custom" (the app's own components), "a2ui"
 (an A2UI surface over AG-UI activities) and "threads" (a plain reply naming the run's threadId, or the custom screen for
-a budget question).
+a budget question); goal 106 M5's "start" (docs/quickstart.md: a day plan priced with the app's own PriceTag).
 
 Live (owner, 2026-10-27, D-710): one OpenAI-compatible path. By default the OMX Console (mxconsole) on this machine:
   AGUI_LLM_BASE_URL   http://127.0.0.1:11435/v1   (the console's OpenAI-compatible endpoint)
@@ -319,7 +319,34 @@ def scenario_threads(inp, r):
     scenario_custom(inp, r)
 
 
-SCENARIOS = {"stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat,
+def start_ui(own):
+    """Goal 106 M5 (docs/quickstart.md): a day plan whose prices use the app's own PriceTag when render_ui offers it
+    (examples/agentstart registers it), else the built-in Table."""
+    prices = [("Tram 28, day pass", "€6.40"), ("Two pastéis de nata", "€2.60"), ("Castle ticket", "€15.00")]
+    rows = ([{"component": "PriceTag", "name": n, "price": p} for n, p in prices] if own
+            else [{"component": "Table", "columns": ["What", "Price"], "rows": [list(x) for x in prices]}])
+    return {"component": "Card", "title": "A day in Lisbon", "children": [
+        {"component": "Text", "text": "Ride the old tram up, eat on the way, end at the castle.", "style": "caption"}] + rows}
+
+
+def scenario_start(inp, r):
+    """Goal 106 M5: "hello" gets a greeting; anything else a day plan built with render_ui (the app's PriceTag in it
+    when its catalog has one); a refusal or a button comes back as a tool result and gets one sentence."""
+    tool = last_tool(inp)
+    if tool is not None:
+        r.say("Couldn't show it: " + tool.content if "error" in tool.content else "Noted.")
+        return
+    said = last_user(inp).lower()
+    if said.startswith("hello") or said.startswith("hi"):
+        r.say(GREETING + " Ask me to plan a day.", pieces=words(GREETING + " Ask me to plan a day."), delay=30)
+        return
+    own = "PriceTag" in offered_components(inp)
+    text = "Here is a day in Lisbon" + (", priced with your app's own PriceTag." if own else ".")
+    mid = r.say(text, pieces=words(text), delay=20)
+    r.call("render_ui", {"ui": start_ui(own)}, parent=mid, chunks=4)
+
+
+SCENARIOS = {"start": scenario_start, "stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat,
              "custom": scenario_custom, "a2ui": scenario_a2ui, "threads": scenario_threads}
 
 

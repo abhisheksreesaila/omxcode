@@ -1,6 +1,7 @@
 # AG-UI in mojoui (goal 35; goal 48: as good as CopilotKit, and faster)
 
 The public walkthrough, with the gallery and the numbers: [docs/agents.html](agents.html). This file is the reference.
+New to omxcode? [quickstart.md](quickstart.md): an agent chat app, with one component of its own, running in five minutes.
 
 AG-UI (https://docs.ag-ui.com) is an open event protocol between an agent backend and a UI. The app POSTs a
 `RunAgentInput` (thread, run, messages, state, tools, context); the run comes back as server-sent events. mojoui speaks
@@ -15,6 +16,7 @@ it with generic pieces any app can use; `examples/agentchat` (60 lines) only com
 | `mojoui.partialjson` | `complete()`: JSON still arriving, cut to its last whole value and closed |
 | `mojoui.agentui` | `Screens`: an agent's render_ui calls previewed while they stream, shown or refused (told why), their actions answered |
 | `mojoui.agentchat` | `AgentChat`: the chat any app drops in (panel, sidebar, popup) with everything below |
+| `mojoui.agentapp` | `AgentApp[chat, theme]`: an `AgentChat` as a whole app, the five-minute start ([quickstart.md](quickstart.md), goal 106 M5) |
 | `mojoui.datahub`, `mojoui.sheethub` | datasets the app holds that an agent's UI names instead of sending rows (MX frame sheets, the GPU) |
 
 ## Goal 48: what a person gets (AgentChat)
