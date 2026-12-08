@@ -201,7 +201,7 @@ def catalog() -> List[Spec]:
     out.append(Spec("HStack", "components in a row", [choice("gap", ["xs", "s", "m", "l"]), kids()]))
     out.append(Spec("Grid", "components in rows of equal columns (tiles, KPI rows, galleries)", [number("columns", 1, 6, True), kids()]))
     out.append(Spec("Tabs", "sections the user switches between: one child per tab, in order", [texts("tabs", 2, 8, True, "the tab titles"), kids()]))
-    out.append(Spec("Divider", "a rule between components", List[Prop]()))
+    out.append(Spec("Divider", "a rule between components", [choice("axis", ["horizontal", "vertical"], "vertical: a rule standing up (between things in a row)")]))
     out.append(Spec("Spacer", "empty room that pushes its neighbours apart in a row", List[Prop]()))
     out.append(Spec("Disclosure", "a section that folds: its title, and the components inside shown while it's open (the user opens and closes it)", [
         text("title", 200, True), flag("open", "starts open"), kids()]))
@@ -285,7 +285,8 @@ def catalog() -> List[Spec]:
     out.append(Spec("Icon", "a Lucide icon by name (\"map-pin\", \"calendar\", \"check\")", [text("name", 40, True), number("size", 12, 64)]))
     # inputs
     out.append(Spec("Button", "a button that reports its action", [
-        text("label", 100, True), action(True), choice("style", ["plain", "prominent", "destructive"]), text("icon", 40)]))
+        text("label", 100, True), action(True), choice("style", ["plain", "prominent", "destructive"]), text("icon", 40),
+        flag("disabled", "greyed out: it can't be pressed and reports nothing")]))
     out.append(Spec("TextField", "a text input that edits the state at bind", [text("placeholder", 200), label(), bind(True)]))
     out.append(Spec("TextArea", "a multi-line text input that edits the state at bind", [text("placeholder", 200), label(), bind(True), number("height", 60, 400)]))
     out.append(Spec("Toggle", "an on/off switch that edits the state at bind", [text("label", 200, True), bind(True)]))
@@ -1090,6 +1091,29 @@ def ui_schema(kit: Catalog = Catalog()) -> String:
     return compact_schema(kit) if describes(kit) else schema(kit)
 
 
+def _query_words(name: String, about: String) -> List[String]:
+    """What a describe_components query matches a component by, lower-case: its whole name, its name's words (split where a
+    capital starts one) and its about's words. A query word counts when one of these starts with it (goal 106 C4: inside a
+    word, "the" matched "weather" and outranked the component asked for)."""
+    var out = List[String]()
+    out.append(name.lower())
+    var cur = String("")
+    var prev_lower = False
+    for b in (name + " " + about).as_bytes():
+        var c = Int(b)
+        var upper = c >= 65 and c <= 90
+        var alnum = upper or (c >= 97 and c <= 122) or (c >= 48 and c <= 57)
+        if (not alnum or (upper and prev_lower)) and cur.byte_length() > 0:
+            out.append(cur)
+            cur = String("")
+        if alnum:
+            cur += chr(c + 32 if upper else c)
+        prev_lower = alnum and not upper
+    if cur.byte_length() > 0:
+        out.append(cur)
+    return out^
+
+
 def describe(args: String, kit: Catalog) -> String:
     """describe_components' answer: {"components": {name: its JSON Schema}, "unknown": [names not in the catalog]} for
     "names", {"found": [{"name", "about"}], "more": n} for "query" (the best matches first: most words found). Never
@@ -1137,17 +1161,22 @@ def describe(args: String, kit: Catalog) -> String:
     if query >= 0 and j.kind(query) == J_STRING:
         var words = List[String]()
         for w in j.text(query).lower().split(" "):
-            var word = String(String(w).strip())
-            if word.byte_length() > 0 and len(words) < 8:
+            var word = String(String(w).strip(" ,.;:!?\"'()"))
+            if word.byte_length() >= 3 and len(words) < 8:  # ("a", "on", "of" are in nearly every description: they'd rank nothing)
+                if word.byte_length() > 3 and word.endswith("s") and not word.endswith("ss"):
+                    var stem = String(word[byte = : word.byte_length() - 1])  # (a plural finds its singular: "warehouses" -> "warehouse")
+                    word = stem^
                 words.append(word^)
         ref specs = kit.data[].specs
         var scores = List[Int](length=len(specs), fill=0)
         var best = 0
         for i in range(len(specs)):
-            var hay = (specs[i].name + " " + specs[i].about).lower()
+            var hay = _query_words(specs[i].name, specs[i].about)
             for ref w in words:
-                if hay.find(w) >= 0:
-                    scores[i] += 1
+                for ref h in hay:
+                    if h.startswith(w):
+                        scores[i] += 1
+                        break
             best = max(best, scores[i])
         var found = String("[")
         var n = 0
@@ -1972,14 +2001,14 @@ struct GenUi[H: Hub = NoData](Movable):
             return control^
         return VStack(Text(self.str(n, "label"), style=CAPTION), control^, spacing=SPACE_XS).align(START).fill()
 
-    def pick(self, n: Int, state: JDoc) -> Int:
-        """The option at bind's index (0 when it isn't one of them)."""
+    def pick(self, n: Int, state: JDoc, none: Int = 0) -> Int:
+        """The option at bind's index (`none` when it isn't one of them: 0, or -1 for a Segmented with nothing picked)."""
         var picked = state.text_at(self.str(n, "bind"))
         var on = self.json.get(n, "options")
         for i in range(self.json.size(on)):
             if self.json.text(self.json.at(on, i)) == picked:
                 return i
-        return 0
+        return none
 
     def slider_range(self, n: Int) -> Tuple[Float64, Float64, Float64]:
         var lo = self.num(n, "min", 0)
@@ -2038,7 +2067,7 @@ struct GenUi[H: Hub = NoData](Movable):
             var open = self.picks.get(n, 1 if self.json.flag(self.json.get(n, "open")) else 0) == 1
             return Disclosure(self.str(n, "title"), open, self.msg(n), self.children(n, state, version, in_card) if open else List[View]())
         if comp == "Divider":
-            return Divider()
+            return Divider(vertical=self.str(n, "axis") == "vertical")
         if comp == "Spacer":
             return Spacer()
         # words
@@ -2187,7 +2216,8 @@ struct GenUi[H: Hub = NoData](Movable):
         # inputs
         if comp == "Button":
             var s = self.str(n, "style")
-            return Button(self.str(n, "label"), on_tap=self.msg(n), style=PROMINENT if s == "prominent" else (DESTRUCTIVE if s == "destructive" else PLAIN), icon=self.str(n, "icon"))
+            var b = Button(self.str(n, "label"), on_tap=self.msg(n), style=PROMINENT if s == "prominent" else (DESTRUCTIVE if s == "destructive" else PLAIN), icon=self.str(n, "icon"))
+            return b^.disabled() if self.json.flag(self.json.get(n, "disabled")) else b^
         if comp == "TextField":
             return self.labelled(n, TextField(state.text_at(self.str(n, "bind")), placeholder=self.str(n, "placeholder"), on_change=self.msg(n)).fill())
         if comp == "TextArea":
@@ -2199,7 +2229,7 @@ struct GenUi[H: Hub = NoData](Movable):
         if comp == "Dropdown":
             return self.labelled(n, Dropdown(self.texts_of(n, "options"), self.pick(n, state), on_select=self.msg(n)))
         if comp == "Segmented":
-            return self.labelled(n, Segmented(self.texts_of(n, "options"), self.pick(n, state), on_select=self.msg(n)))
+            return self.labelled(n, Segmented(self.texts_of(n, "options"), self.pick(n, state, -1), on_select=self.msg(n)))
         if comp == "Radio":
             return self.labelled(n, Radio(self.texts_of(n, "options"), self.pick(n, state), on_select=self.msg(n)))
         if comp == "Slider":
@@ -2274,6 +2304,8 @@ struct GenUi[H: Hub = NoData](Movable):
             if said == "":
                 return UiAction(ACT_LOCAL, "", "", "")
             return UiAction(ACT_ACTION, "", "tiles", said)
+        if comp == "Button" and self.json.flag(self.json.get(n, "disabled")):  # (a host that still sent it: nothing happens, C7)
+            return UiAction(ACT_NONE, "", "", "")
         if comp == "Confirm":
             var yes = self.roles[k] == ROLE_MAIN
             return UiAction(ACT_ACTION, "", "approve" if yes else "reject", "true" if yes else "false")

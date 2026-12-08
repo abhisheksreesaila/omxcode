@@ -24,7 +24,7 @@ from mojoui.view import (
     SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, BOARD, MENUBAR, MENU, ITEM, DIALOG, TOAST, POPOVER, SECONDARY, PAN, ZOOM, TAP, WHEEL, HOVER, IME_COMMIT, IME_PREEDIT, PASTE,
     START, CENTER, END, STRETCH, BETWEEN, AUTO, Node, CARD, CARD_WARN, CARD_GOOD,
     TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE, OVERLAY, PRESS, RELEASE, DOUBLE, SUBTLE, ICON_ONLY, ICON_ON, TOOL, TOOL_ON, TOOL_INLINE, TOOL_INLINE_ON, TOKEN, TOKEN_LIT, KEY, SHIFT, CTRL, ALT,
-    BOARD_LIVE, BOARD_ZOOM, BOARD_VIEW, BOARD_PICK, HOVER,
+    BOARD_LIVE, BOARD_ZOOM, BOARD_VIEW, BOARD_PICK, HOVER, DIVIDER_VERTICAL, BUTTON_DISABLED,
 )
 from mojoui.a11y import audit, explicit_name, needs_name, accessible_name
 from mojoui.diff import Diff, Patch, diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE, SET_SIZE, SET_TIP, SET_TONES
@@ -132,7 +132,8 @@ def toggle_groups() -> Bool:
 def seg_set_active(w: Int, index: Int):
     """A Segmented's (or Tabs') chosen option, either build of it (toggle_groups)."""
     if toggle_groups():
-        _ = ccall("adw_toggle_group_set_active", w, c_uint(index))
+        # index < 0 (none chosen, goal 106 C7: an A2UI ChoicePicker with no value): GTK_INVALID_LIST_POSITION, no toggle on
+        _ = ccall("adw_toggle_group_set_active", w, c_uint(0xFFFFFFFF) if index < 0 else c_uint(index))
         return
     # Linked toggle buttons in one group. Turning a button on fires "toggled", and on_seg_button may then run the app's
     # update and redraw synchronously (outside writing(): a test step, a burst), which can free `w` and its buttons: so
@@ -153,8 +154,10 @@ def seg_set_active(w: Int, index: Int):
 
 
 def seg_active(w: Int) -> Int:
+    """The chosen option's index, or -1 when none is (GTK_INVALID_LIST_POSITION; every linked button off)."""
     if toggle_groups():
-        return Int(ccall[c_uint]("adw_toggle_group_get_active", w))
+        var at = ccall[c_uint]("adw_toggle_group_get_active", w)
+        return -1 if at == c_uint(0xFFFFFFFF) else Int(at)
     var b = external_call["gtk_widget_get_first_child", Int](w)
     var j = 0
     while b != 0:
@@ -162,7 +165,7 @@ def seg_active(w: Int) -> Int:
             return j
         b = external_call["gtk_widget_get_next_sibling", Int](b)
         j += 1
-    return 0
+    return -1
 
 
 def seg_label(w: Int, index: Int) -> String:
@@ -176,6 +179,8 @@ def seg_label(w: Int, index: Int) -> String:
         if t == 0:
             return ""
         return c_str(ccall("adw_toggle_get_label", t))
+    if index < 0:
+        return ""
     var b = external_call["gtk_widget_get_first_child", Int](w)
     for _ in range(index):
         if b != 0:
@@ -1770,6 +1775,19 @@ struct GtkHost[A: App](Movable):
             var plain = String("mui-divider")
             external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
             add_class(sep, "mui-divider-up")
+        elif self.rt.shown.nodes[c].kind == DIVIDER and self.rt.shown.nodes[c].value == DIVIDER_VERTICAL and not self.rt.shown.nodes[c].sized_height():
+            # Divider(vertical=True) outside a row stands up too: 1 px wide, a control high (goal 106 C7, A2UI's axis "vertical")
+            var sep = self.widgets[c]
+            external_call["gtk_orientable_set_orientation", NoneType](sep, c_int(VERTICAL))
+            external_call["gtk_widget_set_size_request", NoneType](sep, c_int(-1), c_int(28))
+            var plain = String("mui-divider")
+            external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
+            add_class(sep, "mui-divider-up")
+        elif node.kind == VSTACK and self.rt.shown.nodes[c].kind == DIVIDER and not self.rt.shown.nodes[c].sized_width():
+            # a Divider in a column spans it, as the web's hr does (goal 106 C7: it stopped at its 280 px when the column
+            # aligned its children to the start); it keeps that 280 as its least width, so no column narrows
+            external_call["gtk_widget_set_halign", NoneType](self.widgets[c], c_int(0))  # GTK_ALIGN_FILL
+            external_call["gtk_widget_set_halign", NoneType](child, c_int(0))
         if node.kind == VSTACK and self.rt.shown.nodes[c].kind == TEXT and node.align_items == START:
             external_call["gtk_label_set_justify", NoneType](self.widgets[c], c_int(0))  # left-aligned lines too
             external_call["gtk_label_set_xalign", NoneType](self.widgets[c], Float32(0))
@@ -2114,6 +2132,8 @@ struct GtkHost[A: App](Movable):
                 external_call["gtk_widget_set_can_target", NoneType](holder, c_int(0))
             w = holder
         elif node.kind == SEGMENTED or node.kind == TABS:
+            if getenv("MOJOUI_TEST") != "":  # (which build of the segmented control this libadwaita gave, for goal 106 C1)
+                print("MOJOUI segmented: " + ("adw_toggle" if toggle_groups() else "linked"), flush=True)
             if toggle_groups():
                 w = ccall("adw_toggle_group_new")  # GNOME's own segmented control
                 for j in range(len(node.options)):
@@ -2676,6 +2696,8 @@ struct GtkHost[A: App](Movable):
                 external_call["gtk_box_append", NoneType](w, child)
             if j == CENTER:
                 external_call["gtk_box_append", NoneType](w, spacer(orientation))
+        if node.kind == BUTTON and node.value == BUTTON_DISABLED:  # (View.disabled(): greyed, takes no clicks, goal 106 C7)
+            external_call["gtk_widget_set_sensitive", NoneType](w, c_int(0))
         set_node(w, i)
         if self.widgets[i] == 0:  # (some branches already stored an inner control)
             self.widgets[i] = w
@@ -8195,7 +8217,10 @@ def on_selected[A: App](dropdown: Int, pspec: Int, host_addr: Int) abi("C"):
 def on_toggle_group[A: App](group: Int, pspec: Int, host_addr: Int) abi("C"):
     if writing():
         return
-    host_at[A](host_addr)[].send_option(get_node(group), seg_active(group), host_addr)
+    var at = seg_active(group)
+    if at < 0:
+        return  # (nothing chosen: not a choice to report)
+    host_at[A](host_addr)[].send_option(get_node(group), at, host_addr)
 
 
 def on_seg_button[A: App](button: Int, host_addr: Int) abi("C"):

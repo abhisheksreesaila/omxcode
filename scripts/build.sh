@@ -141,7 +141,10 @@ build_android() {  # a signed APK: the app + mojoui as libmojoui.so (arm64 phone
   for abi in arm64-v8a:aarch64 x86_64:x86_64; do
     local dir="${abi%%:*}" cpu="${abi##*:}"
     mkdir -p "$out/lib/$dir" "$out/stubs-$dir"
-    mojo_build hosts/android_main.mojo -D MOJOUI_ANDROID --target-triple "$cpu-linux-android29" --emit object -o "$out/app-$dir.o"
+    # (-D MXFRAME_SERIAL, as apple_objects: no Mojo async runtime is linked here, only mojo_rt's stand-ins, so the omxcore
+    # engine's kernels and jobs run in a loop; without it KGEN_CompilerRT_AsyncRT_* stayed undefined and Android refused
+    # to load the library: goal 106 C3)
+    mojo_build hosts/android_main.mojo -D MOJOUI_ANDROID -D MXFRAME_SERIAL --target-triple "$cpu-linux-android29" --emit object -o "$out/app-$dir.o"
     mojo_build mojoui/hosts/mojo_rt.mojo --target-triple "$cpu-linux-android29" --emit object -o "$out/rt-$dir.o"
     mojo_build mojoui/hosts/no_gpu_rt.mojo --target-triple "$cpu-linux-android29" --emit object -o "$out/nogpu-$dir.o"
     # Empty stand-ins carrying only the system libraries' names (like apple/sdk/*.tbd).

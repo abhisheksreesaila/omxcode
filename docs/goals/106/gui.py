@@ -19,6 +19,12 @@ BUILD = ROOT / "build"
 OUT = BUILD / "g106"
 LOCK = ["flock", os.path.expanduser("~/.cache/omx-build.lock"), "taskset", "-c", "0-5"]
 TAG = re.compile(r"^TAG: (\S+) (-?\d+),(-?\d+) (\d+)x(\d+)$", re.M)
+SEGMENTED = re.compile(r"^MOJOUI segmented: (\S+)$", re.M)  # (the GTK host in test mode: which path each segmented control took)
+
+
+def segmented_paths(out):
+    """The paths the GTK host's segmented controls took in this run (goal 106 C1: adw_toggle, or linked buttons)."""
+    return sorted(set(SEGMENTED.findall(out)))
 
 
 def build(example, *hosts):
@@ -114,6 +120,8 @@ def m1():
             raise RuntimeError(f"{host}: no screenshot at {shot}: {out[-800:]}")
         outline(shot, boxes, OUT / f"m1-{host}-rects.png")
         res["hosts"][host] = {"shot": str(shot.relative_to(ROOT)), "rects": boxes, "offered": offered, "runs": len(inputs)}
+        if host == "gtk":
+            res["gtk"] = {"segmented_paths": segmented_paths(out)}  # (C1; agentcustom's screen may have none: then [])
         print(f"{host}: {boxes} (render_ui offered {offered}; {len(inputs)} runs)", flush=True)
     (OUT / "m1.json").write_text(json.dumps(res, indent=1) + "\n")
     return res
@@ -162,6 +170,14 @@ def m3():
         res["hosts"][host] = {"shot": str(shot.relative_to(ROOT)), "shot_after_update": str(after.relative_to(ROOT)),
                               "bound_before": said[0], "bound_after": said[1], "client_event": events[-1],
                               "user_message": users[-1] if users else "", "runs": len(inputs), "rects": boxes}
+        if host == "gtk":
+            # goal 106 C7: the sample's Divider against its card's content column, as the running app laid them out;
+            # C1: the segmented control's path (the scenario's second surface has a chips ChoicePicker)
+            res["gtk"] = {"divider_rect": boxes.get("gallery-account-balance:divider"),
+                          "card_content_rect": boxes.get("gallery-account-balance:main_column"),
+                          "segmented_paths": segmented_paths(out)}
+            if not res["gtk"]["segmented_paths"]:
+                raise RuntimeError("gtk: no segmented control reported its path (MOJOUI segmented:)")
         print(f"{host}: balance {said[0]!r} -> {said[1]!r}; click sent {json.dumps(events[-1])}", flush=True)
     (OUT / "m3.json").write_text(json.dumps(res, indent=1) + "\n")
     return res

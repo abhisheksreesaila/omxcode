@@ -1,6 +1,6 @@
 # Compare the screen before and after an update, so hosts change only what changed.
 
-from mojoui.view import View, Node, NAVBAR, ALERT, CANVAS, BOARD, VSTACK, HSTACK, GRID, TABLE, TOAST, AUTO, START, DRAG, EMBED, WEBCOMP, IMAGE
+from mojoui.view import View, Node, NAVBAR, ALERT, CANVAS, BOARD, VSTACK, HSTACK, GRID, TABLE, TOAST, AUTO, START, DRAG, EMBED, WEBCOMP, IMAGE, BUTTON, DIVIDER
 
 comptime SET_TEXT = 1  # label text, button title, field contents, toggle label
 comptime SET_MSG = 2
@@ -79,6 +79,7 @@ def same_shape(a: View, b: View) -> Bool:
             or (x.size != y.size and x.kind != BOARD)
             or ((x.kind == DRAG or x.kind == EMBED) and x.text != y.text)  # (a new payload or page: built again, not patched)
             or (x.kind == WEBCOMP and x.value != y.value)  # (another widget id: another widget; new props are a patch)
+            or ((x.kind == BUTTON or x.kind == DIVIDER) and x.value != y.value)  # (disabled or enabled, upright or flat: built again, goal 106 C7)
         ):
             return False
         if on_board[i]:
@@ -143,6 +144,8 @@ def compatible(x: Node, y: Node, x_on_board: Bool, y_on_board: Bool) -> Bool:
     if (x.kind == DRAG or x.kind == EMBED) and x.text != y.text:  # (a drag's payload, a frame's page: set when built)
         return False
     if x.kind == WEBCOMP and x.value != y.value:  # (another widget id: another widget)
+        return False
+    if (x.kind == BUTTON or x.kind == DIVIDER) and x.value != y.value:  # (a button disabled or enabled again, a divider turned: built again)
         return False
     # A Back button appearing or going, a picture becoming tappable or not, or an alert's question changing, is a new layout.
     if (x.kind == NAVBAR or x.kind == IMAGE) and (x.msg == 0) != (y.msg == 0):

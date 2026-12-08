@@ -16,7 +16,7 @@
 # Positions are (paragraph, byte) pairs (Pos). Every edit is one replace() of a range by a text, kept in the history
 # (mojoui.history) as the removed and inserted texts, so typing a word is one undo step.
 
-from std.time import perf_counter_ns
+from mojoui.clock import now_ns
 from mojoui.graphemes import prev_grapheme, next_grapheme, erase_start, typed_text
 from mojoui.text import Font, Face, REGULAR, MEDIUM, MONO, MONO_BOLD, LEFT
 from mojoui.scene import Painter
@@ -1195,4 +1195,4 @@ struct TextEdit(Movable):
 
 
 def now_ms() -> Int:
-    return Int(perf_counter_ns() // 1_000_000)
+    return now_ns() // 1_000_000  # (mojoui.clock's: std's perf_counter_ns calls Apple's clock_gettime_nsec_np on Android too)

@@ -2,6 +2,8 @@
 the same Chromium; writes docs/goals/48/bench.json.
 
   pixi run python scripts/agui_bench.py [--runs 3] [--only omxcode-gtk,omxcode-web,copilotkit]
+  pixi run python scripts/agui_bench.py --copilotkit2 [--runs 3]   (goal 106 C6: the same race against CopilotKit 2.0,
+      bench/copilotkit2; writes docs/goals/106/bench2.json and regenerates docs/agui.md's Benchmark section from it)
 
 The stream: the scripted agent's "bench" scenario (scripts/agui_scenarios.py), > 2,000 events: 300 words, then a
 40-component dashboard as render_ui's arguments three bytes at a time, with state deltas between. "burst" sends them as
@@ -102,13 +104,13 @@ def web_run(scenario):
             "worst_ms": round(b["worst"], 1), "peak_mb": round(b["heap"] / 1e6, 1)}
 
 
-def copilotkit_run(scenario):
+def copilotkit_run(scenario, app="copilotkit", env=None, shots=None):
     import agui_agent
     from playwright.sync_api import sync_playwright
-    app = ROOT / "bench" / "copilotkit"
+    app = ROOT / "bench" / app
     port = 5180 + (os.getpid() % 500)
     with agui_agent.Server(scenario=scenario) as srv:
-        server = subprocess.Popen(["node", "server.mjs"], cwd=app, env=dict(os.environ, PORT=str(port), AGUI_URL=srv.url),
+        server = subprocess.Popen(["node", "server.mjs"], cwd=app, env=dict(os.environ, PORT=str(port), AGUI_URL=srv.url, **(env or {})),
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             for _ in range(100):
@@ -130,7 +132,7 @@ def copilotkit_run(scenario):
                 page.evaluate("window.__bench.t0 = performance.now()")
                 box.press("Enter")
                 b = json.loads(page.evaluate(RESULT))
-                page.screenshot(path=str(OUT / f"bench-copilotkit-{scenario}.png"))
+                page.screenshot(path=str((shots or OUT) / f"bench-{app.name}-{scenario}.png"))
                 browser.close()
         finally:
             server.terminate()
@@ -139,6 +141,171 @@ def copilotkit_run(scenario):
 
 
 RUNNERS = {"omxcode-gtk": gtk_run, "omxcode-web": web_run, "copilotkit": copilotkit_run}
+
+# ---- goal 106 C6: the same race against CopilotKit 2.0 ----------------------------------------------------------------
+OUT2 = ROOT / "docs" / "goals" / "106"
+APP2 = ROOT / "bench" / "copilotkit2"
+RERUN2 = "pixi run python scripts/agui_bench.py --copilotkit2"
+MAC_WHY = ("not a fair race yet: only the GTK host has the watch: step that times first UI, final screen and main-loop "
+           "stalls (the WATCH line); the AppKit host has none, and adding it changes mojoui/hosts/appkit.mojo (hashed source: "
+           "the continuation's fresh Mac and Android evidence would go stale); the Mac also has no Node or Playwright for the "
+           "CopilotKit side. A CopilotKit-only number on the Mac would not be a race")
+
+
+def copilotkit2_run(scenario):
+    """bench/copilotkit2: CopilotKit 2.0's CopilotChat (react-core) and its runtime (CopilotKitRuntime, an HttpAgent in
+    front of the same agent), `useFrontendTool("render_ui")` drawing the partial arguments with the same React components
+    as the 1.84 app. GENUI=off: the runtime's generative-UI middleware would otherwise claim a tool named render_ui."""
+    return copilotkit_run(scenario, app="copilotkit2", env={"GENUI": "off"}, shots=OUT2)
+
+
+def ck2_version():
+    return json.loads((APP2 / "node_modules" / "@copilotkit" / "react-core" / "package.json").read_text())["version"]
+
+
+def source_hash():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check106", ROOT / "docs" / "goals" / "106-check.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.source_hash()
+
+
+def write_doc2(b2, b1=None):
+    """docs/agui.md's Benchmark section from bench2.json (CopilotKit 2.0), with one line pointing at goal 48's 1.84 run."""
+    L = b2["linux"]
+    g, w, c = L["omxcode-gtk"], L["omxcode-web"], L["copilotkit"]
+    ver = b2["copilotkit_version"]
+
+    def row(r, label, unit):
+        p = r["paced"]
+        return (f"| {label} | {r['first_ui_ms']:.0f} ms | {r['last_event_ms']:.0f} ms | {r['frames_over_16ms']:.0f} (worst {r['worst_ms']:.0f} ms) "
+                f"| {p['frames_over_16ms']:.0f} (worst {p['worst_ms']:.0f} ms) | {r['peak_mb']:.0f} MB {unit} |")
+    names = {"omxcode-gtk": "omxcode native GTK", "omxcode-web": "omxcode web host"}
+    losses = []
+    for key, r in (("omxcode-gtk", g), ("omxcode-web", w)):
+        n = names[key]
+        if r["first_ui_ms"] > c["first_ui_ms"]:
+            losses.append(f"- **Loss: CopilotKit {ver} shows the first UI sooner than the {n}** ({c['first_ui_ms']:.0f} ms vs {r['first_ui_ms']:.0f} ms).")
+        if r["last_event_ms"] > c["last_event_ms"]:
+            losses.append(f"- **Loss: CopilotKit {ver} reaches the final screen sooner than the {n}** ({c['last_event_ms']:.0f} ms vs {r['last_event_ms']:.0f} ms).")
+        if r["frames_over_16ms"] > c["frames_over_16ms"]:
+            losses.append(f"- **Loss: the {n} drops more frames in a burst** ({r['frames_over_16ms']:.0f}, worst {r['worst_ms']:.0f} ms, vs CopilotKit's {c['frames_over_16ms']:.0f}, worst {c['worst_ms']:.0f} ms).")
+        if r["paced"]["frames_over_16ms"] > c["paced"]["frames_over_16ms"]:
+            losses.append(f"- **Loss: the {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} gaps, worst {r['paced']['worst_ms']:.0f} ms, "
+                          f"in ~{r['paced']['last_event_ms'] / 1000:.1f} s, vs CopilotKit's {c['paced']['frames_over_16ms']:.0f}, worst {c['paced']['worst_ms']:.0f} ms).")
+    slow = [(names[k], r["paced"]["last_event_ms"]) for k, r in (("omxcode-gtk", g), ("omxcode-web", w)) if r["paced"]["last_event_ms"] > c["paced"]["last_event_ms"]]
+    if slow:
+        losses.append(f"- **Loss (small): paced, CopilotKit {ver}'s final screen lands sooner** ({c['paced']['last_event_ms']:.0f} ms vs "
+                      + ", ".join(f"{n} {v:.0f} ms" for n, v in slow) + "): the stream sets the pace there (every runner ends when it does), "
+                      "so this is the tail after its last event, not a speed race; reported, not hidden.")
+    if w["peak_mb"] > c["peak_mb"]:
+        losses.append(f"- **Loss: the web host's page holds more JS heap than CopilotKit's** ({w['peak_mb']:.0f} MB vs {c['peak_mb']:.0f} MB).")
+    if not losses:
+        losses.append(f"- **No metric lost** to CopilotKit {ver} in this run (medians; the samples are in bench2.json).")
+    old = ""
+    if b1 and all(k in b1.get("runners", {}) for k in ("omxcode-gtk", "omxcode-web", "copilotkit")):
+        o = b1["runners"]
+        old = (f"- **Against CopilotKit 1.84.1** (goal 48, {b1['when']}, docs/goals/48/bench.json, `scripts/agui_bench.py`): final screen "
+               f"GTK {o['omxcode-gtk']['last_event_ms']:.0f} ms, web host {o['omxcode-web']['last_event_ms']:.0f} ms, CopilotKit 1.84.1 "
+               f"{o['copilotkit']['last_event_ms']:.0f} ms; that run is kept, not repeated here.")
+    if b2.get("mac"):
+        m = b2["mac"]
+        mac = "- **Mac (" + str(m.get("machine", "the owner's M4")) + ")**: " + "; ".join(
+            f"{k} first UI {v['first_ui_ms']:.0f} ms, final screen {v['last_event_ms']:.0f} ms" for k, v in m.get("runners", {}).items()) + "."
+    else:
+        mac = f"- **Mac: not raced**: {b2.get('mac_why', 'no reason given')}."
+    sec = f"""## Benchmark (goal 106 C6: the same stream into omxcode and CopilotKit {ver})
+
+Written by `{RERUN2}` from docs/goals/106/bench2.json (written {b2['written']}, median of {b2['runs']} runs,
+{b2['machine']}). Goal 48's race, re-run against CopilotKit 2.0: one recorded AG-UI stream ({b2['events']} events: 300
+words, then a 40-component dashboard as render_ui's arguments three bytes at a time, state deltas between) replayed into
+omxcode on GTK, omxcode on the web host, and a CopilotKit {ver} app (bench/copilotkit2: `CopilotKitProvider` and
+`CopilotChat` from @copilotkit/react-core {ver}, its Node runtime `CopilotKitRuntime` with an AG-UI `HttpAgent` in front
+of the same agent, `useFrontendTool("render_ui")` drawing the partial arguments with the same plain React components as
+the 1.84 app). Both web runners in the same headless Chromium at {b2['viewport'][0]}×{b2['viewport'][1]}; GTK in its own
+window, the same size.
+
+| Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced (~250 events/s) | Peak memory |
+|---|---|---|---|---|---|
+{row(g, 'omxcode, native GTK', '(process)')}
+{row(w, 'omxcode, web host', '(JS heap)')}
+{row(c, f'CopilotKit {ver} (React)', '(JS heap)')}
+
+How it's measured, from the moment Send is pressed (the web host: a click, CopilotKit: Enter in its chat's text box):
+first UI, the screen's first component ("Orders, live") is in the page's text (web, checked each animation frame) or the
+widget tree (GTK, checked after each main-loop turn): not a paint timestamp. Final screen: its last component ("end of
+dashboard") is there. Dropped frames: web, requestAnimationFrame gaps over 25 ms; GTK, main-loop turns over 16.7 ms.
+Memory is not the same quantity: web rows are the tab's JS heap (omxcode's web host works in its server process, not
+counted); the GTK row is the whole native process (GTK, fonts, the Mojo runtime). Paced, every runner ends when the stream
+does, so that column is about smoothness, not speed. The runtime's generative-UI middleware is off for this app
+(`generativeUI: false`): with it on, CopilotKit's own render_ui (A2UI operations) would claim the tool's name.
+
+What it says:
+- **Native GTK**: first UI {ratio(c['first_ui_ms'], g['first_ui_ms'])} sooner and the final screen {ratio(c['last_event_ms'], g['last_event_ms'])} sooner than
+  CopilotKit {ver} ({g['last_event_ms']:.0f} ms vs {c['last_event_ms']:.0f} ms); paced, {g['paced']['frames_over_16ms']:.0f} stalls (worst main-loop turn {g['paced']['worst_ms']:.1f} ms).
+- **The web host**: final screen in {w['last_event_ms']:.0f} ms vs CopilotKit's {c['last_event_ms']:.0f} ms ({ratio(c['last_event_ms'], w['last_event_ms'])}), JS heap {w['peak_mb']:.0f} MB vs {c['peak_mb']:.0f} MB.
+{chr(10).join(losses)}
+- **CopilotKit {ver}'s worst frame in a burst**: {c['worst_ms']:.0f} ms.
+{mac}
+{old}
+- **Not measured**: a phone, a real model's pacing (the paced run stands in), CopilotKit's A2UI renderer (its
+  `render_ui` with A2UI operations; this race uses a frontend tool, as goal 48 did), cold start.
+
+"""
+    doc = ROOT / "docs" / "agui.md"
+    s = doc.read_text()
+    i = s.index("## Benchmark")
+    j = s.index("\n## ", i + 5)
+    s = s[:i] + sec + s[j + 1:]
+    speed = (f"| Speed | {ver}: final screen {c['last_event_ms']:.0f} ms (the race below, {b2['written']}) | final screen GTK "
+             f"{g['last_event_ms']:.0f} ms, web host {w['last_event_ms']:.0f} ms (same stream; bench2.json) |")
+    s = re.sub(r"^\| Speed \|.*$", lambda _: speed, s, count=1, flags=re.M)
+    doc.write_text(s)
+
+
+def main2(runs):
+    """--copilotkit2: build what's needed, race the three runners (median of `runs`), write bench2.json and the doc."""
+    gate = subprocess.run(["scripts/gpu-free"], cwd=ROOT, capture_output=True, text=True)
+    if gate.returncode != 0:
+        sys.exit(f"scripts/gpu-free says not now (exit {gate.returncode}): {(gate.stdout + gate.stderr).strip()}")
+    lock = ["flock", os.path.expanduser("~/.cache/omx-build.lock"), "taskset", "-c", "0-5"]
+    for host in ("linux", "web"):
+        b = subprocess.run(lock + ["scripts/build.sh", "agentchat", host], cwd=ROOT, capture_output=True, text=True)
+        if b.returncode != 0:
+            sys.exit(f"agentchat doesn't build for {host}: {(b.stdout + b.stderr)[-500:]}")
+    if not (APP2 / "dist").exists():
+        b = subprocess.run("npm ci --no-audit --no-fund && npm run build", shell=True, cwd=APP2, capture_output=True, text=True)
+        if b.returncode != 0:
+            sys.exit(f"bench/copilotkit2 doesn't build: {(b.stdout + b.stderr)[-500:]}")
+    h = source_hash()  # (taken right before the runs that produce the numbers)
+    runners = {"omxcode-gtk": gtk_run, "omxcode-web": web_run, "copilotkit": copilotkit2_run}
+    linux = {}
+    for name, fn in runners.items():
+        row = {}
+        for scenario in ("bench", "bench_paced"):
+            samples = [fn(scenario) for _ in range(runs)]
+            m = median(samples)
+            m["samples"] = samples
+            row[scenario] = m
+        flat = {k: v for k, v in row["bench"].items() if k != "samples"}
+        flat["burst"] = row["bench"]
+        flat["paced"] = row["bench_paced"]
+        linux[name] = flat
+        print(name, "burst:", {k: v for k, v in row["bench"].items() if k != "samples"}, "paced:", {k: v for k, v in row["bench_paced"].items() if k != "samples"}, flush=True)
+    old2 = json.loads((OUT2 / "bench2.json").read_text()) if (OUT2 / "bench2.json").exists() else {}
+    result = {"copilotkit_version": ck2_version(), "stream": "bench (scripts/agui_scenarios.py)", "events": stream_events("bench"),
+              "paced_events": stream_events("bench_paced"), "runs": runs, "viewport": list(VIEW),
+              "machine": f"{platform.node()} · {platform.processor() or platform.machine()} · {platform.system()} {platform.release()}",
+              "written": time.strftime("%Y-%m-%d %H:%M:%S"),
+              "definitions": __doc__.split("What is measured", 1)[1].split("Each number")[0].strip(),
+              "linux": linux, "mac": old2.get("mac"), "mac_why": old2.get("mac_why") if old2.get("mac") else MAC_WHY,
+              "shot_copilotkit": "bench-copilotkit2-bench.png", "shot_copilotkit_paced": "bench-copilotkit2-bench_paced.png",
+              "source_hash": h, "rerun": RERUN2}
+    (OUT2 / "bench2.json").write_text(json.dumps(result, indent=1) + "\n")
+    b1 = json.loads((OUT / "bench.json").read_text()) if (OUT / "bench.json").exists() else None
+    write_doc2(result, b1)
+    print("wrote docs/goals/106/bench2.json and docs/agui.md's Benchmark section")
 
 
 def median(rows):
@@ -225,13 +392,24 @@ What it says:
     doc.write_text(s)
 
 
+def doc(b1):
+    """The Benchmark section: CopilotKit 2.0's race once docs/goals/106/bench2.json exists (with a line for 1.84), else 1.84's."""
+    if (OUT2 / "bench2.json").exists():
+        write_doc2(json.loads((OUT2 / "bench2.json").read_text()), b1)
+    else:
+        write_doc(b1)
+
+
 def main():
     if "--doc" in sys.argv:  # (only rewrite the section from the kept numbers)
-        write_doc(json.loads((OUT / "bench.json").read_text()))
+        doc(json.loads((OUT / "bench.json").read_text()))
         return
     import headless
     headless.ensure()
     runs = int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 3
+    if "--copilotkit2" in sys.argv:
+        main2(runs)
+        return
     only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else list(RUNNERS)
     if "omxcode-gtk" in only or "omxcode-web" in only:
         for host in ("linux", "web"):
@@ -263,7 +441,7 @@ def main():
         print(name, "burst:", {k: v for k, v in row["bench"].items() if k != "samples"}, "paced:", {k: v for k, v in row["bench_paced"].items() if k != "samples"}, flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "bench.json").write_text(json.dumps(result, indent=1) + "\n")
-    write_doc(result)
+    doc(result)
     print("wrote docs/goals/48/bench.json and docs/agui.md's Benchmark section")
 
 

@@ -3,7 +3,7 @@
 # <config>/settings.txt).
 
 from std.os.path import getsize, isdir, isfile
-from std.sys import CompilationTarget
+from std.sys import CompilationTarget, is_defined
 from std.os import listdir, stat
 from mojoui.shared import environment, make_dir, arguments, serial
 from mojoui.libc import file_identity, chmod, unlink, rename, open_append, open_read, fsync, write_fd, close, getpid, clock_gettime, flock
@@ -27,7 +27,11 @@ def file_size(path: String) raises -> Int:
 
 def file_exists(path: String) -> Bool:
     """Whether a regular file is at `path`."""
-    return isfile(path)
+    comptime if is_defined["MOJOUI_ANDROID"]():  # (std's isfile calls glibc's __xstat, which Android's libc lacks: goal 106 C3)
+        from mojoui.devicefile import is_file
+        return is_file(path)
+    else:
+        return isfile(path)
 
 
 def file_argument_in(words: List[String], suffixes: List[String]) -> String:

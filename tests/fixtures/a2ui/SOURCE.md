@@ -52,11 +52,19 @@ updateDataModel, deleteSurface). The checker (docs/goals/106-check.py) downloads
 - `weather-current.json` https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/catalogs/basic/v1/examples/weather-current.json
 - `workout-summary.json` https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/catalogs/basic/v1/examples/workout-summary.json
 
+## Check cases (cases/), byte for byte (goal 106 C7: the spec's own @checks cases; not sample streams)
+
+- `cases/button_checks.json` https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/test/cases/button_checks.json
+- `cases/checkable_components.json` https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/test/cases/checkable_components.json
+
 ## Schemas (schema/), byte for byte
 
 - schema/a2ui_client_to_server.json: https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/json/renderer_to_agent.json
 - schema/common_types.json: https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/json/common_types.json
 - schema/catalog.json: https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/catalogs/basic/v1/catalog.json
+- schema/catalog_definition.json: https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/json/catalog_definition.json
+- schema/renderer_capabilities.json: https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/json/renderer_capabilities.json
+- schema/agent_capabilities.json: https://raw.githubusercontent.com/a2ui-project/a2ui/df7e20832daf122f6069c72e0ffd094c138f4951/specification/v1_0/json/agent_capabilities.json
 
 `schema/a2ui_client_to_server.json` is the client-to-server event schema: A2UI v1.0 names it renderer_to_agent.json (the renderer's
 messages to the agent). It is stored as upstream wrote it, not bundled (D-10624): common_types.json's `Extensions`
@@ -66,3 +74,6 @@ resolver every event whose branch has no `$ref`: `action` (without `metadata`) a
 `functionCallId`), the two this renderer sends. The `$ref`s it does have (`callAgentFunction`,
 `rendererFunctionResponse`, `action.metadata.extensions`) name common_types.json, stored beside it with catalog.json.
 `pixi run python scripts/a2ui_fixtures.py --check` downloads everything again and proves the validation.
+catalog_definition.json, renderer_capabilities.json and agent_capabilities.json (goal 106 C7) are what an inline
+catalog and the capabilities objects must be: scripts/a2ui_catalog_check.py validates the app's own inline catalog
+and the renderer capabilities that carry it against them (tests/test_a2ui.mojo's `inline catalog` case runs it).

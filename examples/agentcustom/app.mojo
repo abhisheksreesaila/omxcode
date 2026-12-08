@@ -7,7 +7,8 @@
 #
 #   scripts/build.sh agentcustom linux && pixi run python scripts/agui_agent.py --scenario custom   (then run the app)
 
-from std.math import cos, sin, pi
+from std.math import sin, pi
+from mojoui.maths import cos_apart  # (cos beside a sin of the same angle: Android can't lower the fused pair, D-9403)
 from mojoui.view import View, Text, Canvas, VStack, HStack, Spacer, CAPTION, HEADLINE, SPACE_XS, START
 from mojoui.app import App, Event
 from mojoui.canvas import Surface
@@ -50,9 +51,9 @@ struct Gauge(Drawn):
             var a0 = pi + pi * Float64(i) / 60.0
             var a1 = pi + pi * Float64(i + 1) / 60.0
             var c = palette.data(0) if Float64(i) < share * 60.0 else palette.line
-            line(surface, cx + r * cos(a0), cy + r * sin(a0), cx + r * cos(a1), cy + r * sin(a1), thick, c)
+            line(surface, cx + r * cos_apart(a0), cy + r * sin(a0), cx + r * cos_apart(a1), cy + r * sin(a1), thick, c)
         var a = pi + pi * share
-        line(surface, cx, cy, cx + (r - thick) * cos(a), cy + (r - thick) * sin(a), 3 * surface.scale, palette.ink)
+        line(surface, cx, cy, cx + (r - thick) * cos_apart(a), cy + (r - thick) * sin(a), 3 * surface.scale, palette.ink)
         circle(surface, cx, cy, 5 * surface.scale, palette.ink)
 
 

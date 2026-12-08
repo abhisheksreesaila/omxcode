@@ -5,15 +5,32 @@
 # fallback); both component-key spellings are read (D-10604); and CopilotKit 2.0's AG-UI activities carry it (D-10605),
 # with the action going back in the next RunAgentInput as CopilotKit sends it.
 # Prints `G106 {"rendered": {<fixture>: {"components": n, "refused": ""}}}` for docs/goals/106-check.py (m3).
+# Goal 106 C7 (docs/goals/106-check.py c7) adds four cases, each printing `<name>: ok`: `checks enforced` (the spec's own
+# button_checks and checkable_components cases, tests/fixtures/a2ui/cases: a failing check's message under its input, a
+# Button whose checks fail disabled and silent), `vertical divider`, `image url` (off: nothing fetched; on: a PNG from a
+# local server this test starts, drawn; past the size cap: refused) and `inline catalog` (the app's own components, one
+# composed and one drawn, advertised only when the agent accepts inline catalogs, validated against the official
+# catalog_definition.json / renderer_capabilities.json by scripts/a2ui_catalog_check.py, and drawn on their catalogId).
 #   scripts/mxbuild.sh tests/test_a2ui.mojo -o build/g106/tests/test_a2ui && build/g106/tests/test_a2ui
-from std.os import listdir
+from std.os import listdir, makedirs, getenv
+from std.os.path import exists
 from std.testing import assert_equal, assert_true, assert_false
 from mojoui.json import Json, json_string, J_OBJECT
-from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message, fixed_text, number_text
+from mojoui.a2ui import A2ui, BASIC_CATALOG, ACTIVITY_SURFACE, format_date, action_message, fixed_text, number_text, a2ui_regex
+from mojoui.view import DIVIDER, CANVAS, DIVIDER_VERTICAL, BUTTON_DISABLED, TONE_WARN, Canvas, VStack, CAPTION, START, SPACE_XS
+from mojoui.genui import Catalog, Drawn, Props, Spec, text, number, OWN_TAG
+from mojoui.canvas import Surface
+from mojoui.theme import Palette
+from mojoui.text import Font
+from mojoui.draw import circle
+from mojoui.png import encode_png
+from mojoui.process import Process
+from mojoui import libc
+from themes.omxqua import omxqua
 from mojoui.agui import LocalAgent, EV_ACTIVITY, Agent
 from mojoui.clock import now_ns
 from mojoui.agentchat import AgentChat
-from mojoui.view import View, Text, TEXT, BUTTON, FIELD
+from mojoui.view import View, Text, TEXT, BUTTON, FIELD, SEGMENTED
 from mojoui.app import Event
 
 comptime FIXTURES = "tests/fixtures/a2ui"
@@ -110,6 +127,45 @@ struct Recorder(LocalAgent, Movable):
                        + '},{"op":"replace","path":"/status","value":"ready"}]}')
         out.append('{"type":"RUN_FINISHED","threadId":"t","runId":"r' + String(len(self.inputs)) + '"}')
         return out^
+
+
+struct Dot(Drawn):
+    """An app's drawn component for the inline catalog case: a filled dot in the first data colour."""
+
+    @staticmethod
+    def spec() -> Spec:
+        return Spec("Dot", "a filled dot with a label", [text("label", 40, True), number("size", 8, 60)])
+
+    @staticmethod
+    def view(props: Props, canvas: Int, version: Int) -> View:
+        return VStack(Text(props.text("label"), style=CAPTION), Canvas(canvas, version).fill().height(60), spacing=SPACE_XS).align(START).fill()
+
+    @staticmethod
+    def draw(props: Props, mut surface: Surface, palette: Palette, font: Font):
+        surface.fill(palette.card)
+        circle(surface, Float64(surface.width) / 2, Float64(surface.height) / 2, 20 * surface.scale, palette.data(0))
+
+
+def node_at(v: View, tag: String, kind: Int) -> Int:
+    return inner(v, tagged_at(v, tag), kind)
+
+
+def kinds_with(v: View, kind: Int, value: Int) -> Int:
+    var n = 0
+    for ref x in v.nodes:
+        if x.kind == kind and x.value == value:
+            n += 1
+    return n
+
+
+def wait_images(mut a: A2ui, seconds: Int = 20) -> Bool:
+    """Polls until no image is on its way (True) or the time is up."""
+    for _ in range(seconds * 50):
+        _ = a.poll()
+        if not a.fetching():
+            return True
+        _ = libc.poll(0, 0, 20)
+    return False
 
 
 def refused(mut a: A2ui, msg: String, words: String) raises:
@@ -350,5 +406,286 @@ def main() raises:
     var dm = sent.get(sent.get(sent.get(sent.get(0, "forwardedProps"), "a2uiRendererDataModel"), "surfaces"), "plans")
     assert_equal(sent.text(sent.get(dm, "plan")), "Team", "sendDataModel: the data model goes with it")
     print("A2UI over AG-UI: surface shown, action sent")
+    c7_checks()
+    c7_divider()
+    c7_images()
+    c7_inline()
+    c7_segmented_none()
     print('G106 {"rendered": {' + rendered + "}}")
     print("all passed")
+
+
+# ---- goal 106 C7 ----------------------------------------------------------------------------------------------------
+
+def spec_case(file: String, description: String) raises -> String:
+    """A valid case's message from the spec's own test cases (tests/fixtures/a2ui/cases)."""
+    var text: String
+    with open(String(FIXTURES) + "/cases/" + file, "r") as f:
+        text = f.read()
+    var j = Json.parse(text)
+    var t = j.get(0, "tests")
+    for i in range(j.size(t)):
+        var c = j.at(t, i)
+        if j.text(j.get(c, "description")) == description:
+            assert_true(j.flag(j.get(c, "valid")), description + " is a valid case")
+            return j.dump(j.get(c, "data"))
+    raise Error("no case " + description + " in " + file)
+
+
+def c7_checks() raises:
+    # every valid case of the spec's button_checks renders; btn1's checks (terms and an email or a phone) decide it
+    var text: String
+    with open(String(FIXTURES) + "/cases/button_checks.json", "r") as f:
+        text = f.read()
+    var cj = Json.parse(text)
+    var tests_ = cj.get(0, "tests")
+    var b = A2ui(40_000, 3000)
+    assert_equal(b.apply('{"version":"1.0","createSurface":{"surfaceId":"test_surface","catalogId":"' + BASIC_CATALOG + '","dataModel":{"formData":{}}}}'), "")
+    var valid = 0
+    for i in range(cj.size(tests_)):
+        var tc = cj.at(tests_, i)
+        if cj.flag(cj.get(tc, "valid")):
+            assert_equal(b.apply(cj.dump(cj.get(tc, "data"))), "", cj.text(cj.get(tc, "description")))
+            valid += 1
+    assert_equal(valid, 4, "button_checks has four valid cases")
+    assert_equal(b.apply('{"version":"1.0","updateComponents":{"surfaceId":"test_surface","components":[{"id":"root","component":"Column","children":["btn1","btn_primary","btn_dn"]}]}}'), "")
+    var v = all_views(b)
+    var btn = node_at(v, "a2ui:test_surface:btn1", BUTTON)
+    assert_true(btn >= 0, "btn1 is on screen")
+    assert_equal(v.nodes[btn].value, BUTTON_DISABLED, "its checks fail with no terms: disabled")
+    assert_equal(v.nodes[node_at(v, "a2ui:test_surface:btn_primary", BUTTON)].value, 0, "a button with no checks stays enabled")
+    assert_equal(b.handle(Event(v.nodes[btn].msg, "", 0)), "", "a press on it sends nothing")
+    assert_equal(b.press("test_surface", "btn1"), "", "nor does press()")
+    assert_equal(b.apply('{"version":"1.0","updateDataModel":{"surfaceId":"test_surface","path":"/formData","value":{"terms":true,"phone":"5550100"}}}'), "")
+    v = all_views(b)
+    btn = node_at(v, "a2ui:test_surface:btn1", BUTTON)
+    assert_equal(v.nodes[btn].value, 0, "terms and a phone: enabled")
+    var ev = b.handle(Event(v.nodes[btn].msg, "", 0))
+    assert_true(ev.find('"name":"submit"') >= 0, "now its press sends the action: " + ev)
+    assert_equal(b.apply('{"version":"1.0","updateDataModel":{"surfaceId":"test_surface","path":"/formData/terms"}}'), "")  # (no value: the key is removed; `required` passes false itself)
+    assert_equal(all_views(b).nodes[node_at(all_views(b), "a2ui:test_surface:btn1", BUTTON)].value, BUTTON_DISABLED, "terms removed again: disabled again")
+    # the older `checks` spelling is enforced too
+    assert_equal(b.apply('{"version":"1.0","updateComponents":{"surfaceId":"test_surface","components":[{"id":"root","component":"Column","children":["old"]},'
+                         + '{"id":"old","component":"Button","child":"old_t","action":{"event":{"name":"go"}},"checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/nothing"}}},"message":"m"}]},'
+                         + '{"id":"old_t","component":"Text","text":"Go"}]}}'), "")
+    v = all_views(b)
+    assert_equal(v.nodes[node_at(v, "a2ui:test_surface:old", BUTTON)].value, BUTTON_DISABLED, "`checks` (no @) disables too")
+
+    # an input's failing check: its message under it in the warn tone, once it holds something or was edited
+    var t = A2ui(40_000, 3000)
+    assert_equal(t.apply('{"version":"1.0","createSurface":{"surfaceId":"test_surface","catalogId":"' + BASIC_CATALOG + '","dataModel":{"formData":{}}}}'), "")
+    assert_equal(t.apply(spec_case("checkable_components.json", "TextField with valid checks")), "")
+    assert_equal(t.apply('{"version":"1.0","updateComponents":{"surfaceId":"test_surface","components":[{"id":"root","component":"Column","children":["tf1"]}]}}'), "")
+    v = all_views(t)
+    assert_false(says(v, "Email is required"), "an empty, untouched field shows no error")
+    assert_equal(t.apply('{"version":"1.0","updateDataModel":{"surfaceId":"test_surface","path":"/formData/email","value":"not-an-email"}}'), "")
+    v = all_views(t)
+    var note = tagged_at(v, "a2ui:test_surface:tf1:check")
+    assert_true(note >= 0, "a bad email: the check's message is on screen")
+    assert_equal(v.nodes[note].text, "Must be valid email", "the failing rule's message")
+    assert_equal(v.nodes[note].kind, TEXT)
+    assert_equal(v.nodes[note].style, CAPTION, "a caption")
+    assert_equal(v.nodes[note].value, TONE_WARN, "in the warn tone (the theme's error role here)")
+    var field = msg_of(v, "a2ui:test_surface:tf1", FIELD)
+    _ = t.handle(Event(field, "", 0))  # (the person clears it: edited, so "required" now speaks)
+    v = all_views(t)
+    assert_equal(v.nodes[tagged_at(v, "a2ui:test_surface:tf1:check")].text, "Email is required", "cleared after an edit: the first failing rule")
+    _ = t.handle(Event(msg_of(v, "a2ui:test_surface:tf1", FIELD), "ada@example.com", 0))
+    v = all_views(t)
+    assert_true(tagged_at(v, "a2ui:test_surface:tf1:check") < 0, "a good email: no message")
+    # the spec's complex AND/OR/NOT case (regex through I-Regexp), and length
+    var x = A2ui(40_000, 3000)
+    assert_equal(x.apply('{"version":"1.0","createSurface":{"surfaceId":"test_1","catalogId":"' + BASIC_CATALOG + '","dataModel":{"formData":{"code":"9abc","pw":"short"}}}}'), "")
+    assert_equal(x.apply(spec_case("checkable_components.json", "TextField with complex logic checks (AND/OR/NOT)")), "")
+    assert_equal(x.apply(spec_case("checkable_components.json", "TextField with min/max length validation")), "")
+    assert_equal(x.apply('{"version":"1.0","updateComponents":{"surfaceId":"test_1","components":[{"id":"root","component":"Column","children":["tf_complex","tf_len"]}]}}'), "")
+    v = all_views(x)
+    assert_true(says(v, "Code must start with letter or not start with number"), "9abc starts with a number")
+    assert_true(says(v, "Password must be 8-64 characters"), "5 characters")
+    assert_equal(x.apply('{"version":"1.0","updateDataModel":{"surfaceId":"test_1","path":"/formData","value":{"code":"Abc","pw":"long enough"}}}'), "")
+    v = all_views(x)
+    assert_false(says(v, "Code must start") or says(v, "Password must be"), "both pass now")
+    assert_true(a2ui_regex("^\\d{10}$", "5550100123") and not a2ui_regex("^\\d{10}$", "555-0100") and a2ui_regex("b+", "abbc"), "A2UI regex anchors")
+    # every valid checkable case renders with no refusal
+    var ck: String
+    with open(String(FIXTURES) + "/cases/checkable_components.json", "r") as f:
+        ck = f.read()
+    var kj = Json.parse(ck)
+    var kt = kj.get(0, "tests")
+    var shown = 0
+    for i in range(kj.size(kt)):
+        var tc = kj.at(kt, i)
+        if not kj.flag(kj.get(tc, "valid")):
+            continue
+        var sid = kj.text(kj.get(kj.get(kj.get(tc, "data"), "updateComponents"), "surfaceId"))
+        var one = A2ui(40_000, 3000)
+        assert_equal(one.apply('{"version":"1.0","createSurface":{"surfaceId":"' + sid + '","catalogId":"' + BASIC_CATALOG + '"}}'), "")
+        assert_equal(one.apply(kj.dump(kj.get(tc, "data"))), "", kj.text(kj.get(tc, "description")))
+        var first = kj.text(kj.get(kj.at(kj.get(kj.get(kj.get(tc, "data"), "updateComponents"), "components"), 0), "id"))
+        assert_equal(one.apply('{"version":"1.0","updateComponents":{"surfaceId":"' + sid + '","components":[{"id":"root","component":"Column","children":["' + first + '"]}]}}'), "")
+        assert_equal(one.surfaces[first_live(one)].problem, "", kj.text(kj.get(tc, "description")) + " renders")
+        shown += 1
+    assert_equal(shown, 12, "checkable_components has twelve valid cases")
+    print("checks enforced: ok")
+
+
+def c7_divider() raises:
+    var d = A2ui(40_000, 3000)
+    assert_equal(d.apply('{"version":"1.0","createSurface":{"surfaceId":"dv","catalogId":"' + BASIC_CATALOG + '","components":['
+                         + '{"id":"root","component":"Column","children":["row","flat","up"]},'
+                         + '{"id":"row","component":"Row","children":["a","mid","b"]},{"id":"a","component":"Text","text":"left"},'
+                         + '{"id":"mid","component":"Divider","axis":"vertical"},{"id":"b","component":"Text","text":"right"},'
+                         + '{"id":"flat","component":"Divider"},{"id":"up","component":"Divider","axis":"vertical"}]}}'), "")
+    var v = all_views(d)
+    assert_equal(v.nodes[node_at(v, "a2ui:dv:mid", DIVIDER)].value, DIVIDER_VERTICAL, "axis vertical in a row: upright")
+    assert_equal(v.nodes[node_at(v, "a2ui:dv:up", DIVIDER)].value, DIVIDER_VERTICAL, "axis vertical in a column: upright too")
+    assert_equal(v.nodes[node_at(v, "a2ui:dv:flat", DIVIDER)].value, 0, "no axis: flat")
+    print("vertical divider: ok")
+
+
+def c7_images() raises:
+    var dir = "build/g106/a2ui-images-test"
+    makedirs(dir + "/www", exist_ok=True)
+    makedirs(dir + "/cache", exist_ok=True)
+    var px = List[UInt32](length=48 * 32, fill=UInt32(0xFF2040E0))  # (R E0, G 40, B 20: a red the theme never draws)
+    with open(dir + "/www/red.png", "w") as f:
+        f.write_bytes(Span(encode_png(px, 48, 32)))
+    var port = 41000 + libc.getpid() % 9000
+    var server = Process.start(["python3", "-m", "http.server", "--bind", "127.0.0.1", String(port), "--directory", dir + "/www"], dir + "/server.log")
+    assert_true(server.wait_healthy("http://127.0.0.1:" + String(port) + "/red.png", 20_000), "the local image server answers: " + server.log_tail())
+    var url = "http://127.0.0.1:" + String(port) + "/red.png?" + String(libc.getpid())  # (a URL this run alone uses: never a cached copy)
+    var surface = ('{"version":"1.0","createSurface":{"surfaceId":"im","catalogId":"' + BASIC_CATALOG + '","components":['
+                   + '{"id":"root","component":"Column","children":["pic"]},'
+                   + '{"id":"pic","component":"Image","url":"' + url + '","description":"A red square","variant":"smallFeature"}]}}')
+    # off (the default): nothing is fetched; the caption shows as before
+    var off = A2ui(40_000, 3000)
+    assert_equal(off.apply(surface), "")
+    assert_false(off.fetching(), "off: nothing on its way")
+    var ov = all_views(off)
+    assert_true(says(ov, "A red square") and kinds_with(ov, CANVAS, 0) + kinds_with(ov, CANVAS, 1) == 0 and len(off.img_urls) == 0, "off: the caption, no picture, no fetch")
+    # on: fetched off the UI thread, decoded, drawn as a Picture
+    var on = A2ui(40_000, 3000)
+    on.allow_images(1_000_000, dir + "/cache")
+    assert_equal(on.apply(surface), "")
+    assert_true(on.fetching(), "on: the image is on its way")
+    assert_true(wait_images(on), "the image landed within 20 s")
+    assert_equal(on.image_problem(url), "", "no problem")
+    var v = all_views(on)
+    var c = node_at(v, "a2ui:im:pic", CANVAS)
+    assert_true(c >= 0, "on: a picture canvas where the Image is")
+    var w = 200
+    var h = 120
+    var buf = List[UInt32](length=w * h, fill=0)
+    var s = Surface(Int(buf.unsafe_ptr()), w, h, 1.0)
+    var pal = omxqua(False).palette.copy()
+    on.draw(v.nodes[c].style, s, pal)
+    var mid = s.get(w // 2, h // 2)
+    assert_true((mid & 0xFF) > 0xC0 and ((mid >> 8) & 0xFF) < 0x70 and ((mid >> 16) & 0xFF) < 0x50, "the picture is drawn: " + hex(mid))
+    _ = len(buf)
+    # past the cap: refused, the caption stays
+    var small = A2ui(40_000, 3000)
+    small.allow_images(64, dir + "/cache")
+    assert_equal(small.apply(surface.replace("red.png?", "red.png?cap")), "")
+    assert_true(wait_images(small), "the capped fetch ended")
+    assert_true(small.image_problem(url.replace("red.png?", "red.png?cap")).find("larger than 64") >= 0, "refused past the cap: " + small.image_problem(url.replace("red.png?", "red.png?cap")))
+    assert_true(says(all_views(small), "A red square") and node_at(all_views(small), "a2ui:im:pic", CANVAS) < 0, "capped: the caption, no picture")
+    # file:// and other schemes are never fetched
+    var local = A2ui(40_000, 3000)
+    local.allow_images(1_000_000, dir + "/cache")
+    assert_equal(local.apply(surface.replace(url, "file:///etc/hostname")), "")
+    assert_false(local.fetching(), "a file:// URL isn't fetched")
+    _ = server.stop(2000)
+    print("image url: ok")
+
+
+def c7_inline() raises:
+    var kit = Catalog()
+    kit.compose("Tag", "a name with a price beside it", [text("name", 60, True), text("price", 20, True)],
+                '{"component":"HStack","children":[{"component":"Text","text":"${name}"},{"component":"Chip","text":"${price}"}]}')
+    kit.add[Dot]()
+    var a = A2ui(40_000, 3000)
+    a.set_catalog(kit, "omxcode/test@1")
+    var caps = Json.parse(a.capabilities())
+    assert_true(caps.get(caps.get(0, "1.0"), "inlineCatalogs") < 0, "no inline catalog until the agent accepts one")
+    var on_own = ('{"version":"1.0","createSurface":{"surfaceId":"own","catalogId":"omxcode/test@1","dataModel":{"price":"€6.40"},"components":['
+                  + '{"id":"root","component":"Column","@catalogId":"' + BASIC_CATALOG + '","children":["tag","dot"]},'
+                  + '{"id":"tag","component":"Tag","name":"Tram pass","price":{"@path":"/price"}},'
+                  + '{"id":"dot","component":"Dot","label":"Status"}]}}')
+    assert_true(a.apply(on_own).find("isn't supported") >= 0, "its catalogId is refused while it isn't offered")
+    assert_equal(a.agent_capabilities('{"1.0":{"supportedCatalogIds":["' + BASIC_CATALOG + '"],"acceptsInlineCatalogs":true}}'), "")
+    var written = a.capabilities()
+    caps = Json.parse(written)
+    var v1 = caps.get(0, "1.0")
+    var inl = caps.get(v1, "inlineCatalogs")
+    assert_equal(caps.size(inl), 1, "one inline catalog once the agent accepts them")
+    var comps = caps.get(caps.at(inl, 0), "components")
+    assert_true(caps.get(comps, "Tag") >= 0 and caps.get(comps, "Dot") >= 0 and caps.size(comps) == 2, "both of the app's components, nothing else")
+    assert_equal(caps.text(caps.get(caps.at(inl, 0), "catalogId")), "omxcode/test@1")
+    # validated against the official schemas (catalog_definition.json, renderer_capabilities.json: tests/fixtures/a2ui/schema)
+    makedirs("build/g106", exist_ok=True)
+    with open("build/g106/a2ui-inline-capabilities.json", "w") as f:
+        f.write(written)
+    var check = Process.start(["pixi", "run", "python", "scripts/a2ui_catalog_check.py", "build/g106/a2ui-inline-capabilities.json"], "build/g106/a2ui-inline-check.log")
+    while check.running():
+        _ = libc.poll(0, 0, 50)
+    var said = check.log_tail()
+    assert_equal(check.exit_code(), 0, "the inline catalog validates: " + said)
+    assert_true(said.find("OK 1 inline catalog(s), 2 components") >= 0, said)
+    print("INLINE CATALOG CHECK: " + String(said.strip()))
+    # a surface on that catalog renders through the app's components (a basic Column mixed in by its @catalogId)
+    assert_equal(a.apply(on_own), "", "on the inline catalog")
+    var v = all_views(a)
+    assert_equal(a.surfaces[first_live(a)].problem, "")
+    assert_true(tagged_at(v, OWN_TAG + "Tag") >= 0 and tagged_at(v, OWN_TAG + "Dot") >= 0, "both drawn by the app's catalog")
+    assert_true(says(v, "Tram pass") and says(v, "€6.40") and says(v, "Status"), "their props, the bound one too")
+    var c = inner(v, tagged_at(v, OWN_TAG + "Dot"), CANVAS)
+    var buf = List[UInt32](length=120 * 60, fill=0)
+    var s = Surface(Int(buf.unsafe_ptr()), 120, 60, 1.0)
+    var pal = omxqua(False).palette.copy()
+    a.draw(v.nodes[c].style, s, pal)
+    assert_true(s.get(60, 30) == pal.data(0) and s.get(2, 2) == pal.card, "the drawn component draws")
+    _ = len(buf)
+    # no fallback: a basic component with no @catalogId on that surface is refused; an unknown own one too
+    refused(a, '{"version":"1.0","updateComponents":{"surfaceId":"own","components":[{"id":"x","component":"Text","text":"hi"}]}}', "not in the catalog omxcode/test@1")
+    refused(a, '{"version":"1.0","updateComponents":{"surfaceId":"own","components":[{"id":"x","component":"Gauge","value":1}]}}', "not in the catalog omxcode/test@1")
+    # AgentChat: the envelope carries it once the agent accepts inline catalogs
+    var chat = AgentChat[]("http://unused/", base=20_000, canvas_base=2000)
+    chat.speak_a2ui()
+    chat.set_catalog(kit^)
+    assert_true(chat.envelope().find("inlineCatalogs") < 0, "the chat: not before the agent accepts")
+    assert_equal(chat.a2ui_agent('{"1.0":{"acceptsInlineCatalogs":true}}'), "")
+    var env = Json.parse(chat.envelope())
+    var ui = env.get(env.get(env.get(0, "copilotkit"), "ui"), "1.0")
+    assert_true(env.get(env.at(env.get(ui, "inlineCatalogs"), 0), "components") >= 0, "the chat's envelope carries the inline catalog")
+    print("inline catalog: ok")
+
+
+def c7_segmented_none() raises:
+    # a chips ChoicePicker with no value: a Segmented with no segment chosen (-1), not the first one lit
+    var a = A2ui(40_000, 3000)
+    assert_equal(a.apply('{"version":"1.0","createSurface":{"surfaceId":"pk","catalogId":"' + BASIC_CATALOG + '","components":['
+                         + '{"id":"root","component":"Column","children":["pick","go"]},'
+                         + '{"id":"pick","component":"ChoicePicker","displayStyle":"chips","value":{"@path":"/from"},'
+                         + '"options":[{"label":"Checking","value":"checking"},{"label":"Savings","value":"savings"}]},'
+                         + '{"id":"go","component":"Button","child":"go_t","action":{"event":{"name":"use"}},'
+                         + '"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/from"}}},"message":"Pick one"}]},'
+                         + '{"id":"go_t","component":"Text","text":"Use"}]}}'), "")
+    var v = all_views(a)
+    var seg = node_at(v, "a2ui:pk:pick", SEGMENTED)
+    assert_true(seg >= 0, "chips: a segmented control")
+    assert_equal(v.nodes[seg].value, -1, "no value: no segment chosen")
+    assert_equal(v.nodes[node_at(v, "a2ui:pk:go", BUTTON)].value, BUTTON_DISABLED, "and the checked button agrees: disabled")
+    _ = a.handle(Event(v.nodes[seg].msg, "Savings", 1))  # (the person picks Savings)
+    v = all_views(a)
+    seg = node_at(v, "a2ui:pk:pick", SEGMENTED)
+    assert_equal(v.nodes[seg].value, 1, "Savings picked")
+    assert_equal(v.nodes[node_at(v, "a2ui:pk:go", BUTTON)].value, 0, "now the button is enabled")
+    # the agent clears it again: none chosen again
+    assert_equal(a.apply('{"version":"1.0","updateDataModel":{"surfaceId":"pk","path":"/from"}}'), "")
+    v = all_views(a)
+    assert_equal(v.nodes[node_at(v, "a2ui:pk:pick", SEGMENTED)].value, -1, "cleared: none chosen")
+    # a value already there: that segment
+    assert_equal(a.apply('{"version":"1.0","updateDataModel":{"surfaceId":"pk","path":"/from","value":["checking"]}}'), "")
+    v = all_views(a)
+    assert_equal(v.nodes[node_at(v, "a2ui:pk:pick", SEGMENTED)].value, 0, "checking: the first")
+    print("segmented none: ok")

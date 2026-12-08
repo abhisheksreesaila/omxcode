@@ -278,34 +278,48 @@ def _prop_text(p: Prop) -> String:
     return p.name + ("*" if p.required else "") + ":" + t
 
 
+def _catalog_line(spec: Spec) -> String:
+    var line = spec.name + "(" + String("")
+    var first = True
+    for ref p in spec.props:
+        line += ("" if first else ", ") + _prop_text(p)
+        first = False
+    return line + ")"
+
+
 def compact_catalog(kit: Catalog = Catalog()) -> String:
     """The catalog (mojoui.genui) in the few lines a model needs to build a card: one line per component, its props with
-    their kinds (* required). The validator still decides what is shown. A big catalog (genui.describes, goal 106 M2): the
-    built-ins' lines, then the app's own components by name only (describe_components gives their props; the agent
-    answers it in its run), as many names as NAMES_BUDGET holds."""
+    their kinds (* required). The validator still decides what is shown. The app's own components come first, said to be
+    made for its data, so a model uses one that fits instead of rebuilding it from general parts (goal 106 C4: with only
+    their names it built from the fully described built-ins); in a small catalog each with its props and what it shows, in
+    a big one (genui.describes, goal 106 M2) by name only, as many as NAMES_BUDGET holds (describe_components gives their
+    props, or finds one by words; the agent answers it in its run). The built-ins' lines follow, unchanged."""
     var out = String("")
     ref specs = kit.data[].specs
-    var big = describes(kit)
-    var used = 0
-    var named = 0
-    for i in range(len(specs)):
+    var builtins = kit.data[].builtins
+    var own = len(specs) - builtins
+    if own > 0:
+        out += ("The app's own components, made for its data and screens: when one fits what the person asks for, use it "
+                + "rather than building the same thing from the general components further down.")
+        if describes(kit):
+            out += (" Their props are left out here: call " + String(DESCRIBE) + " with their names first, or with a query (a few "
+                    + "words for what the person wants to see) to find the right one among all " + String(own) + ". Names:")
+            var used = 0
+            for i in range(builtins, len(specs)):
+                used += specs[i].name.byte_length() + 1
+                if used > NAMES_BUDGET:
+                    out += " … and " + String(len(specs) - i) + " more (" + String(DESCRIBE) + " with a query finds them)"
+                    break
+                out += " " + specs[i].name
+            out += "\n"
+        else:
+            out += "\n"
+            for i in range(builtins, len(specs)):
+                out += _catalog_line(specs[i]) + ((" -- " + specs[i].about) if specs[i].about != "" else String("")) + "\n"
+        out += "General components:\n"
+    for i in range(builtins):
         ref spec = specs[i]
-        if big and i >= kit.data[].builtins:
-            if named == 0:
-                out += "The app's own components (call " + String(DESCRIBE) + " for their props before using one):"
-            used += spec.name.byte_length() + 1
-            if used > NAMES_BUDGET:
-                out += " … and " + String(len(specs) - i) + " more (" + String(DESCRIBE) + " with a query finds them)"
-                break
-            out += " " + spec.name
-            named += 1
-            continue
-        var line = spec.name + "(" + String("")
-        var first = True
-        for ref p in spec.props:
-            line += ("" if first else ", ") + _prop_text(p)
-            first = False
-        out += line + ")" + ((" -- " + spec.about) if spec.about.find("can point at") >= 0 else String("")) + "\n"  # (a card the voice points at says which parts, and when to use it)
+        out += _catalog_line(spec) + ((" -- " + spec.about) if spec.about.find("can point at") >= 0 else String("")) + "\n"  # (a card the voice points at says which parts, and when to use it)
     return out^
 
 

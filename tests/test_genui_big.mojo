@@ -291,6 +291,9 @@ def main() raises:
     var unlisted = own_name(OWN - DRAWN - 1)
     var q2 = Json.parse(describe('{"query":"' + unlisted.lower() + '"}', kit))
     assert_equal(q2.text(q2.get(q2.at(q2.get(0, "found"), 0), "name")), unlisted, "the last name is found by a query")
+    # (goal 106 C4: a model's query is words, not a name: short words rank nothing, a plural finds its singular)
+    var q3 = Json.parse(describe('{"query":"a gauge of the fleets"}', kit))
+    assert_equal(q3.text(q3.get(q3.at(q3.get(0, "found"), 0), "name")), "FleetGauge", describe('{"query":"a gauge of the fleets"}', kit))
     assert_true(describe("not json", kit).startswith('{"error"') and describe("{}", kit).startswith('{"error"'))
     print("describe: ok")
 
@@ -342,6 +345,10 @@ def main() raises:
     assert_true(r.description.find(String(DESCRIBE)) >= 0 and r.description.find(own_name(3)) >= 0, "the model hears the names")
     assert_true(r.description.byte_length() < 24_000, "its render_ui stays small: " + String(r.description.byte_length()))
     assert_equal(compact_catalog(Catalog()), compact_catalog(), "the built-in lines are unchanged")
+    # (goal 106 C4: the app's own components come first, said to be made for its data; the general ones after them)
+    var own_at = r.description.find("The app's own components, made for its data")
+    var general_at = r.description.find("General components:\nCard(")
+    assert_true(own_at >= 0 and general_at > own_at and r.description.find(own_name(3)) < general_at, "the app's names lead")
     print("llmagent: render_ui " + String(r.description.byte_length()) + " bytes")
 
     print('G106 {"components": ' + String(kit.own_count()) + ', "catalog": ' + String(kit.count()) + ', "tool_bytes": ' + String(tool_bytes)

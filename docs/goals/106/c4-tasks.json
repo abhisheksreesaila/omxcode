@@ -1,0 +1,126 @@
+{
+ "what": "goal 106 C4's 20 fixed tasks, written 2026-12-08 before any model run: each a user request whose right answer is one intended component. named: the prompt says the component's name. Never changed after a run; an unfair one is called out in the report instead.",
+ "written_before_any_run": true,
+ "tasks": [
+  {
+   "id": "t01",
+   "named": true,
+   "intended": "PayrollTimeline",
+   "prompt": "Show the PayrollTimeline for the March payroll run: draft and approved are done, paid is running, filed is pending."
+  },
+  {
+   "id": "t02",
+   "named": true,
+   "intended": "ParcelRouteMap",
+   "prompt": "Open a ParcelRouteMap for parcel 88-1204 going from Leeds (53.80, -1.55) through Tadcaster (53.88, -1.26) to York (53.96, -1.08)."
+  },
+  {
+   "id": "t03",
+   "named": true,
+   "intended": "InvoiceStatusBadge",
+   "prompt": "Use the InvoiceStatusBadge to show that invoice 1042 is overdue."
+  },
+  {
+   "id": "t04",
+   "named": true,
+   "intended": "SolarTrendChart",
+   "prompt": "Show a SolarTrendChart of this week's daily production, Monday to Sunday: 18, 22, 9, 25, 27, 14 and 20 kilowatt-hours."
+  },
+  {
+   "id": "t05",
+   "named": true,
+   "intended": "LibrarySchedule",
+   "prompt": "Put the LibrarySchedule on screen: book club on Tuesday at 6 pm in room 2, story time on Saturday at 10 am in the children's corner."
+  },
+  {
+   "id": "t06",
+   "named": true,
+   "intended": "DeploymentApprovalCard",
+   "prompt": "Show the DeploymentApprovalCard so I can approve releasing version 2.4.1 to production."
+  },
+  {
+   "id": "t07",
+   "named": true,
+   "intended": "HiringDashboard",
+   "prompt": "Show a HiringDashboard: 12 open roles, 340 applicants, 9 offers out."
+  },
+  {
+   "id": "t08",
+   "named": true,
+   "intended": "PatientAlertBanner",
+   "prompt": "Show the PatientAlertBanner: the patient in room 4 has a heart rate of 132, someone should check now."
+  },
+  {
+   "id": "t09",
+   "named": true,
+   "intended": "Confirm",
+   "prompt": "Before you delete the archive folder, ask me with a Confirm card."
+  },
+  {
+   "id": "t10",
+   "named": true,
+   "intended": "CourseKpiTile",
+   "prompt": "Show a CourseKpiTile for Algebra I: average grade 84, up 3 points this term."
+  },
+  {
+   "id": "t11",
+   "named": false,
+   "intended": "WarehouseMapCard",
+   "prompt": "Where are our three warehouses? Put them on a map: Reno (39.53, -119.81), Dallas (32.78, -96.80) and Atlanta (33.75, -84.39)."
+  },
+  {
+   "id": "t12",
+   "named": false,
+   "intended": "BatteryGauge",
+   "prompt": "Show a dial of how full my home battery is: 64 percent, about 8.3 of 13 kWh."
+  },
+  {
+   "id": "t13",
+   "named": false,
+   "intended": "TicketTable",
+   "prompt": "List my open support tickets in a table: #311 printer jammed (high), #312 VPN down (urgent), #315 new laptop (low)."
+  },
+  {
+   "id": "t14",
+   "named": false,
+   "intended": "ConcertComparisonChart",
+   "prompt": "Compare how many seats each of our four concerts sold, side by side: Lisbon 8,200, Porto 6,900, Madrid 11,400, Seville 5,300."
+  },
+  {
+   "id": "t15",
+   "named": false,
+   "intended": "ExamTrendChart",
+   "prompt": "How did the average exam score move over the last five terms? It went 71, 74, 70, 78, 81."
+  },
+  {
+   "id": "t16",
+   "named": false,
+   "intended": "DeliveryRouteMap",
+   "prompt": "Show the way the delivery driver is coming: from the kitchen at (40.7128, -74.0060) to my flat at (40.7306, -73.9866)."
+  },
+  {
+   "id": "t17",
+   "named": false,
+   "intended": "ChargingStatusBadge",
+   "prompt": "Just tag my electric car's charging session as Charging: a little status label is enough."
+  },
+  {
+   "id": "t18",
+   "named": false,
+   "intended": "RestaurantFilterPicker",
+   "prompt": "Let me filter the restaurant's tables by where they are: reserved, seated, ordered or paid."
+  },
+  {
+   "id": "t19",
+   "named": false,
+   "intended": "WordCard",
+   "prompt": "What does the word ephemeral mean?"
+  },
+  {
+   "id": "t20",
+   "named": false,
+   "intended": "CodeBlock",
+   "prompt": "Show me this Python so I can copy it: def add(a, b): return a + b"
+  }
+ ]
+}

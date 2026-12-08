@@ -1,0 +1,216 @@
+{
+ "milestone": "C3",
+ "machine": "Android emulator, AVD mojoui, Android 16, x86_64",
+ "host": "Android (mojoui/hosts/android.mojo + MojoActivity.java), x86_64 APK",
+ "agent": "scripts/agui_agent.py on this box, reached from the emulator at 127.0.0.1 through adb reverse",
+ "source_hash": "20f95f1582d1fd7c",
+ "rerun": "pixi run python docs/goals/106/android.py",
+ "when": "2026-12-08 11:03:40",
+ "apps": {
+  "agentstart": {
+   "card": true,
+   "rects_dp": {
+    "PriceTag": [
+     44,
+     308,
+     172,
+     21
+    ]
+   },
+   "screen_dp": [
+    411,
+    914
+   ],
+   "transcript": "Plan a day in Lisbon | A day in Lisbon | Ride the old tram up, eat on the way, end at the castle. | Tram 28, day pass | €6.40 | Two pastéis de nata | €2.60 | Castle ticket | €15.00",
+   "card_words_missing": [],
+   "runs": 1,
+   "pid": "6930",
+   "shot": "c3-android-agentstart.png",
+   "shot_rects": "c3-android-agentstart-rects.png"
+  },
+  "agentcustom": {
+   "composed": true,
+   "drawn": true,
+   "gauge_ink_share": 0.0573,
+   "components": {
+    "PriceTag": "composed",
+    "Gauge": "drawn"
+   },
+   "rects_dp": {
+    "PriceTag": [
+     44,
+     287,
+     323,
+     84
+    ],
+    "Gauge": [
+     44,
+     383,
+     323,
+     133
+    ]
+   },
+   "screen_dp": [
+    411,
+    914
+   ],
+   "offered": [
+    "Gauge",
+    "PriceTag"
+   ],
+   "refused": [],
+   "runs": 1,
+   "pid": "7229",
+   "shot": "c3-android-agentcustom.png",
+   "shot_rects": "c3-android-agentcustom-rects.png"
+  },
+  "agenta2ui": {
+   "bound_text_changed": true,
+   "bound_before": "$12,458.32",
+   "bound_after": "$11,958.32",
+   "event_valid": true,
+   "event_invalid_why": "",
+   "client_event": {
+    "version": "1.0",
+    "action": {
+     "name": "pay_bill",
+     "surfaceId": "gallery-account-balance",
+     "sourceComponentId": "pay_btn",
+     "timestamp": "2026-12-08T19:01:36.418Z",
+     "context": {}
+    }
+   },
+   "schema": "tests/fixtures/a2ui/schema/a2ui_client_to_server.json",
+   "runs": 3,
+   "rects_dp": {
+    "gallery-account-balance": [
+     28,
+     268,
+     355,
+     160
+    ],
+    "gallery-account-balance:main_column": [
+     44,
+     284,
+     323,
+     128
+    ],
+    "gallery-account-balance:header": [
+     44,
+     284,
+     140,
+     20
+    ],
+    "gallery-account-balance:account_icon": [
+     44,
+     284,
+     20,
+     20
+    ],
+    "gallery-account-balance:account_name": [
+     72,
+     285,
+     112,
+     18
+    ],
+    "gallery-account-balance:balance": [
+     44,
+     312,
+     70,
+     18
+    ],
+    "gallery-account-balance:updated": [
+     44,
+     338,
+     98,
+     16
+    ],
+    "gallery-account-balance:divider": [
+     44,
+     363,
+     280,
+     1
+    ],
+    "gallery-account-balance:actions": [
+     44,
+     372,
+     161,
+     40
+    ],
+    "gallery-account-balance:transfer_btn": [
+     44,
+     372,
+     79,
+     40
+    ],
+    "gallery-account-balance:pay_btn": [
+     131,
+     372,
+     74,
+     40
+    ],
+    "g106-extras": [
+     28,
+     444,
+     355,
+     176
+    ],
+    "g106-extras:col": [
+     44,
+     460,
+     323,
+     144
+    ],
+    "g106-extras:pick": [
+     44,
+     460,
+     323,
+     60
+    ],
+    "g106-extras:terms": [
+     44,
+     528,
+     127,
+     28
+    ],
+    "g106-extras:fee": [
+     44,
+     533,
+     37,
+     16
+    ],
+    "g106-extras:rule": [
+     89,
+     528,
+     1,
+     28
+    ],
+    "g106-extras:when": [
+     98,
+     533,
+     73,
+     16
+    ],
+    "g106-extras:go": [
+     44,
+     564,
+     133,
+     40
+    ]
+   },
+   "screen_dp": [
+    411,
+    914
+   ],
+   "pid": "7519",
+   "shot": "c3-android-agenta2ui.png",
+   "shot_after_update": "c3-android-agenta2ui-after.png",
+   "shot_rects": "c3-android-agenta2ui-rects.png"
+  },
+  "threads": {
+   "error": "no Button #0"
+  }
+ },
+ "sqlite_reachable": [],
+ "blocked": "threads on Android: no SQLite the app can load. mojoui.sqlite dlopens libsqlite3 (the system's on Linux and the Mac), but Android's linker lets an app (targetSdk 36) load only the NDK's public libraries (/system/etc/public.libraries.txt: no libsqlite) and the APK bundles none, so ThreadStore turns itself off and threads live only while the app runs. Missing: an SQLite build for Android in the APK (the amalgamation compiled with the NDK's clang for x86_64 and arm64, packed as lib/<abi>/libsqlite3.so by scripts/build.sh, and that name added to mojoui.sqlite's dlopen list), or a JNI backend for mojoui.sqlite over android.database.sqlite. This machine has no NDK."
+}

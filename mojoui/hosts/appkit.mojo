@@ -29,10 +29,11 @@ from mojoui.view import (
     TONE_WARN, TONE_GOOD, TONE_STRONG, TONE_ACCENT, CARD, CARD_WARN, CARD_GOOD,
 )
 from mojoui.menus import CHECKED, DISABLED, DANGER
+from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
 from mojoui.theme import BUTTON_ICON, Palette, Theme, mix
 from mojoui.theme import Look
 from mojoui.look import text_only
-from mojoui.linebreak import css_breaks, label_words, WJ
+from mojoui.linebreak import css_breaks, label_words, plain_words, WJ
 from mojoui.paragraph import Run, runs_of, link_href
 from mojoui.embed import is_web_url
 from mojoui.icons_data import lucide_svg
@@ -1013,7 +1014,8 @@ struct AppKitHost[A: App](Movable):
         elif node.kind == DIVIDER:
             w = new("NSBox")
             _ = msg(w, "setBoxType:", 2)  # NSBoxSeparator
-            if self.in_row(i) and not sized:  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
+            if (self.in_row(i) and not sized) or (node.value == DIVIDER_VERTICAL and not node.sized_height()):  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
+                # (or Divider(vertical=True) anywhere: it stands up, goal 106 C7)
                 # (a 280 pt line each: four of them made omxplorer's window at least 1,554 pt wide, GitHub's Mac, 2026-10-23)
                 constrain(w, "widthAnchor", Float64(1))
                 if not node.sized_height():  # a control high (the web's .hstack > hr: 28)
@@ -1062,7 +1064,7 @@ struct AppKitHost[A: App](Movable):
             w = msg(cls("NSSegmentedControl"), "segmentedControlWithLabels:trackingMode:target:action:",
                     ns_array(node.options), 0, self.target, sel("segment:"))  # 0 = select one
             _ = msg(w, "setTag:", tag_for(self_addr, i))
-            _ = msg(w, "setSelectedSegment:", node.value)
+            _ = msg(w, "setSelectedSegment:", node.value if node.value >= 0 else -1)  # (-1: no segment selected, goal 106 C7)
             if node.kind == TABS:
                 _ = msg(w, "setControlSize:", 3)  # large
         elif node.kind == RADIO:
@@ -2197,6 +2199,8 @@ struct AppKitHost[A: App](Movable):
             outer = holder
         if node.hidden and outer != w:
             _ = msg(outer, "setHidden:", 1)
+        if node.kind == BUTTON and node.value == BUTTON_DISABLED and w != 0 and msg[Int8](w, "respondsToSelector:", sel("setEnabled:")) != 0:
+            _ = msg(w, "setEnabled:", 0)  # (View.disabled(): greyed, sends no tap:, goal 106 C7; unverified on a Mac)
         return outer
 
     def show(mut self, self_addr: Int):
@@ -2903,6 +2907,60 @@ struct AppKitHost[A: App](Movable):
         for k in range(min(len(problems), 12)):
             self.report.note("  " + problems[k])
         self.report.cause = "change"
+
+    def node_box(self, i: Int) -> Tuple[Bool, CGRect]:
+        """Where node i's view is in the window, in points from the top left (as dump_views measures it: a field's box, a
+        label's own words without AppKit's 2 pt each side); False when it has no view."""
+        var w = self.widgets[i] if i < len(self.widgets) else 0
+        if i < len(self.shells) and self.shells[i] != 0:
+            w = self.shells[i]
+        if w == 0 or (msg(w, "isKindOfClass:", cls("NSView")) & 0xFF) == 0:
+            return (False, CGRect(0, 0, 0, 0))
+        var cb = msg[CGRect](msg(self.window, "contentView"), "bounds")
+        var b = msg[CGRect](w, "bounds")
+        var r = msg[CGRect](w, "convertRect:toView:", b.x, b.y, b.width, b.height, 0)
+        ref n = self.rt.shown.nodes[i]
+        if (n.kind == TEXT or n.kind == PARAGRAPH) and (i >= len(self.shells) or self.shells[i] == 0):
+            var inset = msg[CGRect](w, "alignmentRectInsets")
+            r.x += inset.y
+            r.width -= inset.y + inset.height
+        return (True, CGRect(r.x, cb.height - (r.y + r.height), r.width, r.height))
+
+    def print_tags(self, prefix: String):
+        """`TAG: <tag> x,y wxh` for every tagged view whose tag starts with prefix (the tags: step)."""
+        _ = msg(msg(self.window, "contentView"), "layoutSubtreeIfNeeded")
+        for k in range(len(self.rt.shown.nodes)):
+            var name = self.rt.shown.nodes[k].name
+            if name == "" or not name.startswith(prefix):
+                continue
+            var box = self.node_box(k)
+            if not box[0]:
+                continue
+            var r = box[1].copy()
+            print("TAG: " + name + " " + pts(r.x) + "," + pts(r.y) + " " + pts(r.width) + "x" + pts(r.height), flush=True)
+
+    def print_words(self, tag: String):
+        """`WORDS: TAG = a | b`: the words of every text inside the first view tagged TAG, in reading order (the words: step)."""
+        var top = -1
+        for k in range(len(self.rt.shown.nodes)):
+            if top < 0 and self.rt.shown.nodes[k].name == tag:
+                top = k
+        if top < 0:
+            print("TEST: nothing tagged " + tag, flush=True)
+            return
+        var said = String("")
+        var stack = List[Int]()
+        stack.append(top)
+        while len(stack) > 0:
+            var k = stack.pop()
+            ref n = self.rt.shown.nodes[k]
+            if (n.kind == TEXT or n.kind == PARAGRAPH) and k < len(self.widgets) and self.widgets[k] != 0:
+                var shown = plain_words(from_ns(msg(self.widgets[k], "stringValue")))
+                if shown != "":
+                    said += (" | " if said != "" else "") + shown
+            for c in range(len(n.children) - 1, -1, -1):  # (first child on top: the views in reading order)
+                stack.append(n.children[c])
+        print("WORDS: " + tag + " = " + said, flush=True)
 
     def dump_views(self, mut problems: List[String]) -> String:
         """Every node of the screen, indented as the view tree: its kind, text, what it asked for and where AppKit put it."""
@@ -5901,6 +5959,19 @@ def run_step[A: App](host_addr: Int, step: String):
             print("SAYS: " + rest + " = " + (n.tip if n.tip != "" else n.text), flush=True)
         else:
             print("TEST: nothing tagged " + rest, flush=True)
+    elif verb == "tags":  # tags: (or tags:PREFIX) every tagged view's box in the window, `TAG: <tag> x,y wxh` in points from the top left (GTK's, UIKit's and the web's step; goal 106 C2)
+        host[].print_tags(rest)
+    elif verb == "words":  # words:TAG: the words every text inside the first view tagged TAG shows, in order (`WORDS: TAG = a | b`, GTK's step; goal 106 C2: a chat's transcript read back)
+        host[].print_words(rest)
+    elif verb == "shot":  # shot:/path.png: the window's content as AppKit draws it, now (GTK's step); `SHOT: <path> <w>x<h> px <w>x<h> pt` (tags: are in points)
+        var content = msg(host[].window, "contentView")
+        _ = msg(content, "layoutSubtreeIfNeeded")
+        var wh = host[].report.save_png_at(content, rest, host[].webviews)
+        if wh[0] > 0:
+            var cb = msg[CGRect](content, "bounds")
+            print("SHOT: " + rest + " " + String(wh[0]) + "x" + String(wh[1]) + " px " + pts(cb.width) + "x" + pts(cb.height) + " pt", flush=True)
+        else:
+            host[].report.note("TEST: can't write " + rest)
     elif verb == "menu":  # menu:File>Save: the bar's File menu's Save item
         var t = split_at(rest, ">")
         var menu = -1
@@ -6602,6 +6673,8 @@ def on_select[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
 def on_segment[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
     var t = from_tag(sender)
     var index = msg(sender, "selectedSegment")
+    if index < 0:
+        return  # (no segment selected: not a choice)
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(sender, "labelForSegment:", index)), index, t[0])
 
 

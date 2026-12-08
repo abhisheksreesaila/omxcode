@@ -13,15 +13,28 @@
 #   var event = a2.handle(e)                   # an input edited the data model, or a button's action: the client event
 #                                              # JSON ({"version":"1.0","action":{…}}; "" none)
 #
-# Only the basic catalog (BASIC_CATALOG) is spoken: a surface or component naming any other catalog is refused with an
-# error (the spec's rule: no fallback). Media from URLs (Image, Video, AudioPlayer) show as a labelled icon: a renderer
-# here fetches nothing. Checks (@checks) are read, not enforced; renderer functions the agent calls are refused.
+# The basic catalog (BASIC_CATALOG) is spoken, and the app's own components (mojoui.genui.Catalog: composed and drawn)
+# as an inline catalog (OWN_CATALOG, set_catalog) when the agent says it accepts inline catalogs (agent_capabilities):
+# capabilities() then carries the catalog's definition. A surface or component naming any other catalog is refused with
+# an error (the spec's rule: no fallback). Checks (@checks, or the older `checks`) are enforced (goal 106 C7): a failing
+# check's message shows under its input (a caption in the warn tone) once the input holds something or was edited, and a
+# Button whose checks fail is disabled (greyed on every host; pressing it sends nothing). Images from URLs are fetched
+# only when the app allows it (allow_images: off by default, http/https only, a size cap, fetched and decoded off the UI
+# thread, then drawn as genui's Picture); otherwise, and for Video and AudioPlayer, a labelled icon shows. Renderer
+# functions the agent calls are refused.
 
 from std.collections import Dict
 from mojoui.json import Json, json_string, J_NULL, J_BOOL, J_NUMBER, J_STRING, J_ARRAY, J_OBJECT
 from mojoui.jsonpatch import JDoc
-from mojoui.genui import GenUi, MAX_CONTROLS, MAX_NODES, ACT_ACTION, ACT_STATE, ACT_NONE, TAG_KEY
+from mojoui.genui import GenUi, MAX_CONTROLS, MAX_NODES, ACT_ACTION, ACT_STATE, ACT_NONE, TAG_KEY, Catalog, P_CHILDREN, prop_schema
 from mojoui.datahub import NoData
+from mojoui.album import Album
+from mojoui.picture import Picture
+from mojoui.webcache import CachedFetch, fetch_cached
+from std.memory import ArcPointer
+from std.os import getenv
+from mojoui import libc
+from json.regex import regex_full_match, regex_search  # (vendor/json: I-Regexp, a Thompson NFA, no backtracking)
 from mojoui.view import View, Text, VStack, CAPTION, HEADLINE, SPACE_S, START
 from mojoui.feedback import Warning
 from mojoui.app import Event
@@ -43,6 +56,17 @@ comptime MAX_ERRORS = 32  # error messages waiting for the agent
 comptime MAX_EVAL_DEPTH = 8  # functions and ${…} evaluated inside one another for one value (deeper: null, review round 1)
 comptime MAX_EVALS = 256  # steps one value's evaluation may take in all (more: null): a self-referring template can't fan out
 comptime MAX_INTERPOLATED = 16384  # bytes formatString writes (the rest is dropped)
+comptime MAX_CHECKS = 16  # check rules read on one component
+comptime OWN_CATALOG = "omxcode/app@1"  # the app's own components' catalogId, as an inline catalog (set_catalog may name another)
+comptime CHECKABLE: List[String] = ["TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"]
+# images from URLs (allow_images, goal 106 C7)
+comptime IMAGE_CAP = 4 * 1024 * 1024  # bytes one image may be, by default
+comptime MAX_IMAGES = 24  # images one A2ui fetches (more show as their caption)
+comptime IMAGE_AGENT = "omxcode-a2ui/0.1 (desktop app; a picture an agent's screen names)"  # (names the program, never the person)
+comptime IMG_FETCHING = 0
+comptime IMG_DECODING = 1
+comptime IMG_READY = 2
+comptime IMG_FAILED = 3
 
 # what an input on screen writes back into the data model
 comptime IN_TEXT = 0
@@ -253,6 +277,81 @@ def json_bool(b: Bool) -> String:
     return "true" if b else "false"
 
 
+def dyn_bool(v: String) -> Bool:
+    """A resolved DynamicBoolean as the spec coerces it (a2ui_protocol.md, "DynamicBoolean and CheckRule Coercion"): a
+    boolean as is; a ValidationResult (an object with a boolean `valid`) its `valid`; the strings "true"/"false" in any
+    case; any other string false; a number true unless 0; null, other objects and arrays false."""
+    try:
+        var j = Json.parse(v)
+        var k = j.kind(0)
+        if k == J_BOOL:
+            return j.flag(0)
+        if k == J_NUMBER:
+            return j.real(0) != 0
+        if k == J_STRING:
+            return j.text(0).lower() == "true"
+        if k == J_OBJECT:
+            var ok = j.get(0, "valid")
+            return ok >= 0 and j.kind(ok) == J_BOOL and j.flag(ok)
+    except:
+        pass
+    return False
+
+
+def a2ui_regex(pattern: String, text: String) raises -> Bool:
+    """A2UI's `regex` (the text contains a match of the pattern) through vendor/json's I-Regexp engine (RFC 9485: no
+    backreferences, no lookaround; a Thompson NFA, so no pattern can make it run long). A leading `^` and a trailing `$`
+    (A2UI's anchors; I-Regexp has none) anchor the match: both, the whole text; one, its start or its end; neither, a
+    match anywhere. Raises on a pattern that dialect can't read (the check then fails, as the spec's EXPRESSION_ERROR).
+    Patterns past 512 bytes or texts past 10,000 are refused (raise)."""
+    if pattern.byte_length() > 512 or text.byte_length() > 10_000:
+        raise Error("regex: pattern or text too long")
+    var p = pattern
+    var first = p.startswith("^")
+    var last = p.endswith("$") and not p.endswith("\\$")
+    if first:
+        var cut = String(p[byte = 1 :])
+        p = cut^
+    if last:
+        var cut = String(p[byte = 0 : p.byte_length() - 1])
+        p = cut^
+    if first and last:
+        return regex_full_match(p, text)
+    if first:
+        return regex_full_match("(" + p + ")[\\s\\S]*", text)
+    if last:
+        return regex_full_match("[\\s\\S]*(" + p + ")", text)
+    return regex_search(p, text)
+
+
+def url_key(url: String) -> String:
+    """A URL as a file name: its FNV-1a 64-bit hash in hex (the image cache's names)."""
+    var h: UInt64 = 0xCBF29CE484222325
+    for b in url.as_bytes():
+        h = (h ^ UInt64(b)) * 0x100000001B3
+    var hexd = String("0123456789abcdef")
+    var out = String("")
+    for i in range(16):
+        var nib = Int((h >> UInt64(60 - 4 * i)) & 0xF)
+        out += String(hexd[byte = nib : nib + 1])
+    return out^
+
+
+def image_dir() -> String:
+    """Where fetched images are kept: $XDG_CACHE_HOME/omxcode/a2ui-images, else ~/.cache/omxcode/a2ui-images."""
+    var base = getenv("XDG_CACHE_HOME")
+    if base == "":
+        base = getenv("HOME") + "/.cache"
+    return base + "/omxcode/a2ui-images"
+
+
+def checkable(name: String) -> Bool:
+    for c in materialize[CHECKABLE]():
+        if c == name:
+            return True
+    return False
+
+
 def _digits(s: String, at: Int, n: Int) -> Int:
     """The n digits of s at byte `at` as a number (-1 when they aren't digits)."""
     var b = s.as_bytes()
@@ -390,7 +489,6 @@ def _key(j: Json, n: Int, bare: String) -> Int:
     return at if at >= 0 else j.get(n, bare)
 
 
-@fieldwise_init
 struct Input(Copyable, Movable):
     """One input on a surface: where its edits go in the data model, and how."""
 
@@ -399,6 +497,15 @@ struct Input(Copyable, Movable):
     var values: List[String]  # IN_ONE: the options' values, in order; IN_MANY: the one option's value
     var labels: List[String]  # IN_ONE: what each option shows (genui's options)
     var rest: String  # IN_DATE: the value's time part after its date ("T15:17:00Z"), kept on an edit
+    var who: String  # the A2UI component's tag (an edit marks it touched: its checks' message may show)
+
+    def __init__(out self, path: String, kind: Int, var values: List[String], var labels: List[String], rest: String, who: String = ""):
+        self.path = path
+        self.kind = kind
+        self.values = values^
+        self.labels = labels^
+        self.rest = rest
+        self.who = who
 
 
 @fieldwise_init
@@ -408,6 +515,7 @@ struct Act(Copyable, Movable):
     var comp: String
     var scope: String  # the item's pointer ("" outside a template)
     var index: Int  # the item's position (-1)
+    var disabled: Bool  # its @checks fail: it sends nothing (goal 106 C7)
 
 
 struct A2Surface(Copyable, Movable):
@@ -431,6 +539,13 @@ struct A2Surface(Copyable, Movable):
     var slot: Int  # its messages: base + slot × MAX_CONTROLS
     var ui_json: String  # render_ui's JSON it last became
     var cycle: String  # a component found inside itself while translating ("" none)
+    var touched: Dict[String, Bool]  # inputs the person edited (their tags): a failing check's message shows
+    var at_tag: String  # the component being translated (its inputs carry it)
+    var fetch: Bool  # images may be fetched (A2ui.allow_images), set before each translate
+    var pics: Dict[String, String]  # an image URL → its album name ("" on its way, "-" failed), set before each translate
+    var wants: List[String]  # image URLs this translate met that nobody asked for yet (A2ui fetches them)
+    var kit: Catalog  # the app's own components (the inline catalog), set before each translate
+    var own_id: String  # their catalogId ("" when the inline catalog isn't spoken)
 
     def __init__(out self, id: String, catalog: String, slot: Int):
         self.id = id
@@ -455,6 +570,13 @@ struct A2Surface(Copyable, Movable):
         self.slot = slot
         self.ui_json = ""
         self.cycle = ""
+        self.touched = Dict[String, Bool]()
+        self.at_tag = ""
+        self.fetch = False
+        self.pics = Dict[String, String]()
+        self.wants = List[String]()
+        self.kit = Catalog()
+        self.own_id = ""
 
     # ---- reading the data model ----
 
@@ -607,7 +729,7 @@ struct A2Surface(Copyable, Movable):
             try:
                 var j = Json.parse(args.get("values", "[]"))
                 for i in range(j.size(0)):
-                    var t = json_truthy(j.dump(j.at(0, i)))
+                    var t = dyn_bool(j.dump(j.at(0, i)))
                     if name == "and" and not t:
                         all = False
                     if name == "or" and t:
@@ -616,8 +738,13 @@ struct A2Surface(Copyable, Movable):
                 pass
             return json_bool(all)
         if name == "not":
-            return json_bool(not json_truthy(v))
-        return "null"  # (regex: the A2UI dialect isn't implemented here; openUrl: only from an action, never run)
+            return json_bool(not dyn_bool(v))
+        if name == "regex":
+            try:
+                return json_bool(a2ui_regex(json_text(args.get("pattern", "\"\"")), json_text(v)))
+            except:
+                return "null"  # (a pattern I-Regexp can't read: the check fails, as the spec's EXPRESSION_ERROR)
+        return "null"  # (openUrl: only from an action, never run)
 
     def _interpolate(self, template: String, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         """formatString's ${…}: a path (${/a/b}, ${name} in a template's item) or a function (${formatNumber(value: ${/n})}),
@@ -720,6 +847,7 @@ struct A2Surface(Copyable, Movable):
         self.acts = List[Act]()
         self.shown = 0
         self.cycle = ""
+        self.wants = List[String]()
         var view = String("{")
         var stack = List[String]()
         var ui = self.node("root", "", -1, stack, view)
@@ -749,7 +877,77 @@ struct A2Surface(Copyable, Movable):
         var out = self.component(j, id, tag, scope, index, stack, view)
         _ = stack.pop()
         self.shown += 1
+        if checkable(j.text(j.get(0, "component"))) and not self.is_own(j):
+            var failed = self.failing(j, scope, index)
+            if failed[0] and failed[1].byte_length() > 0 and self.shows_checks(j, tag, scope, index):
+                out = ('{"component":"VStack","gap":"xs","children":[' + out + ',{"component":"Text","text":' + json_string(_cut(failed[1], 300))
+                       + ',"style":"caption","tone":"warn","$tag":' + json_string(tag + ":check") + "}]}")
         return out^
+
+    # ---- checks (@checks, goal 106 C7) ----
+
+    def failing(self, j: Json, scope: String, index: Int) -> Tuple[Bool, String]:
+        """Whether one of the component's check rules fails, and the first failing rule's message (the ValidationResult's
+        own message when the condition gave one, else the rule's; "" when neither says)."""
+        var list = _key(j, 0, "checks")
+        if list < 0 or j.kind(list) != J_ARRAY:
+            return (False, String(""))
+        for i in range(min(j.size(list), MAX_CHECKS)):
+            var rule = j.at(list, i)
+            var cond = j.get(rule, "condition")
+            if cond < 0:
+                continue
+            var v = self.value(j, cond, scope, index)
+            if dyn_bool(v):
+                continue
+            var said = j.text(j.get(rule, "message"))
+            try:
+                var r = Json.parse(v)
+                if r.kind(0) == J_OBJECT and r.kind(r.get(0, "message")) == J_STRING and r.text(r.get(0, "message")).byte_length() > 0:
+                    said = r.text(r.get(0, "message"))
+            except:
+                pass
+            return (True, said)
+        return (False, String(""))
+
+    def shows_checks(self, j: Json, tag: String, scope: String, index: Int) -> Bool:
+        """A failing check's message shows once the person edited the input, or once its value holds something (an
+        empty form doesn't open on a column of errors)."""
+        if self.touched.get(tag, False):
+            return True
+        var v = self.value(j, j.get(0, "value"), scope, index)
+        return v != "null" and v != "\"\"" and v != "[]" and v != "false"
+
+    def catalog_of(self, j: Json) -> String:
+        """The catalog a component resolves against: its own @catalogId, else its surface's (the spec's order)."""
+        var c = _key(j, 0, "catalogId")
+        return j.text(c) if c >= 0 else self.catalog
+
+    def is_own(self, j: Json) -> Bool:
+        return self.own_id.byte_length() > 0 and self.catalog_of(j) == self.own_id
+
+    def own(mut self, j: Json, name: String, t: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> String:
+        """One of the app's own components (the inline catalog) as render_ui's node: each prop its Spec declares, its
+        value resolved ({"@path"} and {"@call"} too), a children prop's ChildList translated; genui then checks it
+        against the Spec as it checks render_ui's."""
+        var at = self.kit.at(name)
+        if at < 0:
+            return '{"component":"Skeleton","lines":1' + t
+        var spec = self.kit.data[].specs[at].copy()
+        var out = String('{"component":') + json_string(name)
+        for ref p in spec.props:
+            var pn = j.get(0, p.name)
+            if pn < 0:
+                continue
+            if p.kind == P_CHILDREN:
+                var items = self.kids(j, p.name, scope, index, stack, view)
+                var body = String("")
+                for i in range(min(len(items), 50)):
+                    body += ("," if i > 0 else "") + items[i]
+                out += "," + json_string(p.name) + ":[" + body + "]"
+            else:
+                out += "," + json_string(p.name) + ":" + self.value(j, pn, scope, index)
+        return out + t
 
     def kids(mut self, j: Json, key: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> List[String]:
         """A ChildList's components: ids in order, or a template {componentId, path} repeated for each item of a list."""
@@ -822,6 +1020,7 @@ struct A2Surface(Copyable, Movable):
     def input(mut self, var one: Input, value_json: String, mut view: String) -> String:
         """A new input whose screen value is `value_json`; its genui bind pointer."""
         var k = len(self.inputs)
+        one.who = self.at_tag
         self.inputs.append(one^)
         view += ("," if k > 0 else "") + '"i' + String(k) + '":' + value_json
         return "/v/i" + String(k)
@@ -829,6 +1028,9 @@ struct A2Surface(Copyable, Movable):
     def component(mut self, j: Json, id: String, tag: String, scope: String, index: Int, mut stack: List[String], mut view: String) -> String:
         var name = j.text(j.get(0, "component"))
         var t = ',"$tag":' + json_string(tag) + "}"
+        self.at_tag = tag
+        if self.is_own(j):
+            return self.own(j, name, t, scope, index, stack, view)
         if name == "Text":
             var words = self.text(j, j.get(0, "text"), scope, index)
             var caption = j.text(j.get(0, "variant")) == "caption"
@@ -865,12 +1067,24 @@ struct A2Surface(Copyable, Movable):
             var inner = self.child(j, "child", scope, index, stack, view)
             return '{"component":"Card","children":[' + inner + "]" + t
         if name == "Divider":
-            return '{"component":"Divider"' + t
+            return '{"component":"Divider"' + (',"axis":"vertical"' if j.text(j.get(0, "axis")) == "vertical" else String("")) + t
         if name == "Icon":
             var nv = j.get(0, "name")
             var icon = lucide_name(self.text(j, nv, scope, index)) if j.kind(nv) != J_OBJECT or j.get(nv, "svgPath") < 0 else String("circle")
             return '{"component":"Icon","name":' + json_string(icon) + ',"size":20' + t
-        if name == "Image" or name == "Video" or name == "AudioPlayer":  # (nothing is fetched: a labelled icon)
+        if name == "Image" and self.fetch:  # (the app allows fetching: the picture once it has landed, the caption till then)
+            var url = self.text(j, j.get(0, "url"), scope, index)
+            if url.startswith("http://") or url.startswith("https://"):
+                var pic = self.pics.get(url, "?")
+                if pic == "?":
+                    self.wants.append(url)
+                elif pic != "" and pic != "-":
+                    var v = j.text(j.get(0, "variant"))
+                    var tall = 80 if v == "icon" or v == "avatar" else (120 if v == "smallFeature" else (260 if v == "largeFeature" else (200 if v == "header" else 180)))
+                    var about = self.text(j, j.get(0, "description"), scope, index)
+                    return ('{"component":"Picture","name":' + json_string(pic) + ',"height":' + String(tall)
+                            + ((',"caption":' + json_string(_cut(about, 200))) if about.byte_length() > 0 else String("")) + t)
+        if name == "Image" or name == "Video" or name == "AudioPlayer":  # (not fetched: a labelled icon)
             var variant = j.text(j.get(0, "variant"))
             var icon = String("video") if name == "Video" else (String("play") if name == "AudioPlayer" else (String("users") if variant == "avatar" else String("image")))
             var about = self.text(j, j.get(0, "description"), scope, index)
@@ -910,9 +1124,11 @@ struct A2Surface(Copyable, Movable):
             var icon = self.first_icon(c)
             var variant = j.text(j.get(0, "variant"))
             var k = len(self.acts)
-            self.acts.append(Act(id, scope, index))
+            var off = self.failing(j, scope, index)[0]  # (a failing check disables it: the spec's button validation)
+            self.acts.append(Act(id, scope, index, off))
             return ('{"component":"Button","label":' + json_string(_cut(label, 100)) + ',"action":"a2ui_' + String(k) + '"'
-                    + (',"style":"prominent"' if variant == "primary" else String("")) + ((',"icon":' + json_string(icon)) if icon.byte_length() > 0 else String("")) + t)
+                    + (',"style":"prominent"' if variant == "primary" else String("")) + ((',"icon":' + json_string(icon)) if icon.byte_length() > 0 else String(""))
+                    + (',"disabled":true' if off else String("")) + t)
         if name == "TextField":
             var vn = j.get(0, "value")
             var variant = j.text(j.get(0, "variant"))
@@ -1009,6 +1225,8 @@ struct A2Surface(Copyable, Movable):
         if k < 0 or k >= len(self.inputs):
             return False
         var one = self.inputs[k].copy()
+        if one.who.byte_length() > 0:
+            self.touched[one.who] = True
         if one.path.byte_length() == 0:
             return False
         var out = value_json.copy()
@@ -1063,7 +1281,7 @@ struct A2Surface(Copyable, Movable):
     def event(self, k: Int) -> String:
         """Button k's action as the client event: {"version":"1.0","action":{name, surfaceId, sourceComponentId, timestamp,
         context[, userMessage]}} ("" when its action is a local function call, which isn't sent)."""
-        if k < 0 or k >= len(self.acts):
+        if k < 0 or k >= len(self.acts) or self.acts[k].disabled:  # (its checks fail: nothing is sent, goal 106 C7)
             return ""
         ref a = self.acts[k]
         try:
@@ -1147,6 +1365,22 @@ struct A2ui(Movable):
     var version: Int  # moves on whenever a surface changes
     var font: Font
     var activities: Dict[String, Int]  # AG-UI activity message id → operations applied from it
+    # the app's own components as an inline catalog (goal 106 C7)
+    var kit: Catalog  # set_catalog()
+    var own_id: String  # their catalogId
+    var agent_inline: Bool  # the agent said acceptsInlineCatalogs (agent_capabilities)
+    # images from URLs (goal 106 C7): off until allow_images()
+    var fetch_images: Bool
+    var image_cap: Int
+    var image_dir: String
+    var album: Album  # the pictures that landed (genui's Picture draws them by name)
+    var pics: Dict[String, String]  # URL → album name ("" on its way, "-" failed or refused)
+    var img_urls: List[String]
+    var img_paths: List[String]
+    var img_state: List[Int]  # IMG_*
+    var img_jobs: List[ArcPointer[CachedFetch]]  # the fetch, on its own thread
+    var img_pics: List[Optional[ArcPointer[Picture]]]  # the decode, on its own thread (Picture.opening)
+    var img_why: List[String]  # why it failed ("" it didn't)
 
     def __init__(out self, base: Int, canvas_base: Int):
         self.surfaces = List[A2Surface]()
@@ -1159,6 +1393,179 @@ struct A2ui(Movable):
         self.version = 0
         self.font = Font()
         self.activities = Dict[String, Int]()
+        self.kit = Catalog()
+        self.own_id = OWN_CATALOG
+        self.agent_inline = False
+        self.fetch_images = False
+        self.image_cap = IMAGE_CAP
+        self.image_dir = ""
+        self.album = Album()
+        self.pics = Dict[String, String]()
+        self.img_urls = List[String]()
+        self.img_paths = List[String]()
+        self.img_state = List[Int]()
+        self.img_jobs = List[ArcPointer[CachedFetch]]()
+        self.img_pics = List[Optional[ArcPointer[Picture]]]()
+        self.img_why = List[String]()
+
+    # ---- catalogs: the basic one, and the app's own as an inline catalog (goal 106 C7) ----
+
+    def set_catalog(mut self, kit: Catalog, catalog_id: String = ""):
+        """The app's own components (mojoui.genui.Catalog), offered to the agent as an A2UI inline catalog named
+        `catalog_id` (OWN_CATALOG by default) once the agent accepts inline catalogs; surfaces and components on that
+        catalogId are drawn through the same Catalog as render_ui's."""
+        self.kit = kit.copy()
+        if catalog_id.byte_length() > 0:
+            self.own_id = catalog_id
+
+    def agent_capabilities(mut self, caps: String) -> String:
+        """The agent's A2UI capabilities (agent_capabilities.json: {"1.0": {"supportedCatalogIds": [...],
+        "acceptsInlineCatalogs": true}}), from its agent card or however the app learned them. "" read; else why not
+        (inline catalogs then stay off)."""
+        try:
+            var j = Json.parse(caps)
+            var v = j.get(0, "1.0")
+            if v < 0 or j.kind(v) != J_OBJECT:
+                self.agent_inline = False
+                return "agent capabilities need a \"1.0\" object"
+            self.agent_inline = j.flag(j.get(v, "acceptsInlineCatalogs"))
+            return ""
+        except e:
+            self.agent_inline = False
+            return "agent capabilities that aren't JSON (" + String(e) + ")"
+
+    def offers_own(self) -> Bool:
+        """The inline catalog is spoken: the app has components of its own and the agent accepts inline catalogs."""
+        return self.agent_inline and self.kit.own_count() > 0 and self.own_id.byte_length() > 0
+
+    def catalog_definition(self) -> String:
+        """The app's own components as an A2UI catalog definition (catalog_definition.json): each a JSON Schema whose
+        `component` is its name, its props as render_ui's schema declares them (a children prop: the spec's ChildList)."""
+        var comps = String("{")
+        for i in range(self.kit.own_count()):
+            ref sp = self.kit.data[].own[i].spec
+            var props = String('{"component":{"const":') + json_string(sp.name) + "}"
+            var req = String('["component"')
+            for ref pr in sp.props:
+                if pr.kind == P_CHILDREN:
+                    props += "," + json_string(pr.name) + ':{"$ref":"https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList","description":' + json_string(pr.about) + "}"
+                else:
+                    props += "," + json_string(pr.name) + ":" + prop_schema(pr)
+                if pr.required:
+                    req += "," + json_string(pr.name)
+            comps += ("," if i > 0 else "") + json_string(sp.name) + ':{"type":"object","description":' + json_string(sp.about) + ',"properties":' + props + '},"required":' + req + "]}"
+        return ('{"catalogId":' + json_string(self.own_id) + ',"protocolVersion":"1.0","title":"The app\'s own components",'
+                + '"description":"Components this app adds to the basic catalog, drawn natively by the app. Mix them with basic-catalog components by giving those an @catalogId.",'
+                + '"components":' + comps + "}}")
+
+    def v1_capabilities(self) -> String:
+        """The renderer's A2UI v1.0 capabilities (renderer_capabilities.json's "1.0"): the basic catalog, and the app's
+        own components as an inline catalog only when offers_own()."""
+        if not self.offers_own():
+            return '{"supportedCatalogIds":[' + json_string(BASIC_CATALOG) + "]}"
+        return ('{"supportedCatalogIds":[' + json_string(BASIC_CATALOG) + "," + json_string(self.own_id) + '],"inlineCatalogs":['
+                + self.catalog_definition() + "]}")
+
+    def capabilities(self) -> String:
+        """a2uiRendererCapabilities: {"1.0": v1_capabilities()}."""
+        return '{"1.0":' + self.v1_capabilities() + "}"
+
+    # ---- images from URLs (goal 106 C7) ----
+
+    def allow_images(mut self, max_bytes: Int = IMAGE_CAP, cache_dir: String = ""):
+        """Images (A2UI's Image, its url) are fetched from here on: http:// and https:// only (https needs the app's
+        Flare transport), at most `max_bytes` each (larger: refused, the caption stays), kept in `cache_dir` (default
+        image_dir()), fetched on a thread of their own and decoded on another (mojoui.picture), then drawn as genui's
+        Picture. Call poll() often while fetching() (AgentChat does, on its every() timer). Off by default: an agent's
+        screen fetches nothing."""
+        self.fetch_images = True
+        self.image_cap = max(max_bytes, 1)
+        self.image_dir = cache_dir if cache_dir.byte_length() > 0 else image_dir()
+        for k in range(len(self.surfaces)):
+            if self.live(k):
+                self.render(k)
+
+    def fetching(self) -> Bool:
+        """An image is on its way (fetched or decoding)."""
+        for st in self.img_state:
+            if st == IMG_FETCHING or st == IMG_DECODING:
+                return True
+        return False
+
+    def want(mut self, url: String):
+        """Starts fetching `url` (each URL once; past MAX_IMAGES it is refused: its caption stays)."""
+        if url in self.pics:
+            return
+        if len(self.img_urls) >= MAX_IMAGES:
+            self.pics[url] = "-"
+            self.log.append("A2UI image not fetched (more than " + String(MAX_IMAGES) + "): " + url)
+            return
+        var path = self.image_dir + "/" + url_key(url) + ".img"
+        self.pics[url] = ""
+        self.img_urls.append(url)
+        self.img_paths.append(path)
+        self.img_state.append(IMG_FETCHING)
+        self.img_jobs.append(ArcPointer(fetch_cached(url, path, IMAGE_AGENT, decode=False)))
+        self.img_pics.append(None)
+        self.img_why.append("")
+
+    def image_failed(mut self, i: Int, why: String):
+        self.img_state[i] = IMG_FAILED
+        self.img_why[i] = why
+        self.pics[self.img_urls[i]] = "-"
+        self.log.append("A2UI image " + self.img_urls[i] + ": " + why)
+
+    def poll(mut self) -> Bool:
+        """Takes the images that landed (fetched, then decoded) and draws the surfaces again with them; True when
+        something changed (a picture landed or one failed)."""
+        var changed = False
+        for i in range(len(self.img_urls)):
+            if self.img_state[i] == IMG_FETCHING and self.img_jobs[i][].ready():
+                var status = self.img_jobs[i][].status()
+                var problem = self.img_jobs[i][].problem()
+                var size = len(self.img_jobs[i][].take_body())
+                changed = True
+                if status != 200:
+                    self.image_failed(i, problem if problem.byte_length() > 0 else "the server answered " + String(status))
+                elif size > self.image_cap:
+                    self.image_failed(i, "larger than " + String(self.image_cap) + " bytes (" + String(size) + ")")
+                    _ = libc.unlink(self.img_paths[i])  # (libc's: std.os.remove reads errno through get_errno, which Android and iOS refuse)
+                elif size == 0:
+                    self.image_failed(i, "an empty reply")
+                else:
+                    try:
+                        self.img_pics[i] = ArcPointer(Picture.opening(self.img_paths[i]))
+                        self.img_state[i] = IMG_DECODING
+                    except e:
+                        self.image_failed(i, String(e))
+            elif self.img_state[i] == IMG_DECODING and self.img_pics[i]:
+                var pic = self.img_pics[i].value().copy()
+                _ = pic[].poll()
+                if pic[].ready():
+                    var name = "a2ui_img_" + String(i)
+                    self.album.names.append(name)
+                    self.album.abouts.append(self.img_urls[i])
+                    self.album.pictures.append(pic.copy())
+                    self.pics[self.img_urls[i]] = name
+                    self.img_state[i] = IMG_READY
+                    self.img_pics[i] = None
+                    changed = True
+                elif pic[].problem.byte_length() > 0:
+                    self.image_failed(i, "not a picture: " + pic[].problem)
+                    self.img_pics[i] = None
+                    changed = True
+        if changed:
+            for k in range(len(self.surfaces)):
+                if self.live(k):
+                    self.render(k)
+        return changed
+
+    def image_problem(self, url: String) -> String:
+        """Why the image at `url` didn't show ("" it did, or is on its way, or was never asked for)."""
+        for i in range(len(self.img_urls)):
+            if self.img_urls[i] == url:
+                return self.img_why[i]
+        return ""
 
     def owns(self, message: Int) -> Bool:
         return message >= self.base and message < self.base + MAX_SURFACES * MAX_CONTROLS
@@ -1261,7 +1668,8 @@ struct A2ui(Movable):
         var cat = j.text(j.get(c, "catalogId"))
         if not self.speaks(cat):
             return self.fail("VALIDATION_FAILED", id, "/createSurface/catalogId",
-                             "the catalog " + json_string(cat) + " isn't supported (this renderer speaks " + BASIC_CATALOG + ")")
+                             "the catalog " + json_string(cat) + " isn't supported (this renderer speaks " + BASIC_CATALOG
+                             + ((" and " + self.own_id) if self.offers_own() else String("")) + ")")
         var slot = len(self.surfaces)
         for k in range(len(self.surfaces)):  # (a deleted surface's messages are free again)
             if self.surfaces[k].deleted:
@@ -1302,7 +1710,7 @@ struct A2ui(Movable):
         for ref c in self.catalogs:
             if c == catalog:
                 return True
-        return False
+        return self.offers_own() and catalog == self.own_id
 
     def upsert(mut self, k: Int, j: Json, list: Int, where: String) -> String:
         """Components added or replaced on surface k (each checked: an id, a basic-catalog component, its catalog)."""
@@ -1319,7 +1727,11 @@ struct A2ui(Movable):
             if cat >= 0 and not self.speaks(j.text(cat)):
                 return self.fail("VALIDATION_FAILED", id, at + "/@catalogId", "the catalog " + json_string(j.text(cat)) + " isn't supported")
             var name = j.text(j.get(c, "component"))
-            if not basic_component(name):
+            var resolved = j.text(cat) if cat >= 0 else self.surfaces[k].catalog  # (its own @catalogId, else its surface's: no fallback)
+            if self.offers_own() and resolved == self.own_id:
+                if self.kit.find(name) < 0:
+                    return self.fail("VALIDATION_FAILED", id, at + "/component", "unknown component " + json_string(name) + " (not in the catalog " + self.own_id + ")")
+            elif not basic_component(name):
                 return self.fail("VALIDATION_FAILED", id, at + "/component", "unknown component " + json_string(name) + " (not in the basic catalog)")
             if cid not in self.surfaces[k].comps:
                 if len(self.surfaces[k].order) >= MAX_COMPONENTS:
@@ -1380,9 +1792,16 @@ struct A2ui(Movable):
             self.surfaces[k].shown = 0
             self.uis[k] = GenUi[NoData]('{"ui":{"component":"Card","children":[{"component":"Skeleton","lines":2}]}}', base, canvases)
             return
+        self.surfaces[k].fetch = self.fetch_images
+        self.surfaces[k].pics = self.pics.copy()
+        self.surfaces[k].kit = self.kit.copy()
+        self.surfaces[k].own_id = self.own_id if self.offers_own() else String("")
         var args = self.surfaces[k].translate()
         self.surfaces[k].ui_json = args
-        var fresh = GenUi[NoData](args, base, canvases, tagged=True)
+        var wants = self.surfaces[k].wants.copy()
+        for ref u in wants:
+            self.want(u)
+        var fresh = GenUi[NoData](args, base, canvases, NoData(), self.album, self.kit, tagged=True)
         var why = fresh.problem.copy()
         if self.surfaces[k].cycle != "":
             why = "the component " + json_string(self.surfaces[k].cycle) + " is inside itself"

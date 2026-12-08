@@ -306,6 +306,30 @@ def scenario_a2ui(inp, r):
         ops = json.load(f)["messages"]
     r.say("Here is your account, as an A2UI surface.", pieces=words("Here is your account, as an A2UI surface."))
     a2ui_surface(r, ops, new=True)
+    a2ui_surface(r, a2ui_extras(), new=True)  # (goal 106 C1/C7: a segmented control, an upright Divider, a checked Button)
+
+
+def a2ui_extras():
+    """A second, compact surface after the account sample (not a sample: our own), for goal 106 C1 and C7: a chips
+    ChoicePicker (the GTK host's segmented control, whose path C1 reads), a Row split by a Divider with axis vertical,
+    and a Button whose @checks keep it disabled until an account is picked."""
+    sid = "g106-extras"
+    return [
+        {"version": "1.0", "createSurface": {"surfaceId": sid, "catalogId": A2UI_BASIC}},
+        {"version": "1.0", "updateComponents": {"surfaceId": sid, "components": [
+            {"id": "root", "component": "Card", "child": "col"},
+            {"id": "col", "component": "Column", "children": ["pick", "terms", "go"]},
+            {"id": "pick", "component": "ChoicePicker", "label": "Pay from", "displayStyle": "chips", "variant": "mutuallyExclusive",
+             "value": {"@path": "/from"}, "options": [{"label": "Checking", "value": "checking"}, {"label": "Savings", "value": "savings"}]},
+            {"id": "terms", "component": "Row", "children": ["fee", "rule", "when"], "align": "center"},
+            {"id": "fee", "component": "Text", "text": "No fee", "variant": "caption"},
+            {"id": "rule", "component": "Divider", "axis": "vertical"},
+            {"id": "when", "component": "Text", "text": "Arrives today", "variant": "caption"},
+            {"id": "go_text", "component": "Text", "text": "Use this account"},
+            {"id": "go", "component": "Button", "child": "go_text", "action": {"event": {"name": "use_account", "context": {"from": {"@path": "/from"}}}},
+             "@checks": [{"condition": {"@call": "required", "args": {"value": {"@path": "/from"}}}, "message": "Pick an account first"}]},
+        ]}},
+    ]
 
 
 def scenario_threads(inp, r):

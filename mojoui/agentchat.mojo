@@ -37,6 +37,7 @@ from mojoui.feedback import Note, Warning
 from mojoui.disclosure import Disclosure
 from mojoui.timeline import Timeline, Stage, STAGE_RUNNING, STAGE_DONE
 from mojoui.app import Event
+from mojoui.effects import Every
 from std.collections import Dict
 from mojoui.canvas import Surface
 from mojoui.theme import Palette
@@ -75,6 +76,7 @@ comptime C_OPEN = 7  # the popup's button / the sidebar's close
 comptime C_URL = 8
 comptime C_THREADS = 9  # the thread list opens or closes
 comptime C_NEW_THREAD = 10
+comptime C_A2UI_POLL = 11  # every(): A2UI images on their way are polled (goal 106 C7)
 comptime C_OPEN_THREAD = 100  # + k (k < MAX_SHOWN_THREADS): open the list's k-th thread
 comptime C_DELETE_THREAD = 300  # + k: delete it
 comptime MAX_SHOWN_THREADS = 50  # threads the list shows (the store keeps more)
@@ -282,6 +284,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent.withdraw(DESCRIBE)
         if describes(self.screens.kit):
             self.agent.offer(Tool(DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS))
+        self.a2ui.set_catalog(self.screens.kit)  # (A2UI: offered as an inline catalog when the agent accepts one, goal 106 C7)
 
     def tell(mut self):
         """The run's context: the datasets and pictures the app holds (each only when there are some)."""
@@ -325,6 +328,25 @@ struct AgentChat[H: Hub = NoData](Movable):
         forwardedProps.copilotkit.ui). Surfaces sent as activities are shown either way."""
         self.a2ui_on = True
 
+    def a2ui_agent(mut self, capabilities: String) -> String:
+        """The agent's A2UI capabilities (agent_capabilities.json), from its agent card or wherever the app learned them:
+        when it says acceptsInlineCatalogs, every run's envelope also carries the app's own components (set_catalog) as an
+        inline catalog, and surfaces on that catalog draw through them (goal 106 C7). "" read; else why not."""
+        return self.a2ui.agent_capabilities(capabilities)
+
+    def fetch_a2ui_images(mut self, max_bytes: Int = 4 * 1024 * 1024, cache_dir: String = ""):
+        """A2UI Images are fetched from their URLs from here on (mojoui.a2ui.allow_images: http/https, at most `max_bytes`
+        each, off the UI thread). The app forwards every() (App.every) so the chat can take them as they land. Off by
+        default (goal 106 C7)."""
+        self.a2ui.allow_images(max_bytes, cache_dir)
+
+    def every(self) -> List[Every]:
+        """The chat's timers (forward App.every to it): while an A2UI image is on its way, a poll every 100 ms."""
+        var out = List[Every]()
+        if self.a2ui.fetching():
+            out.append(Every(100, self.base + C_A2UI_POLL))
+        return out^
+
     def envelope(self) -> String:
         """forwardedProps for the next run: CopilotKit 2.0's generative-UI envelope (A2UI v1.0 renderer capabilities: the
         basic catalog), the A2UI action that started the run if a button did (copilotkit_action; `a2uiAction.userAction`
@@ -338,7 +360,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             errors += ("," if errors.byte_length() > 0 else "") + e
         if errors.byte_length() > 0:
             ext += ',"omx_a2ui_errors":[' + errors + "]"
-        var out = '{"copilotkit":{"ui":{"1.0":{"supportedCatalogIds":[' + json_string(BASIC_CATALOG) + ']},"metadata":{"extensions":' + ext + "}}}}}"
+        var out = '{"copilotkit":{"ui":{"1.0":' + self.a2ui.v1_capabilities() + ',"metadata":{"extensions":' + ext + "}}}}}"  # (the basic catalog; the app's own as an inline one when the agent takes it)
         var data = self.a2ui.data_models()
         if data.byte_length() > 0:
             out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiRendererDataModel":' + data + "}"
@@ -753,6 +775,10 @@ struct AgentChat[H: Hub = NoData](Movable):
         if len(self.save_jobs) > 0 or len(self.op_jobs) > 0:
             self.reap()
         var k = e.message - self.base
+        if k == C_A2UI_POLL:
+            if self.a2ui.poll():
+                self.version += 1
+            return True
         if k == C_TYPED:
             self.draft = e.text
         elif k == C_URL:

@@ -14,9 +14,9 @@
 from std.atomic import Atomic
 from std.memory import Pointer
 from std.memory.alloc import unsafe_alloc, alloc, Layout
-from std.os import makedirs
-from std.os.path import exists, dirname
-from std.time import sleep
+from std.os.path import dirname
+from mojoui.devicefile import read_bytes, write_file, path_exists
+from mojoui.shared import make_dir
 from mojoui import libc
 from mojoui.clock import now_ns
 from mojoui.effects import Backend
@@ -93,24 +93,23 @@ struct _Fetch(Movable):
         self.wait_ms = 0
 
 
+def _exists(path: String) -> Bool:
+    # (libc's access() on every platform: std's exists calls glibc's __xstat, missing from Android's libc: goal 106 C3)
+    return path_exists(path)
+
+
 def _read(path: String) -> List[UInt8]:
-    try:
-        with open(path, "r") as f:
-            return f.read_bytes()
-    except:
-        return List[UInt8]()
+    # (libc's open/read on every platform: std's open() reads errno through get_errno, refused on Android and iOS)
+    return read_bytes(path)
 
 
 def _keep(path: String, body: List[UInt8], tag: Int):
-    """Writes the cache file in one step (a temporary file renamed over it), so a reader never sees half of one."""
-    try:
-        makedirs(dirname(path), exist_ok=True)
-        var tmp = path + ".part" + String(tag)
-        with open(tmp, "w") as f:
-            f.write_bytes(Span(body))
+    """Writes the cache file in one step (a temporary file renamed over it), so a reader never sees half of one.
+    mojoui.devicefile's libc calls on every platform (std's makedirs and open() don't compile for Android or iOS)."""
+    var tmp = path + ".part" + String(tag)
+    make_dir(dirname(path))
+    if write_file(tmp, Span(body)):
         _ = libc.rename(tmp, path)
-    except:
-        pass
 
 
 def _get(mut job: _Fetch):
@@ -122,7 +121,7 @@ def _get(mut job: _Fetch):
         var t0 = now_ns()
         var wait = gate[].last_ns + gate[].gap_ns - t0
         if wait > 0:
-            sleep(Float64(wait) / 1e9)
+            _ = libc.poll(0, 0, Int(wait // 1_000_000) + 1)  # (libc's: no std.time timers in host-free code)
         job.wait_ms = Float64(now_ns() - t0) / 1e6
         gate[].last_ns = now_ns()
         var resp = Backend.send(req)
@@ -139,7 +138,7 @@ def _get(mut job: _Fetch):
 
 def _run(mut job: _Fetch, tag: Int):
     var t0 = now_ns()
-    if job.path != "" and exists(job.path):
+    if job.path != "" and _exists(job.path):
         job.body = _read(job.path)
         job.from_disk = len(job.body) > 0
         job.status = 200 if job.from_disk else 0

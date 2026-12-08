@@ -38,6 +38,30 @@ def ensure_dir(path: String) -> Bool:
     return _path_mode("access", path, 0) == 0  # (access(path, F_OK): int access(const char *, int), the same registers)
 
 
+def path_exists(path: String) -> Bool:
+    """Whether anything is at `path`: access(path, F_OK). std.os.path's exists and isfile call glibc's __xstat on Linux-like
+    targets, which Android's libc doesn't have (the library then fails to load: goal 106 C3)."""
+    return path.byte_length() > 0 and _path_mode("access", path, 0) == 0
+
+
+def is_file(path: String) -> Bool:
+    """Whether `path` is there and isn't a folder (opendir fails on anything else), without stat (see path_exists)."""
+    if not path_exists(path):
+        return False
+    var opendir = _sym("opendir")
+    if opendir == 0:
+        return True
+    var p = path
+    var d = Pointer(to=opendir).unsafe_bitcast[def(Int) thin abi("C") -> Int]()[](Int(p.as_c_string_span().unsafe_ptr()))
+    _ = p  # (keep-alive: read by address)
+    if d == 0:
+        return True
+    var closedir = _sym("closedir")
+    if closedir != 0:
+        _ = Pointer(to=closedir).unsafe_bitcast[def(Int) thin abi("C") -> c_int]()[](d)
+    return False
+
+
 def write_file(path: String, data: Span[UInt8, _]) -> Bool:
     """Writes `data` to `path` (created or emptied, 0644). True when every byte was written."""
     var fd = _path_mode("creat", path, 0o644)

@@ -1880,6 +1880,8 @@ def render_node(s, i, sid):
             title = Span(n["text"], cls="sr-only") if n["style"] in (ICON_ONLY, ICON_ON) and svg else Span(n["text"])  # (icon-only: the title is for screen readers)
             kids = [svg, title, picker] if svg else [Span(n["text"]), picker]
             return Label(*kids, id=nid, cls=f"button picker {cls}" + (" with-icon" if svg and n["style"] not in (TOOL, TOOL_ON, TOOL_INLINE, TOOL_INLINE_ON) else ""), data_kind="button", tabindex="0")
+        if n["value"] == 1:  # View.disabled() (BUTTON_DISABLED): greyed and unclickable; the server refuses its event too (goal 106 C7)
+            common = dict(common, disabled=True)
         if n["style"] in (TOOL, TOOL_ON, TOOL_INLINE, TOOL_INLINE_ON):  # the icon above (or beside) a small title
             svg = NotStr(ICONS.get(n["hint"], "").replace('width="24"', 'width="18"').replace('height="24"', 'height="18"'))
             return Button(svg, Span(n["text"]), id=nid, cls=cls, data_kind="button", **common)
@@ -2106,7 +2108,7 @@ def render_node(s, i, sid):
                    data_scroll="pan" if n["spacing"] == 1 else None, data_taps="1" if n["spacing"] == 2 else None,  # (Canvas(taps=True): touch-action pan-y, goal 92)
                    style=";".join(([own] if own else []) + (["pointer-events:none"] if n["size"] == 2 else [])) or None)
     if kind == DIVIDER:
-        return Hr(id=nid)
+        return Hr(id=nid, cls="vertical" if n["value"] == 1 else None)  # (Divider(vertical=True): stands up anywhere, goal 106 C7)
     if kind == SPACER:
         return Div(cls="spacer", id=nid)
     kids = [render(s, c, sid) for c in n["children"]]

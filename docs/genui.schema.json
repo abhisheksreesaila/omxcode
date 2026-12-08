@@ -307,6 +307,13 @@
     "properties": {
      "component": {
       "const": "Divider"
+     },
+     "axis": {
+      "enum": [
+       "horizontal",
+       "vertical"
+      ],
+      "description": "vertical: a rule standing up (between things in a row)"
      }
     },
     "required": [
@@ -1469,6 +1476,10 @@
      "icon": {
       "type": "string",
       "maxLength": 40
+     },
+     "disabled": {
+      "type": "boolean",
+      "description": "greyed out: it can't be pressed and reports nothing"
      }
     },
     "required": [

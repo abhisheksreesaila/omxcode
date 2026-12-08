@@ -4,5 +4,5 @@ targets:         [ arm64-ios ]
 install-name:    '/usr/lib/libSystem.B.dylib'
 exports:
   - targets:         [ arm64-ios ]
-    symbols:         [ _dlsym, _dup, _fclose, _fdopen, _fflush, _memcpy, _memmove, _memset, _bzero, _strlen, _write, _posix_memalign, _free, _asin, _sin, _cos, ___sincos_stret, _clock_gettime_nsec_np, _memset_pattern16, _access, _close, _creat, _mkdir, _getenv, _setenv, _getpid, _newlocale, _strtod_l, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_time, _dispatch_release ]
+    symbols:         [ _dlsym, _dup, _fclose, _fdopen, _fflush, _memcpy, _memmove, _memset, _bzero, _strlen, _write, _posix_memalign, _free, _asin, _sin, _cos, ___sincos_stret, _clock_gettime_nsec_np, _memset_pattern16, _access, _close, _creat, _mkdir, _getenv, _setenv, _getpid, _newlocale, _strtod_l, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_time, _dispatch_release, _pthread_mutex_init, _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_mutex_destroy, _pthread_cond_init, _pthread_cond_wait, _pthread_cond_signal, _pthread_cond_destroy, _rename, _unlink, _poll, _popen, _pclose, _fopen, _fread ]
 ...

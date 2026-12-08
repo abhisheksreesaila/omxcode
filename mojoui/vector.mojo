@@ -14,7 +14,8 @@
 # Fills are non-zero, anti-aliased on 4 sub-rows a pixel; strokes are the distance to the path's segments (round caps and
 # joins), so a half-transparent stroke never darkens where its segments meet. CPU only; a few thousand pixels per icon.
 
-from std.math import sqrt, sin, cos, atan2, pi
+from std.math import sqrt, sin, atan2, pi
+from mojoui.maths import cos_apart  # (every cos here pairs with a sin of the same angle: Android can't lower the fused sincos, D-9403)
 from mojoui.canvas import Surface
 from mojoui.draw import blend
 from mojoui.icons_data import lucide_svg
@@ -64,7 +65,7 @@ struct VShape(Copyable, Movable):
 
     def rotate(mut self, deg: Float64, cx: Float64, cy: Float64):
         var a = deg * pi / 180.0
-        var c = cos(a)
+        var c = cos_apart(a)
         var s = sin(a)
         for i in range(len(self.pts) // 2):
             var x = self.pts[2 * i] - cx
@@ -233,7 +234,7 @@ def _arc(mut sh: VShape, x1: Float64, y1: Float64, rx_in: Float64, ry_in: Float6
         sh.to(x2, y2)
         return
     var phi = phi_deg * pi / 180.0
-    var cp = cos(phi)
+    var cp = cos_apart(phi)
     var sp = sin(phi)
     var dx2 = (x1 - x2) / 2.0
     var dy2 = (y1 - y2) / 2.0
@@ -265,7 +266,7 @@ def _arc(mut sh: VShape, x1: Float64, y1: Float64, rx_in: Float64, ry_in: Float6
     var n = max(3, Int(abs(dth) / (pi / 16.0)) + 1)
     for k in range(1, n + 1):
         var t = th1 + dth * Float64(k) / Float64(n)
-        sh.to(cx + rx * cos(t) * cp - ry * sin(t) * sp, cy + rx * cos(t) * sp + ry * sin(t) * cp)
+        sh.to(cx + rx * cos_apart(t) * cp - ry * sin(t) * sp, cy + rx * cos_apart(t) * sp + ry * sin(t) * cp)
 
 
 def _path(mut sh: VShape, d: String):
@@ -388,9 +389,9 @@ def _ellipse(mut sh: VShape, cx: Float64, cy: Float64, rx: Float64, ry: Float64)
     for k in range(n):
         var t = 2 * pi * Float64(k) / Float64(n)
         if k == 0:
-            sh.begin(cx + rx * cos(t), cy + ry * sin(t))
+            sh.begin(cx + rx * cos_apart(t), cy + ry * sin(t))
         else:
-            sh.to(cx + rx * cos(t), cy + ry * sin(t))
+            sh.to(cx + rx * cos_apart(t), cy + ry * sin(t))
     sh.close()
 
 
@@ -662,7 +663,7 @@ def draw_vector(mut s: Surface, v: Vector, x: Float64, y: Float64, k: Float64, c
     if alpha <= 0.004:
         return
     var a = angle * pi / 180.0
-    var ca = cos(a)
+    var ca = cos_apart(a)
     var sa = sin(a)
     for sh in v.shapes:
         var n = len(sh.pts) // 2

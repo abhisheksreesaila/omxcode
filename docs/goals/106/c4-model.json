@@ -1,0 +1,2622 @@
+{
+ "model": "Qwen3.8-27B (Q4_K_M GGUF on omx-local's llama-server)",
+ "server": {
+  "model_path": "models/Qwen3.8-27B-UD-Q4_K_M.gguf",
+  "build": "b1-9048bad",
+  "slots": 3,
+  "n_ctx_per_slot": 16384,
+  "url": "http://127.0.0.1:8181"
+ },
+ "source_hash": "20f95f1582d1fd7c",
+ "source_hash_at_end": "20f95f1582d1fd7c",
+ "rerun": "pixi run python docs/goals/106/c4.py",
+ "written": "2026-12-08T10:55:17-08:00",
+ "note": "run 2: generic framework changes after run 1's diagnosis: llmagent.compact_catalog lists the app's own components first, says they are made for its data and to prefer one that fits over rebuilding it from general components (a small catalog shows each one's about too); genui.describe's query matches word starts (name split at capitals, about words), drops words under 3 letters, and a plural finds its singular",
+ "how": "one LlmAgent per task (mojoui.llmagent, unchanged) on mojoui.llm.Llm with the chat API shim (bridge/llm_http_shim.cpp: the engine ABI over /v1/chat/completions); RunAgentInput offers render_ui with genui.ui_schema(kit); agent.respond() runs the turn; describe_components answered in the run from the catalog; render_ui validated by genui.validate, a refusal's reason sent back to the model. temperature 0, seed 106, thinking off. Harness docs/goals/106/c4_agent.mojo.",
+ "seed": 106,
+ "temperature": 0,
+ "catalog": {
+  "file": "docs/goals/106/c4-catalog.json",
+  "sha256": "f0d6b0bf50aaff1f9a480a2b7ad1f3269fd6da353c02059f50b6c40dcaa3673b",
+  "generator": "docs/goals/106/c4_catalog.py (seed 106)",
+  "components": 1000,
+  "own": 957,
+  "names_only": true,
+  "tools_bytes": 17916,
+  "render_ui_schema_bytes": 12913
+ },
+ "tasks_file": {
+  "file": "docs/goals/106/c4-tasks.json",
+  "sha256": "296fef2fcede74f3cb9c9c2308f1965dc217aa29574a8a73ba49abf177e27842",
+  "written_before_any_run": true
+ },
+ "system": "You are the assistant inside an app. When the person asks to see something, show it on screen with render_ui, filling in their details (invent plausible ones when they give none), then say one short sentence about it. Never describe a screen in words instead of showing it.",
+ "max_steps": 6,
+ "max_tokens": 2000,
+ "tools_sent": [
+  {
+   "type": "function",
+   "function": {
+    "name": "render_ui",
+    "description": "Show a card on the screen, built only from these components (data, never code). The user sees it; do not read it aloud. Arguments: {\"ui\": a component}; a component is {\"component\": Name, ...its props}; Card, VStack, HStack, Grid and Tabs hold \"children\": [components]. Components (* = required):\nThe app's own components, made for its data and screens: when one fits what the person asks for, use it rather than building the same thing from the general components further down. Their props are left out here: call describe_components with their names first, or with a query (a few words for what the person wants to see) to find the right one among all 957. Names: CampaignGauge GardenKpiTile EmployeeSettingToggle ExamMapCard LoanChecklist BudgetKpiTile EnergyTimeline ReviewBreadcrumb PortfolioTimeline RecipeTrendChart RepairSettingToggle PatientActionBar OrderTable HotelProgressCard RepairScoreCard HotelBreadcrumb TenantNotesPanel GardenApprovalCard DealDashboard DriverStatusBadge WeatherComparisonChart AirTrendChart ExpenseKpiTile VendorMapCard TransitApprovalCard ConcertActionBar BudgetSearchField TrafficSchedule InspectionBreadcrumb InspectionGauge SubscriptionComparisonChart ExpenseTimeline DeploymentTable SensorApprovalCard SubscriptionTrendChart ProductionComparisonChart CropDetailCard PodcastAlertBanner RepairChecklist EmployeeProgressCard BookingComparisonChart HarvestNotesPanel InvoiceTrendChart RepairMapCard IncidentDetailCard VendorScoreCard AirChecklist ServerApprovalCard AirActionBar SensorNotesPanel WarehouseTimeline CandidateScoreCard FlightSparkline WaterSettingToggle WarehouseDashboard InspectionSettingToggle TrafficKpiTile LoanApprovalCard BatterySearchField CropGauge ReviewKpiTile SolarSummary GardenDashboard InvoiceSparkline SolarSparkline EnergySearchField EmployeeSummary WeatherChecklist IncidentChecklist HotelMapCard ReviewApprovalCard TrafficBreadcrumb SprintApprovalCard PodcastProgressCard HiringScoreCard VideoMapCard CourseTimeline TenantSummary PortfolioSettingToggle FlightDashboard PayrollProgressCard InsuranceSettingToggle ContractGauge PharmacyStatusBadge MachineScoreCard GardenSearchField PodcastActionBar CandidateNotesPanel InvoiceActionBar HarvestSchedule ExamTimeline LeadBreadcrumb DriverApprovalCard TimesheetComparisonChart TrafficAlertBanner PayrollStatusBadge FleetSearchField ConcertApprovalCard DonationTrendChart AirComparisonChart RecipeKpiTile LessonDashboard ShipmentTrendChart PharmacySettingToggle IncidentApprovalCard LeaseGauge PortfolioKpiTile BatteryProgressCard VideoNotesPanel InvoiceScoreCard CourseTable SensorRouteMap ProjectActionBar AppointmentNotesPanel TicketBreadcrumb WeatherSettingToggle RepairActionBar PatientSearchField PortfolioActionBar PatientRouteMap CampaignDetailCard ConcertAlertBanner WaterSparkline PodcastGauge PharmacyAlertBanner LessonScoreCard VendorAlertBanner InvoiceStatusBadge ShipmentSchedule VendorRouteMap MachineStatusBadge SensorAlertBanner WarehouseDetailCard ContractBreadcrumb HiringKpiTile BookingSearchField BookingSparkline BudgetProgressCard MachineTable SurveyKpiTile AirSparkline EnergyDetailCard RestaurantFilterPicker HarvestAlertBanner CropApprovalCard LeaseScoreCard LessonSettingToggle BatteryChecklist ProductionFilterPicker CampaignSettingToggle ExpenseSummary TenantComparisonChart PortfolioNotesPanel WorkoutApprovalCard PharmacySearchField BatteryGauge HotelKpiTile RestaurantActionBar TicketTable DealActionBar DriverScoreCard RepairSchedule BatteryDetailCard PortfolioProgressCard VendorChecklist RecipeDetailCard EnergySparkline IncidentSettingToggle PodcastTrendChart FleetStatusBadge VehicleComparisonChart AppointmentApprovalCard PayrollApprovalCard IncidentSummary MachineSettingToggle SensorSettingToggle WeatherDashboard TrafficTimeline PortfolioSummary PatientDetailCard InspectionRouteMap RecipeComparisonChart GardenTimeline DeliverySchedule PetStatusBadge BudgetDetailCard VendorSettingToggle BudgetFilterPicker VideoKpiTile SubscriptionDetailCard OrderRouteMap ShipmentSettingToggle WaterTable InvoiceGauge TrafficSettingToggle CampaignComparisonChart BatteryBreadcrumb CampaignActionBar MachineSearchField RepairAlertBanner SensorSchedule InvoiceProgressCard SprintProgressCard ExamStatusBadge ServerProgressCard ReviewStatusBadge TripSchedule MachineBreadcrumb ExamScoreCard ExpenseGauge SubscriptionProgressCard InvoiceSearchField AirNotesPanel PayrollDetailCard RepairSearchField InventoryGauge AppointmentTimeline SprintScoreCard ContractComparisonChart PharmacyNotesPanel InsuranceGauge PayrollActionBar ProjectTrendChart SolarSettingToggle DriverSchedule SprintFilterPicker PetSparkline ServerGauge AppointmentDashboard DeploymentTrendChart MachineRouteMap ParcelNotesPanel WorkoutNotesPanel SolarTable TripProgressCard RecipeSparkline SurveyScoreCard EnergyTrendChart ServerAlertBanner LoanActionBar SubscriptionActionBar BookingDetailCard SensorChecklist LeadActionBar WaterSchedule RepairStatusBadge PetChecklist TimesheetProgressCard CropKpiTile DealProgressCard HiringActionBar WarehouseFilterPicker CourseSchedule ContractFilterPicker CourseAlertBanner EnergyActionBar LeadNotesPanel PortfolioDashboard MachineKpiTile HotelStatusBadge InspectionStatusBadge OrderBreadcrumb EventBreadcrumb CourseSettingToggle DriverSparkline DealSettingToggle EnergyStatusBadge AppointmentRouteMap CampaignAlertBanner PodcastKpiTile SprintComparisonChart IncidentComparisonChart CampaignDashboard ShipmentActionBar DriverFilterPicker InsuranceSchedule DeploymentProgressCard ServerBreadcrumb EmployeeSchedule SprintDetailCard SurveyActionBar TimesheetBreadcrumb HiringDashboard LeaseTrendChart ProductionApprovalCard CourseMapCard VideoComparisonChart HotelSummary WarehouseMapCard TenantDashboard BudgetAlertBanner DeliveryScoreCard StudentNotesPanel CandidateTrendChart VideoScoreCard EnergySettingToggle DealSearchField SolarSearchField RecipeSettingToggle HarvestRouteMap ParcelChecklist SurveyBreadcrumb DonationNotesPanel IncidentFilterPicker SensorGauge CourseDetailCard ExamDashboard FleetChecklist LoanComparisonChart TicketSearchField BatteryKpiTile VendorDashboard ExpenseChecklist ExamComparisonChart InsuranceSummary ReviewSummary ReviewAlertBanner InventoryTrendChart OrderTrendChart TenantScoreCard PetSchedule VideoDetailCard InventoryAlertBanner BookingTimeline TimesheetSparkline AppointmentScoreCard GardenDetailCard VendorComparisonChart VideoSparkline WarehouseAlertBanner VideoStatusBadge PortfolioFilterPicker OrderComparisonChart VendorStatusBadge ServerComparisonChart VideoGauge TransitDetailCard GardenSparkline RestaurantRouteMap HarvestGauge EnergySummary FlightAlertBanner SolarApprovalCard VideoDashboard PayrollTable RecipeSchedule BudgetSettingToggle EnergyFilterPicker InspectionTimeline EmployeeMapCard AirScoreCard TrafficFilterPicker ExamSummary VehicleGauge FleetActionBar SolarScoreCard TenantActionBar PharmacySchedule InspectionAlertBanner SolarChecklist LoanTimeline SprintMapCard TimesheetActionBar StudentChecklist ReviewFilterPicker ChargingComparisonChart InventorySchedule SprintSparkline FleetSparkline BatteryRouteMap LoanDashboard BatterySettingToggle ConcertMapCard BudgetActionBar ContractTable SolarTimeline TripBreadcrumb GrantGauge CampaignRouteMap InvoiceRouteMap StudentScoreCard LeadDetailCard CandidateRouteMap ExamNotesPanel ShipmentBreadcrumb GrantBreadcrumb PayrollSchedule SubscriptionChecklist LoanNotesPanel TicketSettingToggle LeaseMapCard InsuranceTrendChart RecipeProgressCard SubscriptionNotesPanel ExamSearchField BatteryComparisonChart WaterActionBar DeploymentMapCard BatteryAlertBanner SprintKpiTile EmployeeApprovalCard SensorMapCard LibraryFilterPicker ServerKpiTile PayrollComparisonChart GrantSummary DonationAlertBanner ChargingActionBar AirRouteMap DeliverySummary WorkoutKpiTile WarehouseTable PatientKpiTile LessonApprovalCard DriverProgressCard FlightTrendChart PodcastTable PatientApprovalCard CampaignSparkline CourseApprovalCard AirSearchField ContractKpiTile InsuranceScoreCard LoanBreadcrumb RecipeGauge ExpenseSearchField ProjectKpiTile PetProgressCard LoanTable GardenProgressCard CampaignMapCard SprintTrendChart BatteryDashboard InsuranceStatusBadge ChargingScoreCard EnergyAlertBanner CandidateSearchField PodcastFilterPicker EmployeeSearchField HarvestStatusBadge TrafficTrendChart GrantStatusBadge LibraryAlertBanner ServerDashboard InsuranceBreadcrumb AirDashboard DeliveryStatusBadge HiringMapCard VehicleTimeline SolarAlertBanner GrantSchedule VehicleApprovalCard MachineActionBar LeaseDashboard LeadDashboard WarehouseSettingToggle InsuranceAlertBanner SurveyStatusBadge VendorProgressCard DeploymentGauge WaterComparisonChart FlightTable InsuranceKpiTile TenantApprovalCard AirAlertBanner ExamRouteMap RepairDetailCard DealKpiTile BatteryTrendChart LessonAlertBanner InventoryDetailCard WeatherStatusBadge TrafficStatusBadge LoanGauge DriverSearchField PodcastStatusBadge FlightSettingToggle PayrollSummary LeadSummary GardenChecklist InventoryComparisonChart ExpenseDashboard GrantAlertBanner LessonComparisonChart ConcertTimeline DonationFilterPicker BatteryTimeline ContractApprovalCard PayrollRouteMap WorkoutSparkline TrafficChecklist ProjectFilterPicker PatientProgressCard EventStatusBadge DealComparisonChart DriverChecklist WeatherProgressCard DealDetailCard PodcastRouteMap TrafficNotesPanel PharmacyDashboard BudgetTrendChart DonationTimeline InspectionKpiTile ProductionKpiTile PetNotesPanel DriverBreadcrumb FleetKpiTile ReviewTrendChart HotelTimeline CandidateTimeline ProductionTimeline EnergyApprovalCard EventProgressCard FleetTimeline DeploymentApprovalCard PatientChecklist GrantTimeline PatientTimeline DealMapCard ProductionGauge FleetComparisonChart DeploymentAlertBanner BudgetTable EventComparisonChart EventScoreCard CampaignStatusBadge PetActionBar ReviewChecklist CropSearchField ParcelStatusBadge SurveyDashboard WorkoutProgressCard DeploymentFilterPicker CourseSummary ProjectSearchField DriverSummary EmployeeRouteMap VehicleSearchField RecipeSummary HarvestSearchField CourseTrendChart ChargingRouteMap CandidateDetailCard CropActionBar ReviewSparkline ContractAlertBanner DeploymentSettingToggle HiringSearchField CandidateProgressCard PortfolioDetailCard VideoAlertBanner LibraryDetailCard TrafficApprovalCard DeliveryDashboard HarvestMapCard WeatherApprovalCard TenantSearchField SprintSchedule PharmacyDetailCard ProductionDetailCard InventoryTable RestaurantTrendChart ConcertComparisonChart ExpenseTrendChart TripMapCard TenantSettingToggle EnergyKpiTile EventSettingToggle HarvestTrendChart ShipmentScoreCard TicketComparisonChart ChargingFilterPicker LoanScoreCard OrderChecklist TicketStatusBadge RecipeMapCard AirSummary LeaseSummary PetFilterPicker LeadApprovalCard GrantDashboard PatientStatusBadge EmployeeStatusBadge DeliveryRouteMap ChargingDetailCard SolarDashboard ChargingChecklist ExpenseSparkline EnergyDashboard ChargingBreadcrumb DriverTimeline TimesheetKpiTile MachineSummary SurveyChecklist ShipmentComparisonChart InventoryDashboard LoanProgressCard DeliveryApprovalCard TripFilterPicker DealSparkline LeadRouteMap TripRouteMap ContractSparkline GardenComparisonChart HiringChecklist DonationChecklist LoanSparkline DeploymentNotesPanel WaterNotesPanel ContractChecklist PetApprovalCard InspectionScoreCard PortfolioSparkline ChargingNotesPanel VendorNotesPanel GrantDetailCard BookingApprovalCard LeaseProgressCard ConcertStatusBadge InsuranceMapCard OrderActionBar SolarActionBar ParcelSettingToggle BudgetGauge ServerRouteMap PatientComparisonChart ParcelBreadcrumb BudgetMapCard CourseComparisonChart TripTimeline HotelTable DonationStatusBadge FleetSchedule SurveyComparisonChart EmployeeActionBar CandidateSchedule AppointmentSchedule ExamDetailCard MachineApprovalCard PharmacyScoreCard MachineComparisonChart SubscriptionFilterPicker EmployeeGauge StudentStatusBadge HotelTrendChart AirDetailCard VehicleSettingToggle TripTrendChart CropMapCard MachineNotesPanel DonationSchedule InvoiceChecklist BookingMapCard HarvestTimeline ProjectSchedule IncidentScoreCard PetSettingToggle ConcertSearchField TripTable PayrollTimeline CourseActionBar ExamKpiTile DeliveryKpiTile EventSchedule DealBreadcrumb SurveySettingToggle ShipmentChecklist ConcertNotesPanel WeatherSearchField RestaurantNotesPanel ChargingTable PetBreadcrumb ProductionSparkline BudgetBreadcrumb AirGauge LessonSearchField ExamActionBar VehicleTable HiringRouteMap LessonTimeline SensorTable SurveyAlertBanner GardenFilterPicker WorkoutSchedule TransitComparisonChart LessonFilterPicker VehicleKpiTile OrderMapCard CampaignProgressCard TimesheetSchedule WaterDetailCard ServerFilterPicker … and 264 more (describe_components with a query finds them)\nGeneral components:\nCard(title:text, subtitle:text, tone:plain|good|warn, children:[component])\nVStack(gap:xs|s|m|l, children:[component])\nHStack(gap:xs|s|m|l, children:[component])\nGrid(columns*:number 1..6, children:[component])\nTabs(tabs*:[text], children:[component])\nDivider(axis:horizontal|vertical)\nSpacer()\nDisclosure(title*:text, open:bool, children:[component])\nText(text*:text, style:body|title|headline|caption, tone:plain|accent|good|warn|strong)\nParagraph(text*:text)\nMarkdown(text*:text)\nCodeBlock(code*:text, language:text)\nChip(text*:text, hue:number 0..6)\nAlert(title:text, text*:text, tone:info|warn)\nSkeleton(lines:number 1..12)\nTable(columns*:[text], rows*:[[cell]])\nDataGrid(columns:[text], rows:[[cell]], dataset:word, title:text, height:number 120..800)\nChartView(kind:bar|line, title:text, labels:[text], values:[number], value_name:text, money:bool, dataset:word, group_by:text, value:text, combine:sum|average|count, top:number 1..50, height:number 140..600)\nSparkline(values:[number], bind:state path, label:text)\nKpiView(label*:text, value*:text, note:text, tone:plain|good|warn, spark:[number], accent:bool)\nMeter(label*:text, value*:number 0..100, figure:text)\nProgressBar(value*:number 0..100, label:text)\nTimeline(steps*:[{label,status,detail}])\nMapView(route:[[lat,lon]], places:[{lat,lon,label,kind}], height:number 160..600)\nTripMap(area:text, stops*:[{name,note,lat,lon}], height:number 200..700) -- a trip, a route or places to go on a real map (tiles from the web): the stops numbered in the order visited, joined by a line, fitted to the card. Each stop is a part named by its name that the voice can point at (the map flies there). lat/lon are your best guesses; a geocoder checks them. The show_map tool builds this card for you.\nWordCard(word*:text, sounds:text, part_of_speech:text, meaning*:text, example:text, origin:text) -- a word explained as a card: the word printed big, how it sounds, its part of speech, its meaning and one example with the word in it, and where it comes from. The voice can point at its parts by name: word, sounds, meaning, example, origin. Use it whenever someone asks what a word means.\nBreadcrumbs(items*:[text], action:word)\nPicture(name*:word, caption:text, height:number 80..600)\nSight(name*:word, boxes*:[{label,x0,y0,x1,y1}], caption:text, height:number 80..600)\nIso(title:text, blocks*:[{label,kind,id}], links:[{from,to,label}], steps*:[{block,text}], height:number 160..600)\nLiveTiles(title:text, tiles*:[{id,kind,tint,icon,head,faces:[{big,sub}],why,actions:[text],big,charm}], height:number 240..900) -- live tiles: what matters now as tiles on a 4x3 grid, most important first (the first is the large tile; big: true makes one extra large). Each tile has an id (one lower-case word), a head, one or more faces ({big, sub}: the tile turns between them), a tint (a name: the theme's palette says what it looks like), an icon (a Lucide name: car, cloud, cloud-rain, list-todo, calendar, gift, camera, timer, plane, home, trophy, utensils, backpack), a charm for an occasion (bag, pennant, hat, umbrella, tag, turkey or pin), and on a large tile a why line and up to 2 actions. kind centre is on the grid; passive (quiet: weather, birthdays) and live (ticking: timers, scores) sit beside it. Each tile is a part the voice can point at by its head. The tiles tool promotes, adds or removes a tile, or changes a face, without sending them all again.\nIcon(name*:text, size:number 12..64)\nButton(label*:text, action*:word, style:plain|prominent|destructive, icon:text, disabled:bool)\nTextField(placeholder:text, label:text, bind*:state path)\nTextArea(placeholder:text, label:text, bind*:state path, height:number 60..400)\nToggle(label*:text, bind*:state path)\nCheckbox(label*:text, bind*:state path)\nDropdown(options*:[text], label:text, bind*:state path, action:word)\nSlider(label:text, bind*:state path, min:number -1000000..1000000, max:number -1000000..1000000, step:number 1..1000000)\nSegmented(options*:[text], label:text, bind*:state path, action:word)\nRadio(options*:[text], label:text, bind*:state path, action:word)\nDatePicker(label:text, bind*:state path)\nConfirm(title*:text, text:text, approve:text, reject:text, danger:bool)\n",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "ui": {
+       "type": "object",
+       "description": "one component, with its children inside"
+      }
+     },
+     "required": [
+      "ui"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "describe_components",
+    "description": "The props of the app's UI components as JSON Schemas, answered by the app at once. Before render_ui uses a component whose props you have not seen in this conversation, ask for it by name (\"names\": up to 20). \"query\": words, to find components by name or by what they show (names and one-line descriptions).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "names": {
+       "type": "array",
+       "maxItems": 20,
+       "items": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "description": "component names, e.g. [\"Card\", \"Chip\"]"
+      },
+      "query": {
+       "type": "string",
+       "maxLength": 100,
+       "description": "words to look for in the names and descriptions"
+      }
+     },
+     "additionalProperties": false
+    }
+   }
+  }
+ ],
+ "valid": 20,
+ "right": 16,
+ "tasks": [
+  {
+   "id": "t01",
+   "prompt": "Show the PayrollTimeline for the March payroll run: draft and approved are done, paid is running, filed is pending.",
+   "intended": "PayrollTimeline",
+   "used": [
+    "Card",
+    "PayrollTimeline"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 20859,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the March payroll run — draft and approved are done, paid is in progress, and filed is still pending.",
+   "last_step": "stop prompt=8751 cached=4364 gen=25",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show the PayrollTimeline for the March payroll run: draft and approved are done, paid is running, filed is pending."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "AR517dPM3izqbkNpjOLa2Qar5ordCnzM",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"PayrollTimeline\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "AR517dPM3izqbkNpjOLa2Qar5ordCnzM",
+     "content": "{\"count\":1000,\"components\":{\"PayrollTimeline\":{\"type\":\"object\",\"description\":\"A payroll run's stages top to bottom (draft, approved, paid, filed), each with its status and a detail line\",\"properties\":{\"component\":{\"const\":\"PayrollTimeline\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"steps\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"maxLength\":200},\"status\":{\"enum\":[\"pending\",\"running\",\"done\",\"failed\",\"cancelled\"]},\"detail\":{\"type\":\"string\",\"maxLength\":300}},\"required\":[\"label\"],\"additionalProperties\":false},\"description\":\"the stages in order\"}},\"required\":[\"component\",\"title\",\"steps\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "JrtCWAq8vuH2ohyuyZHx9aZD5A64hgZM",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"March Payroll Run\", \"subtitle\": \"Stages and current status\", \"children\": [{\"component\": \"PayrollTimeline\", \"title\": \"March Payroll\", \"steps\": [{\"label\": \"Draft\", \"status\": \"done\", \"detail\": \"Payroll draft finalized on Mar 28\"}, {\"label\": \"Approved\", \"status\": \"done\", \"detail\": \"Approved by Finance on Mar 31\"}, {\"label\": \"Paid\", \"status\": \"running\", \"detail\": \"Transfers in progress — 84 of 120 completed\"}, {\"label\": \"Filed\", \"status\": \"pending\", \"detail\": \"Tax filing scheduled for Apr 4\"}]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "JrtCWAq8vuH2ohyuyZHx9aZD5A64hgZM",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the March payroll run — draft and approved are done, paid is in progress, and filed is still pending."
+    }
+   ]
+  },
+  {
+   "id": "t02",
+   "prompt": "Open a ParcelRouteMap for parcel 88-1204 going from Leeds (53.80, -1.55) through Tadcaster (53.88, -1.26) to York (53.96, -1.08).",
+   "intended": "ParcelRouteMap",
+   "used": [
+    "ParcelRouteMap"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 11029,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the route for parcel 88-1204, from Leeds through Tadcaster to York.",
+   "last_step": "stop prompt=8633 cached=4305 gen=24",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Open a ParcelRouteMap for parcel 88-1204 going from Leeds (53.80, -1.55) through Tadcaster (53.88, -1.26) to York (53.96, -1.08)."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "X3l8G5Z0g5FaAsuiweiQVYhONMJlRQL2",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"ParcelRouteMap\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "X3l8G5Z0g5FaAsuiweiQVYhONMJlRQL2",
+     "content": "{\"count\":1000,\"components\":{\"ParcelRouteMap\":{\"type\":\"object\",\"description\":\"the route a parcel travels, drawn as a line on a map with its start and end\",\"properties\":{\"component\":{\"const\":\"ParcelRouteMap\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"route\":{\"type\":\"array\",\"maxItems\":500,\"items\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":2,\"prefixItems\":[{\"type\":\"number\",\"minimum\":-90,\"maximum\":90},{\"type\":\"number\",\"minimum\":-180,\"maximum\":180}]},\"description\":\"the route as [latitude, longitude] pairs\"}},\"required\":[\"component\",\"title\",\"route\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "tuo9bMbplzwSLdGAHRkTxsSACenFp09A",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"ParcelRouteMap\", \"title\": \"Parcel 88-1204 · Leeds → Tadcaster → York\", \"route\": [[53.8, -1.55], [53.88, -1.26], [53.96, -1.08]]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "tuo9bMbplzwSLdGAHRkTxsSACenFp09A",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the route for parcel 88-1204, from Leeds through Tadcaster to York."
+    }
+   ]
+  },
+  {
+   "id": "t03",
+   "prompt": "Use the InvoiceStatusBadge to show that invoice 1042 is overdue.",
+   "intended": "InvoiceStatusBadge",
+   "used": [
+    "Card",
+    "InvoiceStatusBadge"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 8757,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's invoice 1042 flagged as overdue.",
+   "last_step": "stop prompt=8395 cached=4186 gen=13",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Use the InvoiceStatusBadge to show that invoice 1042 is overdue."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "iUn1r4eY7uDBPdnrQ3ZTNX29iG9eIgsi",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"InvoiceStatusBadge\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "iUn1r4eY7uDBPdnrQ3ZTNX29iG9eIgsi",
+     "content": "{\"count\":1000,\"components\":{\"InvoiceStatusBadge\":{\"type\":\"object\",\"description\":\"a small coloured pill with an invoice's current status (drafted, sent, viewed, paid)\",\"properties\":{\"component\":{\"const\":\"InvoiceStatusBadge\"},\"status\":{\"type\":\"string\",\"maxLength\":40},\"hue\":{\"type\":\"number\",\"minimum\":0,\"maximum\":6,\"description\":\"0 quiet, 1-6 the data colours\"}},\"required\":[\"component\",\"status\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "UcUYsWGPxgAJVYk2H4vAZFIRXAmnw3YG",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Invoice 1042\", \"subtitle\": \"Status\", \"children\": [{\"component\": \"InvoiceStatusBadge\", \"status\": \"overdue\", \"hue\": 6}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "UcUYsWGPxgAJVYk2H4vAZFIRXAmnw3YG",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's invoice 1042 flagged as overdue."
+    }
+   ]
+  },
+  {
+   "id": "t04",
+   "prompt": "Show a SolarTrendChart of this week's daily production, Monday to Sunday: 18, 22, 9, 25, 27, 14 and 20 kilowatt-hours.",
+   "intended": "SolarTrendChart",
+   "used": [
+    "Card",
+    "SolarTrendChart"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 13261,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's your week's solar production — Friday was the strongest day at 27 kWh, with Wednesday the weakest at 9 kWh.",
+   "last_step": "stop prompt=8709 cached=4343 gen=29",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show a SolarTrendChart of this week's daily production, Monday to Sunday: 18, 22, 9, 25, 27, 14 and 20 kilowatt-hours."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "TkbcdwP1oKEIEnUL7rMkpr7Utji6DGDq",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"SolarTrendChart\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "TkbcdwP1oKEIEnUL7rMkpr7Utji6DGDq",
+     "content": "{\"count\":1000,\"components\":{\"SolarTrendChart\":{\"type\":\"object\",\"description\":\"a solar array's kilowatts produced over time as a line chart, one point per period\",\"properties\":{\"component\":{\"const\":\"SolarTrendChart\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"periods\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":60,\"items\":{\"type\":\"string\",\"maxLength\":100},\"description\":\"one label per point, e.g. months\"},\"values\":{\"type\":\"array\",\"maxItems\":60,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000}}},\"required\":[\"component\",\"title\",\"periods\",\"values\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "YYBheyWjoSJ4CkMh4cj2BycP6bObk0B0",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"This Week's Solar Production\", \"children\": [{\"component\": \"SolarTrendChart\", \"title\": \"Daily Production (kWh)\", \"periods\": [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], \"values\": [18, 22, 9, 25, 27, 14, 20]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "YYBheyWjoSJ4CkMh4cj2BycP6bObk0B0",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's your week's solar production — Friday was the strongest day at 27 kWh, with Wednesday the weakest at 9 kWh."
+    }
+   ]
+  },
+  {
+   "id": "t05",
+   "prompt": "Put the LibrarySchedule on screen: book club on Tuesday at 6 pm in room 2, story time on Saturday at 10 am in the children's corner.",
+   "intended": "LibrarySchedule",
+   "used": [
+    "LibrarySchedule"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 11714,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the library schedule with book club on Tuesday at 6 pm in room 2 and story time on Saturday at 10 am in the children's corner.",
+   "last_step": "stop prompt=8559 cached=4268 gen=35",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Put the LibrarySchedule on screen: book club on Tuesday at 6 pm in room 2, story time on Saturday at 10 am in the children's corner."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "aeLnuar8RcaUSpByxBVl6WqQcP6mQPk6",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"LibrarySchedule\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "aeLnuar8RcaUSpByxBVl6WqQcP6mQPk6",
+     "content": "{\"count\":1000,\"components\":{\"LibrarySchedule\":{\"type\":\"object\",\"description\":\"a library loan's upcoming slots as a when / what / where table\",\"properties\":{\"component\":{\"const\":\"LibrarySchedule\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"rows\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"array\",\"maxItems\":3,\"items\":{\"type\":[\"string\",\"number\"],\"maxLength\":200,\"minimum\":-1000000000000000,\"maximum\":1000000000000000}},\"description\":\"each row: when, what, where\"}},\"required\":[\"component\",\"title\",\"rows\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "Hdt5rI8OjkQcIZEaNp6eMpwU0YLrDjwp",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"LibrarySchedule\", \"title\": \"Library Schedule\", \"rows\": [[\"Tuesday, 6:00 PM\", \"Book Club\", \"Room 2\"], [\"Saturday, 10:00 AM\", \"Story Time\", \"Children's Corner\"]]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "Hdt5rI8OjkQcIZEaNp6eMpwU0YLrDjwp",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the library schedule with book club on Tuesday at 6 pm in room 2 and story time on Saturday at 10 am in the children's corner."
+    }
+   ]
+  },
+  {
+   "id": "t06",
+   "prompt": "Show the DeploymentApprovalCard so I can approve releasing version 2.4.1 to production.",
+   "intended": "DeploymentApprovalCard",
+   "used": [
+    "DeploymentApprovalCard"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 12333,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the approval card for releasing v2.4.1 to production — hit \"Approve Release\" when you're ready.",
+   "last_step": "stop prompt=8503 cached=4240 gen=28",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show the DeploymentApprovalCard so I can approve releasing version 2.4.1 to production."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "GqpP7dVR6v4ogRMZdMGrFx1t8bazu4p9",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"DeploymentApprovalCard\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "GqpP7dVR6v4ogRMZdMGrFx1t8bazu4p9",
+     "content": "{\"count\":1000,\"components\":{\"DeploymentApprovalCard\":{\"type\":\"object\",\"description\":\"asks the user to approve or reject a deployment, with the details and the button labels\",\"properties\":{\"component\":{\"const\":\"DeploymentApprovalCard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"details\":{\"type\":\"string\",\"maxLength\":600},\"approve_label\":{\"type\":\"string\",\"maxLength\":30},\"reject_label\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "inKtb8KYBGzonxq5NtdfDxaF9nLLX0av",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"DeploymentApprovalCard\", \"title\": \"Release v2.4.1 to Production\", \"details\": \"Version 2.4.1 — 14 commits, 3 bug fixes, 1 new feature. All 212 tests passing. Staging verified 2h ago. Rollback plan ready. Deploy window: now.\", \"approve_label\": \"Approve Release\", \"reject_label\": \"Reject\"}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "inKtb8KYBGzonxq5NtdfDxaF9nLLX0av",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the approval card for releasing v2.4.1 to production — hit \"Approve Release\" when you're ready."
+    }
+   ]
+  },
+  {
+   "id": "t07",
+   "prompt": "Show a HiringDashboard: 12 open roles, 340 applicants, 9 offers out.",
+   "intended": "HiringDashboard",
+   "used": [
+    "HiringDashboard"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 10847,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's your hiring dashboard — 12 open roles, 340 applicants, and 9 offers out.",
+   "last_step": "stop prompt=8559 cached=4268 gen=25",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show a HiringDashboard: 12 open roles, 340 applicants, 9 offers out."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "XeHLqKGaw4op125WUdBWiLW5etpSLLEB",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"HiringDashboard\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "XeHLqKGaw4op125WUdBWiLW5etpSLLEB",
+     "content": "{\"count\":1000,\"components\":{\"HiringDashboard\":{\"type\":\"object\",\"description\":\"three of a hiring pipeline's key numbers side by side in one row of tiles\",\"properties\":{\"component\":{\"const\":\"HiringDashboard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"first_label\":{\"type\":\"string\",\"maxLength\":60},\"first_value\":{\"type\":\"string\",\"maxLength\":30},\"second_label\":{\"type\":\"string\",\"maxLength\":60},\"second_value\":{\"type\":\"string\",\"maxLength\":30},\"third_label\":{\"type\":\"string\",\"maxLength\":60},\"third_value\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\",\"first_label\",\"first_value\",\"second_label\",\"second_value\",\"third_label\",\"third_value\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "uoMYV8lxPAJBApYxCW1Xf9G4zomlLfDt",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"HiringDashboard\", \"title\": \"Hiring Pipeline\", \"first_label\": \"Open Roles\", \"first_value\": \"12\", \"second_label\": \"Applicants\", \"second_value\": \"340\", \"third_label\": \"Offers Out\", \"third_value\": \"9\"}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "uoMYV8lxPAJBApYxCW1Xf9G4zomlLfDt",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's your hiring dashboard — 12 open roles, 340 applicants, and 9 offers out."
+    }
+   ]
+  },
+  {
+   "id": "t08",
+   "prompt": "Show the PatientAlertBanner: the patient in room 4 has a heart rate of 132, someone should check now.",
+   "intended": "PatientAlertBanner",
+   "used": [
+    "PatientAlertBanner"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 9430,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the alert for the patient in room 4 — heart rate 132, needs a check now.",
+   "last_step": "stop prompt=8397 cached=4187 gen=25",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show the PatientAlertBanner: the patient in room 4 has a heart rate of 132, someone should check now."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "UzUWsIy6vCQ2NuZx3AZOsS5pa59OzqsN",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"PatientAlertBanner\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "UzUWsIy6vCQ2NuZx3AZOsS5pa59OzqsN",
+     "content": "{\"count\":1000,\"components\":{\"PatientAlertBanner\":{\"type\":\"object\",\"description\":\"a banner warning about a problem with a patient at the clinic\",\"properties\":{\"component\":{\"const\":\"PatientAlertBanner\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"message\":{\"type\":\"string\",\"maxLength\":400},\"level\":{\"enum\":[\"info\",\"warn\"]}},\"required\":[\"component\",\"title\",\"message\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "OyWCD5uMj25reimqOcGkfp5t0ITSztWr",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"PatientAlertBanner\", \"title\": \"Patient in Room 4 — High Heart Rate\", \"message\": \"Heart rate is 132 bpm. Someone should check on this patient now.\", \"level\": \"warn\"}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "OyWCD5uMj25reimqOcGkfp5t0ITSztWr",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the alert for the patient in room 4 — heart rate 132, needs a check now."
+    }
+   ]
+  },
+  {
+   "id": "t09",
+   "prompt": "Before you delete the archive folder, ask me with a Confirm card.",
+   "intended": "Confirm",
+   "used": [
+    "Confirm"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 2,
+   "ms": 6780,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "I've shown a confirmation card — please confirm before I delete the archive folder.",
+   "last_step": "stop prompt=8095 cached=4036 gen=17",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Before you delete the archive folder, ask me with a Confirm card."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "uKPa8r51YL0o3gVWTSQ00Sl45dQqicbt",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Confirm\", \"title\": \"Delete archive folder?\", \"text\": \"This will permanently delete the archive folder and everything inside it. This action cannot be undone.\", \"approve\": \"Delete\", \"reject\": \"Cancel\", \"danger\": true}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "uKPa8r51YL0o3gVWTSQ00Sl45dQqicbt",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "I've shown a confirmation card — please confirm before I delete the archive folder."
+    }
+   ]
+  },
+  {
+   "id": "t10",
+   "prompt": "Show a CourseKpiTile for Algebra I: average grade 84, up 3 points this term.",
+   "intended": "CourseKpiTile",
+   "used": [
+    "CourseKpiTile"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 9913,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the Algebra I tile — average grade 84, up 3 points this term.",
+   "last_step": "stop prompt=8579 cached=4278 gen=21",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show a CourseKpiTile for Algebra I: average grade 84, up 3 points this term."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "HwzzDIFgh5W4oOKeKLQzzwF2pTix28t3",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"CourseKpiTile\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "HwzzDIFgh5W4oOKeKLQzzwF2pTix28t3",
+     "content": "{\"count\":1000,\"components\":{\"CourseKpiTile\":{\"type\":\"object\",\"description\":\"a tile with a course's grade as a headline number, its change and a small trend line\",\"properties\":{\"component\":{\"const\":\"CourseKpiTile\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"value\":{\"type\":\"string\",\"maxLength\":40},\"change\":{\"type\":\"string\",\"maxLength\":80,\"description\":\"e.g. +4% this week\"},\"trend\":{\"type\":\"array\",\"maxItems\":60,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000},\"description\":\"recent values, oldest first\"}},\"required\":[\"component\",\"label\",\"value\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "as0ExLPdNFIuNLwMPHJeOXerzZ0Sskfz",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"CourseKpiTile\", \"label\": \"Algebra I\", \"value\": \"84\", \"change\": \"+3 this term\", \"trend\": [79, 80, 81, 82, 83, 84]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "as0ExLPdNFIuNLwMPHJeOXerzZ0Sskfz",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the Algebra I tile — average grade 84, up 3 points this term."
+    }
+   ]
+  },
+  {
+   "id": "t11",
+   "prompt": "Where are our three warehouses? Put them on a map: Reno (39.53, -119.81), Dallas (32.78, -96.80) and Atlanta (33.75, -84.39).",
+   "intended": "WarehouseMapCard",
+   "used": [
+    "TripMap"
+   ],
+   "valid": true,
+   "right": false,
+   "refusal": "",
+   "turns": 2,
+   "ms": 11278,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here are your three warehouses on the map — Reno, Dallas, and Atlanta.",
+   "last_step": "stop prompt=8323 cached=4150 gen=17",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Where are our three warehouses? Put them on a map: Reno (39.53, -119.81), Dallas (32.78, -96.80) and Atlanta (33.75, -84.39)."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "sLS7VOHx2I46cCw1FsQTfggyLhh4LGZr",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"TripMap\", \"area\": \"United States\", \"stops\": [{\"name\": \"Reno\", \"note\": \"Warehouse\", \"lat\": 39.53, \"lon\": -119.81}, {\"name\": \"Dallas\", \"note\": \"Warehouse\", \"lat\": 32.78, \"lon\": -96.8}, {\"name\": \"Atlanta\", \"note\": \"Warehouse\", \"lat\": 33.75, \"lon\": -84.39}], \"height\": 420}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "sLS7VOHx2I46cCw1FsQTfggyLhh4LGZr",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here are your three warehouses on the map — Reno, Dallas, and Atlanta."
+    }
+   ]
+  },
+  {
+   "id": "t12",
+   "prompt": "Show a dial of how full my home battery is: 64 percent, about 8.3 of 13 kWh.",
+   "intended": "BatteryGauge",
+   "used": [
+    "Card",
+    "VStack",
+    "BatteryGauge",
+    "HStack",
+    "KpiView"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 5,
+   "ms": 35888,
+   "render_calls": 2,
+   "describe_calls": 2,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's your home battery dial — 64% charged, with 8.3 of 13 kWh stored.",
+   "last_step": "stop prompt=11507 cached=5742 gen=26",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show a dial of how full my home battery is: 64 percent, about 8.3 of 13 kWh."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "qOIfnlkBXTLPxkuWSOgpsyicgg4ral0L",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charged to 64%\", \"tone\": \"plain\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"Gauge\", \"value\": 64, \"label\": \"Charge\", \"figure\": \"8.3 / 13 kWh\", \"tone\": \"good\"}, {\"component\": \"HStack\", \"gap\": \"m\", \"children\": [{\"component\": \"KpiView\", \"label\": \"Stored\", \"value\": \"8.3 kWh\", \"note\": \"of 13 kWh capacity\", \"tone\": \"plain\"}, {\"component\": \"KpiView\", \"label\": \"Remaining\", \"value\": \"4.7 kWh\", \"note\": \"36% to full\", \"tone\": \"plain\"}]}]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "qOIfnlkBXTLPxkuWSOgpsyicgg4ral0L",
+     "content": "{\"error\":\"refused: unknown component \\\"Gauge\\\" at /ui/children/0/children/0 (the catalog: Card, VStack, HStack, Grid, Tabs, Divider, Spacer, Disclosure, Text, Paragraph, Markdown, CodeBlock, Chip, Alert, Skeleton, Table, DataGrid, ChartView, Sparkline, KpiView, Meter, ProgressBar, Timeline, MapView, TripMap, WordCard, Breadcrumbs, Picture, Sight, Iso, LiveTiles, Icon, Button, TextField, TextArea, Toggle, Checkbox, Dropdown, Slider, Segmented, Radio, DatePicker, Confirm, CampaignGauge, GardenKpiTile, EmployeeSettingToggle, ExamMapCard, LoanChecklist, BudgetKpiTile, EnergyTimeline, ReviewBreadcrumb, PortfolioTimeline, RecipeTrendChart, RepairSettingToggle, PatientActionBar, OrderTable, HotelProgressCard, RepairScoreCard, HotelBreadcrumb, TenantNotesPanel and 940 more (describe_components finds them))\"}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "oQr0yCZC7jy0eQZ9pbbHn9EmMkI8eQKJ",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"query\":\"gauge dial percentage\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "oQr0yCZC7jy0eQZ9pbbHn9EmMkI8eQKJ",
+     "content": "{\"count\":1000,\"found\":[{\"name\":\"CampaignGauge\",\"about\":\"a gauge showing how full or how far a marketing campaign's click-through rate is, 0 to 100, with a figure\"},{\"name\":\"InspectionGauge\",\"about\":\"a gauge showing how full or how far a safety inspection's issues found is, 0 to 100, with a figure\"},{\"name\":\"CropGauge\",\"about\":\"a gauge showing how full or how far a crop's yield per hectare is, 0 to 100, with a figure\"},{\"name\":\"ContractGauge\",\"about\":\"a gauge showing how full or how far a contract's contract value is, 0 to 100, with a figure\"},{\"name\":\"LeaseGauge\",\"about\":\"a gauge showing how full or how far a lease's monthly rent is, 0 to 100, with a figure\"},{\"name\":\"PodcastGauge\",\"about\":\"a gauge showing how full or how far a podcast episode's downloads is, 0 to 100, with a figure\"},{\"name\":\"BatteryGauge\",\"about\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\"},{\"name\":\"InvoiceGauge\",\"about\":\"a gauge showing how full or how far an invoice's amount due is, 0 to 100, with a figure\"},{\"name\":\"ExpenseGauge\",\"about\":\"a gauge showing how full or how far an expense claim's amount claimed is, 0 to 100, with a figure\"},{\"name\":\"InventoryGauge\",\"about\":\"a gauge showing how full or how far an inventory count's items counted is, 0 to 100, with a figure\"},{\"name\":\"InsuranceGauge\",\"about\":\"a gauge showing how full or how far an insurance claim's claim amount is, 0 to 100, with a figure\"},{\"name\":\"ServerGauge\",\"about\":\"a gauge showing how full or how far a server's CPU load is, 0 to 100, with a figure\"},{\"name\":\"SensorGauge\",\"about\":\"a gauge showing how full or how far a sensor's latest reading is, 0 to 100, with a figure\"},{\"name\":\"VideoGauge\",\"about\":\"a gauge showing how full or how far a video's views is, 0 to 100, with a figure\"},{\"name\":\"HarvestGauge\",\"about\":\"a gauge showing how full or how far a harvest's tonnes picked is, 0 to 100, with a figure\"},{\"name\":\"VehicleGauge\",\"about\":\"a gauge showing how full or how far a vehicle's mileage is, 0 to 100, with a figure\"},{\"name\":\"GrantGauge\",\"about\":\"a gauge showing how full or how far a grant's amount awarded is, 0 to 100, with a figure\"},{\"name\":\"RecipeGauge\",\"about\":\"a gauge showing how full or how far a recipe's calories is, 0 to 100, with a figure\"},{\"name\":\"DeploymentGauge\",\"about\":\"a gauge showing how full or how far a deployment's error rate is, 0 to 100, with a figure\"},{\"name\":\"LoanGauge\",\"about\":\"a gauge showing how full or how far a loan's balance owed is, 0 to 100, with a figure\"},{\"name\":\"ProductionGauge\",\"about\":\"a gauge showing how full or how far a production batch's units made is, 0 to 100, with a figure\"},{\"name\":\"BudgetGauge\",\"about\":\"a gauge showing how full or how far a budget's amount left is, 0 to 100, with a figure\"},{\"name\":\"EmployeeGauge\",\"about\":\"a gauge showing how full or how far an employee's days of leave left is, 0 to 100, with a figure\"},{\"name\":\"AirGauge\",\"about\":\"a gauge showing how full or how far air quality's particles per cubic metre is, 0 to 100, with a figure\"},{\"name\":\"ParcelGauge\",\"about\":\"a gauge showing how full or how far a parcel's weight is, 0 to 100, with a figure\"}],\"more\":12}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "UqTlJ800CYUby3fsM3ETrBlVQ9w6pAzK",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"BatteryGauge\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "UqTlJ800CYUby3fsM3ETrBlVQ9w6pAzK",
+     "content": "{\"count\":1000,\"components\":{\"BatteryGauge\":{\"type\":\"object\",\"description\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\",\"properties\":{\"component\":{\"const\":\"BatteryGauge\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"percent\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"figure\":{\"type\":\"string\",\"maxLength\":60,\"description\":\"the number in words, e.g. 72 of 100\"}},\"required\":[\"component\",\"label\",\"percent\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "LyDO0H8sGEVtUDb9p5UwMnwtSh6BUWya",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charged to 64%\", \"tone\": \"plain\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"BatteryGauge\", \"label\": \"Charge level\", \"percent\": 64, \"figure\": \"8.3 of 13 kWh\"}, {\"component\": \"HStack\", \"gap\": \"m\", \"children\": [{\"component\": \"KpiView\", \"label\": \"Stored\", \"value\": \"8.3 kWh\", \"note\": \"of 13 kWh capacity\", \"tone\": \"plain\"}, {\"component\": \"KpiView\", \"label\": \"Remaining\", \"value\": \"4.7 kWh\", \"note\": \"36% to full\", \"tone\": \"plain\"}]}]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "LyDO0H8sGEVtUDb9p5UwMnwtSh6BUWya",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's your home battery dial — 64% charged, with 8.3 of 13 kWh stored."
+    }
+   ]
+  },
+  {
+   "id": "t13",
+   "prompt": "List my open support tickets in a table: #311 printer jammed (high), #312 VPN down (urgent), #315 new laptop (low).",
+   "intended": "TicketTable",
+   "used": [
+    "Card",
+    "Table"
+   ],
+   "valid": true,
+   "right": false,
+   "refusal": "",
+   "turns": 2,
+   "ms": 9750,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here are your 3 open tickets, with #312 (VPN down) flagged as urgent.",
+   "last_step": "stop prompt=8213 cached=4095 gen=22",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "List my open support tickets in a table: #311 printer jammed (high), #312 VPN down (urgent), #315 new laptop (low)."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "6lyVvstPnilVyWO9qTcZfUnILo2qU8kr",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Open Support Tickets\", \"subtitle\": \"3 open\", \"children\": [{\"component\": \"Table\", \"columns\": [\"ID\", \"Issue\", \"Priority\"], \"rows\": [[\"#311\", \"Printer jammed\", \"High\"], [\"#312\", \"VPN down\", \"Urgent\"], [\"#315\", \"New laptop\", \"Low\"]]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "6lyVvstPnilVyWO9qTcZfUnILo2qU8kr",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here are your 3 open tickets, with #312 (VPN down) flagged as urgent."
+    }
+   ]
+  },
+  {
+   "id": "t14",
+   "prompt": "Compare how many seats each of our four concerts sold, side by side: Lisbon 8,200, Porto 6,900, Madrid 11,400, Seville 5,300.",
+   "intended": "ConcertComparisonChart",
+   "used": [
+    "ConcertComparisonChart"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 4,
+   "ms": 14057,
+   "render_calls": 1,
+   "describe_calls": 2,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the side-by-side comparison — Madrid leads with 11,400 seats sold, while Seville trails at 5,300.",
+   "last_step": "stop prompt=10007 cached=4992 gen=34",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Compare how many seats each of our four concerts sold, side by side: Lisbon 8,200, Porto 6,900, Madrid 11,400, Seville 5,300."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "vwl1mgvFk0xyUrzPxlfU7JX4CO6ryWGj",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"query\":\"concert comparison seats sold\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "vwl1mgvFk0xyUrzPxlfU7JX4CO6ryWGj",
+     "content": "{\"count\":1000,\"found\":[{\"name\":\"ConcertComparisonChart\",\"about\":\"bars comparing the seats sold of several concerts side by side, one bar each\"},{\"name\":\"ConcertGauge\",\"about\":\"a gauge showing how full or how far a concert's seats sold is, 0 to 100, with a figure\"},{\"name\":\"EventComparisonChart\",\"about\":\"bars comparing the tickets sold of several events side by side, one bar each\"},{\"name\":\"WeatherComparisonChart\",\"about\":\"bars comparing the temperature of several weathers side by side, one bar each\"},{\"name\":\"ConcertActionBar\",\"about\":\"a row of a concert's two main actions as buttons under a title\"},{\"name\":\"SubscriptionComparisonChart\",\"about\":\"bars comparing the monthly revenue of several subscriptions side by side, one bar each\"},{\"name\":\"ProductionComparisonChart\",\"about\":\"bars comparing the units made of several production batchs side by side, one bar each\"},{\"name\":\"BookingComparisonChart\",\"about\":\"bars comparing the booking value of several bookings side by side, one bar each\"},{\"name\":\"TimesheetComparisonChart\",\"about\":\"bars comparing the hours logged of several timesheets side by side, one bar each\"},{\"name\":\"ConcertApprovalCard\",\"about\":\"asks the user to approve or reject a concert, with the details and the button labels\"},{\"name\":\"AirComparisonChart\",\"about\":\"bars comparing the particles per cubic metre of several air qualitys side by side, one bar each\"},{\"name\":\"ConcertAlertBanner\",\"about\":\"a banner warning about a problem with a concert at the arena\"},{\"name\":\"RestaurantFilterPicker\",\"about\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\"},{\"name\":\"TenantComparisonChart\",\"about\":\"bars comparing the rent owed of several tenants side by side, one bar each\"},{\"name\":\"VehicleComparisonChart\",\"about\":\"bars comparing the mileage of several vehicles side by side, one bar each\"},{\"name\":\"RecipeComparisonChart\",\"about\":\"bars comparing the calories of several recipes side by side, one bar each\"},{\"name\":\"CampaignComparisonChart\",\"about\":\"bars comparing the click-through rate of several marketing campaigns side by side, one bar each\"},{\"name\":\"ContractComparisonChart\",\"about\":\"bars comparing the contract value of several contracts side by side, one bar each\"},{\"name\":\"SprintComparisonChart\",\"about\":\"bars comparing the story points of several sprints side by side, one bar each\"},{\"name\":\"IncidentComparisonChart\",\"about\":\"bars comparing the minutes of downtime of several incidents side by side, one bar each\"},{\"name\":\"VideoComparisonChart\",\"about\":\"bars comparing the views of several videos side by side, one bar each\"},{\"name\":\"LoanComparisonChart\",\"about\":\"bars comparing the balance owed of several loans side by side, one bar each\"},{\"name\":\"ExamComparisonChart\",\"about\":\"bars comparing the average score of several exams side by side, one bar each\"},{\"name\":\"VendorComparisonChart\",\"about\":\"bars comparing the amount spent of several vendors side by side, one bar each\"},{\"name\":\"OrderComparisonChart\",\"about\":\"bars comparing the order total of several orders side by side, one bar each\"}],\"more\":33}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "P3eDzyvQP0nU3DIU11omfxAg5hTdzST4",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"ConcertComparisonChart\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "P3eDzyvQP0nU3DIU11omfxAg5hTdzST4",
+     "content": "{\"count\":1000,\"components\":{\"ConcertComparisonChart\":{\"type\":\"object\",\"description\":\"bars comparing the seats sold of several concerts side by side, one bar each\",\"properties\":{\"component\":{\"const\":\"ConcertComparisonChart\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"names\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":30,\"items\":{\"type\":\"string\",\"maxLength\":100},\"description\":\"one per bar\"},\"values\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000}}},\"required\":[\"component\",\"title\",\"names\",\"values\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "cIq5PI5FiQfKWlu7crneaTxpdVgIJGrx",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"ConcertComparisonChart\", \"title\": \"Seats Sold by Concert\", \"names\": [\"Lisbon\", \"Porto\", \"Madrid\", \"Seville\"], \"values\": [8200, 6900, 11400, 5300]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "cIq5PI5FiQfKWlu7crneaTxpdVgIJGrx",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the side-by-side comparison — Madrid leads with 11,400 seats sold, while Seville trails at 5,300."
+    }
+   ]
+  },
+  {
+   "id": "t15",
+   "prompt": "How did the average exam score move over the last five terms? It went 71, 74, 70, 78, 81.",
+   "intended": "ExamTrendChart",
+   "used": [
+    "Card",
+    "ChartView",
+    "KpiView"
+   ],
+   "valid": true,
+   "right": false,
+   "refusal": "",
+   "turns": 2,
+   "ms": 15538,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "The average dipped in Term 3 but climbed steadily after, ending at 81 — up 10 points from Term 1.",
+   "last_step": "stop prompt=8385 cached=4181 gen=29",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "How did the average exam score move over the last five terms? It went 71, 74, 70, 78, 81."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "xrNNNZRzrzmE4OqYrCe1DnBbI1A1kGV6",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Average exam score by term\", \"subtitle\": \"Last five terms\", \"children\": [{\"component\": \"ChartView\", \"kind\": \"line\", \"title\": \"Average score\", \"labels\": [\"Term 1\", \"Term 2\", \"Term 3\", \"Term 4\", \"Term 5\"], \"values\": [71, 74, 70, 78, 81], \"value_name\": \"Average score\", \"height\": 260}, {\"component\": \"KpiView\", \"label\": \"Latest term\", \"value\": \"81\", \"note\": \"+10 vs Term 1\", \"tone\": \"good\", \"spark\": [71, 74, 70, 78, 81]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "xrNNNZRzrzmE4OqYrCe1DnBbI1A1kGV6",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "The average dipped in Term 3 but climbed steadily after, ending at 81 — up 10 points from Term 1."
+    }
+   ]
+  },
+  {
+   "id": "t16",
+   "prompt": "Show the way the delivery driver is coming: from the kitchen at (40.7128, -74.0060) to my flat at (40.7306, -73.9866).",
+   "intended": "DeliveryRouteMap",
+   "used": [
+    "Card",
+    "TripMap"
+   ],
+   "valid": true,
+   "right": false,
+   "refusal": "",
+   "turns": 2,
+   "ms": 11670,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the driver's route from the kitchen to your flat.",
+   "last_step": "stop prompt=8329 cached=4153 gen=14",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show the way the delivery driver is coming: from the kitchen at (40.7128, -74.0060) to my flat at (40.7306, -73.9866)."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "eWD04IvlzPZc8yxtg8bWRt8hsUTnWiVt",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Delivery driver on the way\", \"subtitle\": \"From the kitchen to your flat\", \"children\": [{\"component\": \"TripMap\", \"area\": \"New York City\", \"stops\": [{\"name\": \"Kitchen\", \"note\": \"Pickup\", \"lat\": 40.7128, \"lon\": -74.006}, {\"name\": \"Your flat\", \"note\": \"Drop-off\", \"lat\": 40.7306, \"lon\": -73.9866}], \"height\": 320}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "eWD04IvlzPZc8yxtg8bWRt8hsUTnWiVt",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the driver's route from the kitchen to your flat."
+    }
+   ]
+  },
+  {
+   "id": "t17",
+   "prompt": "Just tag my electric car's charging session as Charging: a little status label is enough.",
+   "intended": "ChargingStatusBadge",
+   "used": [
+    "ChargingStatusBadge"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 3,
+   "ms": 6847,
+   "render_calls": 1,
+   "describe_calls": 1,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Tagged — your car is marked as Charging.",
+   "last_step": "stop prompt=8359 cached=4168 gen=11",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Just tag my electric car's charging session as Charging: a little status label is enough."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "t88x02XeRjMK1EOzlNIrIPBWGZWTfSrK",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"ChargingStatusBadge\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "t88x02XeRjMK1EOzlNIrIPBWGZWTfSrK",
+     "content": "{\"count\":1000,\"components\":{\"ChargingStatusBadge\":{\"type\":\"object\",\"description\":\"a small coloured pill with an electric-car charge's current status (plugged in, charging, full, unplugged)\",\"properties\":{\"component\":{\"const\":\"ChargingStatusBadge\"},\"status\":{\"type\":\"string\",\"maxLength\":40},\"hue\":{\"type\":\"number\",\"minimum\":0,\"maximum\":6,\"description\":\"0 quiet, 1-6 the data colours\"}},\"required\":[\"component\",\"status\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "NHjr5hDeTLdG3Gd2Y9aGzzclzletETr8",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"ChargingStatusBadge\", \"status\": \"Charging\", \"hue\": 2}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "NHjr5hDeTLdG3Gd2Y9aGzzclzletETr8",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Tagged — your car is marked as Charging."
+    }
+   ]
+  },
+  {
+   "id": "t18",
+   "prompt": "Let me filter the restaurant's tables by where they are: reserved, seated, ordered or paid.",
+   "intended": "RestaurantFilterPicker",
+   "used": [
+    "Card",
+    "VStack",
+    "RestaurantFilterPicker",
+    "RestaurantProgressCard"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 4,
+   "ms": 25972,
+   "render_calls": 1,
+   "describe_calls": 2,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the table list with a stage filter — tap Reserved, Seated, Ordered or Paid to show only tables at that point.",
+   "last_step": "stop prompt=11563 cached=5770 gen=28",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Let me filter the restaurant's tables by where they are: reserved, seated, ordered or paid."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "8tfJn6j1bX40jyzzzpVaiclUTKl3ZMk0",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"query\":\"restaurant table status filter\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "8tfJn6j1bX40jyzzzpVaiclUTKl3ZMk0",
+     "content": "{\"count\":1000,\"found\":[{\"name\":\"RestaurantFilterPicker\",\"about\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\"},{\"name\":\"RestaurantTimeline\",\"about\":\"A restaurant table's stages top to bottom (reserved, seated, ordered, paid), each with its status and a detail line\"},{\"name\":\"RestaurantActionBar\",\"about\":\"a row of a restaurant table's two main actions as buttons under a title\"},{\"name\":\"RestaurantRouteMap\",\"about\":\"the route a restaurant table travels, drawn as a line on a map with its start and end\"},{\"name\":\"RestaurantTrendChart\",\"about\":\"a restaurant table's bill total over time as a line chart, one point per period\"},{\"name\":\"RestaurantNotesPanel\",\"about\":\"free-form notes about a restaurant table in formatted text (headings, lists, bold)\"},{\"name\":\"RestaurantSparkline\",\"about\":\"a tiny inline line of a restaurant table's recent bill total readings with a label\"},{\"name\":\"RestaurantProgressCard\",\"about\":\"how far along a restaurant table is, as a progress bar under a title with the current stage\"},{\"name\":\"RestaurantDashboard\",\"about\":\"three of a restaurant table's key numbers side by side in one row of tiles\"},{\"name\":\"RestaurantComparisonChart\",\"about\":\"bars comparing the bill total of several restaurant tables side by side, one bar each\"},{\"name\":\"RestaurantChecklist\",\"about\":\"a checklist of the things to do for a restaurant table, each ticked done or pending\"},{\"name\":\"Chip\",\"about\":\"a small pill: a tag, a status\"},{\"name\":\"Table\",\"about\":\"rows of cells under column titles\"},{\"name\":\"Timeline\",\"about\":\"steps top to bottom, each with its status\"},{\"name\":\"EnergyTimeline\",\"about\":\"Energy use's stages top to bottom (metered, billed, paid, compared), each with its status and a detail line\"},{\"name\":\"PortfolioTimeline\",\"about\":\"An investment portfolio's stages top to bottom (funded, invested, rebalanced, withdrawn), each with its status and a detail line\"},{\"name\":\"OrderTable\",\"about\":\"a table listing orders, one row each, under column titles you choose\"},{\"name\":\"DriverStatusBadge\",\"about\":\"a small coloured pill with a driver's current status (on shift, driving, break, off duty)\"},{\"name\":\"TrafficSchedule\",\"about\":\"road traffic's upcoming slots as a when / what / where table\"},{\"name\":\"ExpenseTimeline\",\"about\":\"An expense claim's stages top to bottom (submitted, reviewed, approved, reimbursed), each with its status and a detail line\"},{\"name\":\"DeploymentTable\",\"about\":\"a table listing deployments, one row each, under column titles you choose\"},{\"name\":\"WarehouseTimeline\",\"about\":\"A warehouse's stages top to bottom (received, put away, picked, dispatched), each with its status and a detail line\"},{\"name\":\"SolarSummary\",\"about\":\"a one-card summary of a solar array: the kilowatts produced in big type, a note, and a short table of the parts\"},{\"name\":\"EmployeeSummary\",\"about\":\"a one-card summary of an employee: the days of leave left in big type, a note, and a short table of the parts\"},{\"name\":\"CourseTimeline\",\"about\":\"A course's stages top to bottom (enrolled, in progress, assessed, completed), each with its status and a detail line\"}],\"more\":201}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "CXXmGu9GKQU0QJItwQrUhmboZVPvqwtx",
+       "type": "function",
+       "function": {
+        "name": "describe_components",
+        "arguments": "{\"names\":[\"RestaurantFilterPicker\", \"RestaurantTimeline\", \"RestaurantDashboard\", \"RestaurantProgressCard\", \"RestaurantActionBar\"]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "CXXmGu9GKQU0QJItwQrUhmboZVPvqwtx",
+     "content": "{\"count\":1000,\"components\":{\"RestaurantFilterPicker\":{\"type\":\"object\",\"description\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\",\"properties\":{\"component\":{\"const\":\"RestaurantFilterPicker\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"options\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":8,\"items\":{\"type\":\"string\",\"maxLength\":100}},\"bind\":{\"type\":\"string\",\"pattern\":\"^(/[A-Za-z0-9_][A-Za-z0-9_-]{0,39}){1,6}$\",\"description\":\"a JSON pointer into the shared state (\\\"/form/name\\\"): the value shown, and where edits go\"}},\"required\":[\"component\",\"options\",\"bind\"],\"additionalProperties\":false},\"RestaurantTimeline\":{\"type\":\"object\",\"description\":\"A restaurant table's stages top to bottom (reserved, seated, ordered, paid), each with its status and a detail line\",\"properties\":{\"component\":{\"const\":\"RestaurantTimeline\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"steps\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"maxLength\":200},\"status\":{\"enum\":[\"pending\",\"running\",\"done\",\"failed\",\"cancelled\"]},\"detail\":{\"type\":\"string\",\"maxLength\":300}},\"required\":[\"label\"],\"additionalProperties\":false},\"description\":\"the stages in order\"}},\"required\":[\"component\",\"title\",\"steps\"],\"additionalProperties\":false},\"RestaurantDashboard\":{\"type\":\"object\",\"description\":\"three of a restaurant table's key numbers side by side in one row of tiles\",\"properties\":{\"component\":{\"const\":\"RestaurantDashboard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"first_label\":{\"type\":\"string\",\"maxLength\":60},\"first_value\":{\"type\":\"string\",\"maxLength\":30},\"second_label\":{\"type\":\"string\",\"maxLength\":60},\"second_value\":{\"type\":\"string\",\"maxLength\":30},\"third_label\":{\"type\":\"string\",\"maxLength\":60},\"third_value\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\",\"first_label\",\"first_value\",\"second_label\",\"second_value\",\"third_label\",\"third_value\"],\"additionalProperties\":false},\"RestaurantProgressCard\":{\"type\":\"object\",\"description\":\"how far along a restaurant table is, as a progress bar under a title with the current stage\",\"properties\":{\"component\":{\"const\":\"RestaurantProgressCard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"percent\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"stage\":{\"type\":\"string\",\"maxLength\":80,\"description\":\"one of: reserved, seated, ordered, paid\"}},\"required\":[\"component\",\"title\",\"percent\"],\"additionalProperties\":false},\"RestaurantActionBar\":{\"type\":\"object\",\"description\":\"a row of a restaurant table's two main actions as buttons under a title\",\"properties\":{\"component\":{\"const\":\"RestaurantActionBar\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"primary\":{\"type\":\"string\",\"maxLength\":40},\"primary_action\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]{0,39}$\",\"description\":\"a word reported back to the agent (the render_ui tool's result) when used\"},\"secondary\":{\"type\":\"string\",\"maxLength\":40},\"secondary_action\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]{0,39}$\",\"description\":\"a word reported back to the agent (the render_ui tool's result) when used\"}},\"required\":[\"component\",\"title\",\"primary\",\"primary_action\"],\"additionalProperties\":false}},\"unknown\":[]}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "wPkGl0asNKs5qI1jojMj66Fgmk9sIaHc",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Tables\", \"subtitle\": \"Filter by where each table is in its evening\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Stage\", \"options\": [\"All\", \"Reserved\", \"Seated\", \"Ordered\", \"Paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 4 · Party of 2\", \"percent\": 25, \"stage\": \"reserved\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 7 · Party of 4\", \"percent\": 50, \"stage\": \"seated\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 12 · Party of 6\", \"percent\": 75, \"stage\": \"ordered\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 2 · Party of 3\", \"percent\": 100, \"stage\": \"paid\"}]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "wPkGl0asNKs5qI1jojMj66Fgmk9sIaHc",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the table list with a stage filter — tap Reserved, Seated, Ordered or Paid to show only tables at that point."
+    }
+   ]
+  },
+  {
+   "id": "t19",
+   "prompt": "What does the word ephemeral mean?",
+   "intended": "WordCard",
+   "used": [
+    "WordCard"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 2,
+   "ms": 11261,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's the word card for \"ephemeral\" — it means something that lasts only a very short time, from the Greek for \"lasting a day.\"",
+   "last_step": "stop prompt=8191 cached=4084 gen=33",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "What does the word ephemeral mean?"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "SYoE6MvI53MjyXBXhPI7Xbkmh26OxStb",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"WordCard\", \"word\": \"ephemeral\", \"sounds\": \"ih-FEM-er-əl\", \"part_of_speech\": \"adjective\", \"meaning\": \"Lasting for a very short time; fleeting or transient.\", \"example\": \"The beauty of the cherry blossoms is ephemeral, lasting only a few days each spring.\", \"origin\": \"From the Greek ephemeros, meaning 'lasting a day', from epi- 'upon' + hemera 'day'.\"}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "SYoE6MvI53MjyXBXhPI7Xbkmh26OxStb",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's the word card for \"ephemeral\" — it means something that lasts only a very short time, from the Greek for \"lasting a day.\""
+    }
+   ]
+  },
+  {
+   "id": "t20",
+   "prompt": "Show me this Python so I can copy it: def add(a, b): return a + b",
+   "intended": "CodeBlock",
+   "used": [
+    "CodeBlock"
+   ],
+   "valid": true,
+   "right": true,
+   "refusal": "",
+   "turns": 2,
+   "ms": 4953,
+   "render_calls": 1,
+   "describe_calls": 0,
+   "last_result": "{\"shown\":true}",
+   "final_text": "Here's your Python function, ready to copy.",
+   "last_step": "stop prompt=8061 cached=4019 gen=11",
+   "error": "",
+   "reply": [
+    {
+     "role": "user",
+     "content": "Show me this Python so I can copy it: def add(a, b): return a + b"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "Y9W5OD4JWHAQAP9IiYOQOSvIEOyASarj",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"CodeBlock\", \"code\": \"def add(a, b):\\n    return a + b\", \"language\": \"python\"}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "Y9W5OD4JWHAQAP9IiYOQOSvIEOyASarj",
+     "content": "{\"shown\":true}"
+    },
+    {
+     "role": "assistant",
+     "content": "Here's your Python function, ready to copy."
+    }
+   ]
+  }
+ ],
+ "baseline_48": {
+  "what": "the same 20 tasks on the small catalog: genui's 43 built-ins (a Catalog always holds them) + the 17 intended app components = 60 components, 36 KB of schema: under genui.INLINE_SCHEMA_BYTES, so every prop goes inline and no describe_components. Not 48 components: the built-ins can't be left out (20 intended + 40 others).",
+  "components": 60,
+  "own": 17,
+  "names_only": false,
+  "tools_bytes": 7540,
+  "render_ui_schema_bytes": 37253,
+  "tools_sent": [
+   {
+    "type": "function",
+    "function": {
+     "name": "render_ui",
+     "description": "Show a card on the screen, built only from these components (data, never code). The user sees it; do not read it aloud. Arguments: {\"ui\": a component}; a component is {\"component\": Name, ...its props}; Card, VStack, HStack, Grid and Tabs hold \"children\": [components]. Components (* = required):\nThe app's own components, made for its data and screens: when one fits what the person asks for, use it rather than building the same thing from the general components further down.\nInvoiceStatusBadge(status*:text, hue:number 0..6) -- a small coloured pill with an invoice's current status (drafted, sent, viewed, paid)\nRestaurantFilterPicker(label:text, options*:[text], bind*:state path) -- a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\nBatteryGauge(label*:text, percent*:number 0..100, figure:text) -- a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\nTicketTable(title*:text, columns*:[text], rows*:[[cell]]) -- a table listing support tickets, one row each, under column titles you choose\nHiringDashboard(title*:text, first_label*:text, first_value*:text, second_label*:text, second_value*:text, third_label*:text, third_value*:text) -- three of a hiring pipeline's key numbers side by side in one row of tiles\nWarehouseMapCard(title*:text, places*:[{lat,lon,label}]) -- a warehouse's places on a small map: named pins for each warehouse\nDeploymentApprovalCard(title*:text, details:text, approve_label:text, reject_label:text) -- asks the user to approve or reject a deployment, with the details and the button labels\nConcertComparisonChart(title*:text, names*:[text], values*:[number]) -- bars comparing the seats sold of several concerts side by side, one bar each\nDeliveryRouteMap(title*:text, route*:[[lat,lon]]) -- the route a food delivery travels, drawn as a line on a map with its start and end\nPayrollTimeline(title*:text, steps*:[{label,status,detail}]) -- A payroll run's stages top to bottom (draft, approved, paid, filed), each with its status and a detail line\nSolarTrendChart(title*:text, periods*:[text], values*:[number]) -- a solar array's kilowatts produced over time as a line chart, one point per period\nParcelRouteMap(title*:text, route*:[[lat,lon]]) -- the route a parcel travels, drawn as a line on a map with its start and end\nLibrarySchedule(title*:text, rows*:[[cell]]) -- a library loan's upcoming slots as a when / what / where table\nExamTrendChart(title*:text, periods*:[text], values*:[number]) -- an exam's average score over time as a line chart, one point per period\nChargingStatusBadge(status*:text, hue:number 0..6) -- a small coloured pill with an electric-car charge's current status (plugged in, charging, full, unplugged)\nCourseKpiTile(label*:text, value*:text, change:text, trend:[number]) -- a tile with a course's grade as a headline number, its change and a small trend line\nPatientAlertBanner(title*:text, message*:text, level:info|warn) -- a banner warning about a problem with a patient at the clinic\nGeneral components:\nCard(title:text, subtitle:text, tone:plain|good|warn, children:[component])\nVStack(gap:xs|s|m|l, children:[component])\nHStack(gap:xs|s|m|l, children:[component])\nGrid(columns*:number 1..6, children:[component])\nTabs(tabs*:[text], children:[component])\nDivider(axis:horizontal|vertical)\nSpacer()\nDisclosure(title*:text, open:bool, children:[component])\nText(text*:text, style:body|title|headline|caption, tone:plain|accent|good|warn|strong)\nParagraph(text*:text)\nMarkdown(text*:text)\nCodeBlock(code*:text, language:text)\nChip(text*:text, hue:number 0..6)\nAlert(title:text, text*:text, tone:info|warn)\nSkeleton(lines:number 1..12)\nTable(columns*:[text], rows*:[[cell]])\nDataGrid(columns:[text], rows:[[cell]], dataset:word, title:text, height:number 120..800)\nChartView(kind:bar|line, title:text, labels:[text], values:[number], value_name:text, money:bool, dataset:word, group_by:text, value:text, combine:sum|average|count, top:number 1..50, height:number 140..600)\nSparkline(values:[number], bind:state path, label:text)\nKpiView(label*:text, value*:text, note:text, tone:plain|good|warn, spark:[number], accent:bool)\nMeter(label*:text, value*:number 0..100, figure:text)\nProgressBar(value*:number 0..100, label:text)\nTimeline(steps*:[{label,status,detail}])\nMapView(route:[[lat,lon]], places:[{lat,lon,label,kind}], height:number 160..600)\nTripMap(area:text, stops*:[{name,note,lat,lon}], height:number 200..700) -- a trip, a route or places to go on a real map (tiles from the web): the stops numbered in the order visited, joined by a line, fitted to the card. Each stop is a part named by its name that the voice can point at (the map flies there). lat/lon are your best guesses; a geocoder checks them. The show_map tool builds this card for you.\nWordCard(word*:text, sounds:text, part_of_speech:text, meaning*:text, example:text, origin:text) -- a word explained as a card: the word printed big, how it sounds, its part of speech, its meaning and one example with the word in it, and where it comes from. The voice can point at its parts by name: word, sounds, meaning, example, origin. Use it whenever someone asks what a word means.\nBreadcrumbs(items*:[text], action:word)\nPicture(name*:word, caption:text, height:number 80..600)\nSight(name*:word, boxes*:[{label,x0,y0,x1,y1}], caption:text, height:number 80..600)\nIso(title:text, blocks*:[{label,kind,id}], links:[{from,to,label}], steps*:[{block,text}], height:number 160..600)\nLiveTiles(title:text, tiles*:[{id,kind,tint,icon,head,faces:[{big,sub}],why,actions:[text],big,charm}], height:number 240..900) -- live tiles: what matters now as tiles on a 4x3 grid, most important first (the first is the large tile; big: true makes one extra large). Each tile has an id (one lower-case word), a head, one or more faces ({big, sub}: the tile turns between them), a tint (a name: the theme's palette says what it looks like), an icon (a Lucide name: car, cloud, cloud-rain, list-todo, calendar, gift, camera, timer, plane, home, trophy, utensils, backpack), a charm for an occasion (bag, pennant, hat, umbrella, tag, turkey or pin), and on a large tile a why line and up to 2 actions. kind centre is on the grid; passive (quiet: weather, birthdays) and live (ticking: timers, scores) sit beside it. Each tile is a part the voice can point at by its head. The tiles tool promotes, adds or removes a tile, or changes a face, without sending them all again.\nIcon(name*:text, size:number 12..64)\nButton(label*:text, action*:word, style:plain|prominent|destructive, icon:text, disabled:bool)\nTextField(placeholder:text, label:text, bind*:state path)\nTextArea(placeholder:text, label:text, bind*:state path, height:number 60..400)\nToggle(label*:text, bind*:state path)\nCheckbox(label*:text, bind*:state path)\nDropdown(options*:[text], label:text, bind*:state path, action:word)\nSlider(label:text, bind*:state path, min:number -1000000..1000000, max:number -1000000..1000000, step:number 1..1000000)\nSegmented(options*:[text], label:text, bind*:state path, action:word)\nRadio(options*:[text], label:text, bind*:state path, action:word)\nDatePicker(label:text, bind*:state path)\nConfirm(title*:text, text:text, approve:text, reject:text, danger:bool)\n",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ui": {
+        "type": "object",
+        "description": "one component, with its children inside"
+       }
+      },
+      "required": [
+       "ui"
+      ]
+     }
+    }
+   }
+  ],
+  "valid": 20,
+  "right": 20,
+  "tasks": [
+   {
+    "id": "t01",
+    "prompt": "Show the PayrollTimeline for the March payroll run: draft and approved are done, paid is running, filed is pending.",
+    "intended": "PayrollTimeline",
+    "used": [
+     "Card",
+     "PayrollTimeline"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 15723,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the March payroll run — draft and approved are done, paid is currently running, and filed is still pending.",
+    "last_step": "stop prompt=5089 cached=2533 gen=25",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show the PayrollTimeline for the March payroll run: draft and approved are done, paid is running, filed is pending."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "840zfdi3e36XUVG4Qa4cZMh4pojqOoo5",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"March Payroll Run\", \"children\": [{\"component\": \"PayrollTimeline\", \"title\": \"March Payroll\", \"steps\": [{\"label\": \"Draft\", \"status\": \"done\", \"detail\": \"Payroll draft created and reviewed\"}, {\"label\": \"Approved\", \"status\": \"done\", \"detail\": \"Approved by finance on Mar 28\"}, {\"label\": \"Paid\", \"status\": \"running\", \"detail\": \"Payments in progress — 84% complete\"}, {\"label\": \"Filed\", \"status\": \"pending\", \"detail\": \"Tax filings due Apr 2\"}]}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "840zfdi3e36XUVG4Qa4cZMh4pojqOoo5",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the March payroll run — draft and approved are done, paid is currently running, and filed is still pending."
+     }
+    ]
+   },
+   {
+    "id": "t02",
+    "prompt": "Open a ParcelRouteMap for parcel 88-1204 going from Leeds (53.80, -1.55) through Tadcaster (53.88, -1.26) to York (53.96, -1.08).",
+    "intended": "ParcelRouteMap",
+    "used": [
+     "ParcelRouteMap"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 8237,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the route for parcel 88-1204, from Leeds through Tadcaster to York.",
+    "last_step": "stop prompt=5019 cached=2498 gen=24",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Open a ParcelRouteMap for parcel 88-1204 going from Leeds (53.80, -1.55) through Tadcaster (53.88, -1.26) to York (53.96, -1.08)."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "kKZ7X6DS0vGKpw1mOIB6BjJhZLc7FxsF",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"ParcelRouteMap\", \"title\": \"Parcel 88-1204\", \"route\": [[53.8, -1.55], [53.88, -1.26], [53.96, -1.08]]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "kKZ7X6DS0vGKpw1mOIB6BjJhZLc7FxsF",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the route for parcel 88-1204, from Leeds through Tadcaster to York."
+     }
+    ]
+   },
+   {
+    "id": "t03",
+    "prompt": "Use the InvoiceStatusBadge to show that invoice 1042 is overdue.",
+    "intended": "InvoiceStatusBadge",
+    "used": [
+     "Card",
+     "InvoiceStatusBadge"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 6585,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's invoice 1042 flagged as overdue.",
+    "last_step": "stop prompt=4899 cached=2438 gen=13",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Use the InvoiceStatusBadge to show that invoice 1042 is overdue."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "MF1H9bFSYhEbXcsYpu5Fo9ZPG1QhFECc",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Invoice 1042\", \"subtitle\": \"Payment status\", \"children\": [{\"component\": \"InvoiceStatusBadge\", \"status\": \"overdue\", \"hue\": 0}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "MF1H9bFSYhEbXcsYpu5Fo9ZPG1QhFECc",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's invoice 1042 flagged as overdue."
+     }
+    ]
+   },
+   {
+    "id": "t04",
+    "prompt": "Show a SolarTrendChart of this week's daily production, Monday to Sunday: 18, 22, 9, 25, 27, 14 and 20 kilowatt-hours.",
+    "intended": "SolarTrendChart",
+    "used": [
+     "SolarTrendChart"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 8621,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's your solar array's production for the week, peaking at 27 kWh on Friday.",
+    "last_step": "stop prompt=5011 cached=2494 gen=22",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show a SolarTrendChart of this week's daily production, Monday to Sunday: 18, 22, 9, 25, 27, 14 and 20 kilowatt-hours."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "TNaFjrP0b81qrVBfnCTndRgc1uHipXtr",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"SolarTrendChart\", \"title\": \"This Week's Daily Production\", \"periods\": [\"Monday\", \"Tuesday\", \"Wednesday\", \"Thursday\", \"Friday\", \"Saturday\", \"Sunday\"], \"values\": [18, 22, 9, 25, 27, 14, 20]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "TNaFjrP0b81qrVBfnCTndRgc1uHipXtr",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's your solar array's production for the week, peaking at 27 kWh on Friday."
+     }
+    ]
+   },
+   {
+    "id": "t05",
+    "prompt": "Put the LibrarySchedule on screen: book club on Tuesday at 6 pm in room 2, story time on Saturday at 10 am in the children's corner.",
+    "intended": "LibrarySchedule",
+    "used": [
+     "LibrarySchedule"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 7184,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the library schedule with your book club and story time slots.",
+    "last_step": "stop prompt=4955 cached=2466 gen=15",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Put the LibrarySchedule on screen: book club on Tuesday at 6 pm in room 2, story time on Saturday at 10 am in the children's corner."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "6YICheImGmA7oixd5g48qpw4xBcProGV",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"LibrarySchedule\", \"title\": \"Upcoming Library Slots\", \"rows\": [[\"Tuesday, 6:00 PM\", \"Book Club\", \"Room 2\"], [\"Saturday, 10:00 AM\", \"Story Time\", \"Children's Corner\"]]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "6YICheImGmA7oixd5g48qpw4xBcProGV",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the library schedule with your book club and story time slots."
+     }
+    ]
+   },
+   {
+    "id": "t06",
+    "prompt": "Show the DeploymentApprovalCard so I can approve releasing version 2.4.1 to production.",
+    "intended": "DeploymentApprovalCard",
+    "used": [
+     "DeploymentApprovalCard"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 9528,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the approval card for releasing v2.4.1 to production.",
+    "last_step": "stop prompt=4993 cached=2485 gen=17",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show the DeploymentApprovalCard so I can approve releasing version 2.4.1 to production."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "gIDiwjUAwVOrqUafXSrKRufkyy3EZpks",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"DeploymentApprovalCard\", \"title\": \"Release v2.4.1 to Production\", \"details\": \"Version 2.4.1 — 14 commits since v2.4.0. All 312 tests passing, build #4821 green. Target: production cluster (us-east-1). Rollback plan ready.\", \"approve_label\": \"Approve Release\", \"reject_label\": \"Reject\"}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "gIDiwjUAwVOrqUafXSrKRufkyy3EZpks",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the approval card for releasing v2.4.1 to production."
+     }
+    ]
+   },
+   {
+    "id": "t07",
+    "prompt": "Show a HiringDashboard: 12 open roles, 340 applicants, 9 offers out.",
+    "intended": "HiringDashboard",
+    "used": [
+     "HiringDashboard"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 8178,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's your hiring dashboard with 12 open roles, 340 applicants, and 9 offers out.",
+    "last_step": "stop prompt=4939 cached=2458 gen=25",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show a HiringDashboard: 12 open roles, 340 applicants, 9 offers out."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "sSYpANi3aJ8gd93mWJjEdxnpepk3YUMZ",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"HiringDashboard\", \"title\": \"Hiring Pipeline\", \"first_label\": \"Open Roles\", \"first_value\": \"12\", \"second_label\": \"Applicants\", \"second_value\": \"340\", \"third_label\": \"Offers Out\", \"third_value\": \"9\"}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "sSYpANi3aJ8gd93mWJjEdxnpepk3YUMZ",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's your hiring dashboard with 12 open roles, 340 applicants, and 9 offers out."
+     }
+    ]
+   },
+   {
+    "id": "t08",
+    "prompt": "Show the PatientAlertBanner: the patient in room 4 has a heart rate of 132, someone should check now.",
+    "intended": "PatientAlertBanner",
+    "used": [
+     "PatientAlertBanner"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 7301,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the alert for the patient in room 4 with a heart rate of 132.",
+    "last_step": "stop prompt=4927 cached=2452 gen=22",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show the PatientAlertBanner: the patient in room 4 has a heart rate of 132, someone should check now."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "AdkOhlbKc3f8Fvf3AGGeoSjafRhdVw1p",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"PatientAlertBanner\", \"title\": \"Room 4 — Heart Rate Alert\", \"message\": \"Patient in room 4 has a heart rate of 132 bpm. Someone should check on them now.\", \"level\": \"warn\"}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "AdkOhlbKc3f8Fvf3AGGeoSjafRhdVw1p",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the alert for the patient in room 4 with a heart rate of 132."
+     }
+    ]
+   },
+   {
+    "id": "t09",
+    "prompt": "Before you delete the archive folder, ask me with a Confirm card.",
+    "intended": "Confirm",
+    "used": [
+     "Confirm"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 7131,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the confirmation — tap Delete to remove the archive folder, or Cancel to keep it.",
+    "last_step": "stop prompt=4901 cached=2439 gen=20",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Before you delete the archive folder, ask me with a Confirm card."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "zjXhaEghLYK18F3EUJItAwYQ4cWWBHNs",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Confirm\", \"title\": \"Delete archive folder?\", \"text\": \"This will permanently delete the archive folder and everything inside it. This action cannot be undone.\", \"approve\": \"Delete\", \"reject\": \"Cancel\", \"danger\": true}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "zjXhaEghLYK18F3EUJItAwYQ4cWWBHNs",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the confirmation — tap Delete to remove the archive folder, or Cancel to keep it."
+     }
+    ]
+   },
+   {
+    "id": "t10",
+    "prompt": "Show a CourseKpiTile for Algebra I: average grade 84, up 3 points this term.",
+    "intended": "CourseKpiTile",
+    "used": [
+     "CourseKpiTile"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 7582,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the Algebra I tile — average grade 84, up 3 points this term.",
+    "last_step": "stop prompt=4931 cached=2454 gen=21",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show a CourseKpiTile for Algebra I: average grade 84, up 3 points this term."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "lhgll5WmMJYpvvOd9FYpfkgIFrdmBpPQ",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"CourseKpiTile\", \"label\": \"Algebra I\", \"value\": \"84\", \"change\": \"+3 this term\", \"trend\": [79, 80, 81, 82, 83, 84]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "lhgll5WmMJYpvvOd9FYpfkgIFrdmBpPQ",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the Algebra I tile — average grade 84, up 3 points this term."
+     }
+    ]
+   },
+   {
+    "id": "t11",
+    "prompt": "Where are our three warehouses? Put them on a map: Reno (39.53, -119.81), Dallas (32.78, -96.80) and Atlanta (33.75, -84.39).",
+    "intended": "WarehouseMapCard",
+    "used": [
+     "WarehouseMapCard"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 10012,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here are your three warehouses — Reno, Dallas and Atlanta — pinned on the map.",
+    "last_step": "stop prompt=5083 cached=2530 gen=18",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Where are our three warehouses? Put them on a map: Reno (39.53, -119.81), Dallas (32.78, -96.80) and Atlanta (33.75, -84.39)."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "VL8DhTf6RLPzEQfxd7sh9D1F5ECiEFbV",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"WarehouseMapCard\", \"title\": \"Our Warehouses\", \"places\": [{\"lat\": 39.53, \"lon\": -119.81, \"label\": \"Reno\"}, {\"lat\": 32.78, \"lon\": -96.8, \"label\": \"Dallas\"}, {\"lat\": 33.75, \"lon\": -84.39, \"label\": \"Atlanta\"}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "VL8DhTf6RLPzEQfxd7sh9D1F5ECiEFbV",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here are your three warehouses — Reno, Dallas and Atlanta — pinned on the map."
+     }
+    ]
+   },
+   {
+    "id": "t12",
+    "prompt": "Show a dial of how full my home battery is: 64 percent, about 8.3 of 13 kWh.",
+    "intended": "BatteryGauge",
+    "used": [
+     "Card",
+     "BatteryGauge"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 7577,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Your home battery is at 64%, about 8.3 of 13 kWh.",
+    "last_step": "stop prompt=4939 cached=2458 gen=21",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show a dial of how full my home battery is: 64 percent, about 8.3 of 13 kWh."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "wSH1Nu1HB5fdIJ3pjWjKPWNhXwQVlr1f",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charge level\", \"children\": [{\"component\": \"BatteryGauge\", \"label\": \"Home battery\", \"percent\": 64, \"figure\": \"8.3 / 13 kWh\"}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "wSH1Nu1HB5fdIJ3pjWjKPWNhXwQVlr1f",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Your home battery is at 64%, about 8.3 of 13 kWh."
+     }
+    ]
+   },
+   {
+    "id": "t13",
+    "prompt": "List my open support tickets in a table: #311 printer jammed (high), #312 VPN down (urgent), #315 new laptop (low).",
+    "intended": "TicketTable",
+    "used": [
+     "Card",
+     "TicketTable"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 10131,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here are your three open tickets, with #312 (VPN down) flagged as urgent.",
+    "last_step": "stop prompt=5037 cached=2507 gen=21",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "List my open support tickets in a table: #311 printer jammed (high), #312 VPN down (urgent), #315 new laptop (low)."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "ui7fLnBbvcbeuRCUN1MED6Zj6cSi8Str",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Open Support Tickets\", \"subtitle\": \"3 tickets\", \"children\": [{\"component\": \"TicketTable\", \"title\": \"Open Support Tickets\", \"columns\": [\"ID\", \"Issue\", \"Priority\"], \"rows\": [[\"#311\", \"Printer jammed\", \"High\"], [\"#312\", \"VPN down\", \"Urgent\"], [\"#315\", \"New laptop\", \"Low\"]]}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "ui7fLnBbvcbeuRCUN1MED6Zj6cSi8Str",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here are your three open tickets, with #312 (VPN down) flagged as urgent."
+     }
+    ]
+   },
+   {
+    "id": "t14",
+    "prompt": "Compare how many seats each of our four concerts sold, side by side: Lisbon 8,200, Porto 6,900, Madrid 11,400, Seville 5,300.",
+    "intended": "ConcertComparisonChart",
+    "used": [
+     "ConcertComparisonChart"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 8741,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the side-by-side comparison — Madrid leads with 11,400 seats, while Seville trails at 5,300.",
+    "last_step": "stop prompt=4995 cached=2486 gen=33",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Compare how many seats each of our four concerts sold, side by side: Lisbon 8,200, Porto 6,900, Madrid 11,400, Seville 5,300."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "o56hHIzikXo3daBrnEibunzWJbBOnsw7",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"ConcertComparisonChart\", \"title\": \"Seats sold by concert\", \"names\": [\"Lisbon\", \"Porto\", \"Madrid\", \"Seville\"], \"values\": [8200, 6900, 11400, 5300]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "o56hHIzikXo3daBrnEibunzWJbBOnsw7",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the side-by-side comparison — Madrid leads with 11,400 seats, while Seville trails at 5,300."
+     }
+    ]
+   },
+   {
+    "id": "t15",
+    "prompt": "How did the average exam score move over the last five terms? It went 71, 74, 70, 78, 81.",
+    "intended": "ExamTrendChart",
+    "used": [
+     "Card",
+     "ExamTrendChart"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 10499,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "The average dipped in term 3, then climbed steadily to 81 by term 5 — a net gain of 10 points.",
+    "last_step": "stop prompt=5027 cached=2502 gen=30",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "How did the average exam score move over the last five terms? It went 71, 74, 70, 78, 81."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "RnCiQzVao8rDmIi1aDExANIugrLsihX6",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Average exam score\", \"subtitle\": \"Last five terms\", \"children\": [{\"component\": \"ExamTrendChart\", \"title\": \"Average exam score\", \"periods\": [\"Term 1\", \"Term 2\", \"Term 3\", \"Term 4\", \"Term 5\"], \"values\": [71, 74, 70, 78, 81]}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "RnCiQzVao8rDmIi1aDExANIugrLsihX6",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "The average dipped in term 3, then climbed steadily to 81 by term 5 — a net gain of 10 points."
+     }
+    ]
+   },
+   {
+    "id": "t16",
+    "prompt": "Show the way the delivery driver is coming: from the kitchen at (40.7128, -74.0060) to my flat at (40.7306, -73.9866).",
+    "intended": "DeliveryRouteMap",
+    "used": [
+     "Card",
+     "DeliveryRouteMap"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 10041,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the driver's route from the kitchen to your flat.",
+    "last_step": "stop prompt=5081 cached=2529 gen=14",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show the way the delivery driver is coming: from the kitchen at (40.7128, -74.0060) to my flat at (40.7306, -73.9866)."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "ewi31QO1Obnd700V73QsBWrGBtfZ282o",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Your delivery is on the way\", \"subtitle\": \"From the kitchen to your flat\", \"children\": [{\"component\": \"DeliveryRouteMap\", \"title\": \"Delivery route\", \"route\": [[40.7128, -74.006], [40.7217, -74.0013], [40.7306, -73.9866]]}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "ewi31QO1Obnd700V73QsBWrGBtfZ282o",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the driver's route from the kitchen to your flat."
+     }
+    ]
+   },
+   {
+    "id": "t17",
+    "prompt": "Just tag my electric car's charging session as Charging: a little status label is enough.",
+    "intended": "ChargingStatusBadge",
+    "used": [
+     "ChargingStatusBadge"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 4337,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Tagged your session as Charging.",
+    "last_step": "stop prompt=4847 cached=2412 gen=8",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Just tag my electric car's charging session as Charging: a little status label is enough."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "c25vA76hdivKBIGtJHniLq78vy8JpKFg",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"ChargingStatusBadge\", \"status\": \"Charging\", \"hue\": 2}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c25vA76hdivKBIGtJHniLq78vy8JpKFg",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Tagged your session as Charging."
+     }
+    ]
+   },
+   {
+    "id": "t18",
+    "prompt": "Let me filter the restaurant's tables by where they are: reserved, seated, ordered or paid.",
+    "intended": "RestaurantFilterPicker",
+    "used": [
+     "Card",
+     "RestaurantFilterPicker",
+     "Table"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 16870,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the table list with a stage filter — tap reserved, seated, ordered or paid to narrow it down.",
+    "last_step": "stop prompt=5203 cached=2590 gen=24",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Let me filter the restaurant's tables by where they are: reserved, seated, ordered or paid."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "Uqp8ihhJZmedw7tb2IvFoSjymf9tbyGe",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Restaurant tables\", \"subtitle\": \"Pick a stage to see only those tables\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Table stage\", \"options\": [\"reserved\", \"seated\", \"ordered\", \"paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"Table\", \"columns\": [\"Table\", \"Stage\", \"Party\", \"Since\"], \"rows\": [[\"T1\", \"reserved\", \"2\", \"18:02\"], [\"T2\", \"seated\", \"4\", \"18:10\"], [\"T3\", \"ordered\", \"3\", \"17:55\"], [\"T4\", \"paid\", \"2\", \"17:30\"], [\"T5\", \"seated\", \"6\", \"18:15\"], [\"T6\", \"reserved\", \"4\", \"18:20\"]]}]}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "Uqp8ihhJZmedw7tb2IvFoSjymf9tbyGe",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the table list with a stage filter — tap reserved, seated, ordered or paid to narrow it down."
+     }
+    ]
+   },
+   {
+    "id": "t19",
+    "prompt": "What does the word ephemeral mean?",
+    "intended": "WordCard",
+    "used": [
+     "WordCard"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 10914,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's the word card for **ephemeral** — it means lasting only a very short time, from the Greek for \"lasting a day.\"",
+    "last_step": "stop prompt=4985 cached=2481 gen=31",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "What does the word ephemeral mean?"
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "xIZx3e8Qop9QmxDddhiKvfbcGbjv29mL",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"WordCard\", \"word\": \"ephemeral\", \"sounds\": \"ih-FEM-er-əl\", \"part_of_speech\": \"adjective\", \"meaning\": \"Lasting for a very short time; fleeting or transient.\", \"example\": \"The ephemeral beauty of cherry blossoms makes them so beloved.\", \"origin\": \"From Greek ephēmeros, 'lasting a day', from epi 'upon' + hēmera 'day'.\"}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "xIZx3e8Qop9QmxDddhiKvfbcGbjv29mL",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's the word card for **ephemeral** — it means lasting only a very short time, from the Greek for \"lasting a day.\""
+     }
+    ]
+   },
+   {
+    "id": "t20",
+    "prompt": "Show me this Python so I can copy it: def add(a, b): return a + b",
+    "intended": "CodeBlock",
+    "used": [
+     "CodeBlock"
+    ],
+    "valid": true,
+    "right": true,
+    "refusal": "",
+    "turns": 2,
+    "ms": 5068,
+    "render_calls": 1,
+    "describe_calls": 0,
+    "last_result": "{\"shown\":true}",
+    "final_text": "Here's your Python function, ready to copy.",
+    "last_step": "stop prompt=4867 cached=2422 gen=11",
+    "error": "",
+    "reply": [
+     {
+      "role": "user",
+      "content": "Show me this Python so I can copy it: def add(a, b): return a + b"
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "WYlkNsytR9mcpk2AZm9H4QI7w4jVOg9a",
+        "type": "function",
+        "function": {
+         "name": "render_ui",
+         "arguments": "{\"ui\":{\"component\": \"CodeBlock\", \"code\": \"def add(a, b):\\n    return a + b\", \"language\": \"python\"}}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "WYlkNsytR9mcpk2AZm9H4QI7w4jVOg9a",
+      "content": "{\"shown\":true}"
+     },
+     {
+      "role": "assistant",
+      "content": "Here's your Python function, ready to copy."
+     }
+    ]
+   }
+  ]
+ },
+ "history": [
+  {
+   "written": "2026-12-08T09:35 (run 1)",
+   "source_hash": "54a5dab7965195b2",
+   "valid": 20,
+   "right": 13,
+   "note": "run 1: framework as on the continuation's base (no C4 change). Its record was refused at the end (the source hash moved during the run: other agents' edits), so these numbers come from its log and its replies were not kept.",
+   "tasks": [
+    {
+     "id": "t01",
+     "used": [
+      "Card",
+      "PayrollTimeline"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t02",
+     "used": [
+      "Card",
+      "ParcelRouteMap"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t03",
+     "used": [
+      "Card",
+      "InvoiceStatusBadge"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t04",
+     "used": [
+      "Card",
+      "SolarTrendChart"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t05",
+     "used": [
+      "LibrarySchedule"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t06",
+     "used": [
+      "DeploymentApprovalCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t07",
+     "used": [
+      "HiringDashboard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t08",
+     "used": [
+      "PatientAlertBanner"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t09",
+     "used": [
+      "Confirm"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t10",
+     "used": [
+      "CourseKpiTile"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t11",
+     "used": [
+      "Card",
+      "TripMap"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t12",
+     "used": [
+      "Card",
+      "VStack",
+      "Meter",
+      "HStack",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t13",
+     "used": [
+      "Card",
+      "Table"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t14",
+     "used": [
+      "Card",
+      "ChartView",
+      "Grid",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t15",
+     "used": [
+      "Card",
+      "ChartView",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t16",
+     "used": [
+      "Card",
+      "TripMap"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t17",
+     "used": [
+      "Chip"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 3,
+     "describe_calls": null
+    },
+    {
+     "id": "t18",
+     "used": [
+      "Card",
+      "VStack",
+      "RestaurantFilterPicker",
+      "RestaurantDashboard",
+      "Table"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 4,
+     "describe_calls": null
+    },
+    {
+     "id": "t19",
+     "used": [
+      "WordCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": null
+    },
+    {
+     "id": "t20",
+     "used": [
+      "Card",
+      "CodeBlock"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": null
+    }
+   ],
+   "baseline_48": {
+    "valid": 20,
+    "right": 19
+   }
+  }
+ ]
+}

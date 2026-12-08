@@ -8,7 +8,7 @@ from mojoui.boardlook import board_web_css
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 
-from mojoui.view import View, BUTTON, DROPDOWN, IMAGE, SEGMENTED, RADIO, TABS, ALERT, LAZYLIST, CANVAS, PARAGRAPH
+from mojoui.view import View, BUTTON, BUTTON_DISABLED, DROPDOWN, IMAGE, SEGMENTED, RADIO, TABS, ALERT, LAZYLIST, CANVAS, PARAGRAPH
 from mojoui.paragraph import link_href
 from mojoui.a11y import explicit_name
 from mojoui.diff import Diff, SET_SIZE, placed
@@ -316,7 +316,7 @@ def control_event(shown: View, node: Int, second: Bool, text: String, number: In
     var message = n.msg2 if second else n.msg
     if second and n.kind == BUTTON and n.msg2 == 0 and n.size != 0 and len(n.options) > 0:  # a button's other face (View.alternate)
         message = n.size
-    if message == 0:
+    if message == 0 or (n.kind == BUTTON and n.value == BUTTON_DISABLED):  # (a disabled button: nothing, whoever sent it, goal 106 C7)
         return Event(0, "", 0)
     var event_text = text
     if n.kind == DROPDOWN or n.kind == SEGMENTED or n.kind == RADIO or n.kind == TABS or n.kind == ALERT:
