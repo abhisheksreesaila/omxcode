@@ -278,22 +278,48 @@ def agenta2ui():
             "shot_rects": outline(s, {k: v for k, v in boxes.items() if k.count(":") == 1}, scale, "agenta2ui")}
 
 
-def thread_ids(scale):
-    return list(tags("thread:", scale))
+def thread_ids(scale, until=None):
+    """Every listed thread's id, the list scrolled through by real swipes: in portrait a long title wraps its row (as the
+    web's flex row does at a phone's width), and the list's height (agentchat: 44 dp a row) then shows about one row
+    on screen, the only views uiautomator reads. until: stop once a button with these words is on screen (to tap it)."""
+    seen = []
+    for k in range(8):
+        rows = tags("thread:", scale)
+        seen += [r for r in rows if r not in seen]
+        if until is not None and any(e.get("text", "") == until for e in walk(tree())):
+            break
+        if not rows or (k > 0 and list(rows) == last):
+            break
+        last = list(rows)
+        x, y, w, h = rows[last[-1]]  # (the lowest row shown: drag it up by its height, inside the list)
+        cx, top, bottom = round((x + w / 2) * scale), round((y + 4) * scale), round((y + h - 4) * scale)
+        ad.adb("shell", "input", "swipe", str(cx), str(bottom), str(cx), str(top), "600")
+        time.sleep(0.6)
+    return seen
+
+
+def header_rects(scale):
+    """The chat header's box (tag chat-header) and its Chats and New chat buttons' (found by their accessible names), in dp."""
+    found = {}
+    for e in walk(tree()):
+        d = e.get("content-desc", "")
+        if d in ("chat-header", "Chats", "New chat") and d not in found:
+            found[d] = box(e, scale)
+    return found
 
 
 def threads():
     """gui.py's m4 on Android: run 1 makes two threads, waits 2 s (the saves are jobs of milliseconds), and the process
     is ended (am force-stop: Android ends apps without a callback); run 2 is a new process on the same app data.
-    Landscape: on the portrait phone the chat header (title, the 280 dp Agent URL field) pushes its Chats and New chat
-    buttons past the screen's edge (mojoui.agentchat's header row doesn't wrap: a layout gap of its own, not threads').
+    Portrait: the chat header (title, the 280 dp Agent URL field, Chats, New chat) wraps onto more lines, as the web's
+    flex row does (MojoActivity.Stack, D-10740); the header's own boxes are recorded to show Chats and New chat on screen.
     The header's icon buttons are tapped by their accessible names (Chats, New chat), as a screen reader finds them: on
     Android an icon-only button's description is its label, not its tag (android_drive, D-9408)."""
     import agui_agent
     build("agentcustom")
     with agui_agent.Server(scenario="threads", record=True) as srv:
         url = reverse(srv)
-        pkg, scale, p1 = started("agentcustom", clear=True, landscape=True)
+        pkg, scale, p1 = started("agentcustom", clear=True)
         act(f"type:Agent URL={url};type:Message=Hello there;tap:Send;pause:3000;tap:New chat;"
             f"type:Message=Budget for three days in Lisbon;tap:Send;pause:4000;tap:Chats", scale)
         ids1 = thread_ids(scale)
@@ -302,15 +328,18 @@ def threads():
         no_crash("threads run 1")
         time.sleep(2)
         ad.adb("shell", "am", "force-stop", pkg)
-        pkg, scale, p2 = started("agentcustom", clear=False, landscape=True)
+        pkg, scale, p2 = started("agentcustom", clear=False)
         act("pause:1500;tap:Chats", scale)
         ids2 = thread_ids(scale)
         act("tap:Chats", scale)
         said2 = words("chat-transcript")
         boxes, s = tags("own:", scale), shot("threads")
+        header, size = header_rects(scale), screen_dp(scale)
         other = ""
         try:
-            act("tap:Chats;tap:Hello there;pause:1000", scale)
+            act("tap:Chats", scale)
+            thread_ids(scale, until="Hello there")
+            act("tap:Hello there;pause:1000", scale)
             other = words("chat-transcript") or ""
         except Exception as e:
             other = f"(couldn't open it: {e})"
@@ -330,11 +359,14 @@ def threads():
         problems.append(f"the other thread, opened from the list after the restart, reads {other!r}")
     if p1 == p2:
         problems.append(f"the app wasn't relaunched (pid {p1} both times)")
+    for b in ("Chats", "New chat"):  # (in portrait: the header row wraps rather than push them past the screen's edge)
+        if b not in header or not inside(header[b], size):
+            problems.append(f"the header's {b} button isn't on the {size} dp screen: {header.get(b)}")
     return {"same_transcript": not problems, "problems": problems,
             "before": {"threads": ids1, "transcript": said1, "pid": p1},
             "after_restart": {"threads": ids2, "transcript": said2, "pid": p2, "other_thread": other},
-            "run_thread_ids": sent, "runs": len(inputs), "own_rects_dp": boxes, "shot": s,
-            "ended_by": "am force-stop 2 s after the last step (a new process after)", "orientation": "landscape",
+            "run_thread_ids": sent, "runs": len(inputs), "own_rects_dp": boxes, "header_rects_dp": header, "screen_dp": size, "shot": s,
+            "ended_by": "am force-stop 2 s after the last step (a new process after)", "orientation": "portrait",
             "sqlite": sqlite_reachable("agentcustom")}
 
 

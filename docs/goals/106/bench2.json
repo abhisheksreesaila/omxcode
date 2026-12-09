@@ -224,58 +224,58 @@
   ],
   "agent": "the scripted agent (scripts/agui_agent.py, the same recorded bench stream)",
   "copilotkit_runtime": "bench/copilotkit2/server.mjs on the Mac (pixi's node), app built there",
-  "written": "2026-12-08 19:03:42",
+  "written": "2026-12-09 02:06:55",
   "runners": {
    "omxcode-appkit": {
-    "first_ui_ms": 142.289,
-    "last_event_ms": 142.29,
+    "first_ui_ms": 47.247,
+    "last_event_ms": 114.052,
     "frames_over_16ms": 1,
-    "worst_ms": 90.941,
-    "peak_mb": 131,
+    "worst_ms": 59.889,
+    "peak_mb": 133,
     "burst": {
-     "first_ui_ms": 142.289,
-     "last_event_ms": 142.29,
+     "first_ui_ms": 47.247,
+     "last_event_ms": 114.052,
      "frames_over_16ms": 1,
-     "worst_ms": 90.941,
-     "peak_mb": 131,
+     "worst_ms": 59.889,
+     "peak_mb": 133,
      "samples": [
       {
-       "first_ui_ms": 142.289,
-       "last_event_ms": 142.29,
+       "first_ui_ms": 47.247,
+       "last_event_ms": 110.491,
        "frames_over_16ms": 1,
-       "worst_ms": 92.706,
-       "peak_mb": 131,
-       "lead_ms": 44.909,
-       "turns": 2,
-       "load": 5.44,
-       "window_pt": [
-        1100,
-        900
-       ]
-      },
-      {
-       "first_ui_ms": 141.0,
-       "last_event_ms": 141.001,
-       "frames_over_16ms": 1,
-       "worst_ms": 90.941,
+       "worst_ms": 59.147,
        "peak_mb": 132,
-       "lead_ms": 45.004,
-       "turns": 2,
-       "load": 2.9,
+       "lead_ms": 23.05,
+       "turns": 8,
+       "load": 2.95,
        "window_pt": [
         1100,
         900
        ]
       },
       {
-       "first_ui_ms": 143.116,
-       "last_event_ms": 143.117,
+       "first_ui_ms": 50.98,
+       "last_event_ms": 115.77,
+       "frames_over_16ms": 2,
+       "worst_ms": 59.889,
+       "peak_mb": 133,
+       "lead_ms": 22.353,
+       "turns": 8,
+       "load": 2.92,
+       "window_pt": [
+        1100,
+        900
+       ]
+      },
+      {
+       "first_ui_ms": 44.221,
+       "last_event_ms": 114.052,
        "frames_over_16ms": 1,
-       "worst_ms": 89.146,
-       "peak_mb": 131,
-       "lead_ms": 49.089,
-       "turns": 2,
-       "load": 2.61,
+       "worst_ms": 65.782,
+       "peak_mb": 133,
+       "lead_ms": 24.102,
+       "turns": 4,
+       "load": 2.86,
        "window_pt": [
         1100,
         900
@@ -284,48 +284,48 @@
      ]
     },
     "paced": {
-     "first_ui_ms": 2012.601,
-     "last_event_ms": 12191.878,
-     "frames_over_16ms": 47,
-     "worst_ms": 78.393,
-     "peak_mb": 447,
+     "first_ui_ms": 2014.285,
+     "last_event_ms": 12121.928,
+     "frames_over_16ms": 5,
+     "worst_ms": 25.69,
+     "peak_mb": 145,
      "samples": [
       {
-       "first_ui_ms": 2012.601,
-       "last_event_ms": 12156.847,
-       "frames_over_16ms": 47,
-       "worst_ms": 77.677,
-       "peak_mb": 447,
-       "lead_ms": 43.552,
-       "turns": 4695,
-       "load": 2.51,
+       "first_ui_ms": 2014.7,
+       "last_event_ms": 12104.108,
+       "frames_over_16ms": 4,
+       "worst_ms": 25.69,
+       "peak_mb": 145,
+       "lead_ms": 25.948,
+       "turns": 5649,
+       "load": 2.87,
        "window_pt": [
         1100,
         900
        ]
       },
       {
-       "first_ui_ms": 2009.056,
-       "last_event_ms": 12191.878,
-       "frames_over_16ms": 47,
-       "worst_ms": 78.393,
-       "peak_mb": 445,
-       "lead_ms": 47.581,
-       "turns": 4656,
-       "load": 2.98,
+       "first_ui_ms": 2012.302,
+       "last_event_ms": 12141.017,
+       "frames_over_16ms": 6,
+       "worst_ms": 26.027,
+       "peak_mb": 145,
+       "lead_ms": 26.281,
+       "turns": 5668,
+       "load": 2.92,
        "window_pt": [
         1100,
         900
        ]
       },
       {
-       "first_ui_ms": 2029.086,
-       "last_event_ms": 12198.124,
-       "frames_over_16ms": 46,
-       "worst_ms": 80.544,
-       "peak_mb": 448,
-       "lead_ms": 40.516,
-       "turns": 4690,
+       "first_ui_ms": 2014.285,
+       "last_event_ms": 12121.928,
+       "frames_over_16ms": 5,
+       "worst_ms": 24.764,
+       "peak_mb": 145,
+       "lead_ms": 23.763,
+       "turns": 5670,
        "load": 2.88,
        "window_pt": [
         1100,
@@ -336,153 +336,153 @@
     }
    },
    "omxcode-web": {
-    "first_ui_ms": 195.7,
-    "last_event_ms": 279.0,
+    "first_ui_ms": 194.9,
+    "last_event_ms": 277.5,
     "frames_over_16ms": 1,
     "worst_ms": 116.7,
     "peak_mb": 5.0,
     "burst": {
-     "first_ui_ms": 195.7,
-     "last_event_ms": 279.0,
+     "first_ui_ms": 194.9,
+     "last_event_ms": 277.5,
      "frames_over_16ms": 1,
      "worst_ms": 116.7,
      "peak_mb": 5.0,
      "samples": [
       {
-       "first_ui_ms": 251.8,
-       "last_event_ms": 318.5,
+       "first_ui_ms": 253.5,
+       "last_event_ms": 253.5,
        "frames_over_16ms": 1,
-       "worst_ms": 149.9,
-       "peak_mb": 5.0,
-       "load": 2.69
+       "worst_ms": 166.7,
+       "peak_mb": 4.3,
+       "load": 2.58
       },
       {
-       "first_ui_ms": 173.2,
-       "last_event_ms": 273.2,
-       "frames_over_16ms": 1,
-       "worst_ms": 100,
-       "peak_mb": 4.5,
-       "load": 2.63
-      },
-      {
-       "first_ui_ms": 195.7,
-       "last_event_ms": 279.0,
+       "first_ui_ms": 194.9,
+       "last_event_ms": 278.3,
        "frames_over_16ms": 1,
        "worst_ms": 116.7,
        "peak_mb": 5.0,
-       "load": 2.5
+       "load": 2.46
+      },
+      {
+       "first_ui_ms": 194.2,
+       "last_event_ms": 277.5,
+       "frames_over_16ms": 1,
+       "worst_ms": 116.7,
+       "peak_mb": 5.1,
+       "load": 2.34
       }
      ]
     },
     "paced": {
-     "first_ui_ms": 1806.5,
-     "last_event_ms": 10293.3,
+     "first_ui_ms": 1806.7,
+     "last_event_ms": 10273.0,
      "frames_over_16ms": 1,
      "worst_ms": 116.7,
      "peak_mb": 7.4,
      "samples": [
       {
-       "first_ui_ms": 1827.0,
-       "last_event_ms": 10393.4,
+       "first_ui_ms": 1823.8,
+       "last_event_ms": 10290.1,
        "frames_over_16ms": 1,
        "worst_ms": 116.7,
-       "peak_mb": 7.3,
-       "load": 2.99
-      },
-      {
-       "first_ui_ms": 1806.5,
-       "last_event_ms": 10189.5,
-       "frames_over_16ms": 1,
-       "worst_ms": 116.6,
-       "peak_mb": 7.4,
-       "load": 2.99
-      },
-      {
-       "first_ui_ms": 1793.7,
-       "last_event_ms": 10293.3,
-       "frames_over_16ms": 1,
-       "worst_ms": 116.7,
-       "peak_mb": 7.5,
+       "peak_mb": 7.6,
        "load": 2.94
+      },
+      {
+       "first_ui_ms": 1790.8,
+       "last_event_ms": 10157.1,
+       "frames_over_16ms": 1,
+       "worst_ms": 100,
+       "peak_mb": 7.4,
+       "load": 2.37
+      },
+      {
+       "first_ui_ms": 1806.7,
+       "last_event_ms": 10273.0,
+       "frames_over_16ms": 1,
+       "worst_ms": 116.7,
+       "peak_mb": 7.2,
+       "load": 2.38
       }
      ]
     }
    },
    "copilotkit": {
-    "first_ui_ms": 66.1,
-    "last_event_ms": 212.2,
+    "first_ui_ms": 70.8,
+    "last_event_ms": 137.4,
     "frames_over_16ms": 1,
-    "worst_ms": 116.7,
-    "peak_mb": 15.7,
+    "worst_ms": 66.6,
+    "peak_mb": 15.1,
     "burst": {
-     "first_ui_ms": 66.1,
-     "last_event_ms": 212.2,
+     "first_ui_ms": 70.8,
+     "last_event_ms": 137.4,
      "frames_over_16ms": 1,
-     "worst_ms": 116.7,
-     "peak_mb": 15.7,
+     "worst_ms": 66.6,
+     "peak_mb": 15.1,
      "samples": [
       {
-       "first_ui_ms": 76.0,
-       "last_event_ms": 292.7,
+       "first_ui_ms": 70.8,
+       "last_event_ms": 137.4,
        "frames_over_16ms": 1,
-       "worst_ms": 200,
-       "peak_mb": 16.5,
-       "load": 2.52
+       "worst_ms": 66.6,
+       "peak_mb": 15.1,
+       "load": 2.55
       },
       {
-       "first_ui_ms": 66.1,
-       "last_event_ms": 199.4,
+       "first_ui_ms": 78.6,
+       "last_event_ms": 111.9,
+       "frames_over_16ms": 1,
+       "worst_ms": 33.3,
+       "peak_mb": 15.5,
+       "load": 2.55
+      },
+      {
+       "first_ui_ms": 70.2,
+       "last_event_ms": 203.4,
        "frames_over_16ms": 1,
        "worst_ms": 116.6,
-       "peak_mb": 15.7,
-       "load": 2.52
-      },
-      {
-       "first_ui_ms": 62.2,
-       "last_event_ms": 212.2,
-       "frames_over_16ms": 2,
-       "worst_ms": 116.7,
-       "peak_mb": 15.6,
-       "load": 2.72
+       "peak_mb": 14.9,
+       "load": 2.67
       }
      ]
     },
     "paced": {
-     "first_ui_ms": 2043.6,
-     "last_event_ms": 12482.3,
+     "first_ui_ms": 2032.3,
+     "last_event_ms": 12450.8,
      "frames_over_16ms": 0,
      "worst_ms": 16.8,
-     "peak_mb": 26.4,
+     "peak_mb": 26.2,
      "samples": [
       {
-       "first_ui_ms": 2043.6,
-       "last_event_ms": 12493.2,
-       "frames_over_16ms": 0,
-       "worst_ms": 16.8,
-       "peak_mb": 26.4,
-       "load": 2.72
-      },
-      {
-       "first_ui_ms": 2032.7,
-       "last_event_ms": 12482.3,
-       "frames_over_16ms": 0,
-       "worst_ms": 16.8,
-       "peak_mb": 26.7,
-       "load": 2.75
-      },
-      {
-       "first_ui_ms": 2045.0,
-       "last_event_ms": 12461.2,
+       "first_ui_ms": 2051.3,
+       "last_event_ms": 12450.8,
        "frames_over_16ms": 0,
        "worst_ms": 16.8,
        "peak_mb": 25.9,
-       "load": 2.28
+       "load": 2.67
+      },
+      {
+       "first_ui_ms": 2029.2,
+       "last_event_ms": 12445.5,
+       "frames_over_16ms": 0,
+       "worst_ms": 16.8,
+       "peak_mb": 26.2,
+       "load": 2.22
+      },
+      {
+       "first_ui_ms": 2032.3,
+       "last_event_ms": 12498.5,
+       "frames_over_16ms": 0,
+       "worst_ms": 16.8,
+       "peak_mb": 26.3,
+       "load": 2.38
       }
      ]
     }
    }
   },
-  "source_hash": "87123bf724dc3729",
+  "source_hash": "6ac4d7641906d015",
   "rerun": "pixi run python scripts/agui_bench.py --mac",
   "shot_appkit": "bench-mac-appkit.png",
   "shot_appkit_paced": "bench-mac-appkit-paced.png",

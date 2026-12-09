@@ -380,29 +380,27 @@ What it says:
 
 ### On the Mac (Bhoomijas-MacBook-Pro.local · Apple M4 · macOS 27.2.1)
 
-Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written 2026-12-08 19:03:42 on the Mac, median of
+Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written 2026-12-09 02:06:55 on the Mac, median of
 3 runs). Everything ran on the Mac itself: the scripted agent (scripts/agui_agent.py, the same recorded bench stream); omxcode's AppKit build (its own window, 1100×900,
 timed by the host's `watch:` step, GTK's mirrored: run-loop turns over 16.7 ms, peak RSS from getrusage); the web host and
 CopilotKit 2.0.0-rc.68 (its runtime on the Mac's node) in the Mac's Google Chrome 158.0.8127.108, headless, driven by Playwright. Each
-run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen 2.3 to 5.4).
-AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "clicked"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took 40.5 to 49.1 ms); the browsers' at the click. The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
+run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen 2.2 to 3.0).
+AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "clicked"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took 22.4 to 26.3 ms); the browsers' at the click. The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
 
 | Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced | Peak memory |
 |---|---|---|---|---|---|
-| omxcode, native AppKit | 142 ms | 142 ms | 1 (worst 91 ms) | 47 (worst 78 ms) | 131 MB (process) |
-| omxcode, web host | 196 ms | 279 ms | 1 (worst 117 ms) | 1 (worst 117 ms) | 5 MB (JS heap) |
-| CopilotKit 2.0.0-rc.68 (React) | 66 ms | 212 ms | 1 (worst 117 ms) | 0 (worst 17 ms) | 16 MB (JS heap) |
+| omxcode, native AppKit | 47 ms | 114 ms | 1 (worst 60 ms) | 5 (worst 26 ms) | 133 MB (process) |
+| omxcode, web host | 195 ms | 278 ms | 1 (worst 117 ms) | 1 (worst 117 ms) | 5 MB (JS heap) |
+| CopilotKit 2.0.0-rc.68 (React) | 71 ms | 137 ms | 1 (worst 67 ms) | 0 (worst 17 ms) | 15 MB (JS heap) |
 
-- **Native AppKit**: final screen 1.5× sooner than CopilotKit (142 ms vs 212 ms); first UI 2.2× later (142 ms vs 66 ms).
-- **The web host**: final screen 1.3× later than CopilotKit (279 ms vs 212 ms).
-- **AppKit streams** (the Apple HTTP transport hands each SSE event on as didReceiveData: brings it, since goal 106's fix; proof: docs/goals/106/apple-stream.json): paced, its first UI at 2013 ms of a 12192 ms stream (CopilotKit 2044 ms).
+- **Native AppKit**: final screen 1.2× sooner than CopilotKit (114 ms vs 137 ms); first UI 1.5× sooner (47 ms vs 71 ms).
+- **The web host**: final screen 2.0× later than CopilotKit (278 ms vs 137 ms).
+- **AppKit streams** (the Apple HTTP transport hands each SSE event on as didReceiveData: brings it, since goal 106's fix; proof: docs/goals/106/apple-stream.json): paced, its first UI at 2014 ms of a 12122 ms stream (CopilotKit 2032 ms).
 - **AppKit's window kept its size** (1100 pt wide in every run, asked 1100): the host holds the window's content size above its rows' hugging (it had shrunk to 435 pt when the reply came, goal 106's fix).
-- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode AppKit** (66 ms vs 142 ms).
-- **Loss (Mac): omxcode AppKit drops more frames under a steady stream** (47 vs 0) (worst 78 ms). Cause, measured (MOJOUI_PROFILE on the M4, docs/goals/106/appkit-profile.txt): each slow turn is one whole-window rebuild, since the AppKit host has no partial rebuild: a new component (a change of the screen's shape) builds every view again, 20-75 ms per turn (views made 9-48 ms, fit_tables/fit_wraps 5-18 ms; the runtime's poll 0.5 ms, patches 0, AppKit's own layout and display 2.5 ms), ~194 times in the run. GTK keeps its widgets through Diff.partial (only new views built, only changed stacks re-laid); porting that to AppKit is the fix, not done yet.
-- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode web host** (66 ms vs 196 ms).
-- **Loss (Mac): CopilotKit 2.0.0-rc.68 reaches the final screen sooner than omxcode web host** (212 ms vs 279 ms).
+- **Loss (Mac): omxcode AppKit drops more frames under a steady stream** (5 vs 0) (worst 26 ms). Cause, measured (MOJOUI_PROFILE on the M4, after the partial rebuild, D-10716): every rebuild is now partial (only new views built, only changed stacks laid out again; before it, each new component rebuilt the whole window, 20-75 ms, docs/goals/106/appkit-profile.txt); the slow turns left, 17-25 ms, are a new KPI card's views made (5-12 ms: an NSTextField is ~40 us, a label with its role's font and ink 0.3-1.5 ms, a shaped chip's shadow layer ~1 ms) plus its labels' fit (0-8 ms), or AppKit's own layout and display after it (up to 17 ms, with the CPU canvases' redraw and the CGImage colour match they cost).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode web host** (71 ms vs 195 ms).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 reaches the final screen sooner than omxcode web host** (137 ms vs 278 ms).
 - **Loss (Mac): omxcode web host drops more frames under a steady stream** (1 vs 0).
-- **Loss (Mac): AppKit's process grows under a steady stream** (peak 447 MB paced vs 131 MB in a burst): the same whole-window rebuilds, whose replaced views aren't all let go before the run ends (unmeasured beyond the peak; the partial-rebuild port addresses both).
 
 ## Gallery (goal 48: scripted agents, our components, drawn natively)
 

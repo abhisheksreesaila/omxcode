@@ -657,7 +657,9 @@ struct AndroidHost[A: App](Movable):
     def params(mut self, parent: Node, n: Node, k: Int) -> Int:
         """LinearLayout.LayoutParams for child n of `parent` (k-th child): the child's layout settings."""
         var vertical = parent.kind != HSTACK
-        var upright = n.kind == DIVIDER and (n.value == DIVIDER_VERTICAL or not vertical)  # (a Divider in a row stands up on its own, as on every host)
+        # (a Divider in a row stands up on its own, as on every host, unless the app gave it a width: then it keeps that
+        # width lying down, as GTK's sized_width() check and AppKit's; Divider(vertical=True) stands up anywhere)
+        var upright = n.kind == DIVIDER and (n.value == DIVIDER_VERTICAL or (not vertical and not n.sized_width()))
         var w = WRAP
         var h = WRAP
         var weight = 0.0

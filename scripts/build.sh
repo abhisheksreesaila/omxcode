@@ -155,7 +155,7 @@ SQLITE_FLAGS=(-O2 -fPIC -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS3 -DSQLITE_ENAB
 SQLITE_LINK=(-shared -Wl,-soname,libsqlite3.so -Wl,-Bsymbolic -Wl,-z,max-page-size=16384 -Wl,--gc-sections)
 
 android_ndk() {  # the NDK's folder, or nothing
-  if [[ -n "${ANDROID_NDK_HOME:-}" && -d "$ANDROID_NDK_HOME/toolchains" ]]; then echo "$ANDROID_NDK_HOME"; return; fi
+  if [[ -n "${ANDROID_NDK_HOME:-}" && -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" ]]; then echo "$ANDROID_NDK_HOME"; return; fi
   local d best="" bestv=""  # (the newest version among complete NDKs: sorted by version, not by path)
   for d in /mnt/data/android-sdk-extra/ndk/* "${ANDROID_HOME:-$HOME/Android/Sdk}"/ndk/*; do
     [[ -d "$d/toolchains/llvm/prebuilt/linux-x86_64/bin" ]] || continue

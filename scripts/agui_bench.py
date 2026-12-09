@@ -330,12 +330,12 @@ def mac_section(m, ver):
         if r["frames_over_16ms"] > c["frames_over_16ms"]:
             loss.append(f"- **Loss (Mac): {n} drops more frames in a burst** ({r['frames_over_16ms']:.0f}, worst {r['worst_ms']:.0f} ms, vs {c['frames_over_16ms']:.0f}, worst {c['worst_ms']:.0f} ms).")
         if r["paced"]["frames_over_16ms"] > c["paced"]["frames_over_16ms"]:
-            why = (f" (worst {r['paced']['worst_ms']:.0f} ms). Cause, measured (MOJOUI_PROFILE on the M4, docs/goals/106/appkit-profile.txt): each "
-                   "slow turn is one whole-window rebuild, since the AppKit host has no partial rebuild: a new component (a change of the "
-                   "screen's shape) builds every view again, 20-75 ms per turn (views made 9-48 ms, fit_tables/fit_wraps 5-18 ms; the "
-                   "runtime's poll 0.5 ms, patches 0, AppKit's own layout and display 2.5 ms), ~194 times in the run. GTK keeps its "
-                   "widgets through Diff.partial (only new views built, only changed stacks re-laid); porting that to AppKit is the fix, "
-                   "not done yet"
+            why = (f" (worst {r['paced']['worst_ms']:.0f} ms). Cause, measured (MOJOUI_PROFILE on the M4, after the partial rebuild, D-10716): "
+                   "every rebuild is now partial (only new views built, only changed stacks laid out again; before it, each new component "
+                   "rebuilt the whole window, 20-75 ms, docs/goals/106/appkit-profile.txt); the slow turns left, 17-25 ms, are a new KPI "
+                   "card's views made (5-12 ms: an NSTextField is ~40 us, a label with its role's font and ink 0.3-1.5 ms, a shaped chip's "
+                   "shadow layer ~1 ms) plus its labels' fit (0-8 ms), or AppKit's own layout and display after it (up to 17 ms, with the "
+                   "CPU canvases' redraw and the CGImage colour match they cost)"
                    if r is a and a["paced"]["first_ui_ms"] < 0.95 * a["paced"]["last_event_ms"] else "")
             loss.append(f"- **Loss (Mac): {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} vs {c['paced']['frames_over_16ms']:.0f}){why}.")
         if r["paced"]["first_ui_ms"] > c["paced"]["first_ui_ms"] and r["paced"]["first_ui_ms"] < 0.95 * r["paced"]["last_event_ms"]:
@@ -345,7 +345,7 @@ def mac_section(m, ver):
                         f"{r['paced']['last_event_ms']:.0f} ms; the stream sets the pace).")
     if a["paced"]["peak_mb"] > 1.5 * a["peak_mb"]:
         loss.append(f"- **Loss (Mac): AppKit's process grows under a steady stream** (peak {a['paced']['peak_mb']:.0f} MB paced vs {a['peak_mb']:.0f} MB in a burst): "
-                    "the same whole-window rebuilds, whose replaced views aren't all let go before the run ends (unmeasured beyond the peak; the partial-rebuild port addresses both).")
+                    "the same whole-window rebuilds, whose replaced views aren't all let go before the run ends (unmeasured beyond the peak; goal 106's partial rebuild brought it from 447 MB to 145 MB, D-10716).")
     if w["peak_mb"] > c["peak_mb"]:
         loss.append(f"- **Loss (Mac): the web host's page holds more JS heap** ({w['peak_mb']:.0f} MB vs {c['peak_mb']:.0f} MB).")
     if a["paced"]["first_ui_ms"] >= 0.95 * a["paced"]["last_event_ms"]:
