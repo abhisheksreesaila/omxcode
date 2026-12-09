@@ -2626,6 +2626,12 @@ struct AppKitHost[A: App](Movable):
             typing = responder
             if (msg(responder, "isKindOfClass:", cls("NSTextView")) & 0xFF) != 0 and (msg(responder, "isFieldEditor") & 0xFF) != 0:
                 typing = msg(responder, "delegate")
+        var typing_node = -1  # (its node before this turn, from its tag: a stream's or a timer's turn has no self.focus, D-10765)
+        if typing != 0:
+            var tt = msg(typing, "tag")
+            var tid = tt & ((1 << NODE_BITS) - 1)
+            if (tt >> NODE_BITS) == self_addr and tid < len(self.id_node) and 0 <= self.id_node[tid] < old_n:
+                typing_node = self.id_node[tid]
         # The views of each changed stack's children that went (taken out of it in place: relay_in_place).
         var gone_views = List[List[Int]]()  # (a grid's: every item's from the first that changed on, kept ones too: grid_trim)
         for j in d.resync:
@@ -2715,11 +2721,12 @@ struct AppKitHost[A: App](Movable):
         for ref c in self.canvases:
             c.node = new_of_old[c.node]
         var kept_canvases = len(self.canvases)
-        # (the Field being typed in, in the new numbering: kept, its node now; rebuilt, the node at its place, as show()
-        # gives the keyboard back by self.focus, D-10757)
+        # (the Field being typed in, in the new numbering: kept, its node now; rebuilt, the node at its place through the
+        # diff (place_now), as show() gives the keyboard back by self.focus, D-10757, D-10765)
         var focus_now = -1
-        if 0 <= self.focus < old_n:
-            focus_now = new_of_old[self.focus] if new_of_old[self.focus] >= 0 else (self.focus if self.focus < n else -1)
+        var focus_was = self.focus if 0 <= self.focus < old_n else typing_node
+        if 0 <= focus_was < old_n:
+            focus_now = new_of_old[focus_was] if new_of_old[focus_was] >= 0 else self.place_now(d, new_of_old, focus_was)
         self.focus = -1
         self.popover_node = new_of_old[self.popover_node] if 0 <= self.popover_node < old_n else -1
         self.sheet_node = new_of_old[self.sheet_node] if 0 <= self.sheet_node < old_n else -1
@@ -3438,6 +3445,64 @@ struct AppKitHost[A: App](Movable):
                            Float64(d[2]), Float64(d[2]))
             _ = msg(d[1], "setPath:", msg(path, "CGPath"))
 
+    def place_now(self, d: Diff, new_of_old: List[Int], o: Int) -> Int:
+        """(D-10765) The node at old node o's place in the new tree when o itself was built again: up from o to its nearest
+        kept ancestor, across from the kept sibling before it (nodes put in or taken out above move it) among the new
+        siblings up to the next kept one, then down the same children to a node of o's kind (the one as many rebuilt
+        siblings on as o was first). -1 when there's no such place."""
+        ref before = self.rt.before.nodes
+        ref shown = self.rt.shown.nodes
+        var path = List[Int]()  # (the child indices below the first rebuilt ancestor, deepest first)
+        var cur = o
+        var par = -1
+        var at = -1
+        while True:
+            par = -1
+            for q in range(len(before)):
+                for k in range(len(before[q].children)):
+                    if before[q].children[k] == cur:
+                        par = q
+                        at = k
+            if par < 0:
+                return -1
+            if new_of_old[par] >= 0:
+                break
+            path.append(at)
+            cur = par
+        ref old_kids = before[par].children
+        var skipped = 0  # (rebuilt siblings between the kept one before it and it)
+        var k = at - 1
+        while k >= 0 and new_of_old[old_kids[k]] < 0:
+            skipped += 1
+            k -= 1
+        ref new_kids = shown[new_of_old[par]].children
+        var start = 0
+        if k >= 0:
+            start = -1
+            for q in range(len(new_kids)):
+                if new_kids[q] == new_of_old[old_kids[k]]:
+                    start = q + 1
+            if start < 0:
+                return -1
+        var end = start
+        while end < len(new_kids) and d.kept[new_kids[end]] < 0:
+            end += 1
+        var tries = List[Int]()  # (new siblings between the kept ones: o's own count on first, then the rest in order)
+        if start + skipped < end:
+            tries.append(start + skipped)
+        for c in range(start, end):
+            if c != start + skipped:
+                tries.append(c)
+        for c in tries:
+            var now = new_kids[c]
+            var q = len(path) - 1
+            while q >= 0 and path[q] < len(shown[now].children):
+                now = shown[now].children[path[q]]
+                q -= 1
+            if q < 0 and shown[now].kind == before[o].kind:
+                return now
+        return -1
+
     def keep_blank(mut self, w: Int, shown: String, attrs: Int):
         """(D-10732) A label built with no words keeps its words' attributes (retained) for its first words: an empty
         attributed string keeps none, so a patch gave them the plain font (a streamed card's name stood 20 pt high, not 21)."""
@@ -3988,6 +4053,8 @@ struct AppKitHost[A: App](Movable):
 
     def ime_preedit(mut self, node: Int, text: String, self_addr: Int):
         """The composition on canvas `node` is now `text` ("": over): IME_PREEDIT with the caret, as GTK's preedit."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return  # (a late call from a canvas a rebuild took out: what's composed elsewhere stays, D-10767)
         self.ime_text = text
         self.ime_node = node if text != "" else -1
         var r = self.ime_caret(node)
@@ -3998,6 +4065,8 @@ struct AppKitHost[A: App](Movable):
 
     def ime_commit(mut self, node: Int, text: String, self_addr: Int):
         """Text the input method committed on canvas `node`: IME_COMMIT, and the composition is over."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return  # (as ime_preedit, D-10767)
         var had = self.ime_text != ""
         self.ime_text = ""
         self.ime_node = -1
@@ -6855,6 +6924,22 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].send(i, False, text, 0, host_addr)
         if verb == "submit" or verb == "enter":
             host[].send(i, True, text, 0, host_addr)
+    elif verb == "focus":  # focus:Hint: the keyboard to the field with that placeholder, as a click into it
+        var i = find_node(host[], FIELD, rest, 0, by_hint=True)
+        if i < 0 or host[].widgets[i] == 0:
+            host[].report.note("TEST: no field " + rest)
+            return
+        on_focus_field(0, 0, host[].widgets[i])
+    elif verb == "focused":  # focused: which view has the keyboard: `FOCUSED: node N <kind> <placeholder>` (none: `FOCUSED: none`)
+        var r = msg(host[].window, "firstResponder")
+        if r != 0 and (msg(r, "isKindOfClass:", cls("NSTextView")) & 0xFF) != 0 and (msg(r, "isFieldEditor") & 0xFF) != 0:
+            r = msg(r, "delegate")
+        var t = node_tag[A](r) if r != 0 and (msg(r, "isKindOfClass:", cls("NSView")) & 0xFF) != 0 else (host_addr, NO_NODE)
+        if t[0] != host_addr or t[1] >= len(host[].rt.shown.nodes):
+            print("FOCUSED: none", flush=True)
+        else:
+            ref fnode = host[].rt.shown.nodes[t[1]]
+            print("FOCUSED: node " + String(t[1]) + " " + kind_name(fnode.kind) + " " + fnode.hint, flush=True)
     elif verb == "toggle":
         var i = find_node(host[], TOGGLE, rest, 0)
         if i < 0:
@@ -7596,7 +7681,7 @@ def end_tiled_drag[A: App](host_addr: Int, board: Int, index: Int, resized: Bool
     var host = host_at[A](host_addr)
     var d = host[].rt.gesture(board, ZOOM if resized else PAN, Float64(index), 0, dx, dy, 1)
     host[].apply(d, host_addr)
-    if view == 0 or msg(view, "superview") == 0:
+    if view == 0 or msg(view, "superview") == 0 or out_of_window(view):  # (a card in a stack the rebuild took out, D-10768)
         return
     # (the card's node now, from its view's tag: a partial rebuild renumbers the nodes, and the old board and index
     # could name another view, set to that one's place, D-10755)
@@ -7785,7 +7870,9 @@ def on_show_alert[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 
 def on_row_count[A: App](target: Int, cmd: Int, table: Int) abi("C") -> Int:
-    var t = node_tag[A](table)
+    # (node_of, not node_tag: NSTableView asks while it's being built, before it's in the window, and a new list would
+    # have kept its 0 rows; a removed table isn't drawn, so it doesn't ask, D-10766)
+    var t = node_of[A](msg(table, "tag"))
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].kind != LAZYLIST:
         return 0
@@ -7794,7 +7881,7 @@ def on_row_count[A: App](target: Int, cmd: Int, table: Int) abi("C") -> Int:
 
 def on_row_value[A: App](target: Int, cmd: Int, table: Int, column: Int, row: Int) abi("C") -> Int:
     """NSTableView asks for one row's text only when it scrolls into view."""
-    var t = node_tag[A](table)
+    var t = node_of[A](msg(table, "tag"))  # (as on_row_count, D-10766)
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].kind != LAZYLIST:
         return 0
