@@ -64,7 +64,7 @@ C4: PASS  Qwen3.8-27B, 1,000 components: 20/20 validated, 16/20 the named compon
 C5: PASS  AgentChat through @copilotkit/runtime 2.0.0-rc.68 (our agent behind CopilotKitRuntime + HttpAgent): drawn natively, the click's run accepted
 C6: PASS  raced CopilotKit 2.0.0-rc.68 on Linux; Mac raced too
 C7: PASS  checks, vertical dividers, image URLs, inline catalogs tested; the GTK Divider spans its card
-C8: PASS  matrix current, lints clean, M0 passes, docs and report updated, reviewer PASS on the continuation (C1–C7 in one run at 87123bf724dc3729; C8 after committing the matrix)
+C8: PASS at 87123bf7 (12-08): matrix current, lints clean, M0 passes, docs and report updated, reviewer PASS. At 5c3edb0d BLOCKED with C1 (M0 needs 8 GB free on /home); its review part passes (round C8)
 ```
 Evidence for C2–C6 is stamped with the source hash 5c3edb0d92c8134a (660f3d87, the wrap-up's last code change) and was all re-run at it (2026-12-09).
 Reviewer: Neon, five rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS, then NEEDS WORK, PASS after Android's threads landed): docs/goals/106-review.md.
