@@ -80,6 +80,7 @@ comptime C_A2UI_POLL = 11  # every(): A2UI images on their way are polled (goal 
 comptime C_OPEN_THREAD = 100  # + k (k < MAX_SHOWN_THREADS): open the list's k-th thread
 comptime C_DELETE_THREAD = 300  # + k: delete it
 comptime MAX_SHOWN_THREADS = 50  # threads the list shows (the store keeps more)
+comptime THREAD_ROW = 64  # points a thread's row takes in the list (title over its count, plus the gap); the list shows four, then scrolls
 comptime MAX_SAVES = 32  # saves under way the chat waits on; past it the oldest is let go (it still lands)
 comptime C_SUGGEST = 20  # + k (k < 20)
 comptime C_INTERRUPT = 40  # + option (< 8): an interrupt's choice
@@ -1156,15 +1157,18 @@ struct AgentChat[H: Hub = NoData](Movable):
         for k in range(min(len(self.threads), MAX_SHOWN_THREADS)):
             ref t = self.threads[k]
             var here = t.id == self.agent.thread_id
-            list.append(HStack(Button(t.title, self.base + C_OPEN_THREAD + k, style=PLAIN if here else SUBTLE, icon="comment"), Spacer(),
-                               Text(String(t.count) + (" message" if t.count == 1 else " messages"), style=CAPTION),
+            # The count sits under the title, so a row needs only the title's width and Delete's: on a phone's width the
+            # old one-line row (title, count, Delete) wrapped to two lines and the list's height showed about one row (D-10743).
+            list.append(HStack(VStack(Button(t.title, self.base + C_OPEN_THREAD + k, style=PLAIN if here else SUBTLE, icon="comment"),
+                                      Text(String(t.count) + (" message" if t.count == 1 else " messages"), style=CAPTION),
+                                      spacing=0).align(START), Spacer(),
                                Button("Delete", self.base + C_DELETE_THREAD + k, style=ICON_ONLY, icon="trash-2").tag("thread-delete:" + t.id),
                                spacing=SPACE_S).align(CENTER).fill().tag("thread:" + t.id))
         if len(list) == 0:
             rows.append(Text("No chats kept yet: each one is listed here once something is said in it.", style=CAPTION))
         else:
             var n = len(list)
-            rows.append(Scroll(VStack(list^, spacing=SPACE_XS).align(STRETCH).fill(), height=min(n * 44, 240)).fill())
+            rows.append(Scroll(VStack(list^, spacing=SPACE_XS).align(STRETCH).fill(), height=min(n * THREAD_ROW, 4 * THREAD_ROW)).fill())
         return Card(rows^, spacing=SPACE_S).fill().tag("chat-thread-list").arrive()
 
     def body(self, closable: Bool) -> View:
