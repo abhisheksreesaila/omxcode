@@ -93,7 +93,7 @@ def walk(el):
 
 
 def box(e, scale):
-    x1, y1, x2, y2 = [int(v) for v in re.findall(r"\d+", e.get("bounds", "[0,0][0,0]"))]
+    x1, y1, x2, y2 = [int(v) for v in re.findall(r"-?\d+", e.get("bounds", "[0,0][0,0]"))]
     return [round(x1 / scale), round(y1 / scale), round((x2 - x1) / scale), round((y2 - y1) / scale)]
 
 
@@ -279,9 +279,9 @@ def agenta2ui():
 
 
 def thread_ids(scale, until=None):
-    """Every listed thread's id, the list scrolled through by real swipes: in portrait a long title wraps its row (as the
-    web's flex row does at a phone's width), and the list's height (agentchat: 44 dp a row) then shows about one row
-    on screen, the only views uiautomator reads. until: stop once a button with these words is on screen (to tap it)."""
+    """Every listed thread's id, the list scrolled through by real swipes: agentchat's list is 64 pt a row and shows at
+    most 4 (D-10743), so more threads, or a row taller than 64 pt on a phone, put rows below its edge, where uiautomator
+    (which reads only views on screen) can't see them. until: stop once a button with these words is on screen (to tap it)."""
     seen = []
     for k in range(8):
         rows = tags("thread:", scale)
