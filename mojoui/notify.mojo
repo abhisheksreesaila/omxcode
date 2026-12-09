@@ -23,6 +23,7 @@ def notify(app: String, title: String, body: String = "", icon: String = "") rai
         var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=_sym("dlopen"))
         var dlopen = Pointer(to=raw).unsafe_bitcast[def(Int, c_int) thin abi("C") -> Int]()[]
         var lib = dlopen(Int(fw.as_c_string_span().unsafe_ptr()), c_int(2))
+        _ = fw  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if lib == 0:
             raise Error("notify: no UserNotifications framework")
         var content = msg(msg(cls("UNMutableNotificationContent"), "alloc"), "init")

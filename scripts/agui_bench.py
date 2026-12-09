@@ -338,9 +338,14 @@ def mac_section(m, ver):
                    "not done yet"
                    if r is a and a["paced"]["first_ui_ms"] < 0.95 * a["paced"]["last_event_ms"] else "")
             loss.append(f"- **Loss (Mac): {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} vs {c['paced']['frames_over_16ms']:.0f}){why}.")
+        if r["paced"]["first_ui_ms"] > c["paced"]["first_ui_ms"] and r["paced"]["first_ui_ms"] < 0.95 * r["paced"]["last_event_ms"]:
+            loss.append(f"- **Loss (Mac): paced, CopilotKit shows the first UI sooner than {n}** ({c['paced']['first_ui_ms']:.0f} ms vs {r['paced']['first_ui_ms']:.0f} ms).")
         if r["paced"]["last_event_ms"] > c["paced"]["last_event_ms"]:
             loss.append(f"- **Loss (Mac, small): paced, CopilotKit's final screen lands sooner than {n}'s** ({c['paced']['last_event_ms']:.0f} ms vs "
                         f"{r['paced']['last_event_ms']:.0f} ms; the stream sets the pace).")
+    if a["paced"]["peak_mb"] > 1.5 * a["peak_mb"]:
+        loss.append(f"- **Loss (Mac): AppKit's process grows under a steady stream** (peak {a['paced']['peak_mb']:.0f} MB paced vs {a['peak_mb']:.0f} MB in a burst): "
+                    "the same whole-window rebuilds, whose replaced views aren't all let go before the run ends (unmeasured beyond the peak; the partial-rebuild port addresses both).")
     if w["peak_mb"] > c["peak_mb"]:
         loss.append(f"- **Loss (Mac): the web host's page holds more JS heap** ({w['peak_mb']:.0f} MB vs {c['peak_mb']:.0f} MB).")
     if a["paced"]["first_ui_ms"] >= 0.95 * a["paced"]["last_event_ms"]:
@@ -411,6 +416,8 @@ def write_doc2(b2, b1=None):
             losses.append(f"- **Loss: CopilotKit {ver} reaches the final screen sooner than the {n}** ({c['last_event_ms']:.0f} ms vs {r['last_event_ms']:.0f} ms).")
         if r["frames_over_16ms"] > c["frames_over_16ms"]:
             losses.append(f"- **Loss: the {n} drops more frames in a burst** ({r['frames_over_16ms']:.0f}, worst {r['worst_ms']:.0f} ms, vs CopilotKit's {c['frames_over_16ms']:.0f}, worst {c['worst_ms']:.0f} ms).")
+        if r["paced"]["first_ui_ms"] > c["paced"]["first_ui_ms"]:
+            losses.append(f"- **Loss: paced, CopilotKit {ver} shows the first UI sooner than the {n}** ({c['paced']['first_ui_ms']:.0f} ms vs {r['paced']['first_ui_ms']:.0f} ms).")
         if r["paced"]["frames_over_16ms"] > c["paced"]["frames_over_16ms"]:
             losses.append(f"- **Loss: the {n} drops more frames under a steady stream** ({r['paced']['frames_over_16ms']:.0f} gaps, worst {r['paced']['worst_ms']:.0f} ms, "
                           f"in ~{r['paced']['last_event_ms'] / 1000:.1f} s, vs CopilotKit's {c['paced']['frames_over_16ms']:.0f}, worst {c['paced']['worst_ms']:.0f} ms).")

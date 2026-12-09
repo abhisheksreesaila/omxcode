@@ -12,21 +12,21 @@
    "agent": "bench",
    "status": 200,
    "events": 19,
-   "ms": 485
+   "ms": 487
   },
   {
    "route": "run",
    "agent": "bench",
    "status": 200,
    "events": 7,
-   "ms": 160
+   "ms": 159
   },
   {
    "route": "run",
    "agent": "bench",
    "status": 200,
    "events": 5,
-   "ms": 11
+   "ms": 10
   }
  ],
  "agent_runs": 3,
@@ -36,7 +36,7 @@
    "name": "pay_bill",
    "surfaceId": "gallery-account-balance",
    "sourceComponentId": "pay_btn",
-   "timestamp": "2026-12-08T20:27:39.435Z",
+   "timestamp": "2026-12-08T22:40:08.718Z",
    "context": {}
   }
  },
@@ -178,6 +178,6 @@
   "runtime_output": "t'\u001b[39m }\n\u26a0\ufe0f [tanstack-ai:warn] \u26a0\ufe0f tool \"AGUISendStateDelta\" sent with strict: false: schema has a node with no type (for example z.any() or z.unknown())\n{ tool: \u001b[32m'AGUISendStateDelta'\u001b[39m }\n\u274c [tanstack-ai:errors] \u274c local.chatStream fatal\n{\n  error: {\n    message: \u001b[32m'400 Failed to initialize samplers: failed to parse grammar'\u001b[39m,\n    code: \u001b[32m'400'\u001b[39m\n  },\n  source: \u001b[32m'local.chatStream'\u001b[39m\n}\n[ag-ui][enforce] Removed unrecognised material at '/threadId' on RUN_ERROR. Nothing handled it; see the repo-root DEPRECATIONS.md if it is a retired shape.\n[ag-ui][enforce] Removed unrecognised material at '/runId' on RUN_ERROR. Nothing handled it; see the repo-root DEPRECATIONS.md if it is a retired shape.\nAgent execution failed: Error: 400 Failed to initialize samplers: failed to parse grammar\n    at convertTanStackStream (file:///home/abhisheksreesaila/.abode/home/worktrees/mojo-ui/goal-106-agui/bench/copilotkit2/node_modules/@copilotkit/runtime/dist/agent/converters/tanstack.mjs:334:24)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///home/abhisheksreesaila/.abode/home/worktrees/mojo-ui/goal-106-agui/bench/copilotkit2/node_modules/@copilotkit/runtime/dist/agent.mjs:342:23 {\n  code: '400',\n  rawEvent: {\n    code: 400,\n    message: 'Failed to initialize samplers: failed to parse grammar',\n    type: 'invalid_request_error'\n  },\n  retryAfterMs: undefined,\n  errorType: 'invalid_request_error',\n  requestId: undefined\n}",
   "shot_qwen": "c5-qwen-gtk.png"
  },
- "source_hash": "03e592bec24a4eaf",
+ "source_hash": "169a32da86f648a8",
  "rerun": "pixi run python docs/goals/106/c5.py"
 }

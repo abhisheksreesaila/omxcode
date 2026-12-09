@@ -14,3 +14,16 @@ no other unguarded Float64 → Int cast of agent data added; every run-starting 
 test would have failed before the fix (traced: 12 levels reached "end" in ~47 steps before, stops at depth 9 after).
 
 Verdict: PASS
+
+## Continuation (2026-12-08): the open items, C1–C8
+Same reviewer (Gemini 4 Neon, read-only, through delegate_task), three rounds on the continuation.
+
+| Round | At | Verdict | Findings |
+|---|---|---|---|
+| C1 | 74f5faaa | NEEDS WORK | 5 must fix: stale evidence and a checker that let a stale BLOCKED or an old m3.json pass; fetched images never decoding on macOS (`.img` routed to the video reader); A2UI regex blow-ups (`(a?){999}` ~10^9 steps per keystroke) and `\$` misread; a PNG pixel bomb (65535² from 10 KB); gpu-free's override passing beside omx-nightly and failing open. 7 should fix (checker gaps, sized vertical dividers, AppKit segmented updates, libc file edges, image cache poisoning, the shim's 900 s shutdown, docs/agui.md's host claims). Fixed in 0f81738a, D-10686..D-10692 |
+| C2 | 172e6f0a | NEEDS WORK | 1 must fix: C6 passing on a stale Mac race kept inside bench2.json; 2 should fix (the streaming check accepting an empty record; regex work ignoring class ranges); 4 nits. Fixed in ff0f937a with a Mac Divider found from a screenshot, D-10702..D-10704 |
+| C3 | ff0f937a | PASS | no must or should fix; nits: three checker edges (applied: not hashed), a `max_width` Divider centring against a START column and the regex comments' wording (left: no current screen has one; logged for the AppKit partial-rebuild goal, D-10705) |
+
+The reviewer's round-C3 summary: every round-C2 item fixed (cited); regex_weight reads vendor/json's opcodes and range counts correctly; the Divider rule can't conflict with a sized, upright or row-nested Divider and yields to window and column sizes; remap_pins is right with and without a rebuild.
+
+Continuation verdict: PASS

@@ -23,6 +23,7 @@ def _compress2() -> Int:
     for name in [String("libz.so.1"), String("/usr/lib/libz.1.dylib"), String("libz.dylib")]:
         var n = name
         var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(n.as_c_string_span().unsafe_ptr()), c_int(2))
+        _ = n  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if h != 0:
             return _dlsym(h, "compress2")
     return 0

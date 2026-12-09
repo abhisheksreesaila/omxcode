@@ -79,6 +79,7 @@ def _library() raises -> Int:
     for name in names:
         var n = name
         var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(n.as_c_string_span().unsafe_ptr()), c_int(2))  # RTLD_NOW
+        _ = n  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if h != 0:
             put_shared(SLOT_SQLITE_LIB, h)
             return h
@@ -326,6 +327,7 @@ struct Database(Copyable, Movable):
         var out = List[Int](length=1, fill=0)
         var f = _fn[def(Int, Int, c_int, Int) thin abi("C") -> c_int](self.lib.open_v2)
         var rc = f(Int(p.as_c_string_span().unsafe_ptr()), Int(out.unsafe_ptr()), c_int(0x1 if read_only else (_OPEN_READWRITE | _OPEN_CREATE)), 0)
+        _ = p  # (keep-alive: SQLite read its bytes by address; without it the path's buffer can go first: Android, goal 106 C3)
         self.db = out[0]
         self.conn = ArcPointer(_Conn(self.db, self.lib))  # (closes it, failed opens too: SQLite wants a close either way)
         if Int(rc) != SQLITE_OK:
@@ -361,6 +363,7 @@ struct Database(Copyable, Movable):
         var s = sql
         var f = _fn[def(Int, Int, Int, Int, Int) thin abi("C") -> c_int](self.lib.exec)
         var rc = f(self.db, Int(s.as_c_string_span().unsafe_ptr()), 0, 0, 0)
+        _ = s  # (keep-alive: as above)
         if Int(rc) != SQLITE_OK:
             raise Error("sqlite: " + self.error())
 

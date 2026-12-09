@@ -7,11 +7,11 @@
   "n_ctx_per_slot": 16384,
   "url": "http://127.0.0.1:8181"
  },
- "source_hash": "20f95f1582d1fd7c",
- "source_hash_at_end": "20f95f1582d1fd7c",
+ "source_hash": "169a32da86f648a8",
+ "source_hash_at_end": "169a32da86f648a8",
  "rerun": "pixi run python docs/goals/106/c4.py",
- "written": "2026-12-08T10:55:17-08:00",
- "note": "run 2: generic framework changes after run 1's diagnosis: llmagent.compact_catalog lists the app's own components first, says they are made for its data and to prefer one that fits over rebuilding it from general components (a small catalog shows each one's about too); genui.describe's query matches word starts (name split at capitals, about words), drops words under 3 letters, and a plural finds its singular",
+ "written": "2026-12-08T15:01:52-08:00",
+ "note": "first run",
  "how": "one LlmAgent per task (mojoui.llmagent, unchanged) on mojoui.llm.Llm with the chat API shim (bridge/llm_http_shim.cpp: the engine ABI over /v1/chat/completions); RunAgentInput offers render_ui with genui.ui_schema(kit); agent.respond() runs the turn; describe_components answered in the run from the catalog; render_ui validated by genui.validate, a refusal's reason sent back to the model. temperature 0, seed 106, thinking off. Harness docs/goals/106/c4_agent.mojo.",
  "seed": 106,
  "temperature": 0,
@@ -96,12 +96,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 20859,
+   "ms": 18140,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the March payroll run — draft and approved are done, paid is in progress, and filed is still pending.",
-   "last_step": "stop prompt=8751 cached=4364 gen=25",
+   "last_step": "stop prompt=4388 cached=4365 gen=25",
    "error": "",
    "reply": [
     {
@@ -113,7 +113,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "AR517dPM3izqbkNpjOLa2Qar5ordCnzM",
+       "id": "fLWLC314csEe7sMRXtKYIh3yrWar85B5",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -124,7 +124,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "AR517dPM3izqbkNpjOLa2Qar5ordCnzM",
+     "tool_call_id": "fLWLC314csEe7sMRXtKYIh3yrWar85B5",
      "content": "{\"count\":1000,\"components\":{\"PayrollTimeline\":{\"type\":\"object\",\"description\":\"A payroll run's stages top to bottom (draft, approved, paid, filed), each with its status and a detail line\",\"properties\":{\"component\":{\"const\":\"PayrollTimeline\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"steps\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"maxLength\":200},\"status\":{\"enum\":[\"pending\",\"running\",\"done\",\"failed\",\"cancelled\"]},\"detail\":{\"type\":\"string\",\"maxLength\":300}},\"required\":[\"label\"],\"additionalProperties\":false},\"description\":\"the stages in order\"}},\"required\":[\"component\",\"title\",\"steps\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -132,18 +132,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "JrtCWAq8vuH2ohyuyZHx9aZD5A64hgZM",
+       "id": "BzA4OKVuhPr2eC6OOpWMJ0zJz2zEFoXh",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"March Payroll Run\", \"subtitle\": \"Stages and current status\", \"children\": [{\"component\": \"PayrollTimeline\", \"title\": \"March Payroll\", \"steps\": [{\"label\": \"Draft\", \"status\": \"done\", \"detail\": \"Payroll draft finalized on Mar 28\"}, {\"label\": \"Approved\", \"status\": \"done\", \"detail\": \"Approved by Finance on Mar 31\"}, {\"label\": \"Paid\", \"status\": \"running\", \"detail\": \"Transfers in progress — 84 of 120 completed\"}, {\"label\": \"Filed\", \"status\": \"pending\", \"detail\": \"Tax filing scheduled for Apr 4\"}]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"March Payroll Run\", \"subtitle\": \"Stages and current status\", \"children\": [{\"component\": \"PayrollTimeline\", \"title\": \"March Payroll\", \"steps\": [{\"label\": \"Draft\", \"status\": \"done\", \"detail\": \"Payroll draft finalized on Mar 28\"}, {\"label\": \"Approved\", \"status\": \"done\", \"detail\": \"Approved by Finance on Mar 31\"}, {\"label\": \"Paid\", \"status\": \"running\", \"detail\": \"Transfers in progress — 84 of 120 employees paid\"}, {\"label\": \"Filed\", \"status\": \"pending\", \"detail\": \"Tax filings due Apr 15\"}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "JrtCWAq8vuH2ohyuyZHx9aZD5A64hgZM",
+     "tool_call_id": "BzA4OKVuhPr2eC6OOpWMJ0zJz2zEFoXh",
      "content": "{\"shown\":true}"
     },
     {
@@ -163,12 +163,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 11029,
+   "ms": 13476,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the route for parcel 88-1204, from Leeds through Tadcaster to York.",
-   "last_step": "stop prompt=8633 cached=4305 gen=24",
+   "last_step": "stop prompt=4328 cached=4305 gen=24",
    "error": "",
    "reply": [
     {
@@ -180,7 +180,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "X3l8G5Z0g5FaAsuiweiQVYhONMJlRQL2",
+       "id": "lvhMfQRe3KAdqNLP31FT0BLzreH3lFoI",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -191,7 +191,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "X3l8G5Z0g5FaAsuiweiQVYhONMJlRQL2",
+     "tool_call_id": "lvhMfQRe3KAdqNLP31FT0BLzreH3lFoI",
      "content": "{\"count\":1000,\"components\":{\"ParcelRouteMap\":{\"type\":\"object\",\"description\":\"the route a parcel travels, drawn as a line on a map with its start and end\",\"properties\":{\"component\":{\"const\":\"ParcelRouteMap\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"route\":{\"type\":\"array\",\"maxItems\":500,\"items\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":2,\"prefixItems\":[{\"type\":\"number\",\"minimum\":-90,\"maximum\":90},{\"type\":\"number\",\"minimum\":-180,\"maximum\":180}]},\"description\":\"the route as [latitude, longitude] pairs\"}},\"required\":[\"component\",\"title\",\"route\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -199,18 +199,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "tuo9bMbplzwSLdGAHRkTxsSACenFp09A",
+       "id": "8WUJL3MWEfUaERsSwyCGYq7uK9hPKV7L",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"ParcelRouteMap\", \"title\": \"Parcel 88-1204 · Leeds → Tadcaster → York\", \"route\": [[53.8, -1.55], [53.88, -1.26], [53.96, -1.08]]}}"
+        "arguments": "{\"ui\":{\"component\": \"ParcelRouteMap\", \"title\": \"Parcel 88-1204 — Leeds → Tadcaster → York\", \"route\": [[53.8, -1.55], [53.88, -1.26], [53.96, -1.08]]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "tuo9bMbplzwSLdGAHRkTxsSACenFp09A",
+     "tool_call_id": "8WUJL3MWEfUaERsSwyCGYq7uK9hPKV7L",
      "content": "{\"shown\":true}"
     },
     {
@@ -231,12 +231,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 8757,
+   "ms": 10312,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's invoice 1042 flagged as overdue.",
-   "last_step": "stop prompt=8395 cached=4186 gen=13",
+   "last_step": "stop prompt=4209 cached=4186 gen=13",
    "error": "",
    "reply": [
     {
@@ -248,7 +248,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "iUn1r4eY7uDBPdnrQ3ZTNX29iG9eIgsi",
+       "id": "pMugmuBsaqwQaFzfuU4dCTyfOo21U3CM",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -259,7 +259,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "iUn1r4eY7uDBPdnrQ3ZTNX29iG9eIgsi",
+     "tool_call_id": "pMugmuBsaqwQaFzfuU4dCTyfOo21U3CM",
      "content": "{\"count\":1000,\"components\":{\"InvoiceStatusBadge\":{\"type\":\"object\",\"description\":\"a small coloured pill with an invoice's current status (drafted, sent, viewed, paid)\",\"properties\":{\"component\":{\"const\":\"InvoiceStatusBadge\"},\"status\":{\"type\":\"string\",\"maxLength\":40},\"hue\":{\"type\":\"number\",\"minimum\":0,\"maximum\":6,\"description\":\"0 quiet, 1-6 the data colours\"}},\"required\":[\"component\",\"status\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -267,7 +267,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "UcUYsWGPxgAJVYk2H4vAZFIRXAmnw3YG",
+       "id": "MR1obJdfKxqb9vqrSpD5cD606YGBBiuh",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -278,7 +278,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "UcUYsWGPxgAJVYk2H4vAZFIRXAmnw3YG",
+     "tool_call_id": "MR1obJdfKxqb9vqrSpD5cD606YGBBiuh",
      "content": "{\"shown\":true}"
     },
     {
@@ -299,12 +299,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 13261,
+   "ms": 13633,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's your week's solar production — Friday was the strongest day at 27 kWh, with Wednesday the weakest at 9 kWh.",
-   "last_step": "stop prompt=8709 cached=4343 gen=29",
+   "final_text": "Here's this week's solar production, peaking at 27 kWh on Friday.",
+   "last_step": "stop prompt=4366 cached=4343 gen=19",
    "error": "",
    "reply": [
     {
@@ -316,7 +316,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "TkbcdwP1oKEIEnUL7rMkpr7Utji6DGDq",
+       "id": "IC9H8ES2rtzH6OSA2zHtaz7k3tkO5qin",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -327,7 +327,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "TkbcdwP1oKEIEnUL7rMkpr7Utji6DGDq",
+     "tool_call_id": "IC9H8ES2rtzH6OSA2zHtaz7k3tkO5qin",
      "content": "{\"count\":1000,\"components\":{\"SolarTrendChart\":{\"type\":\"object\",\"description\":\"a solar array's kilowatts produced over time as a line chart, one point per period\",\"properties\":{\"component\":{\"const\":\"SolarTrendChart\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"periods\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":60,\"items\":{\"type\":\"string\",\"maxLength\":100},\"description\":\"one label per point, e.g. months\"},\"values\":{\"type\":\"array\",\"maxItems\":60,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000}}},\"required\":[\"component\",\"title\",\"periods\",\"values\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -335,23 +335,23 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "YYBheyWjoSJ4CkMh4cj2BycP6bObk0B0",
+       "id": "NJC4eWF8yavuqlsYFUspZ5CKxPuuCbky",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"This Week's Solar Production\", \"children\": [{\"component\": \"SolarTrendChart\", \"title\": \"Daily Production (kWh)\", \"periods\": [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], \"values\": [18, 22, 9, 25, 27, 14, 20]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Solar Production — This Week\", \"children\": [{\"component\": \"SolarTrendChart\", \"title\": \"Daily Production (kWh)\", \"periods\": [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], \"values\": [18, 22, 9, 25, 27, 14, 20]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "YYBheyWjoSJ4CkMh4cj2BycP6bObk0B0",
+     "tool_call_id": "NJC4eWF8yavuqlsYFUspZ5CKxPuuCbky",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's your week's solar production — Friday was the strongest day at 27 kWh, with Wednesday the weakest at 9 kWh."
+     "content": "Here's this week's solar production, peaking at 27 kWh on Friday."
     }
    ]
   },
@@ -366,12 +366,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 11714,
+   "ms": 11514,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's the library schedule with book club on Tuesday at 6 pm in room 2 and story time on Saturday at 10 am in the children's corner.",
-   "last_step": "stop prompt=8559 cached=4268 gen=35",
+   "final_text": "Here's the library schedule with book club Tuesday at 6 pm in room 2 and story time Saturday at 10 am in the children's corner.",
+   "last_step": "stop prompt=4291 cached=4268 gen=33",
    "error": "",
    "reply": [
     {
@@ -383,7 +383,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "aeLnuar8RcaUSpByxBVl6WqQcP6mQPk6",
+       "id": "6s4SYSt36FZd1NkDVDTbQonQpcwHcynz",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -394,7 +394,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "aeLnuar8RcaUSpByxBVl6WqQcP6mQPk6",
+     "tool_call_id": "6s4SYSt36FZd1NkDVDTbQonQpcwHcynz",
      "content": "{\"count\":1000,\"components\":{\"LibrarySchedule\":{\"type\":\"object\",\"description\":\"a library loan's upcoming slots as a when / what / where table\",\"properties\":{\"component\":{\"const\":\"LibrarySchedule\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"rows\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"array\",\"maxItems\":3,\"items\":{\"type\":[\"string\",\"number\"],\"maxLength\":200,\"minimum\":-1000000000000000,\"maximum\":1000000000000000}},\"description\":\"each row: when, what, where\"}},\"required\":[\"component\",\"title\",\"rows\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -402,7 +402,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "Hdt5rI8OjkQcIZEaNp6eMpwU0YLrDjwp",
+       "id": "bKkX6fesSHpihPApJdwNUcwgq8zPdkmS",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -413,12 +413,12 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "Hdt5rI8OjkQcIZEaNp6eMpwU0YLrDjwp",
+     "tool_call_id": "bKkX6fesSHpihPApJdwNUcwgq8zPdkmS",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's the library schedule with book club on Tuesday at 6 pm in room 2 and story time on Saturday at 10 am in the children's corner."
+     "content": "Here's the library schedule with book club Tuesday at 6 pm in room 2 and story time Saturday at 10 am in the children's corner."
     }
    ]
   },
@@ -433,12 +433,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 12333,
+   "ms": 12813,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's the approval card for releasing v2.4.1 to production — hit \"Approve Release\" when you're ready.",
-   "last_step": "stop prompt=8503 cached=4240 gen=28",
+   "final_text": "Here's the approval card for v2.4.1 — hit \"Approve Release\" when you're ready to push it to production.",
+   "last_step": "stop prompt=4266 cached=4243 gen=30",
    "error": "",
    "reply": [
     {
@@ -450,7 +450,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "GqpP7dVR6v4ogRMZdMGrFx1t8bazu4p9",
+       "id": "ynwyGhr9j8zxCpoh68dKZuQwSLveegBw",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -461,7 +461,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "GqpP7dVR6v4ogRMZdMGrFx1t8bazu4p9",
+     "tool_call_id": "ynwyGhr9j8zxCpoh68dKZuQwSLveegBw",
      "content": "{\"count\":1000,\"components\":{\"DeploymentApprovalCard\":{\"type\":\"object\",\"description\":\"asks the user to approve or reject a deployment, with the details and the button labels\",\"properties\":{\"component\":{\"const\":\"DeploymentApprovalCard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"details\":{\"type\":\"string\",\"maxLength\":600},\"approve_label\":{\"type\":\"string\",\"maxLength\":30},\"reject_label\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -469,23 +469,23 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "inKtb8KYBGzonxq5NtdfDxaF9nLLX0av",
+       "id": "KnzzUM1tDXgOAD5rS5IZ1BZTfzOpQwKI",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"DeploymentApprovalCard\", \"title\": \"Release v2.4.1 to Production\", \"details\": \"Version 2.4.1 — 14 commits, 3 bug fixes, 1 new feature. All 212 tests passing. Staging verified 2h ago. Rollback plan ready. Deploy window: now.\", \"approve_label\": \"Approve Release\", \"reject_label\": \"Reject\"}}"
+        "arguments": "{\"ui\":{\"component\": \"DeploymentApprovalCard\", \"title\": \"Release v2.4.1 to Production\", \"details\": \"Version 2.4.1 — 14 commits, 3 bug fixes, 1 new feature. All 212 tests passing. Staging verified 2h ago. Rollback plan ready. Estimated deploy time: 4 min.\", \"approve_label\": \"Approve Release\", \"reject_label\": \"Reject\"}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "inKtb8KYBGzonxq5NtdfDxaF9nLLX0av",
+     "tool_call_id": "KnzzUM1tDXgOAD5rS5IZ1BZTfzOpQwKI",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's the approval card for releasing v2.4.1 to production — hit \"Approve Release\" when you're ready."
+     "content": "Here's the approval card for v2.4.1 — hit \"Approve Release\" when you're ready to push it to production."
     }
    ]
   },
@@ -500,12 +500,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 10847,
+   "ms": 10884,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's your hiring dashboard — 12 open roles, 340 applicants, and 9 offers out.",
-   "last_step": "stop prompt=8559 cached=4268 gen=25",
+   "last_step": "stop prompt=4291 cached=4268 gen=25",
    "error": "",
    "reply": [
     {
@@ -517,7 +517,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "XeHLqKGaw4op125WUdBWiLW5etpSLLEB",
+       "id": "MckZypVlTck3yzP8n0XZ5dNxPsZl8KQ6",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -528,7 +528,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "XeHLqKGaw4op125WUdBWiLW5etpSLLEB",
+     "tool_call_id": "MckZypVlTck3yzP8n0XZ5dNxPsZl8KQ6",
      "content": "{\"count\":1000,\"components\":{\"HiringDashboard\":{\"type\":\"object\",\"description\":\"three of a hiring pipeline's key numbers side by side in one row of tiles\",\"properties\":{\"component\":{\"const\":\"HiringDashboard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"first_label\":{\"type\":\"string\",\"maxLength\":60},\"first_value\":{\"type\":\"string\",\"maxLength\":30},\"second_label\":{\"type\":\"string\",\"maxLength\":60},\"second_value\":{\"type\":\"string\",\"maxLength\":30},\"third_label\":{\"type\":\"string\",\"maxLength\":60},\"third_value\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\",\"first_label\",\"first_value\",\"second_label\",\"second_value\",\"third_label\",\"third_value\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -536,7 +536,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "uoMYV8lxPAJBApYxCW1Xf9G4zomlLfDt",
+       "id": "EEONdb6ZA2uqOxC93c1oJnLFpJRFR8q6",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -547,7 +547,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "uoMYV8lxPAJBApYxCW1Xf9G4zomlLfDt",
+     "tool_call_id": "EEONdb6ZA2uqOxC93c1oJnLFpJRFR8q6",
      "content": "{\"shown\":true}"
     },
     {
@@ -567,12 +567,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 9430,
+   "ms": 9655,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the alert for the patient in room 4 — heart rate 132, needs a check now.",
-   "last_step": "stop prompt=8397 cached=4187 gen=25",
+   "last_step": "stop prompt=4210 cached=4187 gen=25",
    "error": "",
    "reply": [
     {
@@ -584,7 +584,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "UzUWsIy6vCQ2NuZx3AZOsS5pa59OzqsN",
+       "id": "mxo3HecEG5lOoVZLVuIBKNsVTIMwWKiQ",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -595,7 +595,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "UzUWsIy6vCQ2NuZx3AZOsS5pa59OzqsN",
+     "tool_call_id": "mxo3HecEG5lOoVZLVuIBKNsVTIMwWKiQ",
      "content": "{\"count\":1000,\"components\":{\"PatientAlertBanner\":{\"type\":\"object\",\"description\":\"a banner warning about a problem with a patient at the clinic\",\"properties\":{\"component\":{\"const\":\"PatientAlertBanner\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"message\":{\"type\":\"string\",\"maxLength\":400},\"level\":{\"enum\":[\"info\",\"warn\"]}},\"required\":[\"component\",\"title\",\"message\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -603,7 +603,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "OyWCD5uMj25reimqOcGkfp5t0ITSztWr",
+       "id": "HaYXkcoUl4rIv3dAvkBs49H8AOTeY1Wm",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -614,7 +614,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "OyWCD5uMj25reimqOcGkfp5t0ITSztWr",
+     "tool_call_id": "HaYXkcoUl4rIv3dAvkBs49H8AOTeY1Wm",
      "content": "{\"shown\":true}"
     },
     {
@@ -634,12 +634,12 @@
    "right": true,
    "refusal": "",
    "turns": 2,
-   "ms": 6780,
+   "ms": 7632,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "I've shown a confirmation card — please confirm before I delete the archive folder.",
-   "last_step": "stop prompt=8095 cached=4036 gen=17",
+   "last_step": "stop prompt=4059 cached=4036 gen=17",
    "error": "",
    "reply": [
     {
@@ -651,7 +651,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "uKPa8r51YL0o3gVWTSQ00Sl45dQqicbt",
+       "id": "9qrs48t9PsgGWy5DTZrEs5nWjRjsOOyw",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -662,7 +662,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "uKPa8r51YL0o3gVWTSQ00Sl45dQqicbt",
+     "tool_call_id": "9qrs48t9PsgGWy5DTZrEs5nWjRjsOOyw",
      "content": "{\"shown\":true}"
     },
     {
@@ -682,12 +682,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 9913,
+   "ms": 9968,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the Algebra I tile — average grade 84, up 3 points this term.",
-   "last_step": "stop prompt=8579 cached=4278 gen=21",
+   "last_step": "stop prompt=4301 cached=4278 gen=21",
    "error": "",
    "reply": [
     {
@@ -699,7 +699,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "HwzzDIFgh5W4oOKeKLQzzwF2pTix28t3",
+       "id": "30lCOGhEOkpBvXyTEg4TA6DzwwZYeWly",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -710,7 +710,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "HwzzDIFgh5W4oOKeKLQzzwF2pTix28t3",
+     "tool_call_id": "30lCOGhEOkpBvXyTEg4TA6DzwwZYeWly",
      "content": "{\"count\":1000,\"components\":{\"CourseKpiTile\":{\"type\":\"object\",\"description\":\"a tile with a course's grade as a headline number, its change and a small trend line\",\"properties\":{\"component\":{\"const\":\"CourseKpiTile\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"value\":{\"type\":\"string\",\"maxLength\":40},\"change\":{\"type\":\"string\",\"maxLength\":80,\"description\":\"e.g. +4% this week\"},\"trend\":{\"type\":\"array\",\"maxItems\":60,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000},\"description\":\"recent values, oldest first\"}},\"required\":[\"component\",\"label\",\"value\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -718,7 +718,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "as0ExLPdNFIuNLwMPHJeOXerzZ0Sskfz",
+       "id": "iy7EH7LB7ux444Zm3Ru9kICrLZGncY5v",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -729,7 +729,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "as0ExLPdNFIuNLwMPHJeOXerzZ0Sskfz",
+     "tool_call_id": "iy7EH7LB7ux444Zm3Ru9kICrLZGncY5v",
      "content": "{\"shown\":true}"
     },
     {
@@ -743,18 +743,19 @@
    "prompt": "Where are our three warehouses? Put them on a map: Reno (39.53, -119.81), Dallas (32.78, -96.80) and Atlanta (33.75, -84.39).",
    "intended": "WarehouseMapCard",
    "used": [
-    "TripMap"
+    "Card",
+    "MapView"
    ],
    "valid": true,
    "right": false,
    "refusal": "",
-   "turns": 2,
-   "ms": 11278,
-   "render_calls": 1,
+   "turns": 3,
+   "ms": 24082,
+   "render_calls": 2,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here are your three warehouses on the map — Reno, Dallas, and Atlanta.",
-   "last_step": "stop prompt=8323 cached=4150 gen=17",
+   "final_text": "Here are your three warehouses — Reno, Dallas, and Atlanta — pinned on the map.",
+   "last_step": "stop prompt=4413 cached=4390 gen=19",
    "error": "",
    "reply": [
     {
@@ -766,23 +767,42 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "sLS7VOHx2I46cCw1FsQTfggyLhh4LGZr",
+       "id": "X7UIGpaJMlOcZMpa2l6NiJHVoeNltCiX",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"TripMap\", \"area\": \"United States\", \"stops\": [{\"name\": \"Reno\", \"note\": \"Warehouse\", \"lat\": 39.53, \"lon\": -119.81}, {\"name\": \"Dallas\", \"note\": \"Warehouse\", \"lat\": 32.78, \"lon\": -96.8}, {\"name\": \"Atlanta\", \"note\": \"Warehouse\", \"lat\": 33.75, \"lon\": -84.39}], \"height\": 420}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Our Warehouses\", \"subtitle\": \"3 locations across the US\", \"children\": [{\"component\": \"MapView\", \"height\": 420, \"places\": [{\"lat\": 39.53, \"lon\": -119.81, \"label\": \"Reno\", \"kind\": \"warehouse\"}, {\"lat\": 32.78, \"lon\": -96.8, \"label\": \"Dallas\", \"kind\": \"warehouse\"}, {\"lat\": 33.75, \"lon\": -84.39, \"label\": \"Atlanta\", \"kind\": \"warehouse\"}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "sLS7VOHx2I46cCw1FsQTfggyLhh4LGZr",
+     "tool_call_id": "X7UIGpaJMlOcZMpa2l6NiJHVoeNltCiX",
+     "content": "{\"error\":\"refused: bad prop: /ui/children/0: MapView's places[0]'s kind must be one of place, finding\"}"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "ZNQ6TafSIiYq8Mbo8F3bFJ6E7Qr3w5ZX",
+       "type": "function",
+       "function": {
+        "name": "render_ui",
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Our Warehouses\", \"subtitle\": \"3 locations across the US\", \"children\": [{\"component\": \"MapView\", \"height\": 420, \"places\": [{\"lat\": 39.53, \"lon\": -119.81, \"label\": \"Reno\", \"kind\": \"place\"}, {\"lat\": 32.78, \"lon\": -96.8, \"label\": \"Dallas\", \"kind\": \"place\"}, {\"lat\": 33.75, \"lon\": -84.39, \"label\": \"Atlanta\", \"kind\": \"place\"}]}]}}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "ZNQ6TafSIiYq8Mbo8F3bFJ6E7Qr3w5ZX",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here are your three warehouses on the map — Reno, Dallas, and Atlanta."
+     "content": "Here are your three warehouses — Reno, Dallas, and Atlanta — pinned on the map."
     }
    ]
   },
@@ -801,12 +821,12 @@
    "right": true,
    "refusal": "",
    "turns": 5,
-   "ms": 35888,
+   "ms": 35651,
    "render_calls": 2,
    "describe_calls": 2,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's your home battery dial — 64% charged, with 8.3 of 13 kWh stored.",
-   "last_step": "stop prompt=11507 cached=5742 gen=26",
+   "last_step": "stop prompt=5765 cached=5742 gen=26",
    "error": "",
    "reply": [
     {
@@ -818,7 +838,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "qOIfnlkBXTLPxkuWSOgpsyicgg4ral0L",
+       "id": "4C1gxNC4OQI95dEc7d31B90YFX7dXJCF",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -829,7 +849,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "qOIfnlkBXTLPxkuWSOgpsyicgg4ral0L",
+     "tool_call_id": "4C1gxNC4OQI95dEc7d31B90YFX7dXJCF",
      "content": "{\"error\":\"refused: unknown component \\\"Gauge\\\" at /ui/children/0/children/0 (the catalog: Card, VStack, HStack, Grid, Tabs, Divider, Spacer, Disclosure, Text, Paragraph, Markdown, CodeBlock, Chip, Alert, Skeleton, Table, DataGrid, ChartView, Sparkline, KpiView, Meter, ProgressBar, Timeline, MapView, TripMap, WordCard, Breadcrumbs, Picture, Sight, Iso, LiveTiles, Icon, Button, TextField, TextArea, Toggle, Checkbox, Dropdown, Slider, Segmented, Radio, DatePicker, Confirm, CampaignGauge, GardenKpiTile, EmployeeSettingToggle, ExamMapCard, LoanChecklist, BudgetKpiTile, EnergyTimeline, ReviewBreadcrumb, PortfolioTimeline, RecipeTrendChart, RepairSettingToggle, PatientActionBar, OrderTable, HotelProgressCard, RepairScoreCard, HotelBreadcrumb, TenantNotesPanel and 940 more (describe_components finds them))\"}"
     },
     {
@@ -837,7 +857,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "oQr0yCZC7jy0eQZ9pbbHn9EmMkI8eQKJ",
+       "id": "yjjfcVKUkutU4g4OK88GBUSUUwK1Swjy",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -848,7 +868,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "oQr0yCZC7jy0eQZ9pbbHn9EmMkI8eQKJ",
+     "tool_call_id": "yjjfcVKUkutU4g4OK88GBUSUUwK1Swjy",
      "content": "{\"count\":1000,\"found\":[{\"name\":\"CampaignGauge\",\"about\":\"a gauge showing how full or how far a marketing campaign's click-through rate is, 0 to 100, with a figure\"},{\"name\":\"InspectionGauge\",\"about\":\"a gauge showing how full or how far a safety inspection's issues found is, 0 to 100, with a figure\"},{\"name\":\"CropGauge\",\"about\":\"a gauge showing how full or how far a crop's yield per hectare is, 0 to 100, with a figure\"},{\"name\":\"ContractGauge\",\"about\":\"a gauge showing how full or how far a contract's contract value is, 0 to 100, with a figure\"},{\"name\":\"LeaseGauge\",\"about\":\"a gauge showing how full or how far a lease's monthly rent is, 0 to 100, with a figure\"},{\"name\":\"PodcastGauge\",\"about\":\"a gauge showing how full or how far a podcast episode's downloads is, 0 to 100, with a figure\"},{\"name\":\"BatteryGauge\",\"about\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\"},{\"name\":\"InvoiceGauge\",\"about\":\"a gauge showing how full or how far an invoice's amount due is, 0 to 100, with a figure\"},{\"name\":\"ExpenseGauge\",\"about\":\"a gauge showing how full or how far an expense claim's amount claimed is, 0 to 100, with a figure\"},{\"name\":\"InventoryGauge\",\"about\":\"a gauge showing how full or how far an inventory count's items counted is, 0 to 100, with a figure\"},{\"name\":\"InsuranceGauge\",\"about\":\"a gauge showing how full or how far an insurance claim's claim amount is, 0 to 100, with a figure\"},{\"name\":\"ServerGauge\",\"about\":\"a gauge showing how full or how far a server's CPU load is, 0 to 100, with a figure\"},{\"name\":\"SensorGauge\",\"about\":\"a gauge showing how full or how far a sensor's latest reading is, 0 to 100, with a figure\"},{\"name\":\"VideoGauge\",\"about\":\"a gauge showing how full or how far a video's views is, 0 to 100, with a figure\"},{\"name\":\"HarvestGauge\",\"about\":\"a gauge showing how full or how far a harvest's tonnes picked is, 0 to 100, with a figure\"},{\"name\":\"VehicleGauge\",\"about\":\"a gauge showing how full or how far a vehicle's mileage is, 0 to 100, with a figure\"},{\"name\":\"GrantGauge\",\"about\":\"a gauge showing how full or how far a grant's amount awarded is, 0 to 100, with a figure\"},{\"name\":\"RecipeGauge\",\"about\":\"a gauge showing how full or how far a recipe's calories is, 0 to 100, with a figure\"},{\"name\":\"DeploymentGauge\",\"about\":\"a gauge showing how full or how far a deployment's error rate is, 0 to 100, with a figure\"},{\"name\":\"LoanGauge\",\"about\":\"a gauge showing how full or how far a loan's balance owed is, 0 to 100, with a figure\"},{\"name\":\"ProductionGauge\",\"about\":\"a gauge showing how full or how far a production batch's units made is, 0 to 100, with a figure\"},{\"name\":\"BudgetGauge\",\"about\":\"a gauge showing how full or how far a budget's amount left is, 0 to 100, with a figure\"},{\"name\":\"EmployeeGauge\",\"about\":\"a gauge showing how full or how far an employee's days of leave left is, 0 to 100, with a figure\"},{\"name\":\"AirGauge\",\"about\":\"a gauge showing how full or how far air quality's particles per cubic metre is, 0 to 100, with a figure\"},{\"name\":\"ParcelGauge\",\"about\":\"a gauge showing how full or how far a parcel's weight is, 0 to 100, with a figure\"}],\"more\":12}"
     },
     {
@@ -856,7 +876,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "UqTlJ800CYUby3fsM3ETrBlVQ9w6pAzK",
+       "id": "UDe6dE7PKniZOs3afdgKv9L8jUDOrQJc",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -867,7 +887,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "UqTlJ800CYUby3fsM3ETrBlVQ9w6pAzK",
+     "tool_call_id": "UDe6dE7PKniZOs3afdgKv9L8jUDOrQJc",
      "content": "{\"count\":1000,\"components\":{\"BatteryGauge\":{\"type\":\"object\",\"description\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\",\"properties\":{\"component\":{\"const\":\"BatteryGauge\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"percent\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"figure\":{\"type\":\"string\",\"maxLength\":60,\"description\":\"the number in words, e.g. 72 of 100\"}},\"required\":[\"component\",\"label\",\"percent\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -875,7 +895,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "LyDO0H8sGEVtUDb9p5UwMnwtSh6BUWya",
+       "id": "k37pFJTug669PLu2ryGmvsvbzwewSxA2",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -886,7 +906,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "LyDO0H8sGEVtUDb9p5UwMnwtSh6BUWya",
+     "tool_call_id": "k37pFJTug669PLu2ryGmvsvbzwewSxA2",
      "content": "{\"shown\":true}"
     },
     {
@@ -907,12 +927,12 @@
    "right": false,
    "refusal": "",
    "turns": 2,
-   "ms": 9750,
+   "ms": 9516,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "Here are your 3 open tickets, with #312 (VPN down) flagged as urgent.",
-   "last_step": "stop prompt=8213 cached=4095 gen=22",
+   "last_step": "stop prompt=4118 cached=4095 gen=22",
    "error": "",
    "reply": [
     {
@@ -924,7 +944,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "6lyVvstPnilVyWO9qTcZfUnILo2qU8kr",
+       "id": "FnGGKpqDl0oEtUTxg54sYrVh6rtMlaGQ",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -935,7 +955,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "6lyVvstPnilVyWO9qTcZfUnILo2qU8kr",
+     "tool_call_id": "FnGGKpqDl0oEtUTxg54sYrVh6rtMlaGQ",
      "content": "{\"shown\":true}"
     },
     {
@@ -955,12 +975,12 @@
    "right": true,
    "refusal": "",
    "turns": 4,
-   "ms": 14057,
+   "ms": 13974,
    "render_calls": 1,
    "describe_calls": 2,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the side-by-side comparison — Madrid leads with 11,400 seats sold, while Seville trails at 5,300.",
-   "last_step": "stop prompt=10007 cached=4992 gen=34",
+   "last_step": "stop prompt=5015 cached=4992 gen=34",
    "error": "",
    "reply": [
     {
@@ -972,7 +992,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "vwl1mgvFk0xyUrzPxlfU7JX4CO6ryWGj",
+       "id": "Gww1fuhUP7RKr34j75yHD0FeKeZ7O2Ks",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -983,7 +1003,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "vwl1mgvFk0xyUrzPxlfU7JX4CO6ryWGj",
+     "tool_call_id": "Gww1fuhUP7RKr34j75yHD0FeKeZ7O2Ks",
      "content": "{\"count\":1000,\"found\":[{\"name\":\"ConcertComparisonChart\",\"about\":\"bars comparing the seats sold of several concerts side by side, one bar each\"},{\"name\":\"ConcertGauge\",\"about\":\"a gauge showing how full or how far a concert's seats sold is, 0 to 100, with a figure\"},{\"name\":\"EventComparisonChart\",\"about\":\"bars comparing the tickets sold of several events side by side, one bar each\"},{\"name\":\"WeatherComparisonChart\",\"about\":\"bars comparing the temperature of several weathers side by side, one bar each\"},{\"name\":\"ConcertActionBar\",\"about\":\"a row of a concert's two main actions as buttons under a title\"},{\"name\":\"SubscriptionComparisonChart\",\"about\":\"bars comparing the monthly revenue of several subscriptions side by side, one bar each\"},{\"name\":\"ProductionComparisonChart\",\"about\":\"bars comparing the units made of several production batchs side by side, one bar each\"},{\"name\":\"BookingComparisonChart\",\"about\":\"bars comparing the booking value of several bookings side by side, one bar each\"},{\"name\":\"TimesheetComparisonChart\",\"about\":\"bars comparing the hours logged of several timesheets side by side, one bar each\"},{\"name\":\"ConcertApprovalCard\",\"about\":\"asks the user to approve or reject a concert, with the details and the button labels\"},{\"name\":\"AirComparisonChart\",\"about\":\"bars comparing the particles per cubic metre of several air qualitys side by side, one bar each\"},{\"name\":\"ConcertAlertBanner\",\"about\":\"a banner warning about a problem with a concert at the arena\"},{\"name\":\"RestaurantFilterPicker\",\"about\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\"},{\"name\":\"TenantComparisonChart\",\"about\":\"bars comparing the rent owed of several tenants side by side, one bar each\"},{\"name\":\"VehicleComparisonChart\",\"about\":\"bars comparing the mileage of several vehicles side by side, one bar each\"},{\"name\":\"RecipeComparisonChart\",\"about\":\"bars comparing the calories of several recipes side by side, one bar each\"},{\"name\":\"CampaignComparisonChart\",\"about\":\"bars comparing the click-through rate of several marketing campaigns side by side, one bar each\"},{\"name\":\"ContractComparisonChart\",\"about\":\"bars comparing the contract value of several contracts side by side, one bar each\"},{\"name\":\"SprintComparisonChart\",\"about\":\"bars comparing the story points of several sprints side by side, one bar each\"},{\"name\":\"IncidentComparisonChart\",\"about\":\"bars comparing the minutes of downtime of several incidents side by side, one bar each\"},{\"name\":\"VideoComparisonChart\",\"about\":\"bars comparing the views of several videos side by side, one bar each\"},{\"name\":\"LoanComparisonChart\",\"about\":\"bars comparing the balance owed of several loans side by side, one bar each\"},{\"name\":\"ExamComparisonChart\",\"about\":\"bars comparing the average score of several exams side by side, one bar each\"},{\"name\":\"VendorComparisonChart\",\"about\":\"bars comparing the amount spent of several vendors side by side, one bar each\"},{\"name\":\"OrderComparisonChart\",\"about\":\"bars comparing the order total of several orders side by side, one bar each\"}],\"more\":33}"
     },
     {
@@ -991,7 +1011,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "P3eDzyvQP0nU3DIU11omfxAg5hTdzST4",
+       "id": "Ho61q60NbZ3tHgJUNQkrVKBz9QW0jHV6",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1002,7 +1022,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "P3eDzyvQP0nU3DIU11omfxAg5hTdzST4",
+     "tool_call_id": "Ho61q60NbZ3tHgJUNQkrVKBz9QW0jHV6",
      "content": "{\"count\":1000,\"components\":{\"ConcertComparisonChart\":{\"type\":\"object\",\"description\":\"bars comparing the seats sold of several concerts side by side, one bar each\",\"properties\":{\"component\":{\"const\":\"ConcertComparisonChart\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"names\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":30,\"items\":{\"type\":\"string\",\"maxLength\":100},\"description\":\"one per bar\"},\"values\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000}}},\"required\":[\"component\",\"title\",\"names\",\"values\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -1010,7 +1030,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "cIq5PI5FiQfKWlu7crneaTxpdVgIJGrx",
+       "id": "CUmaLEvA5BishCzI0zAvIpkx1Uk6jzLA",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1021,7 +1041,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "cIq5PI5FiQfKWlu7crneaTxpdVgIJGrx",
+     "tool_call_id": "CUmaLEvA5BishCzI0zAvIpkx1Uk6jzLA",
      "content": "{\"shown\":true}"
     },
     {
@@ -1043,12 +1063,12 @@
    "right": false,
    "refusal": "",
    "turns": 2,
-   "ms": 15538,
+   "ms": 15715,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "The average dipped in Term 3 but climbed steadily after, ending at 81 — up 10 points from Term 1.",
-   "last_step": "stop prompt=8385 cached=4181 gen=29",
+   "last_step": "stop prompt=4204 cached=4181 gen=29",
    "error": "",
    "reply": [
     {
@@ -1060,7 +1080,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "xrNNNZRzrzmE4OqYrCe1DnBbI1A1kGV6",
+       "id": "g8hlbnKceywjKHfCHJ04prkb0AYYC9Ax",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1071,7 +1091,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "xrNNNZRzrzmE4OqYrCe1DnBbI1A1kGV6",
+     "tool_call_id": "g8hlbnKceywjKHfCHJ04prkb0AYYC9Ax",
      "content": "{\"shown\":true}"
     },
     {
@@ -1092,12 +1112,12 @@
    "right": false,
    "refusal": "",
    "turns": 2,
-   "ms": 11670,
+   "ms": 11679,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the driver's route from the kitchen to your flat.",
-   "last_step": "stop prompt=8329 cached=4153 gen=14",
+   "last_step": "stop prompt=4176 cached=4153 gen=14",
    "error": "",
    "reply": [
     {
@@ -1109,7 +1129,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "eWD04IvlzPZc8yxtg8bWRt8hsUTnWiVt",
+       "id": "Ls8ialnpPFhK0mB8iJrCF1dgpcYQzpI4",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1120,7 +1140,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "eWD04IvlzPZc8yxtg8bWRt8hsUTnWiVt",
+     "tool_call_id": "Ls8ialnpPFhK0mB8iJrCF1dgpcYQzpI4",
      "content": "{\"shown\":true}"
     },
     {
@@ -1140,12 +1160,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 6847,
+   "ms": 6775,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
-   "final_text": "Tagged — your car is marked as Charging.",
-   "last_step": "stop prompt=8359 cached=4168 gen=11",
+   "final_text": "Tagged — your car is showing as Charging.",
+   "last_step": "stop prompt=4191 cached=4168 gen=11",
    "error": "",
    "reply": [
     {
@@ -1157,7 +1177,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "t88x02XeRjMK1EOzlNIrIPBWGZWTfSrK",
+       "id": "b26MfEkc62FKwARPCsBadPHTzRZGTSfD",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1168,7 +1188,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "t88x02XeRjMK1EOzlNIrIPBWGZWTfSrK",
+     "tool_call_id": "b26MfEkc62FKwARPCsBadPHTzRZGTSfD",
      "content": "{\"count\":1000,\"components\":{\"ChargingStatusBadge\":{\"type\":\"object\",\"description\":\"a small coloured pill with an electric-car charge's current status (plugged in, charging, full, unplugged)\",\"properties\":{\"component\":{\"const\":\"ChargingStatusBadge\"},\"status\":{\"type\":\"string\",\"maxLength\":40},\"hue\":{\"type\":\"number\",\"minimum\":0,\"maximum\":6,\"description\":\"0 quiet, 1-6 the data colours\"}},\"required\":[\"component\",\"status\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -1176,7 +1196,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "NHjr5hDeTLdG3Gd2Y9aGzzclzletETr8",
+       "id": "MKRz1K6rPgmI14FRlgKXOpggzmr3JEpp",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1187,12 +1207,12 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "NHjr5hDeTLdG3Gd2Y9aGzzclzletETr8",
+     "tool_call_id": "MKRz1K6rPgmI14FRlgKXOpggzmr3JEpp",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Tagged — your car is marked as Charging."
+     "content": "Tagged — your car is showing as Charging."
     }
    ]
   },
@@ -1204,18 +1224,21 @@
     "Card",
     "VStack",
     "RestaurantFilterPicker",
-    "RestaurantProgressCard"
+    "RestaurantProgressCard",
+    "RestaurantTimeline",
+    "RestaurantDashboard",
+    "RestaurantActionBar"
    ],
    "valid": true,
    "right": true,
    "refusal": "",
    "turns": 4,
-   "ms": 25972,
+   "ms": 34303,
    "render_calls": 1,
    "describe_calls": 2,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's the table list with a stage filter — tap Reserved, Seated, Ordered or Paid to show only tables at that point.",
-   "last_step": "stop prompt=11563 cached=5770 gen=28",
+   "final_text": "Here's the table view with a stage filter — tap Reserved, Seated, Ordered or Paid to narrow the list.",
+   "last_step": "stop prompt=5920 cached=5897 gen=25",
    "error": "",
    "reply": [
     {
@@ -1227,7 +1250,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "8tfJn6j1bX40jyzzzpVaiclUTKl3ZMk0",
+       "id": "IQXarcvy4NsldBiaVLLdTUHhyL7pZ5Kf",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1238,7 +1261,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "8tfJn6j1bX40jyzzzpVaiclUTKl3ZMk0",
+     "tool_call_id": "IQXarcvy4NsldBiaVLLdTUHhyL7pZ5Kf",
      "content": "{\"count\":1000,\"found\":[{\"name\":\"RestaurantFilterPicker\",\"about\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\"},{\"name\":\"RestaurantTimeline\",\"about\":\"A restaurant table's stages top to bottom (reserved, seated, ordered, paid), each with its status and a detail line\"},{\"name\":\"RestaurantActionBar\",\"about\":\"a row of a restaurant table's two main actions as buttons under a title\"},{\"name\":\"RestaurantRouteMap\",\"about\":\"the route a restaurant table travels, drawn as a line on a map with its start and end\"},{\"name\":\"RestaurantTrendChart\",\"about\":\"a restaurant table's bill total over time as a line chart, one point per period\"},{\"name\":\"RestaurantNotesPanel\",\"about\":\"free-form notes about a restaurant table in formatted text (headings, lists, bold)\"},{\"name\":\"RestaurantSparkline\",\"about\":\"a tiny inline line of a restaurant table's recent bill total readings with a label\"},{\"name\":\"RestaurantProgressCard\",\"about\":\"how far along a restaurant table is, as a progress bar under a title with the current stage\"},{\"name\":\"RestaurantDashboard\",\"about\":\"three of a restaurant table's key numbers side by side in one row of tiles\"},{\"name\":\"RestaurantComparisonChart\",\"about\":\"bars comparing the bill total of several restaurant tables side by side, one bar each\"},{\"name\":\"RestaurantChecklist\",\"about\":\"a checklist of the things to do for a restaurant table, each ticked done or pending\"},{\"name\":\"Chip\",\"about\":\"a small pill: a tag, a status\"},{\"name\":\"Table\",\"about\":\"rows of cells under column titles\"},{\"name\":\"Timeline\",\"about\":\"steps top to bottom, each with its status\"},{\"name\":\"EnergyTimeline\",\"about\":\"Energy use's stages top to bottom (metered, billed, paid, compared), each with its status and a detail line\"},{\"name\":\"PortfolioTimeline\",\"about\":\"An investment portfolio's stages top to bottom (funded, invested, rebalanced, withdrawn), each with its status and a detail line\"},{\"name\":\"OrderTable\",\"about\":\"a table listing orders, one row each, under column titles you choose\"},{\"name\":\"DriverStatusBadge\",\"about\":\"a small coloured pill with a driver's current status (on shift, driving, break, off duty)\"},{\"name\":\"TrafficSchedule\",\"about\":\"road traffic's upcoming slots as a when / what / where table\"},{\"name\":\"ExpenseTimeline\",\"about\":\"An expense claim's stages top to bottom (submitted, reviewed, approved, reimbursed), each with its status and a detail line\"},{\"name\":\"DeploymentTable\",\"about\":\"a table listing deployments, one row each, under column titles you choose\"},{\"name\":\"WarehouseTimeline\",\"about\":\"A warehouse's stages top to bottom (received, put away, picked, dispatched), each with its status and a detail line\"},{\"name\":\"SolarSummary\",\"about\":\"a one-card summary of a solar array: the kilowatts produced in big type, a note, and a short table of the parts\"},{\"name\":\"EmployeeSummary\",\"about\":\"a one-card summary of an employee: the days of leave left in big type, a note, and a short table of the parts\"},{\"name\":\"CourseTimeline\",\"about\":\"A course's stages top to bottom (enrolled, in progress, assessed, completed), each with its status and a detail line\"}],\"more\":201}"
     },
     {
@@ -1246,7 +1269,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "CXXmGu9GKQU0QJItwQrUhmboZVPvqwtx",
+       "id": "mzfDnnb1UxwkMata7Y1GHubEMUUvJ2ux",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1257,7 +1280,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "CXXmGu9GKQU0QJItwQrUhmboZVPvqwtx",
+     "tool_call_id": "mzfDnnb1UxwkMata7Y1GHubEMUUvJ2ux",
      "content": "{\"count\":1000,\"components\":{\"RestaurantFilterPicker\":{\"type\":\"object\",\"description\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\",\"properties\":{\"component\":{\"const\":\"RestaurantFilterPicker\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"options\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":8,\"items\":{\"type\":\"string\",\"maxLength\":100}},\"bind\":{\"type\":\"string\",\"pattern\":\"^(/[A-Za-z0-9_][A-Za-z0-9_-]{0,39}){1,6}$\",\"description\":\"a JSON pointer into the shared state (\\\"/form/name\\\"): the value shown, and where edits go\"}},\"required\":[\"component\",\"options\",\"bind\"],\"additionalProperties\":false},\"RestaurantTimeline\":{\"type\":\"object\",\"description\":\"A restaurant table's stages top to bottom (reserved, seated, ordered, paid), each with its status and a detail line\",\"properties\":{\"component\":{\"const\":\"RestaurantTimeline\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"steps\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"maxLength\":200},\"status\":{\"enum\":[\"pending\",\"running\",\"done\",\"failed\",\"cancelled\"]},\"detail\":{\"type\":\"string\",\"maxLength\":300}},\"required\":[\"label\"],\"additionalProperties\":false},\"description\":\"the stages in order\"}},\"required\":[\"component\",\"title\",\"steps\"],\"additionalProperties\":false},\"RestaurantDashboard\":{\"type\":\"object\",\"description\":\"three of a restaurant table's key numbers side by side in one row of tiles\",\"properties\":{\"component\":{\"const\":\"RestaurantDashboard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"first_label\":{\"type\":\"string\",\"maxLength\":60},\"first_value\":{\"type\":\"string\",\"maxLength\":30},\"second_label\":{\"type\":\"string\",\"maxLength\":60},\"second_value\":{\"type\":\"string\",\"maxLength\":30},\"third_label\":{\"type\":\"string\",\"maxLength\":60},\"third_value\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\",\"first_label\",\"first_value\",\"second_label\",\"second_value\",\"third_label\",\"third_value\"],\"additionalProperties\":false},\"RestaurantProgressCard\":{\"type\":\"object\",\"description\":\"how far along a restaurant table is, as a progress bar under a title with the current stage\",\"properties\":{\"component\":{\"const\":\"RestaurantProgressCard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"percent\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"stage\":{\"type\":\"string\",\"maxLength\":80,\"description\":\"one of: reserved, seated, ordered, paid\"}},\"required\":[\"component\",\"title\",\"percent\"],\"additionalProperties\":false},\"RestaurantActionBar\":{\"type\":\"object\",\"description\":\"a row of a restaurant table's two main actions as buttons under a title\",\"properties\":{\"component\":{\"const\":\"RestaurantActionBar\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"primary\":{\"type\":\"string\",\"maxLength\":40},\"primary_action\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]{0,39}$\",\"description\":\"a word reported back to the agent (the render_ui tool's result) when used\"},\"secondary\":{\"type\":\"string\",\"maxLength\":40},\"secondary_action\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]{0,39}$\",\"description\":\"a word reported back to the agent (the render_ui tool's result) when used\"}},\"required\":[\"component\",\"title\",\"primary\",\"primary_action\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -1265,23 +1288,23 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "wPkGl0asNKs5qI1jojMj66Fgmk9sIaHc",
+       "id": "ZUK7M2wx6DCdHEz1YVHfxvGJLZTmXrAg",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Tables\", \"subtitle\": \"Filter by where each table is in its evening\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Stage\", \"options\": [\"All\", \"Reserved\", \"Seated\", \"Ordered\", \"Paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 4 · Party of 2\", \"percent\": 25, \"stage\": \"reserved\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 7 · Party of 4\", \"percent\": 50, \"stage\": \"seated\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 12 · Party of 6\", \"percent\": 75, \"stage\": \"ordered\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 2 · Party of 3\", \"percent\": 100, \"stage\": \"paid\"}]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Tables\", \"subtitle\": \"Filter by where each table is in its evening\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Stage\", \"options\": [\"All\", \"Reserved\", \"Seated\", \"Ordered\", \"Paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 4 — The Chen party\", \"percent\": 50, \"stage\": \"seated\"}, {\"component\": \"RestaurantTimeline\", \"title\": \"Table 4\", \"steps\": [{\"label\": \"Reserved\", \"status\": \"done\", \"detail\": \"Booked for 7:30 pm, party of 4\"}, {\"label\": \"Seated\", \"status\": \"running\", \"detail\": \"At the table since 7:42 pm\"}, {\"label\": \"Ordered\", \"status\": \"pending\", \"detail\": \"Waiting on the order\"}, {\"label\": \"Paid\", \"status\": \"pending\", \"detail\": \"Bill not yet settled\"}]}, {\"component\": \"RestaurantDashboard\", \"title\": \"Table 4 at a glance\", \"first_label\": \"Party\", \"first_value\": \"4 guests\", \"second_label\": \"Wait\", \"second_value\": \"12 min\", \"third_label\": \"Est. bill\", \"third_value\": \"$186\"}, {\"component\": \"RestaurantActionBar\", \"title\": \"Table 4\", \"primary\": \"Take order\", \"primary_action\": \"take_order\", \"secondary\": \"View notes\", \"secondary_action\": \"view_notes\"}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "wPkGl0asNKs5qI1jojMj66Fgmk9sIaHc",
+     "tool_call_id": "ZUK7M2wx6DCdHEz1YVHfxvGJLZTmXrAg",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's the table list with a stage filter — tap Reserved, Seated, Ordered or Paid to show only tables at that point."
+     "content": "Here's the table view with a stage filter — tap Reserved, Seated, Ordered or Paid to narrow the list."
     }
    ]
   },
@@ -1296,12 +1319,12 @@
    "right": true,
    "refusal": "",
    "turns": 2,
-   "ms": 11261,
+   "ms": 11258,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the word card for \"ephemeral\" — it means something that lasts only a very short time, from the Greek for \"lasting a day.\"",
-   "last_step": "stop prompt=8191 cached=4084 gen=33",
+   "last_step": "stop prompt=4106 cached=4083 gen=33",
    "error": "",
    "reply": [
     {
@@ -1313,18 +1336,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "SYoE6MvI53MjyXBXhPI7Xbkmh26OxStb",
+       "id": "kj2Tp0PZhH6sUls3MDjOaimG5OqvOwn4",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"WordCard\", \"word\": \"ephemeral\", \"sounds\": \"ih-FEM-er-əl\", \"part_of_speech\": \"adjective\", \"meaning\": \"Lasting for a very short time; fleeting or transient.\", \"example\": \"The beauty of the cherry blossoms is ephemeral, lasting only a few days each spring.\", \"origin\": \"From the Greek ephemeros, meaning 'lasting a day', from epi- 'upon' + hemera 'day'.\"}}"
+        "arguments": "{\"ui\":{\"component\": \"WordCard\", \"word\": \"ephemeral\", \"sounds\": \"ih-FEM-er-əl\", \"part_of_speech\": \"adjective\", \"meaning\": \"Lasting for a very short time; fleeting or transient.\", \"example\": \"The beauty of cherry blossoms is ephemeral, lasting only a few days each spring.\", \"origin\": \"From the Greek ephemeros, meaning 'lasting a day', from epi- ('upon') and hēmera ('day').\"}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "SYoE6MvI53MjyXBXhPI7Xbkmh26OxStb",
+     "tool_call_id": "kj2Tp0PZhH6sUls3MDjOaimG5OqvOwn4",
      "content": "{\"shown\":true}"
     },
     {
@@ -1344,12 +1367,12 @@
    "right": true,
    "refusal": "",
    "turns": 2,
-   "ms": 4953,
+   "ms": 4892,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's your Python function, ready to copy.",
-   "last_step": "stop prompt=8061 cached=4019 gen=11",
+   "last_step": "stop prompt=4042 cached=4019 gen=11",
    "error": "",
    "reply": [
     {
@@ -1361,7 +1384,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "Y9W5OD4JWHAQAP9IiYOQOSvIEOyASarj",
+       "id": "XN8dEVHk81FG3kImOzcuF1LjA4tP3qlo",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1372,7 +1395,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "Y9W5OD4JWHAQAP9IiYOQOSvIEOyASarj",
+     "tool_call_id": "XN8dEVHk81FG3kImOzcuF1LjA4tP3qlo",
      "content": "{\"shown\":true}"
     },
     {
@@ -1425,12 +1448,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 15723,
+    "ms": 12798,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the March payroll run — draft and approved are done, paid is currently running, and filed is still pending.",
-    "last_step": "stop prompt=5089 cached=2533 gen=25",
+    "last_step": "stop prompt=2556 cached=2533 gen=25",
     "error": "",
     "reply": [
      {
@@ -1442,7 +1465,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "840zfdi3e36XUVG4Qa4cZMh4pojqOoo5",
+        "id": "lHyBWxGbgRbIqmAQJdSXw6OJAkukajjS",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1453,7 +1476,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "840zfdi3e36XUVG4Qa4cZMh4pojqOoo5",
+      "tool_call_id": "lHyBWxGbgRbIqmAQJdSXw6OJAkukajjS",
       "content": "{\"shown\":true}"
      },
      {
@@ -1473,12 +1496,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 8237,
+    "ms": 7970,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the route for parcel 88-1204, from Leeds through Tadcaster to York.",
-    "last_step": "stop prompt=5019 cached=2498 gen=24",
+    "last_step": "stop prompt=2521 cached=2498 gen=24",
     "error": "",
     "reply": [
      {
@@ -1490,7 +1513,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "kKZ7X6DS0vGKpw1mOIB6BjJhZLc7FxsF",
+        "id": "eNEPp3FcebkfqdcoY4Ag1s4FGi56kTjI",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1501,7 +1524,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "kKZ7X6DS0vGKpw1mOIB6BjJhZLc7FxsF",
+      "tool_call_id": "eNEPp3FcebkfqdcoY4Ag1s4FGi56kTjI",
       "content": "{\"shown\":true}"
      },
      {
@@ -1522,12 +1545,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 6585,
+    "ms": 7014,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's invoice 1042 flagged as overdue.",
-    "last_step": "stop prompt=4899 cached=2438 gen=13",
+    "last_step": "stop prompt=2461 cached=2438 gen=13",
     "error": "",
     "reply": [
      {
@@ -1539,7 +1562,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "MF1H9bFSYhEbXcsYpu5Fo9ZPG1QhFECc",
+        "id": "ukTTXhLvBdNSdgm7RrXuNFdlJ7z16QKC",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1550,7 +1573,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "MF1H9bFSYhEbXcsYpu5Fo9ZPG1QhFECc",
+      "tool_call_id": "ukTTXhLvBdNSdgm7RrXuNFdlJ7z16QKC",
       "content": "{\"shown\":true}"
      },
      {
@@ -1570,12 +1593,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 8621,
+    "ms": 8466,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's your solar array's production for the week, peaking at 27 kWh on Friday.",
-    "last_step": "stop prompt=5011 cached=2494 gen=22",
+    "last_step": "stop prompt=2517 cached=2494 gen=22",
     "error": "",
     "reply": [
      {
@@ -1587,7 +1610,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "TNaFjrP0b81qrVBfnCTndRgc1uHipXtr",
+        "id": "UQ0wEiFn7qBNGrmQ9sCEk6RwndZXQTak",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1598,7 +1621,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "TNaFjrP0b81qrVBfnCTndRgc1uHipXtr",
+      "tool_call_id": "UQ0wEiFn7qBNGrmQ9sCEk6RwndZXQTak",
       "content": "{\"shown\":true}"
      },
      {
@@ -1618,12 +1641,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7184,
+    "ms": 7027,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the library schedule with your book club and story time slots.",
-    "last_step": "stop prompt=4955 cached=2466 gen=15",
+    "last_step": "stop prompt=2489 cached=2466 gen=15",
     "error": "",
     "reply": [
      {
@@ -1635,7 +1658,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "6YICheImGmA7oixd5g48qpw4xBcProGV",
+        "id": "WEbv7rkZKrdBNAqIiLSf6Xd4Lnmz8Zsh",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1646,7 +1669,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "6YICheImGmA7oixd5g48qpw4xBcProGV",
+      "tool_call_id": "WEbv7rkZKrdBNAqIiLSf6Xd4Lnmz8Zsh",
       "content": "{\"shown\":true}"
      },
      {
@@ -1666,12 +1689,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 9528,
+    "ms": 9462,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the approval card for releasing v2.4.1 to production.",
-    "last_step": "stop prompt=4993 cached=2485 gen=17",
+    "last_step": "stop prompt=2508 cached=2485 gen=17",
     "error": "",
     "reply": [
      {
@@ -1683,7 +1706,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "gIDiwjUAwVOrqUafXSrKRufkyy3EZpks",
+        "id": "QUWLVkafwWKLNiQ88GJsVw88LGLUm25J",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1694,7 +1717,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "gIDiwjUAwVOrqUafXSrKRufkyy3EZpks",
+      "tool_call_id": "QUWLVkafwWKLNiQ88GJsVw88LGLUm25J",
       "content": "{\"shown\":true}"
      },
      {
@@ -1714,12 +1737,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 8178,
+    "ms": 8130,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's your hiring dashboard with 12 open roles, 340 applicants, and 9 offers out.",
-    "last_step": "stop prompt=4939 cached=2458 gen=25",
+    "last_step": "stop prompt=2481 cached=2458 gen=25",
     "error": "",
     "reply": [
      {
@@ -1731,7 +1754,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "sSYpANi3aJ8gd93mWJjEdxnpepk3YUMZ",
+        "id": "US1VlWdomMA0NWh6NWfJ35rEZW86oOvv",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1742,7 +1765,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "sSYpANi3aJ8gd93mWJjEdxnpepk3YUMZ",
+      "tool_call_id": "US1VlWdomMA0NWh6NWfJ35rEZW86oOvv",
       "content": "{\"shown\":true}"
      },
      {
@@ -1762,12 +1785,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7301,
+    "ms": 7272,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the alert for the patient in room 4 with a heart rate of 132.",
-    "last_step": "stop prompt=4927 cached=2452 gen=22",
+    "last_step": "stop prompt=2475 cached=2452 gen=22",
     "error": "",
     "reply": [
      {
@@ -1779,7 +1802,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "AdkOhlbKc3f8Fvf3AGGeoSjafRhdVw1p",
+        "id": "LI4eXdaCkc7dQPTBh9z7OtFG2FIcBDNj",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1790,7 +1813,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "AdkOhlbKc3f8Fvf3AGGeoSjafRhdVw1p",
+      "tool_call_id": "LI4eXdaCkc7dQPTBh9z7OtFG2FIcBDNj",
       "content": "{\"shown\":true}"
      },
      {
@@ -1810,12 +1833,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7131,
+    "ms": 7454,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the confirmation — tap Delete to remove the archive folder, or Cancel to keep it.",
-    "last_step": "stop prompt=4901 cached=2439 gen=20",
+    "last_step": "stop prompt=2462 cached=2439 gen=20",
     "error": "",
     "reply": [
      {
@@ -1827,7 +1850,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "zjXhaEghLYK18F3EUJItAwYQ4cWWBHNs",
+        "id": "Hbw5F8G8aHkgfAXGgMJFVbJkfNnVbBGk",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1838,7 +1861,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "zjXhaEghLYK18F3EUJItAwYQ4cWWBHNs",
+      "tool_call_id": "Hbw5F8G8aHkgfAXGgMJFVbJkfNnVbBGk",
       "content": "{\"shown\":true}"
      },
      {
@@ -1858,12 +1881,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7582,
+    "ms": 10020,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the Algebra I tile — average grade 84, up 3 points this term.",
-    "last_step": "stop prompt=4931 cached=2454 gen=21",
+    "last_step": "stop prompt=2477 cached=2454 gen=21",
     "error": "",
     "reply": [
      {
@@ -1875,7 +1898,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "lhgll5WmMJYpvvOd9FYpfkgIFrdmBpPQ",
+        "id": "gVDQPf5ru72Srbywu0y5oBCyXRrs0clc",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1886,7 +1909,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "lhgll5WmMJYpvvOd9FYpfkgIFrdmBpPQ",
+      "tool_call_id": "gVDQPf5ru72Srbywu0y5oBCyXRrs0clc",
       "content": "{\"shown\":true}"
      },
      {
@@ -1906,12 +1929,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10012,
+    "ms": 10271,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here are your three warehouses — Reno, Dallas and Atlanta — pinned on the map.",
-    "last_step": "stop prompt=5083 cached=2530 gen=18",
+    "last_step": "stop prompt=2553 cached=2530 gen=18",
     "error": "",
     "reply": [
      {
@@ -1923,7 +1946,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "VL8DhTf6RLPzEQfxd7sh9D1F5ECiEFbV",
+        "id": "r8DimAIQMlgwKPENgA068oHAhYjvLK7x",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1934,7 +1957,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "VL8DhTf6RLPzEQfxd7sh9D1F5ECiEFbV",
+      "tool_call_id": "r8DimAIQMlgwKPENgA068oHAhYjvLK7x",
       "content": "{\"shown\":true}"
      },
      {
@@ -1955,12 +1978,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7577,
+    "ms": 7791,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Your home battery is at 64%, about 8.3 of 13 kWh.",
-    "last_step": "stop prompt=4939 cached=2458 gen=21",
+    "last_step": "stop prompt=2481 cached=2458 gen=21",
     "error": "",
     "reply": [
      {
@@ -1972,7 +1995,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "wSH1Nu1HB5fdIJ3pjWjKPWNhXwQVlr1f",
+        "id": "MYLMQqOQEflfzynHfqceJ7HC1xKYDMWZ",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1983,7 +2006,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "wSH1Nu1HB5fdIJ3pjWjKPWNhXwQVlr1f",
+      "tool_call_id": "MYLMQqOQEflfzynHfqceJ7HC1xKYDMWZ",
       "content": "{\"shown\":true}"
      },
      {
@@ -2004,12 +2027,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10131,
+    "ms": 9978,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here are your three open tickets, with #312 (VPN down) flagged as urgent.",
-    "last_step": "stop prompt=5037 cached=2507 gen=21",
+    "last_step": "stop prompt=2530 cached=2507 gen=21",
     "error": "",
     "reply": [
      {
@@ -2021,7 +2044,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "ui7fLnBbvcbeuRCUN1MED6Zj6cSi8Str",
+        "id": "o8c1Q6VWLrqDH5bS4labN4WHFTWoBmay",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2032,7 +2055,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "ui7fLnBbvcbeuRCUN1MED6Zj6cSi8Str",
+      "tool_call_id": "o8c1Q6VWLrqDH5bS4labN4WHFTWoBmay",
       "content": "{\"shown\":true}"
      },
      {
@@ -2052,12 +2075,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 8741,
+    "ms": 8790,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the side-by-side comparison — Madrid leads with 11,400 seats, while Seville trails at 5,300.",
-    "last_step": "stop prompt=4995 cached=2486 gen=33",
+    "last_step": "stop prompt=2509 cached=2486 gen=33",
     "error": "",
     "reply": [
      {
@@ -2069,7 +2092,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "o56hHIzikXo3daBrnEibunzWJbBOnsw7",
+        "id": "3Qcvo8EXBng1vvL1mt16FNxj8dzDzjTL",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2080,7 +2103,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "o56hHIzikXo3daBrnEibunzWJbBOnsw7",
+      "tool_call_id": "3Qcvo8EXBng1vvL1mt16FNxj8dzDzjTL",
       "content": "{\"shown\":true}"
      },
      {
@@ -2101,12 +2124,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10499,
+    "ms": 10396,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "The average dipped in term 3, then climbed steadily to 81 by term 5 — a net gain of 10 points.",
-    "last_step": "stop prompt=5027 cached=2502 gen=30",
+    "last_step": "stop prompt=2525 cached=2502 gen=30",
     "error": "",
     "reply": [
      {
@@ -2118,7 +2141,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "RnCiQzVao8rDmIi1aDExANIugrLsihX6",
+        "id": "yxnwMkpqL2mciJyuv1pJqRflzfT52qup",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2129,7 +2152,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "RnCiQzVao8rDmIi1aDExANIugrLsihX6",
+      "tool_call_id": "yxnwMkpqL2mciJyuv1pJqRflzfT52qup",
       "content": "{\"shown\":true}"
      },
      {
@@ -2150,12 +2173,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10041,
+    "ms": 9970,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the driver's route from the kitchen to your flat.",
-    "last_step": "stop prompt=5081 cached=2529 gen=14",
+    "last_step": "stop prompt=2552 cached=2529 gen=14",
     "error": "",
     "reply": [
      {
@@ -2167,7 +2190,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "ewi31QO1Obnd700V73QsBWrGBtfZ282o",
+        "id": "38WitpGbqD74JwH1RdrmIS8HHVxWJbp9",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2178,7 +2201,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "ewi31QO1Obnd700V73QsBWrGBtfZ282o",
+      "tool_call_id": "38WitpGbqD74JwH1RdrmIS8HHVxWJbp9",
       "content": "{\"shown\":true}"
      },
      {
@@ -2198,12 +2221,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 4337,
+    "ms": 4259,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Tagged your session as Charging.",
-    "last_step": "stop prompt=4847 cached=2412 gen=8",
+    "last_step": "stop prompt=2435 cached=2412 gen=8",
     "error": "",
     "reply": [
      {
@@ -2215,7 +2238,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "c25vA76hdivKBIGtJHniLq78vy8JpKFg",
+        "id": "ZeQj8HRHO6YjFzptT7rDN7YVpsMfcS84",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2226,7 +2249,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "c25vA76hdivKBIGtJHniLq78vy8JpKFg",
+      "tool_call_id": "ZeQj8HRHO6YjFzptT7rDN7YVpsMfcS84",
       "content": "{\"shown\":true}"
      },
      {
@@ -2248,12 +2271,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 16870,
+    "ms": 17439,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the table list with a stage filter — tap reserved, seated, ordered or paid to narrow it down.",
-    "last_step": "stop prompt=5203 cached=2590 gen=24",
+    "last_step": "stop prompt=2613 cached=2590 gen=24",
     "error": "",
     "reply": [
      {
@@ -2265,7 +2288,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "Uqp8ihhJZmedw7tb2IvFoSjymf9tbyGe",
+        "id": "4AUgHME0mSSw3oaoD1NocLev54yMyXvv",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2276,7 +2299,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "Uqp8ihhJZmedw7tb2IvFoSjymf9tbyGe",
+      "tool_call_id": "4AUgHME0mSSw3oaoD1NocLev54yMyXvv",
       "content": "{\"shown\":true}"
      },
      {
@@ -2296,12 +2319,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10914,
+    "ms": 11143,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the word card for **ephemeral** — it means lasting only a very short time, from the Greek for \"lasting a day.\"",
-    "last_step": "stop prompt=4985 cached=2481 gen=31",
+    "last_step": "stop prompt=2504 cached=2481 gen=31",
     "error": "",
     "reply": [
      {
@@ -2313,7 +2336,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "xIZx3e8Qop9QmxDddhiKvfbcGbjv29mL",
+        "id": "IL7LcVEZVJkZzPyaG9uqtBveNPmVEbCI",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2324,7 +2347,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "xIZx3e8Qop9QmxDddhiKvfbcGbjv29mL",
+      "tool_call_id": "IL7LcVEZVJkZzPyaG9uqtBveNPmVEbCI",
       "content": "{\"shown\":true}"
      },
      {
@@ -2344,12 +2367,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 5068,
+    "ms": 5584,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's your Python function, ready to copy.",
-    "last_step": "stop prompt=4867 cached=2422 gen=11",
+    "last_step": "stop prompt=2445 cached=2422 gen=11",
     "error": "",
     "reply": [
      {
@@ -2361,7 +2384,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "WYlkNsytR9mcpk2AZm9H4QI7w4jVOg9a",
+        "id": "DNgc2TZdOvsWSnDowqUPE8okl3xB3WOs",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2372,7 +2395,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "WYlkNsytR9mcpk2AZm9H4QI7w4jVOg9a",
+      "tool_call_id": "DNgc2TZdOvsWSnDowqUPE8okl3xB3WOs",
       "content": "{\"shown\":true}"
      },
      {
@@ -2616,6 +2639,233 @@
    "baseline_48": {
     "valid": 20,
     "right": 19
+   }
+  },
+  {
+   "written": "2026-12-08T10:55:17-08:00",
+   "source_hash": "20f95f1582d1fd7c",
+   "valid": 20,
+   "right": 16,
+   "note": "run 2: generic framework changes after run 1's diagnosis: llmagent.compact_catalog lists the app's own components first, says they are made for its data and to prefer one that fits over rebuilding it from general components (a small catalog shows each one's about too); genui.describe's query matches word starts (name split at capitals, about words), drops words under 3 letters, and a plural finds its singular",
+   "tasks": [
+    {
+     "id": "t01",
+     "used": [
+      "Card",
+      "PayrollTimeline"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t02",
+     "used": [
+      "ParcelRouteMap"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t03",
+     "used": [
+      "Card",
+      "InvoiceStatusBadge"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t04",
+     "used": [
+      "Card",
+      "SolarTrendChart"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t05",
+     "used": [
+      "LibrarySchedule"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t06",
+     "used": [
+      "DeploymentApprovalCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t07",
+     "used": [
+      "HiringDashboard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t08",
+     "used": [
+      "PatientAlertBanner"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t09",
+     "used": [
+      "Confirm"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t10",
+     "used": [
+      "CourseKpiTile"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t11",
+     "used": [
+      "TripMap"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t12",
+     "used": [
+      "Card",
+      "VStack",
+      "BatteryGauge",
+      "HStack",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 5,
+     "describe_calls": 2
+    },
+    {
+     "id": "t13",
+     "used": [
+      "Card",
+      "Table"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t14",
+     "used": [
+      "ConcertComparisonChart"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 4,
+     "describe_calls": 2
+    },
+    {
+     "id": "t15",
+     "used": [
+      "Card",
+      "ChartView",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t16",
+     "used": [
+      "Card",
+      "TripMap"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t17",
+     "used": [
+      "ChargingStatusBadge"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t18",
+     "used": [
+      "Card",
+      "VStack",
+      "RestaurantFilterPicker",
+      "RestaurantProgressCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 4,
+     "describe_calls": 2
+    },
+    {
+     "id": "t19",
+     "used": [
+      "WordCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t20",
+     "used": [
+      "CodeBlock"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": 0
+    }
+   ],
+   "baseline_48": {
+    "valid": 20,
+    "right": 20
    }
   }
  ]

@@ -689,4 +689,43 @@ public final class MojoActivity extends Activity implements View.OnClickListener
             }
         });
     }
+
+    /** Every stack (VStack, HStack, Grid, NavBar), sized as the other hosts size one. When its own cross size is wrap-content
+     *  (a VStack's width, an HStack's height), LinearLayout takes that size from its wrap children only: a filling child
+     *  (MATCH_PARENT across) counts for nothing. So a Markdown block (filled paragraphs and empty gaps) came out 0 px wide
+     *  and its words never drew (goal 106 C3). The web (a 100% width in a shrink-to-fit box) and AppKit count a filling
+     *  child at its natural size, then stretch it to the stack: so does this, with one more measure only for such stacks. */
+    public static final class Stack extends LinearLayout {
+        public Stack(Context c) { super(c); }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            super.onMeasure(wSpec, hSpec);
+            boolean vertical = getOrientation() == VERTICAL;
+            int cross = vertical ? wSpec : hSpec;
+            int mode = MeasureSpec.getMode(cross);
+            if (mode == MeasureSpec.EXACTLY) return;
+            int pad = vertical ? getPaddingLeft() + getPaddingRight() : getPaddingTop() + getPaddingBottom();
+            int room = MeasureSpec.getSize(cross) - pad;
+            int widest = 0;
+            boolean fills = false;
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                if (c.getVisibility() == GONE) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                if ((vertical ? lp.width : lp.height) != LayoutParams.MATCH_PARENT) continue;
+                fills = true;
+                int margin = vertical ? lp.leftMargin + lp.rightMargin : lp.topMargin + lp.bottomMargin;
+                int natural = mode == MeasureSpec.UNSPECIFIED ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                        : MeasureSpec.makeMeasureSpec(Math.max(room - margin, 0), MeasureSpec.AT_MOST);
+                if (vertical) c.measure(natural, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                else c.measure(MeasureSpec.makeMeasureSpec(c.getMeasuredWidth(), MeasureSpec.EXACTLY), natural);
+                widest = Math.max(widest, (vertical ? c.getMeasuredWidth() : c.getMeasuredHeight()) + margin);
+            }
+            if (!fills) return;
+            int size = Math.max(vertical ? getMeasuredWidth() : getMeasuredHeight(), widest + pad);
+            if (mode == MeasureSpec.AT_MOST) size = Math.min(size, MeasureSpec.getSize(cross));
+            int exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);  // (the fills measured again at the stack's size)
+            if (vertical) super.onMeasure(exact, hSpec); else super.onMeasure(wSpec, exact);
+        }
+    }
 }

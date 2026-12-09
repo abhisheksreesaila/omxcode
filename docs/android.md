@@ -34,6 +34,13 @@ The build cross-compiles the app and mojoui for `aarch64-linux-android29` (phone
 
 **Built with `-D MOJOUI_ANDROID`:** this compiles out the GPU path, and uses `clock_gettime`, because Mojo's `perf_counter_ns()` calls Apple's `clock_gettime_nsec_np` even on Android (`mojoui/clock.mojo`).
 
+**Stacks are `MojoActivity.Stack`** (a LinearLayout). When a stack's own cross size is wrap-content (a VStack's width, an HStack's height), LinearLayout takes that size from its wrap children only, so a filling child counts for nothing. A Markdown block (filled paragraphs beside empty gaps) came out 0 px wide and its words never drew (goal 106 C3). `Stack` counts a filling child at its natural size and then stretches it, as the web and AppKit do.
+
+**SQLite (goal 106 C3).** Android lets an app load only the NDK's public libraries, and SQLite isn't one of them. So when an NDK is installed, `scripts/build.sh` builds SQLite itself and packs it as `lib/<abi>/libsqlite3.so` for x86_64 and arm64-v8a. That is the name `mojoui/sqlite.mojo` already opens.
+- Source: SQLite's official amalgamation, `https://sqlite.org/2026/sqlite-amalgamation-3550000.zip` (version 3.55.0, public domain). It is downloaded into `/mnt/data/cache/sqlite` (or `build/cache/sqlite`; `SQLITE_CACHE` overrides it) and never committed. Before use it is checked against the SHA3-256 that sqlite.org publishes on its download page: `d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214`. A mismatch deletes the file and stops the SQLite step.
+- Build flags: `-O2`, `SQLITE_THREADSAFE=1`, the usual system defines (FTS3/4/5, RTREE, JSON, math functions, column metadata, STAT4, URI names), `-soname libsqlite3.so`, `-Bsymbolic`, 16 KB pages. Each build is cached by the version, NDK, ABI and flags.
+- NDK: r30 (30.0.16248370), installed on the data drive with `sdkmanager --sdk_root=/mnt/data/android-sdk-extra "ndk;30.0.16248370"`. The build uses `ANDROID_NDK_HOME`, else the newest of `/mnt/data/android-sdk-extra/ndk/*` and `$ANDROID_HOME/ndk/*`. With no NDK it says so and builds the APK without SQLite, so threads stay in memory.
+
 ## How it's checked
 `scripts/check` boots the emulator (AVD `mojoui`, Android 16, x86_64) headless and installs each APK. `scripts/android_drive.py` then drives it with **real input** from `adb shell input`: taps, typed text, Return, swipes, and taps on the slider until it reads the value. It reads the state back from the real views with `uiautomator dump`, using the same step language and state lines as the GTK test mode and the web driver. Labels, fields, switches, choices and buttons are read as Android shows them. Slider and progress values are read from the accessibility description the host gives them (the gallery's own "Volume 70" label confirms the value independently). It also checks the APK's signature and contents, and that the libraries ask Android only for libc/libm/liblog functions.
 
@@ -41,3 +48,5 @@ The build cross-compiles the app and mojoui for `aarch64-linux-android29` (phone
 - Not yet run on a physical phone.
 - The Data Lens's sidebar is laid out for desktops; on a phone in portrait it leaves little room for the map. The checks run it in landscape at a lower screen density.
 - One Java file (78 lines) remains, by design: Android only calls Java objects back.
+- A row doesn't shrink its children when they don't fit, as the web's flexbox does: Android's LinearLayout gives each child what it asks for and the last ones get no room. On a phone in portrait the chat header (title, the 280 dp Agent URL field) pushes Chats and New chat past the screen's edge, so the C3 threads check runs in landscape.
+- A Paragraph's runs (bold, code, links) draw in the paragraph's own look; only its words are shown.

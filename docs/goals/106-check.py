@@ -444,7 +444,7 @@ def c2():
         return r
     a2 = d["apps"]["agenta2ui"]
     div, card = a2.get("divider_rect"), a2.get("card_content_rect")
-    if not div or not card or abs(div[2] - card[2]) > 4:
+    if not div or not card or card[2] <= 0 or abs(div[2] - card[2]) > 4:
         return "FAIL", "Mac: the A2UI card's Divider (%s) isn't as wide as its content (%s)" % (div, card)
     s, bad = evidence("apple-stream.json")  # (the Apple transport streams: AgentChat draws during the run, not at its end)
     if bad:
@@ -453,7 +453,7 @@ def c2():
     want = ["every_event_its_own_piece", "first_within_one_gap", "spread_over_the_stream", "status_200", "cancel_returns_soon"]
     gap = s.get("gap_ms", 0)
     if (s.get("status") != "PASS" or any(s.get("checks", {}).get(k) is not True for k in want) or len(a) < 4 or len(a) != s.get("events")
-            or not gap or gap <= 0 or a[-1] - a[0] < (len(a) - 2) * gap):
+            or type(gap) not in (int, float) or gap <= 0 or a[-1] - a[0] < (len(a) - 2) * gap):
         return "FAIL", "Apple streaming: events didn't arrive as separate, spread pieces (%s)" % a
     return "PASS", "on %s: card, both custom components, A2UI update and click, threads after a restart; the Apple transport streams (%d pieces over %d ms)" % (d["machine"], len(a), a[-1] - a[0])
 
@@ -484,7 +484,7 @@ def c4():
     if d.get("valid") not in (None, valid) or d.get("right") not in (None, right):
         return "FAIL", "c4-model.json's totals don't match its tasks"
     st = "PASS" if valid >= 16 and right >= 14 else "FAIL"
-    return st, "%s, 1,000 components: %d/20 validated, %d/20 the named component (baseline, 48: %s/20, %s/20)" % (d.get("model"), valid, right, base.get("valid"), base.get("right"))
+    return st, "%s, 1,000 components: %d/20 validated, %d/20 the named component (baseline, its %d components: %s/20, %s/20)" % (d.get("model"), valid, right, base.get("components", 0) or len(base.get("catalog", [])) or 0, base.get("valid"), base.get("right"))
 
 
 def c5():
@@ -513,7 +513,7 @@ def c6():
     if miss:
         return "FAIL", "bench2.json has no Linux result for " + ", ".join(miss)
     agui = (ROOT / "docs" / "agui.md").read_text()
-    if ver not in agui or d.get("written", "@@") not in agui:
+    if ver not in agui or not d.get("written") or d["written"] not in agui:
         return "FAIL", "docs/agui.md's table isn't regenerated from bench2.json (no %s / its timestamp)" % ver
     shots(d, "C6")
     m = d.get("mac")
@@ -523,7 +523,7 @@ def c6():
         miss = [r for r in ("omxcode-appkit", "omxcode-web", "copilotkit") if not m.get("runners", {}).get(r)]
         if miss:
             return "FAIL", "bench2.json's Mac race has no result for " + ", ".join(miss)
-        if m.get("written", "@@") not in agui:
+        if not m.get("written") or m["written"] not in agui:
             return "FAIL", "docs/agui.md's Mac section isn't regenerated from bench2.json (no %s)" % m.get("written")
     mac = "; Mac raced too" if m else "; no Mac race (%s)" % d.get("mac_why", "no reason given")
     return "PASS", "raced CopilotKit %s on Linux%s" % (ver, mac)

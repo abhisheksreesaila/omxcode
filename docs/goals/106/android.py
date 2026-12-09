@@ -12,8 +12,11 @@ What's on screen is read back from the real views (uiautomator; each tagged view
 description, as every host's tests use): tags (boxes in dp from the screen's top left), say (a tagged text's words),
 words (every text inside a tagged view, in order) and screenshots (screencap). The proof per app is what
 docs/goals/106-check.py's c3() reads (the same keys as C2's; see docs/goals/106/mac.py).
-Threads need SQLite: if the threads run fails and no SQLite library is reachable by the app (none in the APK, none in
-the system's public libraries), the evidence says "blocked" with that missing piece, and the three other apps' results.
+Threads need SQLite: Android lets an app load only the NDK's public libraries (no libsqlite) and its own lib/<abi>/, so
+scripts/build.sh packs lib/<abi>/libsqlite3.so (the official amalgamation, built with the NDK's clang) when an NDK is
+installed (docs/android.md). If the threads run fails and no SQLite library is reachable by the app (none in the APK,
+none in the system's public libraries), the evidence says "blocked" with that missing piece, and the three other apps'
+results.
 """
 import json
 import os
@@ -35,6 +38,7 @@ LOCK = ["flock", os.path.expanduser("~/.cache/omx-build.lock"), "taskset", "-c",
 GATE_OK = "owner 12-08: gpu is relatively free"
 BALANCE = "a2ui:gallery-account-balance:balance"
 CARD_WORDS = ["A day in Lisbon", "Tram 28, day pass", "€6.40"]
+REPLY = "Here is a day in Lisbon, priced with your app's own PriceTag."  # (the agent's words: Markdown, which drew nothing on Android once)
 HIDDEN = re.compile("[⁠​]")  # (the joiners and breaks mojoui.linebreak puts in a label's words)
 
 
@@ -188,8 +192,8 @@ def pid(pkg):
     return ad.adb("shell", "pidof", pkg).strip()
 
 
-def started(app, clear):
-    pkg = ad.launch(app, clear=clear)
+def started(app, clear, landscape=False):
+    pkg = ad.launch(app, landscape=landscape, clear=clear)
     return pkg, ad.density(), pid(pkg)
 
 
@@ -214,7 +218,7 @@ def agentstart():
     size = screen_dp(scale)
     missing = [w for w in CARD_WORDS if w not in transcript]
     on = "PriceTag" in boxes and inside(boxes["PriceTag"], size)
-    return {"card": bool(on and not missing), "rects_dp": boxes, "screen_dp": size, "transcript": transcript,
+    return {"card": bool(on and not missing), "reply": REPLY in transcript, "rects_dp": boxes, "screen_dp": size, "transcript": transcript,
             "card_words_missing": missing, "runs": len(inputs), "pid": p, "shot": s,
             "shot_rects": outline(s, boxes, scale, "agentstart")}
 
@@ -280,29 +284,33 @@ def thread_ids(scale):
 
 def threads():
     """gui.py's m4 on Android: run 1 makes two threads, waits 2 s (the saves are jobs of milliseconds), and the process
-    is ended (am force-stop: Android ends apps without a callback); run 2 is a new process on the same app data."""
+    is ended (am force-stop: Android ends apps without a callback); run 2 is a new process on the same app data.
+    Landscape: on the portrait phone the chat header (title, the 280 dp Agent URL field) pushes its Chats and New chat
+    buttons past the screen's edge (mojoui.agentchat's header row doesn't wrap: a layout gap of its own, not threads').
+    The header's icon buttons are tapped by their accessible names (Chats, New chat), as a screen reader finds them: on
+    Android an icon-only button's description is its label, not its tag (android_drive, D-9408)."""
     import agui_agent
     build("agentcustom")
     with agui_agent.Server(scenario="threads", record=True) as srv:
         url = reverse(srv)
-        pkg, scale, p1 = started("agentcustom", clear=True)
-        act(f"type:Agent URL={url};type:Message=Hello there;tap:Send;pause:3000;tap:chat-new;"
-            f"type:Message=Budget for three days in Lisbon;tap:Send;pause:4000;tap:chat-threads", scale)
+        pkg, scale, p1 = started("agentcustom", clear=True, landscape=True)
+        act(f"type:Agent URL={url};type:Message=Hello there;tap:Send;pause:3000;tap:New chat;"
+            f"type:Message=Budget for three days in Lisbon;tap:Send;pause:4000;tap:Chats", scale)
         ids1 = thread_ids(scale)
-        act("tap:chat-threads", scale)
+        act("tap:Chats", scale)
         said1 = words("chat-transcript")
         no_crash("threads run 1")
         time.sleep(2)
         ad.adb("shell", "am", "force-stop", pkg)
-        pkg, scale, p2 = started("agentcustom", clear=False)
-        act("pause:1500;tap:chat-threads", scale)
+        pkg, scale, p2 = started("agentcustom", clear=False, landscape=True)
+        act("pause:1500;tap:Chats", scale)
         ids2 = thread_ids(scale)
-        act("tap:chat-threads", scale)
+        act("tap:Chats", scale)
         said2 = words("chat-transcript")
         boxes, s = tags("own:", scale), shot("threads")
         other = ""
         try:
-            act("tap:chat-threads;tap:Hello there;pause:1000", scale)
+            act("tap:Chats;tap:Hello there;pause:1000", scale)
             other = words("chat-transcript") or ""
         except Exception as e:
             other = f"(couldn't open it: {e})"
@@ -326,7 +334,8 @@ def threads():
             "before": {"threads": ids1, "transcript": said1, "pid": p1},
             "after_restart": {"threads": ids2, "transcript": said2, "pid": p2, "other_thread": other},
             "run_thread_ids": sent, "runs": len(inputs), "own_rects_dp": boxes, "shot": s,
-            "ended_by": "am force-stop 2 s after the last step (a new process after)"}
+            "ended_by": "am force-stop 2 s after the last step (a new process after)", "orientation": "landscape",
+            "sqlite": sqlite_reachable("agentcustom")}
 
 
 def sqlite_reachable(app):
@@ -380,9 +389,9 @@ if __name__ == "__main__":
                               "Linux and the Mac), but Android's linker lets an app (targetSdk 36) load only the NDK's public "
                               "libraries (/system/etc/public.libraries.txt: no libsqlite) and the APK bundles none, so ThreadStore "
                               "turns itself off and threads live only while the app runs. Missing: an SQLite build for Android "
-                              "in the APK (the amalgamation compiled with the NDK's clang for x86_64 and arm64, packed as "
-                              "lib/<abi>/libsqlite3.so by scripts/build.sh, and that name added to mojoui.sqlite's dlopen list), "
-                              "or a JNI backend for mojoui.sqlite over android.database.sqlite. This machine has no NDK.")
+                              "in the APK: scripts/build.sh compiles the amalgamation with the NDK's clang and packs it as "
+                              "lib/<abi>/libsqlite3.so (the name mojoui.sqlite dlopens) only when it finds an NDK "
+                              "(ANDROID_NDK_HOME, /mnt/data/android-sdk-extra/ndk/* or $ANDROID_HOME/ndk/*: docs/android.md).")
     if now != h:
         res["note"] = f"the sources changed during the run (hash {h} -> {now}): re-run"
         say(res["note"])

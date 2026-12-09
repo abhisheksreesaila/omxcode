@@ -19,7 +19,8 @@ from pathlib import Path
 
 DEF = re.compile(r"^(\s*)def\s")
 VAR = re.compile(r"\bvar\s+(\w+)\b")
-PTR = re.compile(r"\b(\w+)\.unsafe_ptr\(\)")
+PTR = re.compile(r"\b(\w+)(?:\.(?:as_c_string_span|as_bytes|as_string_slice)\(\))?\.(?:unsafe_ptr|unsafe_cstr_ptr)\(\)")
+# (`s.as_c_string_span().unsafe_ptr()` borrows s's buffer just the same: mojoui.sqlite opened a freed path on Android, goal 106 C3)
 
 
 def functions(lines):
@@ -95,7 +96,7 @@ def scan(path):
                     continue  # (a line that leaves the loop gets no next pass: not exempt)
                 later = any(re.search(r"\b" + re.escape(name) + r"\b", code(lines[k])) for k in range(i + 1, end))
                 if not later:
-                    found.append(f"{path}:{i + 1}: `{name}.unsafe_ptr()` and no later use of `{name}`: it may be freed before the address is used (add `_ = {name}` after the call)")
+                    found.append(f"{path}:{i + 1}: `{m.group(0)}` and no later use of `{name}`: it may be freed before the address is used (add `_ = {name}` after the call)")
     return found
 
 

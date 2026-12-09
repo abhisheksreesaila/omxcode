@@ -561,8 +561,8 @@ struct AndroidHost[A: App](Movable):
                 _ = self.jni.call(v, "android/view/ViewGroup", "addView", "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V", [child, params])
                 self.jni.drop(params)
                 self.jni.drop(child)
-        else:  # stacks, grids and nav bars: LinearLayouts
-            v = self.view_of("android/widget/LinearLayout")
+        else:  # stacks, grids and nav bars: LinearLayouts (MojoActivity.Stack: a filling child counts at its natural size)
+            v = self.view_of(ACTIVITY + "$Stack")
             var vertical = node.kind == VSTACK or node.kind == GRID
             _ = self.jni.call(v, "android/widget/LinearLayout", "setOrientation", "(I)V", [1 if vertical else 0])
             _ = self.jni.call(v, "android/widget/LinearLayout", "setGravity", "(I)V", [self.gravity(node, vertical)])
