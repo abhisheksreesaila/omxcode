@@ -761,16 +761,22 @@ struct Main(App):
         if self.editor:
             self.editor.value().resize(self.win_w - 40, self.win_h - 32)  # (less the editor's margins)
 
+    def tour_focused(self) -> Bool:
+        """True while the Option B guided tour is active: hides spreadsheet formatting chrome so the story & cards lead."""
+        return self.story.tour_active and self.starter.has_tour()
+
     def tour_phone(self) -> Bool:
         """True on a narrow/phone viewport (< 760 pt) while the Option B guided tour is active."""
-        return self.story.tour_active and self.starter.has_tour() and self.view_w < STORY_PHONE_W
+        return self.tour_focused() and self.view_w < STORY_PHONE_W
 
     def grid_h(self) -> Int:
-        """The sheet's height: the window less the menu bar, toolbar, formula bar, tabs, status bar, and story rail when active."""
+        """The sheet's height: the window less the active top/bottom chrome and story rail when active."""
         var rh = rail_height(self.view_w) if self.story.tour_active else 0
         var floor_h = 200 if self.story.tour_active else 240
         if self.tour_phone():
             return max(floor_h, self.win_h - rh - 2 * BOARD_PAD)
+        if self.tour_focused():
+            return max(floor_h, self.win_h - rh - 2 * BOARD_PAD - 30)
         return max(floor_h, self.win_h - CHROME_H - rh)
 
     def asks(mut self) -> List[SystemAsk]:
@@ -1704,7 +1710,7 @@ struct Main(App):
                 self.table_w = w
                 self.table_h_set = 320
             else:
-                var th = max(230, min(360, bh - 204))
+                var th = max(280, min(460, bh - 208))
                 self.table_x = 0
                 self.table_y = 0
                 self.table_w = w
@@ -1720,12 +1726,15 @@ struct Main(App):
             var gk = self.tables.find(cq) if cq != "" else -1
             var ch = (456 if self.story.sql_open else 404) if w < 760 else (256 if self.story.sql_open else 216)
             var top_y = ch + 12
-            var gh = 260 if w < 760 else max(254, bh - top_y - 6)
+            var gh = 260 if w < 760 else max(300, bh - top_y - 6)
             if gk >= 0:
                 self.tables.cards[gk].x = 0
                 self.tables.cards[gk].y = top_y
                 self.tables.cards[gk].w = w
                 self.tables.cards[gk].h = gh
+                if w >= 960 and self.tables.cards[gk].sheet.columns() >= 8:
+                    # Cap wide task text so all 8 columns (including peak_speed) fit unclipped at 1280x800 and 1440x900
+                    self.tables.cards[gk].grid.set_width(2, 280.0 if w < 1340 else 380.0)
             var park_y = top_y + gh + 20
             self.table_x = 0
             self.table_y = park_y
@@ -1748,44 +1757,45 @@ struct Main(App):
 
         # Steps 2 & 3: compact `fleet` at top + `[video | episode_telemetry | callout]` side-by-side on desktop/laptop
         if w < 960:
-            var ch = 336 if self.story.sql_open else 284
-            var cy = ch + 12
+            var ch = 312 if self.story.sql_open else 248
+            var cy = ch + 10
             var vw = w
-            var vh = (vw - 28) * 9 // 16 + 132
+            var vh = (vw - 28) * 9 // 16 + 124
             for v in range(len(self.media)):
                 self.media.cards[v].x = 0
                 self.media.cards[v].y = cy
                 self.media.cards[v].w = vw
                 self.media.cards[v].h = self.media.cards[v].height_for(vw)
                 vh = self.media.cards[v].h
-            var ty = cy + vh + 12
+            var ty = cy + vh + 10
+            var th_card = 216
             for t in range(len(self.tables)):
                 self.tables.cards[t].x = 0
                 self.tables.cards[t].y = ty
                 self.tables.cards[t].w = w
-                self.tables.cards[t].h = 280
-                if self.tables.cards[t].sheet.columns() >= 5:
-                    self.tables.cards[t].grid.set_width(0, 62.0)
-                    self.tables.cards[t].grid.set_width(1, 68.0)
-                    self.tables.cards[t].grid.set_width(2, 88.0)
-                    self.tables.cards[t].grid.set_width(3, 68.0)
-                    self.tables.cards[t].grid.set_width(4, 64.0)
-                self.tables.cards[t].grid.size = (Float64(max(w - 28, 120)), 210.0)
+                self.tables.cards[t].h = th_card
+                if self.tables.cards[t].sheet.columns() == 5:
+                    # Readable unclipped column widths on phone (horizontal scroll carries overflow columns cleanly)
+                    var phone_floors: List[Float64] = [78.0, 102.0, 142.0, 96.0, 96.0]
+                    for c in range(5):
+                        var mw = self.tables.cards[t].grid.min_widths[c] if c < len(self.tables.cards[t].grid.min_widths) else phone_floors[c]
+                        self.tables.cards[t].grid.set_width(c, max(phone_floors[c], mw))
+                self.tables.cards[t].grid.size = (Float64(max(w - 28, 120)), Float64(th_card - 64))
                 if self.tables.cards[t].grid.cur_row >= 0:
                     self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, 0, self.tables.cards[t].sheet)
             self.table_x = 0
-            self.table_y = ty + 294
+            self.table_y = ty + th_card + 12
             self.table_w = w
             self.table_h_set = 180
         else:
-            var cw = 328 if w < 1340 else 348
-            var vw = 396 if bh < 540 else 456
+            var cw = 276 if w < 1340 else 324
+            var vw = 324 if w < 1340 else 420
             var vh = (vw - 28) * 9 // 16 + 132
             for v in range(len(self.media)):
                 self.media.cards[v].w = vw
                 vh = self.media.cards[v].height_for(vw)
                 self.media.cards[v].h = vh
-            var top_h = max(124, min(176, bh - vh - 20))
+            var top_h = max(140, min(220, bh - vh - 20))
             var row_y = top_h + 12
             self.table_x = 0
             self.table_y = 0
@@ -1803,14 +1813,13 @@ struct Main(App):
                 self.tables.cards[t].x = tx
                 self.tables.cards[t].y = row_y
                 self.tables.cards[t].w = tw
-                self.tables.cards[t].h = vh
+                self.tables.cards[t].h = max(vh, min(420, bh - row_y - 4))
                 if self.tables.cards[t].sheet.columns() == 5:
-                    self.tables.cards[t].grid.set_width(0, 68.0)
-                    self.tables.cards[t].grid.set_width(1, 88.0)
-                    self.tables.cards[t].grid.set_width(2, 118.0)
-                    self.tables.cards[t].grid.set_width(3, 82.0)
-                    self.tables.cards[t].grid.set_width(4, 80.0)
-                self.tables.cards[t].grid.size = (Float64(max(tw - 28, 160)), Float64(max(vh - 68, 80)))
+                    # Keep every telemetry header + type badge fully readable (never narrower than DataGrid.min_widths)
+                    for c in range(5):
+                        var mw = self.tables.cards[t].grid.min_widths[c] if c < len(self.tables.cards[t].grid.min_widths) else 88.0
+                        self.tables.cards[t].grid.set_width(c, max(mw + 2.0, 72.0 if c == 0 else 88.0))
+                self.tables.cards[t].grid.size = (Float64(max(tw - 28, 160)), Float64(max(self.tables.cards[t].h - 68, 80)))
                 if self.tables.cards[t].grid.cur_row >= 0:
                     self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, self.tables.cards[t].grid.cur_col, self.tables.cards[t].sheet)
         self.fb.seen = self.card_tags()
@@ -1872,12 +1881,12 @@ struct Main(App):
                 bottom = max(bottom, cy + ch)
             return
         if width < 960:
-            var ch = 336 if self.story.sql_open else 284
+            var ch = 312 if self.story.sql_open else 248
             items.append(cv^.at(0, 0).width(width).height(ch))
             tones.append(BOARD_LIFT)
             bottom = max(bottom, self.table_y + self.table_h() + 24)
         else:
-            var cw = 328 if width < 1340 else 348
+            var cw = 276 if width < 1340 else 324
             var cy = self.table_y + self.table_h() + 12
             var ch = self.media.cards[0].h if len(self.media) > 0 else max(220, bh - cy - 8)
             items.append(cv^.at(width - cw, cy).width(cw).height(ch))
@@ -3258,6 +3267,8 @@ struct Main(App):
         var rh = rail_height(self.view_w) if self.story.tour_active else 0
         if self.tour_phone():
             return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD)
+        if self.tour_focused():
+            return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD - 30)
         return max(TILE_MIN_H, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh)
 
     def card_tags(self) -> List[String]:
@@ -6070,7 +6081,7 @@ struct Main(App):
     def sheet_width(self) -> Int:
         if self.tour_phone():
             return max(260, self.view_w - 2 * BOARD_PAD)
-        return self.win_w - 2 * BOARD_PAD - (INSPECTOR_W + 1 if self.inspector_open else 0)  # (goal 76: no rail; the board's padding, and a docked panel with its line only while one is open)
+        return self.win_w - 2 * BOARD_PAD - (INSPECTOR_W + 1 if self.inspector_open and not self.tour_focused() else 0)  # (goal 76: no rail; the board's padding, and a docked panel with its line only while one is open)
 
     def report_view(self) -> View:
         """The Report tab (Stitch 06): KPI and chart tiles over the filtered rows, and the row that adds them."""
@@ -6194,18 +6205,20 @@ struct Main(App):
         # The sheet's column takes the room the inspector leaves, the row takes the height the bars leave: sizes
         # come from the window (App.resize), never asked of it, so the window never grows to fit them (goal 25 M2).
         var phone_tour = self.tour_phone()
-        var main = (VStack(fx, area^, spacing=BOARD_PAD) if self.sheet_tab == 0 and not phone_tour else VStack(area^, spacing=BOARD_PAD)).padding(BOARD_PAD).grow().align(STRETCH)
-        var row = (HStack(main, self.inspector(), spacing=0) if self.inspector_open and not phone_tour else HStack(main, spacing=0)).align(STRETCH)  # (docked, goal 54; no rail, a panel only while one is open: goal 76)
+        var focused_tour = self.tour_focused()
+        var main = (VStack(fx, area^, spacing=BOARD_PAD) if self.sheet_tab == 0 and not focused_tour else VStack(area^, spacing=BOARD_PAD)).padding(BOARD_PAD).grow().align(STRETCH)
+        var row = (HStack(main, self.inspector(), spacing=0) if self.inspector_open and not focused_tour else HStack(main, spacing=0)).align(STRETCH)  # (docked, goal 54; no rail, a panel only while one is open: goal 76)
         var tabs: List[Tab] = [Tab(self.sheet_name, "sheet"), Tab(self.report_name, "chart-bar")]
         var chip = List[View]()  # (the GPU's state shows once, in the menu bar)
         var parts = List[View]()
-        if not phone_tour:  # (a phone page omits the wide desktop ribbon/status bands during the guided tour, matching robot_screen)
+        if not focused_tour:  # (hide spreadsheet formatting ribbon during the guided tour so robotics story & cards lead)
             parts.append(self.ribbon())
-        if self.story.tour_active and self.starter.has_tour():
-            parts.append(self.story.rail_view(self.starter, self.public, self.frame.rows(), self.view_w))
+        if focused_tour:
+            parts.append(self.story.rail_view(self.starter, self.public, self.frame.rows(), self.view_w, brand="omxplorer"))
         parts.append(row^.fill().grow())
-        if not phone_tour:
+        if not focused_tour:
             parts.append(BottomTabs(tabs, self.sheet_tab, TAB, self.renaming, RENAME_SUBMIT, RENAME_CANCEL, chip).height(30))
+        if not phone_tour:
             parts.append(self.status().height(30))
         if self.ctx_col >= 0 and self.sheet_tab == 0:
             parts.append(self.context_menu())

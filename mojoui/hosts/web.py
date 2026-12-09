@@ -226,6 +226,15 @@ MENU_JS = r"""
     const incoming = d.fragment.querySelector('#mojoui-v'), shown = document.getElementById('mojoui-v');
     if (incoming && shown && Number(incoming.value) < Number(shown.value)) d.shouldSwap = false;
   });
+  // If an intervening background rebuild replaced #mojoui-root while a control's XHR was in flight, its source element
+  // is detached so htmx would look up OOB targets inside the detached fragment; swap into the live document instead.
+  document.addEventListener('htmx:beforeSwap', e => {
+    const d = e.detail, src = d && d.requestConfig && d.requestConfig.elt;
+    if (d && d.shouldSwap && src && !document.body.contains(src) && d.serverResponse && d.target === document.body) {
+      d.shouldSwap = false;
+      htmx.swap(document.body, d.serverResponse, { swapStyle: 'none' });
+    }
+  });
   // Draggable / DropTarget (DND_JS): the browser's drag and drop; a drop posts the payload as the target's on_drop
   document.addEventListener('dragstart', e => { const d = e.target.closest && e.target.closest('[data-kind=drag]');
     if (!d) return; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', d.dataset.payload || ''); });
@@ -459,6 +468,7 @@ PAGE_JS = r"""
   // document.startViewTransition (htmx's transition:true), the old page fading over the new while it settles (mojoui.css);
   // a browser without it swaps as before
   document.addEventListener('htmx:beforeSwap', e => {
+    if (!e.detail.shouldSwap) return;
     const r = e.detail.serverResponse || '';
     if (!document.startViewTransition || r.indexOf('id="mojoui-morph"') < 0) return;
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -681,7 +691,7 @@ BOARD_JS = r"""
     board.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       const [obj, h] = hit(board, e);
-      if (obj && obj.dataset.tone !== '5') post(PICK, Number(obj.dataset.index), 0, 0, 0);  // (a press on a card takes the focus, as a window manager's click)
+      if (obj && obj.dataset.tone !== '5' && !e.target.closest('button, a')) post(PICK, Number(obj.dataset.index), 0, 0, 0);  // (a press on a card takes the focus, as a window manager's click)
       if (!obj || h === NONE) return;
       if (h === HMOVE && e.target.closest('input, textarea, select, button, a, [contenteditable]')) return;  // (the title band's own controls)
       e.preventDefault(); e.stopPropagation();  // (an edge is the canvas's, not the card content's)
@@ -1545,6 +1555,9 @@ class Session:
         self.tables_kb = {}  # public mode: path → a checked table's memory once read (the visitor's tables together)
         self.gone_reason = ""  # why the server ended it (the page says so)
         self.deliveries = []  # (url, name) of files the app handed over (App.take_download), for the next answer
+        self.sent_shape = 0  # shape of the last screen sent to the browser
+        self.sent_nodes = []  # node list at sent_shape (so a tagged Button click survives background rebuilds)
+        self.bg_snaps = {}  # consecutive background-rebuilt shape -> sent_nodes (cleared on any user rebuild or remap)
 
     def wake(self):
         """Tell the page's open /wait that changes are pending."""
@@ -1848,7 +1861,7 @@ def render_node(s, i, sid):
     n = s.nodes[i]
     nid, kind, post = f"n{i}", n["kind"], f"/e/{sid}"
     vals = json.dumps({"n": i})
-    common = dict(hx_post=post, hx_vals=vals, hx_swap="none", hx_include="#mojoui-v")
+    common = dict(hx_post=post, hx_vals=vals, hx_target="body", hx_swap="none", hx_include="#mojoui-v")
     if kind == TEXT:
         cls = {TITLE: "text title", HEADLINE: "text headline", CAPTION: "text caption"}.get(n["style"], "text")
         cls += {1: " tone-warn", 2: " tone-good", 3: " tone-strong", 4: " tone-accent"}.get(n["value"], "")
@@ -1870,12 +1883,12 @@ def render_node(s, i, sid):
             svg = NotStr(ICONS.get(n["hint"], "").replace('width="24"', 'width="18"').replace('height="24"', 'height="18"')) if n["hint"] else ""
             title = Span(n["text"], cls="sr-only") if n["style"] in (ICON_ONLY, ICON_ON) and svg else Span(n["text"])
             return Button(*([svg, title] if svg else [title]), id=nid, cls=f"button saver {cls}" + (" with-icon" if svg else ""), data_kind="button",
-                          hx_post=f"/save/{sid}", hx_vals=json.dumps({"n": i}), hx_include="#mojoui-v", hx_swap="none")
+                          hx_post=f"/save/{sid}", hx_vals=json.dumps({"n": i}), hx_include="#mojoui-v", hx_target="body", hx_swap="none")
         if n["msg2"]:  # a FilePicker: a file input styled as the button; the file uploads, then on_pick gets its path
             svg = NotStr(ICONS.get(n["hint"], "").replace('width="24"', 'width="18"').replace('height="24"', 'height="18"')) if n["hint"] else ""
             accept = n["options"][0] if n["options"] else ""
             picker = Input(type="file", name="file", accept=accept or None, cls="picker-input", data_kind="picker", data_title=n["text"],
-                           hx_post=f"/upload/{sid}", hx_encoding="multipart/form-data", hx_trigger="change", hx_swap="none",
+                           hx_post=f"/upload/{sid}", hx_encoding="multipart/form-data", hx_trigger="change", hx_target="body", hx_swap="none",
                            hx_vals=json.dumps({"n": i}), hx_include="#mojoui-v")
             title = Span(n["text"], cls="sr-only") if n["style"] in (ICON_ONLY, ICON_ON) and svg else Span(n["text"])  # (icon-only: the title is for screen readers)
             kids = [svg, title, picker] if svg else [Span(n["text"]), picker]
@@ -1904,7 +1917,7 @@ def render_node(s, i, sid):
                       autocomplete="off", autofocus=(s.focus == i or n["value"] == 1), hx_trigger="input",
                       hx_sync="closest form:queue all", **dict(common, hx_vals=json.dumps({"n": i, "second": 0})))
         return Form(field, cls="field", id=nid, hx_post=post, hx_vals=json.dumps({"n": i, "second": 1}),
-                    hx_swap="none", hx_include="#mojoui-v", hx_sync="this:queue all")
+                    hx_target="body", hx_swap="none", hx_include="#mojoui-v", hx_sync="this:queue all")
     if kind == TOGGLE:
         box = Input(type="checkbox", name="on", checked=bool(n["value"]), hx_trigger="change", **common)
         if n["style"] == 1:  # a Checkbox: a box with a tick (reported as CHECK:)
@@ -2142,7 +2155,7 @@ def render_alert(s, i, sid):
     first button, and Escape anywhere answers like the first button (Cancel), as elsewhere."""
     n = s.nodes[i]
     mid = f"n{i}-modal"  # its own id (the page keeps a hidden placeholder with id n<i>)
-    common = dict(hx_post=f"/e/{sid}", hx_swap="none", hx_include="#mojoui-v")
+    common = dict(hx_post=f"/e/{sid}", hx_target="body", hx_swap="none", hx_include="#mojoui-v")
     buttons = [Button(o, cls="prominent" if j == len(n["options"]) - 1 else "", autofocus=(j == 0),
                       hx_vals=json.dumps({"n": i, "number": j}), **common) for j, o in enumerate(n["options"])]
     dialog = Dialog(H3(n["text"], id=f"{mid}-t"), P(n["hint"]), Div(*buttons, cls="buttons"), open=True,
@@ -2795,6 +2808,8 @@ def make_app(module_dir):
         return mark
 
     def root(s, sid, oob=False):
+        s.sent_nodes = list(s.nodes)
+        s.sent_shape = s.shape
         version = Input(type="hidden", id="mojoui-v", name="v", value=str(s.shape))
         alerts = [i for i, n in enumerate(s.nodes) if n["kind"] == ALERT]
         # While an alert is up the page behind is inert (no clicks, no keyboard focus);
@@ -3095,11 +3110,11 @@ def make_app(module_dir):
         s.theme_key = key
         return (out if isinstance(out, tuple) else ((out,) if out != "" else ())) + skin(s, oob=True)
 
-    def changes(s, sid, d, n=-1, text="", number=0):
+    def changes(s, sid, d, n=-1, text="", number=0, bg_rebuild=False):
         """What to send the page after a change: the whole screen on a rebuild, else the changed
         controls (out-of-band swaps). Call with s.lock held, after s.nodes was refreshed."""
         note(sid, s)
-        out = changes_of(s, sid, d, n, text, number)
+        out = changes_of(s, sid, d, n, text, number, bg_rebuild=bg_rebuild)
         if d.get("morph"):  # (App.transition: the page swaps this answer inside a view transition, PAGE_JS; mojoui.transition)
             mark = I(hidden=True, id="mojoui-morph", data_ms=str(d["morph"]), data_n=str(next(MORPHS)))
             mark.attrs["hx-swap-oob"] = "true"
@@ -3113,9 +3128,15 @@ def make_app(module_dir):
             out = (out if isinstance(out, tuple) else ((out,) if out != "" else ())) + delivery_marks(s)
         return out
 
-    def changes_of(s, sid, d, n=-1, text="", number=0):
+    def changes_of(s, sid, d, n=-1, text="", number=0, bg_rebuild=False):
         if d["rebuild"]:
             s.pending = None  # the whole screen goes out: older pending patches name old nodes
+            if bg_rebuild:
+                s.bg_snaps[s.sent_shape] = s.sent_nodes
+                while len(s.bg_snaps) > 4:
+                    s.bg_snaps.pop(next(iter(s.bg_snaps)))
+            else:
+                s.bg_snaps.clear()
             s.shape += 1
             s.images.clear()
             s.list_top.clear()
@@ -3170,6 +3191,7 @@ def make_app(module_dir):
                 el = rows_div(s, i, sid, s.list_top.get(i, 0))
                 el.attrs["hx-swap-oob"] = "true"
                 out.append(el)
+        s.sent_nodes = list(s.nodes)
         out += moved
         return restyle(s, tuple(out)) if out else restyle(s, "")
 
@@ -3204,10 +3226,49 @@ def make_app(module_dir):
                     return ""
                 s.nodes = json.loads(mod.view(s.handle))
                 return changes(s, sid, {"rebuild": True} if s.pending else d, found[0], text, 0)
-            if s.pending and s.pending.get("rebuild"):  # a frame changed the screen; this event names old nodes
-                return changes(s, sid, s.pending)  # send the new screen instead of acting on the wrong control
-            if v != s.shape or not 0 <= n < len(s.nodes):
-                return ""  # from an older screen (e.g. a double click on a row that's gone): ignore
+            def match_rebuilt_button(old_nodes, idx, cur_nodes):
+                if not 0 <= idx < len(old_nodes) or any(node["kind"] == ALERT for node in cur_nodes):
+                    return -1
+                old = old_nodes[idx]
+                if (
+                    old["kind"] != BUTTON
+                    or not old.get("name")
+                    or not old.get("msg")
+                    or old.get("msg2")
+                    or old.get("hidden")
+                ):
+                    return -1
+                hits = [
+                    i for i, node in enumerate(cur_nodes)
+                    if node["kind"] == BUTTON
+                    and not node.get("msg2")
+                    and not node.get("hidden")
+                    and node.get("name") == old["name"]
+                    and node.get("msg") == old["msg"]
+                    and node.get("text") == old.get("text")
+                ]
+                return hits[0] if len(hits) == 1 else -1
+
+            force_rebuild = False
+            had_pending_rebuild = False
+            if s.pending and s.pending.get("rebuild"):  # a frame/job changed the screen; this event names old nodes
+                old_nodes = s.sent_nodes if v == s.sent_shape else s.bg_snaps.get(v)
+                n2 = match_rebuilt_button(old_nodes, n, s.nodes) if old_nodes is not None and second == 0 else -1
+                if n2 < 0:
+                    return changes(s, sid, s.pending, bg_rebuild=True)  # send the new screen instead of acting on the wrong control
+                n = n2
+                s.bg_snaps.clear()  # single-use even if mod.event ignores this click
+                # Keep s.pending intact until changes_of() runs so an exception in mod.event/mod.view cannot drop the rebuild
+                force_rebuild = True
+                had_pending_rebuild = True
+            elif v != s.shape or not 0 <= n < len(s.nodes):
+                old_nodes = s.bg_snaps.get(v)
+                n2 = match_rebuilt_button(old_nodes, n, s.nodes) if old_nodes is not None and second == 0 else -1
+                if n2 < 0:
+                    return ""  # from an older screen (e.g. a double click on a row that's gone): ignore
+                n = n2
+                s.bg_snaps.clear()  # single-use even if mod.event ignores this click
+                force_rebuild = True
             source = s.nodes[n]
             s.last_active = time.monotonic()
             s.touched = True
@@ -3226,8 +3287,12 @@ def make_app(module_dir):
             else:
                 d = json.loads(mod.event(s.handle, n, second, text, number))
             if d.get("ignored"):
+                if had_pending_rebuild:
+                    return changes(s, sid, {"rebuild": True}, bg_rebuild=False)
                 return ""
             s.nodes = json.loads(mod.view(s.handle))  # the screen as Mojo now has it
+            if force_rebuild:
+                d = {"rebuild": True}
             return changes(s, sid, d, n, text, number)  # (restyles too, when the skin or the tint changed)
 
     @app.post("/w/{sid}")
@@ -3933,7 +3998,7 @@ def make_app(module_dir):
                 out += delivery_marks(s) if s.deliveries else ()
                 return out or ""
             d, s.pending = s.pending, None
-            return changes(s, sid, d)
+            return changes(s, sid, d, bg_rebuild=bool(d.get("rebuild")))
 
     return app
 

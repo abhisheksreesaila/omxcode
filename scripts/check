@@ -16,6 +16,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 pixi run python scripts/ptr_lifetime.py || exit 1  # (a local's address handed to C with no later use: the pollfd lesson, four times; D-8938)
 pixi run python tests/test_shared_slots.py || exit 1  # (framework mojoui.shared slots named and unique in 87..511; apps in 0..86)
+pixi run python tests/test_web_mid_rebuild_click.py || exit 1  # (tagged Button click survives background rebuild; double-click stays ignored)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 goal=79
 case "${1:-}" in 79|81|82|83|84|88|89|90|91|100) goal=$1; shift ;; esac

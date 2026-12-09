@@ -349,7 +349,7 @@ struct StarterPanel(Copyable, Movable):
         out.append(VStack(parts^, spacing=14).fill().align(START).tag("questions"))
         return out^
 
-    def rail_view(self, starter: Starter, public: Bool = False, sample_rows: Int = 0, win_w: Int = 1440) -> View:
+    def rail_view(self, starter: Starter, public: Bool = False, sample_rows: Int = 0, win_w: Int = 1440, brand: String = "") -> View:
         """Option B Top Story Rail directly below the ribbon: wraps cleanly into 2 compact rows on phone (`win_w < 760`),
         single slim 38 pt row on laptop/desktop."""
         var total = min(len(starter.steps), STORY_MAX_STEPS)
@@ -376,11 +376,14 @@ struct StarterPanel(Copyable, Movable):
             return VStack(
                 HStack(r1^, spacing=6).padding(0, 10).fill().align(CENTER).height(44),
                 HStack(r2^, spacing=6).padding(0, 10).fill().align(CENTER).height(40),
-                Divider(),
+                Divider().fill(),
                 spacing=0,
             ).fill().height(STORY_RAIL_PHONE_H).tag("story-rail")
 
         var row = List[View]()
+        if brand != "":
+            row.append(Text(brand, HEADLINE).tag("rail-brand"))
+            row.append(Text("·", CAPTION))
         row.append(Text(starter.title, CAPTION).tone(TONE_STRONG).tag("rail-title"))
         for k in range(total):
             var done = k < self.tour_step
@@ -401,7 +404,7 @@ struct StarterPanel(Copyable, Movable):
         )
         return VStack(
             HStack(row^, spacing=8).padding(4, 12).fill().align(CENTER).height(STORY_RAIL_H - 1),
-            Divider(),
+            Divider().fill(),
             spacing=0,
         ).fill().height(STORY_RAIL_H).tag("story-rail")
 

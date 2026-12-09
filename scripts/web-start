@@ -9,7 +9,8 @@ export MOJOUI_PUBLIC=1
 export HOST="${HOST:-0.0.0.0}"
 export PORT="${PORT:-8080}"
 # the most visitors at once: what goal 62 M5 measured on the plan's limits (docs/research/railway.md, its PLAN: line)
-export MOJOUI_MAX_SESSIONS="${MOJOUI_MAX_SESSIONS:-6}"
+export MOJOUI_MAX_SESSIONS="${MOJOUI_MAX_SESSIONS:-12}"
+export MOJOUI_PER_IP="${MOJOUI_PER_IP:-3}"
 export MOJOUI_IDLE_S="${MOJOUI_IDLE_S:-300}"  # a tab with no input for 5 minutes ends (its files go)
 export MOJOUI_BEHIND_PROXY="${MOJOUI_BEHIND_PROXY:-1}"  # Railway's proxy is every connection's peer: per-address limits read X-Real-IP
 export MOJOUI_WAIT_S="${MOJOUI_WAIT_S:-240}"  # Railway closes a request after 5 minutes without data: /wait renews within 4
