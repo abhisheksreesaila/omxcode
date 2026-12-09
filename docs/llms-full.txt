@@ -1054,7 +1054,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | HTTP requests (effects; replies as Events) | `mojoui.http: Request.get/post_json · App.requests() · comptime HTTP` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Timers | `App.every() -> [Every(ms, msg)]` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Scroll pinned to its end | `Scroll(…, pinned=True)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
-| SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5) | `Database(path) · prepare(sql).bind/step · begin/commit` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
+| SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5) | `Database(path) · prepare(sql).bind/step · begin/commit` | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Save dialog | `FileSaver(title, on_save, suggested=)` | 🔨 | ✅ | ❌ | ❌ | ❌ | ❌ |
 | File drop from outside the app | `DropTarget(view, on_drop, on_file=)` | 🔨 | 🔨 | ❌ | ❌ | ❌ | ❌ |
 | Quit hook | `def closing(mut self)` | ✅ | 🔨 | 🔨 | 🔨 | ❌ | ❌ |
@@ -1584,8 +1584,8 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 |---|---|---|---|
 | Linux (GTK) | 265 | 16 | 8 |
 | Web | 202 | 53 | 34 |
-| Android | 30 | 147 | 112 |
-| Mac (AppKit) | 21 | 219 | 49 |
+| Android | 31 | 147 | 111 |
+| Mac (AppKit) | 22 | 218 | 49 |
 | iPhone (UIKit) | 30 | 177 | 82 |
 | Agent (MCP) | 67 | 81 | 141 |
 

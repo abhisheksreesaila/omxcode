@@ -162,7 +162,7 @@ FEATURES = [
 # Library features no host draws (pure Mojo over a C library): their state per host, set by hand from what ran
 # (reasons in NOTES). Hosts not listed: ❌.
 BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5)":
-           {"Linux (GTK)": "✅", "Web": "✅", "Mac (AppKit)": "🔨"},
+           {"Linux (GTK)": "✅", "Web": "✅", "Mac (AppKit)": "✅", "Android": "✅"},
            "Folder watcher (mojoui.watch: inotify / FSEvents on its own thread)": {"Linux (GTK)": "✅", "Mac (AppKit)": "🔨"},
            # goal 82 B: tests/test_filewatch, test_archive, test_mediafiles (mojoui.mediastore since D-8902), test_merge3 on Linux and on the M4 (scripts/mac82); pnote uses all four
            "File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},

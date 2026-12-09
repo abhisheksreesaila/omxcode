@@ -59,22 +59,22 @@ open items". The click envelope (D-10628) stays as it is: the owner asked what i
 ```
 C1: PASS  libadwaita 1.10.0: M0, M1, M3, M4 pass here; segmented controls took adw_toggle_*
 C2: PASS  on Apple M4, macOS 27.2.1: card, both custom components, A2UI update and click, threads after a restart; the Apple transport streams (8 pieces over ~2.2 s)
-C3: @@C3@@
+C3: PASS  Android 16 emulator (x86_64): card with the reply, both custom components, A2UI update and a schema-valid click, threads after a restart (SQLite on Android)
 C4: PASS  Qwen3.8-27B, 1,000 components: 20/20 validated, 16/20 the named component (baseline, its 60 components: 20/20, 20/20)
 C5: PASS  AgentChat through @copilotkit/runtime 2.0.0-rc.68 (our agent behind CopilotKitRuntime + HttpAgent): drawn natively, the click's run accepted
 C6: PASS  raced CopilotKit 2.0.0-rc.68 on Linux; Mac raced too
 C7: PASS  checks, vertical dividers, image URLs, inline catalogs tested; the GTK Divider spans its card
 C8: @@C8@@
 ```
-Evidence for C2–C6 is stamped with the source hash 169a32da86f648a8 (ff0f937a) and was re-run after the last code change.
-Reviewer: Neon, three rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS): docs/goals/106-review.md.
+Evidence for C2–C6 is stamped with the source hash 87123bf724dc3729 (dc9a8cef) and was all re-run after the last code change (Linux and Mac 2026-12-08 18:49–19:57).
+Reviewer: Neon, five rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS, then NEEDS WORK, PASS after Android's threads landed): docs/goals/106-review.md.
 
 ### What each open item became
 | Open item (first report) | Now |
 |---|---|
 | GTK path on libadwaita ≥ 1.7 never run | Runs here (1.10): M0, M1, M3, M4 pass and the host reports the `adw_toggle_*` path (C1) |
 | Mac not run | All four agent apps on your M4 (C2). Getting there fixed four real Mac bugs: the Apple HTTP transport didn't stream (a chat showed nothing until the run ended; now 8 events arrive as 8 pieces), the window shrank to its content (1100 pt → 435), the transcript didn't follow its end, and a card's Divider stood 280 pt |
-| Android not run | agentstart, agentcustom and agenta2ui on the emulator (C3). No agent app had ever loaded there: std file and time calls, a full-height Spacer, `closing()` never called, and 8 sin/cos pairs in the icon code that Android computes wrong (D-9403's trap) |
+| Android not run | agentstart, agentcustom, agenta2ui and threads on the emulator (C3). No agent app had ever loaded there: std file and time calls, a full-height Spacer, `closing()` never called, 8 sin/cos pairs in the icon code that Android computes wrong (D-9403's trap), no SQLite in the APK (now built with the NDK, so threads survive a restart), and rows that stood the screen's height (a new two-pass `Stack` measure in MojoActivity) |
 | No real model in the loop | Qwen3.8-27B (local) on a 1,000-component catalog: 20/20 valid screens, 16/20 the intended component after one generic fix (the app's components listed first; word-start search); 10/10 when the request names it, 6/10 when it only describes it (C4) |
 | No real CopilotKit runtime | Its 2.0 runtime serves our agent and AgentChat talks to it with no change: its run route is plain AG-UI (C5) |
 | Speed numbers against 1.84 | Re-raced against 2.0.0-rc.68 on Linux and on the Mac (C6, table below) |
@@ -83,16 +83,16 @@ Reviewer: Neon, three rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS):
 ### The race against CopilotKit 2.0.0-rc.68 (median of 3, same recorded stream)
 | | First UI | Final screen | Dropped frames, paced | |
 |---|---|---|---|---|
-| Linux, omxcode GTK | 21 ms | **50 ms** | 0 | 8.0× sooner than CopilotKit |
-| Linux, omxcode web host | 114 ms | **214 ms** | 0 | 1.9× sooner |
-| Linux, CopilotKit 2.0 | 197 ms | 404 ms | 0 | |
-| Mac, omxcode AppKit | 141 ms | **141 ms** | **46** | 1.5× sooner, but janky when streaming |
-| Mac, omxcode web host | 195 ms | 294 ms | 1 | slower than CopilotKit |
-| Mac, CopilotKit 2.0 | 64 ms | 208 ms | 0 | |
+| Linux, omxcode GTK | 10 ms | **47 ms** | 0 | 8.2× sooner than CopilotKit |
+| Linux, omxcode web host | 98 ms | **198 ms** | 0 | 2.0× sooner |
+| Linux, CopilotKit 2.0 | 172 ms | 388 ms | 0 | |
+| Mac, omxcode AppKit | 142 ms | **142 ms** | **47** | 1.5× sooner, but janky when streaming |
+| Mac, omxcode web host | 196 ms | 279 ms | 1 | slower than CopilotKit |
+| Mac, CopilotKit 2.0 | 66 ms | 212 ms | 0 | |
 
 Losses, all in docs/agui.md: on the Mac CopilotKit shows its first UI sooner than both of ours and finishes before the web
-host; AppKit drops 46 frames on a steady stream and its memory peaks at 446 MB. Cause measured: the AppKit host rebuilds
-the whole window for every new component (194 rebuilds, 18–75 ms each), where GTK rebuilds only what changed. On Linux, paced, CopilotKit's first UI beats the web host's by 91 ms.
+host; AppKit drops 47 frames on a steady stream and its memory peaks at 447 MB. Cause measured: the AppKit host rebuilds
+the whole window for every new component (194 rebuilds, 18–75 ms each), where GTK rebuilds only what changed. On Linux, paced, CopilotKit's first UI beats the web host's by 102 ms (1,429 vs 1,531 ms).
 
 ### Still open
 - **AppKit partial rebuild** (D-10701): port GTK's keep-the-widgets rebuild to the Mac host. It's the cause of the Mac
