@@ -352,6 +352,7 @@ struct AppKitHost[A: App](Movable):
     var outers: List[Int]  # per node: the view its parent holds (build's result: the widget, or its padding, margin or role box)
     var ids: List[Int]  # per node: its id, what its views' tags carry (tag_for): a partial rebuild renumbers nodes, a kept view keeps its id
     var id_node: List[Int]  # per id: its node on the screen now (-1: gone); node_of reads it
+    var free_ids: List[Int]  # (D-10751) ids freed by earlier partial rebuilds, for new nodes (never one freed in the same turn)
     var partial_ok: Bool  # (D-10716) a change of shape below the root rebuilds only what changed (MOJOUI_NO_PARTIAL=1: every rebuild whole)
     var relaying: Bool  # update_part is laying a kept stack's children out again: a child with a view (outers) keeps it
     var last_partial: Bool  # the last rebuild was partial: its fits covered only the new views (resized() fits them all)
@@ -484,6 +485,7 @@ struct AppKitHost[A: App](Movable):
         self.outers = List[Int]()
         self.ids = List[Int]()
         self.id_node = List[Int]()
+        self.free_ids = List[Int]()
         self.partial_ok = env("MOJOUI_NO_PARTIAL") == ""
         self.relaying = False
         self.last_partial = False
@@ -2452,6 +2454,7 @@ struct AppKitHost[A: App](Movable):
         for k in range(len(self.rt.shown.nodes)):
             self.ids.append(k)
         self.id_node = self.ids.copy()
+        self.free_ids = List[Int]()
         self.relaying = False
         self.last_partial = False
         self.unfit = List[Int]()
@@ -2590,6 +2593,14 @@ struct AppKitHost[A: App](Movable):
                     return self.whole("a Grid's columns changed")
             elif kind != VSTACK and kind != HSTACK:
                 return self.whole("a " + kind_name(kind) + "'s children changed")
+            else:
+                # (what a stack decides from all its children at once changed (a Spacer or a growing view came or went):
+                # its kept views hold what their old places gave them on themselves (a hug, a shrink-to-fit), so the
+                # window is built again, D-10756)
+                var f_now = self.stack_flags(self.rt.shown, j)
+                var f_was = self.stack_flags(self.rt.before, o)
+                if f_now[0] != f_was[0] or f_now[1] != f_was[1] or f_now[2] != f_was[2] or f_now[3] != f_was[3] or f_now[4] != f_was[4]:
+                    return self.whole("a stack's Spacers or growing views changed")
         var fresh = 0
         for j in range(n):
             if d.kept[j] < 0:
@@ -2602,7 +2613,7 @@ struct AppKitHost[A: App](Movable):
                 gone += 1
                 if self.own_window(self.rt.before.nodes[o].kind):
                     return self.whole("a " + kind_name(self.rt.before.nodes[o].kind) + " went")
-        if len(self.id_node) + max(fresh - gone, 0) >= (1 << NODE_BITS):
+        if len(self.id_node) + max(fresh - len(self.free_ids), 0) >= (1 << NODE_BITS):
             return self.whole("ids used up")
         for p in d.patches:
             if p.op == SET_SIZE and (d.kept[p.node] < 0 or not self.size_fits(p.node, d.kept[p.node])):
@@ -2627,23 +2638,28 @@ struct AppKitHost[A: App](Movable):
                     out.append(self.outers[oc])
             gone_views.append(out^)
         # Ids: the kept nodes keep theirs (their views' tags stay right); the rest take the ids of nodes that went, or new ones.
-        var free = List[Int]()
+        # (an id freed now isn't handed out in this turn: the gone view lives until the turn ends, and an event already on
+        # its way to it would reach the new node; a late event from a view out of the window is dropped too: node_tag,
+        # D-10751. Ids freed in earlier turns are reused, so add and remove turns never use them up)
+        var freed = List[Int]()
         for o in range(old_n):
             if new_of_old[o] < 0 and 0 <= self.ids[o] < len(self.id_node):
                 self.id_node[self.ids[o]] = -1
-                free.append(self.ids[o])
+                freed.append(self.ids[o])
         var ids = List[Int](length=n, fill=-1)
         for j in range(n):
             if d.kept[j] >= 0:
                 ids[j] = self.ids[d.kept[j]]
                 self.id_node[ids[j]] = j
-            elif len(free) > 0:
-                ids[j] = free.pop()
+            elif len(self.free_ids) > 0:
+                ids[j] = self.free_ids.pop()
                 self.id_node[ids[j]] = j
             else:
                 ids[j] = len(self.id_node)
                 self.id_node.append(j)
         self.ids = ids^
+        for f in freed:
+            self.free_ids.append(f)
         # The per-node lists, renumbered (a new node's 0 until it's built).
         var widgets = List[Int](length=n, fill=0)
         var outers = List[Int](length=n, fill=0)
@@ -2699,6 +2715,11 @@ struct AppKitHost[A: App](Movable):
         for ref c in self.canvases:
             c.node = new_of_old[c.node]
         var kept_canvases = len(self.canvases)
+        # (the Field being typed in, in the new numbering: kept, its node now; rebuilt, the node at its place, as show()
+        # gives the keyboard back by self.focus, D-10757)
+        var focus_now = -1
+        if 0 <= self.focus < old_n:
+            focus_now = new_of_old[self.focus] if new_of_old[self.focus] >= 0 else (self.focus if self.focus < n else -1)
         self.focus = -1
         self.popover_node = new_of_old[self.popover_node] if 0 <= self.popover_node < old_n else -1
         self.sheet_node = new_of_old[self.sheet_node] if 0 <= self.sheet_node < old_n else -1
@@ -2737,6 +2758,22 @@ struct AppKitHost[A: App](Movable):
                 whole_stacks += 1  # (what it decides from all its children changed: all of them out and back)
                 self.stack_children(j, self.widgets[j], self.rt.shown.nodes[j].kind == VSTACK, look_at, insets[0], insets[1], self_addr)
         self.relaying = False
+        # A kept stack that became empty, or stopped being empty, in a column: an empty one is as wide as its nothing
+        # (child_fit's weak shrink-to-fit, D-541), one with views isn't (D-10756).
+        for j in d.resync:
+            ref sn = self.rt.shown.nodes[j]
+            var pj = self.parents[j]
+            if (sn.kind != VSTACK and sn.kind != HSTACK) or pj < 0 or self.outers[j] == 0:
+                continue
+            ref pn = self.rt.shown.nodes[pj]
+            if pn.kind != VSTACK or sn.w != 0 or sn.fills or pn.align_items == STRETCH:
+                continue
+            var was_empty = len(self.rt.before.nodes[d.kept[j]].children) == 0
+            var now_empty = len(sn.children) == 0
+            if was_empty and not now_empty:
+                drop_weak_zero(self.outers[j], False)
+            elif now_empty and not was_empty:
+                weak_zero(self.outers[j], False, True)
         self.prof[PROF_BUILD] += Int(now_ns()) - built_at
         # Views that went out of the window leave the lists that follow views (they go once this turn is over).
         var fresh_labels = List[Int]()
@@ -2823,6 +2860,10 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("focusField:"), typing, Float64(0))
             else:
                 _ = msg(self.window, "makeFirstResponder:", typing)
+        elif (typing != 0 and msg(typing, "window") != self.window and 0 <= focus_now < n and self.rt.shown.nodes[focus_now].kind == FIELD
+              and self.widgets[focus_now] != 0 and msg(self.widgets[focus_now], "window") == self.window):
+            # (the field being typed in was built again: the keyboard goes to the new one, D-10757)
+            _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("focusField:"), self.widgets[focus_now], Float64(0))
         self.sync_webviews(self_addr)
         self.wake()
         self.last_partial = True
@@ -3030,8 +3071,13 @@ struct AppKitHost[A: App](Movable):
                 if kind == TEXT:  # (in the words' own attributes: the look's line height, letter spacing)
                     var had = msg(w, "attributedStringValue")
                     var blank = self.blank_of(w) if had == 0 or msg(had, "length") == 0 else 0
-                    if blank != 0:  # (built with no words: the attributes it was built with, its line height and letter spacing, D-10732)
-                        var first = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(self.label_text(p.node, p.text)), blank)
+                    if blank != 0:  # (built with no words: the attributes it was built with, its line height and letter spacing, D-10732;
+                        var now = msg(msg(blank, "mutableCopy"), "autorelease")  # its font and ink as they ended up, a tone set after them, D-10750)
+                        if msg(w, "font") != 0:  # (nil into a dictionary throws)
+                            _ = msg(now, "setObject:forKey:", msg(w, "font"), ns_string("NSFont"))
+                        if msg(w, "textColor") != 0:
+                            _ = msg(now, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
+                        var first = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(self.label_text(p.node, p.text)), now)
                         _ = msg(w, "setAttributedStringValue:", first)
                         _ = msg(first, "release")
                     elif had != 0 and msg(had, "length") > 0:
@@ -3395,8 +3441,14 @@ struct AppKitHost[A: App](Movable):
     def keep_blank(mut self, w: Int, shown: String, attrs: Int):
         """(D-10732) A label built with no words keeps its words' attributes (retained) for its first words: an empty
         attributed string keeps none, so a patch gave them the plain font (a streamed card's name stood 20 pt high, not 21)."""
-        if shown == "":  # (the label retained too while it's listed: one in a popover goes when the popover does)
-            self.blank_attrs.append((msg(w, "retain"), msg(attrs, "retain")))
+        if shown != "":
+            return
+        for k in range(len(self.blank_attrs)):  # (one entry a label: a later call has the fuller attributes, a role's letter
+            if self.blank_attrs[k][0] == w:  # spacing first, then its line height and tone, D-10750)
+                _ = msg(self.blank_attrs[k][1], "release")
+                self.blank_attrs[k] = (w, msg(attrs, "retain"))
+                return
+        self.blank_attrs.append((msg(w, "retain"), msg(attrs, "retain")))  # (the label retained too while it's listed: one in a popover goes when the popover does)
 
     def blank_of(mut self, w: Int) -> Int:
         """Label w's kept attributes (autoreleased, no longer kept) if it was built with no words, else 0."""
@@ -3434,16 +3486,18 @@ struct AppKitHost[A: App](Movable):
         var grown = List[Int]()
         var rest = List[Int]()
         for l in self.unfit:
-            if l in wrapping and l not in held:
+            if l not in wrapping:  # (a label that doesn't wrap has no fit to redo: it leaves the list, D-10758)
+                continue
+            if l not in held:
                 var said = msg(l, "attributedStringValue")
                 var line = msg[CGPoint](said, "size").x if said != 0 else 0.0
                 if line > msg[Float64](l, "preferredMaxLayoutWidth") + 1:
                     grown.append(l)
                     continue
             rest.append(l)
+        self.unfit = rest^
         if len(grown) == 0:
             return
-        self.unfit = rest^
         var fit_at = Int(now_ns())
         self.fit_wraps_of(grown, List[Tuple[Int, Int, Float64, Float64, Float64]](), False)
         self.prof[PROF_FIT] += Int(now_ns()) - fit_at
@@ -4919,6 +4973,20 @@ def has_weak_zero(view: Int, vertical: Bool) -> Bool:
     return False
 
 
+def drop_weak_zero(view: Int, vertical: Bool):
+    """(D-10756) Takes view's weak shrink-to-fit (has_weak_zero's) off: a kept empty stack that gained views."""
+    var attr = 8 if vertical else 7
+    var cs = msg(view, "constraints")
+    var off = List[Int]()
+    for j in range(msg(cs, "count")):
+        var c = msg(cs, "objectAtIndex:", j)
+        if (msg(c, "firstItem") == view and msg(c, "secondItem") == 0 and msg(c, "firstAttribute") == attr
+                and msg[Float32](c, "priority") == Float32(251) and msg[Float64](c, "constant") == 0):
+            off.append(c)
+    for c in off:
+        _ = msg(c, "setActive:", 0)
+
+
 def weak_zero(view: Int, vertical: Bool, again: Bool):
     """View's own height (vertical) or width equal to 0 at 251: a shrink-to-fit over a Spacer's 1 and a column's 250
     pins, under a label's 750 resistance. again: a kept view being put back (update_part), which may hold it already."""
@@ -5028,8 +5096,28 @@ def node_of[A: App](tag: Int) -> Tuple[Int, Int]:
 
 
 def node_tag[A: App](control: Int) -> Tuple[Int, Int]:
-    """A control's tag as (host address, its node now): node_of."""
-    return node_of[A](msg(control, "tag"))
+    """A control's tag as (host address, its node now): node_of; NO_NODE from a view out of every window (out_of_window)."""
+    var t = node_of[A](msg(control, "tag"))
+    if t[0] != 0 and host_at[A](t[0])[].partial_trace and out_of_window(control):  # (the probe's proof: who the late event was for)
+        print("PARTIAL: an event from a view out of the window dropped (its id leads to " + ("no node" if t[1] == NO_NODE else "node " + String(t[1])) + ")", flush=True)
+    if t[1] != NO_NODE and out_of_window(control):
+        return (t[0], NO_NODE)
+    return t
+
+
+def out_of_window(sender: Int) -> Bool:
+    """(D-10751) A view (or a gesture recognizer's view) a rebuild took out of the window: an event that still reaches it
+    (a field's end-of-editing action, a recognizer's last state, a call already queued; macOS 27's window itself drops a
+    press's drag and release to a removed view, the probe saw) is for a node that went, and its id may now name a new
+    node (the probe's new Canvas got the old one's PAN, PAN and RELEASE)."""
+    var v = sender
+    if v == 0:
+        return False
+    if (msg(v, "isKindOfClass:", cls("NSGestureRecognizer")) & 0xFF) != 0:
+        v = msg(v, "view")
+    if v == 0 or (msg(v, "isKindOfClass:", cls("NSView")) & 0xFF) == 0:
+        return False
+    return msg(v, "window") == 0
 
 
 def host_at[A: App](addr: Int) -> Pointer[AppKitHost[A], MutUntrackedOrigin]:
@@ -6860,6 +6948,38 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].canvases[k].moved = True
             host[].canvas_send(node, PAN, sx + dx / 2, sy + dy / 2, dx / 2, dy / 2, 1, host_addr)
             host[].canvas_send(node, PAN, sx + dx, sy + dy, dx / 2, dy / 2, 1, host_addr)
+    elif verb == "mousedrag":  # mousedrag:K=fx,fy,dx,dy[,1]: a real press, two drags and a release (NSEvents through the window's
+        # sendEvent:, as the mouse's); with ,1 the drags and the release also go straight to the view the press went to, as a
+        # late delivery to a view the press's turn took out (macOS 27's window drops them itself; the probe of D-10751)
+        var node = canvas_node_at(host[], kv[0])
+        var k = host[].canvas_at(node) if node >= 0 else -1
+        if k < 0:
+            host[].report.note("TEST: no canvas " + kv[0])
+            return
+        var view = host[].canvases[k].view
+        var b = msg[CGRect](view, "bounds")
+        var nums = List[Float64]()
+        var left = kv[1]
+        while left != "":
+            var cut = split_at(left, ",")
+            nums.append(Float64(to_int(cut[0])))
+            left = cut[1]
+        if len(nums) < 4:
+            host[].report.note("TEST: mousedrag:K=fx,fy,dx,dy")
+            return
+        var at = msg[CGPoint](view, "convertPoint:toView:", nums[0] / 1000.0 * b.width, nums[1] / 1000.0 * b.height, 0)  # (in the window)
+        var number = msg(host[].window, "windowNumber")
+        var kinds: List[Int] = [1, 6, 6, 2]  # NSEventTypeLeftMouseDown, LeftMouseDragged ×2, LeftMouseUp
+        var steps: List[Float64] = [0.0, 0.5, 1.0, 1.0]
+        var late = len(nums) >= 5 and nums[4] == 1
+        _ = msg(view, "retain")  # (the press may take it out of the window)
+        for q in range(4):
+            var e = msg(cls("NSEvent"), "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+                        kinds[q], at.x + nums[2] * steps[q], at.y - nums[3] * steps[q], 0, Float64(Int(now_ns())) / 1e9, number, 0, q, 1, Float32(1.0 if q < 3 else 0.0))
+            _ = msg(host[].window, "sendEvent:", e)
+            if late and q > 0 and msg(view, "window") == 0:
+                _ = msg(view, "mouseDragged:" if kinds[q] == 6 else "mouseUp:", e)
+        _ = msg(view, "release")
     elif verb == "webjs" or verb == "webkill" or verb == "webtype" or verb == "webclick":
         # webjs:<tag>#<id>=<expression>: its value (awaited) in that widget's page, in the log as JS: <json>;
         # webkill:<tag>#<id>: ends its web process, as a crash would; webtype:<tag>#<id>=<text>: a click into the view,
@@ -7426,6 +7546,8 @@ def on_board_pan[A: App](target: Int, cmd: Int, recognizer: Int) abi("C"):
     try:
         var tag = Int(from_ns(msg(child, "identifier")))
         var host_addr, node = node_of[A](tag)
+        if out_of_window(child):  # (a card a rebuild removed mid-drag, D-10751)
+            node = NO_NODE
         var host = host_at[A](host_addr)
         var parent = msg(child, "superview")
         var moved = msg[CGPoint](recognizer, "translationInView:", parent)
@@ -7474,8 +7596,25 @@ def end_tiled_drag[A: App](host_addr: Int, board: Int, index: Int, resized: Bool
     var host = host_at[A](host_addr)
     var d = host[].rt.gesture(board, ZOOM if resized else PAN, Float64(index), 0, dx, dy, 1)
     host[].apply(d, host_addr)
-    if view != 0 and msg(view, "superview") != 0 and board < len(host[].rt.shown.nodes) and index < len(host[].rt.shown.nodes[board].children):
-        ref n = host[].rt.shown.nodes[host[].rt.shown.nodes[board].children[index]]
+    if view == 0 or msg(view, "superview") == 0:
+        return
+    # (the card's node now, from its view's tag: a partial rebuild renumbers the nodes, and the old board and index
+    # could name another view, set to that one's place, D-10755)
+    var card = NO_NODE
+    var id_text = from_ns(msg(view, "identifier"))
+    try:
+        card = node_of[A](Int(id_text))[1]
+    except:
+        return
+    if card >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[card].kind == BOARD:
+        return
+    var on_board = False  # (parents doesn't list a Board's cards)
+    for b in range(len(host[].rt.shown.nodes)):
+        if host[].rt.shown.nodes[b].kind == BOARD:
+            for c in host[].rt.shown.nodes[b].children:
+                on_board = on_board or c == card
+    if on_board:
+        ref n = host[].rt.shown.nodes[card]
         _ = msg(view, "setFrame:", Float64(n.x), Float64(n.y), Float64(n.w), Float64(n.h))
 
 
@@ -7486,6 +7625,8 @@ def tiled_pan[A: App](child: Int, recognizer: Int, state: Int) -> Bool:
     try:
         var tag = Int(from_ns(msg(child, "identifier")))
         var host_addr, node = node_of[A](tag)
+        if out_of_window(child):  # (a card a rebuild removed mid-drag, D-10751)
+            return False
         var host = host_at[A](host_addr)
         var board = -1
         var index = -1
@@ -7613,6 +7754,8 @@ def on_text_did_change[A: App](target: Int, cmd: Int, notification: Int) abi("C"
     try:
         var tag = Int(from_ns(msg(text, "identifier")))
         var host_addr, node = node_of[A](tag)
+        if out_of_window(text):  # (a removed editor's last change, D-10751)
+            return
         host_at[A](host_addr)[].send(node, False, from_ns(msg(text, "string")), 0, host_addr)
     except:
         return
