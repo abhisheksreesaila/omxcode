@@ -7,10 +7,10 @@
   "n_ctx_per_slot": 16384,
   "url": "http://127.0.0.1:8181"
  },
- "source_hash": "87123bf724dc3729",
- "source_hash_at_end": "87123bf724dc3729",
+ "source_hash": "5c3edb0d92c8134a",
+ "source_hash_at_end": "5c3edb0d92c8134a",
  "rerun": "pixi run python docs/goals/106/c4.py",
- "written": "2026-12-08T19:09:10-08:00",
+ "written": "2026-12-09T04:13:46-08:00",
  "note": "first run",
  "how": "one LlmAgent per task (mojoui.llmagent, unchanged) on mojoui.llm.Llm with the chat API shim (bridge/llm_http_shim.cpp: the engine ABI over /v1/chat/completions); RunAgentInput offers render_ui with genui.ui_schema(kit); agent.respond() runs the turn; describe_components answered in the run from the catalog; render_ui validated by genui.validate, a refusal's reason sent back to the model. temperature 0, seed 106, thinking off. Harness docs/goals/106/c4_agent.mojo.",
  "seed": 106,
@@ -96,12 +96,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 16266,
+   "ms": 16520,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the March payroll run — draft and approved are done, paid is in progress, and filed is still pending.",
-   "last_step": "stop prompt=4388 cached=4365 gen=25",
+   "last_step": "stop prompt=4387 cached=4364 gen=25",
    "error": "",
    "reply": [
     {
@@ -113,7 +113,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "VixRV3KCnqtGRHp5UaYOw6YVjGdNSvaX",
+       "id": "Iw5CAwvAUzJt5i8cfPi6dXFGqR0YF5yD",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -124,7 +124,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "VixRV3KCnqtGRHp5UaYOw6YVjGdNSvaX",
+     "tool_call_id": "Iw5CAwvAUzJt5i8cfPi6dXFGqR0YF5yD",
      "content": "{\"count\":1000,\"components\":{\"PayrollTimeline\":{\"type\":\"object\",\"description\":\"A payroll run's stages top to bottom (draft, approved, paid, filed), each with its status and a detail line\",\"properties\":{\"component\":{\"const\":\"PayrollTimeline\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"steps\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"maxLength\":200},\"status\":{\"enum\":[\"pending\",\"running\",\"done\",\"failed\",\"cancelled\"]},\"detail\":{\"type\":\"string\",\"maxLength\":300}},\"required\":[\"label\"],\"additionalProperties\":false},\"description\":\"the stages in order\"}},\"required\":[\"component\",\"title\",\"steps\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -132,18 +132,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "GUeb2gfGnKVkVDKq5qnfNSyZJ41xmD6v",
+       "id": "YbvIQXEceETMhhUQOMqCwB5LuKBU9Rv8",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"March Payroll Run\", \"subtitle\": \"Stages and current status\", \"children\": [{\"component\": \"PayrollTimeline\", \"title\": \"March Payroll\", \"steps\": [{\"label\": \"Draft\", \"status\": \"done\", \"detail\": \"Payroll draft finalized on Mar 28\"}, {\"label\": \"Approved\", \"status\": \"done\", \"detail\": \"Approved by Finance on Mar 31\"}, {\"label\": \"Paid\", \"status\": \"running\", \"detail\": \"Transfers in progress — 84 of 120 employees paid\"}, {\"label\": \"Filed\", \"status\": \"pending\", \"detail\": \"Tax filings due Apr 15\"}]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"March Payroll Run\", \"subtitle\": \"Stages and current status\", \"children\": [{\"component\": \"PayrollTimeline\", \"title\": \"March Payroll\", \"steps\": [{\"label\": \"Draft\", \"status\": \"done\", \"detail\": \"Payroll draft finalized on Mar 28\"}, {\"label\": \"Approved\", \"status\": \"done\", \"detail\": \"Approved by Finance on Mar 31\"}, {\"label\": \"Paid\", \"status\": \"running\", \"detail\": \"Transfers in progress — 84 of 120 completed\"}, {\"label\": \"Filed\", \"status\": \"pending\", \"detail\": \"Tax filing scheduled for Apr 4\"}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "GUeb2gfGnKVkVDKq5qnfNSyZJ41xmD6v",
+     "tool_call_id": "YbvIQXEceETMhhUQOMqCwB5LuKBU9Rv8",
      "content": "{\"shown\":true}"
     },
     {
@@ -163,7 +163,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 10789,
+   "ms": 11153,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -180,7 +180,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "fOgLea3iyykjfpv9Bjboc605j2pgmZxY",
+       "id": "IKrn7uVx343nuDTtUYBMOQAr6ryLpAAJ",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -191,7 +191,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "fOgLea3iyykjfpv9Bjboc605j2pgmZxY",
+     "tool_call_id": "IKrn7uVx343nuDTtUYBMOQAr6ryLpAAJ",
      "content": "{\"count\":1000,\"components\":{\"ParcelRouteMap\":{\"type\":\"object\",\"description\":\"the route a parcel travels, drawn as a line on a map with its start and end\",\"properties\":{\"component\":{\"const\":\"ParcelRouteMap\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"route\":{\"type\":\"array\",\"maxItems\":500,\"items\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":2,\"prefixItems\":[{\"type\":\"number\",\"minimum\":-90,\"maximum\":90},{\"type\":\"number\",\"minimum\":-180,\"maximum\":180}]},\"description\":\"the route as [latitude, longitude] pairs\"}},\"required\":[\"component\",\"title\",\"route\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -199,18 +199,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "NcQGBsHHRCf16TrFmScGo3fY9zX434as",
+       "id": "iFKiWYhvxScx2UsJ0dqWfbQqbYW5T8t2",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"ParcelRouteMap\", \"title\": \"Parcel 88-1204 — Leeds → Tadcaster → York\", \"route\": [[53.8, -1.55], [53.88, -1.26], [53.96, -1.08]]}}"
+        "arguments": "{\"ui\":{\"component\": \"ParcelRouteMap\", \"title\": \"Parcel 88-1204 · Leeds → Tadcaster → York\", \"route\": [[53.8, -1.55], [53.88, -1.26], [53.96, -1.08]]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "NcQGBsHHRCf16TrFmScGo3fY9zX434as",
+     "tool_call_id": "iFKiWYhvxScx2UsJ0dqWfbQqbYW5T8t2",
      "content": "{\"shown\":true}"
     },
     {
@@ -231,7 +231,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 8464,
+   "ms": 8856,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -248,7 +248,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "XjqITtAoV7H7BEiCIsAtQEsmOZlM4uCx",
+       "id": "czEPAKIZuIHtN3Rl6ZTY3u7oUFC1MBKQ",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -259,7 +259,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "XjqITtAoV7H7BEiCIsAtQEsmOZlM4uCx",
+     "tool_call_id": "czEPAKIZuIHtN3Rl6ZTY3u7oUFC1MBKQ",
      "content": "{\"count\":1000,\"components\":{\"InvoiceStatusBadge\":{\"type\":\"object\",\"description\":\"a small coloured pill with an invoice's current status (drafted, sent, viewed, paid)\",\"properties\":{\"component\":{\"const\":\"InvoiceStatusBadge\"},\"status\":{\"type\":\"string\",\"maxLength\":40},\"hue\":{\"type\":\"number\",\"minimum\":0,\"maximum\":6,\"description\":\"0 quiet, 1-6 the data colours\"}},\"required\":[\"component\",\"status\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -267,7 +267,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "rZxEqzFOlTiDRHgS58FaaMg5HE4PMJZH",
+       "id": "HF8dsMGk5BfnQZiWfIRAoHzekMcUBuPd",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -278,7 +278,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "rZxEqzFOlTiDRHgS58FaaMg5HE4PMJZH",
+     "tool_call_id": "HF8dsMGk5BfnQZiWfIRAoHzekMcUBuPd",
      "content": "{\"shown\":true}"
     },
     {
@@ -299,12 +299,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 11956,
+   "ms": 13082,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's this week's solar production, peaking at 27 kWh on Friday.",
-   "last_step": "stop prompt=4366 cached=4343 gen=19",
+   "final_text": "Here's your week's solar production — Friday was the strongest day at 27 kWh, with Wednesday the weakest at 9 kWh.",
+   "last_step": "stop prompt=4366 cached=4343 gen=29",
    "error": "",
    "reply": [
     {
@@ -316,7 +316,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "tWMrEYv8fa7HkitBWtQHIsecfZsXYwnu",
+       "id": "qv8CQh6pbT3VXcgKT4uKKIJLFSAs0ZMb",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -327,7 +327,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "tWMrEYv8fa7HkitBWtQHIsecfZsXYwnu",
+     "tool_call_id": "qv8CQh6pbT3VXcgKT4uKKIJLFSAs0ZMb",
      "content": "{\"count\":1000,\"components\":{\"SolarTrendChart\":{\"type\":\"object\",\"description\":\"a solar array's kilowatts produced over time as a line chart, one point per period\",\"properties\":{\"component\":{\"const\":\"SolarTrendChart\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"periods\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":60,\"items\":{\"type\":\"string\",\"maxLength\":100},\"description\":\"one label per point, e.g. months\"},\"values\":{\"type\":\"array\",\"maxItems\":60,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000}}},\"required\":[\"component\",\"title\",\"periods\",\"values\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -335,23 +335,23 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "Mh7OUhslSxTH2iLCfLpsq39uQnJnmOcJ",
+       "id": "GLFVeGQkb8SevYwUlDl41M9ChkJQT0Dt",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Solar Production — This Week\", \"children\": [{\"component\": \"SolarTrendChart\", \"title\": \"Daily Production (kWh)\", \"periods\": [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], \"values\": [18, 22, 9, 25, 27, 14, 20]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"This Week's Solar Production\", \"children\": [{\"component\": \"SolarTrendChart\", \"title\": \"Daily Production (kWh)\", \"periods\": [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], \"values\": [18, 22, 9, 25, 27, 14, 20]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "Mh7OUhslSxTH2iLCfLpsq39uQnJnmOcJ",
+     "tool_call_id": "GLFVeGQkb8SevYwUlDl41M9ChkJQT0Dt",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's this week's solar production, peaking at 27 kWh on Friday."
+     "content": "Here's your week's solar production — Friday was the strongest day at 27 kWh, with Wednesday the weakest at 9 kWh."
     }
    ]
   },
@@ -366,12 +366,12 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 10266,
+   "ms": 10776,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's the library schedule with book club Tuesday at 6 pm in room 2 and story time Saturday at 10 am in the children's corner.",
-   "last_step": "stop prompt=4291 cached=4268 gen=33",
+   "final_text": "Here's the library schedule with book club on Tuesday at 6 pm in room 2 and story time on Saturday at 10 am in the children's corner.",
+   "last_step": "stop prompt=4291 cached=4268 gen=35",
    "error": "",
    "reply": [
     {
@@ -383,7 +383,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "edMWnaqEREAerB0xxZx6vWwt5oqcAx7x",
+       "id": "11tLo4fuZlkIrNOi4ju23xbf7TXe6AgM",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -394,7 +394,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "edMWnaqEREAerB0xxZx6vWwt5oqcAx7x",
+     "tool_call_id": "11tLo4fuZlkIrNOi4ju23xbf7TXe6AgM",
      "content": "{\"count\":1000,\"components\":{\"LibrarySchedule\":{\"type\":\"object\",\"description\":\"a library loan's upcoming slots as a when / what / where table\",\"properties\":{\"component\":{\"const\":\"LibrarySchedule\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"rows\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"array\",\"maxItems\":3,\"items\":{\"type\":[\"string\",\"number\"],\"maxLength\":200,\"minimum\":-1000000000000000,\"maximum\":1000000000000000}},\"description\":\"each row: when, what, where\"}},\"required\":[\"component\",\"title\",\"rows\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -402,7 +402,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "REpbP5PtVXaJUYH9qM5YrttNwu7QoiKQ",
+       "id": "TsATGPahbHD8MTfmaa4gcRlr3if0kKsy",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -413,12 +413,12 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "REpbP5PtVXaJUYH9qM5YrttNwu7QoiKQ",
+     "tool_call_id": "TsATGPahbHD8MTfmaa4gcRlr3if0kKsy",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's the library schedule with book club Tuesday at 6 pm in room 2 and story time Saturday at 10 am in the children's corner."
+     "content": "Here's the library schedule with book club on Tuesday at 6 pm in room 2 and story time on Saturday at 10 am in the children's corner."
     }
    ]
   },
@@ -433,7 +433,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 12657,
+   "ms": 13018,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -450,7 +450,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "yOxYomblTq6N1B7gaLNHiK0K7HHuhMyy",
+       "id": "YeDzsXtPdszDrL3ZMPQarl8q5USLvmze",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -461,7 +461,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "yOxYomblTq6N1B7gaLNHiK0K7HHuhMyy",
+     "tool_call_id": "YeDzsXtPdszDrL3ZMPQarl8q5USLvmze",
      "content": "{\"count\":1000,\"components\":{\"DeploymentApprovalCard\":{\"type\":\"object\",\"description\":\"asks the user to approve or reject a deployment, with the details and the button labels\",\"properties\":{\"component\":{\"const\":\"DeploymentApprovalCard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"details\":{\"type\":\"string\",\"maxLength\":600},\"approve_label\":{\"type\":\"string\",\"maxLength\":30},\"reject_label\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -469,7 +469,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "6RrcL9AxQlxhee8Nc08DBqseAoR5OQyP",
+       "id": "K0uA7J9M3YGZe8bUGsWubOZYXyhmDcjY",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -480,7 +480,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "6RrcL9AxQlxhee8Nc08DBqseAoR5OQyP",
+     "tool_call_id": "K0uA7J9M3YGZe8bUGsWubOZYXyhmDcjY",
      "content": "{\"shown\":true}"
     },
     {
@@ -500,7 +500,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 10371,
+   "ms": 10652,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -517,7 +517,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "uEIQc9Ha7RRK6PqMEKfqbonIliVMjYCC",
+       "id": "AARs6kGlIhXW6ae854HIRXMK1DW5kl2k",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -528,7 +528,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "uEIQc9Ha7RRK6PqMEKfqbonIliVMjYCC",
+     "tool_call_id": "AARs6kGlIhXW6ae854HIRXMK1DW5kl2k",
      "content": "{\"count\":1000,\"components\":{\"HiringDashboard\":{\"type\":\"object\",\"description\":\"three of a hiring pipeline's key numbers side by side in one row of tiles\",\"properties\":{\"component\":{\"const\":\"HiringDashboard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"first_label\":{\"type\":\"string\",\"maxLength\":60},\"first_value\":{\"type\":\"string\",\"maxLength\":30},\"second_label\":{\"type\":\"string\",\"maxLength\":60},\"second_value\":{\"type\":\"string\",\"maxLength\":30},\"third_label\":{\"type\":\"string\",\"maxLength\":60},\"third_value\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\",\"first_label\",\"first_value\",\"second_label\",\"second_value\",\"third_label\",\"third_value\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -536,7 +536,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "3j8hXhOj1C3WwL8T6Zsn7pcxZ0L2iVD3",
+       "id": "ybsLdhiKEp5BoW3QiAkhCQsJ1DV0rE0l",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -547,7 +547,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "3j8hXhOj1C3WwL8T6Zsn7pcxZ0L2iVD3",
+     "tool_call_id": "ybsLdhiKEp5BoW3QiAkhCQsJ1DV0rE0l",
      "content": "{\"shown\":true}"
     },
     {
@@ -567,7 +567,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 9716,
+   "ms": 9646,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -584,7 +584,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "pV1xfaI9NbYFmoeWhIXRg6LPyZr6HMjo",
+       "id": "7nvzrrX5lsg6DtVI3vrUQLlcfmLkHeJo",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -595,7 +595,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "pV1xfaI9NbYFmoeWhIXRg6LPyZr6HMjo",
+     "tool_call_id": "7nvzrrX5lsg6DtVI3vrUQLlcfmLkHeJo",
      "content": "{\"count\":1000,\"components\":{\"PatientAlertBanner\":{\"type\":\"object\",\"description\":\"a banner warning about a problem with a patient at the clinic\",\"properties\":{\"component\":{\"const\":\"PatientAlertBanner\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"message\":{\"type\":\"string\",\"maxLength\":400},\"level\":{\"enum\":[\"info\",\"warn\"]}},\"required\":[\"component\",\"title\",\"message\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -603,7 +603,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "AkYSnnKyKGKKCweGsnra2cXClDvvhrp9",
+       "id": "V6VQ20B4UtZ5S5TAlZQYL1BKBP03nCpM",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -614,7 +614,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "AkYSnnKyKGKKCweGsnra2cXClDvvhrp9",
+     "tool_call_id": "V6VQ20B4UtZ5S5TAlZQYL1BKBP03nCpM",
      "content": "{\"shown\":true}"
     },
     {
@@ -634,7 +634,7 @@
    "right": true,
    "refusal": "",
    "turns": 2,
-   "ms": 6804,
+   "ms": 6957,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
@@ -651,7 +651,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "qzSeQ6fFoT4R1YwLkWDttMmtqwauVq3G",
+       "id": "F2ZlR9qR2Xx28FGAVBFeDcsbXcKWwi3c",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -662,7 +662,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "qzSeQ6fFoT4R1YwLkWDttMmtqwauVq3G",
+     "tool_call_id": "F2ZlR9qR2Xx28FGAVBFeDcsbXcKWwi3c",
      "content": "{\"shown\":true}"
     },
     {
@@ -682,7 +682,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 9980,
+   "ms": 10124,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -699,7 +699,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "lwz302WsMlm6hbeVS3szqMOlWfQkjgWQ",
+       "id": "pzE0CBbichze96AFKDwMMKHPJJumK3ya",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -710,7 +710,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "lwz302WsMlm6hbeVS3szqMOlWfQkjgWQ",
+     "tool_call_id": "pzE0CBbichze96AFKDwMMKHPJJumK3ya",
      "content": "{\"count\":1000,\"components\":{\"CourseKpiTile\":{\"type\":\"object\",\"description\":\"a tile with a course's grade as a headline number, its change and a small trend line\",\"properties\":{\"component\":{\"const\":\"CourseKpiTile\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"value\":{\"type\":\"string\",\"maxLength\":40},\"change\":{\"type\":\"string\",\"maxLength\":80,\"description\":\"e.g. +4% this week\"},\"trend\":{\"type\":\"array\",\"maxItems\":60,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000},\"description\":\"recent values, oldest first\"}},\"required\":[\"component\",\"label\",\"value\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -718,7 +718,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "21xNp8JFvjdH0fw51pjEr2fxCu1UeI4B",
+       "id": "NsbS4b1esFZSWDrG2HGNgf72drgSvzu9",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -729,7 +729,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "21xNp8JFvjdH0fw51pjEr2fxCu1UeI4B",
+     "tool_call_id": "NsbS4b1esFZSWDrG2HGNgf72drgSvzu9",
      "content": "{\"shown\":true}"
     },
     {
@@ -750,7 +750,7 @@
    "right": false,
    "refusal": "",
    "turns": 3,
-   "ms": 24112,
+   "ms": 24692,
    "render_calls": 2,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
@@ -767,7 +767,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "qZTL2cX3iZ1ssUTvvkK9e2tAdLQE8Pk8",
+       "id": "jcR8FzU1tcjg5hLt0kSoxdbRIbRhtFpd",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -778,7 +778,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "qZTL2cX3iZ1ssUTvvkK9e2tAdLQE8Pk8",
+     "tool_call_id": "jcR8FzU1tcjg5hLt0kSoxdbRIbRhtFpd",
      "content": "{\"error\":\"refused: bad prop: /ui/children/0: MapView's places[0]'s kind must be one of place, finding\"}"
     },
     {
@@ -786,7 +786,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "QyeNizTk4mD7K0horwllJTATInUzE4mx",
+       "id": "VwZH7qNU8LKTt43heKLjDSGcl59lGXuO",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -797,7 +797,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "QyeNizTk4mD7K0horwllJTATInUzE4mx",
+     "tool_call_id": "VwZH7qNU8LKTt43heKLjDSGcl59lGXuO",
      "content": "{\"shown\":true}"
     },
     {
@@ -821,12 +821,12 @@
    "right": true,
    "refusal": "",
    "turns": 5,
-   "ms": 36238,
+   "ms": 35995,
    "render_calls": 2,
    "describe_calls": 2,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's your home battery dial — 64% charged, with 8.3 of 13 kWh stored.",
-   "last_step": "stop prompt=5765 cached=5742 gen=26",
+   "final_text": "Here's your battery dial — 64% full, with 8.3 of 13 kWh stored.",
+   "last_step": "stop prompt=5674 cached=5651 gen=25",
    "error": "",
    "reply": [
     {
@@ -838,18 +838,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "Qe2xnMR6AGfZfnkk9SgDumZViZP3IEZs",
+       "id": "ZHPgV07mp66onnrVcGEIJ2u8iMpsxTTp",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charged to 64%\", \"tone\": \"plain\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"Gauge\", \"value\": 64, \"label\": \"Charge\", \"figure\": \"8.3 / 13 kWh\", \"tone\": \"good\"}, {\"component\": \"HStack\", \"gap\": \"m\", \"children\": [{\"component\": \"KpiView\", \"label\": \"Stored\", \"value\": \"8.3 kWh\", \"note\": \"of 13 kWh capacity\", \"tone\": \"plain\"}, {\"component\": \"KpiView\", \"label\": \"Remaining\", \"value\": \"4.7 kWh\", \"note\": \"36% to full\", \"tone\": \"plain\"}]}]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charged to 64%\", \"tone\": \"plain\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"Gauge\", \"value\": 64, \"label\": \"Charge\", \"figure\": \"8.3 / 13 kWh\"}, {\"component\": \"HStack\", \"gap\": \"m\", \"children\": [{\"component\": \"KpiView\", \"label\": \"Stored\", \"value\": \"8.3 kWh\", \"note\": \"of 13 kWh capacity\", \"tone\": \"good\"}, {\"component\": \"KpiView\", \"label\": \"Remaining\", \"value\": \"4.7 kWh\", \"note\": \"36% to full\", \"tone\": \"plain\"}]}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "Qe2xnMR6AGfZfnkk9SgDumZViZP3IEZs",
+     "tool_call_id": "ZHPgV07mp66onnrVcGEIJ2u8iMpsxTTp",
      "content": "{\"error\":\"refused: unknown component \\\"Gauge\\\" at /ui/children/0/children/0 (the catalog: Card, VStack, HStack, Grid, Tabs, Divider, Spacer, Disclosure, Text, Paragraph, Markdown, CodeBlock, Chip, Alert, Skeleton, Table, DataGrid, ChartView, Sparkline, KpiView, Meter, ProgressBar, Timeline, MapView, TripMap, WordCard, Breadcrumbs, Picture, Sight, Iso, LiveTiles, Icon, Button, TextField, TextArea, Toggle, Checkbox, Dropdown, Slider, Segmented, Radio, DatePicker, Confirm, CampaignGauge, GardenKpiTile, EmployeeSettingToggle, ExamMapCard, LoanChecklist, BudgetKpiTile, EnergyTimeline, ReviewBreadcrumb, PortfolioTimeline, RecipeTrendChart, RepairSettingToggle, PatientActionBar, OrderTable, HotelProgressCard, RepairScoreCard, HotelBreadcrumb, TenantNotesPanel and 940 more (describe_components finds them))\"}"
     },
     {
@@ -857,26 +857,26 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "TbszCuuiU7xQ0VOUDIy6Tdxlg5PP32vf",
+       "id": "j4xTCP1QPqJYwd09nD8ExmzvzDokJYeJ",
        "type": "function",
        "function": {
         "name": "describe_components",
-        "arguments": "{\"query\":\"gauge dial percentage\"}"
+        "arguments": "{\"query\":\"gauge dial battery charge\"}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "TbszCuuiU7xQ0VOUDIy6Tdxlg5PP32vf",
-     "content": "{\"count\":1000,\"found\":[{\"name\":\"CampaignGauge\",\"about\":\"a gauge showing how full or how far a marketing campaign's click-through rate is, 0 to 100, with a figure\"},{\"name\":\"InspectionGauge\",\"about\":\"a gauge showing how full or how far a safety inspection's issues found is, 0 to 100, with a figure\"},{\"name\":\"CropGauge\",\"about\":\"a gauge showing how full or how far a crop's yield per hectare is, 0 to 100, with a figure\"},{\"name\":\"ContractGauge\",\"about\":\"a gauge showing how full or how far a contract's contract value is, 0 to 100, with a figure\"},{\"name\":\"LeaseGauge\",\"about\":\"a gauge showing how full or how far a lease's monthly rent is, 0 to 100, with a figure\"},{\"name\":\"PodcastGauge\",\"about\":\"a gauge showing how full or how far a podcast episode's downloads is, 0 to 100, with a figure\"},{\"name\":\"BatteryGauge\",\"about\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\"},{\"name\":\"InvoiceGauge\",\"about\":\"a gauge showing how full or how far an invoice's amount due is, 0 to 100, with a figure\"},{\"name\":\"ExpenseGauge\",\"about\":\"a gauge showing how full or how far an expense claim's amount claimed is, 0 to 100, with a figure\"},{\"name\":\"InventoryGauge\",\"about\":\"a gauge showing how full or how far an inventory count's items counted is, 0 to 100, with a figure\"},{\"name\":\"InsuranceGauge\",\"about\":\"a gauge showing how full or how far an insurance claim's claim amount is, 0 to 100, with a figure\"},{\"name\":\"ServerGauge\",\"about\":\"a gauge showing how full or how far a server's CPU load is, 0 to 100, with a figure\"},{\"name\":\"SensorGauge\",\"about\":\"a gauge showing how full or how far a sensor's latest reading is, 0 to 100, with a figure\"},{\"name\":\"VideoGauge\",\"about\":\"a gauge showing how full or how far a video's views is, 0 to 100, with a figure\"},{\"name\":\"HarvestGauge\",\"about\":\"a gauge showing how full or how far a harvest's tonnes picked is, 0 to 100, with a figure\"},{\"name\":\"VehicleGauge\",\"about\":\"a gauge showing how full or how far a vehicle's mileage is, 0 to 100, with a figure\"},{\"name\":\"GrantGauge\",\"about\":\"a gauge showing how full or how far a grant's amount awarded is, 0 to 100, with a figure\"},{\"name\":\"RecipeGauge\",\"about\":\"a gauge showing how full or how far a recipe's calories is, 0 to 100, with a figure\"},{\"name\":\"DeploymentGauge\",\"about\":\"a gauge showing how full or how far a deployment's error rate is, 0 to 100, with a figure\"},{\"name\":\"LoanGauge\",\"about\":\"a gauge showing how full or how far a loan's balance owed is, 0 to 100, with a figure\"},{\"name\":\"ProductionGauge\",\"about\":\"a gauge showing how full or how far a production batch's units made is, 0 to 100, with a figure\"},{\"name\":\"BudgetGauge\",\"about\":\"a gauge showing how full or how far a budget's amount left is, 0 to 100, with a figure\"},{\"name\":\"EmployeeGauge\",\"about\":\"a gauge showing how full or how far an employee's days of leave left is, 0 to 100, with a figure\"},{\"name\":\"AirGauge\",\"about\":\"a gauge showing how full or how far air quality's particles per cubic metre is, 0 to 100, with a figure\"},{\"name\":\"ParcelGauge\",\"about\":\"a gauge showing how full or how far a parcel's weight is, 0 to 100, with a figure\"}],\"more\":12}"
+     "tool_call_id": "j4xTCP1QPqJYwd09nD8ExmzvzDokJYeJ",
+     "content": "{\"count\":1000,\"found\":[{\"name\":\"BatteryGauge\",\"about\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\"},{\"name\":\"BatteryKpiTile\",\"about\":\"a tile with a home battery's charge level as a headline number, its change and a small trend line\"},{\"name\":\"BatteryComparisonChart\",\"about\":\"bars comparing the charge level of several home batterys side by side, one bar each\"},{\"name\":\"BatteryTrendChart\",\"about\":\"a home battery's charge level over time as a line chart, one point per period\"},{\"name\":\"BatterySummary\",\"about\":\"a one-card summary of a home battery: the charge level in big type, a note, and a short table of the parts\"},{\"name\":\"BatterySparkline\",\"about\":\"a tiny inline line of a home battery's recent charge level readings with a label\"},{\"name\":\"CampaignGauge\",\"about\":\"a gauge showing how full or how far a marketing campaign's click-through rate is, 0 to 100, with a figure\"},{\"name\":\"InspectionGauge\",\"about\":\"a gauge showing how full or how far a safety inspection's issues found is, 0 to 100, with a figure\"},{\"name\":\"BatterySearchField\",\"about\":\"a text box to search home batterys by name\"},{\"name\":\"CropGauge\",\"about\":\"a gauge showing how full or how far a crop's yield per hectare is, 0 to 100, with a figure\"},{\"name\":\"ContractGauge\",\"about\":\"a gauge showing how full or how far a contract's contract value is, 0 to 100, with a figure\"},{\"name\":\"LeaseGauge\",\"about\":\"a gauge showing how full or how far a lease's monthly rent is, 0 to 100, with a figure\"},{\"name\":\"BatteryProgressCard\",\"about\":\"how far along a home battery is, as a progress bar under a title with the current stage\"},{\"name\":\"PodcastGauge\",\"about\":\"a gauge showing how full or how far a podcast episode's downloads is, 0 to 100, with a figure\"},{\"name\":\"BatteryChecklist\",\"about\":\"a checklist of the things to do for a home battery, each ticked done or pending\"},{\"name\":\"BatteryDetailCard\",\"about\":\"a home battery's details: a title, a subtitle and a paragraph of description\"},{\"name\":\"InvoiceGauge\",\"about\":\"a gauge showing how full or how far an invoice's amount due is, 0 to 100, with a figure\"},{\"name\":\"BatteryBreadcrumb\",\"about\":\"the trail of where the user is inside a home battery's screens, as clickable crumbs\"},{\"name\":\"ExpenseGauge\",\"about\":\"a gauge showing how full or how far an expense claim's amount claimed is, 0 to 100, with a figure\"},{\"name\":\"InventoryGauge\",\"about\":\"a gauge showing how full or how far an inventory count's items counted is, 0 to 100, with a figure\"},{\"name\":\"InsuranceGauge\",\"about\":\"a gauge showing how full or how far an insurance claim's claim amount is, 0 to 100, with a figure\"},{\"name\":\"ServerGauge\",\"about\":\"a gauge showing how full or how far a server's CPU load is, 0 to 100, with a figure\"},{\"name\":\"SensorGauge\",\"about\":\"a gauge showing how full or how far a sensor's latest reading is, 0 to 100, with a figure\"},{\"name\":\"VideoGauge\",\"about\":\"a gauge showing how full or how far a video's views is, 0 to 100, with a figure\"},{\"name\":\"HarvestGauge\",\"about\":\"a gauge showing how full or how far a harvest's tonnes picked is, 0 to 100, with a figure\"}],\"more\":42}"
     },
     {
      "role": "assistant",
      "content": "",
      "tool_calls": [
       {
-       "id": "OAJanZ2CNYy9YHcnBUlQRZIBqKldXnEx",
+       "id": "74V5bn3cglU3zTXfMQ5thPZnKqSTpvKR",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -887,7 +887,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "OAJanZ2CNYy9YHcnBUlQRZIBqKldXnEx",
+     "tool_call_id": "74V5bn3cglU3zTXfMQ5thPZnKqSTpvKR",
      "content": "{\"count\":1000,\"components\":{\"BatteryGauge\":{\"type\":\"object\",\"description\":\"a gauge showing how full or how far a home battery's charge level is, 0 to 100, with a figure\",\"properties\":{\"component\":{\"const\":\"BatteryGauge\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"percent\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"figure\":{\"type\":\"string\",\"maxLength\":60,\"description\":\"the number in words, e.g. 72 of 100\"}},\"required\":[\"component\",\"label\",\"percent\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -895,23 +895,23 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "cOmhJ4LSMPP5mtdLoTHg1Fsn676zlcER",
+       "id": "nRlVwMCjqKivOm8H1Wl3eX0C4toyXFmY",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charged to 64%\", \"tone\": \"plain\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"BatteryGauge\", \"label\": \"Charge level\", \"percent\": 64, \"figure\": \"8.3 of 13 kWh\"}, {\"component\": \"HStack\", \"gap\": \"m\", \"children\": [{\"component\": \"KpiView\", \"label\": \"Stored\", \"value\": \"8.3 kWh\", \"note\": \"of 13 kWh capacity\", \"tone\": \"plain\"}, {\"component\": \"KpiView\", \"label\": \"Remaining\", \"value\": \"4.7 kWh\", \"note\": \"36% to full\", \"tone\": \"plain\"}]}]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charged to 64%\", \"tone\": \"plain\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"BatteryGauge\", \"label\": \"Charge\", \"percent\": 64, \"figure\": \"8.3 of 13 kWh\"}, {\"component\": \"HStack\", \"gap\": \"m\", \"children\": [{\"component\": \"KpiView\", \"label\": \"Stored\", \"value\": \"8.3 kWh\", \"note\": \"of 13 kWh capacity\", \"tone\": \"good\"}, {\"component\": \"KpiView\", \"label\": \"Remaining\", \"value\": \"4.7 kWh\", \"note\": \"36% to full\", \"tone\": \"plain\"}]}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "cOmhJ4LSMPP5mtdLoTHg1Fsn676zlcER",
+     "tool_call_id": "nRlVwMCjqKivOm8H1Wl3eX0C4toyXFmY",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's your home battery dial — 64% charged, with 8.3 of 13 kWh stored."
+     "content": "Here's your battery dial — 64% full, with 8.3 of 13 kWh stored."
     }
    ]
   },
@@ -927,7 +927,7 @@
    "right": false,
    "refusal": "",
    "turns": 2,
-   "ms": 9522,
+   "ms": 9717,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
@@ -944,7 +944,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "ARE3E7nAiSoGK7iAM0gmuU6PA3SlLUSR",
+       "id": "vaQjbGEhasdR9JnszcuGK5mXNIzsbWQW",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -955,7 +955,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "ARE3E7nAiSoGK7iAM0gmuU6PA3SlLUSR",
+     "tool_call_id": "vaQjbGEhasdR9JnszcuGK5mXNIzsbWQW",
      "content": "{\"shown\":true}"
     },
     {
@@ -975,12 +975,12 @@
    "right": true,
    "refusal": "",
    "turns": 4,
-   "ms": 13930,
+   "ms": 14457,
    "render_calls": 1,
    "describe_calls": 2,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the side-by-side comparison — Madrid leads with 11,400 seats sold, while Seville trails at 5,300.",
-   "last_step": "stop prompt=5015 cached=4992 gen=34",
+   "last_step": "stop prompt=5023 cached=5000 gen=34",
    "error": "",
    "reply": [
     {
@@ -992,26 +992,26 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "WYeRV8XI2KUac015nr9Vf5TLYaKvjrCv",
+       "id": "CV527dJgTgRH5aWjtduLSMsTnSL7qeRJ",
        "type": "function",
        "function": {
         "name": "describe_components",
-        "arguments": "{\"query\":\"concert comparison seats sold\"}"
+        "arguments": "{\"query\":\"concert comparison chart seats sold\"}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "WYeRV8XI2KUac015nr9Vf5TLYaKvjrCv",
-     "content": "{\"count\":1000,\"found\":[{\"name\":\"ConcertComparisonChart\",\"about\":\"bars comparing the seats sold of several concerts side by side, one bar each\"},{\"name\":\"ConcertGauge\",\"about\":\"a gauge showing how full or how far a concert's seats sold is, 0 to 100, with a figure\"},{\"name\":\"EventComparisonChart\",\"about\":\"bars comparing the tickets sold of several events side by side, one bar each\"},{\"name\":\"WeatherComparisonChart\",\"about\":\"bars comparing the temperature of several weathers side by side, one bar each\"},{\"name\":\"ConcertActionBar\",\"about\":\"a row of a concert's two main actions as buttons under a title\"},{\"name\":\"SubscriptionComparisonChart\",\"about\":\"bars comparing the monthly revenue of several subscriptions side by side, one bar each\"},{\"name\":\"ProductionComparisonChart\",\"about\":\"bars comparing the units made of several production batchs side by side, one bar each\"},{\"name\":\"BookingComparisonChart\",\"about\":\"bars comparing the booking value of several bookings side by side, one bar each\"},{\"name\":\"TimesheetComparisonChart\",\"about\":\"bars comparing the hours logged of several timesheets side by side, one bar each\"},{\"name\":\"ConcertApprovalCard\",\"about\":\"asks the user to approve or reject a concert, with the details and the button labels\"},{\"name\":\"AirComparisonChart\",\"about\":\"bars comparing the particles per cubic metre of several air qualitys side by side, one bar each\"},{\"name\":\"ConcertAlertBanner\",\"about\":\"a banner warning about a problem with a concert at the arena\"},{\"name\":\"RestaurantFilterPicker\",\"about\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\"},{\"name\":\"TenantComparisonChart\",\"about\":\"bars comparing the rent owed of several tenants side by side, one bar each\"},{\"name\":\"VehicleComparisonChart\",\"about\":\"bars comparing the mileage of several vehicles side by side, one bar each\"},{\"name\":\"RecipeComparisonChart\",\"about\":\"bars comparing the calories of several recipes side by side, one bar each\"},{\"name\":\"CampaignComparisonChart\",\"about\":\"bars comparing the click-through rate of several marketing campaigns side by side, one bar each\"},{\"name\":\"ContractComparisonChart\",\"about\":\"bars comparing the contract value of several contracts side by side, one bar each\"},{\"name\":\"SprintComparisonChart\",\"about\":\"bars comparing the story points of several sprints side by side, one bar each\"},{\"name\":\"IncidentComparisonChart\",\"about\":\"bars comparing the minutes of downtime of several incidents side by side, one bar each\"},{\"name\":\"VideoComparisonChart\",\"about\":\"bars comparing the views of several videos side by side, one bar each\"},{\"name\":\"LoanComparisonChart\",\"about\":\"bars comparing the balance owed of several loans side by side, one bar each\"},{\"name\":\"ExamComparisonChart\",\"about\":\"bars comparing the average score of several exams side by side, one bar each\"},{\"name\":\"VendorComparisonChart\",\"about\":\"bars comparing the amount spent of several vendors side by side, one bar each\"},{\"name\":\"OrderComparisonChart\",\"about\":\"bars comparing the order total of several orders side by side, one bar each\"}],\"more\":33}"
+     "tool_call_id": "CV527dJgTgRH5aWjtduLSMsTnSL7qeRJ",
+     "content": "{\"count\":1000,\"found\":[{\"name\":\"ConcertComparisonChart\",\"about\":\"bars comparing the seats sold of several concerts side by side, one bar each\"},{\"name\":\"EventComparisonChart\",\"about\":\"bars comparing the tickets sold of several events side by side, one bar each\"},{\"name\":\"ConcertGauge\",\"about\":\"a gauge showing how full or how far a concert's seats sold is, 0 to 100, with a figure\"},{\"name\":\"WeatherComparisonChart\",\"about\":\"bars comparing the temperature of several weathers side by side, one bar each\"},{\"name\":\"SubscriptionComparisonChart\",\"about\":\"bars comparing the monthly revenue of several subscriptions side by side, one bar each\"},{\"name\":\"ProductionComparisonChart\",\"about\":\"bars comparing the units made of several production batchs side by side, one bar each\"},{\"name\":\"BookingComparisonChart\",\"about\":\"bars comparing the booking value of several bookings side by side, one bar each\"},{\"name\":\"TimesheetComparisonChart\",\"about\":\"bars comparing the hours logged of several timesheets side by side, one bar each\"},{\"name\":\"AirComparisonChart\",\"about\":\"bars comparing the particles per cubic metre of several air qualitys side by side, one bar each\"},{\"name\":\"TenantComparisonChart\",\"about\":\"bars comparing the rent owed of several tenants side by side, one bar each\"},{\"name\":\"VehicleComparisonChart\",\"about\":\"bars comparing the mileage of several vehicles side by side, one bar each\"},{\"name\":\"RecipeComparisonChart\",\"about\":\"bars comparing the calories of several recipes side by side, one bar each\"},{\"name\":\"CampaignComparisonChart\",\"about\":\"bars comparing the click-through rate of several marketing campaigns side by side, one bar each\"},{\"name\":\"ContractComparisonChart\",\"about\":\"bars comparing the contract value of several contracts side by side, one bar each\"},{\"name\":\"SprintComparisonChart\",\"about\":\"bars comparing the story points of several sprints side by side, one bar each\"},{\"name\":\"IncidentComparisonChart\",\"about\":\"bars comparing the minutes of downtime of several incidents side by side, one bar each\"},{\"name\":\"VideoComparisonChart\",\"about\":\"bars comparing the views of several videos side by side, one bar each\"},{\"name\":\"LoanComparisonChart\",\"about\":\"bars comparing the balance owed of several loans side by side, one bar each\"},{\"name\":\"ExamComparisonChart\",\"about\":\"bars comparing the average score of several exams side by side, one bar each\"},{\"name\":\"VendorComparisonChart\",\"about\":\"bars comparing the amount spent of several vendors side by side, one bar each\"},{\"name\":\"OrderComparisonChart\",\"about\":\"bars comparing the order total of several orders side by side, one bar each\"},{\"name\":\"ServerComparisonChart\",\"about\":\"bars comparing the CPU load of several servers side by side, one bar each\"},{\"name\":\"ChargingComparisonChart\",\"about\":\"bars comparing the kilowatt-hours added of several electric-car charges side by side, one bar each\"},{\"name\":\"BatteryComparisonChart\",\"about\":\"bars comparing the charge level of several home batterys side by side, one bar each\"},{\"name\":\"PayrollComparisonChart\",\"about\":\"bars comparing the net pay of several payroll runs side by side, one bar each\"}],\"more\":69}"
     },
     {
      "role": "assistant",
      "content": "",
      "tool_calls": [
       {
-       "id": "yuHnzgKRKmFfGYaPT3s5beONcI3W35qC",
+       "id": "WRHHYLFZRSplSoNSKEagr8pqI9H8CpiY",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1022,7 +1022,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "yuHnzgKRKmFfGYaPT3s5beONcI3W35qC",
+     "tool_call_id": "WRHHYLFZRSplSoNSKEagr8pqI9H8CpiY",
      "content": "{\"count\":1000,\"components\":{\"ConcertComparisonChart\":{\"type\":\"object\",\"description\":\"bars comparing the seats sold of several concerts side by side, one bar each\",\"properties\":{\"component\":{\"const\":\"ConcertComparisonChart\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"names\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":30,\"items\":{\"type\":\"string\",\"maxLength\":100},\"description\":\"one per bar\"},\"values\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"number\",\"minimum\":-1000000000000000,\"maximum\":1000000000000000}}},\"required\":[\"component\",\"title\",\"names\",\"values\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -1030,7 +1030,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "j0ISx7ZemHypQ68RSGvxrIsy8OoyhkIQ",
+       "id": "XVXWZ47s4PEYzxbhpySxg0wko45AYkSk",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1041,7 +1041,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "j0ISx7ZemHypQ68RSGvxrIsy8OoyhkIQ",
+     "tool_call_id": "XVXWZ47s4PEYzxbhpySxg0wko45AYkSk",
      "content": "{\"shown\":true}"
     },
     {
@@ -1063,12 +1063,12 @@
    "right": false,
    "refusal": "",
    "turns": 2,
-   "ms": 15652,
+   "ms": 16345,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
-   "final_text": "The average dipped in Term 3 but climbed steadily after, ending at 81 — up 10 points from Term 1.",
-   "last_step": "stop prompt=4204 cached=4181 gen=29",
+   "final_text": "The average dipped in Term 3 (70) but climbed steadily after, ending at 81 — up 10 points from Term 1.",
+   "last_step": "stop prompt=4204 cached=4181 gen=33",
    "error": "",
    "reply": [
     {
@@ -1080,7 +1080,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "R4hVPTvNoD0Iz2IJ0SiczEYBWBKrr5dD",
+       "id": "y2KxTgB8g2S4Dn5G6n1pfgxa8sstcsgs",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1091,12 +1091,12 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "R4hVPTvNoD0Iz2IJ0SiczEYBWBKrr5dD",
+     "tool_call_id": "y2KxTgB8g2S4Dn5G6n1pfgxa8sstcsgs",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "The average dipped in Term 3 but climbed steadily after, ending at 81 — up 10 points from Term 1."
+     "content": "The average dipped in Term 3 (70) but climbed steadily after, ending at 81 — up 10 points from Term 1."
     }
    ]
   },
@@ -1112,7 +1112,7 @@
    "right": false,
    "refusal": "",
    "turns": 2,
-   "ms": 11586,
+   "ms": 11998,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
@@ -1129,7 +1129,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "1jrTR89vuVP6AN0Hpl7F83sCR2RJVxWU",
+       "id": "jZwTejCh7uLKqn0Ig7baKw0z0SCYV9rA",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1140,7 +1140,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "1jrTR89vuVP6AN0Hpl7F83sCR2RJVxWU",
+     "tool_call_id": "jZwTejCh7uLKqn0Ig7baKw0z0SCYV9rA",
      "content": "{\"shown\":true}"
     },
     {
@@ -1160,7 +1160,7 @@
    "right": true,
    "refusal": "",
    "turns": 3,
-   "ms": 6751,
+   "ms": 6931,
    "render_calls": 1,
    "describe_calls": 1,
    "last_result": "{\"shown\":true}",
@@ -1177,7 +1177,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "O6xRik767h08OjCiJToi6RHkOhB3LaEM",
+       "id": "B0eRKM8GYOWwuFUM8vlSkJfOPvPVvqQr",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1188,7 +1188,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "O6xRik767h08OjCiJToi6RHkOhB3LaEM",
+     "tool_call_id": "B0eRKM8GYOWwuFUM8vlSkJfOPvPVvqQr",
      "content": "{\"count\":1000,\"components\":{\"ChargingStatusBadge\":{\"type\":\"object\",\"description\":\"a small coloured pill with an electric-car charge's current status (plugged in, charging, full, unplugged)\",\"properties\":{\"component\":{\"const\":\"ChargingStatusBadge\"},\"status\":{\"type\":\"string\",\"maxLength\":40},\"hue\":{\"type\":\"number\",\"minimum\":0,\"maximum\":6,\"description\":\"0 quiet, 1-6 the data colours\"}},\"required\":[\"component\",\"status\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -1196,7 +1196,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "NGjE4Dl2Ftj68K9NqlhIfH5UOPiXe6C6",
+       "id": "qnw7qrHJHS2mDNkM3iI1QM9AE8VeWGWi",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1207,7 +1207,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "NGjE4Dl2Ftj68K9NqlhIfH5UOPiXe6C6",
+     "tool_call_id": "qnw7qrHJHS2mDNkM3iI1QM9AE8VeWGWi",
      "content": "{\"shown\":true}"
     },
     {
@@ -1224,21 +1224,18 @@
     "Card",
     "VStack",
     "RestaurantFilterPicker",
-    "RestaurantProgressCard",
-    "RestaurantTimeline",
-    "RestaurantDashboard",
-    "RestaurantActionBar"
+    "RestaurantProgressCard"
    ],
    "valid": true,
    "right": true,
    "refusal": "",
    "turns": 4,
-   "ms": 34235,
+   "ms": 26246,
    "render_calls": 1,
    "describe_calls": 2,
    "last_result": "{\"shown\":true}",
-   "final_text": "Here's the table view with a stage filter — tap Reserved, Seated, Ordered or Paid to narrow the list.",
-   "last_step": "stop prompt=5920 cached=5897 gen=25",
+   "final_text": "Here's the table list with a stage filter — tap Reserved, Seated, Ordered or Paid to narrow it down.",
+   "last_step": "stop prompt=5793 cached=5770 gen=25",
    "error": "",
    "reply": [
     {
@@ -1250,7 +1247,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "hxy0R9j2IWSMymiXLNPYzOqPQXowWJ0I",
+       "id": "x28AnCDW4ctzcfHcLoyCnpkjBz1PSPiS",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1261,7 +1258,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "hxy0R9j2IWSMymiXLNPYzOqPQXowWJ0I",
+     "tool_call_id": "x28AnCDW4ctzcfHcLoyCnpkjBz1PSPiS",
      "content": "{\"count\":1000,\"found\":[{\"name\":\"RestaurantFilterPicker\",\"about\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\"},{\"name\":\"RestaurantTimeline\",\"about\":\"A restaurant table's stages top to bottom (reserved, seated, ordered, paid), each with its status and a detail line\"},{\"name\":\"RestaurantActionBar\",\"about\":\"a row of a restaurant table's two main actions as buttons under a title\"},{\"name\":\"RestaurantRouteMap\",\"about\":\"the route a restaurant table travels, drawn as a line on a map with its start and end\"},{\"name\":\"RestaurantTrendChart\",\"about\":\"a restaurant table's bill total over time as a line chart, one point per period\"},{\"name\":\"RestaurantNotesPanel\",\"about\":\"free-form notes about a restaurant table in formatted text (headings, lists, bold)\"},{\"name\":\"RestaurantSparkline\",\"about\":\"a tiny inline line of a restaurant table's recent bill total readings with a label\"},{\"name\":\"RestaurantProgressCard\",\"about\":\"how far along a restaurant table is, as a progress bar under a title with the current stage\"},{\"name\":\"RestaurantDashboard\",\"about\":\"three of a restaurant table's key numbers side by side in one row of tiles\"},{\"name\":\"RestaurantComparisonChart\",\"about\":\"bars comparing the bill total of several restaurant tables side by side, one bar each\"},{\"name\":\"RestaurantChecklist\",\"about\":\"a checklist of the things to do for a restaurant table, each ticked done or pending\"},{\"name\":\"Chip\",\"about\":\"a small pill: a tag, a status\"},{\"name\":\"Table\",\"about\":\"rows of cells under column titles\"},{\"name\":\"Timeline\",\"about\":\"steps top to bottom, each with its status\"},{\"name\":\"EnergyTimeline\",\"about\":\"Energy use's stages top to bottom (metered, billed, paid, compared), each with its status and a detail line\"},{\"name\":\"PortfolioTimeline\",\"about\":\"An investment portfolio's stages top to bottom (funded, invested, rebalanced, withdrawn), each with its status and a detail line\"},{\"name\":\"OrderTable\",\"about\":\"a table listing orders, one row each, under column titles you choose\"},{\"name\":\"DriverStatusBadge\",\"about\":\"a small coloured pill with a driver's current status (on shift, driving, break, off duty)\"},{\"name\":\"TrafficSchedule\",\"about\":\"road traffic's upcoming slots as a when / what / where table\"},{\"name\":\"ExpenseTimeline\",\"about\":\"An expense claim's stages top to bottom (submitted, reviewed, approved, reimbursed), each with its status and a detail line\"},{\"name\":\"DeploymentTable\",\"about\":\"a table listing deployments, one row each, under column titles you choose\"},{\"name\":\"WarehouseTimeline\",\"about\":\"A warehouse's stages top to bottom (received, put away, picked, dispatched), each with its status and a detail line\"},{\"name\":\"SolarSummary\",\"about\":\"a one-card summary of a solar array: the kilowatts produced in big type, a note, and a short table of the parts\"},{\"name\":\"EmployeeSummary\",\"about\":\"a one-card summary of an employee: the days of leave left in big type, a note, and a short table of the parts\"},{\"name\":\"CourseTimeline\",\"about\":\"A course's stages top to bottom (enrolled, in progress, assessed, completed), each with its status and a detail line\"}],\"more\":201}"
     },
     {
@@ -1269,7 +1266,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "5WePYQuT8oOFAYoaqOIXccjRFp7gKUY4",
+       "id": "kM3XtLTESUBVBQPWSii4HnGD5iKiFlmk",
        "type": "function",
        "function": {
         "name": "describe_components",
@@ -1280,7 +1277,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "5WePYQuT8oOFAYoaqOIXccjRFp7gKUY4",
+     "tool_call_id": "kM3XtLTESUBVBQPWSii4HnGD5iKiFlmk",
      "content": "{\"count\":1000,\"components\":{\"RestaurantFilterPicker\":{\"type\":\"object\",\"description\":\"a segmented control that filters restaurant tables by stage (reserved, seated, ordered, paid)\",\"properties\":{\"component\":{\"const\":\"RestaurantFilterPicker\"},\"label\":{\"type\":\"string\",\"maxLength\":80},\"options\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":8,\"items\":{\"type\":\"string\",\"maxLength\":100}},\"bind\":{\"type\":\"string\",\"pattern\":\"^(/[A-Za-z0-9_][A-Za-z0-9_-]{0,39}){1,6}$\",\"description\":\"a JSON pointer into the shared state (\\\"/form/name\\\"): the value shown, and where edits go\"}},\"required\":[\"component\",\"options\",\"bind\"],\"additionalProperties\":false},\"RestaurantTimeline\":{\"type\":\"object\",\"description\":\"A restaurant table's stages top to bottom (reserved, seated, ordered, paid), each with its status and a detail line\",\"properties\":{\"component\":{\"const\":\"RestaurantTimeline\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"steps\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"maxLength\":200},\"status\":{\"enum\":[\"pending\",\"running\",\"done\",\"failed\",\"cancelled\"]},\"detail\":{\"type\":\"string\",\"maxLength\":300}},\"required\":[\"label\"],\"additionalProperties\":false},\"description\":\"the stages in order\"}},\"required\":[\"component\",\"title\",\"steps\"],\"additionalProperties\":false},\"RestaurantDashboard\":{\"type\":\"object\",\"description\":\"three of a restaurant table's key numbers side by side in one row of tiles\",\"properties\":{\"component\":{\"const\":\"RestaurantDashboard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"first_label\":{\"type\":\"string\",\"maxLength\":60},\"first_value\":{\"type\":\"string\",\"maxLength\":30},\"second_label\":{\"type\":\"string\",\"maxLength\":60},\"second_value\":{\"type\":\"string\",\"maxLength\":30},\"third_label\":{\"type\":\"string\",\"maxLength\":60},\"third_value\":{\"type\":\"string\",\"maxLength\":30}},\"required\":[\"component\",\"title\",\"first_label\",\"first_value\",\"second_label\",\"second_value\",\"third_label\",\"third_value\"],\"additionalProperties\":false},\"RestaurantProgressCard\":{\"type\":\"object\",\"description\":\"how far along a restaurant table is, as a progress bar under a title with the current stage\",\"properties\":{\"component\":{\"const\":\"RestaurantProgressCard\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"percent\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"stage\":{\"type\":\"string\",\"maxLength\":80,\"description\":\"one of: reserved, seated, ordered, paid\"}},\"required\":[\"component\",\"title\",\"percent\"],\"additionalProperties\":false},\"RestaurantActionBar\":{\"type\":\"object\",\"description\":\"a row of a restaurant table's two main actions as buttons under a title\",\"properties\":{\"component\":{\"const\":\"RestaurantActionBar\"},\"title\":{\"type\":\"string\",\"maxLength\":120},\"primary\":{\"type\":\"string\",\"maxLength\":40},\"primary_action\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]{0,39}$\",\"description\":\"a word reported back to the agent (the render_ui tool's result) when used\"},\"secondary\":{\"type\":\"string\",\"maxLength\":40},\"secondary_action\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]{0,39}$\",\"description\":\"a word reported back to the agent (the render_ui tool's result) when used\"}},\"required\":[\"component\",\"title\",\"primary\",\"primary_action\"],\"additionalProperties\":false}},\"unknown\":[]}"
     },
     {
@@ -1288,23 +1285,23 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "2vhqt7bIPlCB9vibxKGP02v06EXF6oIL",
+       "id": "0CqnkOKk0eKQfnfpIh4IbOIueH8rAQ8i",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Tables\", \"subtitle\": \"Filter by where each table is in its evening\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Stage\", \"options\": [\"All\", \"Reserved\", \"Seated\", \"Ordered\", \"Paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 4 — The Chen party\", \"percent\": 50, \"stage\": \"seated\"}, {\"component\": \"RestaurantTimeline\", \"title\": \"Table 4\", \"steps\": [{\"label\": \"Reserved\", \"status\": \"done\", \"detail\": \"Booked for 7:30 pm, party of 4\"}, {\"label\": \"Seated\", \"status\": \"running\", \"detail\": \"At the table since 7:42 pm\"}, {\"label\": \"Ordered\", \"status\": \"pending\", \"detail\": \"Waiting on the order\"}, {\"label\": \"Paid\", \"status\": \"pending\", \"detail\": \"Bill not yet settled\"}]}, {\"component\": \"RestaurantDashboard\", \"title\": \"Table 4 at a glance\", \"first_label\": \"Party\", \"first_value\": \"4 guests\", \"second_label\": \"Wait\", \"second_value\": \"12 min\", \"third_label\": \"Est. bill\", \"third_value\": \"$186\"}, {\"component\": \"RestaurantActionBar\", \"title\": \"Table 4\", \"primary\": \"Take order\", \"primary_action\": \"take_order\", \"secondary\": \"View notes\", \"secondary_action\": \"view_notes\"}]}]}}"
+        "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Tables\", \"subtitle\": \"Filter by where each table is in its evening\", \"children\": [{\"component\": \"VStack\", \"gap\": \"m\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Stage\", \"options\": [\"All\", \"Reserved\", \"Seated\", \"Ordered\", \"Paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 4 · Party of 2\", \"percent\": 25, \"stage\": \"reserved\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 7 · Party of 4\", \"percent\": 50, \"stage\": \"seated\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 12 · Party of 6\", \"percent\": 75, \"stage\": \"ordered\"}, {\"component\": \"RestaurantProgressCard\", \"title\": \"Table 2 · Party of 3\", \"percent\": 100, \"stage\": \"paid\"}]}]}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "2vhqt7bIPlCB9vibxKGP02v06EXF6oIL",
+     "tool_call_id": "0CqnkOKk0eKQfnfpIh4IbOIueH8rAQ8i",
      "content": "{\"shown\":true}"
     },
     {
      "role": "assistant",
-     "content": "Here's the table view with a stage filter — tap Reserved, Seated, Ordered or Paid to narrow the list."
+     "content": "Here's the table list with a stage filter — tap Reserved, Seated, Ordered or Paid to narrow it down."
     }
    ]
   },
@@ -1319,12 +1316,12 @@
    "right": true,
    "refusal": "",
    "turns": 2,
-   "ms": 11172,
+   "ms": 11569,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
    "final_text": "Here's the word card for \"ephemeral\" — it means something that lasts only a very short time, from the Greek for \"lasting a day.\"",
-   "last_step": "stop prompt=4106 cached=4083 gen=33",
+   "last_step": "stop prompt=4107 cached=4084 gen=33",
    "error": "",
    "reply": [
     {
@@ -1336,18 +1333,18 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "qYTPir3Rbv4woyyflPkpVgeuyltWBDHM",
+       "id": "7ZJB4dpKRkwMpkLTxdAh7BS7nnsiLA2J",
        "type": "function",
        "function": {
         "name": "render_ui",
-        "arguments": "{\"ui\":{\"component\": \"WordCard\", \"word\": \"ephemeral\", \"sounds\": \"ih-FEM-er-əl\", \"part_of_speech\": \"adjective\", \"meaning\": \"Lasting for a very short time; fleeting or transient.\", \"example\": \"The beauty of cherry blossoms is ephemeral, lasting only a few days each spring.\", \"origin\": \"From the Greek ephemeros, meaning 'lasting a day', from epi- ('upon') and hēmera ('day').\"}}"
+        "arguments": "{\"ui\":{\"component\": \"WordCard\", \"word\": \"ephemeral\", \"sounds\": \"ih-FEM-er-əl\", \"part_of_speech\": \"adjective\", \"meaning\": \"Lasting for a very short time; fleeting or transient.\", \"example\": \"The beauty of the cherry blossoms is ephemeral, lasting only a few days each spring.\", \"origin\": \"From the Greek ephemeros, meaning 'lasting a day', from epi- 'upon' + hemera 'day'.\"}}"
        }
       }
      ]
     },
     {
      "role": "tool",
-     "tool_call_id": "qYTPir3Rbv4woyyflPkpVgeuyltWBDHM",
+     "tool_call_id": "7ZJB4dpKRkwMpkLTxdAh7BS7nnsiLA2J",
      "content": "{\"shown\":true}"
     },
     {
@@ -1367,7 +1364,7 @@
    "right": true,
    "refusal": "",
    "turns": 2,
-   "ms": 4848,
+   "ms": 5752,
    "render_calls": 1,
    "describe_calls": 0,
    "last_result": "{\"shown\":true}",
@@ -1384,7 +1381,7 @@
      "content": "",
      "tool_calls": [
       {
-       "id": "c6aQzp3q6PgxtkHV697wUxSlPh5rXEV2",
+       "id": "zJJ7pIcYghoxi2FLKcaWPTND1qpXDnH4",
        "type": "function",
        "function": {
         "name": "render_ui",
@@ -1395,7 +1392,7 @@
     },
     {
      "role": "tool",
-     "tool_call_id": "c6aQzp3q6PgxtkHV697wUxSlPh5rXEV2",
+     "tool_call_id": "zJJ7pIcYghoxi2FLKcaWPTND1qpXDnH4",
      "content": "{\"shown\":true}"
     },
     {
@@ -1448,11 +1445,11 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 12768,
+    "ms": 15934,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
-    "final_text": "Here's the March payroll run — draft and approved are done, paid is currently running, and filed is still pending.",
+    "final_text": "Here's the March payroll run — draft and approved are done, paid is in progress, and filed is still pending.",
     "last_step": "stop prompt=2556 cached=2533 gen=25",
     "error": "",
     "reply": [
@@ -1465,7 +1462,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "iaCaHzOdo7phnqTJFgya7Wucsc3c9c5y",
+        "id": "1lGN5ajhAaQ2HUOv7pDHG2RzYL3EfemE",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1476,12 +1473,12 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "iaCaHzOdo7phnqTJFgya7Wucsc3c9c5y",
+      "tool_call_id": "1lGN5ajhAaQ2HUOv7pDHG2RzYL3EfemE",
       "content": "{\"shown\":true}"
      },
      {
       "role": "assistant",
-      "content": "Here's the March payroll run — draft and approved are done, paid is currently running, and filed is still pending."
+      "content": "Here's the March payroll run — draft and approved are done, paid is in progress, and filed is still pending."
      }
     ]
    },
@@ -1496,7 +1493,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7937,
+    "ms": 8200,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1513,7 +1510,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "YG1AsrBAT1ewXQSWVqPBp5G0jMj8obMf",
+        "id": "iilXVoqzmZ3ssjIFh8lmZE44R7eZtcIH",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1524,7 +1521,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "YG1AsrBAT1ewXQSWVqPBp5G0jMj8obMf",
+      "tool_call_id": "iilXVoqzmZ3ssjIFh8lmZE44R7eZtcIH",
       "content": "{\"shown\":true}"
      },
      {
@@ -1545,7 +1542,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 6274,
+    "ms": 6453,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1562,7 +1559,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "yiMnWVX72cMgPtn5WXoLyVaQldLq05Z9",
+        "id": "SADQPtMahavrSOLefXlgB38v5zVSxuvD",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1573,7 +1570,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "yiMnWVX72cMgPtn5WXoLyVaQldLq05Z9",
+      "tool_call_id": "SADQPtMahavrSOLefXlgB38v5zVSxuvD",
       "content": "{\"shown\":true}"
      },
      {
@@ -1593,7 +1590,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 8470,
+    "ms": 8648,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1610,7 +1607,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "mpaow0r0v7DgYPriIrm59jT9wWm5qF0E",
+        "id": "RLJduad0tyZCDrlhHRVp2zvtcVq8Omzk",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1621,7 +1618,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "mpaow0r0v7DgYPriIrm59jT9wWm5qF0E",
+      "tool_call_id": "RLJduad0tyZCDrlhHRVp2zvtcVq8Omzk",
       "content": "{\"shown\":true}"
      },
      {
@@ -1641,7 +1638,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 6988,
+    "ms": 7212,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1658,7 +1655,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "RKkAXOiIIuUELXQvKMqaf2C2VFMUJ15r",
+        "id": "9PnAQigxJKb2lq5Leu5Z7vmLIah0dxAY",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1669,7 +1666,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "RKkAXOiIIuUELXQvKMqaf2C2VFMUJ15r",
+      "tool_call_id": "9PnAQigxJKb2lq5Leu5Z7vmLIah0dxAY",
       "content": "{\"shown\":true}"
      },
      {
@@ -1689,12 +1686,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10007,
+    "ms": 11074,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
-    "final_text": "Here's the approval card for releasing v2.4.1 to production.",
-    "last_step": "stop prompt=2508 cached=2485 gen=17",
+    "final_text": "Here's the approval card for releasing v2.4.1 to production — review the details and approve or reject.",
+    "last_step": "stop prompt=2523 cached=2500 gen=25",
     "error": "",
     "reply": [
      {
@@ -1706,23 +1703,23 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "bGolQj9RRnNZI8Tn2drCVL3Bfqud82mo",
+        "id": "er4VEjgskRDcuvmOgZ2l71PlGhNhxCnR",
         "type": "function",
         "function": {
          "name": "render_ui",
-         "arguments": "{\"ui\":{\"component\": \"DeploymentApprovalCard\", \"title\": \"Release v2.4.1 to Production\", \"details\": \"Version 2.4.1 — 14 commits since v2.4.0. All 312 tests passing, build #4821 green. Target: production cluster (us-east-1). Rollback plan ready.\", \"approve_label\": \"Approve Release\", \"reject_label\": \"Reject\"}}"
+         "arguments": "{\"ui\":{\"component\": \"DeploymentApprovalCard\", \"title\": \"Release v2.4.1 to Production\", \"details\": \"Version 2.4.1 — 14 commits since v2.4.0. All 312 tests passing, no open P1/P2 issues. Target: production cluster (us-east-1). Estimated rollout: 10 min, canary 5% → 100%.\", \"approve_label\": \"Approve Release\", \"reject_label\": \"Reject\"}}"
         }
        }
       ]
      },
      {
       "role": "tool",
-      "tool_call_id": "bGolQj9RRnNZI8Tn2drCVL3Bfqud82mo",
+      "tool_call_id": "er4VEjgskRDcuvmOgZ2l71PlGhNhxCnR",
       "content": "{\"shown\":true}"
      },
      {
       "role": "assistant",
-      "content": "Here's the approval card for releasing v2.4.1 to production."
+      "content": "Here's the approval card for releasing v2.4.1 to production — review the details and approve or reject."
      }
     ]
    },
@@ -1737,11 +1734,11 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 15329,
+    "ms": 8187,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
-    "final_text": "Here's your hiring dashboard with 12 open roles, 340 applicants, and 9 offers out.",
+    "final_text": "Here's your hiring dashboard — 12 open roles, 340 applicants, and 9 offers out.",
     "last_step": "stop prompt=2481 cached=2458 gen=25",
     "error": "",
     "reply": [
@@ -1754,7 +1751,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "tMT454ctmB9AxMrnyY5VjWT4a5LquCKI",
+        "id": "4tMYWUofWE3FFPujBVtalNayHpIOc3a8",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1765,12 +1762,12 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "tMT454ctmB9AxMrnyY5VjWT4a5LquCKI",
+      "tool_call_id": "4tMYWUofWE3FFPujBVtalNayHpIOc3a8",
       "content": "{\"shown\":true}"
      },
      {
       "role": "assistant",
-      "content": "Here's your hiring dashboard with 12 open roles, 340 applicants, and 9 offers out."
+      "content": "Here's your hiring dashboard — 12 open roles, 340 applicants, and 9 offers out."
      }
     ]
    },
@@ -1785,7 +1782,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7247,
+    "ms": 7278,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1802,7 +1799,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "Yp4DdrurwzShHNy2glpDWEVE7FtXFYQa",
+        "id": "LvPODp5UmmARWUx1IjqK88JHwxROrAyX",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1813,7 +1810,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "Yp4DdrurwzShHNy2glpDWEVE7FtXFYQa",
+      "tool_call_id": "LvPODp5UmmARWUx1IjqK88JHwxROrAyX",
       "content": "{\"shown\":true}"
      },
      {
@@ -1833,7 +1830,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7000,
+    "ms": 7089,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1850,7 +1847,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "JramkL9Zn5Xph0ygiYhdvD2Nie48GaUU",
+        "id": "cQUpqfDUKOwUgCVnxA8Hcl0OqwJfGYan",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1861,7 +1858,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "JramkL9Zn5Xph0ygiYhdvD2Nie48GaUU",
+      "tool_call_id": "cQUpqfDUKOwUgCVnxA8Hcl0OqwJfGYan",
       "content": "{\"shown\":true}"
      },
      {
@@ -1881,7 +1878,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7473,
+    "ms": 7603,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1898,7 +1895,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "W7mMC5zFbG0QNJ1AvHrH6hkYHKCJcg0v",
+        "id": "uLftViAttoHMh1DtRxeZhmxmqqFU89ye",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1909,7 +1906,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "W7mMC5zFbG0QNJ1AvHrH6hkYHKCJcg0v",
+      "tool_call_id": "uLftViAttoHMh1DtRxeZhmxmqqFU89ye",
       "content": "{\"shown\":true}"
      },
      {
@@ -1929,7 +1926,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 9810,
+    "ms": 10062,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1946,7 +1943,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "USNNJXN0mHxn9BAU1VyS5bo6s9jMiY0F",
+        "id": "1eoSI9KseAfK1XfZhz9stuZCYxNIgZAZ",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -1957,7 +1954,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "USNNJXN0mHxn9BAU1VyS5bo6s9jMiY0F",
+      "tool_call_id": "1eoSI9KseAfK1XfZhz9stuZCYxNIgZAZ",
       "content": "{\"shown\":true}"
      },
      {
@@ -1978,7 +1975,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 7413,
+    "ms": 7551,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -1995,18 +1992,18 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "TQPuE1pdb0Cjgr3gFG7zRkgdaTXjmJZP",
+        "id": "8FWCY1jC1b7E1QECK9c5zeT1L91fSv32",
         "type": "function",
         "function": {
          "name": "render_ui",
-         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charge level\", \"children\": [{\"component\": \"BatteryGauge\", \"label\": \"Home battery\", \"percent\": 64, \"figure\": \"8.3 / 13 kWh\"}]}}"
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Home Battery\", \"subtitle\": \"Charge level\", \"children\": [{\"component\": \"BatteryGauge\", \"label\": \"Battery charge\", \"percent\": 64, \"figure\": \"8.3 / 13 kWh\"}]}}"
         }
        }
       ]
      },
      {
       "role": "tool",
-      "tool_call_id": "TQPuE1pdb0Cjgr3gFG7zRkgdaTXjmJZP",
+      "tool_call_id": "8FWCY1jC1b7E1QECK9c5zeT1L91fSv32",
       "content": "{\"shown\":true}"
      },
      {
@@ -2027,7 +2024,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 9921,
+    "ms": 10170,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2044,7 +2041,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "ySvTNeAIs4YrNpxP3pR8SUbSvCGNPMyh",
+        "id": "DoRabkzgw6qmJyC88WwpneQu3HAnjTaU",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2055,7 +2052,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "ySvTNeAIs4YrNpxP3pR8SUbSvCGNPMyh",
+      "tool_call_id": "DoRabkzgw6qmJyC88WwpneQu3HAnjTaU",
       "content": "{\"shown\":true}"
      },
      {
@@ -2075,7 +2072,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 8621,
+    "ms": 8830,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2092,7 +2089,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "dn2hdJMPPFdqi9ErR4XbL1tjfv3daAeS",
+        "id": "VAv9eI7EgUN9mDfOiXnl3EeFbhiiKGYM",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2103,7 +2100,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "dn2hdJMPPFdqi9ErR4XbL1tjfv3daAeS",
+      "tool_call_id": "VAv9eI7EgUN9mDfOiXnl3EeFbhiiKGYM",
       "content": "{\"shown\":true}"
      },
      {
@@ -2124,7 +2121,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10361,
+    "ms": 10533,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2141,7 +2138,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "UMAQdACZ4SiAjCn3umfYZQpWJzl3z9F4",
+        "id": "KG0egr5qIyzx1kTp1sO0qz5ei8EClYLm",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2152,7 +2149,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "UMAQdACZ4SiAjCn3umfYZQpWJzl3z9F4",
+      "tool_call_id": "KG0egr5qIyzx1kTp1sO0qz5ei8EClYLm",
       "content": "{\"shown\":true}"
      },
      {
@@ -2173,7 +2170,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 9896,
+    "ms": 10133,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2190,7 +2187,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "xuah6iHKnup8mlCQwPXZdA9VWT89QMNS",
+        "id": "qaM6S81EEtLFoUoCZ1O94E1byUJ8NDGu",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2201,7 +2198,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "xuah6iHKnup8mlCQwPXZdA9VWT89QMNS",
+      "tool_call_id": "qaM6S81EEtLFoUoCZ1O94E1byUJ8NDGu",
       "content": "{\"shown\":true}"
      },
      {
@@ -2221,7 +2218,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 4915,
+    "ms": 4274,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2238,7 +2235,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "XbBQlDTYKvIFzxvWeDBXuZoLlM6KE9W4",
+        "id": "b7y9OncMByzRlOGJiCf1tS6ay0WgMcKg",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2249,7 +2246,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "XbBQlDTYKvIFzxvWeDBXuZoLlM6KE9W4",
+      "tool_call_id": "b7y9OncMByzRlOGJiCf1tS6ay0WgMcKg",
       "content": "{\"shown\":true}"
      },
      {
@@ -2271,12 +2268,12 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 16630,
+    "ms": 16752,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
     "final_text": "Here's the table list with a stage filter — tap reserved, seated, ordered or paid to narrow it down.",
-    "last_step": "stop prompt=2613 cached=2590 gen=24",
+    "last_step": "stop prompt=2609 cached=2586 gen=24",
     "error": "",
     "reply": [
      {
@@ -2288,18 +2285,18 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "DVwz7uhIKo4SIGgOgNip2PZbQl9ezPz6",
+        "id": "W4fhTsvUNn7cUk1WZMhYSgskZqPuVINd",
         "type": "function",
         "function": {
          "name": "render_ui",
-         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Restaurant tables\", \"subtitle\": \"Pick a stage to see only those tables\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Table stage\", \"options\": [\"reserved\", \"seated\", \"ordered\", \"paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"Table\", \"columns\": [\"Table\", \"Stage\", \"Party\", \"Since\"], \"rows\": [[\"T1\", \"reserved\", \"2\", \"18:02\"], [\"T2\", \"seated\", \"4\", \"18:10\"], [\"T3\", \"ordered\", \"3\", \"17:55\"], [\"T4\", \"paid\", \"2\", \"17:30\"], [\"T5\", \"seated\", \"6\", \"18:15\"], [\"T6\", \"reserved\", \"4\", \"18:20\"]]}]}}"
+         "arguments": "{\"ui\":{\"component\": \"Card\", \"title\": \"Restaurant Tables\", \"subtitle\": \"Filter by table stage\", \"children\": [{\"component\": \"RestaurantFilterPicker\", \"label\": \"Table stage\", \"options\": [\"reserved\", \"seated\", \"ordered\", \"paid\"], \"bind\": \"/restaurant/stage\"}, {\"component\": \"Table\", \"columns\": [\"Table\", \"Party\", \"Stage\", \"Since\"], \"rows\": [[\"T1\", \"2\", \"reserved\", \"18:02\"], [\"T2\", \"4\", \"seated\", \"18:10\"], [\"T3\", \"3\", \"ordered\", \"18:15\"], [\"T4\", \"2\", \"paid\", \"17:40\"], [\"T5\", \"6\", \"seated\", \"18:20\"], [\"T6\", \"2\", \"reserved\", \"18:25\"]]}]}}"
         }
        }
       ]
      },
      {
       "role": "tool",
-      "tool_call_id": "DVwz7uhIKo4SIGgOgNip2PZbQl9ezPz6",
+      "tool_call_id": "W4fhTsvUNn7cUk1WZMhYSgskZqPuVINd",
       "content": "{\"shown\":true}"
      },
      {
@@ -2319,7 +2316,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 10733,
+    "ms": 10936,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2336,7 +2333,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "mRM4Tw1buZpIrKodLxbRO3IpnQVIzdKK",
+        "id": "fTj9c7iD1sqSFaODFE8KAzOvZZG7Bfi6",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2347,7 +2344,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "mRM4Tw1buZpIrKodLxbRO3IpnQVIzdKK",
+      "tool_call_id": "fTj9c7iD1sqSFaODFE8KAzOvZZG7Bfi6",
       "content": "{\"shown\":true}"
      },
      {
@@ -2367,7 +2364,7 @@
     "right": true,
     "refusal": "",
     "turns": 2,
-    "ms": 4862,
+    "ms": 5014,
     "render_calls": 1,
     "describe_calls": 0,
     "last_result": "{\"shown\":true}",
@@ -2384,7 +2381,7 @@
       "content": "",
       "tool_calls": [
        {
-        "id": "eEtxDsA5tdti2viqgBORYqOCKXHD28LN",
+        "id": "4c1RQaA6ITudkDumkTqfAWygIFq4K0F2",
         "type": "function",
         "function": {
          "name": "render_ui",
@@ -2395,7 +2392,7 @@
      },
      {
       "role": "tool",
-      "tool_call_id": "eEtxDsA5tdti2viqgBORYqOCKXHD28LN",
+      "tool_call_id": "4c1RQaA6ITudkDumkTqfAWygIFq4K0F2",
       "content": "{\"shown\":true}"
      },
      {
@@ -2871,6 +2868,237 @@
   {
    "written": "2026-12-08T15:01:52-08:00",
    "source_hash": "169a32da86f648a8",
+   "valid": 20,
+   "right": 16,
+   "note": "first run",
+   "tasks": [
+    {
+     "id": "t01",
+     "used": [
+      "Card",
+      "PayrollTimeline"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t02",
+     "used": [
+      "ParcelRouteMap"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t03",
+     "used": [
+      "Card",
+      "InvoiceStatusBadge"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t04",
+     "used": [
+      "Card",
+      "SolarTrendChart"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t05",
+     "used": [
+      "LibrarySchedule"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t06",
+     "used": [
+      "DeploymentApprovalCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t07",
+     "used": [
+      "HiringDashboard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t08",
+     "used": [
+      "PatientAlertBanner"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t09",
+     "used": [
+      "Confirm"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t10",
+     "used": [
+      "CourseKpiTile"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t11",
+     "used": [
+      "Card",
+      "MapView"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 3,
+     "describe_calls": 0
+    },
+    {
+     "id": "t12",
+     "used": [
+      "Card",
+      "VStack",
+      "BatteryGauge",
+      "HStack",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 5,
+     "describe_calls": 2
+    },
+    {
+     "id": "t13",
+     "used": [
+      "Card",
+      "Table"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t14",
+     "used": [
+      "ConcertComparisonChart"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 4,
+     "describe_calls": 2
+    },
+    {
+     "id": "t15",
+     "used": [
+      "Card",
+      "ChartView",
+      "KpiView"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t16",
+     "used": [
+      "Card",
+      "TripMap"
+     ],
+     "valid": true,
+     "right": false,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t17",
+     "used": [
+      "ChargingStatusBadge"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 3,
+     "describe_calls": 1
+    },
+    {
+     "id": "t18",
+     "used": [
+      "Card",
+      "VStack",
+      "RestaurantFilterPicker",
+      "RestaurantProgressCard",
+      "RestaurantTimeline",
+      "RestaurantDashboard",
+      "RestaurantActionBar"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 4,
+     "describe_calls": 2
+    },
+    {
+     "id": "t19",
+     "used": [
+      "WordCard"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": 0
+    },
+    {
+     "id": "t20",
+     "used": [
+      "CodeBlock"
+     ],
+     "valid": true,
+     "right": true,
+     "turns": 2,
+     "describe_calls": 0
+    }
+   ],
+   "baseline_48": {
+    "valid": 20,
+    "right": 20
+   }
+  },
+  {
+   "written": "2026-12-08T19:09:10-08:00",
+   "source_hash": "87123bf724dc3729",
    "valid": 20,
    "right": 16,
    "note": "first run",

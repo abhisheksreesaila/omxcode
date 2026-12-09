@@ -57,16 +57,16 @@ Owner, after the report: "gpu is relatively free. mac is accessible. run speed c
 open items". The click envelope (D-10628) stays as it is: the owner asked what it meant and asked for no change.
 
 ```
-C1: PASS  libadwaita 1.10.0: M0, M1, M3, M4 pass here; segmented controls took adw_toggle_*
+C1: PASS at 87123bf7 (12-08): libadwaita 1.10.0, M0, M1, M3, M4 pass here; segmented controls took adw_toggle_*. At 5c3edb0d it is BLOCKED: /home has 4 GB free, the check needs 8
 C2: PASS  on Apple M4, macOS 27.2.1: card, both custom components, A2UI update and click, threads after a restart; the Apple transport streams (8 pieces over ~2.2 s)
-C3: PASS  Android 16 emulator (x86_64): card with the reply, both custom components, A2UI update and a schema-valid click, threads after a restart (SQLite on Android)
+C3: PASS  Android 16 emulator (x86_64), portrait: card with the reply, both custom components, A2UI update and a schema-valid click, threads after a restart (SQLite on Android)
 C4: PASS  Qwen3.8-27B, 1,000 components: 20/20 validated, 16/20 the named component (baseline, its 60 components: 20/20, 20/20)
 C5: PASS  AgentChat through @copilotkit/runtime 2.0.0-rc.68 (our agent behind CopilotKitRuntime + HttpAgent): drawn natively, the click's run accepted
 C6: PASS  raced CopilotKit 2.0.0-rc.68 on Linux; Mac raced too
 C7: PASS  checks, vertical dividers, image URLs, inline catalogs tested; the GTK Divider spans its card
 C8: PASS  matrix current, lints clean, M0 passes, docs and report updated, reviewer PASS on the continuation (C1–C7 in one run at 87123bf724dc3729; C8 after committing the matrix)
 ```
-Evidence for C2–C6 is stamped with the source hash 87123bf724dc3729 (dc9a8cef) and was all re-run after the last code change (Linux and Mac 2026-12-08 18:49–19:57).
+Evidence for C2–C6 is stamped with the source hash 5c3edb0d92c8134a (660f3d87, the wrap-up's last code change) and was all re-run at it (2026-12-09).
 Reviewer: Neon, five rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS, then NEEDS WORK, PASS after Android's threads landed): docs/goals/106-review.md.
 
 ### What each open item became
@@ -83,20 +83,39 @@ Reviewer: Neon, five rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS, t
 ### The race against CopilotKit 2.0.0-rc.68 (median of 3, same recorded stream)
 | | First UI | Final screen | Dropped frames, paced | |
 |---|---|---|---|---|
-| Linux, omxcode GTK | 10 ms | **47 ms** | 0 | 8.2× sooner than CopilotKit |
-| Linux, omxcode web host | 98 ms | **198 ms** | 0 | 2.0× sooner |
-| Linux, CopilotKit 2.0 | 172 ms | 388 ms | 0 | |
-| Mac, omxcode AppKit | 142 ms | **142 ms** | **47** | 1.5× sooner, but janky when streaming |
-| Mac, omxcode web host | 196 ms | 279 ms | 1 | slower than CopilotKit |
-| Mac, CopilotKit 2.0 | 66 ms | 212 ms | 0 | |
+| Linux, omxcode GTK | 12 ms | **48 ms** | 0 | 8.1× sooner than CopilotKit |
+| Linux, omxcode web host | 198 ms | **198 ms** | 0 | 2.0× sooner |
+| Linux, CopilotKit 2.0 | 207 ms | 390 ms | 0 | |
+| Mac, omxcode AppKit | **50 ms** | **116 ms** | 5 | 1.1× sooner (first UI 1.5× sooner) |
+| Mac, omxcode web host | 208 ms | 295 ms | 1 | slower than CopilotKit |
+| Mac, CopilotKit 2.0 | 74 ms | 130 ms | 0 | |
 
-Losses, all in docs/agui.md: on the Mac CopilotKit shows its first UI sooner than both of ours and finishes before the web
-host; AppKit drops 47 frames on a steady stream and its memory peaks at 447 MB. Cause measured: the AppKit host rebuilds
-the whole window for every new component (194 rebuilds, 18–75 ms each), where GTK rebuilds only what changed. On Linux, paced, CopilotKit's first UI beats the web host's by 102 ms (1,429 vs 1,531 ms).
+Losses, all in docs/agui.md: on the Mac the web host is slower than CopilotKit (295 vs 130 ms); AppKit still drops 5
+frames on a steady stream (CopilotKit 0; each slow turn is one new KPI card's views being built, 17–25 ms). On Linux, paced,
+CopilotKit's first UI beats the web host's by 116 ms (1,432 vs 1,548 ms). The Mac numbers move between runs (CopilotKit's
+final screen was 212 ms in the run before), so read the Mac rows as ±30 %.
+
+Before the wrap-up, AppKit rebuilt the whole window for every new component: 47 dropped frames paced, a 447 MB peak, final
+screen 142 ms. GTK's partial rebuild, ported (D-10716), took it to 5, 145 MB and 116 ms.
+
+### Wrap-up (2026-12-09): what was left
+| Left after the continuation | Now |
+|---|---|
+| AppKit partial rebuild (D-10701) | Done (D-10716..D-10734): kept views stay, only new nodes are built, changed stacks re-laid; ids stable across renumbering. Mac paced drops 47 → 5, peak 447 → 145 MB, final screen 142 → 116 ms. Partial and whole rebuilds give identical tags on the dashboard, A2UI and pnote. Found on the way: an Icon text patch that silently ended the turn (hung pnote after "New map"), labels built empty fitted one letter wide |
+| Android portrait header overflow | Done: Android rows wrap when their children don't fit, as the web's do (D-10740, D-10744..D-10747, D-10760..D-10764); C3's threads step is back in portrait and fails if Chats or New chat is off screen |
+| Agent chat's thread list on a phone | The count sits under the title; the list shows four rows, then scrolls (D-10743) |
+| Neon's leftover nits (D-10705, round C5) | Done: a `max_width` Divider keeps its column's edge, `Card.padding(0)` has no insets on the Mac, LayoutParams restored in a `finally`, a sized Divider in an Android row keeps its width, the NDK fast path |
+
+Reviewer: Neon, rounds C6–C8 on the wrap-up (NEEDS WORK, NEEDS WORK, PASS): 8 must-fixes found and fixed, among them a late
+mouse event on a replaced view reaching the new node (proven with a probe on the M4), and Android wrapped lines collapsing
+or not stretching.
 
 ### Still open
-- **AppKit partial rebuild** (D-10701): port GTK's keep-the-widgets rebuild to the Mac host. It's the cause of the Mac
-  jank and the memory peak, and the next thing to do for the Mac.
+- AppKit's last 5 paced dropped frames: each is one new KPI card's views being built (a styled label 0.3–1.5 ms, a shadow
+  chip ~1 ms); next would be building a card's views off the critical turn or cheaper styled labels.
+- Neon's round-C8 should-fixes (D-10770): focus when two new Fields appear beside a focused one; LazyList callbacks checking
+  the table is current. No current screen hits either.
+- Android: right-to-left wrapping not done.
 - iPhone: builds and links; never run (needs your device). A fetched image won't decode there (ffmpeg pipe).
 - MCP Apps: parked (D-10602).
 - The click envelope keeps CopilotKit's field name (your call, unchanged).

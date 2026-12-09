@@ -1,23 +1,23 @@
-PIECE full 1 13 event 1
-PIECE full 2 323 event 2
-PIECE full 3 631 event 3
-PIECE full 4 936 event 4
-PIECE full 5 1237 event 5
-PIECE full 6 1548 event 6
-PIECE full 7 1852 event 7
-PIECE full 8 2157 event 8
+PIECE full 1 10 event 1
+PIECE full 2 320 event 2
+PIECE full 3 627 event 3
+PIECE full 4 937 event 4
+PIECE full 5 1248 event 5
+PIECE full 6 1552 event 6
+PIECE full 7 1855 event 7
+PIECE full 8 2159 event 8
 FACT full_pieces 8
-FACT full_first_ms 13
-FACT full_last_ms 2157
-FACT full_end_ms 2461
+FACT full_first_ms 10
+FACT full_last_ms 2159
+FACT full_end_ms 2467
 FACT full_status 200
-PIECE cancel 1 7 event 1
-PIECE cancel 2 316 event 2
+PIECE cancel 1 4 event 1
+PIECE cancel 2 315 event 2
 ERROR stream cancelled
 FACT cancel_pieces 2
-FACT cancel_first_ms 7
-FACT cancel_last_ms 316
-FACT cancel_end_ms 377
+FACT cancel_first_ms 4
+FACT cancel_last_ms 315
+FACT cancel_end_ms 369
 FACT cancel_status 0
-FACT cancel_after_ms 60
+FACT cancel_after_ms 53
 

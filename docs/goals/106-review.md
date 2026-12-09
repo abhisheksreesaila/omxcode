@@ -16,7 +16,7 @@ test would have failed before the fix (traced: 12 levels reached "end" in ~47 st
 Verdict: PASS
 
 ## Continuation (2026-12-08): the open items, C1–C8
-Same reviewer (Gemini 4 Neon, read-only, through delegate_task), five rounds on the continuation (rounds C4 and C5 after Android's threads and SQLite landed).
+Same reviewer (Gemini 4 Neon, read-only, through delegate_task), rounds C1–C5 on the continuation, C6 onwards on the wrap-up (AppKit partial rebuild, Android row wrap).
 
 | Round | At | Verdict | Findings |
 |---|---|---|---|
@@ -25,9 +25,14 @@ Same reviewer (Gemini 4 Neon, read-only, through delegate_task), five rounds on 
 | C3 | ff0f937a | PASS | no must or should fix; nits: three checker edges (applied: not hashed), a `max_width` Divider centring against a START column and the regex comments' wording (left: no current screen has one; logged for the AppKit partial-rebuild goal, D-10705) |
 | C4 | 7de64e0b | NEEDS WORK | 2 must fix: MojoActivity.Stack let a plain-View fill (a Divider) take the whole AT_MOST cross size, so a one-line row stood the screen's height; C3 didn't require agentstart's reply line. Should fix: measure passes growing 3^depth, build.sh's NDK pick by path, unzip and .part names, curl timeouts, the stale SQLite matrix note. All fixed in dc9a8cef (D-10713..D-10715) |
 | C5 | dc9a8cef | PASS | no must fix; should fix: the SQLite matrix icons (applied: not hashed), restore LayoutParams in a `finally` (left: an exception in onMeasure kills the activity anyway, and the change would re-stale every hash-stamped run); nits: a sized Divider in an Android row, the ANDROID_NDK_HOME fast path, two cold-cache builds racing (left, logged) |
+| C6 | 14918849 | NEEDS WORK | the wrap-up (AppKit partial rebuild, Android row wrap, agentchat list). 5 must fix: AppKit keep_blank duplicates; ids reused in the same turn, so a late event on a replaced view reached the new node; Android fills in a fixed-height wrapping row measured at the whole height; a word-wrapped squeezed text missed; nested wrapping rows exponential. Should fix: end_tiled_drag's stale index, stale hug/weak-zero on kept stacks, focus on a rebuilt Field, a wrapped text losing `spacing`, ids never reused. Fixed in 05025d0f, d000f65a (D-10744..D-10758) |
+| C7 | d000f65a | NEEDS WORK | every C6 item verified; 3 new Android must fix: a wrapped line with a Spacer and fills collapsed to 0, a line of fills only not stretched, the measure caches stale after a same-height setText or forceLayout. Should fix (AppKit): focus mapping through renumbering, lazy lists asked for rows before they're in a window, IME guards |
+| C8 | 660f3d87 | PASS | every C7 item verified (the exact-height shortcut is cleared by any requestLayout below; text-patch layouts are coalesced per frame). No must fix. Should fix (left, D-10770): AppKit `place_now` should prefer a Field with the same message/hint when two new same-kind siblings appear; LazyList row callbacks should check the table is the node's current view. Nit (left): ime_commit's apply can renumber the node before its preedit clear |
 
 The reviewer's round-C3 summary: every round-C2 item fixed (cited); regex_weight reads vendor/json's opcodes and range counts correctly; the Divider rule can't conflict with a sized, upright or row-nested Divider and yields to window and column sizes; remap_pins is right with and without a rebuild.
 
 The reviewer's round-C5 summary: both round-C4 must-fixes verified (Stack measures a plain View at 0, C3 checks the reply); LinearLayout's forceUniform paths never trigger in either pass; weights along the main axis work with a fill across; pass 2 stays inside the AT_MOST cap and padding; same-orientation nesting is now linear; no layout relied on a horizontal rule inside an HStack.
+
+The reviewer's round-C8 summary: Android's line heights, fill stretching, caches and nits verified; the measure shortcut is sound and requestLayout per patch is coalesced; AppKit focus mapping, LazyList callbacks, IME guards and end_tiled_drag verified.
 
 Continuation verdict: PASS
