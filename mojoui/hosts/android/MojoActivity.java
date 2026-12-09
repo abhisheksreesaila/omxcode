@@ -720,11 +720,16 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         @Override public void setGravity(int g) { super.setGravity(g); kept = g; lastOk = false; }
         @Override public void setOrientation(int o) { super.setOrientation(o); natOk = natSelfOk = lastOk = false; }
         @Override public void requestLayout() { natOk = natSelfOk = lastOk = false; super.requestLayout(); }
+        // (a forced layout, a configuration change, a layout direction or an edited LayoutParams, measures again for real)
+        @Override public void forceLayout() { natOk = natSelfOk = lastOk = false; super.forceLayout(); }
         @Override public void onViewAdded(View c) { super.onViewAdded(c); natOk = natSelfOk = lastOk = false; }
         @Override public void onViewRemoved(View c) { super.onViewRemoved(c); natOk = natSelfOk = lastOk = false; }
 
         @Override protected void onMeasure(int wSpec, int hSpec) {
-            if (lastOk && wSpec == lastW && hSpec == lastH) {
+            if (lastOk && wSpec == lastW && (hSpec == lastH || (wrapped && MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY
+                    && MeasureSpec.getSize(hSpec) == (lastMH & MEASURED_SIZE_MASK)))) {
+                // (the same specs; or a wrapped row now told exactly the height its lines took, as a filling child is:
+                // its children measure the same, so a stretched nested row costs no second measure of its subtree)
                 if (TRACE) Log.v("MojoStack", "H");
                 setMeasuredDimension(lastMW, lastMH);
                 return;
@@ -785,7 +790,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
                 View c = getChildAt(i);
                 if (c.getVisibility() == GONE) continue;
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
-                int outer = natOf[i] + lp.leftMargin + lp.rightMargin;
+                int outer = (vertical ? natOf[i] : basis(i, lp)) + lp.leftMargin + lp.rightMargin;
                 w = vertical ? Math.max(w, outer) : w + outer;
             }
             natSelf = Math.max(w + getPaddingLeft() + getPaddingRight(), getSuggestedMinimumWidth());
@@ -802,7 +807,7 @@ public final class MojoActivity extends Activity implements View.OnClickListener
                 natOf[i] = c.getVisibility() == GONE ? 0 : ownWidth(c);
             }
             natOk = true;
-            if (touched != before) { lastOk = false; forceLayout(); }  // (a child was measured for this: measure them all again)
+            if (touched != before) { lastOk = false; super.forceLayout(); }  // (a child was measured for this: measure them all again; the widths just found stay)
         }
 
         /** Views measured (with no width limit) for their own widths since the process started: whoever's walk measured one
@@ -863,12 +868,13 @@ public final class MojoActivity extends Activity implements View.OnClickListener
             return lp.height == LayoutParams.MATCH_PARENT;
         }
 
-        /** The wrapped row (the web's flex-wrap: wrap, line by line), each child measured once: lines from the children's
-         *  own widths (a child starts a new line when it doesn't fit beside the ones before it; its leading gap, the
-         *  stack's spacing, becomes the gap above that line); a wrap-content child at most its own width and at most its
-         *  line's room (a long text wraps inside it); a child the app sized keeps its size; growing children share their
-         *  line's free room; a filling child is as tall as its line's other children, or at its own height on a line of
-         *  fills only (a Divider alone on a line: 0). */
+        /** The wrapped row (the web's flex-wrap: wrap, line by line): lines from the children's own widths (a child starts
+         *  a new line when it doesn't fit beside the ones before it; its leading gap, the stack's spacing, becomes the gap
+         *  above that line); a wrap-content child at most its own width and at most its line's room (a long text wraps
+         *  inside it); a child the app sized keeps its size; growing children share their line's free room. Each child is
+         *  measured once at its own height; the line is as tall as its tallest child (a filling one included, as the web's
+         *  stretched items); then only the filling children of another height are measured again, stretched to it (a
+         *  Divider beside taller cards stands their height; alone on a line it stays 0). */
         private void wrap(int wSpec, int hSpec) {
             int n = getChildCount();
             int pl = getPaddingLeft(), pr = getPaddingRight(), pt = getPaddingTop(), pb = getPaddingBottom();
@@ -899,9 +905,8 @@ public final class MojoActivity extends Activity implements View.OnClickListener
                     first = false;
                     weights += lp.weight;
                 }
-                int free = Math.max(0, avail - width), h = 0, fillH = 0;
-                boolean mixed = false;
-                for (int pass = 0; pass < 2; pass++) {  // (pass 0: the others, so pass 1 knows the line's height for the fills)
+                int free = Math.max(0, avail - width), lh = 0;
+                for (int pass = 0; pass < 2; pass++) {  // (pass 0: every child at its own height; pass 1: the fills that differ stretched)
                     first = true;
                     for (int i = 0; i < n; i++) {
                         if (lineOf[i] != line) continue;
@@ -910,23 +915,24 @@ public final class MojoActivity extends Activity implements View.OnClickListener
                         int lead = first && line > 0 ? 0 : lp.leftMargin;  // (a line's first child has no gap before it)
                         first = false;
                         boolean fill = fills(c, lp);
-                        if (pass == 0 && !fill) mixed = true;
-                        if (fill != (pass == 1)) continue;
                         int ws;
                         if (lp.weight > 0) ws = MeasureSpec.makeMeasureSpec(Math.max(lp.width, 0) + (int) (free * lp.weight / weights), MeasureSpec.EXACTLY);
                         else if (lp.width >= 0) ws = MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY);
                         else ws = MeasureSpec.makeMeasureSpec(Math.max(0, Math.min(natOf[i], avail - lead - lp.rightMargin)), MeasureSpec.AT_MOST);
+                        if (pass == 1) {
+                            if (fill && c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin != lh)
+                                c.measure(ws, MeasureSpec.makeMeasureSpec(Math.max(0, lh - lp.topMargin - lp.bottomMargin), MeasureSpec.EXACTLY));
+                            continue;
+                        }
                         int hs;
                         if (!fill) hs = getChildMeasureSpec(hSpec, pt + pb + lp.topMargin + lp.bottomMargin, lp.height);
-                        else if (h > 0) hs = MeasureSpec.makeMeasureSpec(Math.max(0, h - lp.topMargin - lp.bottomMargin), MeasureSpec.EXACTLY);
-                        else hs = c.getClass() == View.class ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)
+                        else hs = c.getClass() == View.class ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)  // (a Divider: none of its own)
                                 : getChildMeasureSpec(hSpec, pt + pb + lp.topMargin + lp.bottomMargin, LayoutParams.WRAP_CONTENT);
                         c.measure(ws, hs);
-                        int ch = c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
-                        if (fill) fillH = Math.max(fillH, ch); else h = Math.max(h, ch);
+                        lh = Math.max(lh, c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin);
                     }
                 }
-                lineH[line] = mixed ? h : fillH;
+                lineH[line] = lh;
                 contentH += lineH[line] + lineGap[line];
             }
             // As wide as it was given (its children overflowed it), as tall as its lines
@@ -954,7 +960,8 @@ public final class MojoActivity extends Activity implements View.OnClickListener
                     width += (first && line > 0 ? 0 : lp.leftMargin) + getChildAt(i).getMeasuredWidth() + lp.rightMargin;
                     first = false;
                 }
-                int x = pl + (along == Gravity.CENTER_HORIZONTAL ? (avail - width) / 2 : along == Gravity.RIGHT ? avail - width : 0);
+                int spareW = Math.max(0, avail - width);  // (a line wider than the row starts at its leading edge, as on the web)
+                int x = pl + (along == Gravity.CENTER_HORIZONTAL ? spareW / 2 : along == Gravity.RIGHT ? spareW : 0);
                 first = true;
                 for (int i = 0; i < n; i++) {
                     if (lineOf[i] != line) continue;

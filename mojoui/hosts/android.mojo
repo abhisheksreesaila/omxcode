@@ -858,6 +858,9 @@ struct AndroidHost[A: App](Movable):
                 self.describe(v, p.text)  # (an icon button shows no words: its title is its accessible name, as at build)
             elif p.op == SET_TEXT and (kind == TEXT or kind == BUTTON or kind == TOGGLE or kind == DATE):
                 self.set_text(v, p.text)
+                # (TextView only invalidates when its box keeps its size (a filling text, a same-height line), but its own
+                # width changed: the stacks above keep children's own widths until a layout request, so ask for one: D-10762)
+                _ = self.jni.call(v, "android/view/View", "requestLayout", "()V")
             elif p.op == SET_TEXT and (kind == FIELD or kind == TEXTAREA):
                 var current = self.jni.call(v, "android/widget/TextView", "getText", "()Ljava/lang/CharSequence;")
                 var s = self.jni.call(current, "java/lang/Object", "toString", "()Ljava/lang/String;")
