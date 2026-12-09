@@ -584,8 +584,9 @@ NOTES = {"Android theme roles (a tagged view paints its role from the theme's Lo
          "GTK: xdg-open or $MOJOUI_OPENER; AppKit: `open` or $MOJOUI_OPENER through posix_spawnp; the web and the phones don't open "
          "pages yet (D-5718)",
          "SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5)":
-         "the system's libsqlite3 loaded at run time (dlopen, D-1304/D-1311); Android and iPhone don't build it yet; the Mac links "
-         "against nothing new and loads /usr/lib/libsqlite3.dylib (built, not run)",
+         "the system's libsqlite3 loaded at run time (dlopen, D-1304/D-1311); the Mac loads /usr/lib/libsqlite3.dylib and Android "
+         "the APK's own SQLite 3.55.0 (built with the NDK by scripts/build.sh, D-10706): both run by goal 106's kept threads (C2, C3); "
+         "the iPhone doesn't load it yet",
          "Folder watcher (mojoui.watch: inotify / FSEvents on its own thread)":
              "Linux: inotify on a pthread, new folders followed, one event per change, p95 lag 0.01 ms for 1,000 changes (goal 45 M0); "
              "a folder renamed inside reports its files under the new name, an overflow re-watches and says rescan, a folder it can't "

@@ -463,6 +463,8 @@ def c3():
     if bad:
         return bad
     r = apps_ok(d, "Android")
+    if not r and d["apps"]["agentstart"].get("reply") is not True:  # (the agent's reply drawn, not only the card: replies drew at 0 px once, D-10711)
+        r = ("FAIL", "Android: agentstart's reply line isn't on screen")
     return r or ("PASS", "on the Android emulator: card, both custom components, A2UI update and click, threads after a restart")
 
 

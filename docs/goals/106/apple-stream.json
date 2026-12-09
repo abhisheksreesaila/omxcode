@@ -12,39 +12,39 @@
  "facts": {
   "full_pieces": 8,
   "full_first_ms": 12,
-  "full_last_ms": 2173,
+  "full_last_ms": 2170,
   "full_end_ms": 2475,
   "full_status": 200,
   "cancel_pieces": 2,
-  "cancel_first_ms": 4,
-  "cancel_last_ms": 313,
-  "cancel_end_ms": 372,
+  "cancel_first_ms": 6,
+  "cancel_last_ms": 309,
+  "cancel_end_ms": 365,
   "cancel_status": 0,
-  "cancel_after_ms": 58
+  "cancel_after_ms": 56
  },
  "arrivals_ms": [
   12,
-  323,
-  632,
-  940,
-  1251,
-  1557,
-  1867,
-  2173
+  321,
+  631,
+  935,
+  1245,
+  1555,
+  1860,
+  2170
  ],
  "gaps_ms": [
-  311,
   309,
-  308,
-  311,
-  306,
   310,
-  306
+  304,
+  310,
+  310,
+  305,
+  310
  ],
  "machine": "the owner's M4 Mac (MAC_SSH)",
  "probe": "tests/http_apple_stream.mojo",
  "output": "docs/goals/106/apple-stream.txt",
- "written": "2026-12-08 14:34:30",
- "source_hash": "169a32da86f648a8",
+ "written": "2026-12-08 18:09:19",
+ "source_hash": "acf8791181bc98bf",
  "rerun": "pixi run python docs/goals/106/apple_stream.py"
 }

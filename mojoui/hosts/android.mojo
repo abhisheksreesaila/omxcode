@@ -657,6 +657,7 @@ struct AndroidHost[A: App](Movable):
     def params(mut self, parent: Node, n: Node, k: Int) -> Int:
         """LinearLayout.LayoutParams for child n of `parent` (k-th child): the child's layout settings."""
         var vertical = parent.kind != HSTACK
+        var upright = n.kind == DIVIDER and (n.value == DIVIDER_VERTICAL or not vertical)  # (a Divider in a row stands up on its own, as on every host)
         var w = WRAP
         var h = WRAP
         var weight = 0.0
@@ -669,6 +670,8 @@ struct AndroidHost[A: App](Movable):
         elif n.grows and not vertical:
             w = 0
             weight = 1
+        elif upright:
+            w = self.dp(1)  # (not the lying rule's 280 dp: a row's filled Divider was a grey block as tall as the row)
         elif self.default_width(n) != 0:
             w = self.dp(self.default_width(n))
         if n.h != 0:
@@ -679,7 +682,7 @@ struct AndroidHost[A: App](Movable):
             h = 0
             weight = 1
         elif n.kind == DIVIDER:
-            h = self.dp(28 if n.value == DIVIDER_VERTICAL else 1)
+            h = self.dp(28 if upright else 1)
         elif n.kind == SCROLL or n.kind == LAZYLIST:
             h = self.dp(n.size)
         elif n.kind == IMAGE:

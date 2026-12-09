@@ -699,32 +699,34 @@ public final class MojoActivity extends Activity implements View.OnClickListener
         public Stack(Context c) { super(c); }
 
         @Override protected void onMeasure(int wSpec, int hSpec) {
-            super.onMeasure(wSpec, hSpec);
             boolean vertical = getOrientation() == VERTICAL;
             int cross = vertical ? wSpec : hSpec;
-            int mode = MeasureSpec.getMode(cross);
-            if (mode == MeasureSpec.EXACTLY) return;
-            int pad = vertical ? getPaddingLeft() + getPaddingRight() : getPaddingTop() + getPaddingBottom();
-            int room = MeasureSpec.getSize(cross) - pad;
-            int widest = 0;
-            boolean fills = false;
-            for (int i = 0; i < getChildCount(); i++) {
+            if (MeasureSpec.getMode(cross) == MeasureSpec.EXACTLY) { super.onMeasure(wSpec, hSpec); return; }
+            // Pass 1: the stack sized from every child's natural size. A filling child is measured as wrap-content for it;
+            // a plain View (a Divider: no content of its own) as 0, since View.getDefaultSize answers AT_MOST with all the
+            // room offered and a one-line row stood the screen's height (review C4). LayoutParams' fields are set directly
+            // (no setLayoutParams: no new layout request) and put back below.
+            int n = getChildCount();
+            int[] was = null;
+            for (int i = 0; i < n; i++) {
                 View c = getChildAt(i);
                 if (c.getVisibility() == GONE) continue;
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
                 if ((vertical ? lp.width : lp.height) != LayoutParams.MATCH_PARENT) continue;
-                fills = true;
-                int margin = vertical ? lp.leftMargin + lp.rightMargin : lp.topMargin + lp.bottomMargin;
-                int natural = mode == MeasureSpec.UNSPECIFIED ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                        : MeasureSpec.makeMeasureSpec(Math.max(room - margin, 0), MeasureSpec.AT_MOST);
-                if (vertical) c.measure(natural, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                else c.measure(MeasureSpec.makeMeasureSpec(c.getMeasuredWidth(), MeasureSpec.EXACTLY), natural);
-                widest = Math.max(widest, (vertical ? c.getMeasuredWidth() : c.getMeasuredHeight()) + margin);
+                if (was == null) was = new int[n];
+                was[i] = 1;
+                int stand = c.getClass() == View.class ? 0 : LayoutParams.WRAP_CONTENT;
+                if (vertical) lp.width = stand; else lp.height = stand;
             }
-            if (!fills) return;
-            int size = Math.max(vertical ? getMeasuredWidth() : getMeasuredHeight(), widest + pad);
-            if (mode == MeasureSpec.AT_MOST) size = Math.min(size, MeasureSpec.getSize(cross));
-            int exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);  // (the fills measured again at the stack's size)
+            super.onMeasure(wSpec, hSpec);
+            if (was == null) return;  // (no filling child: one pass, as a plain LinearLayout)
+            for (int i = 0; i < n; i++) {
+                if (was[i] == 0) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) getChildAt(i).getLayoutParams();
+                if (vertical) lp.width = LayoutParams.MATCH_PARENT; else lp.height = LayoutParams.MATCH_PARENT;
+            }
+            // Pass 2: at that size exactly, so the fills stretch to it (the only extra pass, and only for such stacks)
+            int exact = MeasureSpec.makeMeasureSpec(vertical ? getMeasuredWidth() : getMeasuredHeight(), MeasureSpec.EXACTLY);
             if (vertical) super.onMeasure(exact, hSpec); else super.onMeasure(wSpec, exact);
         }
     }

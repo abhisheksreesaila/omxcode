@@ -156,7 +156,12 @@ SQLITE_LINK=(-shared -Wl,-soname,libsqlite3.so -Wl,-Bsymbolic -Wl,-z,max-page-si
 
 android_ndk() {  # the NDK's folder, or nothing
   if [[ -n "${ANDROID_NDK_HOME:-}" && -d "$ANDROID_NDK_HOME/toolchains" ]]; then echo "$ANDROID_NDK_HOME"; return; fi
-  { ls -d /mnt/data/android-sdk-extra/ndk/* "${ANDROID_HOME:-$HOME/Android/Sdk}"/ndk/* 2>/dev/null || true; } | sort -V | tail -n1
+  local d best="" bestv=""  # (the newest version among complete NDKs: sorted by version, not by path)
+  for d in /mnt/data/android-sdk-extra/ndk/* "${ANDROID_HOME:-$HOME/Android/Sdk}"/ndk/*; do
+    [[ -d "$d/toolchains/llvm/prebuilt/linux-x86_64/bin" ]] || continue
+    if [[ -z "$bestv" || "$(printf '%s\n%s\n' "$bestv" "$(basename "$d")" | sort -V | tail -n1)" != "$bestv" ]]; then best=$d; bestv=$(basename "$d"); fi
+  done
+  echo "$best"
 }
 
 android_sqlite() {  # android_sqlite <ndk> <cpu: x86_64|aarch64> <out .so>: SQLite for that ABI, from the cache when built before
@@ -166,7 +171,7 @@ android_sqlite() {  # android_sqlite <ndk> <cpu: x86_64|aarch64> <out .so>: SQLi
   mkdir -p "$cache"
   if [[ ! -f "$cache/$SQLITE_ZIP" ]]; then
     echo "   SQLite $SQLITE_VERSION: downloading $SQLITE_URL"
-    curl -fsSL -o "$cache/$SQLITE_ZIP.part" "$SQLITE_URL" && mv "$cache/$SQLITE_ZIP.part" "$cache/$SQLITE_ZIP"
+    curl -fsSL --connect-timeout 20 --max-time 600 -o "$cache/$SQLITE_ZIP.part.$$" "$SQLITE_URL" && mv "$cache/$SQLITE_ZIP.part.$$" "$cache/$SQLITE_ZIP"
   fi
   local got; got=$(openssl dgst -sha3-256 -r "$cache/$SQLITE_ZIP" | cut -d' ' -f1)
   if [[ "$got" != "$SQLITE_SHA3" ]]; then
@@ -178,10 +183,13 @@ android_sqlite() {  # android_sqlite <ndk> <cpu: x86_64|aarch64> <out .so>: SQLi
   local so="$cache/libsqlite3-$cpu-$key.so"
   if [[ ! -f "$so" ]]; then
     local src="$cache/sqlite-amalgamation-$SQLITE_VERSION"
-    [[ -f "$src/sqlite3.c" ]] || { rm -rf "$src"; mkdir -p "$src"; unzip -q -j "$cache/$SQLITE_ZIP" '*/sqlite3.c' '*/sqlite3.h' -d "$src"; }
+    if [[ ! -f "$src/sqlite3.c" || ! -f "$src/sqlite3.h" ]]; then  # (unpacked beside, then moved: an interrupted unzip leaves no half folder)
+      rm -rf "$src" "$src.part.$$"; mkdir -p "$src.part.$$"
+      unzip -q -j "$cache/$SQLITE_ZIP" '*/sqlite3.c' '*/sqlite3.h' -d "$src.part.$$" && mv "$src.part.$$" "$src"
+    fi
     echo "   SQLite $SQLITE_VERSION for $cpu-linux-android29 ($(basename "$ndk"))"
-    "$tc/clang" --target="$cpu-linux-android29" "${SQLITE_FLAGS[@]}" "${SQLITE_LINK[@]}" -o "$so.part" "$src/sqlite3.c" -ldl -lm
-    "$tc/llvm-strip" --strip-unneeded "$so.part" && mv "$so.part" "$so"
+    "$tc/clang" --target="$cpu-linux-android29" "${SQLITE_FLAGS[@]}" "${SQLITE_LINK[@]}" -o "$so.part.$$" "$src/sqlite3.c" -ldl -lm
+    "$tc/llvm-strip" --strip-unneeded "$so.part.$$" && mv "$so.part.$$" "$so"
   fi
   cp "$so" "$dst"
 }
