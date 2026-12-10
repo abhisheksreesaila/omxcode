@@ -57,14 +57,14 @@ Owner, after the report: "gpu is relatively free. mac is accessible. run speed c
 open items". The click envelope (D-10628) stays as it is: the owner asked what it meant and asked for no change.
 
 ```
-C1: PASS at 87123bf7 (12-08): libadwaita 1.10.0, M0, M1, M3, M4 pass here; segmented controls took adw_toggle_*. At 5c3edb0d it is BLOCKED: /home has 4 GB free, the check needs 8
+C1: PASS at 5c3edb0d (12-10): libadwaita 1.10.0, M0, M1, M3, M4 pass here; segmented controls took adw_toggle_* (blocked on disk 12-09; models moved to /mnt/data and old Playwright builds removed to free /home)
 C2: PASS  on Apple M4, macOS 27.2.1: card, both custom components, A2UI update and click, threads after a restart; the Apple transport streams (8 pieces over ~2.2 s)
 C3: PASS  Android 16 emulator (x86_64), portrait: card with the reply, both custom components, A2UI update and a schema-valid click, threads after a restart (SQLite on Android)
 C4: PASS  Qwen3.8-27B, 1,000 components: 20/20 validated, 16/20 the named component (baseline, its 60 components: 20/20, 20/20)
 C5: PASS  AgentChat through @copilotkit/runtime 2.0.0-rc.68 (our agent behind CopilotKitRuntime + HttpAgent): drawn natively, the click's run accepted
 C6: PASS  raced CopilotKit 2.0.0-rc.68 on Linux; Mac raced too
 C7: PASS  checks, vertical dividers, image URLs, inline catalogs tested; the GTK Divider spans its card
-C8: PASS at 87123bf7 (12-08): matrix current, lints clean, M0 passes, docs and report updated, reviewer PASS. At 5c3edb0d BLOCKED with C1 (M0 needs 8 GB free on /home); its review part passes (round C8)
+C8: PASS at 5c3edb0d (12-10): matrix current, lints clean, M0 passes, docs and report updated, reviewer PASS on the continuation (round C8)
 ```
 Evidence for C2–C6 is stamped with the source hash 5c3edb0d92c8134a (660f3d87, the wrap-up's last code change) and was all re-run at it (2026-12-09).
 Reviewer: Neon, five rounds on the continuation (NEEDS WORK, NEEDS WORK, PASS, then NEEDS WORK, PASS after Android's threads landed): docs/goals/106-review.md.
