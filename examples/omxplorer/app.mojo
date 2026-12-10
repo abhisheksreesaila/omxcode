@@ -9,7 +9,7 @@
 from mojoui.view import (View, Text, Button, FilePicker, TextField, Canvas, Board, VStack, HStack, Card, Spacer, Divider,
                          Dropdown, Segmented, Toggle, Tabs, Grid, Scroll, Icon, HEADLINE, CAPTION, TITLE, PROMINENT, SUBTLE, START, CENTER, END,
                          BETWEEN, STRETCH, CARD, CARD_WARN, CARD_GOOD, TONE_ACCENT, TONE_GOOD, TONE_WARN, TONE_STRONG, NO_MSG, TOOL, TOOL_INLINE, ICON_ONLY,
-                         BOARD_PLAIN, BOARD_DIM, BOARD_LIFT)
+                         BOARD_PLAIN, BOARD_DIM, BOARD_LIFT, BOARD_FOCUS)
 from mojoui.app import App, Event
 from mojoui.scene import Scene
 from mojoui.canvas import Surface
@@ -1609,6 +1609,17 @@ struct Main(App):
         if idx >= 0:
             self.tables.remove(idx)
 
+    def tour_board_width(self) -> Int:
+        """Board width during the guided tour: reserves an 18 px scrollbar gutter on desktop so classic Linux/Windows
+        vertical scrollbars never clip full-width cards or trigger horizontal scroll."""
+        var w = self.sheet_width()
+        if self.tour_focused() and not self.tour_phone():
+            return max(260, w - 18)
+        return w
+
+    def tour_step_is_media(self) -> Bool:
+        return self.story.focuses(self.starter, "episode") or self.story.focuses(self.starter, "video")
+
     def apply_tour_step(mut self):
         """Executes the data/media/query transitions for the current Option B guided tour step."""
         if not self.story.tour_active or not self.starter.has_tour():
@@ -1618,15 +1629,6 @@ struct Main(App):
         self.table_touched = True
         var idx = min(max(self.story.tour_step, 0), len(self.starter.steps) - 1)
         var hero_row = self.select_hero_row()
-
-        if idx == 0:
-            self.tour_seek_pending = -1.0
-            while len(self.media) > 0:
-                self.media.remove(len(self.media) - 1)
-            while len(self.tables) > 0:
-                self.tables.remove(len(self.tables) - 1)
-            self.tour_layout()
-            return
 
         if self.story.is_conclusion(self.starter):
             self.tour_seek_pending = -1.0
@@ -1648,19 +1650,28 @@ struct Main(App):
             self.tour_layout()
             return
 
-        # Middle steps (Step 2: join video + telemetry; Step 3: freeze at 12.73s & highlight row 192)
+        # Remove conclusion result table if navigating back from Step 4
         if len(self.starter.steps) > 0:
             var last_q = self.starter.steps[len(self.starter.steps) - 1].question
             if last_q != "" and last_q != self.starter.steps[idx].question:
                 self.remove_table_named(last_q)
 
-        # Ensure file link (`fleet.clip = episode.file`) and open hero clip once
+        # Fleet-overview step (e.g. Step 3 "Widen to fleet"): pause media, keep loaded cards parked for instant Back
+        if not self.tour_step_is_media():
+            self.tour_seek_pending = -1.0
+            for v in range(len(self.media)):
+                if self.media.cards[v].player:
+                    self.media.cards[v].player.value().state.pause()
+            self.tour_layout()
+            return
+
+        # Single-run media + telemetry steps (Step 1: inspect F00118; Step 2: freeze at 12.73s & highlight row 192)
         self.know_tables()
         for i in range(len(self.starter.links)):
             var tc = self.starter.links[i]
             if tc.find(".file") >= 0:
                 self.ensure_link(tc)
-        for s_idx in range(1, idx + 1):
+        for s_idx in range(idx + 1):
             var n_links = len(self.starter.steps[s_idx].links)
             for l_idx in range(n_links):
                 var lc = self.starter.steps[s_idx].links[l_idx]
@@ -1672,10 +1683,12 @@ struct Main(App):
             self.followed_links = self.links.changed
             self.follow_selection(self.sheet_selection(), -1)
 
-        # Ensure telemetry slice TableCard is queried (even if user jumped straight from Step 1 -> Step 3 via rail)
         var slice_q = self.starter.steps[idx].question
-        if slice_q == "" and len(self.starter.steps) > 1:
-            slice_q = self.starter.steps[1].question
+        if slice_q == "":
+            for s_idx in range(len(self.starter.steps)):
+                if s_idx != len(self.starter.steps) - 1 and self.starter.steps[s_idx].question != "":
+                    slice_q = self.starter.steps[s_idx].question
+                    break
         if slice_q != "" and self.tables.find(slice_q) < 0:
             self.run_question(self.starter.question_index(slice_q))
 
@@ -1693,42 +1706,25 @@ struct Main(App):
         self.tour_layout()
 
     def tour_layout(mut self):
-        """Places active cards cleanly so all spotlighted cards + Option B callout fit above the fold at 1440×900 & 1280×800,
-        and stack cleanly in 1 column on narrow/phone viewports."""
+        """Places active cards cleanly inside [pad, board_w - pad] so every spotlighted card + Option B callout fits
+        above the fold with zero horizontal clipping at 1920x1080, 1440x900, 1280x800, and 390x844."""
         if not self.story.tour_active or not self.starter.has_tour() or self.screen != SHEET:
             return
-        var w = self.sheet_width()
+        var board_w = self.tour_board_width()
+        var pad = 0 if self.tour_phone() else 2
+        var w = max(240, board_w - 2 * pad)
         var bh = self.board_h()
         var idx = min(max(self.story.tour_step, 0), len(self.starter.steps) - 1)
         self.table_touched = True
 
-        if idx == 0:
-            if w < 760:
-                var ch = 336 if self.story.sql_open else 284
-                self.table_x = 0
-                self.table_y = ch + 12
-                self.table_w = w
-                self.table_h_set = 320
-            else:
-                var th = max(280, min(460, bh - 208))
-                self.table_x = 0
-                self.table_y = 0
-                self.table_w = w
-                self.table_h_set = th
-            self.grid.size = (Float64(self.table_w), Float64(max(self.table_h_set - HEADER_H, 80)))
-            if self.grid.cur_row >= 0:
-                self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
-            self.fb.seen = self.card_tags()
-            return
-
         if self.story.is_conclusion(self.starter):
             var cq = self.starter.steps[idx].question
             var gk = self.tables.find(cq) if cq != "" else -1
-            var ch = (456 if self.story.sql_open else 404) if w < 760 else (256 if self.story.sql_open else 216)
-            var top_y = ch + 12
+            var ch = (456 if self.story.sql_open else 404) if w < 760 else (260 if self.story.sql_open else 220)
+            var top_y = pad + ch + 12
             var gh = 260 if w < 760 else max(300, bh - top_y - 6)
             if gk >= 0:
-                self.tables.cards[gk].x = 0
+                self.tables.cards[gk].x = pad
                 self.tables.cards[gk].y = top_y
                 self.tables.cards[gk].w = w
                 self.tables.cards[gk].h = gh
@@ -1736,33 +1732,66 @@ struct Main(App):
                     # Cap wide task text so all 8 columns (including peak_speed) fit unclipped at 1280x800 and 1440x900
                     self.tables.cards[gk].grid.set_width(2, 280.0 if w < 1340 else 380.0)
             var park_y = top_y + gh + 20
-            self.table_x = 0
+            self.table_x = pad
             self.table_y = park_y
             self.table_w = w
             self.table_h_set = 220
             var sub_y = park_y + 236
             for v in range(len(self.media)):
-                self.media.cards[v].x = 0
+                self.media.cards[v].x = pad
                 self.media.cards[v].y = sub_y
                 self.media.cards[v].w = min(420, w)
                 self.media.cards[v].h = self.media.cards[v].height_for(self.media.cards[v].w)
             for t in range(len(self.tables)):
                 if t != gk:
-                    self.tables.cards[t].x = min(436, max(0, w - 480))
+                    var ox = pad + min(436, max(0, w - 480))
+                    self.tables.cards[t].x = ox if w >= 900 else pad
                     self.tables.cards[t].y = sub_y
-                    self.tables.cards[t].w = max(320, w - 436) if w >= 900 else w
+                    self.tables.cards[t].w = max(320, pad + w - ox) if w >= 900 else w
                     self.tables.cards[t].h = 280
             self.fb.seen = self.card_tags()
             return
 
-        # Steps 2 & 3: compact `fleet` at top + `[video | episode_telemetry | callout]` side-by-side on desktop/laptop
+        # Fleet-overview step (Step 3 "Widen to fleet"): spotlight 5,000-row fleet on top + callout underneath
+        if not self.tour_step_is_media():
+            var callout_h = (336 if self.story.sql_open else 284) if w < 760 else (216 if self.story.sql_open else 176)
+            if w < 760:
+                self.table_x = pad
+                self.table_y = pad + callout_h + 12
+                self.table_w = w
+                self.table_h_set = 320
+            else:
+                var th = max(280, min(460, bh - callout_h - 20))
+                self.table_x = pad
+                self.table_y = pad
+                self.table_w = w
+                self.table_h_set = th
+            self.grid.size = (Float64(self.table_w), Float64(max(self.table_h_set - HEADER_H, 80)))
+            if self.grid.cur_row >= 0:
+                self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
+            var park_y = (self.table_y + self.table_h_set + 16) if w < 760 else (self.table_y + self.table_h_set + callout_h + 32)
+            for v in range(len(self.media)):
+                self.media.cards[v].x = pad
+                self.media.cards[v].y = park_y
+                self.media.cards[v].w = min(420, w)
+                self.media.cards[v].h = self.media.cards[v].height_for(self.media.cards[v].w)
+            for t in range(len(self.tables)):
+                var ox = pad + min(436, max(0, w - 480))
+                self.tables.cards[t].x = ox if w >= 900 else pad
+                self.tables.cards[t].y = park_y
+                self.tables.cards[t].w = max(320, pad + w - ox) if w >= 900 else w
+                self.tables.cards[t].h = 260
+            self.fb.seen = self.card_tags()
+            return
+
+        # Single-run media + telemetry steps (Steps 1 & 2): big video + 244 sensor rows side-by-side + callout below
         if w < 960:
             var ch = 312 if self.story.sql_open else 248
-            var cy = ch + 10
+            var cy = pad + ch + 10
             var vw = w
             var vh = (vw - 28) * 9 // 16 + 124
             for v in range(len(self.media)):
-                self.media.cards[v].x = 0
+                self.media.cards[v].x = pad
                 self.media.cards[v].y = cy
                 self.media.cards[v].w = vw
                 self.media.cards[v].h = self.media.cards[v].height_for(vw)
@@ -1770,7 +1799,7 @@ struct Main(App):
             var ty = cy + vh + 10
             var th_card = 216
             for t in range(len(self.tables)):
-                self.tables.cards[t].x = 0
+                self.tables.cards[t].x = pad
                 self.tables.cards[t].y = ty
                 self.tables.cards[t].w = w
                 self.tables.cards[t].h = th_card
@@ -1783,45 +1812,51 @@ struct Main(App):
                 self.tables.cards[t].grid.size = (Float64(max(w - 28, 120)), Float64(th_card - 64))
                 if self.tables.cards[t].grid.cur_row >= 0:
                     self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, 0, self.tables.cards[t].sheet)
-            self.table_x = 0
+            self.table_x = pad
             self.table_y = ty + th_card + 12
             self.table_w = w
             self.table_h_set = 180
         else:
-            var cw = 276 if w < 1340 else 324
-            var vw = 324 if w < 1340 else 420
+            var callout_h = 216 if self.story.sql_open else 172
+            var max_vh = max(280, bh - callout_h - 20)
+            var vw = min(560, max(380, w * 44 // 100))
             var vh = (vw - 28) * 9 // 16 + 132
+            if len(self.media) > 0:
+                vh = self.media.cards[0].height_for(vw)
+                if vh > max_vh:
+                    vw = max(340, (max_vh - 132) * 16 // 9 + 28)
+                    vh = self.media.cards[0].height_for(vw)
+            elif vh > max_vh:
+                vw = max(340, (max_vh - 132) * 16 // 9 + 28)
+                vh = max_vh
             for v in range(len(self.media)):
+                self.media.cards[v].x = pad
+                self.media.cards[v].y = pad
                 self.media.cards[v].w = vw
-                vh = self.media.cards[v].height_for(vw)
                 self.media.cards[v].h = vh
-            var top_h = max(140, min(220, bh - vh - 20))
-            var row_y = top_h + 12
-            self.table_x = 0
-            self.table_y = 0
-            self.table_w = w
-            self.table_h_set = top_h
-            self.grid.size = (Float64(w), Float64(max(top_h - HEADER_H, 56)))
-            if self.grid.cur_row >= 0:
-                self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
-            for v in range(len(self.media)):
-                self.media.cards[v].x = 0
-                self.media.cards[v].y = row_y
-            var tx = vw + 12
-            var tw = max(360, w - tx - cw - 12)
+            var tx = pad + vw + 12
+            var tw = max(360, pad + w - tx)
             for t in range(len(self.tables)):
                 self.tables.cards[t].x = tx
-                self.tables.cards[t].y = row_y
+                self.tables.cards[t].y = pad
                 self.tables.cards[t].w = tw
-                self.tables.cards[t].h = max(vh, min(420, bh - row_y - 4))
+                self.tables.cards[t].h = vh
                 if self.tables.cards[t].sheet.columns() == 5:
                     # Keep every telemetry header + type badge fully readable (never narrower than DataGrid.min_widths)
                     for c in range(5):
                         var mw = self.tables.cards[t].grid.min_widths[c] if c < len(self.tables.cards[t].grid.min_widths) else 88.0
                         self.tables.cards[t].grid.set_width(c, max(mw + 2.0, 72.0 if c == 0 else 88.0))
-                self.tables.cards[t].grid.size = (Float64(max(tw - 28, 160)), Float64(max(self.tables.cards[t].h - 68, 80)))
+                self.tables.cards[t].grid.size = (Float64(max(tw - 28, 160)), Float64(max(vh - 68, 80)))
                 if self.tables.cards[t].grid.cur_row >= 0:
                     self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, self.tables.cards[t].grid.cur_col, self.tables.cards[t].sheet)
+            var park_y = pad + vh + 12 + callout_h + 24
+            self.table_x = pad
+            self.table_y = park_y
+            self.table_w = w
+            self.table_h_set = 220
+            self.grid.size = (Float64(w), Float64(max(220 - HEADER_H, 56)))
+            if self.grid.cur_row >= 0:
+                self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
         self.fb.seen = self.card_tags()
 
     def exit_tour(mut self):
@@ -1852,45 +1887,46 @@ struct Main(App):
     def tour_card_tone(self, role: String) -> Int:
         if not self.story.tour_active or not self.starter.has_tour():
             return BOARD_PLAIN
-        return BOARD_LIFT if self.story.focuses(self.starter, role) else BOARD_DIM
+        return BOARD_FOCUS if self.story.focuses(self.starter, role) else BOARD_DIM
 
     def append_tour_overlay(self, width: Int, mut items: List[View], mut tones: List[Int], mut bottom: Int):
         """Appends the Option B Anchored Callout (Steps 1–3) or Conclusion Card (Step 4) onto the Board."""
         if not self.story.tour_active or not self.starter.has_tour():
             return
-        var idx = min(max(self.story.tour_step, 0), len(self.starter.steps) - 1)
+        var pad = 0 if self.tour_phone() else 2
+        var w = max(240, width - 2 * pad)
         var bh = self.board_h()
         if self.story.is_conclusion(self.starter):
-            var ch = (456 if self.story.sql_open else 404) if width < 760 else (256 if self.story.sql_open else 216)
-            items.append(self.story.conclusion_view(self.starter, self.tour_stats, self.public, self.view_w).at(0, 0).width(width).height(ch))
-            tones.append(BOARD_LIFT)
-            bottom = max(bottom, ch + 16)
+            var ch = (456 if self.story.sql_open else 404) if w < 760 else (260 if self.story.sql_open else 220)
+            items.append(self.story.conclusion_view(self.starter, self.tour_stats, self.public, self.view_w).at(pad, pad).width(w).height(ch))
+            tones.append(BOARD_FOCUS)
+            bottom = max(bottom, pad + ch + 16)
             return
         var cv = self.story.callout_view(self.starter)
-        if idx == 0:
-            if width < 760:
+        if not self.tour_step_is_media():
+            if w < 760:
                 var ch = 336 if self.story.sql_open else 284
-                items.append(cv^.at(0, 0).width(width).height(ch))
-                tones.append(BOARD_LIFT)
-                bottom = max(bottom, ch + 340)
+                items.append(cv^.at(pad, pad).width(w).height(ch))
+                tones.append(BOARD_FOCUS)
+                bottom = max(bottom, pad + ch + 340)
             else:
                 var cy = self.table_y + self.table_h() + 12
-                var ch = max(168, min(200, bh - cy - 4))
-                items.append(cv^.at(0, cy).width(min(width, 780)).height(ch))
-                tones.append(BOARD_LIFT)
+                var ch = 216 if self.story.sql_open else 176
+                items.append(cv^.at(pad, cy).width(min(w, 860)).height(ch))
+                tones.append(BOARD_FOCUS)
                 bottom = max(bottom, cy + ch)
             return
-        if width < 960:
+        if w < 960:
             var ch = 312 if self.story.sql_open else 248
-            items.append(cv^.at(0, 0).width(width).height(ch))
-            tones.append(BOARD_LIFT)
+            items.append(cv^.at(pad, pad).width(w).height(ch))
+            tones.append(BOARD_FOCUS)
             bottom = max(bottom, self.table_y + self.table_h() + 24)
         else:
-            var cw = 276 if width < 1340 else 324
-            var cy = self.table_y + self.table_h() + 12
-            var ch = self.media.cards[0].h if len(self.media) > 0 else max(220, bh - cy - 8)
-            items.append(cv^.at(width - cw, cy).width(cw).height(ch))
-            tones.append(BOARD_LIFT)
+            var vh = self.media.cards[0].h if len(self.media) > 0 else (self.tables.cards[0].h if len(self.tables) > 0 else 360)
+            var cy = pad + vh + 12
+            var ch = 216 if self.story.sql_open else 172
+            items.append(cv^.at(pad, cy).width(min(w, 880)).height(ch))
+            tones.append(BOARD_FOCUS)
             bottom = max(bottom, cy + ch)
 
     def docs_busy(self) -> Bool:
@@ -6186,21 +6222,22 @@ struct Main(App):
             if base_tone == BOARD_PLAIN and i < len(card_roles):
                 base_tone = self.tour_card_tone(card_roles[i])
                 if base_tone == BOARD_DIM and i == 0 and self.story.focuses(self.starter, "table"):
-                    base_tone = BOARD_LIFT
+                    base_tone = BOARD_FOCUS
             tones.append(base_tone)
-        self.append_tour_overlay(width, items, tones, bottom)
-        for v in self.ld.views(width):  # (what floats over the cards: the column dragged, the panel; the peek's lines and labels)
+        var board_w = self.tour_board_width()
+        self.append_tour_overlay(board_w, items, tones, bottom)
+        for v in self.ld.views(board_w):  # (what floats over the cards: the column dragged, the panel; the peek's lines and labels)
             items.append(v.copy())
-        for v in self.peek.views(width, bottom + 24):
+        for v in self.peek.views(board_w, bottom + 24):
             items.append(v.copy())
         var area: View
         if self.sheet_tab != 0:
             area = self.report_view()
         elif self.free:  # (goal 78: cards anywhere at any size; the page grows right and down, zooms, snaps while dragging)
-            area = FreeCanvas(items^, self.card_rects(), width, max(bottom, self.board_h()), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
+            area = FreeCanvas(items^, self.card_rects(), board_w, max(bottom, self.board_h()), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
                               tones=tones^, on_hold=HOLD).fill().grow()
         else:
-            area = Board(items^, width, max(bottom, self.board_h()), on_move=MOVE, on_resize=RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
+            area = Board(items^, board_w, max(bottom, self.board_h()), on_move=MOVE, on_resize=RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
                          tones=tones, on_hold=HOLD, clips=True).fill().grow()
         # The sheet's column takes the room the inspector leaves, the row takes the height the bars leave: sizes
         # come from the window (App.resize), never asked of it, so the window never grows to fit them (goal 25 M2).

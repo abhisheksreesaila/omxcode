@@ -47,19 +47,9 @@ def story(fleet_rows):
         "hero": "F00118",
         "steps": [
             {
-                "label": "Fleet sheet",
-                "headline": f"{fleet_rows:,} robot runs — F00118 failed",
-                "body": "Row F00118 tried to place a peach shirt and two yellow towels into a brown box and failed. Let's join its camera clip and 15 Hz sensor log side by side.",
-                "cta": "Join video & sensors",
-                "question": "",
-                "seek": -1.0,
-                "links": [],
-                "focus": ["fleet"],
-            },
-            {
-                "label": "Join video + sensors",
-                "headline": "Video and 244 sensor rows, linked on time",
-                "body": "F00118's camera clip on the left is now time-linked to its 244 telemetry rows on the right (t, gripper, gripper_event, pos_z, speed). Watch or jump straight to the drop.",
+                "label": "Inspect failed run",
+                "headline": "Run F00118 failed — video & 15 Hz sensors linked",
+                "body": "F00118 tried to place a peach shirt and two yellow towels into a brown box and dropped it. Its camera clip and 244 sensor rows share one cursor — click any row or freeze at the drop.",
                 "cta": "Freeze at the drop (12.73 s)",
                 "question": "episode_telemetry",
                 "seek": -1.0,
@@ -69,12 +59,22 @@ def story(fleet_rows):
             {
                 "label": "The drop (12.73 s)",
                 "headline": "Row 192 at 12.73 s: gripper opens high above the box",
-                "body": "At t = 12.73 s (row 192), gripper begins opening from 0.974 -> 0.965 -> 0.912 -> 0.070 while pos_z = 0.629 m stays high above the box rim. Click any row to jump the video.",
-                "cta": "Check across the fleet",
+                "body": "At t = 12.73 s (row 192), gripper begins opening from 0.974 -> 0.965 -> 0.912 -> 0.070 while pos_z = 0.629 m stays high above the box rim. Click any row to jump the video — now let's check the whole fleet.",
+                "cta": f"Widen to {fleet_rows:,}-run fleet",
                 "question": "episode_telemetry",
                 "seek": 12.735,
                 "links": ["episode_telemetry.t ~ episode.t +0"],
                 "focus": ["episode", "episode_telemetry"],
+            },
+            {
+                "label": "Widen to fleet",
+                "headline": f"Is F00118 a fluke — or across {fleet_rows:,} runs?",
+                "body": f"F00118 is one row inside {fleet_rows:,} real DROID runs with linked 15 Hz sensor logs. Instead of exporting to a Python notebook, let's run live SQL across the whole fleet right here.",
+                "cta": "Run fleet SQL",
+                "question": "",
+                "seek": -1.0,
+                "links": [],
+                "focus": ["fleet"],
             },
             {
                 "label": "Fleet conclusion",
@@ -189,12 +189,31 @@ def pa_array(values):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--from", dest="src", required=True)
-    ap.add_argument("--to", dest="dst", required=True)
+    ap.add_argument("--from", dest="src", default="")
+    ap.add_argument("--to", dest="dst", default="")
     ap.add_argument("--clips", choices=["all", "story"], default="all")
     ap.add_argument("--width", type=int, default=480)
     ap.add_argument("--runs", type=int, default=0, help="keep this many runs (0: all): the story's runs, then a fixed sample across labs")
+    ap.add_argument("--story-only", dest="story_only", default="", help="refresh only story.json in an existing starter dir from its fleet.csv")
+    ap.add_argument("--story-rows", dest="story_rows", type=int, default=0, help="with --story-out, write story.json for this many runs")
+    ap.add_argument("--story-out", dest="story_out", default="", help="write standalone story.json to this file")
     a = ap.parse_args()
+    if a.story_only:
+        d = Path(a.story_only)
+        n = sum(1 for _ in csv.DictReader(open(d / "fleet.csv")))
+        sf = d / "story.json"
+        if sf.exists():
+            sf.chmod(0o644)
+        sf.write_text(json.dumps(story(n), indent=1) + "\n")
+        sf.chmod(0o444)
+        print(f"story.json refreshed in {d} ({n:,} runs)")
+        return
+    if a.story_out:
+        assert a.story_rows > 0, "--story-out requires --story-rows"
+        Path(a.story_out).write_text(json.dumps(story(a.story_rows), indent=1) + "\n")
+        print(f"story.json written to {a.story_out} ({a.story_rows:,} runs)")
+        return
+    assert a.src and a.dst, "--from and --to are required"
     src, dst = Path(a.src).resolve(), Path(a.dst)
     t0 = time.time()
     for d in (dst, dst / "clips", dst / "paper"):

@@ -27,9 +27,12 @@ assert s.count(old) == 1, "Dockerfile.web's COPY starter line moved"
 s = s.replace(old, f"""RUN /app/.pixi/envs/default/bin/python -c "import urllib.request; urllib.request.urlretrieve('{url}', '/tmp/starter.tar')" \\
     && echo "{sha}  /tmp/starter.tar" | sha256sum -c - \\
     && mkdir -p /data && tar -xf /tmp/starter.tar -C /data && rm /tmp/starter.tar
+COPY story.json /data/robot/story.json
 """)
 open(p, "w").write(s)
 PY
+  pixi run python scripts/starter.py --story-only "$STARTER" >/dev/null
+  cp "$STARTER/story.json" "$OUT/story.json" && chmod 644 "$OUT/story.json"
   printf 'starter/\ndocs/\nbench/\nshowcase/\nshowcase-data/\nnode_modules/\n' > "$OUT/.railwayignore"
 else
   cp -rL "$STARTER" "$OUT/starter" && chmod -R u+w "$OUT/starter"

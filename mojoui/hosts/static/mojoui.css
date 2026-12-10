@@ -139,7 +139,7 @@ dialog.alert .buttons { display: flex; gap: 8px; justify-content: center; }
   background: light-dark(#fff, #2c2c2e); color: inherit; box-shadow: 0 4px 16px rgba(16,24,40,.12), 0 0 0 1px var(--line); }
 .popover-title { margin: 0; font-size: 13px; font-weight: 600; }
 label.toggle.check input { accent-color: var(--accent); }
-.board-scroll { overflow: auto; position: relative; min-height: 0; }
+.board-scroll { overflow: auto; position: relative; min-height: 0; scrollbar-width: thin; }
 .board { position: relative; flex: none; min-width: 100%; min-height: 100%; box-sizing: border-box; }
 .board > .object[data-tag=cell-editor] { overflow: visible; z-index: 4; }
 .board > .object[data-tag=cell-editor]::after { display: none; }

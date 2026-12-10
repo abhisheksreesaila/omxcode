@@ -159,24 +159,45 @@ class Visitor:
             ok = bool(hero) and TRUTH["fleet"] in body
             return self.beat("start", ok, f"{took:.1f} s (skipped on Step 1 -> story_hero); {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
 
-        # Step 1 -> Step 2: 1st single click (wait for both SQL slice and video probe 0:16 + settle before click 2)
+        def check_no_clip(label):
+            res = page.evaluate("""() => {
+              const bs = document.querySelector('.board-scroll');
+              if (!bs) return { ok: false, reason: 'no .board-scroll' };
+              const bsr = bs.getBoundingClientRect();
+              const desktop = window.innerWidth >= 720;
+              const clipped = [];
+              for (const el of document.querySelectorAll('.board > .object')) {
+                const tag = el.dataset.tag || '';
+                if (tag === 'board-guide' || el.dataset.tone === '1') continue;
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 || r.height === 0) continue;
+                if (r.left < bsr.left - 0.5) clipped.push({ tag, edge: 'left', delta: Math.round(r.left - bsr.left) });
+                const rightLimit = desktop ? (bsr.right - 15) : (bsr.right + 1);
+                if (r.right > rightLimit) clipped.push({ tag, edge: 'right', delta: Math.round(r.right - rightLimit) });
+              }
+              const hScroll = bs.scrollWidth > bs.clientWidth + 1;
+              return { ok: clipped.length === 0 && !hScroll, clipped, hScroll, cw: bs.clientWidth, sw: bs.scrollWidth };
+            }""")
+            return {"step": label, **res}
+
+        # Step 1: opens directly on single failed run F00118 (video 0:16 + 244 time-linked sensor rows)
+        assert self.wait_text(r"(?i)step 1 of 4", timeout=15) is not None, "Step 1 eyebrow did not appear"
+        assert self.wait_text(r"\b244 rows\b", timeout=30) is not None, "Step 1 244 rows did not appear"
+        assert self.wait_text(r"/ 0:16\b", timeout=30) is not None, "Step 1 video duration 0:16 did not appear"
         try_settle(page)
+        clip_checks = [check_no_clip("step1")]
+
+        # Step 1 -> Step 2: 1st single click (12.73 s drop: verify video is paused & holds at 0:12, row 192 highlighted, +3 rows stays 0:12, +4 rows seeks 0:13)
         page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
         assert self.wait_text(r"(?i)step 2 of 4", timeout=15) is not None, "Step 1 -> Step 2 single click failed"
-        assert self.wait_text(r"\b244 rows\b", timeout=30) is not None, "Step 2 244 rows did not appear"
-        assert self.wait_text(r"/ 0:16\b", timeout=30) is not None, "Step 2 video duration 0:16 did not appear"
-        try_settle(page)
-
-        # Step 2 -> Step 3: 2nd single click (12.73 s drop: verify video is paused & holds at 0:12, row 192 highlighted, +3 rows stays 0:12, +4 rows seeks 0:13)
-        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
-        assert self.wait_text(r"(?i)step 3 of 4", timeout=15) is not None, "Step 2 -> Step 3 single click failed"
-        assert self.wait_text(r"0:12 / 0:16", timeout=15) is not None, "Step 3 did not seek to 0:12 / 0:16"
+        assert self.wait_text(r"0:12 / 0:16", timeout=15) is not None, "Step 2 did not seek to 0:12 / 0:16"
         vcard = page.locator("[data-kind=object][data-tag^=video], [data-kind=object][data-name^=video]").first
         has_play_btn = vcard.locator("button", has_text=re.compile(r"^\s*play\s*$", re.I)).count() > 0
         has_pause_btn = vcard.locator("button", has_text=re.compile(r"^\s*pause\s*$", re.I)).count() > 0
         page.wait_for_timeout(1100)  # a playing video at 12.735 s reaches 13.0 s in 265 ms; paused must still read 0:12 / 0:16
         vtext_hold = vcard.inner_text()
-        step3_paused_hold = has_play_btn and (not has_pause_btn) and ("0:12 / 0:16" in vtext_hold) and ("0:13 / 0:16" not in vtext_hold)
+        step2_paused_hold = has_play_btn and (not has_pause_btn) and ("0:12 / 0:16" in vtext_hold) and ("0:13 / 0:16" not in vtext_hold)
+        clip_checks.append(check_no_clip("step2"))
 
         sel_info = None
         t_sel = time.time()
@@ -184,12 +205,12 @@ class Visitor:
             cand = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", "[data-tag=tablecard0]") or page.evaluate(
                 "s => (" + GRID_SELECTION_Y + ")(s)", "[data-name=tablecard0]"
             )
-            if cand and cand["y"] >= 95:  # centered row 192 (~121 px on 390px phone, ~147 px on 1280px, ~173 px on 1440px)
+            if cand and cand["y"] >= 52:  # highlighted row 192 below 26 px header (~92 px on 390px phone, ~147-210 px on desktop)
                 sel_info = cand
                 break
             page.wait_for_timeout(150)
-        step3_row195_stays_012 = False
-        step3_row196_seeks_013 = False
+        step2_row195_stays_012 = False
+        step2_row196_seeks_013 = False
         if sel_info:
             if sel_info["y"] + 104 <= sel_info["height"] - 6:
                 # Desktop/laptop canvas: click +3 rows (78 px -> row 195, 12.933 s -> still 0:12), then +4 rows (104 px -> row 196, 13.000 s -> 0:13)
@@ -197,10 +218,10 @@ class Visitor:
                 try_settle(page)
                 page.wait_for_timeout(250)
                 vt195 = vcard.inner_text()
-                step3_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
+                step2_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
                 page.mouse.click(sel_info["x"], sel_info["top"] + sel_info["y"] + 104)
             else:
-                # Compact 390px phone canvas (181 px tall): focus highlighted row, step +3 rows via ArrowDown (still 0:12), then +1 more row (-> 0:13)
+                # Compact 390px phone canvas: focus highlighted row, step +3 rows via ArrowDown (still 0:12), then +1 more row (-> 0:13)
                 page.mouse.click(sel_info["x"], sel_info["top"] + sel_info["y"])
                 try_settle(page)
                 for _ in range(3):
@@ -208,9 +229,9 @@ class Visitor:
                     try_settle(page)
                 page.wait_for_timeout(250)
                 vt195 = vcard.inner_text()
-                step3_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
+                step2_row195_stays_012 = ("0:12 / 0:16" in vt195) and ("0:13 / 0:16" not in vt195)
                 page.keyboard.press("ArrowDown")
-            step3_row196_seeks_013 = self.wait_text(r"0:13 / 0:16", timeout=10) is not None
+            step2_row196_seeks_013 = self.wait_text(r"0:13 / 0:16", timeout=10) is not None
             page.wait_for_function(
                 """() => {
                   const v = document.querySelector('[data-kind=canvas][data-tag=video]');
@@ -220,7 +241,14 @@ class Visitor:
                 timeout=10000,
             )
             try_settle(page)
-        step3_seek_ok = step3_paused_hold and step3_row195_stays_012 and step3_row196_seeks_013
+        step3_seek_ok = step2_paused_hold and step2_row195_stays_012 and step2_row196_seeks_013
+
+        # Step 2 -> Step 3: 2nd single click (widen to 5,000-run fleet table)
+        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
+        assert self.wait_text(r"(?i)step 3 of 4", timeout=15) is not None, "Step 2 -> Step 3 single click failed"
+        assert self.wait_text(re.escape(TRUTH["fleet"]), timeout=15) is not None, "Step 3 fleet rows did not appear"
+        try_settle(page)
+        clip_checks.append(check_no_clip("step3"))
 
         # Step 3 -> Step 4: 3rd single click (live fleet conclusion: verify live SQL numbers in conclusion-card and grip_failures card)
         page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
@@ -237,19 +265,25 @@ class Visitor:
             if TRUTH["grip_conclusion"] in conc_text and f"{TRUTH['grip_failures']} rows" in grip_text:
                 break
             page.wait_for_timeout(150)
+        try_settle(page)
+        clip_checks.append(check_no_clip("step4"))
+        all_unclipped = all(c["ok"] for c in clip_checks)
         step4_ok = (
             TRUTH["grip_conclusion"] in conc_text
             and "0 violations" in conc_text
             and "grip_failures" in grip_text
             and f"{TRUTH['grip_failures']} rows" in grip_text
+            and all_unclipped
         )
         self.R["tour_checks"] = {
             "single_clicks_to_conclusion": 3,
-            "step3_selection": sel_info,
-            "step3_paused_hold": step3_paused_hold,
-            "step3_row195_stays_012": step3_row195_stays_012,
-            "step3_row196_seeks_013": step3_row196_seeks_013,
-            "step3_seek_013": step3_seek_ok,
+            "step2_selection": sel_info,
+            "step2_paused_hold": step2_paused_hold,
+            "step2_row195_stays_012": step2_row195_stays_012,
+            "step2_row196_seeks_013": step2_row196_seeks_013,
+            "step2_seek_013": step3_seek_ok,
+            "clip_checks": clip_checks,
+            "all_unclipped": all_unclipped,
             "step4_conclusion": conc_text[:300],
             "step4_grip_card": grip_text[:200],
             "step4_ok": step4_ok,
