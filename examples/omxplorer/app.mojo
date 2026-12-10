@@ -1624,6 +1624,7 @@ struct Main(App):
         """Executes the data/media/query transitions for the current Option B guided tour step."""
         if not self.story.tour_active or not self.starter.has_tour():
             return
+        self.peek.close()
         self.sheet_tab = 0
         self.close_panels()
         self.table_touched = True
@@ -1861,6 +1862,7 @@ struct Main(App):
 
     def exit_tour(mut self):
         """Dismisses the Option B guided tour and leaves all cards, starter links, & tools unlocked in a tidy workspace."""
+        self.peek.close()
         self.story.tour_active = False
         self.tour_seek_pending = -1.0
         self.know_tables()
@@ -4331,7 +4333,7 @@ struct Main(App):
             self.version += 1
             return
         if m == HOLD:  # (a card held still: the peek; let go: it settles back)
-            if event.text == "hold" and not self.ld.busy():
+            if event.text == "hold" and not self.ld.busy() and not self.tour_focused():
                 var cards = self.drop_cards()
                 for c in cards:
                     if c.index == event.number:
@@ -6216,9 +6218,11 @@ struct Main(App):
             card_roles.append("track")
         for _ in range(len(self.docs)):
             card_roles.append("documents")
+        var focused_tour = self.tour_focused()
         var tones = List[Int]()  # (a peek, a drop, or the guided tour's spotlight: mojoui.boardlook)
         for i in range(len(items)):
-            var base_tone = max(self.peek.tone(i), self.ld.tone(i))
+            var peek_tone = BOARD_PLAIN if focused_tour else self.peek.tone(i)
+            var base_tone = max(peek_tone, self.ld.tone(i))
             if base_tone == BOARD_PLAIN and i < len(card_roles):
                 base_tone = self.tour_card_tone(card_roles[i])
                 if base_tone == BOARD_DIM and i == 0 and self.story.focuses(self.starter, "table"):
@@ -6228,21 +6232,22 @@ struct Main(App):
         self.append_tour_overlay(board_w, items, tones, bottom)
         for v in self.ld.views(board_w):  # (what floats over the cards: the column dragged, the panel; the peek's lines and labels)
             items.append(v.copy())
-        for v in self.peek.views(board_w, bottom + 24):
-            items.append(v.copy())
+        if not focused_tour:
+            for v in self.peek.views(board_w, bottom + 24):
+                items.append(v.copy())
+        var hold_msg = NO_MSG if focused_tour else HOLD
         var area: View
         if self.sheet_tab != 0:
             area = self.report_view()
         elif self.free:  # (goal 78: cards anywhere at any size; the page grows right and down, zooms, snaps while dragging)
             area = FreeCanvas(items^, self.card_rects(), board_w, max(bottom, self.board_h()), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
-                              tones=tones^, on_hold=HOLD).fill().grow()
+                              tones=tones^, on_hold=hold_msg).fill().grow()
         else:
             area = Board(items^, board_w, max(bottom, self.board_h()), on_move=MOVE, on_resize=RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
-                         tones=tones, on_hold=HOLD, clips=True).fill().grow()
+                         tones=tones, on_hold=hold_msg, clips=True).fill().grow()
         # The sheet's column takes the room the inspector leaves, the row takes the height the bars leave: sizes
         # come from the window (App.resize), never asked of it, so the window never grows to fit them (goal 25 M2).
         var phone_tour = self.tour_phone()
-        var focused_tour = self.tour_focused()
         var main = (VStack(fx, area^, spacing=BOARD_PAD) if self.sheet_tab == 0 and not focused_tour else VStack(area^, spacing=BOARD_PAD)).padding(BOARD_PAD).grow().align(STRETCH)
         var row = (HStack(main, self.inspector(), spacing=0) if self.inspector_open and not focused_tour else HStack(main, spacing=0)).align(STRETCH)  # (docked, goal 54; no rail, a panel only while one is open: goal 76)
         var tabs: List[Tab] = [Tab(self.sheet_name, "sheet"), Tab(self.report_name, "chart-bar")]

@@ -579,17 +579,21 @@ BOARD_JS = r"""
       const obj = e.target.closest('.object');
       if (!obj || obj.parentElement !== board || e.target.closest('input, textarea, select, button, a, [contenteditable]')) return;
       const x0 = e.clientX, y0 = e.clientY, index = Number(obj.dataset.index);
-      let held = false, done = false;
-      const post = number => htmx.ajax('POST', `/e/${board.dataset.sid}`, { values: { n: Number(board.dataset.node), number,
-        x: index, y: 0, dx: x0, dy: y0, zoom: 1, v: shape() }, swap: 'none', source: window.mojouiLane('board') });
-      const timer = setTimeout(() => { if (!done) { held = true; post(PRESS); } }, HOLD_MS);
+      let held = false, done = false, pressReq = null;
+      const post = number => {
+        const cur = document.querySelector('[data-kind=board]') || board;
+        return htmx.ajax('POST', `/e/${cur.dataset.sid}`, { values: { n: Number(cur.dataset.node), number,
+          x: index, y: 0, dx: x0, dy: y0, zoom: 1, v: shape() }, swap: 'none', source: window.mojouiLane('board') });
+      };
+      const timer = setTimeout(() => { if (!done) { held = true; pressReq = Promise.resolve(post(PRESS)).catch(() => {}); } }, HOLD_MS);
       const move = ev => { if (!held && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 8) finish(null); };
       const finish = ev => {
+        if (done) return;
         done = true; clearTimeout(timer);
-        window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', finish, true); window.removeEventListener('pointercancel', finish, true);
-        if (held && ev) post(RELEASE);
+        window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', finish, true); window.removeEventListener('pointercancel', finish, true); window.removeEventListener('blur', finish, true);
+        if (held && ev) Promise.resolve(pressReq).finally(() => setTimeout(() => post(RELEASE), 0));
       };
-      window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', finish, true); window.addEventListener('pointercancel', finish, true);
+      window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', finish, true); window.addEventListener('pointercancel', finish, true); window.addEventListener('blur', finish, true);
     }, true);
   }
   function attach(board) {

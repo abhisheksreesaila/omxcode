@@ -626,6 +626,7 @@ struct DataGrid(Copyable, Movable):
                 return GRID_REDRAW
             return GRID_NONE
         if event.number == PRESS:
+            self.dragging = False
             self.editing = False
             self.typed = ""
             self.typing = False
@@ -686,6 +687,11 @@ struct DataGrid(Copyable, Movable):
             self.redraw()
             return result
         if event.number == DOUBLE:
+            self.dragging = False
+            self.press_col = -1
+            self.drag_col = -1
+            self.bar_drag = False
+            self.resize_col = -1
             if event.y < head:  # a header: fit the column to what's in it
                 var c = self.header_hit(event.x, event.y, src)
                 if c < 0:
@@ -706,6 +712,7 @@ struct DataGrid(Copyable, Movable):
             self.editing = True
             return GRID_EDIT
         if event.number == TAP:
+            self.dragging = False
             self.press_col = -1
             self.drag_col = -1
             if self.resize_col >= 0:  # a click on an edge without a drag: nothing to resize

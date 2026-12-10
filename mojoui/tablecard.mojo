@@ -203,6 +203,7 @@ struct TableCard(Movable):
         var keep_col = self.grid.cur_col if self.grid.cur_col >= 0 else c
         if best >= 0 and self.grid.cur_row != best:
             self.grid.select(best, keep_col)
+            self.grid.ring = List[Float64]()  # snap selection ring directly to the playhead row (no 15 Hz spring lag)
             self.grid.reveal_cell(best, keep_col, self.sheet)
         return best
 
