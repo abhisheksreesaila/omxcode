@@ -132,7 +132,7 @@ from mojoui.telemetrychart import TelemetryChart
 from mojoui.mapview import MapMark, MARK_PLACE, MARK_FINDING
 from mojoui.inspection_tables import is_places, read_places, compare_job, flight_plan, place_marks
 from mojoui.vision_presets import DRONE_MATCH_M
-from mojoui.player import SCRUB as PLAYER_SCRUB, VIDEO as PLAYER_VIDEO, Mark
+from mojoui.player import PAUSE as PLAYER_PAUSE, SCRUB as PLAYER_SCRUB, VIDEO as PLAYER_VIDEO, Mark
 from mojoui.view import SET_TO
 from mojoui.timeseries import TimeSeries
 from mojoui.videotable import VideoTable
@@ -977,7 +977,7 @@ struct Main(App):
             changed = True
         if self.sync_time_tables():
             changed = True
-        if changed and self.story.tour_active:
+        if len(self.media.opened) > 0 and self.story.tour_active:
             self.tour_layout()
         return changed
 
@@ -995,7 +995,7 @@ struct Main(App):
                 return True
         return False
 
-    def sync_time_tables(mut self, force: Bool = False) -> Bool:
+    def sync_time_tables(mut self, force: Bool = False, reveal: Bool = False) -> Bool:
         """Selects & scrolls the nearest timestamp row in any TableCard linked via LINK_TIME to an open video card.
         By default (`force=False`), skips playing videos so continuous playback does not churn large telemetry tables;
         pass `force=True` on an explicit scrub so the highlighted row follows immediately."""
@@ -1006,7 +1006,7 @@ struct Main(App):
                     continue
                 var t = self.media.cards[v].player.value().state.t()
                 var follows = self.links.follow(Selection.at_time(self.media.cards[v].title(), t))
-                if self.tables.follow_time(follows) > 0:
+                if self.tables.follow_time(follows, reveal=reveal) > 0:
                     moved = True
         return moved
 
@@ -1656,7 +1656,7 @@ struct Main(App):
                 var lc = self.starter.steps[idx].links[l_idx]
                 self.ensure_link(lc)
             self.resolve_links()
-            self.tour_layout()
+            self.tour_layout(reveal=True)
             return
 
         # Remove conclusion result table if navigating back from Step 4
@@ -1671,7 +1671,7 @@ struct Main(App):
             for v in range(len(self.media)):
                 if self.media.cards[v].player:
                     self.media.cards[v].player.value().state.pause()
-            self.tour_layout()
+            self.tour_layout(reveal=True)
             return
 
         # Single-run media + telemetry steps (Step 1: inspect F00118; Step 2: freeze at 12.73s & highlight row 192)
@@ -1712,9 +1712,9 @@ struct Main(App):
                 if self.media.cards[v].player and not self.media.cards[v].player.value().state.playing:
                     self.media.cards[v].player.value().seek(0.0)
                     self.media.cards[v].player.value().state.play()
-        self.tour_layout()
+        self.tour_layout(reveal=True)
 
-    def tour_layout(mut self):
+    def tour_layout(mut self, reveal: Bool = False):
         """Places active cards cleanly inside [pad, board_w - pad] so every spotlighted card + Option B callout fits
         above the fold with zero horizontal clipping at 1920x1080, 1440x900, 1280x800, and 390x844."""
         if not self.story.tour_active or not self.starter.has_tour() or self.screen != SHEET:
@@ -1819,7 +1819,7 @@ struct Main(App):
                         var mw = self.tables.cards[t].grid.min_widths[c] if c < len(self.tables.cards[t].grid.min_widths) else phone_floors[c]
                         self.tables.cards[t].grid.set_width(c, max(phone_floors[c], mw))
                 self.tables.cards[t].grid.size = (Float64(max(w - 28, 120)), Float64(th_card - 64))
-                if self.tables.cards[t].grid.cur_row >= 0:
+                if reveal and self.tables.cards[t].grid.cur_row >= 0:
                     self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, 0, self.tables.cards[t].sheet)
             self.table_x = pad
             self.table_y = ty + th_card + 12
@@ -1854,9 +1854,11 @@ struct Main(App):
                     # Keep every telemetry header + type badge fully readable (never narrower than DataGrid.min_widths)
                     for c in range(5):
                         var mw = self.tables.cards[t].grid.min_widths[c] if c < len(self.tables.cards[t].grid.min_widths) else 88.0
-                        self.tables.cards[t].grid.set_width(c, max(mw + 2.0, 72.0 if c == 0 else 88.0))
+                        var nw = max(mw + 2.0, 72.0 if c == 0 else 88.0)
+                        if c >= len(self.tables.cards[t].grid.widths) or abs(self.tables.cards[t].grid.widths[c] - nw) > 0.5:
+                            self.tables.cards[t].grid.set_width(c, nw)
                 self.tables.cards[t].grid.size = (Float64(max(tw - 28, 160)), Float64(max(vh - 68, 80)))
-                if self.tables.cards[t].grid.cur_row >= 0:
+                if reveal and self.tables.cards[t].grid.cur_row >= 0:
                     self.tables.cards[t].grid.reveal_cell(self.tables.cards[t].grid.cur_row, self.tables.cards[t].grid.cur_col, self.tables.cards[t].sheet)
             var park_y = pad + vh + 12 + callout_h + 24
             self.table_x = pad
@@ -1864,7 +1866,7 @@ struct Main(App):
             self.table_w = w
             self.table_h_set = 220
             self.grid.size = (Float64(w), Float64(max(220 - HEADER_H, 56)))
-            if self.grid.cur_row >= 0:
+            if reveal and self.grid.cur_row >= 0:
                 self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
         self.fb.seen = self.card_tags()
 
@@ -2362,6 +2364,8 @@ struct Main(App):
                     var fps = self.media.cards[v].player.value().state.fps
                     if r.frame >= 0 and fps > 0:  # (the row's own frame, not its time rounded to text: mid-frame, so it lands on it)
                         at = (Float64(r.frame) + 0.5) / fps
+                    elif fps > 0:  # round truncated decimal timestamps (e.g. 0.13333 at 15 fps) to nearest frame
+                        at = r.time + 0.5 / fps
                     self.media.cards[v].player.value().seek(at)
                     said.append(self.media.cards[v].title() + " at " + fixed(r.time, 2) + " s")
                 if self.trace:
@@ -3059,8 +3063,8 @@ struct Main(App):
                 self.know_tables()
                 self.resolve_links()
                 _ = self.apply_pending_tour_seek()
-                _ = self.sync_time_tables()
-                self.tour_layout()
+                _ = self.sync_time_tables(reveal=True)
+                self.tour_layout(reveal=True)
         except e:
             self.query_said = String(e)
         self.version += 1
@@ -4435,9 +4439,12 @@ struct Main(App):
                     or (which == CARD_LANE and (event.number == PRESS or event.number == PAN or event.number == TAP))
                     or (which == PLAYER_VIDEO and event.number == KEY and (event.text == "ArrowLeft" or event.text == "ArrowRight"))
                 )
-                _ = self.sync_time_tables(force=scrubbed)
-                if self.story.tour_active:
-                    self.tour_layout()
+                var toggled_pause = (
+                    which == PLAYER_PAUSE
+                    or (which == PLAYER_VIDEO and event.number == TAP)
+                    or (which == PLAYER_SCRUB and event.number == KEY and event.text == " ")
+                )
+                _ = self.sync_time_tables(force=scrubbed, reveal=scrubbed or toggled_pause)
                 self.version += 1
             return
         var dk = self.docs_of(m)
@@ -6212,7 +6219,7 @@ struct Main(App):
         for p in self.grid.plays:
             if p != "":
                 plays = True
-        var sheet_grid = Canvas(0, self.version + self.grid.version, on_gesture=GRID, keys=True, hover=plays).fill().height(th - HEADER_H).tag("grid")
+        var sheet_grid = Canvas(0, self.version + self.grid.version, on_gesture=GRID, keys=True, scroll_pans=True, hover=plays).fill().height(th - HEADER_H).tag("grid")
         if plays:
             sheet_grid = sheet_grid^.cursor("pointer" if self.grid.hover_link(self.frame) else "").tooltip(self.grid.hover_tip(self.frame))
         items.append(VStack(head, sheet_grid^.settable("row", 1, Float64(max(self.frame.rows(), 1))).label("Table " + self.sheet_name + ", " + grouped(self.frame.rows()) + " rows"), spacing=8)

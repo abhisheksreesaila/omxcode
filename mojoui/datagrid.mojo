@@ -13,7 +13,7 @@
 
 from mojoui.graphemes import without_last
 from mojoui.app import Event
-from mojoui.view import View, TextField, TAP, PAN, ZOOM, PRESS, RELEASE, DOUBLE, KEY, SHIFT, CTRL, ALT, HOVER
+from mojoui.view import View, TextField, TAP, PAN, ZOOM, WHEEL, PRESS, RELEASE, DOUBLE, KEY, SHIFT, CTRL, ALT, HOVER
 from mojoui.canvas import Surface
 from mojoui.scene import Painter, SurfacePainter, Scene
 from mojoui.text import Font, MONO, RIGHT, CENTRE, LEFT, REGULAR
@@ -476,8 +476,13 @@ struct DataGrid(Copyable, Movable):
         self.redraw()
 
     def scroll_rows[S: GridSource](mut self, rows: Int, src: S):
-        self.top = max(0, min(self.top + rows, max(self.shown_count(src) - 5, 0)))
-        self.redraw()
+        var shown = self.shown_count(src)
+        var vis = min(self.rows_in(self.size[1]), shown)
+        var limit = max(shown - max(vis, 1), 0)
+        var next_top = max(0, min(self.top + rows, limit))
+        if next_top != self.top:
+            self.top = next_top
+            self.redraw()
 
     def scroll_to_thumb[S: GridSource](mut self, thumb_top: Float64, src: S):
         var h = self.size[1]
@@ -499,6 +504,8 @@ struct DataGrid(Copyable, Movable):
 
     def reveal_cell[S: GridSource](mut self, row: Int, col: Int, src: S):
         """Scrolls so the cell is fully on screen (rows and columns)."""
+        var prev_top = self.top
+        var prev_left = self.left
         if self.screen_line(row, src) < 0:
             var i = 0
             var shown = self.shown_count(src)
@@ -508,7 +515,9 @@ struct DataGrid(Copyable, Movable):
                         i = k
             else:
                 i = row
-            self.top = max(0, min(i - self.rows_in(self.size[1]) // 2, max(shown - 1, 0)))
+            var vis = min(self.rows_in(self.size[1]), shown)
+            var limit = max(shown - max(vis, 1), 0)
+            self.top = max(0, min(i - max(vis, 1) // 2, limit))
         var x = self.col_left(col, src)
         var w = self.col_width(col, src)
         var room = self.size[0] - GRID_BAR_W
@@ -517,7 +526,8 @@ struct DataGrid(Copyable, Movable):
         elif x + w > room:
             self.left += min(x + w - room, x - GRID_GUTTER)
         self.left = max(self.left, 0.0)
-        self.redraw()
+        if self.top != prev_top or self.left != prev_left:
+            self.redraw()
 
     def set_width(mut self, c: Int, w: Float64):
         while len(self.widths) <= c:
@@ -762,9 +772,33 @@ struct DataGrid(Copyable, Movable):
                 if rows != 0:
                     self.scroll_rows(rows, src)
             return GRID_REDRAW
+        if event.number == WHEEL:
+            var moved = False
+            if event.dx != 0:
+                var prev_left = self.left
+                self.scroll_sideways(event.dx, src)
+                if self.left != prev_left:
+                    moved = True
+            if event.dy != 0:
+                self.pan -= event.dy / GRID_ROW_H
+                var rows = Int(self.pan)
+                self.pan -= Float64(rows)
+                if rows != 0:
+                    var prev_top = self.top
+                    self.scroll_rows(rows, src)
+                    if self.top != prev_top:
+                        moved = True
+            return GRID_REDRAW if moved else GRID_NONE
         if event.number == ZOOM and event.zoom > 0:
-            self.scroll_rows(Int(-log2(event.zoom) * 12.0), src)
-            return GRID_REDRAW
+            self.pan += -log2(event.zoom) * 12.0
+            var rows = Int(self.pan)
+            self.pan -= Float64(rows)
+            if rows != 0:
+                var prev_top = self.top
+                self.scroll_rows(rows, src)
+                if self.top != prev_top:
+                    return GRID_REDRAW
+            return GRID_NONE
         if event.number == KEY:
             return self.key(event.text, Int(event.dx), src)
         return GRID_NONE

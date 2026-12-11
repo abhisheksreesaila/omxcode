@@ -168,7 +168,7 @@ struct TableCard(Movable):
         self._mono_col = c
         return True
 
-    def select_at_time(mut self, column: String, time: Float64) -> Int:
+    def select_at_time(mut self, column: String, time: Float64, reveal: Bool = False) -> Int:
         """Selects and reveals the alive row whose `column` is nearest `time` (0-based row, else -1). Never interrupts an
         in-progress edit or block drag, uses O(log N) binary search once `column` is verified non-decreasing, and never sets
         `TableCards.selected` so playhead updates stay non-reentrant."""
@@ -204,6 +204,8 @@ struct TableCard(Movable):
         if best >= 0 and self.grid.cur_row != best:
             self.grid.select(best, keep_col)
             self.grid.ring = List[Float64]()  # snap selection ring directly to the playhead row (no 15 Hz spring lag)
+            self.grid.reveal_cell(best, keep_col, self.sheet)
+        elif best >= 0 and reveal:
             self.grid.reveal_cell(best, keep_col, self.sheet)
         return best
 
@@ -336,7 +338,7 @@ struct TableCards(Movable, Sized):
     def owns(self, message: Int) -> Bool:
         return self.msg_base <= message < self.msg_base + self.most * TABLE_MESSAGES
 
-    def follow_time(mut self, follows: List[Follow]) -> Int:
+    def follow_time(mut self, follows: List[Follow], reveal: Bool = False) -> Int:
         """Applies every `LINK_TIME` follow to its table card (`select_at_time`); how many cards moved to a new row."""
         var moved = 0
         for f in follows:
@@ -347,7 +349,7 @@ struct TableCards(Movable, Sized):
                 k = self.find(f.card)
             if k >= 0:
                 var prev = self.cards[k].grid.cur_row
-                var now = self.cards[k].select_at_time(f.column, f.time)
+                var now = self.cards[k].select_at_time(f.column, f.time, reveal=reveal)
                 if now >= 0 and now != prev:
                     moved += 1
         return moved
@@ -500,7 +502,7 @@ struct TableCards(Movable, Sized):
         for p in c.grid.plays:
             if p != "":
                 plays = True
-        var grid = Canvas(self.canvas(k), version + c.grid.version, on_gesture=self.msg(k) + TC_GRID, keys=True, hover=plays).fill().grow().tag("table-" + name.replace("_", "-"))
+        var grid = Canvas(self.canvas(k), version + c.grid.version, on_gesture=self.msg(k) + TC_GRID, keys=True, scroll_pans=True, hover=plays).fill().grow().tag("table-" + name.replace("_", "-"))
         if plays:
             grid = grid^.cursor("pointer" if c.grid.hover_link(c.sheet) else "").tooltip(c.grid.hover_tip(c.sheet))
         grid = grid^.label("Table " + c.name + ", " + c.facts())  # (a drawn grid: its name for a screen reader)
