@@ -108,11 +108,15 @@ struct MediaCard(Movable):
     var lane_w: Float64  # the lane's width in points (its last draw: a tap on it seeks)
     var name: String  # what the card is called when it isn't its file's name ("episode": a card whose file follows a row)
     var announced: Bool  # its opening's end (ready, or a problem) went out in MediaCards.opened
+    var empty: String  # non-empty when a row-linked card has no video for the selected row (keeps its board slot)
+    var empty_hint: String  # secondary guidance shown under `empty`
 
     def __init__(out self, path: String, slot: Int, msg: Int, canvas: Int, x: Int, y: Int, w: Int) raises:
         self.path = path
         self.announced = False
         self.name = ""
+        self.empty = ""
+        self.empty_hint = ""
         self.actions = List[CardAction]()
         self.status = ""
         self.progress = -1
@@ -179,6 +183,8 @@ struct MediaCard(Movable):
 
     def facts(self) -> String:
         """What it is, in a few words: "0:29 · 1280×720", or "1280×720 PNG"."""
+        if self.empty != "":
+            return "no clip"
         if self.problem() != "":
             return "can't be opened"
         if self.name != "" and self.ready():
@@ -239,16 +245,35 @@ struct MediaCards(Movable, Sized):
         a video that follows a selected row), else a new card at (x, y). Its index."""
         for k in range(len(self.cards)):
             if self.cards[k].name == name:
-                if self.cards[k].path != path:
+                if self.cards[k].path != path or self.cards[k].empty != "":
                     ref c = self.cards[k]
                     var fresh = MediaCard(path, c.slot, self.msg_base + c.slot * CARD_MESSAGES, self.canvas_base + c.slot * CARD_CANVASES, c.x, c.y, c.w)
                     fresh.name = name
                     fresh.actions = c.actions.copy()
+                    if c.h > 0:
+                        fresh.h = c.h
                     self.cards[k] = fresh^
                 return k
         var k = self.add(path, x, y, width)
         self.cards[k].name = name
         return k
+
+    def set_empty(mut self, k: Int, headline: String, hint: String = ""):
+        """Clears card k's media while keeping its card and board position intact until another row supplies a clip."""
+        if 0 <= k < len(self.cards):
+            ref c = self.cards[k]
+            if c.player:
+                c.player.value().state.pause()
+            c.player = None
+            c.picture = None
+            c.path = ""
+            c.lane = None
+            c.lane_w = 0
+            c.status = ""
+            c.progress = -1
+            c.announced = True
+            c.empty = headline
+            c.empty_hint = hint
 
     def remove(mut self, k: Int):
         if 0 <= k < len(self.cards):
@@ -292,7 +317,7 @@ struct MediaCards(Movable, Sized):
         """The videos on the page, oldest first (a log looks for its video among them: trackcard.video_for_log)."""
         var out = List[String]()
         for k in range(len(self.cards)):
-            if self.cards[k].kind == OBJ_VIDEO:
+            if self.cards[k].kind == OBJ_VIDEO and self.cards[k].path != "":
                 out.append(self.cards[k].path)
         return out^
 
@@ -403,6 +428,8 @@ struct MediaCards(Movable, Sized):
         if k < 0:
             return ""
         ref c = self.cards[k]
+        if c.empty != "":
+            return c.title() + ": " + c.empty
         if c.player:
             return c.title() + ": " + c.player.value().describe()
         return c.title() + ": a picture, " + c.facts()
@@ -418,6 +445,8 @@ struct MediaCards(Movable, Sized):
             parts.append(Text(c.status + (" · " + String(c.progress) + "%" if c.progress >= 0 else String("")), CAPTION).tag("media-status"))
             if c.progress >= 0:
                 parts.append(ProgressBar(c.progress).width(96).label(c.status + " " + c.title()))
+        elif c.empty != "":
+            parts.append(Text(c.facts(), CAPTION))
         else:
             for i in range(min(len(c.actions), MAX_ACTIONS)):
                 ref a = c.actions[i]
@@ -429,6 +458,15 @@ struct MediaCards(Movable, Sized):
         var body: View
         if c.problem() != "":
             body = VStack(Text("Couldn't open " + c.title(), HEADLINE), Text(c.problem(), CAPTION), spacing=4).grow().fill().tag("media-problem")
+        elif c.empty != "":
+            var hint = c.empty_hint if c.empty_hint != "" else String("Select a row with a video file to play it here.")
+            body = VStack(
+                Spacer(),
+                Text(c.empty, HEADLINE),
+                Text(hint, CAPTION),
+                Spacer(),
+                spacing=6,
+            ).align(CENTER).grow().fill().tag("media-empty")
         elif c.player:
             body = c.player.value().view(0)
             if c.lane:  # (a log linked by time: its measure under the video, the playhead its cursor)

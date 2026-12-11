@@ -1407,10 +1407,10 @@ struct Main(App):
             var log = String("")
             var offset = l.offset  # (the log's t = the video's t + offset)
             for k in range(len(self.media)):
-                if self.media.cards[k].kind == OBJ_VIDEO and self.media.cards[k].title() == l.a.card:
+                if self.media.cards[k].kind == OBJ_VIDEO and self.media.cards[k].player and self.media.cards[k].title() == l.a.card:
                     v = k
                     log = l.b.card
-                elif self.media.cards[k].kind == OBJ_VIDEO and self.media.cards[k].title() == l.b.card:
+                elif self.media.cards[k].kind == OBJ_VIDEO and self.media.cards[k].player and self.media.cards[k].title() == l.b.card:
                     v = k
                     log = l.a.card
                     offset = -l.offset
@@ -1652,6 +1652,10 @@ struct Main(App):
             var cq = self.starter.steps[idx].question
             if cq != "" and self.tables.find(cq) < 0:
                 self.run_question(self.starter.question_index(cq))
+            for l_idx in range(len(self.starter.steps[idx].links)):
+                var lc = self.starter.steps[idx].links[l_idx]
+                self.ensure_link(lc)
+            self.resolve_links()
             self.tour_layout()
             return
 
@@ -1875,6 +1879,10 @@ struct Main(App):
             var tc = self.starter.links[i]
             if doc_prefix == "" or tc.find(doc_prefix) < 0 or len(self.docs) > 0:
                 self.ensure_link(tc)
+        for s_idx in range(len(self.starter.steps)):
+            for l_idx in range(len(self.starter.steps[s_idx].links)):
+                var lc = self.starter.steps[s_idx].links[l_idx]
+                self.ensure_link(lc)
         self.resolve_links()
         if len(self.media) == 0:
             self.story_hero()
@@ -2178,12 +2186,24 @@ struct Main(App):
         var path = self.near_file(f.value, sel.table)
         if play_kind(path, f.card) == PLAY_AUDIO and file_exists(path):  # (♪ cells: no audio player in mojoui yet, so it says so)
             return file_name(path) + " is audio: playing audio isn't built yet"
-        if not is_video_file(path) or not file_exists(path):
-            return ""
         var at = -1
         for v in range(len(self.media)):
             if self.media.cards[v].title() == f.card:
                 at = v
+        if not is_video_file(path) or not file_exists(path):
+            if at >= 0 and is_video_file(path):
+                var row_id = sel.cells[0] if len(sel.cells) > 0 and sel.cells[0] != "" else file_name(path)
+                var gone = self.media.cards[at].path
+                self.media.set_empty(
+                    at,
+                    "Clip not bundled for " + row_id,
+                    file_name(path) + " isn't on disk here — select another row with an available clip.",
+                )
+                for j in range(len(self.tracks)):
+                    if self.tracks.cards[j].video == gone and gone != "":
+                        self.tracks.cards[j].video = ""
+                return "no local clip for " + row_id
+            return ""
         var old = self.media.cards[at].path if at >= 0 else String("")
         try:
             var vw = min(MEDIA_W, self.sheet_width() * 2 // 5)  # (a new card: a row of its own, the log's lanes beside it)
@@ -2195,6 +2215,8 @@ struct Main(App):
             for j in range(len(self.tracks)):  # (a log in step with the old file: in step with the new one)
                 if self.tracks.cards[j].video == old and old != "":
                     self.tracks.cards[j].video = path
+            if old != path:
+                self.sync_lanes()
             if self.media.cards[v].player and old != path:
                 self.media.cards[v].player.value().state.play()
             if self.trace:
@@ -2296,12 +2318,17 @@ struct Main(App):
             if (mine.card == sel.card or mine.table_name() == sel.table) and sel.value_of(mine.column) == "":
                 for v in range(len(self.media)):
                     if self.media.cards[v].title() == card:
+                        var row_id = sel.cells[0] if len(sel.cells) > 0 and sel.cells[0] != "" else String("this row")
                         var gone = self.media.cards[v].path
-                        self.media.remove(v)
+                        self.media.set_empty(
+                            v,
+                            "No video clip for " + row_id,
+                            "Select a row with a video file in the " + mine.column + " column to play it here.",
+                        )
                         for j in range(len(self.tracks)):
-                            if self.tracks.cards[j].video == gone:
+                            if self.tracks.cards[j].video == gone and gone != "":
                                 self.tracks.cards[j].video = ""
-                        said.append("no video for this row")
+                        said.append("no video for " + row_id)
                         break
         var handled = List[Bool]()
         for ref f in follows:  # (files first: a log's slice then runs with the video it opened)
@@ -2448,7 +2475,7 @@ struct Main(App):
                         frame_no = -1
                 for v in range(len(self.media)):
                     var vt = self.video_table(v)
-                    if self.media.cards[v].kind != OBJ_VIDEO or not (self.media.cards[v].title() == f.card or (vt != "" and vt == f.table)):
+                    if self.media.cards[v].kind != OBJ_VIDEO or self.media.cards[v].path == "" or not (self.media.cards[v].title() == f.card or (vt != "" and vt == f.table)):
                         continue
                     var r = self.video_rows(v, f.column).react(f)
                     if r.action == REACT_SEEK and r.time < 1e299 and frame_t < 0:
