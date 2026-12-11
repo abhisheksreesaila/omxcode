@@ -119,7 +119,7 @@ from mojoui.robotsearch import RobotSearch, ROBOT_MSGS
 from mojoui.video import VideoSource
 from mojoui.learn import LearnPanel, LP_ADD, LP_LEARN, LP_PICK, LP_ROWS, with_label_column, learn_sheet, label_rows
 from mojoui.draw import rect as draw_rect, with_alpha
-from mojoui.mediacard import MediaCards, CardAction, OBJ_VIDEO, OBJ_IMAGE, VIDEO_TYPES, IMAGE_TYPES, is_media_file, is_video_file
+from mojoui.mediacard import MediaCards, CardAction, CARD_MESSAGES, CARD_LANE, OBJ_VIDEO, OBJ_IMAGE, VIDEO_TYPES, IMAGE_TYPES, is_media_file, is_video_file
 from mojoui.tablecard import TableCards, sql_name, ACTION_MIN_W, TC_GRID
 from mojoui.videocard import VideoWork
 from mojoui.videojobs import expect_analysis, Analyzed, Reel, analyze_job, reel_job, analyzer_names, analyzer_note, analyzer_rows, marks_of, flag_frames, segments_of, flag_columns, matching_column, lookup, codes_of
@@ -132,7 +132,7 @@ from mojoui.telemetrychart import TelemetryChart
 from mojoui.mapview import MapMark, MARK_PLACE, MARK_FINDING
 from mojoui.inspection_tables import is_places, read_places, compare_job, flight_plan, place_marks
 from mojoui.vision_presets import DRONE_MATCH_M
-from mojoui.player import SCRUB as PLAYER_SCRUB, Mark
+from mojoui.player import SCRUB as PLAYER_SCRUB, VIDEO as PLAYER_VIDEO, Mark
 from mojoui.view import SET_TO
 from mojoui.timeseries import TimeSeries
 from mojoui.videotable import VideoTable
@@ -995,11 +995,15 @@ struct Main(App):
                 return True
         return False
 
-    def sync_time_tables(mut self) -> Bool:
-        """Selects & scrolls the nearest timestamp row in any TableCard linked via LINK_TIME to an open video card."""
+    def sync_time_tables(mut self, force: Bool = False) -> Bool:
+        """Selects & scrolls the nearest timestamp row in any TableCard linked via LINK_TIME to an open video card.
+        By default (`force=False`), skips playing videos so continuous playback does not churn large telemetry tables;
+        pass `force=True` on an explicit scrub so the highlighted row follows immediately."""
         var moved = False
         for v in range(len(self.media)):
             if self.media.cards[v].kind == OBJ_VIDEO and self.media.cards[v].player and self.media.cards[v].ready():
+                if not force and self.media.cards[v].player.value().state.playing:
+                    continue
                 var t = self.media.cards[v].player.value().state.t()
                 var follows = self.links.follow(Selection.at_time(self.media.cards[v].title(), t))
                 if self.tables.follow_time(follows) > 0:
@@ -4377,6 +4381,7 @@ struct Main(App):
             if self.tracks.seek_card >= 0:
                 var video = self.tracks.cards[self.tracks.seek_card].video
                 self.seek_video(video, self.tracks.seek_to)
+                _ = self.sync_time_tables(force=True)
             self.version += 1
             return
         if self.media.update(event):  # (a video card's play, pause, seek and frames; a card's close; its actions)
@@ -4397,7 +4402,13 @@ struct Main(App):
             elif self.media.acted == ACT_EDIT:
                 self.open_editor(self.media.acted_card)
             else:
-                _ = self.sync_time_tables()
+                var which = (event.message - self.media.msg_base) % CARD_MESSAGES
+                var scrubbed = (
+                    (which == PLAYER_SCRUB and (event.number != KEY or event.text != " "))
+                    or (which == CARD_LANE and (event.number == PRESS or event.number == PAN or event.number == TAP))
+                    or (which == PLAYER_VIDEO and event.number == KEY and (event.text == "ArrowLeft" or event.text == "ArrowRight"))
+                )
+                _ = self.sync_time_tables(force=scrubbed)
                 if self.story.tour_active:
                     self.tour_layout()
                 self.version += 1
