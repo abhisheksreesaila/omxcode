@@ -3,9 +3,9 @@
  "machine": "Apple M4, macOS 27.2.1, Bhoomijas-MacBook-Pro",
  "host": "AppKit (mojoui/hosts/appkit.mojo), native arm64 build on the Mac",
  "agent": "scripts/agui_agent.py on this box, reached from the Mac through ssh -R",
- "source_hash": "5c3edb0d92c8134a",
+ "source_hash": "373016632be3e438",
  "rerun": "pixi run python docs/goals/106/mac.py",
- "when": "2026-12-09 03:51:17",
+ "when": "2026-12-11 01:33:53",
  "apps": {
   "agentstart": {
    "card": true,
@@ -25,13 +25,13 @@
    "card_words_missing": [],
    "runs": 1,
    "shot": "c2-mac-agentstart.png",
-   "report": "build/mac-ssh/agentstart-20261209-034632",
+   "report": "build/mac-ssh/agentstart-20261211-012854",
    "shot_rects": "c2-mac-agentstart-rects.png"
   },
   "agentcustom": {
    "composed": true,
    "drawn": true,
-   "gauge_ink_share": 0.0209,
+   "gauge_ink_share": 0.0211,
    "components": {
     "PriceTag": "composed",
     "Gauge": "drawn"
@@ -62,7 +62,7 @@
    "runs": 1,
    "shot": "c2-mac-agentcustom.png",
    "shot_rects": "c2-mac-agentcustom-rects.png",
-   "report": "build/mac-ssh/agentcustom-20261209-034740"
+   "report": "build/mac-ssh/agentcustom-20261211-013003"
   },
   "agenta2ui": {
    "bound_text_changed": true,
@@ -76,7 +76,7 @@
      "name": "pay_bill",
      "surfaceId": "gallery-account-balance",
      "sourceComponentId": "pay_btn",
-     "timestamp": "2026-12-09T11:50:00.339Z",
+     "timestamp": "2026-12-11T09:32:33.954Z",
      "context": {}
     }
    },
@@ -217,33 +217,33 @@
    "shot": "c2-mac-agenta2ui.png",
    "shot_after_update": "c2-mac-agenta2ui-after.png",
    "shot_rects": "c2-mac-agenta2ui-rects.png",
-   "report": "build/mac-ssh/agenta2ui-20261209-034846"
+   "report": "build/mac-ssh/agenta2ui-20261211-013119"
   },
   "threads": {
    "same_transcript": true,
    "problems": [],
    "before": {
     "threads": [
-     "t45386305add782",
-     "t4538408b727601"
+     "t4e92f902145c82",
+     "t4e92d696062181"
     ],
     "transcript": "Budget for three days in Lisbon | Here is your budget, with the app's own components. | Lisbon, three days | Your passes and how much of the budget they use. | Lisbon tram pass | €6.40 | 24 hours, every tram and bus | Budget used | 72%",
-    "report": "build/mac-ssh/agentcustom-20261209-035008"
+    "report": "build/mac-ssh/agentcustom-20261211-013243"
    },
    "after_restart": {
     "threads": [
-     "t45386305add782",
-     "t4538408b727601"
+     "t4e92f902145c82",
+     "t4e92d696062181"
     ],
     "transcript": "Budget for three days in Lisbon | Here is your budget, with the app's own components. | Lisbon, three days | Your passes and how much of the budget they use. | Lisbon tram pass | €6.40 | 24 hours, every tram and bus | Budget used | 72%",
-    "other_thread": "Hello there | Hello! This is thread t4538408b727601; ask me for a budget.",
-    "report": "build/mac-ssh/agentcustom-20261209-035053"
+    "other_thread": "Hello there | Hello! This is thread t4e92d696062181; ask me for a budget.",
+    "report": "build/mac-ssh/agentcustom-20261211-013328"
    },
    "relaunched": "two mac-ssh runs: the app quit after the first (its closing() saves), a new process for the second",
-   "data_folder": "{data}/g106-threads-1796817008",
+   "data_folder": "{data}/g106-threads-1796981562",
    "run_thread_ids": [
-    "t4538408b727601",
-    "t45386305add782"
+    "t4e92d696062181",
+    "t4e92f902145c82"
    ],
    "runs": 2,
    "own_rects_pt": {

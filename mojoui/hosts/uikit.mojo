@@ -1822,7 +1822,7 @@ struct UIKitHost[A: App](Movable):
                 for j in range(msg(buttons, "count")):
                     set_radio(msg(buttons, "objectAtIndex:", j), j == p.number)
             elif p.op == SET_TEXT:
-                if node.kind == TEXT:
+                if node.kind == TEXT or node.kind == PARAGRAPH:
                     _ = msg(w, "setText:", ns_string(p.text))
                     if self.skinned and not self.look.is_none() and w != 0:  # (its role's type again: a kern lives in the attributed text)
                         self.style_label(w, p.node, node.style)

@@ -71,6 +71,9 @@ struct Host(Copyable, Movable):
             ref b = v.nodes[p.node]
             if p.op == SET_TEXT:
                 self.all[w].n.text = p.text
+                if b.kind == PARAGRAPH:
+                    self.all[w].n.options = b.options.copy()
+                    self.all[w].n.value = b.value
             elif p.op == SET_MSG:
                 self.all[w].n.msg = p.number
             elif p.op == SET_VALUE:

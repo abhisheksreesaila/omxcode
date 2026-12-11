@@ -2128,7 +2128,16 @@ struct GenUi[H: Hub = NoData](Movable):
             var parts = List[View]()
             if self.json.get(n, "label") >= 0:
                 parts.append(Text(self.str(n, "label"), style=CAPTION))
-            parts.append(SparklineView(self.canvas(n), v + self.stamp(n), 64))
+            var sv = v + self.stamp(n)
+            if self.json.get(n, "bind") >= 0:
+                var bn = state.find(self.str(n, "bind"))
+                if bn >= 0 and state.kinds[bn] == J_ARRAY:
+                    var h = UInt64(14695981039346656037)
+                    for c in state.kids[bn]:
+                        if state.kinds[c] == J_NUMBER:
+                            h = (h ^ UInt64(hash(state.texts[c]))) * UInt64(1099511628211)
+                    sv += Int(h % UInt64(1_000_000_007))
+            parts.append(SparklineView(self.canvas(n), sv, 64))
             return VStack(parts^, spacing=SPACE_S).align(START).fill()
         if comp == "KpiView":
             return self.kpi_of(n).view(self.canvas(n), v + self.stamp(n))

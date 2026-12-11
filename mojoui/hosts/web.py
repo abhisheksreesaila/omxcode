@@ -265,6 +265,7 @@ MENU_JS = r"""
       for (const f of fns) try { f(); } catch (e) { console.error(e); } }, 0); });  // (one failing hook doesn't skip the rest)
   // Scroll(pinned): stays at its end as its content grows, unless scrolled up to read (back at the end, it follows again)
   const pin = () => document.querySelectorAll('.scroll[data-pin="1"]').forEach(e => { if (e.dataset.follow !== '0') e.scrollTop = e.scrollHeight; });
+  window.mojouiPinScroll = pin;
   document.addEventListener('scroll', e => { const t = e.target;
     if (t && t.dataset && t.dataset.pin === '1') t.dataset.follow = t.scrollHeight - t.scrollTop - t.clientHeight <= 4 ? '1' : '0'; }, true);
   document.addEventListener('htmx:afterSettle', pin);
@@ -374,6 +375,7 @@ MENU_JS = r"""
     htmx.ajax('POST', `/rects/${root.dataset.sid}`, { values: { data: text }, swap: 'none', source: lane('rects') });
   };
   const rectsSoon = () => { if (!rectsTimer) rectsTimer = setTimeout(tellRects, 60); };
+  window.mojouiRectsSoon = rectsSoon;
   document.addEventListener('htmx:afterSettle', rectsSoon);
   afterSwaps(rectsSoon);
   addEventListener('load', rectsSoon);
@@ -403,26 +405,190 @@ EFFECTS_JS = r"""
 // more after the last change. Every playing canvas used to ask on its own beside /wait's loop: dozens a second, which
 // crowded a slow link's six connections and left the pictures queued (goal 62 M4).
 (() => {
-  let out = null, last = 0, again = false, timer = 0;
-  window.mojouiPending = () => {
-    if (out || timer) { again = true; return out || Promise.resolve(); }
-    const wait = 100 - (performance.now() - last);
-    if (wait > 0) { timer = setTimeout(() => { timer = 0; window.mojouiPending(); }, wait); return Promise.resolve(); }
+  const MIN_MS = 100;
+  let out = null, last = 0, again = false, needFull = false, timer = 0, scheduled = null;
+  window.mojouiPending = forceFull => {
+    if (forceFull) needFull = true;
+    if (out) { again = true; return out; }
+    if (scheduled) {
+      if (forceFull && timer) { clearTimeout(timer); timer = 0; scheduled = null; }
+      else { again = true; return scheduled; }
+    }
+    const wait = needFull ? 0 : MIN_MS - (performance.now() - last);
+    if (wait > 0) {
+      scheduled = new Promise(done => {
+        timer = setTimeout(() => { timer = 0; scheduled = null; window.mojouiPending().then(done, done); }, wait);
+      });
+      return scheduled;
+    }
     const root = document.getElementById('mojoui-root');
     if (!root || !root.dataset.sid) return Promise.resolve();
     last = performance.now(); again = false;
-    out = htmx.ajax('POST', `/pending/${root.dataset.sid}`, { values: { v: document.getElementById('mojoui-v').value }, swap: 'none', source: window.mojouiLane('effects') })
-      .catch(() => {}).finally(() => { out = null; if (again) window.mojouiPending(); });
+    const full = needFull ? 1 : 0;
+    needFull = false;
+    const vals = { v: document.getElementById('mojoui-v').value };
+    if (full) vals.full = 1;
+    out = htmx.ajax('POST', `/pending/${root.dataset.sid}`, { values: vals, swap: 'none', source: window.mojouiLane('effects') })
+      .catch(() => {}).finally(() => { out = null; if (again || needFull) window.mojouiPending(); });
     return out;
   };
-  window.mojouiPendingBusy = () => !!(out || timer || again);
+  window.mojouiPendingBusy = () => !!(out || timer || again || needFull);
 })();
 // Changes the page didn't ask for (goal 33, goal 62 M0): an effect's answer, a timer, a background job that ended, an
 // agent's step. The page always holds one /wait open; the server answers it only when changes are pending (then the page
 // fetches them, /pending, as frames do) or the tab is gone, so an idle page fetches nothing. Before goal 62 it listened
 // only while #mojoui-busy said requests or timers were out, and a job's end (an open, a chart) had nobody to tell.
+// Partial DOM updates (Diff.partial): keep existing DOM elements (and their canvases/scrolls/focus) in place,
+// renumbering any shifted kept nodes in two collision-free passes and inserting only newly created subtrees.
 (() => {
-  let running = false;
+  const renumberAttrs = (rootEl, oldI, newI) => {
+    const oldS = String(oldI), newS = String(newI);
+    const walk = el => {
+      if (el !== rootEl && el.id && /^n\d+$/.test(el.id)) return;
+      if (el.dataset && el.dataset.node === oldS) el.dataset.node = newS;
+      if (el.hasAttribute && el.hasAttribute('hx-vals')) {
+        try {
+          const obj = JSON.parse(el.getAttribute('hx-vals'));
+          if (obj && obj.n === oldI) { obj.n = newI; el.setAttribute('hx-vals', JSON.stringify(obj)); }
+        } catch (e) {}
+      }
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) walk(c);
+    };
+    walk(rootEl);
+  };
+  const applyPart = p => {
+    const vEl = document.getElementById('mojoui-v');
+    if (!vEl) return false;
+    const curV = Number(vEl.value);
+    if (curV > p.prev) return true;   // newer screen already shown
+    if (curV !== p.prev) return false;
+    // Phase 1: resolve and verify every DOM target by its OLD id before mutating anything.
+    // This prevents both removed-node ID collisions (old n<k> shadowing renamed new n<k>)
+    // and half-applied DOM state if any lookup fails.
+    const moved = [];
+    const renMap = new Map();
+    const newToOld = new Map();
+    for (const pair of p.ren) {
+      const oldI = pair[0], newI = pair[1];
+      const el = document.getElementById('n' + oldI);
+      if (!el) return false;
+      const meta = document.getElementById('n' + oldI + '-meta');
+      const place = document.getElementById('n' + oldI + '-place');
+      moved.push([el, meta, place, oldI, newI]);
+      renMap.set(oldI, newI);
+      newToOld.set(newI, oldI);
+    }
+    const oldIdOf = newI => newToOld.has(newI) ? newToOld.get(newI) : newI;
+    const plans = [];
+    const added = [];
+    const tpl = document.createElement('template');
+    for (const entry of p.sync) {
+      const box = document.getElementById('n' + oldIdOf(entry[0]));
+      if (!box) return false;
+      const wanted = [];
+      for (const sp of entry[1]) {
+        if (typeof sp === 'number') {
+          const existing = document.getElementById('n' + oldIdOf(sp));
+          if (!existing) return false;
+          wanted.push(existing);
+        } else {
+          tpl.innerHTML = sp;
+          const fresh = tpl.content.firstElementChild;
+          if (!fresh) return false;
+          wanted.push(fresh);
+          added.push(fresh);
+        }
+      }
+      plans.push([box, wanted]);
+    }
+    const updPlans = [];
+    for (const entry of p.upd) {
+      const targetId = entry[0], html = entry[1];
+      const m = /^n(\d+)(-meta)?$/.exec(targetId);
+      if (!m) return false;
+      const old = document.getElementById('n' + oldIdOf(Number(m[1])) + (m[2] || ''));
+      if (!old) return false;
+      tpl.innerHTML = html;
+      const fresh = tpl.content.firstElementChild;
+      if (!fresh) return false;
+      updPlans.push([old, targetId, fresh]);
+    }
+    // Phase 2: commit (every reference is resolved; cannot fail mid-way).
+    // 2a. Detach removed children from every synced container before renaming.
+    for (const [box, wanted] of plans) {
+      const wantSet = new Set(wanted);
+      for (let ch = box.firstElementChild; ch; ) {
+        const next = ch.nextElementSibling;
+        if (!wantSet.has(ch)) ch.remove();
+        ch = next;
+      }
+    }
+    // 2b. Collision-free two-pass rename on direct kept element references (before inserting fresh nodes).
+    for (const [el, meta, place, oldI, newI] of moved) {
+      el.id = 'm' + newI;
+      if (meta) meta.id = 'm' + newI + '-meta';
+      if (place) place.id = 'm' + newI + '-place';
+    }
+    if (window.mojouiKeyCanvas !== undefined && renMap.has(window.mojouiKeyCanvas)) {
+      window.mojouiKeyCanvas = renMap.get(window.mojouiKeyCanvas);
+    }
+    for (const [el, meta, place, oldI, newI] of moved) {
+      el.id = 'n' + newI;
+      if (meta) meta.id = 'n' + newI + '-meta';
+      if (place) place.id = 'n' + newI + '-place';
+      renumberAttrs(el, oldI, newI);
+    }
+    // 2c. Insert/order wanted children in every synced container.
+    for (const [box, wanted] of plans) {
+      let cur = box.firstElementChild;
+      for (const el of wanted) {
+        if (el === cur) { cur = cur.nextElementSibling; continue; }
+        box.insertBefore(el, cur);
+      }
+    }
+    // 2d. Apply in-place node/canvas-meta replacements.
+    const metaTouched = [];
+    for (const [old, targetId, fresh] of updPlans) {
+      old.replaceWith(fresh);
+      if (targetId.endsWith('-meta')) metaTouched.push(fresh);
+      else added.push(fresh);
+    }
+    vEl.value = String(p.v);
+    if (p.busy !== undefined) {
+      const bEl = document.getElementById('mojoui-busy');
+      if (bEl) bEl.dataset.busy = p.busy ? '1' : '0';
+    }
+    if (window.htmx) {
+      for (const el of added) htmx.process(el);
+    }
+    if (window.mojouiScanCanvases && added.length) window.mojouiScanCanvases(added);
+    for (const m of metaTouched) {
+      const div = m.closest && m.closest('[data-kind=canvas]');
+      if (div) {
+        if (window.mojouiWords) window.mojouiWords(div);
+        const st = div.mojoui;
+        if (st && (m.dataset.version !== String(st.drawn) || m.dataset.frames !== '0')) { st.want = true; st.pump(); }
+      }
+    }
+    if (window.mojouiPinScroll) window.mojouiPinScroll();
+    if (window.mojouiRectsSoon && added.length) window.mojouiRectsSoon();
+    return true;
+  };
+  window.mojouiApplyPart = applyPart;
+  document.addEventListener('htmx:oobAfterSwap', e => {
+    const et = e.target, dt = e.detail && e.detail.target;
+    if (!((et && et.id === 'mojoui-part') || (dt && dt.id === 'mojoui-part'))) return;
+    const t = document.getElementById('mojoui-part');
+    if (!t || !t.dataset.part) return;
+    const raw = t.dataset.part;
+    t.dataset.part = '';
+    try {
+      if (!applyPart(JSON.parse(raw))) window.mojouiPending(true);
+    } catch (err) { console.error(err); window.mojouiPending(true); }
+  });
+})();
+(() => {
+  let running = false, lastApply = 0;
   async function loop() {
     if (running) return;
     running = true;
@@ -430,12 +596,31 @@ EFFECTS_JS = r"""
       for (;;) {
         const root = document.getElementById('mojoui-root');
         if (!root || !root.dataset.sid) break;
-        let said = '0';
-        try { said = await (await fetch(`/wait/${root.dataset.sid}`, { cache: 'no-store' })).text(); }
-        catch (e) { await new Promise(ok => setTimeout(ok, 1000)); continue; }
-        if (said.startsWith('gone')) { if (window.mojouiGone) window.mojouiGone(said.slice(5)); break; }
-        if (said === '1') await window.mojouiPending();
-        else if (said !== '0') await new Promise(ok => setTimeout(ok, 1000));  // (an answer the page doesn't know: a proxy's error page)
+        const gap = 16 - (performance.now() - lastApply);
+        if (gap > 0) await new Promise(ok => setTimeout(ok, gap));
+        const vEl = document.getElementById('mojoui-v');
+        const v = vEl ? vEl.value : '-1';
+        let res, kind, body;
+        try {
+          res = await fetch(`/wait/${root.dataset.sid}?inline=1&v=${encodeURIComponent(v)}`, { cache: 'no-store' });
+          kind = res.headers.get('X-Mojoui-Wait') || '';
+          body = await res.text();
+        } catch (e) { await new Promise(ok => setTimeout(ok, 1000)); continue; }
+        if (kind === 'gone' || body.startsWith('gone')) { if (window.mojouiGone) window.mojouiGone(body.slice(5)); break; }
+        if (kind === 'part') {
+          lastApply = performance.now();
+          let ok = false;
+          try { ok = window.mojouiApplyPart(JSON.parse(body)); } catch (e) { console.error(e); }
+          if (!ok) await window.mojouiPending(true);
+        } else if (kind === 'html') {
+          lastApply = performance.now();
+          if (body) htmx.swap(document.body, body, { swapStyle: 'none' });
+        } else if (body === '1') {
+          lastApply = performance.now();
+          await window.mojouiPending();
+        } else if (body !== '0') {
+          await new Promise(ok => setTimeout(ok, 1000));  // (an answer the page doesn't know: a proxy's error page)
+        }
       }
     } finally { running = false; }
   }
@@ -920,14 +1105,14 @@ CANVAS_JS = r"""
   function attach(div) {
     if (div.mojoui) return;
     const cv = div.querySelector('canvas'), g = cv.getContext('2d');
-    const n = Number(div.dataset.node), sid = div.dataset.sid;
-    const st = div.mojoui = { want: true, busy: false, drawn: -1, skin: '', count: 0, times: [], queue: [], sending: false, updating: false,
-                              cid: Math.random().toString(36).slice(2, 10), seq: 0, drawnSeq: 0 };
+    const nodeId = () => Number(div.dataset.node), sid = div.dataset.sid;
+    const st = div.mojoui = { want: true, busy: false, drawn: -1, fetching: null, skin: '', count: 0, times: [], queue: [], sending: false, updating: false,
+                              cid: Math.random().toString(36).slice(2, 10), seq: 0, drawnSeq: 0, obsW: -1, obsH: -1 };
     // A canvas the screen rebuilt (same tag) shows its last picture at once and asks with its digest: an unchanged
     // picture then costs a 204, not the picture again (goal 62 M4: a new card rebuilt the screen over a slow link)
     const kept = div.dataset.tag && shownPics.get(div.dataset.tag);
     if (kept) { cv.width = kept.w; cv.height = kept.h; g.drawImage(kept.bmp, 0, 0); st.pic = kept.pic; st.count = 1; }
-    const meta = () => document.getElementById('n' + n + '-meta');
+    const meta = () => document.getElementById('n' + nodeId() + '-meta');
     const playing = () => { const m = meta(); return !!m && m.dataset.frames !== '0'; };
     // One frame request; `seq` orders answers (a playing canvas keeps up to three out, so a slow link's round trips
     // overlap): only an answer newer than the picture shown is drawn. Returns what the loop does next.
@@ -939,7 +1124,7 @@ CANVAS_JS = r"""
       const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
       const params = { w, h, scale: dpr * zf, v: shape(), tick, still, have: st.pic || '', cid: st.cid };
-      const res = await getFrame(sid, n, params);
+      const res = await getFrame(sid, nodeId(), params);
       if (res.status === 204 && res.headers.get('X-Mojoui-Same') === '1') {
         if (seq > st.drawnSeq) { st.drawn = version; st.skin = skin; }
         if (res.headers.get('X-Mojoui-Pending') === '1') update();
@@ -1022,7 +1207,8 @@ CANVAS_JS = r"""
           st.unsized = 0;
           const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
           const still = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;  // (less motion: animations jump to their end)
-          const res = await getFrame(sid, n, { w, h, scale: dpr * zf, v: shape(), tick, still, have: st.pic || '', cid: st.cid });
+          st.fetching = version;
+          const res = await getFrame(sid, nodeId(), { w, h, scale: dpr * zf, v: shape(), tick, still, have: st.pic || '', cid: st.cid });
           if (res.status === 204 && res.headers.get('X-Mojoui-Same') === '1') {  // (the picture it shows is still the one: nothing sent)
             st.drawn = version; st.skin = skin;
             if (res.headers.get('X-Mojoui-Pending') === '1') update();
@@ -1054,7 +1240,7 @@ CANVAS_JS = r"""
           window.mojouiWords(div);  // (SET_TIP: a drawn view's words)
           if (res.headers.get('X-Mojoui-Again') === '1') { st.want = true; await new Promise(ok => requestAnimationFrame(ok)); }  // mid-animation (a gliding ring): the next frame
         }
-      } finally { st.busy = false; }
+      } finally { st.busy = false; st.fetching = null; }
     }
     // The rest of the screen (labels the app changed while drawing): fetched alongside the
     // frames, at most ~10 times a second, and always once more after the last change.
@@ -1064,11 +1250,12 @@ CANVAS_JS = r"""
     // pressure: PointerEvent.pressure on PRESS, PAN and RELEASE, from a pen only (0: the device has none; a mouse
     // reports 0.5 while pressed, which isn't a pressure; goal 40)
     function send(kind, x, y, dx, dy, zoom, text = '', pressure = 0) {
-      const q = events.queue, last = q[q.length - 1], same = last && last.n === n && last.number === kind;
+      const ni = nodeId();
+      const q = events.queue, last = q[q.length - 1], same = last && last.n === ni && last.number === kind;
       if (same && (kind === PAN || kind === WHEEL)) { last.dx += dx; last.dy += dy; last.x = x; last.y = y; last.pressure = pressure; }
       else if (same && kind === ZOOM) { last.zoom *= zoom; }
       else if (same && kind === HOVER) { last.x = x; last.y = y; }
-      else q.push({ n, sid, number: kind, x, y, dx, dy, zoom, text, pressure });
+      else q.push({ n: ni, sid, number: kind, x, y, dx, dy, zoom, text, pressure });
       flushEvents();
     }
     const pointers = new Map();
@@ -1078,7 +1265,7 @@ CANVAS_JS = r"""
     const keys = div.dataset.keys === '1';  // Canvas(keys=True): a press gives it the keyboard (as on GTK)
     if (keys) {
       cv.tabIndex = 0;
-      cv.addEventListener('focus', () => { window.mojouiKeyCanvas = n; });
+      cv.addEventListener('focus', () => { window.mojouiKeyCanvas = nodeId(); });
       cv.addEventListener('keydown', e => {
         if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
         const mods = (e.shiftKey ? 1 : 0) + (e.ctrlKey || e.metaKey ? 2 : 0) + (e.altKey ? 4 : 0);
@@ -1106,7 +1293,7 @@ CANVAS_JS = r"""
       if (e.button !== 0) return;  // a right click opens a context menu (contextmenu), it doesn't press
       if (keys) cv.focus({ preventScroll: true });
       cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, at(e));
-      if (pointers.size === 1) { moved = false; const [x, y] = at(e); send(PRESS, x, y, mods(e), 0, 1, '', pen(e)); window.mojouiDrag = { n, id: e.pointerId, x, y, moved: false }; }  // where a drag (or tap) starts (dx: Shift, Ctrl, Alt held)
+      if (pointers.size === 1) { moved = false; const [x, y] = at(e); send(PRESS, x, y, mods(e), 0, 1, '', pen(e)); window.mojouiDrag = { n: nodeId(), id: e.pointerId, x, y, moved: false }; }  // where a drag (or tap) starts (dx: Shift, Ctrl, Alt held)
       if (pointers.size === 2) spread = distance();
     });
     cv.addEventListener('pointermove', e => {
@@ -1158,10 +1345,23 @@ CANVAS_JS = r"""
       if (div.dataset.scroll === 'pan' && !e.ctrlKey) { send(WHEEL, x, y, -e.deltaX * line, -dy, 1); return; }
       send(ZOOM, x, y, 0, 0, Math.pow(2, -dy / 400));  // 4 notches of 100 = 2×
     }, { passive: false });
-    new ResizeObserver(() => { st.want = true; pump(); }).observe(div);
+    new ResizeObserver(entries => {
+      const cr = entries[entries.length - 1] && entries[entries.length - 1].contentRect;
+      const rw = cr ? Math.round(cr.width) : -1, rh = cr ? Math.round(cr.height) : -1;
+      if (st.obsW < 0) { st.obsW = rw; st.obsH = rh; return; }  // initial observe: pump() already ran below
+      if (rw === st.obsW && rh === st.obsH) return;
+      st.obsW = rw; st.obsH = rh;
+      st.want = true; pump();
+    }).observe(div);
     pump();
   }
   const scan = () => document.querySelectorAll('[data-kind=canvas]').forEach(attach);
+  window.mojouiScanCanvases = els => {
+    for (const el of els) {
+      if (el.matches && el.matches('[data-kind=canvas]')) attach(el);
+      el.querySelectorAll && el.querySelectorAll('[data-kind=canvas]').forEach(attach);
+    }
+  };
   // nothing has the keyboard: the first canvas that takes keys (the grid) gets it, so arrows work at once
   // (a button or file picker left focused by the click that changed the screen doesn't count: only a field that takes typing does)
   const typing = el => el && (el.matches('textarea, select, [contenteditable]') || (el.matches('input') && !el.matches('[type=file], [type=checkbox], [type=radio]')));
@@ -1189,7 +1389,7 @@ CANVAS_JS = r"""
     document.querySelectorAll('[data-kind=canvas]').forEach(div => {
       const st = div.mojoui, m = document.getElementById('n' + div.dataset.node + '-meta');
       if (window.mojouiWords) window.mojouiWords(div);
-      if (st && m && (m.dataset.version !== String(st.drawn) || m.dataset.frames !== '0' || st.skin !== skinNow())) { st.want = true; st.pump(); }
+      if (st && m && ((m.dataset.version !== String(st.drawn) && m.dataset.version !== String(st.fetching)) || m.dataset.frames !== '0' || st.skin !== skinNow())) { st.want = true; st.pump(); }
     });
   });
 })();
@@ -1518,7 +1718,8 @@ class Session:
         self.mod = mod
         with ENGINE_LOCK:  # (a new session computes on the shared GPU data)
             self.handle = mod.new_session()
-            self.nodes = json.loads(mod.view(self.handle))
+            self._nodes = json.loads(mod.view(self.handle))
+        self._nodes_stale = False
         SESSIONS_MADE[0] += 1
         if shared:
             print(f"SHARED: {mod.init_shared()} load, {SESSIONS_MADE[0]} sessions", flush=True)
@@ -1545,6 +1746,23 @@ class Session:
         self.tables_kb = {}  # public mode: path → a checked table's memory once read (the visitor's tables together)
         self.gone_reason = ""  # why the server ended it (the page says so)
         self.deliveries = []  # (url, name) of files the app handed over (App.take_download), for the next answer
+        self.had_alerts = False
+        self.root_full = False
+
+    @property
+    def nodes(self):
+        if self._nodes_stale:
+            self._nodes = json.loads(self.mod.view(self.handle))
+            self._nodes_stale = False
+        return self._nodes
+
+    @nodes.setter
+    def nodes(self, val):
+        self._nodes = val
+        self._nodes_stale = False
+
+    def invalidate_nodes(self):
+        self._nodes_stale = True
 
     def wake(self):
         """Tell the page's open /wait that changes are pending."""
@@ -2725,7 +2943,7 @@ def make_app(module_dir):
                 d = json.loads(mod.poll(s.handle))
                 if d.get("rebuild") or d.get("patches"):
                     s.pending = merge(s.pending, d)
-                    s.nodes = json.loads(mod.view(s.handle))
+                    s.invalidate_nodes()
                 note(sid, s)
                 if has_changes(s) or s.busy != s.busy_sent:
                     s.wake()
@@ -2769,7 +2987,7 @@ def make_app(module_dir):
                         d = json.loads(mod.jobs(s.handle))
                         if d.get("rebuild") or d.get("patches"):
                             s.pending = merge(s.pending, d)
-                            s.nodes = json.loads(mod.view(s.handle))
+                            s.invalidate_nodes()
                         note(sid, s)
                     except Exception:  # (one tab's failure is printed, and the next wake still reaches every tab)
                         traceback.print_exc()
@@ -2802,7 +3020,9 @@ def make_app(module_dir):
         # While an alert is up the page behind is inert (no clicks, no keyboard focus);
         # the alert lives in an overlay beside it.
         full = s.nodes[0]["grows"] or s.nodes[0]["fills"]  # the screen fills the window
-        page = Main(version, Div(id="mojoui-sizes", hidden=True), busy_mark(s), render(s, 0, sid), id="mojoui-root", cls="full" if full else None, inert=bool(alerts), data_sid=sid,
+        s.had_alerts = bool(alerts)
+        s.root_full = full
+        page = Main(version, Div(id="mojoui-sizes", hidden=True), I(id="mojoui-part", hidden=True), busy_mark(s), render(s, 0, sid), id="mojoui-root", cls="full" if full else None, inert=bool(alerts), data_sid=sid,
                     data_audio="1" if AUDIO else None,  # (the page opens its audio socket: docs/web-audio.md)
                     data_push="1" if PUSH else None,  # (playing canvases' pictures pushed: the public copy, or MOJOUI_PUSH=1)
                     data_agent="1" if AGENT_SOCKET else None, data_dev="1" if DEV else None)  # (widgets tell the host what they show only while an agent may read it)
@@ -2866,11 +3086,16 @@ def make_app(module_dir):
         state = {"mic": None, "told": False, "held": False, "flushes": mod.audio_flushes(), "cam": None, "snap": 0}
 
         async def pump():  # the app's side: wants and flushes now, speaker samples as the app queues them
+            last_hot = 0.0
             try:
                 while True:
+                    hot = False
                     if hub["active"] is me:
                         state["held"] = True
-                        mic = bool(mod.audio_wants() & 1)
+                        wants = mod.audio_wants()
+                        mic = bool(wants & 1)
+                        if wants:
+                            hot = True
                         if mic != state["mic"]:
                             state["mic"] = mic
                             await ws.send_text('{"t":"mic","on":%s}' % ("true" if mic else "false"))
@@ -2879,8 +3104,11 @@ def make_app(module_dir):
                             state["flushes"] = flushes
                             mod.audio_settle()
                             await ws.send_text('{"t":"flush"}')
+                            hot = True
                         if camera:  # the camera: opened while an app wants it, a still each time one is asked for
                             cam = bool(mod.camera_wants())
+                            if cam:
+                                hot = True
                             if cam != state["cam"]:
                                 state["cam"] = cam
                                 await ws.send_text('{"t":"cam","on":%s}' % ("true" if cam else "false"))
@@ -2888,8 +3116,10 @@ def make_app(module_dir):
                             if asked != state["snap"]:
                                 state["snap"] = asked
                                 await ws.send_text('{"t":"snap","id":%d}' % asked)
+                                hot = True
                         n = mod.audio_pull(addr, AUDIO_CHUNK)
                         if n:
+                            last_hot = time.monotonic()
                             pcm[0] = b"\x02"
                             await ws.send_bytes(memoryview(pcm)[:1 + n].tobytes())
                             continue
@@ -2898,10 +3128,15 @@ def make_app(module_dir):
                         await ws.send_text('{"t":"bumped"}')
                     else:
                         wanted = mod.audio_wants() != 0 and hub["active"] is None
+                        if wanted:
+                            hot = True
                         if wanted and not state["told"]:  # (an app wants audio and nobody has tapped: the page says so)
                             await ws.send_text('{"t":"tap"}')
                         state["told"] = wanted
-                    await asyncio.sleep(0.005)
+                    now_t = time.monotonic()
+                    if hot:
+                        last_hot = now_t
+                    await asyncio.sleep(0.005 if (hot or now_t - last_hot < 2.0) else 0.05)
             except Exception as e:  # (the socket closed under a send: the receive loop below ends too; anything else is said once)
                 if not isinstance(e, (WebSocketDisconnect, RuntimeError)) and not audio_logged:
                     audio_logged.append(1)
@@ -3097,11 +3332,93 @@ def make_app(module_dir):
         s.theme_key = key
         return (out if isinstance(out, tuple) else ((out,) if out != "" else ())) + skin(s, oob=True)
 
-    def changes(s, sid, d, n=-1, text="", number=0):
+    PARTIAL_CONTAINERS = (VSTACK, HSTACK, SCROLL, GRID)
+    # Kinds that need full-swap / htmx:afterSettle lifecycle hooks (data-v dismiss, list rows, webcomp mount, route sync)
+    NO_PARTIAL_KINDS = (ALERT, DIALOG, TOAST, POPOVER, MENU, LAZYLIST, WEBCOMP, ROUTE)
+    NO_SHIFT_KINDS = (BOARD, TABLE, OVERLAY, DROP, IMAGE)
+
+    def can_partial(s, d, v):
+        if not d.get("partial") or d.get("morph") or v != s.shape:
+            return False
+        kept = d.get("kept") or []
+        if len(kept) != len(s.nodes) or not kept or kept[0] != 0:
+            return False
+        if s.had_alerts or any(node["kind"] in NO_PARTIAL_KINDS for node in s.nodes):
+            return False
+        if (s.nodes[0]["grows"] or s.nodes[0]["fills"]) != s.root_full:
+            return False
+        resync_set = set()
+        for j in d.get("resync") or ():
+            if not (0 <= j < len(s.nodes)):
+                return False
+            node = s.nodes[j]
+            if node["kind"] not in PARTIAL_CONTAINERS or (node["kind"] == GRID and node["hint"] == "E"):
+                return False
+            resync_set.add(j)
+        for k, old_k in enumerate(kept):
+            kind = s.nodes[k]["kind"]
+            if old_k < 0 and kind == CLIPBOARD:
+                return False
+            if old_k >= 0 and old_k != k and kind in NO_SHIFT_KINDS:
+                return False
+        for p in d.get("patches") or ():
+            if p["op"] in (SET_PLACE, SET_SIZE, SET_TONES):
+                return False
+            pi = p["node"]
+            if not (0 <= pi < len(s.nodes)) or pi in resync_set or s.nodes[pi]["kind"] in (BOARD, LAZYLIST, WEBCOMP, CLIPBOARD):
+                return False
+        return True
+
+    def build_partial(s, sid, d, n=-1, text="", number=0):
+        """Build a compact partial-DOM update dict (caller verified can_partial under s.lock)."""
+        prev_v = s.shape
+        s.pending = None
+        s.shape += 1
+        kept = d["kept"]
+        s.images = {k: s.images[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.images}
+        s.list_top = {k: s.list_top[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.list_top}
+        s.frame_time = {k: s.frame_time[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.frame_time}
+        ren = [[old_k, k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k != k]
+        sync = []
+        for j in d.get("resync") or ():
+            specs = []
+            for c in s.nodes[j]["children"]:
+                if kept[c] >= 0:
+                    specs.append(c)
+                else:
+                    specs.append(to_xml(render(s, c, sid), indent=False))
+            sync.append([j, specs])
+        changed = []
+        for p in d.get("patches") or ():
+            i, op = p["node"], p["op"]
+            if kept[i] < 0:
+                continue  # newly rendered in sync
+            target = s.nodes[i]
+            if op == SET_IMAGE:
+                s.images[i] = s.images.get(i, 0) + 1
+            echo = i == n and ((op == SET_TEXT and target["kind"] in (FIELD, TEXTAREA, DATE) and target["text"] == text)
+                               or (op == SET_VALUE and target["kind"] in (TOGGLE, SLIDER) + CHOICES and target["value"] == number))
+            if (op != SET_MSG or target["kind"] == CANVAS) and not echo and i not in changed:
+                changed.append(i)
+        upd = []
+        for i in changed:
+            if s.nodes[i]["kind"] == CANVAS:
+                upd.append([f"n{i}-meta", to_xml(canvas_meta(s.nodes[i], i), indent=False)])
+            else:
+                upd.append([f"n{i}", to_xml(render(s, i, sid), indent=False)])
+        return {"prev": prev_v, "v": s.shape, "ren": ren, "sync": sync, "upd": upd}
+
+    def render_oob_html(out):
+        if out == "" or out is None:
+            return ""
+        items = out if isinstance(out, tuple) else (out,)
+        return "".join(x if isinstance(x, str) else to_xml(x, indent=False) for x in items)
+
+    def changes(s, sid, d, n=-1, text="", number=0, v=-1):
         """What to send the page after a change: the whole screen on a rebuild, else the changed
         controls (out-of-band swaps). Call with s.lock held, after s.nodes was refreshed."""
         note(sid, s)
-        out = changes_of(s, sid, d, n, text, number)
+        out = changes_of(s, sid, d, n, text, number, v=v)
         if d.get("morph"):  # (App.transition: the page swaps this answer inside a view transition, PAGE_JS; mojoui.transition)
             mark = I(hidden=True, id="mojoui-morph", data_ms=str(d["morph"]), data_n=str(next(MORPHS)))
             mark.attrs["hx-swap-oob"] = "true"
@@ -3115,8 +3432,13 @@ def make_app(module_dir):
             out = (out if isinstance(out, tuple) else ((out,) if out != "" else ())) + delivery_marks(s)
         return out
 
-    def changes_of(s, sid, d, n=-1, text="", number=0):
+    def changes_of(s, sid, d, n=-1, text="", number=0, v=-1):
         if d["rebuild"]:
+            if can_partial(s, d, v):
+                part = build_partial(s, sid, d, n, text, number)
+                mark = I(id="mojoui-part", hidden=True, data_part=json.dumps(part))
+                mark.attrs["hx-swap-oob"] = "true"
+                return restyle(s, mark)
             s.pending = None  # the whole screen goes out: older pending patches name old nodes
             s.shape += 1
             s.images.clear()
@@ -3176,12 +3498,41 @@ def make_app(module_dir):
         return restyle(s, tuple(out)) if out else restyle(s, "")
 
     def merge(a, b):
-        """Two diffs one after the other, as one."""
+        """Two diffs one after the other, as one (composes partial diffs so kept DOM nodes stay alive across coalesced ticks)."""
         if a is None:
             return b
-        if a["rebuild"] or b["rebuild"]:
-            return {"rebuild": True}
-        return {"rebuild": False, "patches": a["patches"] + b["patches"]}
+        a_reb, b_reb = bool(a.get("rebuild")), bool(b.get("rebuild"))
+        a_part, b_part = bool(a.get("partial")), bool(b.get("partial"))
+        morph = b.get("morph") or a.get("morph") or 0
+        extra = {"morph": morph} if morph else {}
+        if (a_reb and not a_part) or (b_reb and not b_part):
+            return {"rebuild": True, **extra}
+        if not a_reb and not b_reb:
+            return {"rebuild": False, "patches": a["patches"] + b["patches"], **extra}
+        if not a_reb and b_part:
+            kept = b["kept"]
+            mid_to_new = {m: k for k, m in enumerate(kept) if m >= 0}
+            patches = [dict(p, node=mid_to_new[p["node"]]) for p in a["patches"] if p["node"] in mid_to_new] + list(b["patches"])
+            return {"rebuild": True, "partial": True, "kept": kept, "resync": list(b["resync"]), "patches": patches, **extra}
+        if a_part and not b_reb:
+            return {"rebuild": True, "partial": True, "kept": a["kept"], "resync": a["resync"], "patches": a["patches"] + b["patches"], **extra}
+        # Both partial: compose V0 -> V1 -> V2
+        a_kept, b_kept = a["kept"], b["kept"]
+        kept = [a_kept[m] if 0 <= m < len(a_kept) else -1 for m in b_kept]
+        a_resync = set(a["resync"])
+        resync, seen = [], set()
+        for k in b["resync"]:
+            if 0 <= k < len(kept) and kept[k] >= 0 and k not in seen:
+                resync.append(k)
+                seen.add(k)
+        for k, m in enumerate(b_kept):
+            if m in a_resync and kept[k] >= 0 and k not in seen:
+                resync.append(k)
+                seen.add(k)
+        mid_to_new = {m: k for k, m in enumerate(b_kept) if m >= 0 and kept[k] >= 0}
+        patches = [dict(p, node=mid_to_new[p["node"]]) for p in a["patches"] if p["node"] in mid_to_new]
+        patches.extend(p for p in b["patches"] if 0 <= p["node"] < len(kept) and kept[p["node"]] >= 0)
+        return {"rebuild": True, "partial": True, "kept": kept, "resync": resync, "patches": patches, **extra}
 
     @app.post("/e/{sid}")
     def event(sid: str, n: int, v: int = -1, second: int = 0, text: str = "", number: int = 0, on: str = "",
@@ -3230,7 +3581,10 @@ def make_app(module_dir):
             if d.get("ignored"):
                 return ""
             s.nodes = json.loads(mod.view(s.handle))  # the screen as Mojo now has it
-            return changes(s, sid, d, n, text, number)  # (restyles too, when the skin or the tint changed)
+            if s.pending:  # merge any pending non-rebuild patches so partial rebuilds don't drop them
+                d = merge(s.pending, d)
+                s.pending = None
+            return changes(s, sid, d, n, text, number, v=v)  # (restyles too, when the skin or the tint changed)
 
     @app.post("/w/{sid}")
     def widget_event(sid: str, tag: str = "", id: int = 0, name: str = "", data: str = ""):
@@ -3762,16 +4116,17 @@ def make_app(module_dir):
                 fd = json.loads(mod.frame(sess.handle, n, us))
                 sess.pending = merge(sess.pending, fd)
                 if fd.get("rebuild") or fd.get("patches"):  # (the screen's JSON again only when it changed: twice a picture
-                    sess.nodes = json.loads(mod.view(sess.handle))  # was most of a picture's time under Python's lock)
+                    sess.invalidate_nodes()  # was most of a picture's time under Python's lock)
                 note(sid, sess)
                 if sess.pending.get("rebuild") or sess.nodes[n]["kind"] != CANVAS:
                     return Response(status_code=204, headers={"X-Mojoui-Retry": "1", "X-Mojoui-Pending": "1"})
             else:
                 sess.frame_time.pop(n, None)
+            clear = 0 <= n < len(sess.nodes) and sess.nodes[n]["kind"] == CANVAS and sess.nodes[n]["size"] in (2, 3)
             r = json.loads(mod.draw(sess.handle, n, w, h, scale, still))
             sess.pending = merge(sess.pending, r["diff"])
             if r["diff"].get("rebuild") or r["diff"].get("patches"):
-                sess.nodes = json.loads(mod.view(sess.handle))
+                sess.invalidate_nodes()
             rgba = ctypes.string_at(r["address"], r["width"] * r["height"] * 4)
             pending = bool(sess.pending and (sess.pending.get("rebuild") or sess.pending.get("patches"))) or bool(sess.commands)
         # The picture the page already shows (`have`, the digest it was sent with) isn't sent again: a video drawn at the
@@ -3797,7 +4152,6 @@ def make_app(module_dir):
                     sent.popitem(last=False)
         out = io.BytesIO()
         picture = Image.frombuffer("RGBA", (r["width"], r["height"]), rgba, "raw", "RGBA", 0, 1)
-        clear = sess.nodes[n]["kind"] == CANVAS and sess.nodes[n]["size"] in (2, 3) if 0 <= n < len(sess.nodes) else False
         if clear:  # (.passthrough() or .see_through(): what it leaves unpainted shows the page beneath: PNG with its alpha, even animating)
             tick = 0
         else:
@@ -3884,20 +4238,50 @@ def make_app(module_dir):
 
         return StreamingResponse(stream(), media_type="application/octet-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    def take_pending_inline(s, sid, v):
+        """Pop pending changes under s.lock for a 1-RTT /wait?inline=1 answer: ('part', json_str) | ('html', html_str) | ('0', '0') | ('gone', msg)."""
+        with s.lock:
+            if s.closed:
+                return "gone", "gone" + (" " + s.gone_reason if s.gone_reason else "")
+            if s.pending is None:
+                if s.busy == s.busy_sent and not s.commands and not s.deliveries:
+                    return "0", "0"
+                out = (busy_mark(s, oob=True),) if s.busy != s.busy_sent else ()
+                out += (cmds_mark(s, oob=True),) if s.commands else ()
+                out += delivery_marks(s) if s.deliveries else ()
+                return "html", render_oob_html(out)
+            d, s.pending = s.pending, None
+            note(sid, s)
+            if d.get("rebuild") and can_partial(s, d, v) and not s.commands and not s.deliveries and mod.theme_key(s.handle) == s.theme_key:
+                part = build_partial(s, sid, d)
+                if s.busy != s.busy_sent:
+                    s.busy_sent = s.busy
+                    part["busy"] = 1 if s.busy else 0
+                return "part", json.dumps(part)
+            return "html", render_oob_html(changes(s, sid, d, v=v))
+
     @app.get("/wait/{sid}")
-    async def wait(sid: str):
-        """Returns "1" once changes the page didn't ask for are pending (an effect's answer, a timer, a background job
-        that ended, an agent's step; or the page must start or stop waiting), "gone" for a closed tab, "0" after
-        MOJOUI_WAIT_S without any (0, the default: it waits as long as the tab lives, so an idle page fetches nothing;
-        a platform whose proxy cuts idle requests sets it under that). Async: an open wait holds no worker thread. A
-        tab holds at most 4 (a fifth ends the oldest with "0")."""
+    async def wait(sid: str, inline: int = 0, v: int = -1):
+        """Returns "1" once changes the page didn't ask for are pending (or with inline=1, the update itself in one
+        round trip: JSON partial diff or OOB HTML), "gone" for a closed tab, "0" after MOJOUI_WAIT_S without any.
+        Async: an open wait holds no worker thread. A tab holds at most 4 (a fifth ends the oldest with "0")."""
         import asyncio
+        import anyio
         s = sessions.get(sid)
         if s is None or s.closed:
-            return "gone" + (" " + ended[sid] if ended.get(sid) else "")
+            msg = "gone" + (" " + ended[sid] if ended.get(sid) else "")
+            return Response(msg, media_type="text/plain", headers={"Cache-Control": "no-store", "X-Mojoui-Wait": "gone"}) if inline else msg
         s.touched = True
+
+        async def deliver():
+            if not inline:
+                return "1"
+            kind, body = await anyio.to_thread.run_sync(take_pending_inline, s, sid, v)
+            mt = "application/json" if kind == "part" else ("text/html; charset=utf-8" if kind == "html" else "text/plain")
+            return Response(body, media_type=mt, headers={"Cache-Control": "no-store", "X-Mojoui-Wait": kind})
+
         if has_changes(s) or s.busy != s.busy_sent:
-            return "1"
+            return await deliver()
         ev = asyncio.Event()
         entry = (asyncio.get_running_loop(), ev)
         with s.waiters_lock:
@@ -3907,11 +4291,14 @@ def make_app(module_dir):
             s.waiters.add(entry)
         try:
             if has_changes(s) or s.busy != s.busy_sent:  # (it came while we registered)
-                return "1"
+                return await deliver()
             await asyncio.wait_for(ev.wait(), WAIT_S or None)
             if s.closed:
-                return "gone" + (" " + s.gone_reason if s.gone_reason else "")
-            return "1" if has_changes(s) or s.busy != s.busy_sent else "0"
+                msg = "gone" + (" " + s.gone_reason if s.gone_reason else "")
+                return Response(msg, media_type="text/plain", headers={"Cache-Control": "no-store", "X-Mojoui-Wait": "gone"}) if inline else msg
+            if has_changes(s) or s.busy != s.busy_sent:
+                return await deliver()
+            return "0"
         except asyncio.TimeoutError:
             return "0"
         except asyncio.CancelledError:  # (the server is stopping: the page will find it gone, or back)
@@ -3921,21 +4308,24 @@ def make_app(module_dir):
                 s.waiters.discard(entry)
 
     @app.post("/pending/{sid}")
-    def pending(sid: str, v: int = -1):
-        """Screen changes made while drawing canvases (e.g. a frame-time label)."""
+    def pending(sid: str, v: int = -1, full: int = 0):
+        """Screen changes made while drawing canvases (e.g. a frame-time label), or full=1 recovery after a failed partial."""
         s = sessions.get(sid)
         if s is None:
             return ""
         with s.lock:
             if s.closed:
                 return ""
+            if full:
+                s.pending = None
+                return changes(s, sid, {"rebuild": True}, v=-1)
             if s.pending is None:  # (nothing changed, but the page may have to stop waiting, run a widget's command, or download)
                 out = (busy_mark(s, oob=True),) if s.busy != s.busy_sent else ()
                 out += (cmds_mark(s, oob=True),) if s.commands else ()
                 out += delivery_marks(s) if s.deliveries else ()
                 return out or ""
             d, s.pending = s.pending, None
-            return changes(s, sid, d)
+            return changes(s, sid, d, v=v)
 
     return app
 

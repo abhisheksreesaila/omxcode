@@ -116,7 +116,25 @@ def diff_to_json(d: Diff, shown: View, morph: Int = 0) -> String:
     """What changed, for web.py; `morph` (ms, App.transition): the page swaps it inside a view transition (mojoui.transition)."""
     var m = String(',"morph":') + String(morph) if morph > 0 else String("")
     if d.rebuild and not sizes_only(d, shown):
-        return '{"rebuild":true' + m + ',"nodes":' + view_to_json(shown) + "}"
+        if d.partial:
+            var out = String('{"rebuild":true,"partial":true') + m + String(',"kept":[')
+            for i in range(len(d.kept)):
+                if i > 0:
+                    out += ","
+                out += String(d.kept[i])
+            out += '],"resync":['
+            for i in range(len(d.resync)):
+                if i > 0:
+                    out += ","
+                out += String(d.resync[i])
+            out += '],"patches":['
+            for i in range(len(d.patches)):
+                ref p = d.patches[i]
+                if i > 0:
+                    out += ","
+                out += '{"op":' + String(p.op) + ',"node":' + String(p.node) + ',"text":' + json_str(p.text) + ',"number":' + String(p.number) + "}"
+            return out + "]}"
+        return '{"rebuild":true' + m + "}"
     var out = String('{"rebuild":false') + m + String(',"patches":[')
     for i in range(len(d.patches)):
         ref p = d.patches[i]

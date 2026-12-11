@@ -834,9 +834,9 @@ struct AppKitHost[A: App](Movable):
             # line: the notebook's lines ran 1039 pt wide in a 914 pt column, D-521)
             _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(490), 0)
             self.wraps.append(w)
-            if node.msg != 0 or len(node.options) > 0:  # a link's tap: the click's place in the words names the run (paragraphTap:)
-                var r = msg(msg(cls("NSClickGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("paragraphTap:"))
-                _ = msg(w, "addGestureRecognizer:", r)
+            # a link's tap: the click's place in the words names the run (paragraphTap:); always attached so a Paragraph patched with links later still handles clicks
+            var r = msg(msg(cls("NSClickGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("paragraphTap:"))
+            _ = msg(w, "addGestureRecognizer:", r)
         elif node.kind == TEXT:
             var shown = label_words(self.rt.shown.nodes, i)  # (the browser's line breaks and ends, D-548, D-549)
             w = msg(cls("NSTextField"), "labelWithString:", ns_string(shown))
@@ -867,13 +867,7 @@ struct AppKitHost[A: App](Movable):
                     _ = msg(w, "setTextColor:", ns_rgba(sf.ink))
                 elif up_ink >= 0:
                     _ = msg(w, "setTextColor:", ns_rgba(self.look.surfaces[up_ink].ink))
-                if sf.tracking != 0:  # (letter spacing: the label's string with NSKern, in its own font and colour)
-                    var attrs = new("NSMutableDictionary")
-                    _ = msg(attrs, "setObject:forKey:", msg(w, "font"), ns_string("NSFont"))
-                    _ = msg(attrs, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
-                    _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", sf.tracking), ns_string("NSKern"))
-                    _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
-                    self.keep_blank(w, shown, attrs)
+                pass  # (sf.tracking is applied once below with any line-height attributes to avoid building NSAttributedString twice)
             elif self.skinned and self.inherited_size(i) > 0:  # (no role of its own with type: a table cell's words at the cell's size)
                 _ = msg(w, "setFont:", look_font(self.look.type.family, 400, self.inherited_size(i), self.look.type.tabular))
             if node.value == TONE_WARN:
@@ -912,6 +906,20 @@ struct AppKitHost[A: App](Movable):
                     self.keep_blank(w, shown, attrs)
                     # (a one-line label's cell sizes to its font, not its paragraph's lines: a line high at least)
                     _ = msg(msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(Int(lh + 0.5))), "setActive:", 1)
+                elif tl >= 0 and self.look.surfaces[tl].tracking != 0:
+                    var attrs = new("NSMutableDictionary")
+                    _ = msg(attrs, "setObject:forKey:", font, ns_string("NSFont"))
+                    _ = msg(attrs, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
+                    _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", self.look.surfaces[tl].tracking), ns_string("NSKern"))
+                    _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
+                    self.keep_blank(w, shown, attrs)
+            elif tl >= 0 and self.look.surfaces[tl].tracking != 0:
+                var attrs = new("NSMutableDictionary")
+                _ = msg(attrs, "setObject:forKey:", msg(w, "font"), ns_string("NSFont"))
+                _ = msg(attrs, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
+                _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", self.look.surfaces[tl].tracking), ns_string("NSKern"))
+                _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
+                self.keep_blank(w, shown, attrs)
             var p = self.parents[i] if i < len(self.parents) else -1
             if node.w > 0 or (p >= 0 and self.rt.shown.nodes[p].kind == VSTACK and self.rt.shown.nodes[p].align_items == START):
                 _ = msg(w, "setAlignment:", 0)  # a leading column's lines (or a table's cell) read from the leading edge, as on GTK
@@ -1588,7 +1596,10 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(w, "addArrangedSubview:", row)
                 # every row spans the grid, its columns equal (as GTK's homogeneous grid): a row of its own size sat
                 # centred, so the Report's chart tile was half as wide as the tiles above it (GitHub's Mac, 2026-10-23)
-                _ = msg(msg(msg(row, "widthAnchor"), "constraintEqualToAnchor:", msg(w, "widthAnchor")), "setActive:", 1)
+                # (priority 999: strictly above HOLD_SIZE=990 and hugging/resistance 740-760, avoids Cassowary required-equality pivots)
+                var rw = msg(msg(row, "widthAnchor"), "constraintEqualToAnchor:", msg(w, "widthAnchor"))
+                _ = msg(rw, "setPriority:", Float32(999))
+                _ = msg(rw, "setActive:", 1)
             var c = node.children[k]
             var item = self.outers[c] if self.relaying and c < len(self.outers) and self.outers[c] != 0 else self.build(c, self_addr)  # (a kept item put back as it is)
             if not fitted:
@@ -1859,6 +1870,8 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(c2, "setPriority:", Float32(495))
                 if node.align_items != START and node.align_items != END:  # (in a START or END column it keeps the column's edge, as its other views: a rule's max width centred it, D-10705, D-10729)
                     _ = msg(msg(msg(child, "centerXAnchor"), "constraintEqualToAnchor:", msg(w, "centerXAnchor")), "setActive:", 1)
+            else:  # (priority 999: strictly above HOLD_SIZE=990 and hugging/resistance 740-760, avoids Cassowary required-equality pivots across large stacks)
+                _ = msg(c2, "setPriority:", Float32(999))
             _ = msg(c2, "setActive:", 1)
         return first_spacer
 
@@ -3075,7 +3088,11 @@ struct AppKitHost[A: App](Movable):
                     var drawing = svg_icon(p.text, Float64(self.rt.shown.nodes[p.node].size)) if self.rt.shown.nodes[p.node].size > 0 else 0
                     _ = msg(w, "setImage:", drawing if drawing != 0 else msg(cls("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", ns_string(sf_symbol(p.text)), 0))
             elif p.op == SET_TEXT and kind != TEXTAREA and kind != DATE and kind != NAVBAR:
-                if kind == TEXT:  # (in the words' own attributes: the look's line height, letter spacing)
+                if kind == PARAGRAPH:  # styled runs in place (no widget rebuild on streamed markdown chunks)
+                    _ = msg(w, "setAttributedStringValue:", self.paragraph_string(p.node))
+                    if w not in self.unfit:
+                        self.unfit.append(w)
+                elif kind == TEXT:  # (in the words' own attributes: the look's line height, letter spacing)
                     var had = msg(w, "attributedStringValue")
                     var blank = self.blank_of(w) if had == 0 or msg(had, "length") == 0 else 0
                     if blank != 0:  # (built with no words: the attributes it was built with, its line height and letter spacing, D-10732;
@@ -3252,7 +3269,10 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", kern), ns_string("NSKern"))
             var piece = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(css_breaks(r.text)), attrs)
             _ = msg(out, "appendAttributedString:", piece)
-        return out
+            _ = msg(piece, "release")
+            _ = msg(attrs, "release")
+        _ = msg(para, "release")
+        return msg(out, "autorelease")
 
     def set_label(mut self, w: Int, had: Int, words: Int):
         """Label w shows `words` (it showed `had`). When the new words take the same room (their one-line size, rounded
@@ -5097,8 +5117,8 @@ def hug(view: Int, priority: Float32, vertical: Bool, again: Bool = False):
                     _ = msg(msg(msg(view, side), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, side), pad), "setActive:", 1)
 
 
-def hold_insets(stack: Int, priority: Float32 = Float32(1000)):
-    """A stack's edge insets across its axis, required: NSStackView keeps them only by its hugging's Edge.Min pins (250
+def hold_insets(stack: Int, priority: Float32 = Float32(999)):
+    """A stack's edge insets across its axis (priority 999 by default, above HOLD_SIZE=990 and hugging/resistance; avoids Cassowary required-constraint pivots): NSStackView keeps them only by its hugging's Edge.Min pins (250
     across), so any weak shrink above that, an ancestor's, took a padded cell's padding away (run 40308229281: a dense
     table's head row 22 high for 38, D-515)."""
     var ins = msg[CGRect](stack, "edgeInsets")  # (top, left, bottom, right)
@@ -5115,8 +5135,8 @@ def hold_inset(stack: Int, v: Int, vertical_stack: Bool, pad: Float64, priority:
     """hold_insets for one of the stack's views (a partial rebuild's new one, relay_in_place)."""
     var side = "widthAnchor" if vertical_stack else "heightAnchor"
     var held = msg(msg(stack, side), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, side), pad)
-    if priority < 1000:  # (a row given its own height lets a taller view stand out of it, as the web's overflow, D-559)
-        _ = msg(held, "setPriority:", priority)
+    # (cap at 999: strictly above HOLD_SIZE=990 and hugging/resistance, avoids Cassowary required-constraint pivots)
+    _ = msg(held, "setPriority:", Float32(999) if priority >= 1000 else priority)
     _ = msg(held, "setActive:", 1)
 
 

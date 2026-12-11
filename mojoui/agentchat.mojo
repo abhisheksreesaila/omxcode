@@ -179,7 +179,8 @@ struct AgentChat[H: Hub = NoData](Movable):
     var suggestions: List[String]  # the app's
     var agent_suggestions: List[String]  # the agent's (CUSTOM "suggestions": a list of strings)
     var again: Bool  # run again once this run's stream ends (the app answered a tool call meanwhile)
-    var version: Int  # moves on when the state changes: canvases redraw
+    var version: Int  # moves on when the state changes (kept for A2UI and callers inspecting chat.version)
+    var screen_version: Int  # moves on when screens' own state changes (not unrelated EV_STATE deltas; bound Sparklines hash their bound slice)
     var pieces: Int  # text deltas streamed in
     var copies: Int  # the clipboard's version
     var copy_text: String
@@ -224,6 +225,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent_suggestions = List[String]()
         self.again = False
         self.version = 0
+        self.screen_version = 0
         self.pieces = 0
         self.copies = 0
         self.copy_text = ""
@@ -441,6 +443,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.action = ""
         self.threads_open = False
         self.version += 1
+        self.screen_version += 1
 
     def saved_copy(self, id: String) -> Optional[SavedThread]:
         """The thread as last saved: a save still under way (newest first), else the file's row."""
@@ -895,6 +898,7 @@ struct AgentChat[H: Hub = NoData](Movable):
                 self.save()
         elif self.screens.owns(e.message):
             self.version += 1
+            self.screen_version += 1
             if self.screens.handle(e, self.agent):
                 self.run()
                 self.save()  # (a screen's action answered: kept as send() keeps a message, review round 2)
@@ -949,7 +953,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             if self.screens.streaming(k):
                 parts.append(HStack(Icon("loader-circle", 14), Text("Building UI", style=CAPTION).tone(TONE_STRONG),
                                     Text("in progress", style=CAPTION), spacing=SPACE_XS).align(CENTER).tag("chat-building"))
-            parts.append(self.screens.view(k, self.agent.state, self.version))
+            parts.append(self.screens.view(k, self.agent.state, self.screen_version))
         var done = not (last and self.agent.running)
         if done and m.content.byte_length() > 0:
             var acts = List[View]()

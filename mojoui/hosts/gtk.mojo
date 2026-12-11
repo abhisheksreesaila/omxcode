@@ -3485,7 +3485,10 @@ struct GtkHost[A: App](Movable):
             var kind = self.rt.shown.nodes[p.node].kind
             if p.op == SET_TEXT:
                 var t = p.text
-                if kind == TEXT:
+                if kind == PARAGRAPH:
+                    var markup = pango_markup(self.rt.shown.nodes[p.node], self.look)
+                    external_call["gtk_label_set_markup", NoneType](w, markup.as_c_string_span())
+                elif kind == TEXT:
                     var shown = label_words(self.rt.shown.nodes, p.node) if self.rt.shown.nodes[p.node].text == t else css_breaks(t)
                     external_call["gtk_label_set_text", NoneType](w, shown.as_c_string_span())
                 elif kind == BUTTON and self.rt.shown.nodes[p.node].hint != "":

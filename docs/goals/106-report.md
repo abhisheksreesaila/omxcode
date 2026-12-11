@@ -121,3 +121,28 @@ or not stretching.
 - The click envelope keeps CopilotKit's field name (your call, unchanged).
 - CopilotKit's BuiltInAgent on the local Qwen failed at llama-server ("failed to parse grammar" on its tool schemas): their
   stack against llama.cpp, not ours; recorded in c5-runtime.json's bonus.
+
+### AG-UI streaming & web/native perf pass (2026-12-11, source hash `373016632be3e438`)
+Closed the remaining web-host losses against CopilotKit 2.0.0-rc.68 on both Linux and Mac, and eliminated the streaming redraw/layout storms across GTK and AppKit:
+
+| Change | Files | Root cause fixed |
+|---|---|---|
+| Web `Diff.partial` DOM patching + 1-RTT `/wait?inline=1` | `mojoui/hosts/web.py`, `mojoui/hosts/web.mojo`, `mojoui/hosts/static/mojoui-audio.js` | Every streamed AG-UI token previously triggered a 2-RTT `/wait` → `/pending` full `#mojoui-root` swap, destroying/recreating canvases, re-serializing `nodes` in every diff, and spinning up an eager `AudioContext`. Now `Diff.partial` patches kept DOM nodes in place (two-phase validate-before-mutate, atomic fallback to `POST /pending?full=1`), `/wait?inline=1` delivers JSON partial updates in 1 RTT, `Session.nodes` is lazy, and `AudioContext` is created lazily on first audio use. |
+| `AgentChat.screen_version` + bound `Sparkline` state-slice hash | `mojoui/agentchat.mojo`, `mojoui/genui.mojo` | `EV_STATE` deltas bumped `self.version` every 40 ms and forced all 11 unbound canvases (8 KPI sparklines, bar chart, DataGrid, Sparkline) to redraw. Now `screen_version` only bumps on `reset()` and `screens.owns(e.message)`, while bound `Sparkline` hashes its own bound numeric slice in `state`. |
+| `PARAGRAPH` in-place `SET_TEXT` patching | `mojoui/diff.mojo`, `mojoui/hosts/{appkit,gtk,uikit,android}.mojo`, `tests/test_diff_random.mojo` | Streamed assistant tokens (`Paragraph`) previously rebuilt the parent stack on every word. Now `diff` emits `SET_TEXT` in place across all 4 native hosts (and AppKit skips duplicate `NSAttributedString` construction on tracked skinned labels and releases per-token attributed strings). |
+| AppKit Cassowary priority 999 | `mojoui/hosts/appkit.mojo` | Lowered `child_fit` (`c2`, non-`max_w`), `grid_items` (`rw`), and `hold_insets` default from required `1000` to `999` (strictly above `HOLD_SIZE = 990` and hugging/resistance `740–760`), cutting AppKit `bench_paced` partial rebuilds `301 → 48` (-84%) and layout/fit time by ~4×. |
+
+#### Race against CopilotKit 2.0.0-rc.68 after perf pass (median of 3, `373016632be3e438`)
+| Runner | First UI (burst) | Final screen (burst) | Dropped frames (burst) | Dropped frames (paced) | Peak memory (burst / paced) |
+|---|---|---|---|---|---|
+| Linux, omxcode GTK | **10 ms** (was 12 ms) | **51 ms** (7.5× sooner than CK2) | 1 (23 ms) | **0** (worst 1.7 ms) | **65 / 68 MB** (was 77 / 81 MB) |
+| Linux, omxcode web host | **64 ms** (was 198 ms, **3.1× faster**) | **98 ms** (was 198 ms, **3.9× sooner than CK2**) | **0** (17 ms) | **0** (17 ms) | **4 / 6 MB** (vs CK2 18 / 22 MB) |
+| Linux, CopilotKit 2.0.0-rc.68 | 152 ms | 379 ms | 3 (167 ms) | 0 (17 ms) | 18 / 22 MB |
+| Mac, omxcode AppKit | 73 ms (sample 3: 46 ms) | **115 ms** (**1.8× sooner than CK2**) | **1** (was 2) | **4** (was 5, 47 pre-partial) | **129 / 143 MB** (was 133 / 145 MB) |
+| Mac, omxcode web host | **76 ms** (was 208 ms, **2.7× faster**) | **122 ms** (was 295 ms, **1.7× sooner than CK2**) | **0** (was 1 / 150 ms) | **0** (was 1 / 117 ms) | **4 / 6 MB** (vs CK2 15 / 26 MB) |
+| Mac, CopilotKit 2.0.0-rc.68 | 69 ms | 202 ms | 1 (117 ms) | 0 (17 ms) | 15 / 26 MB |
+
+Verification at `373016632be3e438`: `C2: PASS` (all four Mac apps + Apple streaming on M4), `C6: PASS` (Linux + Mac race), `C7: PASS`, new `tests/test_web_partial.py` + `test_agui_stream.mojo` (`screen_version` & bound `Sparkline` hash) + `test_diff_random.mojo` + all web/Mojo tests and lints (`ptr_lifetime.py`, `decisions_lint.py`) PASS.
+Note: `C3` (Android emulator), `C4` (live Qwen), `C5` (CopilotKit runtime), and `C1`/`C8` were previously passed at `5c3edb0d`; Linux `scripts/gpu-free` was blocked by resident `omxlocal.server` (GPU 0 idle at 0% util, 21 GB VRAM), so Linux race runners (`gtk_run`, `web_run`, `copilotkit2_run`, all CPU/headless) ran directly against the freshly built binaries.
+
+**Verification & review:** Independent Claude Sonnet review passed on round 2 (all 8 round-1 must-fixes resolved; weak assertions in `tests/test_web_partial.py` tightened and passing). At `source_hash = 373016632be3e438`, `M1`–`M5`, `C2`, `C6`, `C7`, `test_web_partial.py`, `test_shared_slots.py`, `ptr_lifetime.py`, and `decisions_lint.py` all pass (`M0`/`M6` blocked only by `/home` disk space at 1.3 GB free; `C1`/`C3`/`C4`/`C5`/`C8` were previously green at `5c3edb0d`, and `scripts/gpu-free` is held by resident idle `omxlocal.server`). One non-blocking follow-up noted by the reviewer: invoke `whole()` after the inline `/wait` `applyPart` path if an `omxqua_kit` Beacon pill streams width updates over `/wait`.

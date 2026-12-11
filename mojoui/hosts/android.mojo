@@ -856,7 +856,7 @@ struct AndroidHost[A: App](Movable):
             elif p.op == SET_TEXT and kind == BUTTON and self.skinned and not self.look.is_none() and self.rt.shown.nodes[p.node].hint != "" and (
                     self.rt.shown.nodes[p.node].style == ICON_ONLY or self.rt.shown.nodes[p.node].style == ICON_ON):
                 self.describe(v, p.text)  # (an icon button shows no words: its title is its accessible name, as at build)
-            elif p.op == SET_TEXT and (kind == TEXT or kind == BUTTON or kind == TOGGLE or kind == DATE):
+            elif p.op == SET_TEXT and (kind == TEXT or kind == PARAGRAPH or kind == BUTTON or kind == TOGGLE or kind == DATE):
                 self.set_text(v, p.text)
                 # (TextView only invalidates when its box keeps its size (a filling text, a same-height line), but its own
                 # width changed: the stacks above keep children's own widths until a layout request, so ask for one: D-10762)
