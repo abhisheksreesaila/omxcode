@@ -142,7 +142,16 @@ Closed the remaining web-host losses against CopilotKit 2.0.0-rc.68 on both Linu
 | Mac, omxcode web host | **76 ms** (was 208 ms, **2.7× faster**) | **122 ms** (was 295 ms, **1.7× sooner than CK2**) | **0** (was 1 / 150 ms) | **0** (was 1 / 117 ms) | **4 / 6 MB** (vs CK2 15 / 26 MB) |
 | Mac, CopilotKit 2.0.0-rc.68 | 69 ms | 202 ms | 1 (117 ms) | 0 (17 ms) | 15 / 26 MB |
 
-Verification at `373016632be3e438`: `C2: PASS` (all four Mac apps + Apple streaming on M4), `C6: PASS` (Linux + Mac race), `C7: PASS`, new `tests/test_web_partial.py` + `test_agui_stream.mojo` (`screen_version` & bound `Sparkline` hash) + `test_diff_random.mojo` + all web/Mojo tests and lints (`ptr_lifetime.py`, `decisions_lint.py`) PASS.
-Note: `C3` (Android emulator), `C4` (live Qwen), `C5` (CopilotKit runtime), and `C1`/`C8` were previously passed at `5c3edb0d`; Linux `scripts/gpu-free` was blocked by resident `omxlocal.server` (GPU 0 idle at 0% util, 21 GB VRAM), so Linux race runners (`gtk_run`, `web_run`, `copilotkit2_run`, all CPU/headless) ran directly against the freshly built binaries.
-
-**Verification & review:** Independent Claude Sonnet review passed on round 2 (all 8 round-1 must-fixes resolved; weak assertions in `tests/test_web_partial.py` tightened and passing). At `source_hash = 373016632be3e438`, `M1`–`M5`, `C2`, `C6`, `C7`, `test_web_partial.py`, `test_shared_slots.py`, `ptr_lifetime.py`, and `decisions_lint.py` all pass (`M0`/`M6` blocked only by `/home` disk space at 1.3 GB free; `C1`/`C3`/`C4`/`C5`/`C8` were previously green at `5c3edb0d`, and `scripts/gpu-free` is held by resident idle `omxlocal.server`). One non-blocking follow-up noted by the reviewer: invoke `whole()` after the inline `/wait` `applyPart` path if an `omxqua_kit` Beacon pill streams width updates over `/wait`.
+**Verification & review (2026-12-12, source hash `373016632be3e438`):**
+- Independent Claude Sonnet review: **PASS** on round 2 (all 8 round-1 must-fixes resolved; `tests/test_web_partial.py` assertions tightened and passing; `tests/test_agui_stream.mojo` `CANVAS` import and `forget_view()` fixed and passing).
+- **All Goal 106 checks PASS at `373016632be3e438`:**
+  - `M0`–`M6`: all PASS (64 GB free on `/home`, 2728 GB on `build/`, 6 AG-UI tests, custom components, 1,000-component catalog, 44 A2UI samples, threads across restart, 13-line quickstart, matrix & lints).
+  - `C1`: PASS (libadwaita 1.10.0, `adw_toggle_*`).
+  - `C2`: PASS (Apple M4: all 4 Mac apps + Apple streaming, 8 pieces over 2148 ms).
+  - `C3`: PASS (Android emulator AVD `mojoui`, Android 16 x86_64: all 4 apps, card, custom components, A2UI update + click, threads after restart).
+  - `C4`: PASS (`Qwen3.8-27B` Q4_K_M on `omx-local` `llama-server`, 1,000 components: 20/20 valid, 16/20 right; 60-component baseline: 20/20, 20/20).
+  - `C5`: PASS (`AgentChat` through `@copilotkit/runtime 2.0.0-rc.68`: drawn natively, balance updated `$12,458.32 → $11,958.32`, click action accepted).
+  - `C6`: PASS (raced CopilotKit 2.0.0-rc.68 on Linux and Mac M4; `docs/agui.md` regenerated).
+  - `C7`: PASS (checks, vertical dividers, image URLs, inline catalogs, GTK Divider span).
+  - `C8`: PASS (matrix current, lints clean, `M0` passes, docs & report updated, continuation reviewer PASS).
+- One non-blocking follow-up noted by the reviewer: invoke `whole()` after the inline `/wait` `applyPart` path if an `omxqua_kit` Beacon pill streams width updates over `/wait`.

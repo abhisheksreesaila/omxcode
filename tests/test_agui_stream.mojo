@@ -3,7 +3,7 @@
 from std.testing import assert_equal, assert_true
 from mojoui.app import Event
 from mojoui.json import Json, json_string
-from mojoui.view import View, TEXT, BUTTON, FIELD
+from mojoui.view import View, TEXT, BUTTON, FIELD, CANVAS
 from mojoui.partialjson import complete
 from mojoui.genui import GenUi, partial_ui, sample, catalog
 from mojoui.jsonpatch import JDoc
@@ -189,8 +189,8 @@ def main() raises:
         if n.kind == CANVAS:
             spark_v3 = n.value
     assert_true(spark_v3 != spark_v2, "bound Sparkline version changes when its slice changes")
-    chat.reset()
-    assert_true(chat.screen_version > sv_before, "reset() bumps screen_version")
+    chat.forget_view()
+    assert_true(chat.screen_version > sv_before, "forget_view() bumps screen_version")
     print("state: ok")
     # a run stopped while a screen streams: the preview says so instead of loading forever (review item 4)
     var stopped = AgentChat("http://unused/", base=B, canvas_base=2000)
