@@ -272,12 +272,32 @@ section { padding: 96px 24px; }
 .capture-note{margin-top:26px;padding:17px 0;border-block:1px solid var(--line)}.capture-note summary{cursor:pointer;color:var(--ink)}.capture-note p{max-width:72ch;margin-top:14px}
 #vision .bframe{margin-top:24px}.hero .hrow{padding-top:0}
 @media(max-width:600px){.host-controls button{font-size:12px;padding:10px 8px}.capture{padding:10px}.hero .hrow{gap:22px}}
-</style></head>
-<body>
+</style><link rel="stylesheet" href="projects.css">
+<script defer src="projects.js"></script>
+<style>
+.hero .hrow { max-width: 1320px; gap: clamp(32px,5vw,78px); }
+.hero h1 { font-size: clamp(36px,4vw,58px); line-height: 1.05; text-wrap: balance; }
+.hero .lede { font-size: clamp(18px,1.6vw,21px); line-height: 1.5; font-weight: 450; }
+.shared-view { font: 400 16px/1.55 var(--sans); max-width: 44ch; color: var(--ink2); margin: 24px 0 0; }
+.capture { padding: 10px; }
+.snapshots { position: relative; }
+.hotspot { z-index: 1; position: absolute; top: 49.1%; left: 11.2%; transform: translate(-50%,-50%); width: 14%; height: 7%; min-height: 26px; cursor: pointer; border-radius: 9px; background: transparent; border: 2px solid var(--oq-accent); box-shadow: 0 0 0 4px #ff5d6c26; }
+.hotspot.done { top: 91.3%; left: 73%; width: 10%; min-width: 36px; }
+.hotspot:hover,.hotspot:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.capture .host-controls { margin: 14px 6px 10px; }
+.capture .host-result,.capture p { margin-inline: 9px; }
+.capture .host-result b { color: var(--oq-accent); }
+.capture p { margin-bottom: 8px; }
+@media(min-width: 961px) { .hero { padding-block: 48px 38px; } .hero .hrow { grid-template-columns: minmax(0,4fr) minmax(0,6fr); } }
+@media(max-width: 960px) { .hero .hrow { grid-template-columns: minmax(0,1fr); max-width: 680px; } .shared-view { display: none; } }
+@media(max-width: 500px) { .hero h1 { font-size: clamp(32px,8.4vw,38px); } .hero .hrow { gap: 24px; } .capture .host-controls { gap: 3px; margin-inline: 0; } .capture .host-controls button { padding: 10px 7px; } .capture .host-result { font-size: 15px; } }
+</style>
+</head>
+<body data-project="omxcode">
 
 <nav class="lnav">
   <a class="brand" href="#top"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode</a>
-  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#vision">Overview</a><a href="#agents">Agents</a><a href="#components">Components</a><a href="#numbers">Benchmarks</a></div>
+  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#vision">Performance</a><a href="#agents">Agents</a><a href="#components">Components</a><a href="#numbers">Benchmarks</a></div>
   <div class="right"><a class="cta" href="gallery/">Try the apps</a></div>
 </nav>
 
@@ -288,13 +308,14 @@ section { padding: 96px 24px; }
   <div class="wrap hrow">
     <div class="intro">
       <div class="eyebrow">omxcode · App framework</div>
-      <h1>When a button disappears, <span class="two">can an agent still press it?</span></h1>
-      <p class="lede">In omxcode, a single view defines what you can click and what an AI agent can call. Watch the tool list change when you open and close Settings in omxplorer.</p>
+      <h1>Can an AI agent press a button <span class="two">after it disappears?</span></h1>
+      <p class="lede">Open Settings in this recording of omxplorer. Seven new tools appear for the agent. Click Done and see what happens when it tries again.</p>
       <div class="ctas"><a class="cta" href="start.html">Build an app</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Read the MCP guide</a></div>
-      <div class="plats rise" aria-label="Where it runs today"><span style="animation-delay:180ms"><i></i><b>Linux</b> runs</span><span style="animation-delay:210ms"><i></i><b>Mac</b> runs on CI Macs</span><span style="animation-delay:240ms"><i></i><b>Web</b> runs</span><span class="am" style="animation-delay:270ms"><i></i><b>Android</b> emulator</span><span class="bl" style="animation-delay:300ms"><i></i><b>iPhone</b> builds</span></div>
+      <p class="shared-view">One view defines the controls you see and the tools the agent can call through MCP.</p>
     </div>
     <div class="capture" id="session">
       <div class="snapshots">
+        <button class="hotspot" aria-label="Replay opening the Settings dialog"></button>
         <img src="img/host/settings-0.png" width="990" height="720" alt="omxplorer start screen with a Settings button">
         <img hidden src="img/host/settings-1.png" width="990" height="720" alt="The Settings dialog with Done in its lower right corner">
       </div>
@@ -302,7 +323,7 @@ section { padding: 96px 24px; }
         <button aria-pressed="true">Start</button><button aria-pressed="false">Open Settings</button><button aria-pressed="false">Click Done</button>
       </div>
       <div aria-live="polite" class="host-result"><b>17 tools</b> · Settings is available. Its Done button is absent.</div>
-      <p>Recorded session · Linux · <a href="img/host/trace.json">Raw tool lists ↗</a></p>
+      <p>Interactive replay · Linux · <a href="img/host/trace.json">Raw tool lists ↗</a></p>
     </div>
   </div>
   <div class="wrap">
@@ -398,6 +419,7 @@ SLOW: update msg=7 80.06 ms</pre>
 </section>
 
 <!-- Roadmap: direction, one platform at a time -->
+<details class="project-fold"><summary>Platform support and roadmap</summary>
 <section id="roadmap">
   <div class="wrap">
     <div class="head">
@@ -421,6 +443,7 @@ SLOW: update msg=7 80.06 ms</pre>
     </div>
   </div>
 </section>
+</details>
 
 <!-- Agents build screens: AG-UI today (what's proven, what isn't), and the catalog that grows -->
 <section id="agents">
@@ -450,6 +473,7 @@ SLOW: update msg=7 80.06 ms</pre>
 </section>
 
 <!-- Gallery: real screens and clips of apps built with omxcode; omxplorer, the showcase, has its own page -->
+<details class="project-fold"><summary>Explore the app gallery</summary>
 <section id="gallery">
   <div class="wrap">
     <div class="head">
@@ -474,8 +498,10 @@ SLOW: update msg=7 80.06 ms</pre>
     <div class="ctas rv" style="justify-content:flex-start"><a class="cta" href="gallery/">Open the full gallery</a><a class="more" href="https://omxlabs.tech/">Meet omxplorer</a></div>
   </div>
 </section>
+</details>
 
 <!-- How it works: two interactive isometric diagrams (docs/launch/iso/*.json, built by docs/launch/iso/build.sh) -->
+<details class="project-fold"><summary>Architecture and component library</summary>
 <section id="how">
   <div class="wrap">
     <div class="head">
@@ -508,6 +534,7 @@ SLOW: update msg=7 80.06 ms</pre>
 <!-- components:end -->
   </div>
 </section>
+</details>
 
 <!-- Numbers: three comparisons, every loss stated -->
 <section id="numbers">
@@ -653,7 +680,11 @@ build/hello/linux/hello</pre>
 (() => {
  const messages = ['Settings is available. Its Done button is absent.', 'Seven actions appear, including settings-done and close-dialog.', 'The seven actions disappear. A repeat call to settings-done was rejected.'];
  const buttons = document.querySelectorAll('.host-controls button');
+ const hotspot = document.querySelector('.hotspot');
+ hotspot.onclick = () => buttons[hotspot.classList.contains('done') ? 2 : 1].click();
  buttons.forEach((b,i)=>b.addEventListener('click',()=>{
+   hotspot.classList.toggle('done', i===1);
+   hotspot.setAttribute('aria-label', i===1 ? 'Replay closing the dialog with Done' : 'Replay opening the Settings dialog');
    buttons.forEach(other=>other.setAttribute('aria-pressed',String(other===b)));
    document.querySelectorAll('.snapshots img').forEach((img,k)=>img.hidden=k!==Number(i===1));
    document.querySelector('.host-result').innerHTML='<b>'+(i===1?24:17)+' tools</b> · '+messages[i];

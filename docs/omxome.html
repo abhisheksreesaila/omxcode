@@ -16,8 +16,8 @@
 <!-- The tablet cover (2026-12-10/11, replaces the 11-24 desktop cover). Owner: minimal hero ("Give your home the X factor."),
      interactive far/near showcase, guided screen tour, cards & stage, profiles, local AI from desktop GPU, Pixel Tablet, honest status. -->
 <style>
-/* the omxome accent: Luma's teal, replacing the site's coral on this page only */
-html.oq-root.oq-night { --oq-accent: #3fc8b0; --oq-on-accent: #04110e; }
+/* Warm kitchen accent, local to this page. */
+html.oq-root.oq-night { --oq-accent: #f5b68c; --oq-on-accent: #23160e; }
 .lnav .brand .mark { --px: var(--oq-accent); }
 .lnav { background: rgb(0 0 0 / .92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 
@@ -112,7 +112,7 @@ section { padding: 112px 24px; }
   transition: left 1.05s cubic-bezier(.22, 1, .36, 1), top 1.05s cubic-bezier(.22, 1, .36, 1), width 1.05s cubic-bezier(.22, 1, .36, 1), height 1.05s cubic-bezier(.22, 1, .36, 1), opacity .5s var(--ease); }
 .ring.on { opacity: 1; }
 
-/* slim interactive tour rail under the pinned tablet */
+/* Interactive tour controls */
 .trail { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
 .trail button { all: unset; cursor: pointer; font: 500 12px var(--mono); letter-spacing: .04em; color: var(--ink2);
   padding: 6px 11px; border-radius: 999px; background: var(--oq-surface-1); box-shadow: inset 0 0 0 1px var(--line);
@@ -221,7 +221,7 @@ section { padding: 112px 24px; }
 .f-links { display: inline-flex; gap: 18px; align-items: center; }
 
 @media (prefers-reduced-motion: reduce) {
-  .zoom, .ring, .flip, .hero-tab .face, .seg .thumb, .card { transition: none; }
+  .zoom, .zoom .face, .ring, .flip, .hero-tab .face, .seg .thumb, .card { transition: none; }
   .wire::before, .wire::after { animation: none; }
 }
 @media (max-width: 900px) {
@@ -249,8 +249,39 @@ section { padding: 112px 24px; }
 }
 </style>
 <noscript><style>.rv { opacity: 1; transform: none; }</style></noscript>
-<style>.ohero h1{font-size:clamp(32px,4.35vw,62px);line-height:1.05;margin:14px 0}.ohero .tagline{font-size:clamp(17px,1.6vw,20px);line-height:1.5}.sample-label{color:var(--ink2);font-size:15px;margin:16px 0 0}.hero-stage{max-width:clamp(470px,53vw,740px);width:100%}.ohero{padding-top:42px}.stand{padding-block:50px}</style></head>
-<body>
+<style>.ohero h1{font-size:clamp(32px,4.35vw,62px);line-height:1.05;margin:14px 0}.ohero .tagline{font-size:clamp(17px,1.6vw,20px);line-height:1.5}.sample-label{color:var(--ink2);font-size:15px;margin:16px 0 0}.hero-stage{max-width:clamp(470px,53vw,740px);width:100%}.ohero{padding-top:42px}.stand{padding-block:50px}</style><link rel="stylesheet" href="projects.css">
+<script defer src="projects.js"></script>
+<style>
+.ohero { background: #191410; color: #fff4e5; padding: clamp(40px,6vw,104px) 24px; min-height: auto; }
+.ohero::before { display: none; }
+.ohero .wrap { max-width: 1290px; display: grid; grid-template-columns: minmax(0,4fr) minmax(0,6fr); gap: 6%; align-items: center; }
+.kitchen { text-align: left; }
+.kitchen .eyebrow { color: #eac6a8; }
+.ohero h1 { font-size: clamp(37px,4.35vw,64px); line-height: 1.04; text-wrap: balance; }
+.ohero h1 em { font-family: Georgia,serif; font-style: italic !important; font-weight: 400; letter-spacing: -.045em; }
+.ohero .tagline { color: #f0decd; font-weight: 400; margin: 22px 0 0; }
+.at-home { font-size: 16px; line-height: 1.55; color: #d6c2b0; margin: 14px 0 18px; }
+.hero-stage { margin: 0; max-width: none; }
+.ohero .sample-label { color: #d6c2b0; font-size: 14px; }
+.tour { padding-block: 70px; }
+.tgrid { align-items: center; }
+.tpin { position: static; margin: 0; background: none; }
+.tsteps { padding: 0; }
+.tstep { min-height: auto; cursor: default; padding: 0 0 0 20px; }
+.tstep[hidden] { display: none; }
+.trail { justify-content: center; flex-wrap: wrap; }
+.trail button { font: 500 14px var(--sans); padding: 10px 12px; letter-spacing: 0; }
+@media(max-width: 900px) {
+ .ohero .wrap { grid-template-columns: 1fr; max-width: 660px; gap: 30px; }
+ .ohero { padding: 34px 18px; }
+ .ohero h1 { font-size: clamp(34px,7vw,46px); }
+ .tsteps { min-height: 240px; }
+ .trail button { font-size: 13px; padding-inline: 10px; }
+ .tstep p { max-width: 62ch; }
+}
+</style>
+</head>
+<body data-project="omxome">
 
 <nav class="lnav">
   <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxome</a>
@@ -261,9 +292,11 @@ section { padding: 112px 24px; }
 <main>
 <section class="ohero">
   <div class="wrap">
-    <div class="eyebrow">omxome · Kitchen prototype</div>
-    <h1>What should a shared screen<br>remember <em class="x">about you?</em></h1>
-    <p class="tagline">A Pixel Tablet holds the family checklist, timers and profiles. Luma, the voice assistant, runs on a desktop GPU at home.</p>
+    <div class="kitchen"><div class="eyebrow">omxome · Kitchen prototype</div>
+    <h1>What should a kitchen screen remember <em class="x">about you?</em></h1>
+    <p class="tagline">From the sink, I just need the time. At the counter, I want my checklist. We use the same tablet for both.</p>
+    <p class="at-home">Luma, our voice assistant, runs on a desktop GPU at home. The Pixel Tablet is where we talk to her.</p>
+    <a class="more" href="#status">What works today</a></div>
     <div class="hero-stage">
       <div class="tab hero-tab">
         <span class="cam" aria-hidden="true"></span>
@@ -272,7 +305,7 @@ section { padding: 112px 24px; }
           <img class="face" data-hero="far" src="img/omx/tablet-far.jpg" alt="omxome from across the room: large readable clock, date, three prompts and four glance cards">
         </div>
       </div>
-      <p class="sample-label">Pixel Tablet · Sample calendar and home status</p>
+      <p class="sample-label">Sample calendar and home status</p>
       <div class="hero-bar">
         <div class="seg" data-mode="near" role="group" aria-label="Switch tablet distance view">
           <span class="thumb" aria-hidden="true"></span>
@@ -323,7 +356,7 @@ section { padding: 112px 24px; }
       <article class="tstep now" data-img="far" data-r="" data-label="Far"><div class="k"><span class="idx">01</span> Across the room</div><h2>A clock you can read from the sink.</h2><p>A counter screen is mostly seen from far away, where small text is useless. So the far view shows only the time, the day, three suggestions and four glance cards.</p></article>
       <article class="tstep" data-img="near" data-r="" data-label="Near"><div class="k"><span class="idx">02</span> Walk up</div><h2>Open it with a tap or your voice.</h2><p>Touch it or say "Hey Luma", and the same cards open into a studio you can work with. Step away, and it settles back into the calm view.</p></article>
       <article class="tstep" data-img="near" data-r="0.9,1.1,13.5,6.4" data-label="Profiles"><div class="k"><span class="idx">03</span> Profiles</div><h2>Who's here.</h2><p>The shared household view is the default. Tap to switch to a person, or to a child's safe view.</p></article>
-      <article class="tstep" data-img="near" data-r="28.8,20.0,34.4,67.0" data-label="Leave by"><div class="k"><span class="idx">04</span> Calendar</div><h2>When to leave, not just when it starts.</h2><p>This sample calendar shows a suggested departure time. Linking your own calendar is still in development. A ten-minute timer and the route are one tap away.</p></article>
+      <article class="tstep" data-img="near" data-r="28.8,20.0,34.4,67.0" data-label="Leave by"><div class="k"><span class="idx">04</span> Calendar</div><h2>When do we need to leave?</h2><p>This sample calendar shows a suggested departure time. Linking your own calendar is still in development. A ten-minute timer and the route are one tap away.</p></article>
       <article class="tstep" data-img="near" data-r="0.8,40.3,26.5,46.0" data-label="Checklist"><div class="k"><span class="idx">05</span> Checklist</div><h2>Tick it off at the counter.</h2><p>Add things by voice, tick them with a finger. Every card has two buttons: one moves it, the other flips it over to its other side.</p></article>
       <article class="tstep" data-img="near" data-r="63.5,20.0,34.4,67.0" data-label="Digest"><div class="k"><span class="idx">06</span> Household digest</div><h2>The house in three lines.</h2><p>The lights and locks show sample data. Luma runs locally on the desktop. Web searches make external requests.</p></article>
       <article class="tstep" data-img="near" data-r="28.8,87.2,69.2,9.8" data-label="Ask"><div class="k"><span class="idx">07</span> Ask</div><h2>Say "Hey Luma", or tap the orb.</h2><p>The orb glows while she listens and while she talks. Type with Ask when the kitchen is loud. Her answer opens on the stage, as a card you can keep.</p></article>
@@ -338,12 +371,13 @@ section { padding: 112px 24px; }
           <div class="ring"></div>
         </div></div>
       </div>
-      <div class="trail" role="tablist" aria-label="Jump to tour step"></div>
+      <div class="trail" role="group" aria-label="Choose a tablet feature"></div>
       <p class="tnote">Screenshots from our Pixel Tablet. The calendar still shows a sample family.</p>
     </div>
   </div>
 </section>
 
+<details class="project-fold"><summary>Distance, cards and voice controls</summary>
 <section id="distance" class="center">
   <div class="wrap">
     <div class="eyebrow rv">How it knows you're close</div>
@@ -403,6 +437,7 @@ section { padding: 112px 24px; }
     </div>
   </div>
 </section>
+</details>
 
 <section id="household" class="center">
   <div class="wrap">
@@ -441,6 +476,7 @@ section { padding: 112px 24px; }
   </div>
 </section>
 
+<details class="project-fold"><summary>About the Pixel Tablet setup</summary>
 <section id="tablet" class="center">
   <div class="wrap">
     <div class="eyebrow rv">Made for one tablet first</div>
@@ -453,6 +489,7 @@ section { padding: 112px 24px; }
     </div>
   </div>
 </section>
+</details>
 
 
 </main>
@@ -489,27 +526,25 @@ section { padding: 112px 24px; }
     btns.forEach(b => b.addEventListener("click", () => setHero(b.dataset.heroBtn)));
   }
 
-  // the tour: the step nearest the middle of the screen picks the picture and the part to zoom to
+  // Keep the selected topic and its screenshot together.
   const steps = [...document.querySelectorAll(".tstep")], zoom = document.querySelector(".zoom"), ring = zoom.querySelector(".ring"),
         faces = [...zoom.querySelectorAll(".face")], trail = document.querySelector(".trail");
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const pills = steps.map((st, i) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.setAttribute("role", "tab");
-    b.textContent = st.dataset.label || String(i + 1);
-    b.addEventListener("click", () => st.scrollIntoView({ behavior: "smooth", block: "center" }));
+    b.textContent = st.dataset.label;
+    b.addEventListener("click", () => go(i));
     trail.appendChild(b);
     return b;
   });
-  steps.forEach(st => st.addEventListener("click", () => st.scrollIntoView({ behavior: "smooth", block: "center" })));
-
+  document.querySelector(".tsteps").setAttribute("aria-live","polite");
   let cur = -1;
   const go = i => {
     if (i === cur) return; cur = i;
     const st = steps[i];
-    steps.forEach(s => s.classList.toggle("now", s === st));
-    pills.forEach((p, idx) => { p.classList.toggle("on", idx === i); p.setAttribute("aria-selected", String(idx === i)); });
+    steps.forEach(s => { s.hidden = s !== st; s.classList.toggle("now", s === st); });
+    pills.forEach((p, idx) => { p.classList.toggle("on", idx === i); p.setAttribute("aria-pressed", String(idx === i)); });
     faces.forEach(f => f.classList.toggle("on", f.dataset.img === st.dataset.img));
     const r = st.dataset.r ? st.dataset.r.split(",").map(Number) : null;
     if (!r) { zoom.style.transform = "translate(0%, 0%) scale(1)"; zoom.style.setProperty("--s", 1); ring.classList.remove("on"); return; }
@@ -518,15 +553,6 @@ section { padding: 112px 24px; }
     zoom.style.transform = `translate(${X}%, ${Y}%) scale(${s})`; zoom.style.setProperty("--s", s);
     Object.assign(ring.style, { left: x + "%", top: y + "%", width: w + "%", height: h + "%" }); ring.classList.add("on");
   };
-  const pick = () => {
-    const mid = innerHeight * (innerWidth > 900 ? .5 : .72);
-    let best = 0, d = 1e9;
-    steps.forEach((s, i) => { const b = s.getBoundingClientRect(), m = Math.abs((b.top + b.bottom) / 2 - mid); if (m < d) { d = m; best = i; } });
-    go(best);
-  };
-  let q = false;
-  addEventListener("scroll", () => { if (!q) { q = true; requestAnimationFrame(() => { q = false; pick(); }); } }, { passive: true });
-  addEventListener("resize", pick);
   go(0);
 
   // the flip card: turns on its own while in view until someone taps it

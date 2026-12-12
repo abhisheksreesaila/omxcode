@@ -56,7 +56,7 @@ if (location.hostname === "abhisheksreesaila.github.io") { location.replace("htt
     $$("[data-unfold]").forEach(s => { const r = s.getBoundingClientRect(), p = Math.min(1, Math.max(0, (vh - r.top) / r.height)), k = reduce ? 1 : Math.min(1, p * 1.6), f = $(".frame", s);
       f.style.transform = `scale(${0.82 + 0.18 * k})`; f.style.borderRadius = `${40 - 26 * k}px`; });
     scrollers.forEach(f => f(vh));
-    if (!pinned && links.length) select(links.filter(a => { const t = $(a.hash); return t && t.getBoundingClientRect().top <= vh * .4; }).pop());
+    if (!pinned && links.length) select(links.filter(a => { const t = $(a.hash); return t && t.getClientRects().length && t.getBoundingClientRect().top <= vh * .4; }).pop());
   }
   addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(onScroll); }, { passive: true });
   addEventListener("resize", () => { const a = cur; cur = null; ind?.classList.add("still"); select(a); onScroll(); }); onScroll();
@@ -76,7 +76,7 @@ if (location.hostname === "abhisheksreesaila.github.io") { location.replace("htt
   };
 
   // Unified omxlabs suite strip across omxplorer, omxcore, omxcode, omxqua, Gallery
-  if (!document.querySelector(".ox-bar")) {
+  if (!document.body.dataset.project && !document.querySelector(".ox-bar")) {
     const p = location.pathname;
     const isGal = /\/gallery(\/|$)/.test(location.pathname);
   const BASE = location.pathname.startsWith("/omxcode/") ? "" : "https://omxlabs.tech";

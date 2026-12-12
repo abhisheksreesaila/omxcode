@@ -68,9 +68,32 @@
 .chooser button{font:500 14px var(--mono);background:none;color:var(--ink);padding:9px 14px;border-radius:24px;border:1px solid var(--line);cursor:pointer}.chooser [aria-pressed=true]{background:#ffb269;color:#171009}
 .ohero .needs{font:15px/1.5 var(--sans);margin-top:18px}.ohero .ctas{margin-top:16px}
 #study{max-width:830px;padding-block:42px;font-size:17px;overflow-wrap:anywhere}#study h2{font-size:clamp(30px,4vw,48px)}#study p,#study li{color:var(--ink2);margin:14px 0}#study b{color:var(--ink)}#study summary{cursor:pointer}#study ul{padding-left:22px}
-@media(max-width:560px){.request pre{font-size:13px}.request{padding:14px}.ohero h1 br{display:none}.ohero h1 span:before{content:' '}}
-</style></head>
-<body>
+@media(max-width:560px){.request pre{font-size:13px}.request{padding:14px}}
+</style><link rel="stylesheet" href="projects.css">
+<script defer src="projects.js"></script>
+<style>
+html.oq-root.oq-night { --oq-accent: #ffb269; }
+.ohero .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 6%; text-align: left; align-items: center; max-width: 1220px; }
+.ohero h1 { font-size: clamp(36px,4.1vw,58px); text-wrap: balance; }
+.ohero .ctas { justify-content: flex-start; gap: 12px; }
+.ohero .ctas a + a { background: var(--bg2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.request,.console-intro { min-width: 0; }
+.request { width: 100%; box-sizing: border-box; padding: clamp(16px,2.25vw,34px); margin: 0; }
+.request-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; color: var(--ink); font-weight: 600; }
+#copy-body { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); color: var(--ink); background: transparent; font: 500 14px var(--sans); padding: 9px 14px; }
+#copy-body:hover { border-color: var(--oq-accent); }
+#copied:not(:empty) { margin-block: 10px; color: var(--oq-accent); }
+.request pre { margin-block: 26px; line-height: 1.75; }
+.ohero .film { max-width: 1020px; }
+@media(max-width: 960px) {
+ .ohero .wrap { grid-template-columns: minmax(0,1fr); gap: 26px; max-width: 600px; }
+ .ohero { padding-top: 34px; }
+ .request { max-width: none; }
+ .ohero .ctas .cta { font-size: 14px; padding-inline: 14px; }
+}
+</style>
+</head>
+<body data-project="omxconsole">
 
 <nav class="lnav">
   <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode <span class="sub">/ omxconsole</span></a>
@@ -81,27 +104,28 @@
 <main>
 <section class="ohero">
   <div class="wrap">
+    <div class="console-intro">
     <div class="eyebrow">omxconsole · Local inference</div>
-    <h1>Can I change the model<br><span class="two">without changing my app?</span></h1>
-    <p class="lede">Pull two models in omxconsole. Switch between them by changing one field in the request. Your app keeps the same local address and key.</p>
-    <div class="request">
-      <div class="chooser" role="group" aria-label="Compare example requests"><button aria-pressed="true">qwen2.5-0.5b</button><button aria-pressed="false">gpt2</button></div>
-      <pre>POST http://127.0.0.1:11435/v1/completions
-{
-  "model": "<strong id="chosen" aria-live="polite">qwen2.5-0.5b</strong>",
-  "prompt": "The next train leaves at"
-}</pre>
-      <div>Request preview · <a href="#port">GPT-2 requires a port</a> · <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/goals/55-report.md">Timing test ↗</a></div>
-    </div>
+    <h1>Can I switch models <span class="two">without changing my app?</span></h1>
+    <p class="lede">Switch models in the example. Only the model name changes. Your app keeps the same local address and key.</p>
     <p class="needs">Requires <a href="https://docs.modular.com/max/packages">Modular MAX</a>. Linux tested on an RTX 3090. Mac tested on GitHub’s macOS runners.</p>
     <div class="ctas rise"><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz">Download for Linux</a><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip">Download for Mac</a></div>
-  </div>
-  <div class="film rv"><video src="img/clip-console.mp4" poster="img/clip-console.jpg" autoplay muted loop playsinline aria-label="omxconsole pulls a model from Hugging Face and MAX compiles it for this GPU; Claude Code ports gpt2, an architecture MAX can't run, and it's served; models get labels; the endpoint is reached over HTTPS with an app key"></video></div>
-  <p class="srcline rv">the real app on Linux, one run on one RTX 3090 · the slow stretches are time-lapses and their captions say so</p>
-</section>
+    </div>
+    <div class="request">
+      <div class="request-head">Example request <button type="button" id="copy-body">Copy JSON</button></div>
+      <div class="chooser" role="group" aria-label="Compare example requests"><button aria-pressed="true">qwen2.5-0.5b</button><button aria-pressed="false">gpt2</button></div>
+      <pre>POST http://127.0.0.1:11435/v1/completions
+<span id="payload">{
+  "model": "<strong id="chosen" aria-live="polite">qwen2.5-0.5b</strong>",
+  "prompt": "The next train leaves at"
+}</span></pre>
+      <div role="status" id="copied"></div>
+      <div><a href="#port">GPT-2 requires a port</a> · <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/goals/55-report.md">Timing test ↗</a></div>
+    </div>
 
-<section style="padding-top:70px;padding-bottom:70px">
-  <p class="dog rv">MAX already serves models well. <span class="two">omxconsole is the convenience around it: it finds and downloads them, keeps one endpoint and a key per app, and measures them.</span></p>
+  </div>
+  <div class="film rv"><video src="img/clip-console.mp4" poster="img/clip-console.jpg" controls muted playsinline preload="none" aria-label="omxconsole pulls a model from Hugging Face and MAX compiles it for this GPU; Claude Code ports gpt2, an architecture MAX can't run, and it's served; models get labels; the endpoint is reached over HTTPS with an app key"></video></div>
+  <p class="srcline rv">the real app on Linux, one run on one RTX 3090 · the slow stretches are time-lapses and their captions say so</p>
 </section>
 
 <section id="endpoint">
@@ -123,6 +147,7 @@ r = client.chat.completions.<span class="f">create</span>(
   </div>
 </section>
 
+<details class="project-fold"><summary>Downloading and verifying models</summary>
 <section id="find" class="center">
   <div class="wrap">
     <div class="eyebrow rv">Find and download</div>
@@ -145,7 +170,9 @@ r = client.chat.completions.<span class="f">create</span>(
     </div>
   </div>
 </section>
+</details>
 
+<details class="project-fold"><summary>Notebooks, command line and app keys</summary>
 <section id="notebook">
   <div class="wrap split">
     <div>
@@ -209,6 +236,7 @@ r = client.chat.completions.<span class="f">create</span>(
     <div class="shot rv"><img src="gallery/img/omxconsole-keys.png" alt="Keys: one key per app, shown by its prefix only"></div>
   </div>
 </section>
+</details>
 
 <section id="port">
   <div class="wrap split">
@@ -238,6 +266,7 @@ r = client.chat.completions.<span class="f">create</span>(
 </ul></details>
 <p>That makes eight registered models including the corrected check. This study counts each model once, even when we tried multiple ports. We retired the earlier 8-of-14 figure because we couldn’t establish a comparable denominator.</p>
 </section>
+<details class="project-fold"><summary>Networking, benchmarks and architecture</summary>
 <section id="network">
   <div class="wrap split flip">
     <div>
@@ -276,6 +305,7 @@ r = client.chat.completions.<span class="f">create</span>(
     </div>
   </div>
 </section>
+</details>
 
 <section id="run" class="center">
   <div class="wrap">
@@ -310,9 +340,21 @@ scripts/build.sh console linux &amp;&amp; build/console/linux/console</pre>
 <script src="site.js"></script>
 <script src="omxqua/src/omxqua.js" defer></script>
 <script>
+const copied=document.getElementById('copied');
+document.getElementById('copy-body').onclick=async()=>{
+ const payload=document.getElementById('payload');
+ try {
+   await navigator.clipboard.writeText(payload.textContent);
+   copied.textContent='Copied the JSON body.';
+ } catch {
+   getSelection().selectAllChildren(payload);
+   copied.textContent='JSON selected. Use your device’s copy command.';
+ }
+};
 const models=document.querySelectorAll('.chooser button');
 models.forEach(b=>b.onclick=()=>{
  models.forEach(other=>other.setAttribute('aria-pressed',String(b===other)));
+ copied.textContent='';
  document.getElementById('chosen').textContent=b.textContent;
 });
 </script></body>
