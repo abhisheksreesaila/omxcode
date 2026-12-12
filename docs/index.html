@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <link rel="canonical" href="https://omxlabs.tech/omxcode/">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>omxcode · one framework for every app, starting with data apps</title>
-<meta name="description" content="omxcode is one Mojo framework for every app, starting with data apps: GPU tables, charts, video and documents, native on Linux and the Mac, the window never waits, and every app is an MCP tool server. Public alpha, MIT.">
-<meta property="og:title" content="omxcode: one framework for every app. Starting with data apps.">
-<meta property="og:description" content="Write it once in Mojo as view() and update(). Native screens, the GPU underneath, the window never waits, agent tools built in. Public alpha, MIT.">
-<meta property="og:image" content="https://omxlabs.tech/omxcode/img/clip-claims.jpg">
+<title>omxcode · One interface for people and AI agents</title>
+<meta name="description" content="Explore a recorded MCP session. Open and close Settings and see which tools become available to an agent in omxplorer.">
+<meta property="og:title" content="omxcode · One interface for people and AI agents">
+<meta property="og:description" content="Explore a recorded MCP session. Open and close Settings and see which tools become available to an agent in omxplorer.">
+<meta property="og:image" content="https://omxlabs.tech/omxcode/img/host/settings-1.png">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <!-- omxqua v0.1.2 (docs/omxqua/VERSION): fonts, tokens, parts. site.css is the landing layer the site's pages share; the cover's own sizes are below. -->
@@ -261,7 +261,18 @@ section { padding: 96px 24px; }
 }
 </style>
 <noscript><style>.rv, .bt { opacity: 1; transform: none; } #t-use .tools > span, #t-build .ask, #t-build .shot, #t-build .ok { opacity: 1; transform: none; } #t-use .cost .a i { width: 40%; } #t-use .cost .b i { width: 100%; } #t-build .json { display: none; }</style></noscript>
-</head>
+<style>
+.capture{padding:14px;border:1px solid var(--line);border-radius:19px;background:var(--bg2)}
+.snapshots img{width:100%;height:auto;display:block;border-radius:10px}.snapshots img[hidden]{display:none}
+.host-controls{display:flex;flex-wrap:wrap;gap:6px;margin:15px 0}
+.host-controls button{font:550 14px/1.35 var(--sans);cursor:pointer;border:1px solid var(--line);padding:10px 14px;border-radius:24px;color:var(--ink);background:transparent}
+.host-controls button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.capture p,.host-result,.capture-note{font:400 16px/1.5 var(--sans);color:var(--ink2)}
+.capture p{font-size:14px;margin:8px 0 0}.host-result{min-height:3em}.host-result b,.capture a,.capture-note a{color:var(--ink)}
+.capture-note{margin-top:26px;padding:17px 0;border-block:1px solid var(--line)}.capture-note summary{cursor:pointer;color:var(--ink)}.capture-note p{max-width:72ch;margin-top:14px}
+#vision .bframe{margin-top:24px}.hero .hrow{padding-top:0}
+@media(max-width:600px){.host-controls button{font-size:12px;padding:10px 8px}.capture{padding:10px}.hero .hrow{gap:22px}}
+</style></head>
 <body>
 
 <nav class="lnav">
@@ -276,24 +287,30 @@ section { padding: 96px 24px; }
 <section class="hero">
   <div class="wrap hrow">
     <div class="intro">
-      <div class="eyebrow rise"><span>Public alpha · MIT · built in Mojo</span></div>
-      <h1 class="rise"><span>One framework for every app.</span> <span class="two">Starting with data apps.</span></h1>
-      <p class="lede rise"><span>Write an app once in Mojo, as two functions. <b>It runs natively, keeps the window live while the GPU does the heavy work, and every app is a set of tools agents can use.</b></span></p>
-      <div class="ctas rise"><span style="animation-delay:80ms"><a class="cta" href="gallery/">Try the apps</a></span><span style="animation-delay:140ms"><a class="more" href="start.html">Build your own</a></span></div>
+      <div class="eyebrow">omxcode · App framework</div>
+      <h1>When a button disappears, <span class="two">can an agent still press it?</span></h1>
+      <p class="lede">In omxcode, a single view defines what you can click and what an AI agent can call. Watch the tool list change when you open and close Settings in omxplorer.</p>
+      <div class="ctas"><a class="cta" href="start.html">Build an app</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Read the MCP guide</a></div>
       <div class="plats rise" aria-label="Where it runs today"><span style="animation-delay:180ms"><i></i><b>Linux</b> runs</span><span style="animation-delay:210ms"><i></i><b>Mac</b> runs on CI Macs</span><span style="animation-delay:240ms"><i></i><b>Web</b> runs</span><span class="am" style="animation-delay:270ms"><i></i><b>Android</b> emulator</span><span class="bl" style="animation-delay:300ms"><i></i><b>iPhone</b> builds</span></div>
     </div>
-    <!-- the framework's own claim, shown: the GPU works and the window stays live -->
-    <div class="rv">
-      <figure class="bframe"><div class="bar"><i></i><i></i><i></i><span>built with omxcode · Linux · 100 million rows</span></div>
-        <video src="img/clip-island-100m.mp4" poster="img/clip-island-100m.jpg" muted loop playsinline preload="metadata" data-play aria-label="An app built with omxcode computes medians over 100 million rows on the GPU, its progress in the top island, while the window stays live"></video></figure>
-      <p class="hcap"><b>100 million rows, the window live.</b> In this recording a median by region took 1.9 s and a median by month 4.9 s, and the window answered throughout. (Without screen recording, the same median takes 0.77 s.)<br>↳ Linux · RTX 3090 · recorded live on omxcode</p>
+    <div class="capture" id="session">
+      <div class="snapshots">
+        <img src="img/host/settings-0.png" width="990" height="720" alt="omxplorer start screen with a Settings button">
+        <img hidden src="img/host/settings-1.png" width="990" height="720" alt="The Settings dialog with Done in its lower right corner">
+      </div>
+      <div class="host-controls" role="group" aria-label="Replay the MCP capture">
+        <button aria-pressed="true">Start</button><button aria-pressed="false">Open Settings</button><button aria-pressed="false">Click Done</button>
+      </div>
+      <div aria-live="polite" class="host-result"><b>17 tools</b> · Settings is available. Its Done button is absent.</div>
+      <p>Recorded session · Linux · <a href="img/host/trace.json">Raw tool lists ↗</a></p>
     </div>
   </div>
   <div class="wrap">
+    <details class="capture-note"><summary>How the replay works</summary><p>We clicked the web interface with Playwright while a Model Context Protocol (MCP) client was attached to the same session. Each step shows a captured screen and tool count. After closing Settings, we tried calling <code>settings-done</code> again. The host rejected it. Other apps and sessions can have different counts.</p><p>This tests one dialog. A tool list alone cannot enforce access control. The app must still authorize each operation. <a href="agents.html">Explore a different direction, where agents generate screens ↗</a></p></details>
     <div class="proofs rv">
       <div class="pf"><b>30<small>ms</small></b><span>a filter change over 100M rows, from input to pixels on screen</span><em>median · p95 49 ms vs Rust + Polars 131 ms · measured at 856a7e9, before the release build · docs/data-benchmark.md</em></div>
       <div class="pf"><b>17<small>ms</small></b><span>the longest gap between frames while a 1.5 s job ran</span><em>examples/jobwake on Linux · 90 frames during the job · docs/ui-threads.md</em></div>
-      <div class="pf"><b>2–25×</b><span>cheaper for an agent to see what changed: a call answers in words, 60–650 tokens, against ~1,600 for a screenshot</span><em>MCP calls in omxplorer · a full screen read costs 2,800 · docs/agent.md</em></div>
+      <div class="pf"><b>60–650</b><span>estimated tokens for individual action replies in omxplorer. A full list of 104 tools took about 4,400.</span><em>22 Oct · characters ÷ 4 · <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md#what-it-costs-in-tokens">Token estimates ↗</a></em></div>
       <div class="pf"><b>4.0<small>s</small></b><span>cold start over 100M rows, the fastest of four builds</span><em>file not cached · Rust + Polars 6.7 s · measured at 856a7e9, before the release build · docs/data-benchmark.md</em></div>
     </div>
   </div>
@@ -304,8 +321,14 @@ section { padding: 96px 24px; }
   <div class="wrap">
     <div class="head">
       <div class="eyebrow rv">The vision</div>
-      <h2 class="rv">One framework for everything. <span class="two">Data apps first.</span></h2>
-      <p class="lede rv">A serious app today is four programs: an interface per platform, data work on a server, graphics in a shader language, and an API for agents. <b>omxcode makes them one Mojo program.</b> We start where that pays most: apps that move a lot of data between the screen and the GPU.</p>
+      <h2 class="rv">Can the window stay responsive <span class="two">while the GPU is busy?</span></h2>
+      <p class="lede rv">This is a separate test. We asked an app built with omxcode to calculate medians while we continued using the interface.</p>
+    <!-- the framework's own claim, shown: the GPU works and the window stays live -->
+    <div class="rv">
+      <figure class="bframe"><div class="bar"><i></i><i></i><i></i><span>built with omxcode · Linux · 100 million rows</span></div>
+        <video src="img/clip-island-100m.mp4" poster="img/clip-island-100m.jpg" muted loop playsinline preload="metadata" data-play aria-label="An app built with omxcode computes medians over 100 million rows on the GPU, its progress in the top island, while the window stays live"></video></figure>
+      <p class="hcap"><b>100 million rows, the window live.</b> In this recording a median by region took 1.9 s and a median by month 4.9 s, and the window answered throughout. (Without screen recording, the same median takes 0.77 s.)<br>↳ Linux · RTX 3090 · recorded live on omxcode</p>
+    </div>
     </div>
     <div class="bento">
       <div class="bt w6" id="t-two">
@@ -325,7 +348,7 @@ section { padding: 96px 24px; }
       <div class="bt w6" id="t-use">
         <div class="kick">MCP, built in</div>
         <h3>Every app is an MCP tool server.</h3>
-        <p>Buttons, fields and JS widgets become tools, with no per-app work. <b>A disabled button isn't a tool</b>, so an agent can't do what a person couldn't.</p>
+        <p>The host exposes enabled controls as tools. <b>Disable Save</b> and the agent loses the Save tool. Close a dialog and its tools disappear too.</p>
         <div class="tools" aria-label="Controls and the tools they become">
           <span><em class="ui">Save</em><b>→</b><code>file-save</code></span>
           <span><em class="ui fld">Search…</em><b>→</b><code>search {text}</code></span>
@@ -626,5 +649,15 @@ build/hello/linux/hello</pre>
 })();
 </script>
 <script src="omxqua/src/omxqua.js" defer></script>
-</body>
+<script>
+(() => {
+ const messages = ['Settings is available. Its Done button is absent.', 'Seven actions appear, including settings-done and close-dialog.', 'The seven actions disappear. A repeat call to settings-done was rejected.'];
+ const buttons = document.querySelectorAll('.host-controls button');
+ buttons.forEach((b,i)=>b.addEventListener('click',()=>{
+   buttons.forEach(other=>other.setAttribute('aria-pressed',String(other===b)));
+   document.querySelectorAll('.snapshots img').forEach((img,k)=>img.hidden=k!==Number(i===1));
+   document.querySelector('.host-result').innerHTML='<b>'+(i===1?24:17)+' tools</b> · '+messages[i];
+ }));
+})();
+</script></body>
 </html>

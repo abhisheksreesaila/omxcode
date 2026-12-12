@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-11",
+  "app": "omxplorer web build, isolated profile, Linux",
+  "method": "Playwright clicked Settings and Done while the attached agent host answered tools/list over MCP. Last request called settings-done after closing.",
+  "screens": [
+    {
+      "action": "initial",
+      "tools": [
+        "screen",
+        "act",
+        "read",
+        "render",
+        "file-new-blank-sheet",
+        "file-settings",
+        "help-about-omxplorer",
+        "island",
+        "new-blank-sheet",
+        "open-file",
+        "robot-search",
+        "open-bags",
+        "insert-table",
+        "settings",
+        "choose-a-file",
+        "open-the-sample",
+        "new-blank-sheet-2"
+      ]
+    },
+    {
+      "action": "Settings",
+      "tools": [
+        "screen",
+        "act",
+        "read",
+        "render",
+        "file-new-blank-sheet",
+        "file-settings",
+        "help-about-omxplorer",
+        "island",
+        "new-blank-sheet",
+        "open-file",
+        "robot-search",
+        "open-bags",
+        "insert-table",
+        "settings",
+        "choose-a-file",
+        "open-the-sample",
+        "new-blank-sheet-2",
+        "close-dialog",
+        "settings-liquid-ledger-graphite",
+        "appearance",
+        "settings-show-gpu-timings-in-the-status-bar",
+        "settings-open-the-inspector-with-a-sheet",
+        "settings-tile-the-cards-instead-of-the-free-canvas",
+        "settings-done"
+      ]
+    },
+    {
+      "action": "Done",
+      "tools": [
+        "screen",
+        "act",
+        "read",
+        "render",
+        "file-new-blank-sheet",
+        "file-settings",
+        "help-about-omxplorer",
+        "island",
+        "new-blank-sheet",
+        "open-file",
+        "robot-search",
+        "open-bags",
+        "insert-table",
+        "settings",
+        "choose-a-file",
+        "open-the-sample",
+        "new-blank-sheet-2"
+      ]
+    }
+  ],
+  "stale_call": {
+    "name": "settings-done",
+    "isError": true,
+    "error_excerpt": "no tool \"settings-done\" on this screen"
+  }
+}
