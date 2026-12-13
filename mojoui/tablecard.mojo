@@ -98,7 +98,7 @@ struct TableCard(Movable):
     var span_key: String
     var _span_code: Int  # span_key's dictionary code in a TEXT key column (-1: compare words)
     var _span_edits: Int  # sheet.edits() when the span was taken (an edit since: the span is stale, nothing follows)
-    var _span_mono: Int  # time column verified in-span: every row the key's, alive, non-decreasing (-2 unchecked, -1 not)
+    var _span_mono: Int  # time column verified in-span: every row the key's, alive, non-decreasing (-2 unchecked, -100 - c: c is not)
     var _mono_col: Int    # cached column verified monotonic non-decreasing (-2 unchecked, -1 unsorted)
     var _mono_edits: Int  # sheet.edits() when _mono_col was checked
 
@@ -229,17 +229,17 @@ struct TableCard(Movable):
         exact there. Checked once per span and column."""
         if self._span_mono == c:
             return True
-        if self._span_mono == -1:
+        if self._span_mono == -100 - c:  # (this column found unsorted in this span; another may still be sorted)
             return False
         var end = min(self.span_first + self.span_count, self.sheet.rows())
         var prev = -1e300
         for r in range(self.span_first, end):
             if not self.sheet.alive(r) or self.sheet.is_null(c, r) or not self._is_key(kc, r):
-                self._span_mono = -1
+                self._span_mono = -100 - c
                 return False
             var v = self.number_at(c, r)
-            if v < prev:
-                self._span_mono = -1
+            if not (v >= prev):  # (a NaN is not sorted either)
+                self._span_mono = -100 - c
                 return False
             prev = v
         self._span_mono = c

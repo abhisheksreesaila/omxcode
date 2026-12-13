@@ -394,6 +394,7 @@ struct Main(App):
     var log_index_table: String  # the log it indexes
     var log_index_job: Optional[Job[KeyIndex]]
     var pending_slice: Optional[Follow]  # the slice asked for while its log's index was being built
+    var huge_lane: String  # the time-linked log too long to paint whole, last said (said once, not on every Links keystroke)
     var name: String  # the table's name (the file's name without .csv)
     var grid: DataGrid
     var preview: DataGrid  # Import: the first rows, read-only
@@ -553,6 +554,7 @@ struct Main(App):
         self.log_index_table = ""
         self.log_index_job = None
         self.pending_slice = None
+        self.huge_lane = ""
         self.name = ""
         self.grid = DataGrid()
         self.preview = DataGrid()
@@ -1117,6 +1119,8 @@ struct Main(App):
             return
         if self.pending_slice:
             var f = self.pending_slice.take()
+            if not self.key_linked(f.table, f.column):  # (unlinked while its index was built: nothing to slice)
+                return
             var said = self.follow_log(f)
             if said != "":
                 self.message = said
@@ -1396,14 +1400,11 @@ struct Main(App):
         """Every time link paints: a linked log's first measure under its video, on the video's clock (mojoui.timelane);
         a time link only paints, it joins nothing. A table no key link touches any more follows no recording."""
         for j in range(len(self.tables)):
-            if self.tables.cards[j].span_first >= 0:
-                var keyed = False
-                for ref kl in self.links.items:
-                    ref tc = self.tables.cards[j]
-                    if kl.kind == LINK_KEY and ((kl.a.card == tc.name and kl.a.column == tc.span_column) or (kl.b.card == tc.name and kl.b.column == tc.span_column)):
-                        keyed = True
-                if not keyed:
-                    self.tables.cards[j].clear_span()
+            if self.tables.cards[j].span_first >= 0 and not self.key_linked(self.tables.cards[j].name, self.tables.cards[j].span_column):
+                self.tables.cards[j].clear_span()
+        if self.pending_slice and not self.key_linked(self.pending_slice.value().table, self.pending_slice.value().column):
+            self.pending_slice = None
+        var huge = String("")
         for k in range(len(self.media)):
             if self.media.cards[k].lane:
                 self.media.clear_lane(k)
@@ -1433,8 +1434,10 @@ struct Main(App):
             if keyed:
                 continue
             if self.tables.cards[t].sheet.rows() > SCAN_MOST:  # (millions of rows, many recordings: not read whole on the UI thread, and
-                self.message = (log + " has " + grouped(self.tables.cards[t].sheet.rows()) + " rows: link it to a table by a key "  # one lane of
-                                + "(its run's id) to see one run under the video")  # every run means nothing; it hung for minutes)
+                huge = log  # one lane of every run means nothing; it hung for minutes)
+                if log != self.huge_lane:
+                    self.message = (log + " has " + grouped(self.tables.cards[t].sheet.rows()) + " rows: link it to a table by a key "
+                                    + "(its run's id) to see one run under the video")
                 continue
             try:
                 var ts = series_from_sheet(self.tables.cards[t].sheet)
@@ -1442,6 +1445,15 @@ struct Main(App):
                     self.media.show_lane(v, TimeLane.of(log, ts, ts.names[0], offset))
             except e:
                 self.message = "Couldn't paint " + log + " under the video: " + String(e)
+        self.huge_lane = huge
+
+    def key_linked(self, table: String, column: String) -> Bool:
+        """A key link has an end on `table` (its card, or the table it resolved to) at `column`."""
+        for ref kl in self.links.items:
+            if kl.kind == LINK_KEY and (((kl.a.card == table or kl.a.table_name() == table) and kl.a.column == column)
+                                        or ((kl.b.card == table or kl.b.table_name() == table) and kl.b.column == column)):
+                return True
+        return False
 
     def make_link(mut self):
         """The panel's Link: the link is made (by a person), the trace says so, the panel lists it."""
@@ -2245,6 +2257,8 @@ struct Main(App):
         """A key link onto a log table (a time column; many recordings, one key each): the rows with the selection's key
         become its card's lanes (mojoui.trackcard.series_where), in step with the video the log is time-linked to; a
         table of (channel, limit) rows adds its spec lines. What it says ("" not a log)."""
+        if f.kind == LINK_TIME:  # (a moment, not a key: select_at_time follows it; slicing by "t" = "" would empty the span)
+            return ""
         var t = self.tables.find(f.table)
         if t < 0 or time_column(self.tables.cards[t].sheet) < 0 or self.tables.cards[t].sheet.index(f.column) < 0:
             return ""

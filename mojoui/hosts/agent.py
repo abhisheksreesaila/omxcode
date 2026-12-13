@@ -737,6 +737,14 @@ class Host:
         return self.act(name, args)
 
 
+def instructions(host):
+    """What the MCP handshake tells an agent; an attached host has no render (it draws its own canvases)."""
+    return (f"{host.title} is an omxcode app. Call screen to see what it shows and which tools a person could use right now; "
+            "call a tool by its name (or act) to use it; read for the texts, a drawn view's rows, or a list's rows"
+            + ("." if host.link is not None else "; render for a picture of a drawn view.") + " "
+            "The tools change with the screen (a dialog's or a menu's items exist while it is open): call screen again after acting.")
+
+
 def serve(host):
     proto = os.fdopen(os.dup(1), "wb")  # the protocol's channel; everything else the app prints goes to stderr
     os.dup2(2, 1)
@@ -762,10 +770,7 @@ def serve(host):
                 "protocolVersion": v if v in PROTOCOLS else PROTOCOLS[-1],
                 "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": f"omxcode · {host.title}", "version": "0.1"},
-                "instructions": (f"{host.title} is an omxcode app. Call screen to see what it shows and which tools a person could use right now; "
-                                 "call a tool by its name (or act) to use it; read for the texts, a drawn view's rows, or a list's rows"
-                                 + ("." if host.link is not None else "; render for a picture of a drawn view.") + " "
-                                 "The tools change with the screen (a dialog's or a menu's items exist while it is open): call screen again after acting.")}})
+                "instructions": instructions(host)}})
         elif method == "notifications/initialized" or method.startswith("notifications/"):
             continue
         elif method == "ping":

@@ -30,6 +30,7 @@ class FakeHost:
 
     def __init__(self):
         self.text, self.count, self.sets, self.words = "", 0, [], 0
+        self.canvas = False  # (a drawn view, for the outline's wording)
 
     def view(self):
         nodes = [node(agent.VSTACK, children=[1, 2, 3, 4]),
@@ -37,6 +38,9 @@ class FakeHost:
                  node(agent.WEBCOMP, name="counter", hint="mx-counter", value=1, msg=2),
                  node(agent.WEBCOMP, hint="mx-plain", value=3, msg=0),
                  node(agent.TEXT, text=f"Words: {self.words}")]
+        if self.canvas:
+            nodes[0]["children"].append(5)
+            nodes.append(node(agent.CANVAS, msg=9))
         widgets = [
             {"tag": "mx-editor", "id": 1, "description": "The note, in a CodeMirror 6 text editor",
              "said": {"text": f"{len(self.text)} characters", "value": self.text, "lines": self.text.count("\n") + 1}, "fields": {"text": "string"}},
@@ -79,6 +83,11 @@ def main():
     host = agent.Host(attach=path)
     tools = {t["name"]: t for t in host.tools()}
     assert "render" not in tools, "attached: render would only refuse"
+    assert "render" not in agent.instructions(host), agent.instructions(host)
+    fake.canvas = True
+    seen = host.call("screen", {})  # (screen reloads the host's view)
+    assert "Canvas" in seen and "render" not in seen, seen
+    fake.canvas = False
     for need in ("editor-read", "editor-set", "counter-read", "counter-set", "mx-plain-read"):
         assert need in tools, sorted(tools)
     assert "mx-plain-set" not in tools  # (no fields: nothing to set)
