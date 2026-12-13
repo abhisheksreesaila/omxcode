@@ -92,6 +92,10 @@ struct TableCard(Movable):
     var action_icon: String
     var action_tag: String
     var action_tip: String
+    var span_first: Int  # the followed recording's rows (a log sliced by a key link): first row, -1 the whole table
+    var span_count: Int  #   … how many; a time follow (select_at_time) looks only there, where its key column holds span_key
+    var span_column: String
+    var span_key: String
     var _mono_col: Int    # cached column verified monotonic non-decreasing (-2 unchecked, -1 unsorted)
     var _mono_edits: Int  # sheet.edits() when _mono_col was checked
 
@@ -116,6 +120,10 @@ struct TableCard(Movable):
         self.action_icon = ""
         self.action_tag = ""
         self.action_tip = ""
+        self.span_first = -1
+        self.span_count = 0
+        self.span_column = ""
+        self.span_key = ""
         self._mono_col = -2
         self._mono_edits = -1
 
@@ -168,6 +176,26 @@ struct TableCard(Movable):
         self._mono_col = c
         return True
 
+    def follow_span(mut self, column: String, key: String, first: Int, count: Int):
+        """The recording a key link follows on this log (`column` = `key`, rows first..first+count): time follows stay in it."""
+        self.span_column = column
+        self.span_key = key
+        self.span_first = first
+        self.span_count = count
+
+    def span_where(self, column: String, key: String) -> Tuple[Int, Int]:
+        """(first row, rows to the last) holding `key` in `column` by a scan (a short log; a long one uses its KeyIndex)."""
+        var kc = self.sheet.index(column)
+        var first = -1
+        var last = -1
+        if kc >= 0:
+            for r in range(self.sheet.rows()):
+                if self.sheet.alive(r) and self.sheet.plain_text(kc, r) == key:
+                    if first < 0:
+                        first = r
+                    last = r
+        return (first, last - first + 1 if first >= 0 else 0)
+
     def select_at_time(mut self, column: String, time: Float64, reveal: Bool = False) -> Int:
         """Selects and reveals the alive row whose `column` is nearest `time` (0-based row, else -1). Never interrupts an
         in-progress edit or block drag, uses O(log N) binary search once `column` is verified non-decreasing, and never sets
@@ -179,7 +207,17 @@ struct TableCard(Movable):
         if c < 0 or n == 0:
             return -1
         var best = -1
-        if n > 64 and self._is_monotonic(c):
+        var kc = self.sheet.index(self.span_column) if self.span_first >= 0 else -1
+        if kc >= 0:  # (a log of many recordings, one followed: its rows only; the same second in another run is not this moment)
+            var gap = 1e300
+            for r in range(self.span_first, min(self.span_first + self.span_count, n)):
+                if not self.sheet.alive(r) or self.sheet.is_null(c, r) or self.sheet.plain_text(kc, r) != self.span_key:
+                    continue
+                var d = abs(self.number_at(c, r) - time)
+                if d < gap:
+                    gap = d
+                    best = r
+        elif n > 64 and self._is_monotonic(c):
             var lo = 0
             var hi = n - 1
             while lo < hi:

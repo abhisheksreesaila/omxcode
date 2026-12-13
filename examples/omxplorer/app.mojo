@@ -126,7 +126,7 @@ from mojoui.videojobs import expect_analysis, Analyzed, Reel, analyze_job, reel_
 from mojoui.videojobs import analyzer_needs_log, use_analysis, INSPECTION
 from mojoui.mediatimeline import MediaTimeline, value_lane
 from mojoui.mediatimeline_jobs import TimelineFeed
-from mojoui.trackcard import TrackCards, is_track, series_from_sheet, series_where, series_where_indexed, time_column, metric_label, metric_unit, last_off_mark, row_words, SCAN_MOST
+from mojoui.trackcard import TrackCards, is_track, series_from_sheet, series_where, series_where_indexed, time_column, metric_label, metric_unit, last_off_mark, key_rows, row_words, SCAN_MOST
 from mojoui.logindex import KeyIndex, KeyIndexJob
 from mojoui.telemetrychart import TelemetryChart
 from mojoui.mapview import MapMark, MARK_PLACE, MARK_FINDING
@@ -2255,6 +2255,8 @@ struct Main(App):
             var ts = got[0].copy()
             if ts.rows() == 0:
                 return ""
+            var span = key_rows(sheet, f.column, f.value, self.log_index.value()) if ready else self.tables.cards[t].span_where(f.column, f.value)
+            self.tables.cards[t].follow_span(f.column, f.value, span[0], span[1])  # (the raw log's row follows the video inside this run)
             var v = self.time_linked_video(f.table)
             var video = self.media.cards[v].path if v >= 0 else String("")
             var name = f.table
@@ -6056,17 +6058,17 @@ struct Main(App):
         var data = List[View]()
         if o.kind == OBJ_CHART:
             var styles: List[String] = ["Bar", "Line"]
-            data.append(Row("Type", Segmented(styles, 1 if o.style == CHART_LINE else 0, CHART_STYLE)))
-            data.append(Row("Value", Dropdown(self.names_of(nums), self.index_in(nums, o.value), OBJ_VALUE)))
-            data.append(Row("Group by", Dropdown(chart_choices(o, self.frame, SLOT_GROUP), max(chosen(o, self.frame, SLOT_GROUP), 0), OBJ_GROUP)))  # (the sentence's choices: a date's month too)
+            data.append(Row("Type", Segmented(styles, 1 if o.style == CHART_LINE else 0, CHART_STYLE).tag("chart-type")))
+            data.append(Row("Value", Dropdown(self.names_of(nums), self.index_in(nums, o.value), OBJ_VALUE).tag("chart-value")))
+            data.append(Row("Group by", Dropdown(chart_choices(o, self.frame, SLOT_GROUP), max(chosen(o, self.frame, SLOT_GROUP), 0), OBJ_GROUP).tag("chart-group")))  # (the sentence's choices: a date's month too)
         else:
             var across = List[String]()
             across.append("None")
             for c in texts:
                 across.append(self.frame.name(c))
-            data.append(Row("Value", Dropdown(self.names_of(nums), self.index_in(nums, o.value), OBJ_VALUE)))
-            data.append(Row("Rows", Dropdown(self.names_of(texts), self.index_in(texts, o.group), OBJ_GROUP)))
-            data.append(Row("Columns", Dropdown(across, self.index_in(texts, o.across) + 1 if o.across >= 0 else 0, OBJ_ACROSS)))
+            data.append(Row("Value", Dropdown(self.names_of(nums), self.index_in(nums, o.value), OBJ_VALUE).tag("pivot-value")))  # (tags: an agent's tool names, not the options' words)
+            data.append(Row("Rows", Dropdown(self.names_of(texts), self.index_in(texts, o.group), OBJ_GROUP).tag("pivot-rows")))
+            data.append(Row("Columns", Dropdown(across, self.index_in(texts, o.across) + 1 if o.across >= 0 else 0, OBJ_ACROSS).tag("pivot-columns")))
         sections.append(Section("Data", data))
         return sections^
 

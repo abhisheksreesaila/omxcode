@@ -2,14 +2,17 @@
 # per column (D-4714), mojoui.logindex (a long log's key index), trackcard.series_where / series_where_indexed (exact, or a
 # refusal, never a guess), last_off_mark / row_words (a pack's per-row moment), TrackCard.limits / mark, MediaCards.named.
 #   scripts/mxbuild.sh tests/test_robot_follow.mojo -o build/test_robot_follow && pixi run build/test_robot_follow [clip.mp4 clip2.mp4 paper.pdf]
-# Prints "follow: ok", "index: ok", "slice: ok", "moment: ok", "card: ok", "named: ok", "page: ok" (a third argument: a PDF).
+# Prints "follow: ok", "index: ok", "slice: ok", "clock: ok", "moment: ok", "card: ok", "named: ok", "page: ok" (a third argument: a PDF).
 from std.testing import assert_equal, assert_true, assert_raises
 from std.sys import argv
 from mojoui.links import Links, Link, End, Selection, LINK_KEY
 from mojoui.csvio import read_table
 from mojoui.sheet import Sheet
 from mojoui.logindex import build_key_index
-from mojoui.trackcard import series_where, series_where_indexed, last_off_mark, row_words, TrackCards
+from mojoui.trackcard import series_where, series_where_indexed, last_off_mark, row_words, key_rows, TrackCards
+from mojoui.tablecard import TableCard
+from mojoui.text import Font
+from mojoui.theme import Palette
 from mojoui.mediacard import MediaCards
 from mojoui.documentcard import DocumentCard, DOC_GESTURE
 from mojoui.pdfsource import Box
@@ -102,6 +105,23 @@ def main() raises:
     var nums = sheet_of("/tmp/test_robot_follow_n.csv", "id,t,v\n1,0,5\n2,0,6\n1,0.1,7\n")
     assert_equal(series_where(nums, "id", "1")[0].rows(), 2)
     print("slice: ok")
+
+    # clock: a time follow on the raw log stays inside the followed recording (every recording starts at t = 0, so the
+    # whole log's nearest second is the first run's, the bug the DROID demo showed); the scan's span equals the index's
+    var card = TableCard("telemetry", Sheet(read_table("/tmp/test_robot_follow_g.csv").table, False), 0, 0, 0, 600, 400, Font(), Palette.plain())
+    assert_equal(card.select_at_time("t", 5.0 / 15.0), 5, "no recording followed: the whole log, its first t = 5/15")
+    var via_index = key_rows(grouped, "episode", "E1007", ix)
+    var via_scan = card.span_where("episode", "E1007")
+    assert_true(via_index[0] == via_scan[0] and via_index[1] == via_scan[1], "scan and index agree: rows 700–799")
+    card.follow_span("episode", "E1007", via_index[0], via_index[1])
+    assert_equal(card.select_at_time("t", 5.0 / 15.0), 705, "E1007's own t = 5/15")
+    assert_equal(card.grid.cur_row, 705)
+    assert_equal(card.select_at_time("t", 1000.0), 799, "past its end: its last row, not another run's")
+    var mixed_card = TableCard("telemetry", Sheet(read_table("/tmp/test_robot_follow_i.csv").table, False), 1, 0, 0, 600, 400, Font(), Palette.plain())
+    var b_span = mixed_card.span_where("episode", "B")
+    mixed_card.follow_span("episode", "B", b_span[0], b_span[1])
+    assert_equal(mixed_card.select_at_time("t", 1.0 / 15.0), 4, "interleaved: B's row, never A's at the same second")
+    print("clock: ok")
 
     # moment: the last "off" event of a recording and its row's numbers, read without building its series
     var m = last_off_mark(grouped, "episode", "E1007", ix)

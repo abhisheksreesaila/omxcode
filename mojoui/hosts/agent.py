@@ -718,6 +718,8 @@ class Host:
             {"name": "render", "description": "A drawn view as a PNG picture.",
              "inputSchema": {"type": "object", "properties": {"name": prop("string", "the canvas's tag (omit: the first canvas)"), "width": prop("integer", "pixels"), "height": prop("integer", "pixels")}}},
         ]
+        if self.link is not None:  # an attached host draws its own canvases: render would only refuse (it draws in agent.py's session)
+            core = core[:3]
         return core + [a.tool() for a in self.actions]
 
     def call(self, name, args):

@@ -196,6 +196,11 @@ def _key_rows(sheet: Sheet, key: String, value: String, index: KeyIndex) raises 
     return index.span_of(code) if code >= 0 else (-1, 0)
 
 
+def key_rows(sheet: Sheet, key: String, value: String, index: KeyIndex) raises -> Tuple[Int, Int]:
+    """(first row, count) of one recording in a grouped, indexed log (`key` = `value`); raises when the index can't say."""
+    return _key_rows(sheet, key, value, index)
+
+
 def last_off_mark(sheet: Sheet, key: String, value: String, index: KeyIndex) raises -> Tuple[Float64, Int, Float64]:
     """For one recording of an indexed log: the time and row of its last "off" event (a text cell that isn't close, on or
     start: a gripper opening), else (-1, -1); and the recording's last time. Reads only the time and text columns of its
