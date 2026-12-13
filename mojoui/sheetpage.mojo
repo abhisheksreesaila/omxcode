@@ -18,6 +18,9 @@ comptime OBJ_PIVOT = 2
 comptime CHART_BAR = 0
 comptime CHART_LINE = 1
 comptime HEADER_H = 44  # an object's title bar (its drag handle)
+comptime PIVOT_ROW_H = 23  # one row of a pivot's grid (GTK's and the web's labels, their spacing)
+comptime PIVOT_COL_W = 90  # … and the least a column of it wants
+comptime PIVOT_MOST_ROWS = 200  # rows drawn at most (the totals are over all)
 comptime SENTENCE_H = 52  # a chart's title bar when its title is its sentence (two lines)
 comptime SENTENCE_LINE_H = 21  # each line past two (a headline line, 19, and the sentence's spacing, 2)
 # A chart's spec (goal 28): how its groups combine, their order, how many show, the rows it reads
@@ -83,18 +86,21 @@ struct SheetObject(Copyable, Movable):
     var was_labels: List[String]  # charts: what it showed before its last change, and how many frames it has moved since
     var was_values: List[Float64]
     var moved: Int
+    var source: String  # pivots: the table card they read, by its name ("": the sheet's own table)
+    var source_names: List[String]  # … its value, rows and columns ("" none) by name: found again when that card is replaced
+    var stamp: Int  # … and which copy of that card the numbers came from (0: not computed)
 
     @staticmethod
     def chart(value: Int, group: Int, x: Int, y: Int, w: Int = 520, h: Int = 320) -> SheetObject:
         return SheetObject(OBJ_CHART, x, y, w, h, value, group, PART_NONE, -1, CHART_BAR, -1, COMBINE_SUM, ORDER_TABLE, 0, -1, 0, -1, NUM_ANY, 0, 0,
                            List[String](), List[String](), List[Int](), List[Int](), List[Int](), List[Float64](), List[Int](), List[Bool](), 0,
-                           List[String](), List[Float64](), MOVE_FRAMES)
+                           List[String](), List[Float64](), MOVE_FRAMES, "", List[String](), 0)
 
     @staticmethod
     def pivot(value: Int, rows: Int, across: Int, x: Int, y: Int, w: Int = 640, h: Int = 320) -> SheetObject:
         return SheetObject(OBJ_PIVOT, x, y, w, h, value, rows, PART_NONE, across, CHART_BAR, -1, COMBINE_SUM, ORDER_TABLE, 0, -1, 0, -1, NUM_ANY, 0, 0,
                            List[String](), List[String](), List[Int](), List[Int](), List[Int](), List[Float64](), List[Int](), List[Bool](), 0,
-                           List[String](), List[Float64](), MOVE_FRAMES)
+                           List[String](), List[Float64](), MOVE_FRAMES, "", List[String](), 0)
 
 
 def groups_of(sheet: Sheet, c: Int) -> Int:
@@ -682,6 +688,28 @@ def readout(obj: SheetObject, sheet: Sheet) -> String:
     return "Tap a point to read it" if obj.style == CHART_LINE else "Tap a bar to read it"
 
 
+def pivot_shown(obj: SheetObject) -> Tuple[Int, Int]:
+    """How many of a pivot's rows and columns are drawn (and in use): a grouping with thousands of values would be a
+    hundred thousand labels, so the first PIVOT_MOST_ROWS rows and the columns the card's width holds. The totals are
+    over every row and column."""
+    var nc = max(len(obj.cols), 1)
+    var rows = 0
+    for r in range(len(obj.labels)):
+        var used = 0
+        for c in range(nc):
+            used += obj.counts[r * nc + c] if r * nc + c < len(obj.counts) else 0
+        rows += 1 if used > 0 else 0
+    return (min(rows, PIVOT_MOST_ROWS), min(nc, max(4, (obj.w - 200) // PIVOT_COL_W)))
+
+
+def pivot_height(obj: SheetObject) -> Int:
+    """The card height that shows every drawn row at once: the title bar, the header row, the rows, the totals (and
+    the line that says rows or columns are left out)."""
+    var shown = pivot_shown(obj)
+    var cut = len(obj.cols) > shown[1] or len(obj.labels) > PIVOT_MOST_ROWS
+    return HEADER_H + 24 + (shown[0] + 2) * PIVOT_ROW_H + 16 + (PIVOT_ROW_H if cut else 0)
+
+
 def pivot_view(obj: SheetObject, sheet: Sheet, height: Int) -> View:
     """The pivot's cells, row and column totals, in the value column's format."""
     var nc = max(len(obj.cols), 1)
@@ -690,6 +718,10 @@ def pivot_view(obj: SheetObject, sheet: Sheet, height: Int) -> View:
     var row_totals = List[String]()
     var col_sums = List[Int](length=nc, fill=0)
     var grand = 0
+    var kept = 0
+    var most = pivot_shown(obj)
+    var shown_rows = most[0]
+    var shown_cols = most[1]
     for r in range(len(obj.labels)):
         var row_sum = 0
         var rows_in = 0
@@ -700,19 +732,36 @@ def pivot_view(obj: SheetObject, sheet: Sheet, height: Int) -> View:
             col_sums[c] += v
         if rows_in == 0:
             continue  # (a value no row uses any more; a row whose values cancel out still shows)
+        grand += row_sum
+        kept += 1
+        if len(rows) == shown_rows:
+            continue
         rows.append(obj.labels[r])
-        for c in range(nc):
+        for c in range(shown_cols):
             var v = obj.sums[r * nc + c] if r * nc + c < len(obj.sums) else 0
             cells.append(sheet.format_value(obj.value, Int64(v), total=True))
         row_totals.append(sheet.format_value(obj.value, Int64(row_sum), total=True))
-        grand += row_sum
     var col_totals = List[String]()
-    for c in range(nc):
+    for c in range(shown_cols):
         col_totals.append(sheet.format_value(obj.value, Int64(col_sums[c]), total=True))
-    var heads = obj.cols.copy() if len(obj.cols) > 0 else [sheet.name(obj.value)]
-    return PivotTable(rows, heads, cells, totals=True, row_totals=row_totals, col_totals=col_totals,
-                      grand=sheet.format_value(obj.value, Int64(grand), total=True), height=height,
-                      corner=sheet.name(obj.group))
+    var heads = List[String]()
+    for c in range(len(obj.cols)):
+        if c < shown_cols:
+            heads.append(obj.cols[c])
+    if len(obj.cols) == 0:
+        heads.append(sheet.name(obj.value))
+    var left = List[String]()
+    if kept > len(rows):
+        left.append(grouped(len(rows)) + " of " + grouped(kept) + " rows")
+    if nc > shown_cols:
+        left.append(String(shown_cols) + " of " + grouped(nc) + " columns (widen the card)")
+    var table = PivotTable(rows, heads, cells, totals=True, row_totals=row_totals, col_totals=col_totals,
+                           grand=sheet.format_value(obj.value, Int64(grand), total=True),
+                           height=height - (PIVOT_ROW_H if len(left) > 0 else 0), corner=sheet.name(obj.group))
+    if len(left) == 0:
+        return table^
+    var note = String("Showing ") + left[0] + (", " + left[1] if len(left) > 1 else String("")) + ". Totals are over all of them."
+    return VStack(Text(note, CAPTION).tag("pivot-cut"), table^, spacing=4).fill()  # (above the rows: a tall card's end may be off screen)
 
 
 def object_card(obj: SheetObject, sheet: Sheet, canvas: Int, version: Int, on_tap: Int, on_close: Int, on_pick: Int, on_word: Int = NO_MSG, cref: Int = 0,
@@ -722,7 +771,8 @@ def object_card(obj: SheetObject, sheet: Sheet, canvas: Int, version: Int, on_ta
     var is_sentence = obj.kind == OBJ_CHART and on_word != NO_MSG
     var words = chart_words(obj, sheet, on_word, cref, lit) if is_sentence else List[Word]()
     var chars = max(16, (obj.w - 130) // 8)  # (a floor of 24 overran a 300 pt tile: ", as " squeezed to nothing on the Mac)
-    var title = Sentence(words, width=chars, tag="sentence-" + String(cref)) if is_sentence else Button(object_title(obj, sheet), on_pick, style=SUBTLE)
+    var name = object_title(obj, sheet) + (" · from " + obj.source if obj.source != "" else String(""))
+    var title = Sentence(words, width=chars, tag="sentence-" + String(cref)) if is_sentence else Button(name, on_pick, style=SUBTLE)
     # (a sentence's bar is as tall as its lines: two at least; a narrow card's four lines ran under the chart on the Mac)
     var head_h = max(SENTENCE_H, SENTENCE_H + (sentence_lines(words, chars) - 2) * SENTENCE_LINE_H) if is_sentence else HEADER_H - 8
     var head = HStack(title^, Spacer(),

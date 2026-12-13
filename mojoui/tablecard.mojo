@@ -88,6 +88,7 @@ struct TableCard(Movable):
     var slot: Int
     var source: String  # the file it was read from ("" none): a relative path in a cell is read beside it
     var note: String  # where it came from ("from orders.csv", "a query"), shown under the title ("": none)
+    var stamp: Int  # which card this is (TableCards counts them up): a replaced table gets a new one
     var action: String  # one quiet action in its title bar ("": none): its label, icon, tag (an agent's tool) and tooltip
     var action_icon: String
     var action_tag: String
@@ -118,6 +119,7 @@ struct TableCard(Movable):
         self.w = w
         self.h = h
         self.note = ""
+        self.stamp = 0
         self.source = ""
         self.action = ""
         self.action_icon = ""
@@ -318,6 +320,7 @@ struct TableCards(Movable, Sized):
     """The tables on a page besides its own, each with its own messages and canvas."""
 
     var cards: List[TableCard]
+    var made: Int  # cards put on the page so far (each one's stamp)
     var msg_base: Int
     var canvas_base: Int
     var most: Int
@@ -336,6 +339,7 @@ struct TableCards(Movable, Sized):
 
     def __init__(out self, msg_base: Int, canvas_base: Int, most: Int = 8):
         self.cards = List[TableCard]()
+        self.made = 0
         self.msg_base = msg_base
         self.canvas_base = canvas_base
         self.most = most
@@ -376,11 +380,13 @@ struct TableCards(Movable, Sized):
             var pw = self.cards[at].w
             var ph = self.cards[at].h
             self.cards[at] = TableCard(name, sheet^, slot, px, py, pw, ph, font, pal)
+            self._stamp(at)
             return at
         var slot = self._free_slot()
         if slot < 0:
             raise Error("A page holds up to " + String(self.most) + " extra tables: close one first")
         self.cards.append(TableCard(name, sheet^, slot, x, y, w, h, font, pal))
+        self._stamp(len(self.cards) - 1)
         return len(self.cards) - 1
 
     def adopt(mut self, var card: TableCard, x: Int, y: Int, w: Int, h: Int) raises -> Int:
@@ -394,6 +400,7 @@ struct TableCards(Movable, Sized):
             card.w = self.cards[at].w
             card.h = self.cards[at].h
             self.cards[at] = card^
+            self._stamp(at)
             return at
         var slot = self._free_slot()
         if slot < 0:
@@ -404,7 +411,19 @@ struct TableCards(Movable, Sized):
         card.w = w
         card.h = h
         self.cards.append(card^)
+        self._stamp(len(self.cards) - 1)
         return len(self.cards) - 1
+
+    def _stamp(mut self, k: Int):
+        self.made += 1
+        self.cards[k].stamp = self.made
+
+    def named(self, name: String) -> Int:
+        """The card called exactly `name` (find also takes SQL names, which can be another card's), else -1."""
+        for k in range(len(self.cards)):
+            if self.cards[k].name == name:
+                return k
+        return -1
 
     def find(self, name: String) -> Int:
         """The card called `name` (or whose SQL name it is), else -1."""

@@ -92,7 +92,7 @@ from mojoui.boardtiles import BoardTiles
 from mojoui.freeboard import HOST_ZOOMS, FreeBoard, FreeCanvas, arrange_menu, ACTS, ACT_FOCUS, ACT_MOVE, ACT_FILL, ACT_TIDY, ACT_ZOOM_OUT, ACT_ZOOM_IN, ACT_ZOOM_RESET, HANDLE_MOVE, NO_SNAP, zoom_by
 from mojoui.sheetpage import (SheetObject, compute, shape_of, chart_view, chart_text, object_card, readout, free_spot, object_title, groups_of, OBJ_CHART, OBJ_PIVOT,
                               CHART_BAR, CHART_LINE, HEADER_H, chart_words, chart_choices, apply_choice, chosen, chart_sentence, SLOT_NAMES, slot_text,
-                              number_columns, text_columns, COMBINES, ORDERS, TOPS, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP,
+                              number_columns, text_columns, pivot_height, COMBINES, ORDERS, TOPS, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP,
                               SLOT_FILTER, SLOT_MARK, COMBINE_COUNT, start_move, MOVE_FRAMES, NUM_ANY, NUM_OVER, NUM_UNDER, NUM_BETWEEN,
                               NUM_AT_LEAST, NUM_AT_MOST, number_words, PART_NONE)
 from mojoui.numformat import parse_decimal
@@ -203,6 +203,7 @@ comptime CHART_STYLE = 29
 comptime OBJ_VALUE = 30
 comptime OBJ_GROUP = 31
 comptime OBJ_ACROSS = 32
+comptime OBJ_SOURCE = 63  # a pivot's Table: 0 the sheet's own, k the k-th table card
 comptime REPORT_COL = 33
 comptime FILTER_COL = 34
 comptime FILTER_VALUE = 35
@@ -457,6 +458,7 @@ struct Main(App):
     var script_marked: String  # the video whose player shows a script's boxes ("": none)
     var inserting: Int  # Insert > Video… or Image… open: OBJ_VIDEO or OBJ_IMAGE (0: closed)
     var active: Int  # the object the inspector shows (-1: none)
+    var source_card: String  # the table card whose cells or header were last picked ("": the sheet's own table was): a new pivot reads it
     var chart_sizes: List[Tuple[Float64, Float64]]  # per canvas id: points from the last draw (taps)
     var sheet_tab: Int  # 0: the table's sheet, 1: the Report
     var tiles: List[ReportTile]
@@ -618,6 +620,7 @@ struct Main(App):
         self.script_marked = ""
         self.inserting = 0
         self.active = -1
+        self.source_card = ""
         self.chart_sizes = List[Tuple[Float64, Float64]](length=1000, fill=(400.0, 240.0))
         self.sheet_tab = 0
         self.tiles = List[ReportTile]()
@@ -1154,9 +1157,13 @@ struct Main(App):
             self.work.problem = ""
             self.version += 1
 
-    def free_place(self, w: Int, h: Int) -> Tuple[Int, Int]:
-        """Where a new w × h card goes: the first spot nothing on the sheet covers, below the table."""
-        var taken = self.objects.copy()
+    def free_place(self, w: Int, h: Int, but: Int = -1) -> Tuple[Int, Int]:
+        """Where a new w × h card goes: the first spot nothing on the sheet covers, below the table (`but`: an object
+        that's moving, not in its own way)."""
+        var taken = List[SheetObject]()
+        for k in range(len(self.objects)):
+            if k != but:
+                taken.append(self.objects[k].copy())
         for k in range(len(self.media)):
             ref c = self.media.cards[k]
             taken.append(SheetObject.chart(0, 0, c.x, c.y, c.w, c.h))
@@ -1336,7 +1343,9 @@ struct Main(App):
         var i = 1
         for k in range(len(self.objects)):
             ref o = self.objects[k]
-            out.append(DropCard(object_title(o, self.frame), own, o.x, o.y, o.w, o.h, i, False))  # (a chart of the sheet's table: the same table)
+            var j = self.tables.named(o.source) if o.source != "" else -1
+            var title = object_title(o, self.tables.cards[j].sheet) if j >= 0 else object_title(o, self.frame)
+            out.append(DropCard(title, o.source if o.source != "" else own, o.x, o.y, o.w, o.h, i, False))  # (a chart or pivot: its table's columns)
             i += 1
         for k in range(len(self.media)):
             ref c = self.media.cards[k]
@@ -3173,6 +3182,7 @@ struct Main(App):
         self.charts.forget()  # (the objects go: their jobs would land on the new ones)
         self.held = List[Tuple[Int, SheetObject]]()
         self.objects = List[SheetObject]()
+        self.source_card = ""
         self.media.clear()  # (a new sheet starts without the old one's videos and pictures)
         self.tables.clear()  # (and its extra tables)
         self.tracks.clear()  # (and its logs)
@@ -3210,42 +3220,133 @@ struct Main(App):
 
     def numbers(self) -> List[Int]:
         """The columns a chart or tile can sum (numbers and formulas)."""
-        var out = List[Int]()
-        for c in range(self.frame.columns()):
-            if self.frame.kind(c) == INT or self.frame.kind(c) == DECIMAL:
-                out.append(c)
-        return out^
+        return number_columns(self.frame)
 
     def texts(self) -> List[Int]:
         """The columns a chart or pivot can group by."""
-        var out = List[Int]()
-        for c in range(self.frame.stored()):
-            if self.frame.kind(c) == TEXT:
-                out.append(c)
-        return out^
+        return text_columns(self.frame)
 
     def groupings(self) -> List[Int]:
-        """Text columns by how few values they have (2 or more): a new chart groups by the first (region before
-        customer), a new pivot uses the first two."""
-        var out = List[Int]()
-        var used = List[Bool](length=self.frame.stored(), fill=False)
-        for _ in range(len(self.texts())):
-            var best = -1
-            for c in self.texts():
-                var n = groups_of(self.frame, c)
-                if not used[c] and n >= 2 and (best < 0 or n < groups_of(self.frame, best)):
-                    best = c
-            if best < 0:
-                break
-            used[best] = True
-            out.append(best)
-        return out^
+        return groupings_of(self.frame)
 
     def names_of(self, cols: List[Int]) -> List[String]:
-        var out = List[String]()
-        for c in cols:
-            out.append(self.frame.name(c))
-        return out^
+        return column_names(self.frame, cols)
+
+    # ---------- which table a pivot reads ----------
+
+    def pivot_source(self) -> String:
+        """The table a new pivot reads, by its card's name ("" the sheet's own): the card last picked, else the sheet's
+        own table, else (that one has nothing to group or sum) the first card that has."""
+        if self.tables.named(self.source_card) >= 0:
+            return self.source_card
+        if len(groupings_of(self.frame)) > 0 and len(number_columns(self.frame)) > 0:
+            return ""
+        for k in range(len(self.tables)):
+            if len(groupings_of(self.tables.cards[k].sheet)) > 0 and len(number_columns(self.tables.cards[k].sheet)) > 0:
+                return self.tables.cards[k].name
+        return ""
+
+    def fit_pivot(mut self, k: Int):
+        """Pivot k's card as tall as its rows, from 340 up to what the window shows (more scroll inside it). One that
+        grew over a neighbour on the free canvas moves to the first free place."""
+        var h = min(max(pivot_height(self.objects[k]), 340), max(340, self.board_h() - 16))
+        if h == self.objects[k].h:
+            return
+        var grew = h > self.objects[k].h
+        self.objects[k].h = h
+        if grew and self.free and self.overlapped(1 + k):
+            var spot = self.free_place(self.objects[k].w, h, k)
+            self.objects[k].x = spot[0]
+            self.objects[k].y = spot[1]
+        self.reveal = 1 + k
+        self.reveal_count += 1
+
+    def overlapped(self, i: Int) -> Bool:
+        """Whether card i (card_tags' order) lies over another."""
+        var rects = self.card_rects()
+        if not (0 <= i < len(rects)):
+            return False
+        ref a = rects[i]
+        for j in range(len(rects)):
+            ref b = rects[j]
+            if j != i and a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h:
+                return True
+        return False
+
+    def compute_pivot(mut self, k: Int) raises:
+        """Pivot k's numbers from the table it reads (a card's: remembered by name and copy, for follow_sources)."""
+        if self.objects[k].source == "":
+            compute(self.objects[k], self.frame)
+            return
+        var j = self.tables.named(self.objects[k].source)
+        if j < 0:
+            raise Error("there is no table called " + self.objects[k].source)
+        compute(self.objects[k], self.tables.cards[j].sheet)
+        ref sheet = self.tables.cards[j].sheet
+        var o = self.objects[k].copy()
+        self.objects[k].source_names = [sheet.name(o.value), sheet.name(o.group), sheet.name(o.across) if o.across >= 0 else String("")]
+        self.objects[k].stamp = self.source_stamp(j)
+
+    def source_stamp(self, j: Int) -> Int:
+        return self.tables.cards[j].stamp * 1_000_000_000 + self.tables.cards[j].sheet.edits()
+
+    def follow_sources(mut self):
+        """Every pivot of a table card again when that card changed (edited, or replaced by a query of the same name:
+        its columns are found by name), and gone when the card, or a column it reads, is."""
+        var k = 0
+        while k < len(self.objects):
+            if self.objects[k].source == "":
+                k += 1
+                continue
+            var j = self.tables.named(self.objects[k].source)
+            if j >= 0 and self.source_stamp(j) == self.objects[k].stamp:
+                k += 1
+                continue
+            var why = String("its table was closed")
+            var ok = j >= 0
+            if ok:
+                ref sheet = self.tables.cards[j].sheet
+                var names = self.objects[k].source_names.copy()
+                var value = sheet.index(names[0]) if len(names) == 3 else -1
+                var group = sheet.index(names[1]) if len(names) == 3 else -1
+                var across = sheet.index(names[2]) if len(names) == 3 and names[2] != "" else -1
+                ok = (value >= 0 and (sheet.kind(value) == INT or sheet.kind(value) == DECIMAL) and group >= 0 and sheet.kind(group) == TEXT
+                      and (len(names) == 3 and (names[2] == "" or (across >= 0 and sheet.kind(across) == TEXT))))
+                why = "its table no longer has those columns"
+                if ok:
+                    self.objects[k].value = value
+                    self.objects[k].group = group
+                    self.objects[k].across = across
+            if ok:
+                try:
+                    self.compute_pivot(k)
+                except e:
+                    ok = False
+                    why = String(e)
+            if ok:
+                k += 1
+            else:
+                self.message = "Removed the pivot of " + self.objects[k].source + ": " + why
+                self.remove_object(k)
+            self.version += 1
+
+    def remove_object(mut self, k: Int):
+        _ = self.objects.pop(k)
+        self.charts.remove(k, self.frame)  # (its job goes; the ones after it move down a ref and carry on)
+        var held = List[Tuple[Int, SheetObject]]()
+        for h in self.held:
+            if h[0] != k:
+                held.append((h[0] - 1 if h[0] > k else h[0], h[1].copy()))
+        self.held = held^
+        self.chart_undo = List[Tuple[Int, Int, SheetObject]]()  # (refs after it moved: its changes can't be undone any more)
+        self.asking = -1
+        if self.active == k:
+            self.active = -1  # (the one shown was removed: show none)
+        elif self.active > k:
+            self.active -= 1  # (the same object, one place earlier)
+        if self.active < 0 and self.insp_tab == 2:
+            self.insp_tab = 1
+        self.version += 1
 
     def index_in(self, cols: List[Int], col: Int) -> Int:
         for k in range(len(cols)):
@@ -3258,6 +3359,8 @@ struct Main(App):
         self.seen_edits = self.frame.edits()
         try:
             for k in range(len(self.objects)):
+                if self.objects[k].source != "":  # (a table card's pivot: follow_sources keeps it)
+                    continue
                 if self.big():
                     self.ask_chart(k, self.objects[k].copy())
                     continue
@@ -3266,6 +3369,39 @@ struct Main(App):
                 compute_tile(self.tiles[k], self.frame, self.filter)
         except e:
             self.message = "Couldn't compute: " + String(e)
+        self.version += 1
+
+    def insert_card_pivot(mut self, source: String):
+        """Insert > Pivot table on a table card: its picked column summed (else its first number), by its two text
+        columns with the fewest values, placed where no card is."""
+        var j = self.tables.named(source)
+        var texts = groupings_of(self.tables.cards[j].sheet)
+        var nums = number_columns(self.tables.cards[j].sheet)
+        if len(texts) == 0 or len(nums) == 0:
+            self.message = "A pivot needs a number column and a text column to group by: " + source + " has no such pair"
+            self.version += 1
+            return
+        var cur = self.tables.cards[j].grid.cur_col
+        var value = cur if cur in nums else nums[0]
+        var width = self.sheet_width()
+        var w = max(width - 520 - 16, 520)
+        var obj = SheetObject.pivot(value, texts[0], texts[1] if len(texts) > 1 else -1, 0, 0, w, 340)
+        obj.source = source
+        var spot = self.free_place(w, 340)
+        obj.x = spot[0]
+        obj.y = spot[1]
+        self.objects.append(obj^)
+        self.active = len(self.objects) - 1
+        self.insp_tab = 2
+        try:
+            self.compute_pivot(self.active)
+            self.fit_pivot(self.active)
+            self.message = "Pivot of " + source + ": " + object_title(self.objects[self.active], self.tables.cards[j].sheet) + " (" + fixed(shown_ms(self.objects[self.active].milliseconds), 1) + " ms on " + self.tables.cards[j].sheet.last_device() + ")"
+        except e:
+            self.message = "Couldn't compute the pivot: " + String(e)
+            self.remove_object(self.active)
+        self.reveal = self.active + 1
+        self.reveal_count += 1
         self.version += 1
 
     def ask_views(self) -> List[View]:
@@ -3610,6 +3746,8 @@ struct Main(App):
         if c < 0:
             return ""
         for o in self.objects:
+            if o.source != "":  # (a table card's: its columns aren't the sheet's)
+                continue
             if o.value == c or o.group == c or o.across == c or (o.kind == OBJ_CHART and (o.only_col == c or o.num_col == c)):
                 return "a chart" if o.kind == OBJ_CHART else "a pivot"
         for t in self.tiles:
@@ -4068,6 +4206,8 @@ struct Main(App):
         self.handle(event)
         if self.has_table and self.frame.edits() != self.seen_edits:  # the table changed (any way): every object and tile again
             self.refresh()
+        if self.screen == SHEET:
+            self.follow_sources()  # (a table card changed, was replaced or closed: its pivots too)
         self.retile()  # (the Board's cards back into their tiles: one added, closed, or resized by its own work)
         self.mark_plays()
         self.island.still = environment("MOJOUI_REDUCE_MOTION") != ""
@@ -4483,6 +4623,10 @@ struct Main(App):
             self.docs_event(dk, event)
             return
         if self.tables.update(event, self.font, self.pal, self.documents()):  # (a table card's grid, Export CSV, close)
+            if picks_table(event) and self.tables.closed < 0:
+                for k in range(len(self.tables)):
+                    if event.message == self.tables.msg(k):
+                        self.source_card = self.tables.cards[k].name
             if self.tables.dragged >= 0:  # (a column's header carried out of its card: a link being made)
                 self.column_dragged()
             elif self.tables.export_asked >= 0:  # (a card's Export CSV: written by a job, the message when it lands)
@@ -4504,6 +4648,8 @@ struct Main(App):
                 self.follow_row(self.tables.selected)
             self.version += 1
             return
+        if m == GRID and picks_table(event):
+            self.source_card = ""
         if m != CELL_COMMIT and m != CELL_CANCEL and m != GRID and self.grid.editing:
             self.grid.cancel_edit()
             self.version += 1
@@ -4810,14 +4956,22 @@ struct Main(App):
                 var canvas = List[Int]()
                 if self.free:  # (goal 78: the canvas's zoom and the table's place; each chart and pivot keeps its own)
                     canvas = [self.fb.zoom, self.table_x, self.table_y, self.table_w if self.table_w > 0 else self.sheet_width(), self.table_h(), 1 if self.table_touched else 0]
-                save_omx(path, self.frame, self.objects, self.tiles, self.filter, tabs, canvas)
+                var kept = List[SheetObject]()  # (a table card's pivot stays out: the document holds only the sheet's table)
+                for o in self.objects:
+                    if o.source == "":
+                        kept.append(o.copy())
+                save_omx(path, self.frame, kept, self.tiles, self.filter, tabs, canvas)
                 self.source = path
                 remember(APP, path, self.recent)
                 self.message = "Saved " + file_name(path) if self.public else "Saved " + path
+                if len(kept) < len(self.objects):
+                    self.message += " (without the pivots of table cards: those tables aren't part of the document)"
                 self.hand_over(path)
             except e:
                 self.message = "Couldn't save: " + String(e)
             self.version += 1
+        elif m == INSERT_PIVOT and self.pivot_source() != "" and len(self.objects) < MAX_OBJECTS:
+            self.insert_card_pivot(self.pivot_source())
         elif m == INSERT_CHART or m == INSERT_PIVOT:
             var texts = self.groupings()
             if len(self.objects) >= MAX_OBJECTS:
@@ -4841,6 +4995,8 @@ struct Main(App):
                     self.ask_chart(len(self.objects), obj)
                 self.objects.append(obj^)
                 self.active = len(self.objects) - 1
+                if m == INSERT_PIVOT and problem == "" and not later:
+                    self.fit_pivot(self.active)
                 if m == INSERT_CHART:
                     self.ask_here(self.active)  # (its sentence takes the ask field; no panel opens: inserting never does, goal 76)
                 self.insp_tab = 2
@@ -5029,22 +5185,7 @@ struct Main(App):
         elif m >= OBJ_CLOSE and m < OBJ_CLOSE + 100:
             var k = m - OBJ_CLOSE
             if k < len(self.objects):
-                _ = self.objects.pop(k)
-                self.charts.remove(k, self.frame)  # (its job goes; the ones after it move down a ref and carry on)
-                var held = List[Tuple[Int, SheetObject]]()
-                for h in self.held:
-                    if h[0] != k:
-                        held.append((h[0] - 1 if h[0] > k else h[0], h[1].copy()))
-                self.held = held^
-                self.chart_undo = List[Tuple[Int, Int, SheetObject]]()  # (refs after it moved: its changes can't be undone any more)
-                self.asking = -1
-                if self.active == k:
-                    self.active = -1  # (the one shown was removed: show none)
-                elif self.active > k:
-                    self.active -= 1  # (the same object, one place earlier)
-                if self.active < 0 and self.insp_tab == 2:
-                    self.insp_tab = 1
-                self.version += 1
+                self.remove_object(k)
         elif m >= OBJ_PICK and m < OBJ_PICK + 100:
             if m - OBJ_PICK < len(self.objects):
                 self.active = m - OBJ_PICK
@@ -5053,6 +5194,11 @@ struct Main(App):
                     self.ask_here(self.active)
                 self.show_inspector()
                 self.version += 1
+        elif m == OBJ_SOURCE:
+            if 0 <= self.active < len(self.objects) and self.objects[self.active].kind == OBJ_PIVOT:
+                self.change_source(self.active, event.number)
+        elif (m == OBJ_VALUE or m == OBJ_GROUP or m == OBJ_ACROSS) and 0 <= self.active < len(self.objects) and self.objects[self.active].source != "":
+            self.change_card_pivot(self.active, m, event.number)
         elif m == CHART_STYLE or m == OBJ_VALUE or m == OBJ_GROUP or m == OBJ_ACROSS:
             if 0 <= self.active < len(self.objects):
                 ref o = self.objects[self.active]
@@ -5073,6 +5219,8 @@ struct Main(App):
                 try:
                     compute(o, self.frame)
                     self.message = object_title(o, self.frame)
+                    if o.kind == OBJ_PIVOT:
+                        self.fit_pivot(self.active)
                 except e:
                     self.message = "Couldn't compute: " + String(e)
                 self.version += 1
@@ -5297,6 +5445,52 @@ struct Main(App):
             else:
                 self.message = "Nothing to undo"
             self.version += 1
+
+    def change_card_pivot(mut self, k: Int, m: Int, choice: Int):
+        """The inspector's Value, Rows or Columns of a table card's pivot: its choices are that card's columns."""
+        var j = self.tables.named(self.objects[k].source)
+        if j < 0:
+            return
+        var nums = number_columns(self.tables.cards[j].sheet)
+        var texts = text_columns(self.tables.cards[j].sheet)
+        if m == OBJ_VALUE and 0 <= choice < len(nums):
+            self.objects[k].value = nums[choice]
+        elif m == OBJ_GROUP and 0 <= choice < len(texts):
+            self.objects[k].group = texts[choice]
+        elif m == OBJ_ACROSS and 0 <= choice <= len(texts):
+            self.objects[k].across = texts[choice - 1] if choice > 0 else -1
+        try:
+            self.compute_pivot(k)
+            self.fit_pivot(k)
+            self.message = object_title(self.objects[k], self.tables.cards[j].sheet)
+        except e:
+            self.message = "Couldn't compute: " + String(e)
+        self.version += 1
+
+    def change_source(mut self, k: Int, choice: Int):
+        """The inspector's Table: the pivot reads that table now (0 the sheet's own, else a card), with its defaults."""
+        if not (0 <= choice <= len(self.tables)):
+            return
+        var name = self.tables.cards[choice - 1].name if choice > 0 else String("")
+        if name == self.objects[k].source:
+            return
+        var texts = groupings_of(self.tables.cards[choice - 1].sheet) if choice > 0 else groupings_of(self.frame)
+        var nums = number_columns(self.tables.cards[choice - 1].sheet) if choice > 0 else number_columns(self.frame)
+        if len(texts) == 0 or len(nums) == 0:
+            self.message = "A pivot needs a number column and a text column to group by: " + (name if name != "" else self.sheet_name) + " has no such pair"
+            self.version += 1
+            return
+        self.objects[k].source = name
+        self.objects[k].value = nums[0]
+        self.objects[k].group = texts[0]
+        self.objects[k].across = texts[1] if len(texts) > 1 else -1
+        try:
+            self.compute_pivot(k)
+            self.fit_pivot(k)
+            self.message = "The pivot reads " + (name if name != "" else self.sheet_name) + " now"
+        except e:
+            self.message = "Couldn't compute: " + String(e)
+        self.version += 1
 
     # ---------- drawing ----------
 
@@ -6078,11 +6272,14 @@ struct Main(App):
         """The selected chart's or pivot's settings."""
         var sections = List[View]()
         ref o = self.objects[self.active]
-        var nums = self.numbers()
-        var texts = self.texts()
+        var j = self.tables.named(o.source) if o.source != "" else -1  # (a pivot of a table card: its columns)
+        var nums = number_columns(self.tables.cards[j].sheet) if j >= 0 else self.numbers()
+        var texts = text_columns(self.tables.cards[j].sheet) if j >= 0 else self.texts()
+        var names_n = column_names(self.tables.cards[j].sheet, nums) if j >= 0 else self.names_of(nums)
+        var names_t = column_names(self.tables.cards[j].sheet, texts) if j >= 0 else self.names_of(texts)
         var head = List[View]()
-        head.append(Text(object_title(o, self.frame), HEADLINE))
-        head.append(Text("Follows edits to " + self.sheet_name + ".", CAPTION))  # (its time is on the card, once)
+        head.append(Text(object_title(o, self.tables.cards[j].sheet) if j >= 0 else object_title(o, self.frame), HEADLINE))
+        head.append(Text("Follows edits to " + (o.source if j >= 0 else self.sheet_name) + ".", CAPTION))  # (its time is on the card, once)
         sections.append(Section("Chart" if o.kind == OBJ_CHART else "Pivot", head))
         var data = List[View]()
         if o.kind == OBJ_CHART:
@@ -6093,10 +6290,16 @@ struct Main(App):
         else:
             var across = List[String]()
             across.append("None")
-            for c in texts:
-                across.append(self.frame.name(c))
-            data.append(Row("Value", Dropdown(self.names_of(nums), self.index_in(nums, o.value), OBJ_VALUE).tag("pivot-value")))  # (tags: an agent's tool names, not the options' words)
-            data.append(Row("Rows", Dropdown(self.names_of(texts), self.index_in(texts, o.group), OBJ_GROUP).tag("pivot-rows")))
+            for name in names_t:
+                across.append(name)
+            if len(self.tables) > 0:  # (which table it reads: the sheet's own, or a card)
+                var sources = List[String]()
+                sources.append(self.sheet_name)
+                for k in range(len(self.tables)):
+                    sources.append(self.tables.cards[k].name)
+                data.append(Row("Table", Dropdown(sources, j + 1, OBJ_SOURCE).tag("pivot-source")))
+            data.append(Row("Value", Dropdown(names_n, self.index_in(nums, o.value), OBJ_VALUE).tag("pivot-value")))  # (tags: an agent's tool names, not the options' words)
+            data.append(Row("Rows", Dropdown(names_t, self.index_in(texts, o.group), OBJ_GROUP).tag("pivot-rows")))
             data.append(Row("Columns", Dropdown(across, self.index_in(texts, o.across) + 1 if o.across >= 0 else 0, OBJ_ACROSS).tag("pivot-columns")))
         sections.append(Section("Data", data))
         return sections^
@@ -6259,9 +6462,14 @@ struct Main(App):
         for k in range(len(self.objects)):
             ref o = self.objects[k]
             var asked = self.asking == k
-            items.append(object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
-                                     self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
-                         .at(o.x, o.y).width(o.w).height(o.h).tag("chart" + String(k) if o.kind == OBJ_CHART else "pivot" + String(k)))
+            var j = self.tables.named(o.source) if o.source != "" else -1
+            var card: View
+            if j >= 0:  # (a table card's pivot)
+                card = object_card(o, self.tables.cards[j].sheet, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k)
+            else:
+                card = object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
+                                   self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
+            items.append(card^.at(o.x, o.y).width(o.w).height(o.h).tag("chart" + String(k) if o.kind == OBJ_CHART else "pivot" + String(k)))
             bottom = max(bottom, o.y + o.h)
         for k in range(len(self.media)):
             ref c = self.media.cards[k]
@@ -6344,6 +6552,37 @@ struct Main(App):
         for o in self.overlays():
             parts.append(o.copy())
         return VStack(parts^, spacing=0).fill().grow()  # (shell A: the bands join, goal 54)
+
+
+def groupings_of(sheet: Sheet) -> List[Int]:
+    """Text columns by how few values they have (2 or more): a new chart groups by the first (region before customer),
+    a new pivot uses the first two."""
+    var texts = text_columns(sheet)
+    var out = List[Int]()
+    var used = List[Bool](length=sheet.stored(), fill=False)
+    for _ in range(len(texts)):
+        var best = -1
+        for c in texts:
+            var n = groups_of(sheet, c)
+            if not used[c] and n >= 2 and (best < 0 or n < groups_of(sheet, best)):
+                best = c
+        if best < 0:
+            break
+        used[best] = True
+        out.append(best)
+    return out^
+
+
+def column_names(sheet: Sheet, cols: List[Int]) -> List[String]:
+    var out = List[String]()
+    for c in cols:
+        out.append(sheet.name(c))
+    return out^
+
+
+def picks_table(event: Event) -> Bool:
+    """A grid event that picks in it (a tap or press on a cell or header, a key, an agent setting its row): not a scroll."""
+    return event.number == TAP or event.number == PRESS or event.number == SET_TO or event.number == KEY
 
 
 def fill_rows(mut rows: CardRows, sheet: Sheet):
