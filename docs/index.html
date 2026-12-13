@@ -351,7 +351,7 @@ section { padding: 96px 24px; }
           <figure class="bframe shot"><div class="bar"><i></i><i></i><i></i><span>Agent chat · Linux</span></div>
             <div class="crop"><img src="gallery/img/agents-trip.png" alt="Agent chat on Linux: the agent answers with a day in Lisbon it built, a route chart, a timeline and the weather" loading="lazy"></div></figure>
         </div>
-        <p class="fine3">Linux, drawn natively · tested with the official AG-UI SDK · <a href="agents.html">how it works</a></p>
+        <p class="fine3">Linux, Mac, Android &amp; web · CopilotKit 2.0 parity &amp; interop · 1.7×–7.5× faster · <a href="agents.html">how it works</a></p>
       </div>
       <div class="bt w6" id="t-ui">
         <div class="kick">The window never waits</div>
@@ -408,19 +408,19 @@ SLOW: update msg=7 80.06 ms</pre>
       <p class="lede rv">An omxcode app speaks <a href="https://docs.ag-ui.com">AG-UI</a>, the open protocol between agents and apps. The agent answers with a screen as data; the app checks it against a catalog and draws it with its own widgets. <b>Standard AG-UI, or the agent in the app's own process.</b></p>
     </div>
     <div class="ag rv">
-      <div class="shot"><img src="img/agents/trip.png" alt="An agent plans a day in Lisbon: a map with six stops, the plan as a timeline, a weather chart, and Book tickets and Swap a stop buttons" loading="lazy"></div>
+      <div class="shot"><video src="img/clip-agui.mp4" poster="img/clip-agui.jpg" muted loop playsinline preload="none" data-play aria-label="agenta2ui streaming an A2UI account-balance surface, updating the bound balance in place from $12,458.32 to $11,958.32, and sending the Pay Bill click back to the agent"></video></div>
       <div>
         <ul class="facts">
-          <li><b>38 components.</b> Maps, charts, data grids, KPIs, timelines, Markdown, code, and every input, from the same library apps use.</li>
-          <li><b>Drawn while it streams.</b> A screen appears from its first whole component; tool calls show their stage, and the agent's steps tick off.</li>
-          <li><b>Ask first, then act.</b> A tool marked “ask first” waits for Approve or Reject; an agent can pause to ask a question.</li>
-          <li><b>A million rows, a few hundred bytes.</b> The agent names a dataset the app holds; the app groups it itself, on the GPU.</li>
-          <li><b>Safe by construction.</b> Nothing an agent sends runs code, and a link opens only when someone clicks it; anything outside the catalog is refused, and the agent is told why.</li>
+          <li><b>CopilotKit 2.0 parity — 1.7× to 7.5× faster.</b> Beats CopilotKit 2.0.0-rc.68 on every platform: Linux GTK <code>51 vs 379 ms</code> (7.5×), Linux web <code>98 vs 379 ms</code> (3.9×), Mac AppKit <code>115 vs 202 ms</code> (1.8×), Mac web <code>122 vs 202 ms</code> (1.7×), with 0 web frame drops and 4 MB JS heap.</li>
+          <li><b>43 built-ins + your own components (proven to 1,000).</b> Register composed (<code>Catalog.compose</code>) or custom-drawn (<code>Catalog.draw</code>) widgets. Tested with local Qwen3.8-27B on a 1,000-component catalog (20/20 valid, 16/20 right).</li>
+          <li><b>A2UI 1.0 surfaces &amp; interactive clicks.</b> Live bound data updates, button actions round-tripping back to the agent, <code>@checks</code>, image URLs and inline catalogs across 44 upstream samples.</li>
+          <li><b>Streaming text, tool stages, approvals &amp; persistent threads.</b> Markdown streams in place, tool calls show live stages and <code>confirm=True</code> approvals, and SQLite <code>ThreadStore</code> keeps history across restarts.</li>
+          <li><b>Safe by construction.</b> Nothing an agent sends runs code; anything outside the catalog is refused, and 13 lines of Mojo (<code>examples/agentstart</code>) puts an agent card on screen.</li>
         </ul>
-        <div class="set"><h4>Standard, and in process <span class="badge ok"><i></i>AG-UI</span></h4>
-          <div class="pills"><span>Checked against the official SDK</span><span>Any AG-UI server</span><span>Or an agent in the app's own process</span></div></div>
-        <div class="ctas" style="justify-content:flex-start;margin-top:22px"><a class="cta" href="agents.html">How it works</a><a class="more" href="agents.html#gallery">See every screen</a></div>
-        <p class="fine">Every screen comes from a scripted agent built on the official AG-UI SDK; no live model or other AG-UI framework tested yet. Linux and the web; not yet run with agents on the Mac.</p>
+        <div class="set"><h4>CopilotKit 2.0 interop, four platforms <span class="badge ok"><i></i>AG-UI + A2UI</span></h4>
+          <div class="pills"><span>@copilotkit/runtime 2.0</span><span>Qwen3.8-27B (1,000 components)</span><span>Linux · Mac · Android · Web</span><span>In-process LocalAgent</span></div></div>
+        <div class="ctas" style="justify-content:flex-start;margin-top:22px"><a class="cta" href="agents.html">How it works</a><a class="more" href="agents.html#gallery">See every screen</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/wiki/Agent-UI.md">Wiki guide</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/CHANGELOG.md">Release notes</a></div>
+        <p class="fine">Verified on Linux (GTK), Mac (AppKit), Android emulator, and web against @copilotkit/runtime 2.0.0-rc.68, local Qwen3.8-27B, LangGraph, and Pydantic AI (Goal 106, M0–M6 and C1–C8 pass). iOS builds; physical iPhone run pending.</p>
       </div>
     </div>
   </div>

@@ -115,7 +115,12 @@ scripts/agent.sh omxplorer     # prints: claude mcp add omxplorer -- pixi run py
 
 The charts speak an agent's language too. They are [Flint](https://microsoft.github.io/flint-chart/) specs, the chart format Microsoft designed for AI agents. omxcode draws them natively, and the same specs run through Flint's own renderer as a cross-check.
 
-Agents can also answer with screens. An omxcode app is an [AG-UI](https://docs.ag-ui.com) client: an agent streams a screen as data built from 38 components, and the app checks it and draws it natively while it arrives (`AgentChat`, [the walkthrough](https://abhisheksreesaila.github.io/omxcode/agents.html)). How compatibility is checked, with a command for each claim: [docs/ag-ui-compatibility.md](docs/ag-ui-compatibility.md). Your own agent chat app in five minutes: [docs/quickstart.md](docs/quickstart.md).
+Agents can also answer with screens. An omxcode app is a full [AG-UI](https://docs.ag-ui.com) and **A2UI 1.0** client with **CopilotKit 2.0 feature parity and runtime interop** across Linux (GTK), Mac (AppKit), Android, and web ([wiki guide](docs/wiki/Agent-UI.md), [walkthrough](https://abhisheksreesaila.github.io/omxcode/agents.html), [release notes](CHANGELOG.md)):
+
+- **Streaming text, tool calls & generative UI:** 43 built-in components + your own custom app components (`Catalog.compose`, `Catalog.draw`), proven with local `Qwen3.8-27B` on a 1,000-component catalog (20/20 valid, 16/20 right).
+- **A2UI 1.0 surfaces & interactive clicks:** live data-bound updates and button actions routed back to the agent (44 upstream samples verified), plus SQLite persistent threads (`ThreadStore`).
+- **Faster than CopilotKit `2.0.0-rc.68` on every platform:** Linux GTK `51 vs 379 ms` (7.5×), Linux web `98 vs 379 ms` (3.9×), Mac AppKit `115 vs 202 ms` (1.8×), Mac web `122 vs 202 ms` (1.7×), with 0 web frame drops and 4 MB JS heap ([benchmarks](docs/agui.md)).
+- **13-line quickstart & sample apps:** try `examples/agentstart`, `examples/agentcustom`, `examples/agenta2ui`, or `examples/agentchat` ([docs/quickstart.md](docs/quickstart.md), [docs/ag-ui-compatibility.md](docs/ag-ui-compatibility.md)).
 
 > [!NOTE]
 > **What the agent can't do yet:** read a chart's figures as text (it reads the sentence and can `render` the picture), read a drawn grid's cells in apps other than omxplorer, or drag objects on a page.
@@ -277,6 +282,7 @@ struct Main(App):
 
 ## Read more
 
+- **[Release Notes](CHANGELOG.md)** & **[Wiki](docs/wiki/Home.md):** what shipped, why it matters, and runnable examples (including [Agent UI / CopilotKit 2.0 parity](docs/wiki/Agent-UI.md)).
 - **Tutorials:** [your first app](https://abhisheksreesaila.github.io/omxcode/start.html), then [a todo app](https://abhisheksreesaila.github.io/omxcode/tasks.html) that keeps its tasks in SQLite (`examples/tasks`), then [add your own model](https://abhisheksreesaila.github.io/omxcode/models.html) as a script function. Or all of it, from a button to agents and the GPU, [in slides](https://abhisheksreesaila.github.io/omxcode/learn/).
 - **[Reference](docs/reference.md):** the app model, every component, layout, the GPU canvas, the examples.
 - **[How it works](docs/architecture.md):** the view tree, the update loop, how each platform is reached.

@@ -40,6 +40,11 @@ The Workbook is a showcase, but the product is the component library. Before bui
 - **Log every session** at the top of `EXPERIMENTS.md`: date, setup, what worked, what broke and how it was fixed, what it means, next small step.
 - **Explain plainly.** Short sentences, no unexplained jargon. When there are trade-offs, list the cons.
 - **Keep the repo honest:** mark anything unverified as unverified.
+- **Major-feature finish line (don't let features drift out of sight):** whenever a major feature or goal merges into `main`, finish four things before calling it done:
+  1. **Examples & media:** ensure runnable sample app(s) exist in `examples/` and capture a screenshot or short Linux demo clip (`docs/img/clip-*.mp4` + `.jpg`, `docs/wiki/images/`).
+  2. **Wiki page:** write or update `docs/wiki/<Feature>.md` (and link it in `docs/wiki/Home.md` and `docs/wiki/_Sidebar.md`) explaining *why it matters*, what's built in, exact commands to try it, and what's not there yet.
+  3. **Release notes:** add a dated entry at the top of `CHANGELOG.md` summarizing highlights, measured numbers, sample apps, and links.
+  4. **Cover page:** promote the best highlights from the wiki into `docs/index.html`, `README.md`, and any dedicated feature page (e.g., `docs/agents.html`).
 
 ## Mojo rules that bite (verified on Mojo 1.1.0)
 - Install: `pixi install` (this repo's `pixi.toml` pins Mojo 1.1); run with `pixi run mojo …`.

@@ -114,6 +114,10 @@ section .head { max-width: 860px; }
         <figcaption><b>“Book a table for four.”</b>A form the agent made; what the person picks goes back to it.<small>TextField · DatePicker · Slider · Dropdown · Radio · web</small></figcaption></figure>
       <figure class="rv"><div class="m"><img src="img/agents/streaming.png" alt="Mid-stream: the agent's steps search done and design in progress, a search_sales tool card marked complete, and a Building UI card with placeholders" loading="lazy"></div>
         <figcaption><b>While it streams.</b>Steps tick off, tool calls show their stage, and placeholders hold the place of what's still coming.<small>Steps · tool stages · Skeleton · web</small></figcaption></figure>
+      <figure class="w6 rv"><div class="m"><video src="img/clip-agui.mp4" poster="img/clip-agui.jpg" muted loop playsinline preload="none" data-play aria-label="agenta2ui streaming an A2UI surface, updating bound balance in place, and round-tripping Pay Bill click"></video></div>
+        <figcaption><b>A2UI 1.0 live demo.</b>Surface streams in, bound balance updates ($12,458.32 → $11,958.32), and clicking Pay Bill routes the action back to the agent.<small>A2UI 1.0 · interactive clicks · Linux web</small></figcaption></figure>
+      <figure class="w6 rv"><div class="m"><img src="img/agents/custom-components.png" alt="Custom app components registered with Catalog.compose and Catalog.draw: PriceTag and Gauge rendered natively on GTK" loading="lazy"></div>
+        <figcaption><b>Your own components.</b>Composed <code>PriceTag</code> and custom-drawn <code>Gauge</code> registered with the catalog and rendered natively.<small>Catalog.compose · Catalog.draw · Linux GTK</small></figcaption></figure>
     </div>
   </div>
 </section>
@@ -123,7 +127,7 @@ section .head { max-width: 860px; }
   <div class="wrap">
     <div class="head">
       <div class="eyebrow rv">What it does</div>
-      <h2 class="rv">38 components an agent can use. <span class="two">Everything a chat needs around them.</span></h2>
+      <h2 class="rv">43 built-ins + your own components. <span class="two">CopilotKit 2.0 parity, 1.7×–7.5× faster.</span></h2>
       <p class="lede rv">An agent can only name components from this catalog. Anything else is refused, and the agent is told why. Nothing an agent sends runs code; a link opens only when the person clicks it.</p>
     </div>
     <div class="groups">
@@ -140,6 +144,10 @@ section .head { max-width: 860px; }
       <div class="feat rv"><div class="t">The chat</div><h3>One component, three layouts</h3><p><code>AgentChat</code>: a panel, a sidebar or a popup. Markdown with Copy on code, a typing indicator, Stop, Retry, Regenerate, suggestion chips, and messages that arrive on a spring.</p></div>
       <div class="feat rv"><div class="t">Datasets</div><h3>Rows stay in the app</h3><p>A chart or grid can name a dataset the app holds. The agent never sends the rows, so a million of them cost the same few hundred bytes as ten.</p></div>
       <div class="feat rv"><div class="t">In process</div><h3>An agent inside the app</h3><p><code>LocalAgent</code> runs in the app's own process, with no HTTP: its events go through the same code path as a server's.</p></div>
+      <div class="feat rv"><div class="t">Custom components</div><h3>Scale to 1,000+ widgets</h3><p>Register composed (<code>Catalog.compose</code>) or drawn (<code>Catalog.draw</code>) components. Past 48 KB, <code>describe_components</code> loads schemas on demand—proven with Qwen3.8-27B on 1,000 components (20/20 valid).</p></div>
+      <div class="feat rv"><div class="t">A2UI 1.0</div><h3>Live bound surfaces &amp; clicks</h3><p><code>updateDataModel</code> patches bound text in place, button clicks round-trip back to the agent, and 44 upstream A2UI samples render natively.</p></div>
+      <div class="feat rv"><div class="t">Threads</div><h3>History that survives restarts</h3><p>SQLite-backed <code>ThreadStore</code> persists thread lists and transcripts across Linux, Mac, Android, and web.</p></div>
+      <div class="feat rv"><div class="t">Speed</div><h3>1.7×–7.5× faster than CopilotKit 2.0</h3><p>In-place web <code>Diff.partial</code> patching, 1-RTT <code>/wait?inline=1</code>, and native partial rebuilds beat CopilotKit 2.0.0-rc.68 on Linux GTK (51 vs 379 ms), Linux web (98 vs 379 ms), Mac AppKit (115 vs 202 ms), and Mac web (122 vs 202 ms).</p></div>
     </div>
   </div>
 </section>
@@ -253,8 +261,8 @@ self.chat.run_local(helper)</pre></div>
       <h2 class="rv">An omxcode app and an AG-UI agent. <span class="two">No keys for the demo.</span></h2>
     </div>
     <div class="need">
-      <div class="rv"><h3>omxcode <span class="badge ok"><i></i>Linux, web</span></h3><p>Mojo 1.1 through <code>pixi install</code>. Linux with GTK 4 and libadwaita, or any browser through the web host. Not yet run with agents on the Mac.</p></div>
-      <div class="rv"><h3>An agent <span class="badge"><i></i>any AG-UI server</span></h3><p>Anything that speaks AG-UI over HTTP: frameworks such as LangGraph, CrewAI, Mastra or Pydantic AI publish adapters. omxcode has been proved against its own scripted agent on the official AG-UI SDK, and against Pydantic AI's and LangGraph's own AG-UI code.</p></div>
+      <div class="rv"><h3>omxcode <span class="badge ok"><i></i>Linux, Mac, Android, web</span></h3><p>Mojo 1.1 through <code>pixi install</code>. Proven on Linux (GTK 4 / libadwaita), Mac (AppKit), Android emulator, and web. iOS builds cleanly (physical iPhone run pending). Start in 13 lines with <code>examples/agentstart</code>.</p></div>
+      <div class="rv"><h3>An agent <span class="badge"><i></i>CopilotKit 2.0 &amp; any AG-UI server</span></h3><p>Connects unchanged to <code>@copilotkit/runtime 2.0.0-rc.68</code>, LangGraph, Pydantic AI, local <code>Qwen3.8-27B</code>, or an in-process <code>LocalAgent</code>. See the <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/wiki/Agent-UI.md">wiki guide</a> and <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/CHANGELOG.md">release notes</a>.</p></div>
       <div class="rv"><h3>Or no server <span class="badge"><i></i>LocalAgent</span></h3><p>Write the agent in Mojo, in the app itself. Nothing to deploy, nothing on the network.</p></div>
       <div class="rv"><h3>A GPU <span class="badge info"><i></i>optional</span></h3><p>Datasets are grouped on an NVIDIA GPU when there is one, and on the CPU otherwise. Nothing else needs it.</p></div>
     </div>

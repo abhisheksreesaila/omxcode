@@ -6,6 +6,7 @@ tool an agent can call over MCP. It is written in Mojo on omxcode, the app frame
 today. Mac builds are built and checked on CI Macs. A web copy is in progress.
 
 ## Big
+- [Agent UI (AG-UI, A2UI & CopilotKit 2.0 parity)](Agent-UI.md)
 - [Robot search](Robot-search.md)
 - [ROS 2 bags](ROS-2-bags.md)
 - [Video and telemetry](Video-and-telemetry.md)
@@ -31,3 +32,5 @@ today. Mac builds are built and checked on CI Macs. A web copy is in progress.
 
 Each page has one screenshot, what the feature does, how to try it, and what is not there yet. Every number on a page
 comes from a goal report in `docs/goals/`, named at the bottom of the page.
+
+See [CHANGELOG.md](../../CHANGELOG.md) for framework release notes.
