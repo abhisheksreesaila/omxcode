@@ -1394,7 +1394,16 @@ struct Main(App):
 
     def sync_lanes(mut self):
         """Every time link paints: a linked log's first measure under its video, on the video's clock (mojoui.timelane);
-        a time link only paints, it joins nothing."""
+        a time link only paints, it joins nothing. A table no key link touches any more follows no recording."""
+        for j in range(len(self.tables)):
+            if self.tables.cards[j].span_first >= 0:
+                var keyed = False
+                for ref kl in self.links.items:
+                    ref tc = self.tables.cards[j]
+                    if kl.kind == LINK_KEY and ((kl.a.card == tc.name and kl.a.column == tc.span_column) or (kl.b.card == tc.name and kl.b.column == tc.span_column)):
+                        keyed = True
+                if not keyed:
+                    self.tables.cards[j].clear_span()
         for k in range(len(self.media)):
             if self.media.cards[k].lane:
                 self.media.clear_lane(k)
@@ -1422,6 +1431,10 @@ struct Main(App):
                 if kl.kind == LINK_KEY and kl.touches(log):
                     keyed = True
             if keyed:
+                continue
+            if self.tables.cards[t].sheet.rows() > SCAN_MOST:  # (millions of rows, many recordings: not read whole on the UI thread, and
+                self.message = (log + " has " + grouped(self.tables.cards[t].sheet.rows()) + " rows: link it to a table by a key "  # one lane of
+                                + "(its run's id) to see one run under the video")  # every run means nothing; it hung for minutes)
                 continue
             try:
                 var ts = series_from_sheet(self.tables.cards[t].sheet)
@@ -2237,6 +2250,7 @@ struct Main(App):
             return ""
         if self.time_linked_video(f.table) < 0:  # (only a log that runs with a video card's clock is sliced: an explicit time link)
             return ""
+        self.tables.cards[t].follow_span(f.column, f.value, 0, 0)  # (until this key's rows are found: its row follows nothing, never the last run's)
         var t0 = now_ns()
         ref sheet = self.tables.cards[t].sheet
         var ready = (Bool(self.log_index) and self.log_index_table == f.table and self.log_index.value().column == f.column and self.log_index.value().rows == sheet.rows()

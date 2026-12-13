@@ -96,6 +96,9 @@ struct TableCard(Movable):
     var span_count: Int  #   … how many; a time follow (select_at_time) looks only there, where its key column holds span_key
     var span_column: String
     var span_key: String
+    var _span_code: Int  # span_key's dictionary code in a TEXT key column (-1: compare words)
+    var _span_edits: Int  # sheet.edits() when the span was taken (an edit since: the span is stale, nothing follows)
+    var _span_mono: Int  # time column verified in-span: every row the key's, alive, non-decreasing (-2 unchecked, -1 not)
     var _mono_col: Int    # cached column verified monotonic non-decreasing (-2 unchecked, -1 unsorted)
     var _mono_edits: Int  # sheet.edits() when _mono_col was checked
 
@@ -124,6 +127,9 @@ struct TableCard(Movable):
         self.span_count = 0
         self.span_column = ""
         self.span_key = ""
+        self._span_code = -1
+        self._span_edits = -1
+        self._span_mono = -2
         self._mono_col = -2
         self._mono_edits = -1
 
@@ -177,11 +183,29 @@ struct TableCard(Movable):
         return True
 
     def follow_span(mut self, column: String, key: String, first: Int, count: Int):
-        """The recording a key link follows on this log (`column` = `key`, rows first..first+count): time follows stay in it."""
+        """The recording a key link follows on this log (`column` = `key`, rows first..first+count): time follows stay in it.
+        count 0: the followed key has no rows here, so a time follow moves nothing (never another recording's row)."""
         self.span_column = column
         self.span_key = key
-        self.span_first = first
-        self.span_count = count
+        self.span_first = max(first, 0) if count > 0 else 0
+        self.span_count = max(count, 0)
+        var kc = self.sheet.index(column)
+        self._span_code = self.sheet.code_of(kc, key) if kc >= 0 and self.sheet.kind(kc) == TEXT else -1
+        self._span_edits = self.sheet.edits()
+        self._span_mono = -2
+
+    def clear_span(mut self):
+        """No recording followed: a time follow looks at the whole table again (its key link was removed)."""
+        self.span_first = -1
+        self.span_count = 0
+        self.span_column = ""
+        self.span_key = ""
+        self._span_mono = -2
+
+    def _is_key(self, kc: Int, r: Int) -> Bool:
+        if self._span_code >= 0:
+            return not self.sheet.is_null(kc, r) and self.sheet.value(kc, r) == Int64(self._span_code)
+        return self.sheet.plain_text(kc, r) == self.span_key
 
     def span_where(self, column: String, key: String) -> Tuple[Int, Int]:
         """(first row, rows to the last) holding `key` in `column` by a scan (a short log; a long one uses its KeyIndex)."""
@@ -189,12 +213,37 @@ struct TableCard(Movable):
         var first = -1
         var last = -1
         if kc >= 0:
+            var code = self.sheet.code_of(kc, key) if self.sheet.kind(kc) == TEXT else -1
+            if self.sheet.kind(kc) == TEXT and code < 0:
+                return (-1, 0)
             for r in range(self.sheet.rows()):
-                if self.sheet.alive(r) and self.sheet.plain_text(kc, r) == key:
+                var hit = (not self.sheet.is_null(kc, r) and self.sheet.value(kc, r) == Int64(code)) if code >= 0 else self.sheet.plain_text(kc, r) == key
+                if hit and self.sheet.alive(r):
                     if first < 0:
                         first = r
                     last = r
         return (first, last - first + 1 if first >= 0 else 0)
+
+    def _span_sorted(mut self, c: Int, kc: Int) -> Bool:
+        """The span is one clean run on column c (every row the key's, alive, a time, non-decreasing): binary search is
+        exact there. Checked once per span and column."""
+        if self._span_mono == c:
+            return True
+        if self._span_mono == -1:
+            return False
+        var end = min(self.span_first + self.span_count, self.sheet.rows())
+        var prev = -1e300
+        for r in range(self.span_first, end):
+            if not self.sheet.alive(r) or self.sheet.is_null(c, r) or not self._is_key(kc, r):
+                self._span_mono = -1
+                return False
+            var v = self.number_at(c, r)
+            if v < prev:
+                self._span_mono = -1
+                return False
+            prev = v
+        self._span_mono = c
+        return True
 
     def select_at_time(mut self, column: String, time: Float64, reveal: Bool = False) -> Int:
         """Selects and reveals the alive row whose `column` is nearest `time` (0-based row, else -1). Never interrupts an
@@ -207,16 +256,33 @@ struct TableCard(Movable):
         if c < 0 or n == 0:
             return -1
         var best = -1
-        var kc = self.sheet.index(self.span_column) if self.span_first >= 0 else -1
-        if kc >= 0:  # (a log of many recordings, one followed: its rows only; the same second in another run is not this moment)
-            var gap = 1e300
-            for r in range(self.span_first, min(self.span_first + self.span_count, n)):
-                if not self.sheet.alive(r) or self.sheet.is_null(c, r) or self.sheet.plain_text(kc, r) != self.span_key:
-                    continue
-                var d = abs(self.number_at(c, r) - time)
-                if d < gap:
-                    gap = d
-                    best = r
+        if self.span_first >= 0:  # (a log of many recordings, one followed: its rows only; the same second in another run is not this moment)
+            var kc = self.sheet.index(self.span_column)
+            if kc < 0 or self.span_count == 0 or self._span_edits != self.sheet.edits():
+                return -1  # (its key has no rows here, or the table changed since: stay put rather than land in another run)
+            var lo0 = self.span_first
+            var hi0 = min(self.span_first + self.span_count, n)
+            if hi0 - lo0 > 64 and self._span_sorted(c, kc):
+                var lo = lo0
+                var hi = hi0 - 1
+                while lo < hi:
+                    var mid = (lo + hi) // 2
+                    if self.number_at(c, mid) < time:
+                        lo = mid + 1
+                    else:
+                        hi = mid
+                best = lo
+                if lo > lo0 and abs(self.number_at(c, lo - 1) - time) <= abs(self.number_at(c, lo) - time):
+                    best = lo - 1
+            else:
+                var gap = 1e300
+                for r in range(lo0, hi0):
+                    if not self.sheet.alive(r) or self.sheet.is_null(c, r) or not self._is_key(kc, r):
+                        continue
+                    var d = abs(self.number_at(c, r) - time)
+                    if d < gap:
+                        gap = d
+                        best = r
         elif n > 64 and self._is_monotonic(c):
             var lo = 0
             var hi = n - 1

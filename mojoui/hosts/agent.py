@@ -415,7 +415,7 @@ class Host:
                 line(depth, f"List of {n['value']} rows (read it)" + arrow(i))
             elif k == CANVAS:
                 size = f"{n['w']}×{n['h']}" if n["w"] and n["h"] else "fills"
-                line(depth, f"Canvas {size} (render it; read it)" + arrow(i))
+                line(depth, f"Canvas {size} (" + ("read it" if self.link is not None else "render it; read it") + ")" + arrow(i))
             elif k == WEBCOMP:
                 f = self.widget(i)
                 said = (f or {}).get("said")
@@ -719,7 +719,7 @@ class Host:
              "inputSchema": {"type": "object", "properties": {"name": prop("string", "the canvas's tag (omit: the first canvas)"), "width": prop("integer", "pixels"), "height": prop("integer", "pixels")}}},
         ]
         if self.link is not None:  # an attached host draws its own canvases: render would only refuse (it draws in agent.py's session)
-            core = core[:3]
+            core = [t for t in core if t["name"] != "render"]
         return core + [a.tool() for a in self.actions]
 
     def call(self, name, args):
@@ -763,7 +763,8 @@ def serve(host):
                 "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": f"omxcode · {host.title}", "version": "0.1"},
                 "instructions": (f"{host.title} is an omxcode app. Call screen to see what it shows and which tools a person could use right now; "
-                                 "call a tool by its name (or act) to use it; read for the texts, a drawn view's rows, or a list's rows; render for a picture of a drawn view. "
+                                 "call a tool by its name (or act) to use it; read for the texts, a drawn view's rows, or a list's rows"
+                                 + ("." if host.link is not None else "; render for a picture of a drawn view.") + " "
                                  "The tools change with the screen (a dialog's or a menu's items exist while it is open): call screen again after acting.")}})
         elif method == "notifications/initialized" or method.startswith("notifications/"):
             continue

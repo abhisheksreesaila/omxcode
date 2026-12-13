@@ -78,6 +78,7 @@ def main():
     srv = serve(fake, path)
     host = agent.Host(attach=path)
     tools = {t["name"]: t for t in host.tools()}
+    assert "render" not in tools, "attached: render would only refuse"
     for need in ("editor-read", "editor-set", "counter-read", "counter-set", "mx-plain-read"):
         assert need in tools, sorted(tools)
     assert "mx-plain-set" not in tools  # (no fields: nothing to set)
