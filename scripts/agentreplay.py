@@ -46,7 +46,12 @@ def build(out):
             "end": duration(out / "agent.mp4") if (out / "agent.mp4").exists() else None,
             "chart": lab_months(rows, "TRI") if run["mode"] == "guided" else None}
     page = (ROOT / "docs/demo/replay.html").read_text()
-    page = page.replace("/*DATA*/null", json.dumps(data).replace("</", "<\\/"))
+    home = str(Path.home())  # the page and video may be shared: show the home folder as ~ (prompt.txt stays exact)
+    text = json.dumps(data)
+    if home in text:
+        data["home_hidden"] = True
+        text = json.dumps(data).replace(home, "~")
+    page = page.replace("/*DATA*/null", text.replace("</", "<\\/"))
     page = page.replace("../../mojoui/hosts/static/fonts/", (ROOT / "mojoui/hosts/static/fonts").as_uri() + "/")
     (out / "replay.html").write_text(page)
     print(out / "replay.html")

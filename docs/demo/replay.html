@@ -211,7 +211,7 @@ $("usedlist").innerHTML = order.map(n => chip(n, count[n])).join("");
 const init = ev.find(e => e.kind === "init");
 $("prov").innerHTML = [`model ${init ? JSON.parse(init.body).model : "?"} · Claude Code, only omxplorer's MCP tools`,
   `recorded ${String(run.started || "").replace("T", " ").slice(0, 16)} · real time, nothing cut or sped up`,
-  `omxplorer at commit ${run.commit || "?"} · exact prompt in prompt.txt`,
+  `omxplorer at commit ${run.commit || "?"} · exact prompt in prompt.txt${D.home_hidden ? " (home folder shown as ~ here)" : ""}`,
   "data: DROID (Khazatsky et al., 2024), CC BY 4.0"].map(esc).join("<br>");
 // Text that would be cut is set smaller until it fits.
 function fit(el, max, min) { let s = max; el.style.fontSize = s + "px"; while (el.scrollHeight > el.clientHeight + 1 && s > min) el.style.fontSize = (--s) + "px"; return el.scrollHeight <= el.clientHeight + 1; }
