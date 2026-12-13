@@ -53,6 +53,10 @@ video { width: 100%; flex: 1; min-height: 0; object-fit: contain; background: #0
 #intro pre { font: 17px/1.5 "Geist Mono", monospace; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; white-space: pre-wrap; max-width: 1600px; }
 #intro .lbl, .lbl { font: 600 13px "Geist Mono", monospace; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
 .editorial { align-self: flex-start; font: 700 15px "Geist Mono", monospace; letter-spacing: .06em; color: #000; background: #ffd166; border-radius: 8px; padding: 7px 12px; }
+#review { justify-content: center; gap: 36px; }
+#review h2 { font-size: 48px; }
+#headline { font-size: 70px; line-height: 1.14; font-weight: 700; color: var(--coral); }
+#detail { font-size: 37px; max-width: 1500px; line-height: 1.4; }
 #chartbox { flex: 1; min-height: 0; }
 #chartbox svg { width: 100%; height: 100%; }
 .takeaway { font-size: 27px; line-height: 1.4; }
@@ -99,8 +103,14 @@ video { width: 100%; flex: 1; min-height: 0; object-fit: contain; background: #0
   <div class="lbl">Everything Claude was asked</div>
   <pre id="prompt"></pre>
 </div>
+<div class="full" id="review">
+  <div class="editorial">EDITORIAL CHECK · RECALCULATED FROM THE DATA AFTER THE RUN</div>
+  <h2 id="reviewtitle"></h2>
+  <p id="headline"></p>
+  <p id="detail"></p>
+</div>
 <div class="full" id="chart">
-  <div class="editorial">EDITORIAL GRAPHIC · added by us, computed from fleet.csv · not something Claude did</div>
+  <div class="editorial">EDITORIAL GRAPHIC · CALCULATED FROM FLEET.CSV AFTER THE RUN</div>
   <h2 id="charttitle"></h2>
   <div id="chartbox"></div>
   <div class="takeaway" id="takeaway"></div>
@@ -145,8 +155,9 @@ const calls = all_calls.filter(c => !rejected.includes(c))
   .map(c => c.tool === "act" && c.args && c.args.name ? { ...c, tool: c.args.name, args: c.args.value || {} } : c);
 // A query the app rejects comes back as an ordinary result, with the message on the status bar: count it as failed too.
 const badSql = r => /status-bar: SQL error/.test(r.body);
-const errors = calls.filter(c => c.res && c.res.body.startsWith("ERROR")).length;
-const sqlErrors = calls.filter(c => c.res && badSql(c.res)).length;
+const refusedQuery = c => c.tool === "run-query" && c.res && badSql(c.res);
+const errors = calls.filter(c => c.res && c.res.body.startsWith("ERROR") && !refusedQuery(c)).length;
+const sqlErrors = calls.filter(refusedQuery).length;
 const onscreen = new Set([...Object.keys(D.tools || {}), ...calls.map(c => c.tool)]);
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const plain = s => s.replace(/^\s*\|.*$/gm, "").replace(/\*\*|`/g, "").replace(/^\s*[-*] /gm, "• ").replace(/^#+ /gm, "").replace(/\s+/g, " ").trim();  // (a table stays on the closing card)
@@ -243,15 +254,23 @@ function drawChart() {
 drawChart();
 const v = $("v");
 const END = D.end || (doneEv ? doneEv.t : 1e9);
+const REVIEW = D.review ? 9 : 0;
+if (D.review) {
+  $("reviewtitle").textContent = D.review.title;
+  $("headline").textContent = D.review.headline;
+  $("detail").textContent = D.review.detail;
+}
 const CHART = D.chart ? 9 : 0;
 const INTRO = guided ? 6 : 4;
-window.timing = { intro: INTRO, chart: CHART, sum: 12 };
+window.timing = { intro: INTRO, review: REVIEW, chart: CHART, sum: 12 };
 let chips = "";
 // t: seconds into the recording; before 0 the opening card, after END the chart (guided) and then the closing card.
 function render(t) {
   $("intro").classList.toggle("on", t < 0);
-  $("chart").classList.toggle("on", CHART > 0 && t >= END - 0.05 && t < END + CHART - 0.001);
-  const sum = t >= END + CHART - 0.001;
+  const chartStart = END + REVIEW;
+  $("review").classList.toggle("on", REVIEW > 0 && t >= END - 0.05 && t < chartStart - 0.001);
+  $("chart").classList.toggle("on", CHART > 0 && t >= chartStart - 0.001 && t < chartStart + CHART - 0.001);
+  const sum = t >= chartStart + CHART - 0.001;
   const was = $("sum").classList.contains("on");
   $("sum").classList.toggle("on", sum);
   if (sum && !was) fitSum();
@@ -264,8 +283,8 @@ function render(t) {
     $("tool").textContent = last.tool;
     const a = JSON.stringify(last.args); $("args").textContent = a === "{}" ? "" : a;
     const r = last.res && last.res.t <= t ? last.res : null;
-    $("res").textContent = r ? "→ " + (badSql(r) ? r.body.match(/SQL error[^\n]*/)[0] : r.body.split("\n")[0]) : "";
-    $("res").classList.toggle("err", !!r && (r.body.startsWith("ERROR") || badSql(r)));
+    $("res").textContent = r ? "→ " + (refusedQuery(last) ? r.body.match(/SQL error[^\n]*/)[0] : r.body.split("\n")[0]) : "";
+    $("res").classList.toggle("err", !!r && (r.body.startsWith("ERROR") || refusedQuery(last)));
   }
   const s = says.filter(e => e.t <= t).pop();
   $("say").textContent = s ? plain(s.body) : "…";

@@ -35,7 +35,7 @@ call `screen` to see what is on it. Nobody else is using it.
 DROID is a dataset of robot runs from 13 labs, all with the same Franka arm:
 - {data}/fleet.csv: one row per run (episode, lab, task, outcome = success or failure, clip = its video file, n = 1, ...)
 - {data}/telemetry.parquet: the arm's sensors, 15 rows a second per run (episode, t, gripper_event = close/open, pos_z = hand height in metres, speed, ...)
-- {data}/clips/: one video per run
+- {data}/clips/: clips for runs with a nonempty clip field
 
 Question: why do robot runs fail?
 
@@ -46,7 +46,7 @@ Do it the way an analyst would, in the app, so a viewer can watch:
 3. Pick failed run F00118 in the fleet table so its video and telemetry open. Seek the video to the moment it lets go of the
    object (the gripper opens) and read how high the hand is.
 4. Test a hunch over all runs with one query (ask in words, then SQL with JOIN LINKED): do runs that let go above 0.6 m fail more?
-5. If height isn't it, make a pivot of the fleet table: count of runs by lab and outcome. Tap a cell of the fleet table first,
+5. Compare the observed rates without drawing conclusions about causation. Make a pivot of the fleet table: count of runs by lab and outcome. Tap a cell of the fleet table first,
    so that Pivot table reads that card (its title says which table it reads; the pivot's inspector has pivot-source,
    pivot-value, pivot-rows and pivot-columns: sum n, rows lab, columns outcome). Read every lab's failure rate.
 6. TRI is a big lab that looks very good. Check its failures over time with a query on the fleet: the date of its last
