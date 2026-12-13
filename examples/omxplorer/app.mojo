@@ -2257,12 +2257,13 @@ struct Main(App):
         """A key link onto a log table (a time column; many recordings, one key each): the rows with the selection's key
         become its card's lanes (mojoui.trackcard.series_where), in step with the video the log is time-linked to; a
         table of (channel, limit) rows adds its spec lines. What it says ("" not a log)."""
-        if f.kind == LINK_TIME:  # (a moment, not a key: select_at_time follows it; slicing by "t" = "" would empty the span)
+        if f.kind != LINK_KEY:  # (a moment, not a key: select_at_time follows it; slicing by "t" = "" would empty the span)
             return ""
         var t = self.tables.find(f.table)
         if t < 0 or time_column(self.tables.cards[t].sheet) < 0 or self.tables.cards[t].sheet.index(f.column) < 0:
             return ""
         if self.time_linked_video(f.table) < 0:  # (only a log that runs with a video card's clock is sliced: an explicit time link)
+            self.tables.cards[t].clear_span()  # (and a run picked meanwhile must not leave the last run's rows behind)
             return ""
         self.tables.cards[t].follow_span(f.column, f.value, 0, 0)  # (until this key's rows are found: its row follows nothing, never the last run's)
         var t0 = now_ns()

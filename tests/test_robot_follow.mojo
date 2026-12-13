@@ -128,6 +128,7 @@ def main() raises:
     card.follow_span("episode", "E1007", via_index[0], via_index[1])
     assert_equal(card.select_at_time("gripper", 0.9), 702, "an unsorted column in the span: scanned, nearest of the key's rows")
     assert_equal(card.select_at_time("t", 5.0 / 15.0), 705, "the time column is still sorted there (cached per column)")
+    assert_equal(card._span_mono, 1, "t (column 1) cached as sorted: binary search, not a scan")
     card.sheet.set_text(1, 3, "0.5")  # (an edit since the span was taken: it may be stale, so nothing follows)
     assert_equal(card.select_at_time("t", 6.0 / 15.0), -1)
     var mixed_card = TableCard("telemetry", Sheet(read_table("/tmp/test_robot_follow_i.csv").table, False), 1, 0, 0, 600, 400, Font(), Palette.plain())
