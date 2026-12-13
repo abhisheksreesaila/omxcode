@@ -19,8 +19,9 @@ comptime CHART_BAR = 0
 comptime CHART_LINE = 1
 comptime HEADER_H = 44  # an object's title bar (its drag handle)
 comptime PIVOT_ROW_H = 23  # one row of a pivot's grid (GTK's and the web's labels, their spacing)
-comptime PIVOT_COL_W = 90  # … and the least a column of it wants
-comptime PIVOT_MOST_ROWS = 200  # rows drawn at most (the totals are over all)
+comptime PIVOT_COL_W = 76  # … and the least a column of it wants (13 labs across fit a card at 1920 wide)
+comptime PIVOT_MOST_ROWS = 200  # rows a table card's pivot draws at most (the totals are over all)
+comptime PIVOT_MOST_CELLS = 1_000_000  # rows × columns a pivot is computed over (a dense grid: every pair takes room)
 comptime SENTENCE_H = 52  # a chart's title bar when its title is its sentence (two lines)
 comptime SENTENCE_LINE_H = 21  # each line past two (a headline line, 19, and the sentence's spacing, 2)
 # A chart's spec (goal 28): how its groups combine, their order, how many show, the rows it reads
@@ -180,10 +181,29 @@ def calendar_key(obj: SheetObject, sheet: Sheet) raises -> Tuple[Expr, Int, List
     return ((year - lit(a[0])) * lit(12) + month0 - lit(a[1] - 1), n, labels^)
 
 
+def pivot_too_big(obj: SheetObject, sheet: Sheet) -> String:
+    """Why pivot `obj` can't be computed ("" it can): its grid holds every row value × every column value, used or not,
+    so two columns of many values ask for billions of cells."""
+    if obj.kind != OBJ_PIVOT:
+        return ""
+    var rows = groups_of(sheet, obj.group)
+    var cols = max(groups_of(sheet, obj.across), 1) if obj.across >= 0 else 1
+    if rows <= PIVOT_MOST_CELLS // cols:
+        return ""
+    var size = grouped(rows) + " " + sheet.name(obj.group) + " values"
+    if obj.across >= 0:
+        size += " × " + grouped(cols) + " " + sheet.name(obj.across) + " values"
+    return (size + " is more than a pivot's " + grouped(PIVOT_MOST_CELLS) + " cells: pick a column with fewer values, "
+            + "or group the table with a query first and open that answer")
+
+
 def compute(mut obj: SheetObject, sheet: Sheet, filter: Optional[Expr] = None) raises:
     """The object's numbers: one group-by of its value column by its text column(s), on the GPU for a big table.
     Rows whose group is empty make a "(blank)" group (a row and/or a column of a pivot), as in a spreadsheet's pivot
-    table, so the numbers add up to the column's total."""
+    table, so the numbers add up to the column's total. A pivot of too many cells raises (pivot_too_big)."""
+    var why = pivot_too_big(obj, sheet)
+    if why != "":
+        raise Error(why)
     var picked = obj.labels[obj.selected] if 0 <= obj.selected < len(obj.labels) else String("")  # (a picked bar stays on its group)
     var cond = filter.copy()
     if obj.kind == OBJ_CHART and obj.only_col >= 0:  # (the chart's own rows, within any the caller keeps: a Report's filter)
@@ -689,9 +709,9 @@ def readout(obj: SheetObject, sheet: Sheet) -> String:
 
 
 def pivot_shown(obj: SheetObject) -> Tuple[Int, Int]:
-    """How many of a pivot's rows and columns are drawn (and in use): a grouping with thousands of values would be a
-    hundred thousand labels, so the first PIVOT_MOST_ROWS rows and the columns the card's width holds. The totals are
-    over every row and column."""
+    """How many of a pivot's rows (those in use) and columns are drawn. The sheet's own table's pivot draws them all.
+    A table card's draws the first PIVOT_MOST_ROWS rows and the columns the card's width holds (a grouping with
+    thousands of values would be a hundred thousand labels); its totals are still over every row and column."""
     var nc = max(len(obj.cols), 1)
     var rows = 0
     for r in range(len(obj.labels)):
@@ -699,6 +719,8 @@ def pivot_shown(obj: SheetObject) -> Tuple[Int, Int]:
         for c in range(nc):
             used += obj.counts[r * nc + c] if r * nc + c < len(obj.counts) else 0
         rows += 1 if used > 0 else 0
+    if obj.source == "":
+        return (rows, nc)
     return (min(rows, PIVOT_MOST_ROWS), min(nc, max(4, (obj.w - 200) // PIVOT_COL_W)))
 
 
@@ -706,7 +728,7 @@ def pivot_height(obj: SheetObject) -> Int:
     """The card height that shows every drawn row at once: the title bar, the header row, the rows, the totals (and
     the line that says rows or columns are left out)."""
     var shown = pivot_shown(obj)
-    var cut = len(obj.cols) > shown[1] or len(obj.labels) > PIVOT_MOST_ROWS
+    var cut = obj.source != "" and (len(obj.cols) > shown[1] or len(obj.labels) > PIVOT_MOST_ROWS)
     return HEADER_H + 24 + (shown[0] + 2) * PIVOT_ROW_H + 16 + (PIVOT_ROW_H if cut else 0)
 
 

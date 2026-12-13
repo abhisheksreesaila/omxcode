@@ -201,6 +201,27 @@ struct ChartQueue(Movable):
         self.waiting = kept^
         self.next(sheet)
 
+    def wanted(self, cref: Int) -> Optional[SheetObject]:
+        """The newest spec asked for chart `cref` whose numbers haven't landed (None: nothing on the way)."""
+        for w in self.waiting:
+            if w[0] == cref:
+                return w[1].copy()
+        if self.cref == cref:
+            return self.spec.copy()
+        return None
+
+    def drop(mut self, cref: Int, sheet: Sheet):
+        """What was asked for chart `cref` is overtaken (it reads something else now): its job cancelled, its wait
+        dropped, the others carry on."""
+        var kept = List[Tuple[Int, SheetObject]]()
+        for w in self.waiting:
+            if w[0] != cref:
+                kept.append(w.copy())
+        self.waiting = kept^
+        if self.cref == cref:
+            self.cancel_running()
+        self.next(sheet)
+
     def share(self) -> Float64:
         """How far the running job is, 0–1."""
         if not self.job:

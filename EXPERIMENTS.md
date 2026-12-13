@@ -4,6 +4,12 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-13: card pivots made safe on long and many-valued tables
+- **Setup.** omxplorer on Linux, CPU only, driven through its agent link on the headless display.
+- **Broke, then fixed.** A card pivot summed any table on the UI thread (16.8M telemetry rows too), two many-valued columns asked for a grid of billions of cells, and the new 200-row limit also cut the sheet's own pivots (D-10774, D-10775, D-10776).
+- **Worked.** `tests/test_pivot_source.mojo` and `tests/test_omx_card_pivot.py` pass: a fleet of 63,344 runs shows all 13 labs down and across; a 200,001-row card is refused; a refused choice changes nothing; a 200,001-row sheet's pivot comes from a job.
+- **Not done.** A card over 200,000 rows cannot be pivoted directly (query it first). A choice made while a job runs shows in the dropdowns before the card's numbers change. Switching tables while a job runs is proven on the queue, not by clicking in the app. The sheet's own pivot still builds every cell it has. Web and Mac not built.
+
 ## 2026-12-13: a pivot from an inserted table, and a guided and a blind agent demo
 - **Setup.** omxplorer on Linux, DROID fleet data (63,344 runs). Claude Sonnet, headless, with only omxplorer's MCP tools (`scripts/agentdemo.py --mode guided|unguided`); videos by `scripts/agentreplay.py --mp4`.
 - **Worked.** A pivot now reads the picked table card (`fleet.csv` added with insert-table), so linked video and sensors stay; all 13 labs fit at 1920x1080. `tests/test_omx_card_pivot.py` (through the real app) and `tests/test_pivot_source.mojo` pass; the first one fails on the old build. Both runs' figures match an independent DuckDB recount.

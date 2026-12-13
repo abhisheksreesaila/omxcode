@@ -92,7 +92,7 @@ from mojoui.boardtiles import BoardTiles
 from mojoui.freeboard import HOST_ZOOMS, FreeBoard, FreeCanvas, arrange_menu, ACTS, ACT_FOCUS, ACT_MOVE, ACT_FILL, ACT_TIDY, ACT_ZOOM_OUT, ACT_ZOOM_IN, ACT_ZOOM_RESET, HANDLE_MOVE, NO_SNAP, zoom_by
 from mojoui.sheetpage import (SheetObject, compute, shape_of, chart_view, chart_text, object_card, readout, free_spot, object_title, groups_of, OBJ_CHART, OBJ_PIVOT,
                               CHART_BAR, CHART_LINE, HEADER_H, chart_words, chart_choices, apply_choice, chosen, chart_sentence, SLOT_NAMES, slot_text,
-                              number_columns, text_columns, pivot_height, COMBINES, ORDERS, TOPS, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP,
+                              number_columns, text_columns, pivot_height, pivot_too_big, COMBINES, ORDERS, TOPS, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP,
                               SLOT_FILTER, SLOT_MARK, COMBINE_COUNT, start_move, MOVE_FRAMES, NUM_ANY, NUM_OVER, NUM_UNDER, NUM_BETWEEN,
                               NUM_AT_LEAST, NUM_AT_MOST, number_words, PART_NONE)
 from mojoui.numformat import parse_decimal
@@ -3273,19 +3273,59 @@ struct Main(App):
                 return True
         return False
 
-    def compute_pivot(mut self, k: Int) raises:
-        """Pivot k's numbers from the table it reads (a card's: remembered by name and copy, for follow_sources)."""
-        if self.objects[k].source == "":
-            compute(self.objects[k], self.frame)
+    def read_pivot(self, mut o: SheetObject) raises:
+        """Pivot o's numbers from the table it reads, on this thread. A card's table is read here only up to SCAN_MOST
+        rows (no job reads a card: a longer one raises, saying what to do); its columns' names and which copy of the card
+        was read are remembered, for follow_sources."""
+        if o.source == "":
+            compute(o, self.frame)
             return
-        var j = self.tables.named(self.objects[k].source)
+        var j = self.tables.named(o.source)
         if j < 0:
-            raise Error("there is no table called " + self.objects[k].source)
-        compute(self.objects[k], self.tables.cards[j].sheet)
+            raise Error("there is no table called " + o.source)
         ref sheet = self.tables.cards[j].sheet
-        var o = self.objects[k].copy()
-        self.objects[k].source_names = [sheet.name(o.value), sheet.name(o.group), sheet.name(o.across) if o.across >= 0 else String("")]
-        self.objects[k].stamp = self.source_stamp(j)
+        if sheet.rows() > SCAN_MOST:
+            var sql = self.tables.sql_name_of(j, self.sheet_name)
+            raise Error(o.source + " has " + grouped(sheet.rows()) + " rows and a table card's pivot reads up to " + grouped(SCAN_MOST)
+                        + ": group it with a query first (SELECT …, COUNT(*) AS n FROM " + sql + " GROUP BY …) and pivot that answer")
+        compute(o, sheet)
+        o.source_names = [sheet.name(o.value), sheet.name(o.group), sheet.name(o.across) if o.across >= 0 else String("")]
+        o.stamp = self.source_stamp(j)
+
+    def put_pivot(mut self, k: Int, var o: SheetObject):
+        """A computed pivot takes pivot k's place on the sheet (where the card is now)."""
+        o.x = self.objects[k].x
+        o.y = self.objects[k].y
+        o.w = self.objects[k].w
+        o.h = self.objects[k].h
+        self.objects[k] = o^
+
+    def wanted_pivot(self, k: Int) -> SheetObject:
+        """Pivot k as last asked for: what a job is still computing, else what the card shows."""
+        var asked = self.charts.wanted(k)
+        return asked.value().copy() if asked else self.objects[k].copy()
+
+    def change_pivot(mut self, k: Int, var want: SheetObject, said: String):
+        """Pivot k reads what `want` says (its table and columns). It's computed before it's put in place, so a choice
+        that can't be computed leaves the card and its dropdowns as they were. The sheet's own table, when long, is
+        computed by a job: the card keeps its old numbers until they land (poll_jobs)."""
+        var later = want.source == "" and (self.big() or (self.objects[k].source != "" and self.frame.rows() > SCAN_MOST))
+        try:
+            if later:
+                var why = pivot_too_big(want, self.frame)
+                if why != "":
+                    raise Error(why)
+                self.ask_chart(k, want)
+                self.message = "Computing " + object_title(want, self.frame)
+            else:
+                self.read_pivot(want)
+                self.charts.drop(k, self.frame)  # (a choice still being computed is overtaken: it mustn't land on this one)
+                self.put_pivot(k, want^)
+                self.fit_pivot(k)
+                self.message = said
+        except e:
+            self.message = "Couldn't compute: " + String(e)
+        self.version += 1
 
     def source_stamp(self, j: Int) -> Int:
         return self.tables.cards[j].stamp * 1_000_000_000 + self.tables.cards[j].sheet.edits()
@@ -3304,9 +3344,10 @@ struct Main(App):
                 continue
             var why = String("its table was closed")
             var ok = j >= 0
+            var want = self.objects[k].copy()
             if ok:
                 ref sheet = self.tables.cards[j].sheet
-                var names = self.objects[k].source_names.copy()
+                var names = want.source_names.copy()
                 var value = sheet.index(names[0]) if len(names) == 3 else -1
                 var group = sheet.index(names[1]) if len(names) == 3 else -1
                 var across = sheet.index(names[2]) if len(names) == 3 and names[2] != "" else -1
@@ -3314,12 +3355,13 @@ struct Main(App):
                       and (len(names) == 3 and (names[2] == "" or (across >= 0 and sheet.kind(across) == TEXT))))
                 why = "its table no longer has those columns"
                 if ok:
-                    self.objects[k].value = value
-                    self.objects[k].group = group
-                    self.objects[k].across = across
+                    want.value = value
+                    want.group = group
+                    want.across = across
             if ok:
                 try:
-                    self.compute_pivot(k)
+                    self.read_pivot(want)
+                    self.put_pivot(k, want^)
                 except e:
                     ok = False
                     why = String(e)
@@ -3357,14 +3399,19 @@ struct Main(App):
     def refresh(mut self):
         """Every chart, pivot and tile again (after an edit or a change to one)."""
         self.seen_edits = self.frame.edits()
-        try:
-            for k in range(len(self.objects)):
-                if self.objects[k].source != "":  # (a table card's pivot: follow_sources keeps it)
-                    continue
-                if self.big():
-                    self.ask_chart(k, self.objects[k].copy())
-                    continue
+        for k in range(len(self.objects)):
+            var asked = self.charts.wanted(k)  # (a pivot switching to this table: ask again with what was chosen)
+            var switching = Bool(asked) and self.objects[k].kind == OBJ_PIVOT
+            if self.objects[k].source != "" and not switching:  # (a table card's pivot: follow_sources keeps it)
+                continue
+            if self.big() or switching:
+                self.ask_chart(k, self.wanted_pivot(k) if switching else self.objects[k].copy())
+                continue
+            try:
                 compute(self.objects[k], self.frame)
+            except e:  # (one that can't: the others still follow)
+                self.message = "Couldn't compute: " + String(e)
+        try:
             for k in range(len(self.tiles)):
                 compute_tile(self.tiles[k], self.frame, self.filter)
         except e:
@@ -3385,21 +3432,23 @@ struct Main(App):
         var value = cur if cur in nums else nums[0]
         var width = self.sheet_width()
         var w = max(width - 520 - 16, 520)
-        var obj = SheetObject.pivot(value, texts[0], texts[1] if len(texts) > 1 else -1, 0, 0, w, 340)
+        var by = down_and_across(self.tables.cards[j].sheet, texts)
+        var obj = SheetObject.pivot(value, by[0], by[1], 0, 0, w, 340)
         obj.source = source
+        try:
+            self.read_pivot(obj)
+        except e:
+            self.message = "Couldn't compute the pivot: " + String(e)
+            self.version += 1
+            return
         var spot = self.free_place(w, 340)
         obj.x = spot[0]
         obj.y = spot[1]
+        self.message = "Pivot of " + source + ": " + object_title(obj, self.tables.cards[j].sheet) + " (" + fixed(shown_ms(obj.milliseconds), 1) + " ms on " + self.tables.cards[j].sheet.last_device() + ")"
         self.objects.append(obj^)
         self.active = len(self.objects) - 1
         self.insp_tab = 2
-        try:
-            self.compute_pivot(self.active)
-            self.fit_pivot(self.active)
-            self.message = "Pivot of " + source + ": " + object_title(self.objects[self.active], self.tables.cards[j].sheet) + " (" + fixed(shown_ms(self.objects[self.active].milliseconds), 1) + " ms on " + self.tables.cards[j].sheet.last_device() + ")"
-        except e:
-            self.message = "Couldn't compute the pivot: " + String(e)
-            self.remove_object(self.active)
+        self.fit_pivot(self.active)
         self.reveal = self.active + 1
         self.reveal_count += 1
         self.version += 1
@@ -4385,8 +4434,9 @@ struct Main(App):
         while True:
             var got = self.charts.poll(self.frame)
             if self.charts.failed >= 0:  # (its old picture goes too: the chart shows what it has, and the island why)
+                var pivot = self.charts.failed < len(self.objects) and self.objects[self.charts.failed].kind == OBJ_PIVOT
                 self.let_go(self.charts.failed)
-                self.say(Activity.error("Couldn't compute the chart", self.charts.failure))
+                self.say(Activity.error("Couldn't compute the " + ("pivot" if pivot else "chart"), self.charts.failure))
                 self.version += 1
                 continue
             if not got:
@@ -4401,7 +4451,17 @@ struct Main(App):
                 take_numbers(obj, done)
                 if obj.kind == OBJ_CHART:
                     start_move(obj, before)  # (the bars move from what they showed to the answer)
+                var chosen_now = False
+                if obj.kind == OBJ_PIVOT:  # (its table and columns change with its numbers, not before them)
+                    chosen_now = len(before.labels) == 0 or obj.source != done.source or obj.value != done.value or obj.group != done.group or obj.across != done.across
+                    obj.source = done.source
+                    obj.value = done.value
+                    obj.group = done.group
+                    obj.across = done.across
                 self.objects[cref] = obj^
+                if chosen_now:  # (inserted or chosen, not an edit's recount: as tall as its rows)
+                    self.fit_pivot(cref)
+                    self.message = "Pivot: " + object_title(self.objects[cref], self.frame)
                 self.timed(done.milliseconds)
                 var took = fixed(shown_ms(done.milliseconds) / 1000.0, 2) + " s on " + self.device_words(self.charts.landed_gpu)
                 if self.trace:
@@ -5197,30 +5257,22 @@ struct Main(App):
         elif m == OBJ_SOURCE:
             if 0 <= self.active < len(self.objects) and self.objects[self.active].kind == OBJ_PIVOT:
                 self.change_source(self.active, event.number)
-        elif (m == OBJ_VALUE or m == OBJ_GROUP or m == OBJ_ACROSS) and 0 <= self.active < len(self.objects) and self.objects[self.active].source != "":
-            self.change_card_pivot(self.active, m, event.number)
+        elif (m == OBJ_VALUE or m == OBJ_GROUP or m == OBJ_ACROSS) and 0 <= self.active < len(self.objects) and self.objects[self.active].kind == OBJ_PIVOT:
+            self.change_columns(self.active, m, event.number)
         elif m == CHART_STYLE or m == OBJ_VALUE or m == OBJ_GROUP or m == OBJ_ACROSS:
             if 0 <= self.active < len(self.objects):
                 ref o = self.objects[self.active]
                 var nums = self.numbers()
-                var texts = self.texts()
                 if m == CHART_STYLE:
                     o.style = CHART_LINE if event.number == 1 else CHART_BAR
                 elif m == OBJ_VALUE and 0 <= event.number < len(nums):
                     o.value = nums[event.number]
                 elif m == OBJ_GROUP and o.kind == OBJ_CHART:
                     _ = apply_choice(o, self.frame, SLOT_GROUP, event.number)
-                elif m == OBJ_GROUP and 0 <= event.number < len(texts):
-                    o.group = texts[event.number]
-                    o.part = PART_NONE  # (a text column's values, not a date's months)
-                elif m == OBJ_ACROSS and 0 <= event.number <= len(texts):
-                    o.across = texts[event.number - 1] if event.number > 0 else -1
                 o.selected = -1
                 try:
                     compute(o, self.frame)
                     self.message = object_title(o, self.frame)
-                    if o.kind == OBJ_PIVOT:
-                        self.fit_pivot(self.active)
                 except e:
                     self.message = "Couldn't compute: " + String(e)
                 self.version += 1
@@ -5446,33 +5498,31 @@ struct Main(App):
                 self.message = "Nothing to undo"
             self.version += 1
 
-    def change_card_pivot(mut self, k: Int, m: Int, choice: Int):
-        """The inspector's Value, Rows or Columns of a table card's pivot: its choices are that card's columns."""
-        var j = self.tables.named(self.objects[k].source)
-        if j < 0:
+    def change_columns(mut self, k: Int, m: Int, choice: Int):
+        """The inspector's Value, Rows or Columns of pivot k: the choices are the columns of the table it reads."""
+        var want = self.wanted_pivot(k)
+        var j = self.tables.named(want.source) if want.source != "" else -1
+        if want.source != "" and j < 0:
             return
-        var nums = number_columns(self.tables.cards[j].sheet)
-        var texts = text_columns(self.tables.cards[j].sheet)
+        var nums = number_columns(self.tables.cards[j].sheet) if j >= 0 else self.numbers()
+        var texts = text_columns(self.tables.cards[j].sheet) if j >= 0 else self.texts()
         if m == OBJ_VALUE and 0 <= choice < len(nums):
-            self.objects[k].value = nums[choice]
+            want.value = nums[choice]
         elif m == OBJ_GROUP and 0 <= choice < len(texts):
-            self.objects[k].group = texts[choice]
+            want.group = texts[choice]
         elif m == OBJ_ACROSS and 0 <= choice <= len(texts):
-            self.objects[k].across = texts[choice - 1] if choice > 0 else -1
-        try:
-            self.compute_pivot(k)
-            self.fit_pivot(k)
-            self.message = object_title(self.objects[k], self.tables.cards[j].sheet)
-        except e:
-            self.message = "Couldn't compute: " + String(e)
-        self.version += 1
+            want.across = texts[choice - 1] if choice > 0 else -1
+        want.selected = -1
+        var said = object_title(want, self.tables.cards[j].sheet) if j >= 0 else object_title(want, self.frame)
+        self.change_pivot(k, want^, said)
 
     def change_source(mut self, k: Int, choice: Int):
         """The inspector's Table: the pivot reads that table now (0 the sheet's own, else a card), with its defaults."""
         if not (0 <= choice <= len(self.tables)):
             return
         var name = self.tables.cards[choice - 1].name if choice > 0 else String("")
-        if name == self.objects[k].source:
+        var want = self.wanted_pivot(k)
+        if name == want.source:
             return
         var texts = groupings_of(self.tables.cards[choice - 1].sheet) if choice > 0 else groupings_of(self.frame)
         var nums = number_columns(self.tables.cards[choice - 1].sheet) if choice > 0 else number_columns(self.frame)
@@ -5480,17 +5530,13 @@ struct Main(App):
             self.message = "A pivot needs a number column and a text column to group by: " + (name if name != "" else self.sheet_name) + " has no such pair"
             self.version += 1
             return
-        self.objects[k].source = name
-        self.objects[k].value = nums[0]
-        self.objects[k].group = texts[0]
-        self.objects[k].across = texts[1] if len(texts) > 1 else -1
-        try:
-            self.compute_pivot(k)
-            self.fit_pivot(k)
-            self.message = "The pivot reads " + (name if name != "" else self.sheet_name) + " now"
-        except e:
-            self.message = "Couldn't compute: " + String(e)
-        self.version += 1
+        var by = down_and_across(self.tables.cards[choice - 1].sheet, texts) if choice > 0 else (texts[0], texts[1] if len(texts) > 1 else -1)
+        want.source = name
+        want.value = nums[0]
+        want.group = by[0]
+        want.across = by[1]
+        want.selected = -1
+        self.change_pivot(k, want^, "The pivot reads " + (name if name != "" else self.sheet_name) + " now")
 
     # ---------- drawing ----------
 
@@ -6272,14 +6318,26 @@ struct Main(App):
         """The selected chart's or pivot's settings."""
         var sections = List[View]()
         ref o = self.objects[self.active]
-        var j = self.tables.named(o.source) if o.source != "" else -1  # (a pivot of a table card: its columns)
+        var source = o.source  # (a pivot's dropdowns show what was last chosen, which a job may still be computing)
+        var value = o.value
+        var group = o.group
+        var across_col = o.across
+        if o.kind == OBJ_PIVOT:
+            var asked = self.charts.wanted(self.active)
+            if asked:
+                source = asked.value().source
+                value = asked.value().value
+                group = asked.value().group
+                across_col = asked.value().across
+        var j = self.tables.named(source) if source != "" else -1  # (a pivot of a table card: its columns)
+        var shown = self.tables.named(o.source) if o.source != "" else -1  # (the title is of what the card shows)
         var nums = number_columns(self.tables.cards[j].sheet) if j >= 0 else self.numbers()
         var texts = text_columns(self.tables.cards[j].sheet) if j >= 0 else self.texts()
         var names_n = column_names(self.tables.cards[j].sheet, nums) if j >= 0 else self.names_of(nums)
         var names_t = column_names(self.tables.cards[j].sheet, texts) if j >= 0 else self.names_of(texts)
         var head = List[View]()
-        head.append(Text(object_title(o, self.tables.cards[j].sheet) if j >= 0 else object_title(o, self.frame), HEADLINE))
-        head.append(Text("Follows edits to " + (o.source if j >= 0 else self.sheet_name) + ".", CAPTION))  # (its time is on the card, once)
+        head.append(Text(object_title(o, self.tables.cards[shown].sheet) if shown >= 0 else object_title(o, self.frame), HEADLINE))
+        head.append(Text("Follows edits to " + (o.source if shown >= 0 else self.sheet_name) + ".", CAPTION))  # (its time is on the card, once)
         sections.append(Section("Chart" if o.kind == OBJ_CHART else "Pivot", head))
         var data = List[View]()
         if o.kind == OBJ_CHART:
@@ -6298,9 +6356,9 @@ struct Main(App):
                 for k in range(len(self.tables)):
                     sources.append(self.tables.cards[k].name)
                 data.append(Row("Table", Dropdown(sources, j + 1, OBJ_SOURCE).tag("pivot-source")))
-            data.append(Row("Value", Dropdown(names_n, self.index_in(nums, o.value), OBJ_VALUE).tag("pivot-value")))  # (tags: an agent's tool names, not the options' words)
-            data.append(Row("Rows", Dropdown(names_t, self.index_in(texts, o.group), OBJ_GROUP).tag("pivot-rows")))
-            data.append(Row("Columns", Dropdown(across, self.index_in(texts, o.across) + 1 if o.across >= 0 else 0, OBJ_ACROSS).tag("pivot-columns")))
+            data.append(Row("Value", Dropdown(names_n, self.index_in(nums, value), OBJ_VALUE).tag("pivot-value")))  # (tags: an agent's tool names, not the options' words)
+            data.append(Row("Rows", Dropdown(names_t, self.index_in(texts, group), OBJ_GROUP).tag("pivot-rows")))
+            data.append(Row("Columns", Dropdown(across, self.index_in(texts, across_col) + 1 if across_col >= 0 else 0, OBJ_ACROSS).tag("pivot-columns")))
         sections.append(Section("Data", data))
         return sections^
 
@@ -6571,6 +6629,16 @@ def groupings_of(sheet: Sheet) -> List[Int]:
         used[best] = True
         out.append(best)
     return out^
+
+
+def down_and_across(sheet: Sheet, texts: List[Int]) -> Tuple[Int, Int]:
+    """A card pivot's first rows and columns from its groupings (fewest values first): the longer of the first two goes
+    down the rows, where the card can grow and scroll; its columns are only as many as its width holds."""
+    if len(texts) < 2:
+        return (texts[0], -1)
+    if groups_of(sheet, texts[1]) > groups_of(sheet, texts[0]):
+        return (texts[1], texts[0])
+    return (texts[0], texts[1])
 
 
 def column_names(sheet: Sheet, cols: List[Int]) -> List[String]:
