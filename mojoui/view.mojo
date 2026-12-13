@@ -427,6 +427,14 @@ struct View(Copyable, Movable):
         self.nodes[0].hidden = yes
         return self^
 
+    def disabled(var self, yes: Bool = True) -> View:
+        """On a Button: greyed out, and pressing it sends nothing (A2UI's failing @checks, goal 106 C7). GTK:
+        gtk_widget_set_sensitive(FALSE); the web: the disabled attribute; AppKit and UIKit: setEnabled:NO; Android:
+        setEnabled(false). Becoming enabled again builds the button again (mojoui.diff: a button's value is its look)."""
+        if self.nodes[0].kind == BUTTON:
+            self.nodes[0].value = BUTTON_DISABLED if yes else 0
+        return self^
+
     def secret(var self) -> View:
         """A TextField whose contents are masked as they are typed (an API key, a password): GTK's entry with its
         visibility off, the web's <input type=password autocomplete=off>, NSSecureTextField, UITextField's secure
@@ -549,7 +557,8 @@ def Image(pixels: List[UInt32], width: Int, height: Int, on_tap: Int = 0) -> Vie
 
 
 def Segmented(options: List[String], selected: Int, on_select: Int) -> View:
-    """A row of joined buttons, one selected. Sends `on_select` (event.number = index, event.text = option)."""
+    """A row of joined buttons, one selected (`selected` -1: none yet, every host shows no segment chosen).
+    Sends `on_select` (event.number = index, event.text = option)."""
     return _one(Node(SEGMENTED, "", on_select, value=selected, options=options.copy()))
 
 
@@ -617,8 +626,15 @@ def Canvas(id: Int, version: Int, on_gesture: Int = NO_MSG, on_frame: Int = NO_M
                      spacing=CANVAS_TAPS if taps else (1 if scroll_pans else 0)))  # (text: hover; options are .settable()'s)
 
 
-def Divider() -> View:
-    return _one(Node(DIVIDER))
+comptime DIVIDER_VERTICAL = 1  # a Divider node's value: it stands up (Divider(vertical=True))
+comptime BUTTON_DISABLED = 1  # a Button node's value: greyed out, sends nothing (.disabled())
+
+
+def Divider(vertical: Bool = False) -> View:
+    """A rule between views. In a row it stands up on its own; `vertical=True` makes it stand up anywhere (A2UI's
+    Divider axis "vertical", goal 106 C7): GTK's separator turned vertical, the web's hr.vertical, AppKit's and UIKit's
+    1-point-wide box, Android's 1-dp-wide view."""
+    return _one(Node(DIVIDER, value=DIVIDER_VERTICAL if vertical else 0))
 
 
 def Spacer() -> View:

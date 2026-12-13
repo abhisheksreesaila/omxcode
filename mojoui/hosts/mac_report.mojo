@@ -96,18 +96,22 @@ struct MacReport(Movable):
     def save_png(self, view: Int, name: String, webviews: Int = 0) -> Bool:
         """The view as AppKit draws it, into NNN.png (cacheDisplayInRect: draws it again, off screen), with the web views'
         last pictures drawn in where they are (`webviews`: the host's MacWebViews; a WKWebView draws out of process)."""
+        return self.save_png_at(view, self.dir + "/" + name, webviews)[0] > 0
+
+    def save_png_at(self, view: Int, path: String, webviews: Int = 0) -> Tuple[Int, Int]:
+        """save_png's picture written to `path` (the shot: step): its width and height in pixels, (0, 0) if none."""
         var b = msg[CGRect](view, "bounds")
         if b.width < 1 or b.height < 1:
-            return False
+            return (0, 0)
         var rep = msg(view, "bitmapImageRepForCachingDisplayInRect:", b.x, b.y, b.width, b.height)
         if rep == 0:
-            return False
+            return (0, 0)
         _ = msg(view, "cacheDisplayInRect:toBitmapImageRep:", b.x, b.y, b.width, b.height, rep)
         paint_shots(webviews, rep, view)
         var png = msg(rep, "representationUsingType:properties:", 4, msg(cls("NSDictionary"), "dictionary"))  # NSBitmapImageFileTypePNG
-        if png == 0:
-            return False
-        return msg(png, "writeToFile:atomically:", ns_string(self.dir + "/" + name), 1) != 0
+        if png == 0 or msg(png, "writeToFile:atomically:", ns_string(path), 1) == 0:
+            return (0, 0)
+        return (msg(rep, "pixelsWide"), msg(rep, "pixelsHigh"))
 
 
 def pts(v: Float64) -> String:

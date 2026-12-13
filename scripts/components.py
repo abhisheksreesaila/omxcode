@@ -162,7 +162,7 @@ FEATURES = [
 # Library features no host draws (pure Mojo over a C library): their state per host, set by hand from what ran
 # (reasons in NOTES). Hosts not listed: ❌.
 BY_HAND = {"SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5)":
-           {"Linux (GTK)": "✅", "Web": "✅", "Mac (AppKit)": "🔨"},
+           {"Linux (GTK)": "✅", "Web": "✅", "Mac (AppKit)": "✅", "Android": "✅"},
            "Folder watcher (mojoui.watch: inotify / FSEvents on its own thread)": {"Linux (GTK)": "✅", "Mac (AppKit)": "🔨"},
            # goal 82 B: tests/test_filewatch, test_archive, test_mediafiles (mojoui.mediastore since D-8902), test_merge3 on Linux and on the M4 (scripts/mac82); pnote uses all four
            "File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread)": {"Linux (GTK)": "✅", "Mac (AppKit)": "✅"},
@@ -235,6 +235,14 @@ COMPOSITE_RUN = {
     ("mojoui/objectlayer.mojo", "Mac (AppKit)"): "docs/goals/75-check.py M3 and M5 on the M4: pnote's 645-object canvas and "
                                                  "1,000-stroke whiteboard panned, zoomed and drawn on (strokes landing in the layer); "
                                                  "selection, handles, rotation and its keys aren't driven there",
+    ("mojoui/markdown.mojo", "Android"): "docs/goals/106/android.py (C3) on the emulator: the agent's Markdown replies in "
+                                         "agentstart and agentcustom read from the real views (paragraphs only: their runs' bold, "
+                                         "code and links draw in the paragraph's look, docs/android.md); agent* aren't in RUN_ON "
+                                         "(their imports would claim charts, maps and pictures C3 never draws)",
+    ("mojoui/agentchat.mojo", "Android"): "docs/goals/106/android.py (C3) on the emulator: the composer, Send, replies, the agent's "
+                                          "render_ui screens, Chats and New chat, a thread reopened after a restart, against the scripted "
+                                          "agent; the header's buttons only in landscape (a row doesn't shrink on Android, docs/android.md); "
+                                          "approvals, interrupts, Stop and Retry aren't driven there",
     ("mojoui/mindmap.mojo", "Mac (AppKit)"): "docs/goals/75-check.py M3 and M4 on the M4: pnote's 300-topic map panned, zoomed and "
                                              "grown (20 topics added on springs, a collapse and an expand); its keys aren't driven there",
 }
@@ -551,8 +559,9 @@ NOTES = {"Android theme roles (a tagged view paints its role from the theme's Lo
              "phonecheck's 120×80 PNG is written and read back valid on GTK and the web, written on the iOS Simulator, the Mac and Android",
          "HTTPS through NSURLSession (mojoui.http_apple, -D MOJOUI_APPLE_HTTP: the OS's TLS and ATS, one session per process)":
              "goal 84 (D-9005): one ephemeral session per process with a delegate class registered once; the Mac probe "
-             "(tests/http_apple_probe.mojo) measures what a request keeps. stream() delivers SSE at the end, not piece by piece, and its "
-             "timeout bounds the whole exchange (30 s by default), not the longest silence: a long stream is cut there (docs/http.md)",
+             "(tests/http_apple_probe.mojo) measures what a request keeps. send()'s timeout bounds the whole exchange (30 s by default); "
+             "stream() hands each SSE event on as it arrives, its timeout the longest silence (goal 106: tests/http_apple_stream.mojo "
+             "on the M4, docs/goals/106/apple_stream.py; docs/http.md)",
          "File watch (mojoui.filewatch: any write to a few files, a WAL kept open included; inotify / kqueue on a thread)":
              "goal 82 M7: a write to a file its writer keeps open (SQLite's WAL) is heard in under 2 ms (tests/test_filewatch: in place, "
              "a rename onto the name, a second SQLite connection's commits; others in the folder not counted). Linux: inotify IN_MODIFY on "
@@ -575,8 +584,9 @@ NOTES = {"Android theme roles (a tagged view paints its role from the theme's Lo
          "GTK: xdg-open or $MOJOUI_OPENER; AppKit: `open` or $MOJOUI_OPENER through posix_spawnp; the web and the phones don't open "
          "pages yet (D-5718)",
          "SQLite database (mojoui.sqlite: prepared statements, transactions, FTS5)":
-         "the system's libsqlite3 loaded at run time (dlopen, D-1304/D-1311); Android and iPhone don't build it yet; the Mac links "
-         "against nothing new and loads /usr/lib/libsqlite3.dylib (built, not run)",
+         "the system's libsqlite3 loaded at run time (dlopen, D-1304/D-1311); the Mac loads /usr/lib/libsqlite3.dylib and Android "
+         "the APK's own SQLite 3.55.0 (built with the NDK by scripts/build.sh, D-10706): both run by goal 106's kept threads (C2, C3); "
+         "the iPhone doesn't load it yet",
          "Folder watcher (mojoui.watch: inotify / FSEvents on its own thread)":
              "Linux: inotify on a pthread, new folders followed, one event per change, p95 lag 0.01 ms for 1,000 changes (goal 45 M0); "
              "a folder renamed inside reports its files under the new name, an overflow re-watches and says rescan, a folder it can't "
@@ -747,6 +757,30 @@ SERVICES = [
       "Web": ("✅", "the same run in headless Chromium (M7C): the promote and the ring on the weather tile; docs/goals/77/m7c-web-point.png"),
       "Android": ("🔨", "a plain canvas; never run with this app"), "Mac (AppKit)": ("🔨", "builds; never run"),
       "iPhone (UIKit)": ("🔨", "builds; never run"), "Agent (MCP)": ("—", "")}),
+    ("The app's own components in the agent's catalog", "mojoui.genui.Catalog (goal 106 M1, D-10601): compose(name, about, props, template) (catalog components with \"${prop}\" slots, no drawing code; controls and drawn components may sit in a template) and add[T: Drawn]() (a Mojo type: static spec(), view(props, canvas, version), draw(props, surface, palette, font)); schema(kit), validate(args, kit), partial_ui(args, kit), GenUi(…, kit=), Screens.kit and AgentChat.set_catalog read it; each view tagged own:<Name>", "",
+     {"Linux (GTK)": ("✅", "docs/goals/106-check.py M1 on examples/agentcustom: the scripted agent's custom scenario renders a composed and a drawn component, their boxes read back from the running app (tags:); tests/test_genui_custom; build/g106/m1-gtk.png"),
+      "Web": ("✅", "the same run in headless Chromium (M1); build/g106/m1-web.png"),
+      "Android": ("✅", "docs/goals/106/android.py (C3) on the emulator: PriceTag and Gauge drawn, their boxes read from the real views, the Gauge's arc in the screenshot; docs/goals/106/c3-android-agentcustom.png"),
+      "Mac (AppKit)": ("✅", "docs/goals/106/mac.py (C2) on the owner's M4: both components on screen, their boxes read back (tags:), the Gauge's arc in the screenshot; docs/goals/106/c2-mac-agentcustom.png"),
+      "iPhone (UIKit)": ("🔨", "builds; never run"), "Agent (MCP)": ("—", "")}),
+    ("A2UI v1.0 surfaces from an agent", "mojoui.a2ui.A2ui (goal 106 M3, D-10623..D-10631): createSurface, updateComponents, updateDataModel, deleteSurface and @path/@call bindings, the 18 basic-catalog components mapped onto GenUi's (the same catalog and validator); unknown catalogs refused with A2UI's errors; a button's action as A2UI's client event and CopilotKit's AG-UI envelope (AgentChat.speak_a2ui()); each view tagged a2ui:<surface>:<id>", "",
+     {"Linux (GTK)": ("✅", "docs/goals/106-check.py M3 on examples/agenta2ui: the official account-balance sample over AG-UI activities, its bound balance read before and after an updateDataModel, Pay Bill's event validated against A2UI's schema; tests/test_a2ui renders all 44 official samples; build/g106/m3-gtk.png"),
+      "Web": ("✅", "the same run in headless Chromium (M3); build/g106/m3-web.png"),
+      "Android": ("✅", "docs/goals/106/android.py (C3) on the emulator: the bound balance read before and after an updateDataModel, Pay Bill's event validated against A2UI's schema; docs/goals/106/c3-android-agenta2ui.png"),
+      "Mac (AppKit)": ("✅", "docs/goals/106/mac.py (C2) on the owner's M4: the same proof; docs/goals/106/c2-mac-agenta2ui.png"),
+      "iPhone (UIKit)": ("🔨", "builds; never run"), "Agent (MCP)": ("—", "")}),
+    ("Agent threads that last", "mojoui.agentthreads (goal 106 M4, D-10632..D-10637): ThreadStore (one SQLite file in the app's data folder, schema in user_version; a damaged file moved aside, a newer one left alone), save_thread / thread_op run by jobs off the UI thread (a save number the row must exceed, deleted ids remembered); AgentChat.keep_threads(app): the thread list (Chats: threads by first message, Delete; New chat), messages, state, render_ui screens (Screens.restore) and A2UI surfaces (A2ui.snapshot/restore) back after a restart, the thread id as RunAgentInput's threadId", "",
+     {"Linux (GTK)": ("✅", "docs/goals/106-check.py M4 on examples/agentcustom: two threads made, the app ended and started again (a new pid), the list's ids and the open thread's words (words:) read back the same, the budget screen drawn again; tests/test_agent_threads; build/g106/m4-gtk.png"),
+      "Web": ("✅", "the same run with a new web host process and a fresh page (M4); build/g106/m4-web.png"),
+      "Android": ("✅", "docs/goals/106/android.py (C3) on the emulator: two threads made, the app force-stopped and started again (a new pid), the list's ids, the open thread's words and the other thread's reply read back the same; SQLite 3.55.0 bundled in the APK as lib/<abi>/libsqlite3.so by scripts/build.sh (NDK r30; docs/android.md); docs/goals/106/c3-android-threads.png"),
+      "Mac (AppKit)": ("✅", "docs/goals/106/mac.py (C2) on the owner's M4: two threads, the app quit and started again on the same data folder, the list and the open thread's words read back the same; docs/goals/106/c2-mac-threads.png"),
+      "iPhone (UIKit)": ("🔨", "jobs run inline on the main thread there; never run"), "Agent (MCP)": ("—", "")}),
+    ("Agent chat as a whole app (the five-minute start)", "mojoui.agentapp.AgentApp[chat, theme] (goal 106 M5, D-10638): the app's own function builds its AgentChat (URL, catalog, threads); AgentApp is the rest of the App (HTTP, events, canvases, the theme light and dark; a chat that couldn't be made says why; $AGUI_URL points it at another agent); docs/quickstart.md, examples/agentstart (13 lines of app code)", "",
+     {"Linux (GTK)": ("✅", "docs/goals/106-check.py M5: scripts/quickstart_time.py follows docs/quickstart.md in a fresh checkout: clone, pixi install, the scripted agent, the build (Mojo's cache empty), the app; three PriceTag boxes read from the running app and the card's words in its transcript; build/g106/m5-gtk.png"),
+      "Web": ("✅", "scripts/quickstart_time.py --web: the doc's web build in the same checkout, the same steps in headless Chromium; build/g106/m5-web.png (not part of the checker's run)"),
+      "Android": ("✅", "docs/goals/106/android.py (C3) on the emulator: examples/agentstart against the scripted agent (adb reverse), the PriceTag box, the card's words and the agent's Markdown reply read from the real views; docs/goals/106/c3-android-agentstart.png"),
+      "Mac (AppKit)": ("✅", "docs/goals/106/mac.py (C2) on the owner's M4: examples/agentstart built natively, the PriceTag box (tags:) and the card's words (words:) read from the running app; docs/goals/106/c2-mac-agentstart.png"),
+      "iPhone (UIKit)": ("🔨", "never built or run"), "Agent (MCP)": ("—", "")}),
     ("The Stage's TV", "mojoui.stagetv: the chat bar grows over the whole centre when she explains (StageTV: open / show / close / speaking / tick, the 12 s quiet; the box drawn on a see-through canvas on gitaway's soft spring, the tiles fading under a veil, the body arriving 160 ms in); a card on the left (any view: genui's Word, Iso, TripMap, Sight), StageThread (bubbles) on the right, StageChips with no card; Stage(…, tv=, content=); pointed_parts leaves hidden tiles out of the pointer, StageTV.target (the card shown or swapping in) and mojoui.agentui.stage_parts (this turn's card in the TV, an app card's own boxes, the tiles while they show) say what she may point at; RecentCards (the cards shown before, newest first, one tap back); Overlay bands (.pin(STRETCH, END))", "",
      {"Linux (GTK)": ("✅", "docs/goals/77-check.py M7D on examples/stage: open, swap, close sampled frame by frame (overshoot 1.7 %, settled < 0.8 s), the body over the panel, the card inside it, the quiet closing it; tests/test_stagetv; docs/goals/77/m7d-gtk-open.png"),
       "Web": ("✅", "the same run in headless Chromium (M7D), plus the box measured in screenshots every ~60 ms; docs/goals/77/m7d-web-open.png"),

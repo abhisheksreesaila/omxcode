@@ -689,4 +689,295 @@ public final class MojoActivity extends Activity implements View.OnClickListener
             }
         });
     }
+
+    /** Every stack (VStack, HStack, Grid, NavBar), sized as the other hosts size one. When its own cross size is wrap-content
+     *  (a VStack's width, an HStack's height), LinearLayout takes that size from its wrap children only: a filling child
+     *  (MATCH_PARENT across) counts for nothing. So a Markdown block (filled paragraphs and empty gaps) came out 0 px wide
+     *  and its words never drew (goal 106 C3). The web (a 100% width in a shrink-to-fit box) and AppKit count a filling
+     *  child at its natural size, then stretch it to the stack: so does this, with one more measure only for such stacks. */
+    public static final class Stack extends LinearLayout {
+        public Stack(Context c) { super(c); }
+
+        /** `adb shell setprop log.tag.MojoStack VERBOSE` before the app starts: every Stack measure is logged (M = measured,
+         *  H = the same specs as its last measure, answered from it), so a probe can count passes (review C6). */
+        private static final boolean TRACE = Log.isLoggable("MojoStack", Log.VERBOSE);
+
+        private int kept = Gravity.START | Gravity.TOP;  // (LinearLayout's own default; its getter is API 24+, kept here)
+        private boolean wrapped;  // the last measure put this row's children on more than one line (onLayout places them)
+        private int[] lineOf = new int[0], lineH = new int[0], lineGap = new int[0];
+        private int lines;
+        // Own widths (max-content) of the children and of the stack, kept until a layout request below it (text, size,
+        // children changed): a child's own width doesn't depend on the room it's given, so one walk a layout serves all
+        private int[] natOf = new int[0];
+        private boolean natOk, natSelfOk;
+        private int natSelf;
+        // The last measure's specs and result: measured again with the same specs (nothing below asked for a layout since),
+        // the children still hold that measure, so it is answered without measuring them again (Android's own cache is off
+        // during a layout pass: PFLAG_FORCE_LAYOUT)
+        private boolean lastOk;
+        private int lastW, lastH, lastMW, lastMH;
+
+        @Override public void setGravity(int g) { super.setGravity(g); kept = g; lastOk = false; }
+        @Override public void setOrientation(int o) { super.setOrientation(o); natOk = natSelfOk = lastOk = false; }
+        @Override public void requestLayout() { natOk = natSelfOk = lastOk = false; super.requestLayout(); }
+        // (a forced layout, a configuration change, a layout direction or an edited LayoutParams, measures again for real)
+        @Override public void forceLayout() { natOk = natSelfOk = lastOk = false; super.forceLayout(); }
+        @Override public void onViewAdded(View c) { super.onViewAdded(c); natOk = natSelfOk = lastOk = false; }
+        @Override public void onViewRemoved(View c) { super.onViewRemoved(c); natOk = natSelfOk = lastOk = false; }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            if (lastOk && wSpec == lastW && (hSpec == lastH || (wrapped && MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY
+                    && MeasureSpec.getSize(hSpec) == (lastMH & MEASURED_SIZE_MASK)))) {
+                // (the same specs; or a wrapped row now told exactly the height its lines took, as a filling child is:
+                // its children measure the same, so a stretched nested row costs no second measure of its subtree)
+                if (TRACE) Log.v("MojoStack", "H");
+                setMeasuredDimension(lastMW, lastMH);
+                return;
+            }
+            if (TRACE) Log.v("MojoStack", "M");
+            measureNow(wSpec, hSpec);
+            lastW = wSpec; lastH = hSpec; lastMW = getMeasuredWidthAndState(); lastMH = getMeasuredHeightAndState(); lastOk = true;
+        }
+
+        private void measureNow(int wSpec, int hSpec) {
+            wrapped = false;
+            boolean vertical = getOrientation() == VERTICAL;
+            // A row whose children, at their own widths, don't fit the room it was given wraps onto more lines, as the web's
+            // flex row does (flex-wrap): LinearLayout never shrinks or wraps, so the last children went past the screen's edge
+            if (!vertical && MeasureSpec.getMode(wSpec) != MeasureSpec.UNSPECIFIED && overflows(wSpec)) { wrap(wSpec, hSpec); return; }
+            int cross = vertical ? wSpec : hSpec;
+            boolean exactCross = MeasureSpec.getMode(cross) == MeasureSpec.EXACTLY;
+            // Pass 1: the stack sized from every child's natural size. A filling child is measured as wrap-content for it;
+            // a plain View (a Divider: no content of its own) as 0, since View.getDefaultSize answers AT_MOST with all the
+            // room offered and a one-line row stood the screen's height (review C4). LayoutParams' fields are set directly
+            // (no setLayoutParams: no new layout request) and put back in `finally`, so a throw can't leave them changed.
+            int n = getChildCount();
+            int[] was = null;
+            try {
+                for (int i = 0; i < n && !exactCross; i++) {
+                    View c = getChildAt(i);
+                    if (c.getVisibility() == GONE) continue;
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                    if ((vertical ? lp.width : lp.height) != LayoutParams.MATCH_PARENT) continue;
+                    if (was == null) was = new int[n];
+                    was[i] = 1;
+                    int stand = c.getClass() == View.class ? 0 : LayoutParams.WRAP_CONTENT;
+                    if (vertical) lp.width = stand; else lp.height = stand;
+                }
+                super.onMeasure(wSpec, hSpec);
+            } finally {
+                for (int i = 0; was != null && i < n; i++) {
+                    if (was[i] == 0) continue;
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) getChildAt(i).getLayoutParams();
+                    if (vertical) lp.width = LayoutParams.MATCH_PARENT; else lp.height = LayoutParams.MATCH_PARENT;
+                }
+            }
+            if (was == null) return;  // (no filling child: one pass, as a plain LinearLayout)
+            // Pass 2: at that size exactly, so the fills stretch to it (the only extra pass, and only for such stacks)
+            int exact = MeasureSpec.makeMeasureSpec(vertical ? getMeasuredWidth() : getMeasuredHeight(), MeasureSpec.EXACTLY);
+            if (vertical) super.onMeasure(exact, hSpec); else super.onMeasure(wSpec, exact);
+        }
+
+        // ---- own widths (max-content, the web's flex base size for an auto basis) ----
+
+        /** This stack's own width: its children's own widths side by side (a row) or the widest (a column), plus padding. */
+        int natural() {
+            if (natSelfOk) return natSelf;
+            naturals();
+            boolean vertical = getOrientation() == VERTICAL;
+            int w = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                if (c.getVisibility() == GONE) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                int outer = (vertical ? natOf[i] : basis(i, lp)) + lp.leftMargin + lp.rightMargin;
+                w = vertical ? Math.max(w, outer) : w + outer;
+            }
+            natSelf = Math.max(w + getPaddingLeft() + getPaddingRight(), getSuggestedMinimumWidth());
+            natSelfOk = true;
+            return natSelf;
+        }
+
+        private void naturals() {
+            if (natOk && natOf.length == getChildCount()) return;
+            int n = getChildCount(), before = touched;
+            if (natOf.length != n) natOf = new int[n];
+            for (int i = 0; i < n; i++) {
+                View c = getChildAt(i);
+                natOf[i] = c.getVisibility() == GONE ? 0 : ownWidth(c);
+            }
+            natOk = true;
+            if (touched != before) { lastOk = false; super.forceLayout(); }  // (a child was measured for this: measure them all again; the widths just found stay)
+        }
+
+        /** Views measured (with no width limit) for their own widths since the process started: whoever's walk measured one
+         *  forces its own next measure, so no view keeps that measure (Android's caches would answer from it). */
+        private static int touched;
+
+        /** A view's own width: the width the app set; a stack's from its children (the stack itself is never measured for
+         *  this); a plain LinearLayout or FrameLayout (a ScrollView, a control's box) from its children the same way; any
+         *  other view measured once with no width limit (a text on one line), then forced to measure again for real. */
+        static int ownWidth(View c) {
+            ViewGroup.LayoutParams lp = c.getLayoutParams();
+            if (lp != null && lp.width >= 0) return lp.width;
+            if (c instanceof Stack) return ((Stack) c).natural();
+            if (c instanceof LinearLayout || c instanceof FrameLayout) {
+                ViewGroup g = (ViewGroup) c;
+                boolean row = g instanceof LinearLayout && ((LinearLayout) g).getOrientation() == HORIZONTAL;
+                int w = 0, before = touched;
+                for (int i = 0; i < g.getChildCount(); i++) {
+                    View k = g.getChildAt(i);
+                    if (k.getVisibility() == GONE) continue;
+                    int outer = ownWidth(k);
+                    if (k.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                        ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) k.getLayoutParams();
+                        outer += m.leftMargin + m.rightMargin;
+                    }
+                    w = row ? w + outer : Math.max(w, outer);
+                }
+                if (touched != before) g.forceLayout();
+                return Math.max(w + g.getPaddingLeft() + g.getPaddingRight(), g.getMinimumWidth());
+            }
+            int u = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            c.measure(u, u);
+            c.forceLayout();
+            touched++;
+            return c.getMeasuredWidth();
+        }
+
+        /** A child's length along this row for overflow and lines: a growing child (a weight: Spacer, .grow()) counts from
+         *  0 or its set width, as the web's `flex: 1 1 0`, so it never wraps a row by itself; any other, its own width. */
+        private int basis(int i, LinearLayout.LayoutParams lp) {
+            return lp.weight > 0 ? Math.max(lp.width, 0) : natOf[i];
+        }
+
+        /** Whether the children, at their own widths and margins, are wider than the room the row was given. No measure. */
+        private boolean overflows(int wSpec) {
+            naturals();
+            int total = getPaddingLeft() + getPaddingRight();
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                if (c.getVisibility() == GONE) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                total += lp.leftMargin + lp.rightMargin + basis(i, lp);
+            }
+            return total > MeasureSpec.getSize(wSpec);
+        }
+
+        private static boolean fills(View c, LinearLayout.LayoutParams lp) {
+            return lp.height == LayoutParams.MATCH_PARENT;
+        }
+
+        /** The wrapped row (the web's flex-wrap: wrap, line by line): lines from the children's own widths (a child starts
+         *  a new line when it doesn't fit beside the ones before it; its leading gap, the stack's spacing, becomes the gap
+         *  above that line); a wrap-content child at most its own width and at most its line's room (a long text wraps
+         *  inside it); a child the app sized keeps its size; growing children share their line's free room. Each child is
+         *  measured once at its own height; the line is as tall as its tallest child (a filling one included, as the web's
+         *  stretched items); then only the filling children of another height are measured again, stretched to it (a
+         *  Divider beside taller cards stands their height; alone on a line it stays 0). */
+        private void wrap(int wSpec, int hSpec) {
+            int n = getChildCount();
+            int pl = getPaddingLeft(), pr = getPaddingRight(), pt = getPaddingTop(), pb = getPaddingBottom();
+            int avail = Math.max(0, MeasureSpec.getSize(wSpec) - pl - pr);
+            if (lineOf.length < n) { lineOf = new int[n]; lineH = new int[n]; lineGap = new int[n]; }
+            lines = 0;
+            int x = 0;
+            for (int i = 0; i < n; i++) {  // 1. lines
+                View c = getChildAt(i);
+                lineOf[i] = -1;
+                if (c.getVisibility() == GONE) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                int b = basis(i, lp);
+                if (lines == 0) { lines = 1; lineGap[0] = 0; x = lp.leftMargin + b + lp.rightMargin; }
+                else if (x + lp.leftMargin + b + lp.rightMargin > avail) { lineGap[lines++] = lp.leftMargin; x = b + lp.rightMargin; }
+                else x += lp.leftMargin + b + lp.rightMargin;
+                lineOf[i] = lines - 1;
+            }
+            int contentH = pt + pb;
+            for (int line = 0; line < lines; line++) {  // 2. each line: widths, then the non-fills, then the fills
+                int width = 0;
+                float weights = 0;
+                boolean first = true;
+                for (int i = 0; i < n; i++) {
+                    if (lineOf[i] != line) continue;
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) getChildAt(i).getLayoutParams();
+                    width += (first && line > 0 ? 0 : lp.leftMargin) + basis(i, lp) + lp.rightMargin;
+                    first = false;
+                    weights += lp.weight;
+                }
+                int free = Math.max(0, avail - width), lh = 0;
+                for (int pass = 0; pass < 2; pass++) {  // (pass 0: every child at its own height; pass 1: the fills that differ stretched)
+                    first = true;
+                    for (int i = 0; i < n; i++) {
+                        if (lineOf[i] != line) continue;
+                        View c = getChildAt(i);
+                        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                        int lead = first && line > 0 ? 0 : lp.leftMargin;  // (a line's first child has no gap before it)
+                        first = false;
+                        boolean fill = fills(c, lp);
+                        int ws;
+                        if (lp.weight > 0) ws = MeasureSpec.makeMeasureSpec(Math.max(lp.width, 0) + (int) (free * lp.weight / weights), MeasureSpec.EXACTLY);
+                        else if (lp.width >= 0) ws = MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY);
+                        else ws = MeasureSpec.makeMeasureSpec(Math.max(0, Math.min(natOf[i], avail - lead - lp.rightMargin)), MeasureSpec.AT_MOST);
+                        if (pass == 1) {
+                            if (fill && c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin != lh)
+                                c.measure(ws, MeasureSpec.makeMeasureSpec(Math.max(0, lh - lp.topMargin - lp.bottomMargin), MeasureSpec.EXACTLY));
+                            continue;
+                        }
+                        int hs;
+                        if (!fill) hs = getChildMeasureSpec(hSpec, pt + pb + lp.topMargin + lp.bottomMargin, lp.height);
+                        else hs = c.getClass() == View.class ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)  // (a Divider: none of its own)
+                                : getChildMeasureSpec(hSpec, pt + pb + lp.topMargin + lp.bottomMargin, LayoutParams.WRAP_CONTENT);
+                        c.measure(ws, hs);
+                        lh = Math.max(lh, c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin);
+                    }
+                }
+                lineH[line] = lh;
+                contentH += lineH[line] + lineGap[line];
+            }
+            // As wide as it was given (its children overflowed it), as tall as its lines
+            setMeasuredDimension(MeasureSpec.getSize(wSpec), resolveSizeAndState(Math.max(contentH, getSuggestedMinimumHeight()), hSpec, 0));
+            wrapped = true;
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            if (!wrapped) { super.onLayout(changed, l, t, r, b); return; }
+            int n = getChildCount();
+            int pl = getPaddingLeft(), pr = getPaddingRight(), pt = getPaddingTop(), pb = getPaddingBottom();
+            int along = Gravity.getAbsoluteGravity(kept, getLayoutDirection()) & Gravity.HORIZONTAL_GRAVITY_MASK;
+            int across = kept & Gravity.VERTICAL_GRAVITY_MASK;
+            int avail = r - l - pl - pr, contentH = 0;
+            for (int line = 0; line < lines; line++) contentH += lineH[line] + lineGap[line];
+            int room = Math.max(0, b - t - pt - pb - contentH);  // (lines taller than the row run off its bottom, as the web's do; the first stay seen)
+            int y = pt + (across == Gravity.CENTER_VERTICAL ? room / 2 : across == Gravity.BOTTOM ? room : 0);
+            for (int line = 0; line < lines; line++) {  // (each line placed by the stack's gravity, as LinearLayout places its one line)
+                y += lineGap[line];
+                int width = 0;
+                boolean first = true;
+                for (int i = 0; i < n; i++) {
+                    if (lineOf[i] != line) continue;
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) getChildAt(i).getLayoutParams();
+                    width += (first && line > 0 ? 0 : lp.leftMargin) + getChildAt(i).getMeasuredWidth() + lp.rightMargin;
+                    first = false;
+                }
+                int spareW = Math.max(0, avail - width);  // (a line wider than the row starts at its leading edge, as on the web)
+                int x = pl + (along == Gravity.CENTER_HORIZONTAL ? spareW / 2 : along == Gravity.RIGHT ? spareW : 0);
+                first = true;
+                for (int i = 0; i < n; i++) {
+                    if (lineOf[i] != line) continue;
+                    View c = getChildAt(i);
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                    x += first && line > 0 ? 0 : lp.leftMargin;
+                    first = false;
+                    int w = c.getMeasuredWidth(), h = c.getMeasuredHeight();
+                    int g = lp.gravity >= 0 ? lp.gravity & Gravity.VERTICAL_GRAVITY_MASK : across;
+                    int spare = lineH[line] - h - lp.topMargin - lp.bottomMargin;
+                    int top = y + lp.topMargin + (g == Gravity.CENTER_VERTICAL ? spare / 2 : g == Gravity.BOTTOM ? spare : 0);
+                    c.layout(x, top, x + w, top + h);
+                    x += w + lp.rightMargin;
+                }
+                y += lineH[line];
+            }
+        }
+    }
 }

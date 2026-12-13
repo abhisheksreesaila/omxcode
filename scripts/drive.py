@@ -20,7 +20,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
-CHROMIUM = "/usr/bin/chromium"
+CHROMIUM = "/usr/bin/chromium" if os.path.exists("/usr/bin/chromium") else None  # (None: Playwright's own Chromium, e.g. on the Colab VM: D-10611)
+if sys.platform == "darwin" and os.path.exists("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
+    CHROMIUM = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"  # (the Mac's installed Chrome: no browser download; goal 106 C6)
 
 DUMP = """() => { const mojouiRect = e => {  // (a view whose parts join its row, display: contents, has no box: its parts' union is)
   if (getComputedStyle(e).display !== 'contents') return e.getBoundingClientRect();
@@ -175,9 +177,17 @@ def settle(page):
 
 def step(page, s):
     verb, _, rest = s.partition(":")
-    if verb == "say":  # say:TAG: what the view tagged TAG says now (its tooltip: a drawn view's words), mid-run
-        el = page.locator(f"[data-tag={rest}]").first
-        return f"SAYS: {rest} = " + (el.get_attribute("data-tip") or "")
+    if verb == "say":  # say:TAG: what the view tagged TAG says now (its tooltip: a drawn view's words; else its words, as GTK's step), mid-run
+        el = page.locator(f'[data-tag="{rest}"]').first
+        if not el.count():
+            return f"TEST: nothing tagged {rest}"
+        return f"SAYS: {rest} = " + (el.get_attribute("data-tip") or el.inner_text().strip())
+    if verb == "words":  # words:TAG: the words every text inside the view tagged TAG shows, in order (`WORDS: TAG = a | b`), as GTK's step
+        el = page.locator(f'[data-tag="{rest}"]').first
+        if not el.count():
+            return f"TEST: nothing tagged {rest}"
+        said = el.evaluate("e => [...e.querySelectorAll('[data-kind=label],[data-kind=paragraph]')].map(x => x.textContent.trim()).filter(t => t)")
+        return f"WORDS: {rest} = " + " | ".join(said)
     if verb == "hold" and not page.locator("[data-kind=button]").filter(has_text=exact(rest.partition("=")[0])).count():
         # hold:<card>=ms: a press on the Board card titled <card> (its headline), held still that long and left pressed
         # (release: lets go), as GTK's step does
@@ -574,7 +584,7 @@ def web_run(module_dir, steps, shot=None, viewport=(900, 900), tabs=1, rects=Non
             if during:
                 extra += during(page) or ""
                 settle(page)
-            out = "NATIVE: Chromium " + browser.version + "\n" + extra + page.evaluate(DUMP) + "\n"
+            out = "NATIVE: Chromium " + browser.version + "\n" + f"HOST PID: {server.pid}\n" + extra + page.evaluate(DUMP) + "\n"
             if rects:
                 Path(rects).write_text(page.evaluate(RECTS) + "\n")
             if shot:

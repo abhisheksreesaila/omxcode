@@ -1,0 +1,23 @@
+PIECE full 1 25 event 1
+PIECE full 2 331 event 2
+PIECE full 3 634 event 3
+PIECE full 4 938 event 4
+PIECE full 5 1248 event 5
+PIECE full 6 1556 event 6
+PIECE full 7 1863 event 7
+PIECE full 8 2173 event 8
+FACT full_pieces 8
+FACT full_first_ms 25
+FACT full_last_ms 2173
+FACT full_end_ms 2481
+FACT full_status 200
+PIECE cancel 1 5 event 1
+PIECE cancel 2 313 event 2
+ERROR stream cancelled
+FACT cancel_pieces 2
+FACT cancel_first_ms 5
+FACT cancel_last_ms 313
+FACT cancel_end_ms 376
+FACT cancel_status 0
+FACT cancel_after_ms 62
+

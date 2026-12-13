@@ -24,6 +24,7 @@ def ctime_ns(path: String) -> Int:
     var st = List[Int](length=18, fill=0)
     var p = path
     var rc = _c[c_int]("stat", Int(p.as_c_string_span().unsafe_ptr()), Int(st.unsafe_ptr()))
+    _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if Int(rc) != 0:
         return 0
     return st[13] * 1_000_000_000 + st[14]

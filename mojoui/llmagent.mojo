@@ -35,7 +35,7 @@ from std.ffi import external_call
 from mojoui.agui import LocalAgent, Tool, ToolCall, content_text
 from mojoui.app import App, Event
 from mojoui.clock import now_ns
-from mojoui.genui import catalog, validate, Spec, Prop, P_TEXT, P_ENUM, P_NUMBER, P_TEXTS, P_NUMBERS, P_ROWS, P_POINTER, P_WORD, P_CHILDREN, P_BOOL, P_POINTS, P_ITEMS
+from mojoui.genui import catalog, validate, Catalog, describe, describes, DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS, NAMES_BUDGET, Spec, Prop, P_TEXT, P_ENUM, P_NUMBER, P_TEXTS, P_NUMBERS, P_ROWS, P_POINTER, P_WORD, P_CHILDREN, P_BOOL, P_POINTS, P_ITEMS
 from mojoui.json import Json, json_string, J_ARRAY, J_OBJECT, J_STRING, J_NULL
 from mojoui.trust import Trust, FENCE_END
 from mojoui.utf8 import head, tail
@@ -278,27 +278,58 @@ def _prop_text(p: Prop) -> String:
     return p.name + ("*" if p.required else "") + ":" + t
 
 
-def compact_catalog() -> String:
+def _catalog_line(spec: Spec) -> String:
+    var line = spec.name + "(" + String("")
+    var first = True
+    for ref p in spec.props:
+        line += ("" if first else ", ") + _prop_text(p)
+        first = False
+    return line + ")"
+
+
+def compact_catalog(kit: Catalog = Catalog()) -> String:
     """The catalog (mojoui.genui) in the few lines a model needs to build a card: one line per component, its props with
-    their kinds (* required). The validator still decides what is shown."""
+    their kinds (* required). The validator still decides what is shown. The app's own components come first, said to be
+    made for its data, so a model uses one that fits instead of rebuilding it from general parts (goal 106 C4: with only
+    their names it built from the fully described built-ins); in a small catalog each with its props and what it shows, in
+    a big one (genui.describes, goal 106 M2) by name only, as many as NAMES_BUDGET holds (describe_components gives their
+    props, or finds one by words; the agent answers it in its run). The built-ins' lines follow, unchanged."""
     var out = String("")
-    for ref spec in catalog():
-        var line = spec.name + "(" + String("")
-        var first = True
-        for ref p in spec.props:
-            line += ("" if first else ", ") + _prop_text(p)
-            first = False
-        out += line + ")" + ((" -- " + spec.about) if spec.about.find("can point at") >= 0 else String("")) + "\n"  # (a card the voice points at says which parts, and when to use it)
+    ref specs = kit.data[].specs
+    var builtins = kit.data[].builtins
+    var own = len(specs) - builtins
+    if own > 0:
+        out += ("The app's own components, made for its data and screens: when one fits what the person asks for, use it "
+                + "rather than building the same thing from the general components further down.")
+        if describes(kit):
+            out += (" Their props are left out here: call " + String(DESCRIBE) + " with their names first, or with a query (a few "
+                    + "words for what the person wants to see) to find the right one among all " + String(own) + ". Names:")
+            var used = 0
+            for i in range(builtins, len(specs)):
+                used += specs[i].name.byte_length() + 1
+                if used > NAMES_BUDGET:
+                    out += " … and " + String(len(specs) - i) + " more (" + String(DESCRIBE) + " with a query finds them)"
+                    break
+                out += " " + specs[i].name
+            out += "\n"
+        else:
+            out += "\n"
+            for i in range(builtins, len(specs)):
+                out += _catalog_line(specs[i]) + ((" -- " + specs[i].about) if specs[i].about != "" else String("")) + "\n"
+        out += "General components:\n"
+    for i in range(builtins):
+        ref spec = specs[i]
+        out += _catalog_line(spec) + ((" -- " + spec.about) if spec.about.find("can point at") >= 0 else String("")) + "\n"  # (a card the voice points at says which parts, and when to use it)
     return out^
 
 
-def render_ui_tool() -> Tool:
-    """render_ui for the model: a card from the catalog. (Clients offer the full JSON Schema, docs/genui.schema.json; the
-    agent shows the model this shorter form and validates with the real one.)"""
+def render_ui_tool(kit: Catalog = Catalog()) -> Tool:
+    """render_ui for the model: a card from the catalog (`kit`: the app's own components too). (Clients offer the full JSON
+    Schema, docs/genui.schema.json; the agent shows the model this shorter form and validates with the real one.)"""
     var about = (
         "Show a card on the screen, built only from these components (data, never code). The user sees it; do not read it "
         "aloud. Arguments: {\"ui\": a component}; a component is {\"component\": Name, ...its props}; Card, VStack, HStack, "
-        "Grid and Tabs hold \"children\": [components]. Components (* = required):\n" + compact_catalog()
+        "Grid and Tabs hold \"children\": [components]. Components (* = required):\n" + compact_catalog(kit)
     )
     return Tool(RENDER_UI, about, '{"type":"object","properties":{"ui":{"type":"object","description":"one component, with its children inside"}},"required":["ui"]}')
 
@@ -342,6 +373,8 @@ struct LlmAgent(LocalAgent, Movable):
     var tools_json: String
     var client_tools: List[String]  # frontend tool names other than render_ui: the client runs them
     var has_ui: Bool
+    var kit: Catalog  # what render_ui may use: the built-ins, and the app's own components once set_catalog() gave them (goal 106 M2)
+    var describes_here: Bool  # this run offers describe_components and the agent answers it itself
     var text_id: String  # the open TEXT_MESSAGE (""  none)
     var text_acc: String  # the words of this model step
     var step_calls: List[ToolCall]
@@ -389,6 +422,8 @@ struct LlmAgent(LocalAgent, Movable):
         self.tools_json = String("")
         self.client_tools = List[String]()
         self.has_ui = False
+        self.kit = Catalog()
+        self.describes_here = False
         self.text_id = String("")
         self.text_acc = String("")
         self.step_calls = List[ToolCall]()
@@ -419,6 +454,13 @@ struct LlmAgent(LocalAgent, Movable):
     def add_function(mut self, var f: ToolFn):
         """Registers a plain Mojo function as a tool (c)."""
         self.functions.append(f^)
+
+    def set_catalog(mut self, kit: Catalog):
+        """The app's catalog (mojoui.genui.Catalog: its own components on top of the built-ins; goal 106 M2): render_ui is
+        described and validated with it. A big one goes to the model as names, with describe_components answered here, in the
+        run. Copies share the catalog: hand the chat's the same one (AgentChat.set_catalog) so the cards adopt() shows agree.
+        Set it before prime(): the tools are part of the prompt the cache holds."""
+        self.kit = kit.copy()
 
     def add_deferred(mut self, name: String, description: String, parameters: String):
         """Registers a tool the app answers later: a call is handed over by take_calls() like a button's, but the app may take as
@@ -461,6 +503,7 @@ struct LlmAgent(LocalAgent, Movable):
         self.text_acc = String("")
         self.client_tools = List[String]()
         self.has_ui = False
+        self.describes_here = False
         var state_is_object = False
         try:
             var j = Json.parse(input)
@@ -550,9 +593,14 @@ struct LlmAgent(LocalAgent, Movable):
                 var t = j.at(ts, i)
                 var name = j.text(j.get(t, "name"))
                 if name == RENDER_UI:
-                    var r = render_ui_tool()
+                    var r = render_ui_tool(self.kit)
                     _add_tool(out, r.name, r.description, r.parameters)
                     self.has_ui = True
+                    if describes(self.kit):  # (a big catalog: its props come from describe_components, answered in the run)
+                        _add_tool(out, DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS)
+                        self.describes_here = True
+                elif name == DESCRIBE and describes(self.kit):
+                    continue  # (the client offers it too: this agent answers it, from the same catalog, without ending the run)
                 else:
                     var p = j.get(t, "parameters")
                     _add_tool(out, name, j.text(j.get(t, "description")), j.dump(p) if p >= 0 else String('{"type":"object","properties":{}}'))
@@ -884,8 +932,11 @@ struct LlmAgent(LocalAgent, Movable):
         if refusal != "":  # (after notes or news were read this turn: what reaches out or changes things needs the person's yes)
             out.append(self.answered(i, '{"error":' + json_string(refusal) + "}"))
             return
+        if c.name == DESCRIBE and self.describes_here:
+            out.append(self.answered(i, describe(c.arguments, self.kit)))
+            return
         if c.name == RENDER_UI and self.has_ui:
-            var why = validate(c.arguments)
+            var why = validate(c.arguments, self.kit)
             out.append(self.answered(i, '{"shown":true}' if why == "" else '{"error":' + json_string("refused: " + why) + "}"))
             return
         for ref f in self.functions:

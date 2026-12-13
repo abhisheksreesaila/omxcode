@@ -11,6 +11,7 @@
 #   charm_moves(name) -> True for the ones that swing or flap (a canvas keeps asking for frames while one shows)
 
 from std.math import cos, sin, pi
+from mojoui.maths import cos_apart  # (a cos beside a sin of the same angle: D-9403)
 from mojoui.canvas import Surface
 from mojoui.draw import with_alpha
 from mojoui.text import Font, MEDIUM, CENTRE
@@ -251,6 +252,6 @@ def _label(mut s: Surface, font: Font, text: String, ox: Float64, oy: Float64, k
     var a = angle * pi / 180.0
     var dx = ux - px
     var dy = uy - py
-    var x = ox + (px + dx * cos(a) - dy * sin(a)) * k
-    var y = oy + (py + dx * sin(a) + dy * cos(a)) * k
+    var x = ox + (px + dx * cos_apart(a) - dy * sin(a)) * k
+    var y = oy + (py + dx * sin(a) + dy * cos_apart(a)) * k
     font.draw(s, text, x, y, size * k, with_alpha(colour, alpha), MEDIUM, CENTRE)

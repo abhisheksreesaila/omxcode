@@ -76,6 +76,7 @@ def _open_lib(names: List[String]) raises -> Int:
     for name in names:
         var n = name
         var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(n.as_c_string_span().unsafe_ptr()), c_int(2))
+        _ = n  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if h != 0:
             return h
     raise Error("bag: none of " + ", ".join(names) + " is installed")
@@ -1010,6 +1011,7 @@ struct _File(Movable):
         self.path = path
         var p = path
         self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().unsafe_ptr()), c_int(0))
+        _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if Int(self.fd) < 0:
             raise Error(path + ": can't be opened")
 

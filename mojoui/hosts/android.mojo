@@ -19,6 +19,7 @@ from mojoui.view import (
     TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE, SUBTLE, ICON_ONLY, ICON_ON, TOOL, TOOL_ON, as_tool,
     TONE_WARN, TONE_GOOD, TONE_ACCENT, TONE_STRONG, CARD, CARD_WARN, CARD_GOOD,
 )
+from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
 from mojoui.theme import Look, Palette, mix
 from mojoui.strokeicon import icon_rgba
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_FRAMES
@@ -441,6 +442,8 @@ struct AndroidHost[A: App](Movable):
             v = self.view_of("android/widget/Button")
             self.set_text(v, node.text)
             _ = self.jni.call(v, "android/widget/TextView", "setAllCaps", "(Z)V", [0])
+            if node.value == BUTTON_DISABLED:  # (View.disabled(): greyed, no click, goal 106 C7; unverified on the emulator)
+                _ = self.jni.call(v, "android/view/View", "setEnabled", "(Z)V", [0])
             if node.style == PROMINENT:
                 var tint = self.jni.static_call("android/content/res/ColorStateList", "valueOf", "(I)Landroid/content/res/ColorStateList;", [0xFF0A84FF])
                 _ = self.jni.call(v, "android/view/View", "setBackgroundTintList", "(Landroid/content/res/ColorStateList;)V", [tint])
@@ -536,7 +539,9 @@ struct AndroidHost[A: App](Movable):
                 _ = self.jni.call(b, "android/view/View", "setId", "(I)V", [OPTION_IDS + j])
                 _ = self.jni.call(v, "android/view/ViewGroup", "addView", "(Landroid/view/View;)V", [b])
                 self.jni.drop(b)
-            _ = self.jni.call(v, "android/widget/RadioGroup", "check", "(I)V", [OPTION_IDS + node.value])
+            if node.value >= 0:
+                _ = self.jni.call(v, "android/widget/RadioGroup", "check", "(I)V", [OPTION_IDS + node.value])
+            # (value < 0: none chosen, goal 106 C7; a new RadioGroup has nothing checked)
             self.listen(v, "android/widget/RadioGroup", "setOnCheckedChangeListener", "android/widget/RadioGroup$OnCheckedChangeListener")
             self.describe(v, "segmented" if node.kind == SEGMENTED else ("tabs" if node.kind == TABS else "radio"))
         elif node.kind == LAZYLIST:
@@ -556,8 +561,8 @@ struct AndroidHost[A: App](Movable):
                 _ = self.jni.call(v, "android/view/ViewGroup", "addView", "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V", [child, params])
                 self.jni.drop(params)
                 self.jni.drop(child)
-        else:  # stacks, grids and nav bars: LinearLayouts
-            v = self.view_of("android/widget/LinearLayout")
+        else:  # stacks, grids and nav bars: LinearLayouts (MojoActivity.Stack: a filling child counts at its natural size)
+            v = self.view_of(ACTIVITY + "$Stack")
             var vertical = node.kind == VSTACK or node.kind == GRID
             _ = self.jni.call(v, "android/widget/LinearLayout", "setOrientation", "(I)V", [1 if vertical else 0])
             _ = self.jni.call(v, "android/widget/LinearLayout", "setGravity", "(I)V", [self.gravity(node, vertical)])
@@ -642,7 +647,7 @@ struct AndroidHost[A: App](Movable):
         if n.kind == SLIDER or n.kind == PROGRESS:
             return 240
         if n.kind == DIVIDER:
-            return 280
+            return 1 if n.value == DIVIDER_VERTICAL else 280  # (Divider(vertical=True): 1 dp wide, goal 106 C7)
         if n.kind == LAZYLIST:
             return 340
         if n.kind == CANVAS:
@@ -652,6 +657,9 @@ struct AndroidHost[A: App](Movable):
     def params(mut self, parent: Node, n: Node, k: Int) -> Int:
         """LinearLayout.LayoutParams for child n of `parent` (k-th child): the child's layout settings."""
         var vertical = parent.kind != HSTACK
+        # (a Divider in a row stands up on its own, as on every host, unless the app gave it a width: then it keeps that
+        # width lying down, as GTK's sized_width() check and AppKit's; Divider(vertical=True) stands up anywhere)
+        var upright = n.kind == DIVIDER and (n.value == DIVIDER_VERTICAL or (not vertical and not n.sized_width()))
         var w = WRAP
         var h = WRAP
         var weight = 0.0
@@ -664,6 +672,8 @@ struct AndroidHost[A: App](Movable):
         elif n.grows and not vertical:
             w = 0
             weight = 1
+        elif upright:
+            w = self.dp(1)  # (not the lying rule's 280 dp: a row's filled Divider was a grey block as tall as the row)
         elif self.default_width(n) != 0:
             w = self.dp(self.default_width(n))
         if n.h != 0:
@@ -674,7 +684,7 @@ struct AndroidHost[A: App](Movable):
             h = 0
             weight = 1
         elif n.kind == DIVIDER:
-            h = self.dp(1)
+            h = self.dp(28 if upright else 1)
         elif n.kind == SCROLL or n.kind == LAZYLIST:
             h = self.dp(n.size)
         elif n.kind == IMAGE:
@@ -684,6 +694,12 @@ struct AndroidHost[A: App](Movable):
             h = self.dp(240)
         if n.kind == SPACER:
             weight = 1
+            # (0 x 0, as add_flexible_space: a plain View measures WRAP_CONTENT as all the room it's offered, so a Spacer in a
+            # row took the whole screen's height and pushed the chat below its header off the screen: goal 106 C3)
+            if n.w == 0:
+                w = 0
+            if n.h == 0:
+                h = 0
         if n.fills and n.max_w != 0 and vertical:  # as wide as its max (the text view sizes itself)
             w = WRAP
         var p = self.jni.new("android/widget/LinearLayout$LayoutParams", "(IIF)V", [w, h, fbits(weight)])
@@ -840,8 +856,11 @@ struct AndroidHost[A: App](Movable):
             elif p.op == SET_TEXT and kind == BUTTON and self.skinned and not self.look.is_none() and self.rt.shown.nodes[p.node].hint != "" and (
                     self.rt.shown.nodes[p.node].style == ICON_ONLY or self.rt.shown.nodes[p.node].style == ICON_ON):
                 self.describe(v, p.text)  # (an icon button shows no words: its title is its accessible name, as at build)
-            elif p.op == SET_TEXT and (kind == TEXT or kind == BUTTON or kind == TOGGLE or kind == DATE):
+            elif p.op == SET_TEXT and (kind == TEXT or kind == PARAGRAPH or kind == BUTTON or kind == TOGGLE or kind == DATE):
                 self.set_text(v, p.text)
+                # (TextView only invalidates when its box keeps its size (a filling text, a same-height line), but its own
+                # width changed: the stacks above keep children's own widths until a layout request, so ask for one: D-10762)
+                _ = self.jni.call(v, "android/view/View", "requestLayout", "()V")
             elif p.op == SET_TEXT and (kind == FIELD or kind == TEXTAREA):
                 var current = self.jni.call(v, "android/widget/TextView", "getText", "()Ljava/lang/CharSequence;")
                 var s = self.jni.call(current, "java/lang/Object", "toString", "()Ljava/lang/String;")
@@ -858,7 +877,10 @@ struct AndroidHost[A: App](Movable):
                 _ = self.jni.call(v, "android/widget/ProgressBar", "setProgress", "(I)V", [p.number])
                 self.describe(v, String(p.number))
             elif p.op == SET_VALUE and (kind == SEGMENTED or kind == TABS or kind == RADIO):
-                _ = self.jni.call(v, "android/widget/RadioGroup", "check", "(I)V", [OPTION_IDS + p.number])
+                if p.number >= 0:
+                    _ = self.jni.call(v, "android/widget/RadioGroup", "check", "(I)V", [OPTION_IDS + p.number])
+                else:  # (none chosen: the group's own empty state; its listener ignores NO_ID)
+                    _ = self.jni.call(v, "android/widget/RadioGroup", "clearCheck", "()V", [])
             elif p.op == SET_VALUE and kind == LAZYLIST:
                 var adapter = self.jni.call(self.activity, ACTIVITY, "rows", "(II)Landroid/widget/BaseAdapter;", [p.node + 1, p.number])
                 _ = self.jni.call(v, "android/widget/ListView", "setAdapter", "(Landroid/widget/ListAdapter;)V", [adapter])
@@ -1154,6 +1176,7 @@ def android_destroy[A: App](env: Int, addr: Int):
         return
     var host = host_at[A](addr)
     host[].jni.env = env
+    host[].rt.closing()  # (the app's closing(), as GTK and the Mac call it: what must not be lost, e.g. a chat's last thread save; goal 106 C3)
     for w in host[].widgets:
         host[].jni.forget(w)
     for ref c in host[].canvases:

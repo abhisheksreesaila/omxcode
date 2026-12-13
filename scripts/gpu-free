@@ -10,12 +10,18 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 JOBS = re.compile(r"(^|/)omx-(?!console)[\w.-]+|speed_study|llama|q3_hybrid|expert-dispatch|omxpert-evolve|vllm|max serve")
 LIMIT_MIB = 4096
 
 
 def busy():
+    # (the services first: the owner's override must never pass beside them, whatever else is running)
+    for unit in ("omx-nightly.service", "omx-day.service"):
+        s = subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True).stdout.strip()
+        if s in ("active", "activating"):
+            return f"{unit} is {s}"
     for pid in filter(str.isdigit, os.listdir("/proc")):
         if int(pid) in (os.getpid(), os.getppid()):
             continue
@@ -46,14 +52,38 @@ def busy():
         i, used = (x.strip() for x in line.split(","))
         if int(used) > LIMIT_MIB:
             return f"GPU {i} holds {used} MiB"
-    for unit in ("omx-nightly.service", "omx-day.service"):
-        s = subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True).stdout.strip()
-        if s in ("active", "activating"):
-            return f"{unit} is {s}"
+    return ""
+
+
+def idle():
+    """The owner's override (2026-12-08, "gpu is relatively free"): OMX_GPU_OWNER_OK=<their words> lets ours run beside
+    another project's *resident* server, but only while it idles: every GPU under 15 % busy in each of 5 samples over 2 s.
+    A job that is computing still says NO."""
+    for n in range(5):
+        try:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=index,utilization.gpu", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=20)
+            if r.returncode != 0:
+                return f"nvidia-smi fails: {(r.stdout + r.stderr).strip()[:100]}"
+            rows = [[x.strip() for x in line.split(",")] for line in r.stdout.strip().splitlines()]
+            if not rows:
+                return "nvidia-smi lists no GPU"
+            for i, u in rows:
+                if int(u) >= 15:
+                    return f"GPU {i} is {u} % busy"
+        except (OSError, subprocess.TimeoutExpired, ValueError) as e:  # (fails closed)
+            return f"nvidia-smi can't be read ({e})"
+        if n < 4:
+            time.sleep(0.5)
     return ""
 
 
 why = busy()
+if why and os.environ.get("OMX_GPU_OWNER_OK") and not why.startswith(("omx-nightly", "omx-day", "nvidia-smi")) and ".service is " not in why:
+    computing = idle()
+    if not computing:
+        print(f"gpu-free: yes (owner's override: {os.environ['OMX_GPU_OWNER_OK'][:80]}; {why}, idle)")
+        sys.exit(0)
+    why += f"; override refused: {computing}"
 if why:
     print("gpu-free: NO: " + why, file=sys.stderr)
     sys.exit(75)

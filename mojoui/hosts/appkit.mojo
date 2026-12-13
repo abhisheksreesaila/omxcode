@@ -9,6 +9,7 @@
 from std.ffi import c_int, external_call
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
+from std.collections import Set
 
 from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.browser import open_url as browser_open_url
@@ -19,25 +20,27 @@ from mojoui import libc
 from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
 from mojoui.shared import put_shared, get_shared, ensure_shared
 
+comptime SLOT_MAC_FONTS = 250  # (D-10717) mojoui.shared slot: look_font's fonts made so far, an NSMutableDictionary (0: none yet)
 comptime SLOT_MAC_IME = 238  # (D-7979) mojoui.shared slot: 1 when the canvas class is an NSTextInputClient (bridge/mac_ime.m)
 from mojoui.view import (
     TEXT, BUTTON, VSTACK, HSTACK, SPACER, FIELD, TOGGLE, DROPDOWN, SLIDER, PROGRESS, DIVIDER, SCROLL, IMAGE,
     SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, BOARD, OVERLAY,
     MENUBAR, MENU, ITEM, DIALOG, TOAST, POPOVER, CLIPBOARD, TABLE, ROUTE, DRAG, DROP, EMBED, WEBCOMP, PARAGRAPH, PAN, ZOOM, TAP, PRESS, RELEASE, DOUBLE, SECONDARY, KEY, WHEEL,
-    START, CENTER, END, STRETCH, BETWEEN, Node, NO_MSG,
+    START, CENTER, END, STRETCH, BETWEEN, Node, View, NO_MSG,
     TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE, SUBTLE, ICON_ONLY, ICON_ON, TOOL, TOOL_ON, TOOL_INLINE, TOOL_INLINE_ON, TOKEN, TOKEN_LIT,
     TONE_WARN, TONE_GOOD, TONE_STRONG, TONE_ACCENT, CARD, CARD_WARN, CARD_GOOD,
 )
 from mojoui.menus import CHECKED, DISABLED, DANGER
+from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
 from mojoui.theme import BUTTON_ICON, Palette, Theme, mix
 from mojoui.theme import Look
 from mojoui.look import text_only
-from mojoui.linebreak import css_breaks, label_words, WJ
+from mojoui.linebreak import css_breaks, label_words, plain_words, WJ
 from mojoui.paragraph import Run, runs_of, link_href
 from mojoui.embed import is_web_url
 from mojoui.icons_data import lucide_svg
 from mojoui.a11y import explicit_name
-from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE, SET_SIZE
+from mojoui.diff import Diff, Patch, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE, SET_SIZE
 from mojoui.png import encode_png
 from mojoui.app import App, Event, Runtime, budget_from_env, PanPoint
 from mojoui.clock import now_ns
@@ -66,6 +69,18 @@ from mojoui.hosts.objc import (
 )
 
 comptime NODE_BITS = 16
+comptime NO_NODE = 1 << NODE_BITS  # (node_of: a tag whose node went; never a node: a screen has fewer)
+comptime HOLD_SIZE = Float32(990)  # the window keeps its size over its content's pulls (hugs 740-751, resistance 760; under a table column's 999 and required minimums)
+comptime PROF_POLL = 0  # (MOJOUI_PROFILE: the watch step's per-turn phases) the runtime's poll: update, view, diff
+comptime PROF_SHOW = 1  # a whole rebuild (show)
+comptime PROF_BUILD = 2  # its views made (build)
+comptime PROF_FIT = 3  # its fit_tables and fit_wraps (each lays the content out)
+comptime PROF_PATCH = 4  # patches applied
+comptime PROF_REBUILDS = 5  # how many rebuilds
+comptime PROF_PATCHES = 6  # how many patches
+comptime PROF_PARTIALS = 7  # how many of the rebuilds were partial (update_part: only the new views built)
+comptime PROF_N = 8
+comptime HOLD_LIVE = Float32(490)  # while the person drags an edge: under AppKit's drag (510), so the drag moves it
 comptime LINGER_NS = 1_000_000_000  # (D-8060) how long the frame clock keeps ticking with nothing to draw: the next event of a gesture meets a running one
 comptime MASK_SHIFT = 1 << 17  # NSEventModifierFlags
 comptime MASK_OPTION = 1 << 19
@@ -202,7 +217,24 @@ def svg_icon(name: String, size: Float64) -> Int:
 
 def look_font(family: String, weight: Int, size: Float64, tabular: Bool = False) -> Int:
     """A look's font by family and weight: the faces the app registered (Inter Regular, Medium, SemiBold; JetBrains Mono
-    Regular, Bold), the nearest one for a weight between."""
+    Regular, Bold), the nearest one for a weight between. Made once per family, weight, size and figures, then kept
+    (D-10717: a variable face's descriptor took ~0.5 ms a label, most of a label's build)."""
+    var cache = get_shared(SLOT_MAC_FONTS)
+    if cache == 0:
+        cache = new("NSMutableDictionary")  # (kept for the process)
+        put_shared(SLOT_MAC_FONTS, cache)
+    var key = ns_string(family + "|" + String(weight) + "|" + String(size) + ("|t" if tabular else ""))
+    var known = msg(cache, "objectForKey:", key)
+    if known != 0:
+        return known
+    var f = made_font(family, weight, size, tabular)
+    if f != 0:
+        _ = msg(cache, "setObject:forKey:", f, key)
+    return f
+
+
+def made_font(family: String, weight: Int, size: Float64, tabular: Bool) -> Int:
+    """look_font's font, made."""
     if family == "JetBrains Mono":
         return skin_font("JetBrainsMono-Bold" if weight >= 600 else "JetBrainsMono-Regular", size)
     if family == "Geist" or family == "Geist Mono":  # (variable faces: the weight itself on the wght axis, as CSS asks)
@@ -317,6 +349,17 @@ struct AppKitHost[A: App](Movable):
     var ask_msg: Int  # the last ask's answer message (the test step answer: answers it)
     var target: Int  # MojoTarget object that receives every event
     var widgets: List[Int]
+    var outers: List[Int]  # per node: the view its parent holds (build's result: the widget, or its padding, margin or role box)
+    var ids: List[Int]  # per node: its id, what its views' tags carry (tag_for): a partial rebuild renumbers nodes, a kept view keeps its id
+    var id_node: List[Int]  # per id: its node on the screen now (-1: gone); node_of reads it
+    var free_ids: List[Int]  # (D-10751) ids freed by earlier partial rebuilds, for new nodes (never one freed in the same turn)
+    var partial_ok: Bool  # (D-10716) a change of shape below the root rebuilds only what changed (MOJOUI_NO_PARTIAL=1: every rebuild whole)
+    var relaying: Bool  # update_part is laying a kept stack's children out again: a child with a view (outers) keeps it
+    var last_partial: Bool  # the last rebuild was partial: its fits covered only the new views (resized() fits them all)
+    var partials: Int  # partial rebuilds so far (the report)
+    var partial_trace: Bool  # MOJOUI_PARTIAL_TRACE=1: each rebuild says whether it was partial (what it built) or whole (why)
+    var unfit: List[Int]  # labels whose words changed by a patch since the last fit (a partial rebuild fits them again)
+    var blank_attrs: List[Tuple[Int, Int]]  # (D-10732) labels built with no words, and their words' attributes (an empty string keeps none)
     var shells: List[Int]  # per node: the box a control is drawn in when it isn't the control (a field's rounded frame); 0: none
     var objects: List[Int]  # per node: a Board object's box when it wears its content's role (the table's card); 0: none
     var boxed: Int  # the Board child being built inside its role's box (the box wears the role; the child doesn't, as on GTK)
@@ -351,6 +394,10 @@ struct AppKitHost[A: App](Movable):
     var pan_frame: CGRect  # its frame when the drag began
     var asked_w: Int  # a size the host itself set (a test's resize:, a window too big for its screen): asked once more after
     var asked_h: Int  # the app lays out to what it got, when the old screen's minimum stopped it short (0: none)
+    var hold_w: Int  # the content view's width and height held at the window's size (HOLD_SIZE; 0: none yet), so a row
+    var hold_h: Int  # hugging its views at 750 can't shrink the window to them (AppKit's window gives way at 500)
+    var live_resize: Bool  # the person is dragging an edge (the holds wait at HOLD_LIVE)
+    var prof: List[Int]  # (MOJOUI_PROFILE=1, the watch: step) a turn's phases in ns: PROF_* below
     var drew_tick_ns: Int  # when the last tick that drew a canvas began (the paced bench's gaps)
     var ticks: Int  # ticks so far (the Mac report logs the first)
     var last_frame: Float64  # the link's last timestamp (seconds)
@@ -366,6 +413,7 @@ struct AppKitHost[A: App](Movable):
     var clip_version: Int  # the Clipboard view's version last copied (unverified on hardware)
     var embed_version: Int  # the WebFrame's version last opened in the browser (unverified on hardware)
     var pinned: List[Int]  # Scroll nodes pinned to their end (follow_ends)
+    var pin_away: List[Int]  # pinned Scrolls the person scrolled away from their end: they don't follow it (note_pins)
     var toast_text: String
     var toast_claimed: Bool
     var has_menubar: Bool  # the screen put its own menus in the system menu bar (D-150)
@@ -379,7 +427,7 @@ struct AppKitHost[A: App](Movable):
     var size_h: List[Int]
     var sized: List[Tuple[Int, Int, Int, Int]]  # per node: the w, h, min_w, max_w it was built with
     var wraps: List[Int]  # a column's labels: they wrap to the width they're given (fit_wraps), as GTK's labels do
-    var wrap_keeps: List[Int]  # fit_wraps' "at least its room" constraints on labels that wrap (D-540)
+    var wrap_keeps: List[Tuple[Int, Int]]  # fit_wraps' "at least its room" constraints on labels that wrap (D-540): (label, constraint)
     var wrap_buttons: List[Tuple[Int, Int, Float64, Float64, Float64]]  # role buttons whose words wrap when squeezed: (button, its height constraint, its line, its padding down, across), D-537
     var parents: List[Int]  # per node: its stack's node, or -1 (worked out once per build)
     var rebuilds: Int  # whole-window rebuilds since the last report snapshot (its log line says how many)
@@ -392,6 +440,7 @@ struct AppKitHost[A: App](Movable):
     var step_wait_from: Int  # (test steps) when the next step started waiting for the pages (ns; 0: not waiting)
     var wait_title: String  # (test steps) waitfor:Title=N: the button being waited for ("" when none)
     var wait_until: Int  # (test steps) its deadline (now_ns)
+    var step_began: List[Int]  # (test steps) when each step ran (now_ns): watch: times from the step before it (the tap on Send)
     var probe_pending: Bool  # (test steps) a webjs: step's answer is still to be written in the log
     var dark_told: Int  # the system's light (0) or dark (1) mode as the app last heard it (App.appearance); -1: not yet
     # goal 75 M3: Canvas(…).gpu() canvases whose app draws a Scene are drawn by mojoui.gpu2d on Metal (gpu2d_metal)
@@ -433,6 +482,17 @@ struct AppKitHost[A: App](Movable):
         self.ask_msg = 0
         self.target = 0
         self.widgets = List[Int]()
+        self.outers = List[Int]()
+        self.ids = List[Int]()
+        self.id_node = List[Int]()
+        self.free_ids = List[Int]()
+        self.partial_ok = env("MOJOUI_NO_PARTIAL") == ""
+        self.relaying = False
+        self.last_partial = False
+        self.partials = 0
+        self.partial_trace = env("MOJOUI_PARTIAL_TRACE") == "1"
+        self.unfit = List[Int]()
+        self.blank_attrs = List[Tuple[Int, Int]]()
         self.shells = List[Int]()
         self.objects = List[Int]()
         self.boxed = -1
@@ -467,6 +527,10 @@ struct AppKitHost[A: App](Movable):
         self.resize_pending = False
         self.asked_w = 0
         self.asked_h = 0
+        self.hold_w = 0
+        self.hold_h = 0
+        self.live_resize = False
+        self.prof = List[Int](length=PROF_N, fill=0)
         self.pan_mode = 0
         self.pan_frame = CGRect(0, 0, 0, 0)
         self.last_frame = 0
@@ -485,6 +549,7 @@ struct AppKitHost[A: App](Movable):
         self.clip_version = 0
         self.embed_version = 0
         self.pinned = List[Int]()
+        self.pin_away = List[Int]()
         self.toast_text = ""
         self.toast_claimed = False
         self.has_menubar = False
@@ -504,6 +569,7 @@ struct AppKitHost[A: App](Movable):
         self.step_wait_from = 0
         self.wait_title = ""
         self.wait_until = 0
+        self.step_began = List[Int]()
         self.probe_pending = False
         self.dark_told = -1
         self.g2d = 0
@@ -535,11 +601,15 @@ struct AppKitHost[A: App](Movable):
         self.size_h = List[Int]()
         self.wraps = List[Int]()
         self.wrap_buttons = List[Tuple[Int, Int, Float64, Float64, Float64]]()
-        self.wrap_keeps = List[Int]()
+        self.wrap_keeps = List[Tuple[Int, Int]]()
         self.parents = List[Int]()
         self.rebuilds = 0
         self.resized_in_place = 0
         self.sized = List[Tuple[Int, Int, Int, Int]]()
+
+    def tag(self, self_addr: Int, i: Int) -> Int:
+        """Node i's views' tag: the host and the node's id (node_of turns it back into the node it is now)."""
+        return tag_for(self_addr, self.ids[i] if 0 <= i < len(self.ids) else i)
 
     def ink(self) -> Int:
         return ns_color(self.pal.ink) if self.skinned else msg(cls("NSColor"), "labelColor")
@@ -568,7 +638,7 @@ struct AppKitHost[A: App](Movable):
             if key[1] != 0:
                 _ = msg(item, "setKeyEquivalentModifierMask:", key[1])
             _ = msg(item, "setTarget:", self.target)
-            _ = msg(item, "setTag:", tag_for(self_addr, c))
+            _ = msg(item, "setTag:", self.tag(self_addr, c))
             if n.value & CHECKED != 0:
                 _ = msg(item, "setState:", 1)
             if n.value & DISABLED != 0 or (len(n.children) == 0 and n.msg == 0):
@@ -650,10 +720,10 @@ struct AppKitHost[A: App](Movable):
         _ = msg(popover, "setContentViewController:", vc)
         _ = msg(popover, "setBehavior:", 1)  # transient: a click outside closes it
         _ = msg(popover, "setDelegate:", self.target)  # popoverDidClose:
-        _ = msg(holder, "setIdentifier:", ns_string(String(tag_for(self_addr, i))))
+        _ = msg(holder, "setIdentifier:", ns_string(String(self.tag(self_addr, i))))
         self.popover = popover
         self.popover_node = i
-        _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("showPopover:"), ns_number(tag_for(self_addr, i)), Float64(0))
+        _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("showPopover:"), ns_number(self.tag(self_addr, i)), Float64(0))
 
     def show_sheet(mut self, i: Int, content: Int, self_addr: Int):
         """A Dialog as a sheet on the window: its title bar with ✕ (on_close), then its content."""
@@ -676,7 +746,7 @@ struct AppKitHost[A: App](Movable):
         _ = msg(head, "addArrangedSubview:", flexible_spacer(False))
         var close = msg(cls("NSButton"), "buttonWithImage:target:action:", msg(cls("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", ns_string("xmark"), ns_string("Close")), self.target, sel("closeOverlay:"))
         _ = msg(close, "setBordered:", 0)
-        _ = msg(close, "setTag:", tag_for(self_addr, i))
+        _ = msg(close, "setTag:", self.tag(self_addr, i))
         _ = msg(head, "addArrangedSubview:", close)
         _ = msg(column, "addArrangedSubview:", head)
         _ = msg(column, "addArrangedSubview:", content)
@@ -689,7 +759,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(sheet, "setBackgroundColor:", ns_color(self.pal.card))
         self.sheet = sheet
         self.sheet_node = i
-        _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("showSheet:"), ns_number(tag_for(self_addr, i)), Float64(0))
+        _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("showSheet:"), ns_number(self.tag(self_addr, i)), Float64(0))
 
     def item_rows(mut self, children: List[Int], self_addr: Int) -> Int:
         """A context menu's items as a column of borderless buttons (an NSPopover shows them, like the other hosts)."""
@@ -714,7 +784,7 @@ struct AppKitHost[A: App](Movable):
                 continue
             var b = msg(cls("NSButton"), "buttonWithTitle:target:action:", ns_string(n.text + ("   " + n.options[0] if len(n.options) > 0 else "")), self.target, sel("tap:"))
             _ = msg(b, "setBordered:", 0)
-            _ = msg(b, "setTag:", tag_for(self_addr, c))
+            _ = msg(b, "setTag:", self.tag(self_addr, c))
             if n.hint != "" or n.value & CHECKED != 0:
                 var image = msg(cls("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", ns_string("checkmark" if n.value & CHECKED != 0 else sf_symbol(n.hint)), 0)
                 _ = msg(b, "setImage:", image)
@@ -742,7 +812,7 @@ struct AppKitHost[A: App](Movable):
         return False
 
     def wire(self, w: Int, i: Int, self_addr: Int, action: String):
-        _ = msg(w, "setTag:", tag_for(self_addr, i))
+        _ = msg(w, "setTag:", self.tag(self_addr, i))
         _ = msg(w, "setTarget:", self.target)
         _ = msg(w, "setAction:", sel(action))
 
@@ -753,7 +823,7 @@ struct AppKitHost[A: App](Movable):
         if node.kind == PARAGRAPH:  # one wrapping label: the runs as an attributed string, AppKit breaks the lines (D-470)
             w = msg(cls("NSTextField"), "wrappingLabelWithString:", ns_string(""))
             _ = msg(w, "setAttributedStringValue:", self.paragraph_string(i))
-            _ = msg(w, "setTag:", tag_for(self_addr, i))
+            _ = msg(w, "setTag:", self.tag(self_addr, i))
             var role = self.look.surface(node.name) if node.name != "" else -1
             if role >= 0 and self.look.surfaces[role].max_chars > 0:  # the role's measure: that many "0"s of its font (CSS's ch)
                 var most = self.measure_of(role)  # (the paragraph's own font, as CSS's ch: its first run's could be inline code, D-522)
@@ -764,9 +834,9 @@ struct AppKitHost[A: App](Movable):
             # line: the notebook's lines ran 1039 pt wide in a 914 pt column, D-521)
             _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(490), 0)
             self.wraps.append(w)
-            if node.msg != 0 or len(node.options) > 0:  # a link's tap: the click's place in the words names the run (paragraphTap:)
-                var r = msg(msg(cls("NSClickGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("paragraphTap:"))
-                _ = msg(w, "addGestureRecognizer:", r)
+            # a link's tap: the click's place in the words names the run (paragraphTap:); always attached so a Paragraph patched with links later still handles clicks
+            var r = msg(msg(cls("NSClickGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("paragraphTap:"))
+            _ = msg(w, "addGestureRecognizer:", r)
         elif node.kind == TEXT:
             var shown = label_words(self.rt.shown.nodes, i)  # (the browser's line breaks and ends, D-548, D-549)
             w = msg(cls("NSTextField"), "labelWithString:", ns_string(shown))
@@ -797,12 +867,7 @@ struct AppKitHost[A: App](Movable):
                     _ = msg(w, "setTextColor:", ns_rgba(sf.ink))
                 elif up_ink >= 0:
                     _ = msg(w, "setTextColor:", ns_rgba(self.look.surfaces[up_ink].ink))
-                if sf.tracking != 0:  # (letter spacing: the label's string with NSKern, in its own font and colour)
-                    var attrs = new("NSMutableDictionary")
-                    _ = msg(attrs, "setObject:forKey:", msg(w, "font"), ns_string("NSFont"))
-                    _ = msg(attrs, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
-                    _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", sf.tracking), ns_string("NSKern"))
-                    _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
+                pass  # (sf.tracking is applied once below with any line-height attributes to avoid building NSAttributedString twice)
             elif self.skinned and self.inherited_size(i) > 0:  # (no role of its own with type: a table cell's words at the cell's size)
                 _ = msg(w, "setFont:", look_font(self.look.type.family, 400, self.inherited_size(i), self.look.type.tabular))
             if node.value == TONE_WARN:
@@ -838,8 +903,23 @@ struct AppKitHost[A: App](Movable):
                     if tl >= 0 and self.look.surfaces[tl].tracking != 0:
                         _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", self.look.surfaces[tl].tracking), ns_string("NSKern"))
                     _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
+                    self.keep_blank(w, shown, attrs)
                     # (a one-line label's cell sizes to its font, not its paragraph's lines: a line high at least)
                     _ = msg(msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(Int(lh + 0.5))), "setActive:", 1)
+                elif tl >= 0 and self.look.surfaces[tl].tracking != 0:
+                    var attrs = new("NSMutableDictionary")
+                    _ = msg(attrs, "setObject:forKey:", font, ns_string("NSFont"))
+                    _ = msg(attrs, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
+                    _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", self.look.surfaces[tl].tracking), ns_string("NSKern"))
+                    _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
+                    self.keep_blank(w, shown, attrs)
+            elif tl >= 0 and self.look.surfaces[tl].tracking != 0:
+                var attrs = new("NSMutableDictionary")
+                _ = msg(attrs, "setObject:forKey:", msg(w, "font"), ns_string("NSFont"))
+                _ = msg(attrs, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
+                _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", self.look.surfaces[tl].tracking), ns_string("NSKern"))
+                _ = msg(w, "setAttributedStringValue:", msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(shown), attrs))
+                self.keep_blank(w, shown, attrs)
             var p = self.parents[i] if i < len(self.parents) else -1
             if node.w > 0 or (p >= 0 and self.rt.shown.nodes[p].kind == VSTACK and self.rt.shown.nodes[p].align_items == START):
                 _ = msg(w, "setAlignment:", 0)  # a leading column's lines (or a table's cell) read from the leading edge, as on GTK
@@ -883,7 +963,7 @@ struct AppKitHost[A: App](Movable):
                     # their names, and a tool's title was hidden; Mac, 2026-10-25)
                     _ = msg(w, "setImagePosition:", 5 if tool else (7 if inline else 2))  # NSImageAbove / NSImageLeading / NSImageLeft
                     _ = msg(w, "setImageHugsTitle:", 1)
-            _ = msg(w, "setTag:", tag_for(self_addr, i))
+            _ = msg(w, "setTag:", self.tag(self_addr, i))
             var token = node.style == TOKEN or node.style == TOKEN_LIT
             var drawn = self.drawn_controls() and not tool and not inline and not icon_only and not token
             if drawn:
@@ -970,7 +1050,7 @@ struct AppKitHost[A: App](Movable):
                 prefer(w, "widthAnchor", Float64(220))
         elif node.kind == TOGGLE:
             w = msg(cls("NSButton"), "checkboxWithTitle:target:action:", ns_string(node.text), self.target, sel("toggle:"))
-            _ = msg(w, "setTag:", tag_for(self_addr, i))
+            _ = msg(w, "setTag:", self.tag(self_addr, i))
             _ = msg(w, "setState:", node.value)  # NSControlStateValueOn = 1
             if self.skinned:  # (ticked in the theme's accent, as GTK's check:checked)
                 _ = msg(w, "setBezelColor:", self.accent())
@@ -997,7 +1077,7 @@ struct AppKitHost[A: App](Movable):
                 cls("NSSlider"), "sliderWithValue:minValue:maxValue:target:action:",
                 Float64(node.value), Float64(0), Float64(100), self.target, sel("slide:"),
             )
-            _ = msg(w, "setTag:", tag_for(self_addr, i))
+            _ = msg(w, "setTag:", self.tag(self_addr, i))
             _ = msg(w, "setContinuous:", 1)
             if not sized:  # (the app sized it: its settings decide)
                 prefer(w, "widthAnchor", Float64(240))
@@ -1013,9 +1093,11 @@ struct AppKitHost[A: App](Movable):
         elif node.kind == DIVIDER:
             w = new("NSBox")
             _ = msg(w, "setBoxType:", 2)  # NSBoxSeparator
-            if self.in_row(i) and not sized:  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
+            if (self.in_row(i) and not sized) or node.value == DIVIDER_VERTICAL:  # between a row's groups (a toolbar): a 1 pt line across the row, as Mac toolbars have
+                # (or Divider(vertical=True) anywhere: it stands up, goal 106 C7)
                 # (a 280 pt line each: four of them made omxplorer's window at least 1,554 pt wide, GitHub's Mac, 2026-10-23)
-                constrain(w, "widthAnchor", Float64(1))
+                if not node.sized_width():  # (an upright line the app gave a width keeps it)
+                    constrain(w, "widthAnchor", Float64(1))
                 if not node.sized_height():  # a control high (the web's .hstack > hr: 28)
                     constrain(w, "heightAnchor", Float64(28))
             else:
@@ -1029,7 +1111,7 @@ struct AppKitHost[A: App](Movable):
             w = msg(msg(cls("MojoPassCanvas" if node.size == 2 else "MojoCanvas"), "alloc"), "initWithFrame:", Float64(0), Float64(0), Float64(320), Float64(240))  # (.passthrough(): presses go under it;
             # .see_through(), size 3: a MojoCanvas, which as an NSImageView keeps the picture's alpha anyway; not run)
             _ = msg(w, "setImageScaling:", 1)  # NSImageScaleAxesIndependently: the pixels fill the view
-            _ = msg(w, "setTag:", tag_for(self_addr, i))
+            _ = msg(w, "setTag:", self.tag(self_addr, i))
             for orientation in range(2):  # its size comes from the layout, never from its picture
                 _ = msg(w, "setContentHuggingPriority:forOrientation:", Float32(1), orientation)
                 _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(1), orientation)
@@ -1061,8 +1143,8 @@ struct AppKitHost[A: App](Movable):
         elif node.kind == SEGMENTED or node.kind == TABS:
             w = msg(cls("NSSegmentedControl"), "segmentedControlWithLabels:trackingMode:target:action:",
                     ns_array(node.options), 0, self.target, sel("segment:"))  # 0 = select one
-            _ = msg(w, "setTag:", tag_for(self_addr, i))
-            _ = msg(w, "setSelectedSegment:", node.value)
+            _ = msg(w, "setTag:", self.tag(self_addr, i))
+            _ = msg(w, "setSelectedSegment:", node.value if node.value >= 0 else -1)  # (-1: no segment selected, goal 106 C7)
             if node.kind == TABS:
                 _ = msg(w, "setControlSize:", 3)  # large
         elif node.kind == RADIO:
@@ -1071,7 +1153,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(w, "setAlignment:", 1)  # leading
             for j in range(len(node.options)):
                 var b = msg(cls("NSButton"), "radioButtonWithTitle:target:action:", ns_string(node.options[j]), self.target, sel("radio:"))
-                _ = msg(b, "setTag:", tag_for(self_addr, i))
+                _ = msg(b, "setTag:", self.tag(self_addr, i))
                 _ = msg(b, "setState:", 1 if j == node.value else 0)
                 _ = msg(w, "addArrangedSubview:", b)
         elif node.kind == TEXTAREA:
@@ -1080,7 +1162,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(text, "setString:", ns_string(node.text))
             _ = msg(text, "setFont:", msg(cls("NSFont"), "systemFontOfSize:", Float64(13)))
             _ = msg(text, "setRichText:", 0)
-            _ = msg(text, "setIdentifier:", ns_string(String(tag_for(self_addr, i))))  # NSTextView has no tag
+            _ = msg(text, "setIdentifier:", ns_string(String(self.tag(self_addr, i))))  # NSTextView has no tag
             _ = msg(text, "setDelegate:", self.target)  # textDidChange:
             if not sized:  # (the app sized it: its settings decide)
                 prefer(w, "widthAnchor", Float64(320))
@@ -1089,7 +1171,7 @@ struct AppKitHost[A: App](Movable):
             self.widgets[i] = text
         elif node.kind == ALERT:
             # Shown on the next run-loop turn (not inside the event that asked for it).
-            _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("showAlert:"), ns_number(tag_for(self_addr, i)), Float64(0))
+            _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("showAlert:"), ns_number(self.tag(self_addr, i)), Float64(0))
             w = new("NSView")  # nothing in the layout itself
         elif node.kind == NAVBAR:
             w = new("NSStackView")
@@ -1097,7 +1179,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(w, "setSpacing:", Float64(8))
             if node.msg != 0:
                 var back = msg(cls("NSButton"), "buttonWithTitle:target:action:", ns_string("‹ Back"), self.target, sel("tap:"))
-                _ = msg(back, "setTag:", tag_for(self_addr, i))
+                _ = msg(back, "setTag:", self.tag(self_addr, i))
                 _ = msg(w, "addArrangedSubview:", back)
             var title = msg(cls("NSTextField"), "labelWithString:", ns_string(node.text))
             _ = msg(title, "setFont:", msg(cls("NSFont"), "boldSystemFontOfSize:", Float64(17)))
@@ -1137,81 +1219,7 @@ struct AppKitHost[A: App](Movable):
             w = new("NSStackView")
             _ = msg(w, "setOrientation:", 1)
             _ = msg(w, "setSpacing:", Float64(node.spacing))
-            var row = 0
-            var fitted = node.style == 1
-            var col_gap = node.spacing
-            var gk = self.look.surface(node.name) if node.name != "" else -1
-            if gk >= 0 and self.look.surfaces[gk].column_gap >= 0:  # (a role's column gap, the web's column-gap: D-495)
-                col_gap = self.look.surfaces[gk].column_gap
-            var firsts = List[Int]()  # (fitted: the first row's holders, one per column)
-            var shares = List[Float64]()  # (column shares, Grid(shares=[52, 48]): the web's fr columns, D-535)
-            var share_sum = Float64(0)
-            if not fitted:
-                for v in node.options:
-                    var f = Float64(1)
-                    try:
-                        f = Float64(max(Int(v), 1))
-                    except:
-                        f = 1
-                    shares.append(f)
-                    share_sum += f
-            var shared = len(shares) == node.value and share_sum > 0
-            for k in range(len(node.children)):
-                if k % node.value == 0:
-                    row = new("NSStackView")
-                    _ = msg(row, "setOrientation:", 0)
-                    _ = msg(row, "setDistribution:", 0 if fitted or shared else 1)  # fitted, shared: by the constraints below; else fill equally
-                    _ = msg(row, "setSpacing:", Float64(col_gap))
-                    _ = msg(w, "addArrangedSubview:", row)
-                    # every row spans the grid, its columns equal (as GTK's homogeneous grid): a row of its own size sat
-                    # centred, so the Report's chart tile was half as wide as the tiles above it (GitHub's Mac, 2026-10-23)
-                    _ = msg(msg(msg(row, "widthAnchor"), "constraintEqualToAnchor:", msg(w, "widthAnchor")), "setActive:", 1)
-                var item = self.build(node.children[k], self_addr)
-                if not fitted:
-                    _ = msg(row, "addArrangedSubview:", item)
-                    if shared:  # (each column its share of the row less the gaps; the last the rest, as fit_shares on GTK)
-                        var col_k = k % node.value
-                        if col_k < node.value - 1:
-                            var part = shares[col_k] / share_sum
-                            var c3 = msg(msg(item, "widthAnchor"), "constraintEqualToAnchor:multiplier:constant:", msg(row, "widthAnchor"), part, -Float64(col_gap * (node.value - 1)) * part)
-                            _ = msg(c3, "setActive:", 1)
-                        else:
-                            hug(item, Float32(1), False)
-                        # (its cells as tall as their row, as a table's: a value beside a key on two lines, D-538)
-                        _ = msg(msg(msg(item, "heightAnchor"), "constraintEqualToAnchor:", msg(row, "heightAnchor")), "setActive:", 1)
-                    continue
-                # fitted (a definition list): every column but the last as wide as its widest item, the last the rest;
-                # each item its own width from the column's start, centred down (the web's grid-template-columns:
-                # max-content … minmax(0, 1fr), justify-items: start, align-items: center; GTK's place_in_grid, D-495)
-                var col = k % node.value
-                var holder = new("NSStackView")
-                _ = msg(holder, "setOrientation:", 0)
-                _ = msg(holder, "setSpacing:", Float64(0))
-                _ = msg(holder, "setAlignment:", 10)  # centre Y
-                var at_end = node.hint == "E" and col == node.value - 1  # (Grid(end=True): the last column's items at its trailing edge, D-535)
-                if at_end and not self.rt.shown.nodes[node.children[k]].fills:
-                    _ = msg(holder, "addArrangedSubview:", flexible_spacer(False))
-                _ = msg(holder, "addArrangedSubview:", item)
-                if self.rt.shown.nodes[node.children[k]].fills:
-                    hug(item, Float32(1), False)
-                elif not at_end:
-                    _ = msg(holder, "addArrangedSubview:", flexible_spacer(False))
-                _ = msg(row, "addArrangedSubview:", holder)
-                if col == node.value - 1:
-                    hug(holder, Float32(1), False)  # (the last column takes the rest)
-                    continue
-                if self.rt.shown.nodes[node.children[k]].kind == TEXT:  # (a key column is as wide as its widest words, never
-                    # wrapped: the web's max-content, GTK's D-484; a wrapping label's 490 lost to the holder's 740, D-538)
-                    _ = msg(item, "setContentCompressionResistancePriority:forOrientation:", Float32(750), 0)
-                    for q in range(len(self.wraps)):
-                        if self.wraps[q] == item:
-                            self.wraps[q] = 0
-                    _ = msg(item, "setMaximumNumberOfLines:", 1)
-                hug(holder, Float32(740), False)  # (tight round its widest item: below a label's 750 resistance)
-                if col >= len(firsts):
-                    firsts.append(holder)
-                else:
-                    _ = msg(msg(msg(holder, "widthAnchor"), "constraintEqualToAnchor:", msg(firsts[col], "widthAnchor")), "setActive:", 1)
+            self.grid_items(i, w, 0, self_addr)
         elif node.kind == LAZYLIST:
             var table = new("NSTableView")
             var column = msg(msg(cls("NSTableColumn"), "alloc"), "initWithIdentifier:", ns_string("rows"))
@@ -1220,7 +1228,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(table, "setHeaderView:", 0)
             _ = msg(table, "setRowHeight:", Float64(node.spacing - 4))
             _ = msg(table, "setUsesAlternatingRowBackgroundColors:", 1)
-            _ = msg(table, "setTag:", tag_for(self_addr, i))
+            _ = msg(table, "setTag:", self.tag(self_addr, i))
             _ = msg(table, "setDataSource:", self.target)  # rows are asked for as they scroll into view
             _ = msg(table, "setTarget:", self.target)
             _ = msg(table, "setAction:", sel("rowTap:"))
@@ -1274,7 +1282,7 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(placed, "setFrame:", Float64(cn.x), Float64(cn.y), Float64(cn.w), Float64(cn.h))
                 if node.text.startswith("clips"):  # (a tiled Board or a free canvas, goal 78: the resize grip in the corner that drags, as GTK's and the web's)
                     _ = msg(placed, "addSubview:", make_grip(cn.w, cn.h, self.pal.ink3, (msg(placed, "isFlipped") & 0xFF) != 0))
-                _ = msg(placed, "setIdentifier:", ns_string(String(tag_for(self_addr, c))))
+                _ = msg(placed, "setIdentifier:", ns_string(String(self.tag(self_addr, c))))
                 _ = msg(content, "addSubview:", placed)
                 if node.msg != 0:  # on_move: drag it (by anywhere on it; the title strip in practice)
                     var pan = msg(msg(cls("NSPanGestureRecognizer"), "alloc"), "initWithTarget:action:", self.target, sel("boardPan:"))
@@ -1357,13 +1365,13 @@ struct AppKitHost[A: App](Movable):
             w = new("NSView")
         elif node.kind == TOAST:
             if self.toast != 0 and self.toast_text == node.text:  # the same toast, still up: keep it
-                _ = msg(self.toast, "setIdentifier:", ns_string(String(tag_for(self_addr, i))))
+                _ = msg(self.toast, "setIdentifier:", ns_string(String(self.tag(self_addr, i))))
             else:
                 if self.toast != 0:
                     _ = msg(self.toast, "removeFromSuperview")
-                self.toast = make_toast(node.text, node.options[0] if len(node.options) > 0 else String(""), tag_for(self_addr, i), self.target, self.pal)
+                self.toast = make_toast(node.text, node.options[0] if len(node.options) > 0 else String(""), self.tag(self_addr, i), self.target, self.pal)
                 self.toast_text = node.text
-                _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("toastTimeout:"), ns_number(tag_for(self_addr, i)), Float64(node.size if node.size > 0 else 6))
+                _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("toastTimeout:"), ns_number(self.tag(self_addr, i)), Float64(node.size if node.size > 0 else 6))
             self.toast_claimed = True
             self.widgets[i] = self.toast
             w = new("NSView")
@@ -1507,22 +1515,6 @@ struct AppKitHost[A: App](Movable):
                 drop_setup(w, self_addr)
             var vertical = node.kind == VSTACK or node.kind == DRAG or node.kind == DROP or node.kind == EMBED or node.kind == WEBCOMP
             _ = msg(w, "setOrientation:", 1 if vertical else 0)
-            # align → NSStackView alignment (NSLayoutAttribute); STRETCH = per-child constraints below
-            var align = 9 if vertical else 10  # centre X / centre Y
-            if node.align_items == START:
-                align = 5 if vertical else 3  # leading / top
-            elif node.align_items == END:
-                align = 6 if vertical else 4  # trailing / bottom
-            elif node.align_items == STRETCH:  # every view is stretched below; placed from the leading (top) inset, as
-                # NSStackView centres a stretched view in its whole bounds: a frame padded 0 above and 14 below put its
-                # card 7 pt low and everything under it (D-505)
-                var centred = False  # (a view held to its widest is centred on the stack: keep the centre then)
-                for c in node.children:
-                    if self.rt.shown.nodes[c].max_w != 0:
-                        centred = True
-                if not centred:
-                    align = 5 if vertical else 3
-            _ = msg(w, "setAlignment:", align)
             # across its axis a stack is as wide (tall) as its widest view: it hugs loosely, so a row of buttons is never
             # squeezed to a narrower row's width (maccheck's Delete button, 11 pt, GitHub's Mac, 2026-10-23)
             _ = msg(w, "setHuggingPriority:forOrientation:", Float32(250), 0 if vertical else 1)
@@ -1540,196 +1532,449 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(w, "setWantsLayer:", 1)
                 _ = msg(msg(w, "layer"), "setBackgroundColor:", msg(ns_color(tint) if self.skinned else msg(cls("NSColor"), "controlBackgroundColor"), "CGColor"))
                 _ = msg(msg(w, "layer"), "setCornerRadius:", Float64(6 if self.skinned else 10))
-                if node.pad_v == 0 and node.pad_h == 0:
-                    _ = msg(w, "setEdgeInsets:", Float64(12), Float64(14), Float64(12), Float64(14))
+                # (a Card pads 16 unless the app says otherwise: Card.padding(0) has no insets, as GTK's .card, and its stretched
+                # views span it; its old 12 | 14 here left them 28 pt wider than its inside, D-10705, D-10730)
             var look_at = self.look.surface(node.name) if node.name != "" and i != self.boxed else -1  # (a boxed Board child: its box wears it)
-            var inset_x = 2 * node.pad_h  # (what a filling child leaves across, both sides together: the view's padding, or its role's)
-            var inset_y = 2 * node.pad_v
+            var insets = self.stack_insets(i, look_at)
             if look_at >= 0:  # a framework role the theme's look shapes (the toolbar's island, the inspector's panel)
                 var own_pad = node.pad_v == 0 and node.pad_h == 0
                 self.paint_surface(w, look_at, own_pad)
                 if node.w > 0 and node.h > 0:  # a fixed size (a dot): its corners at most half of it now
                     var r = max(self.look.surfaces[look_at].radius_top, self.look.surfaces[look_at].radius_bottom)
                     _ = msg(msg(w, "layer"), "setCornerRadius:", min(Float64(r), Float64(min(node.w, node.h)) / 2))
-                if own_pad and self.look.surfaces[look_at].pad_top >= 0:
-                    ref ps = self.look.surfaces[look_at]
-                    inset_x = (ps.pad_left if ps.pad_left >= 0 else ps.pad_x) + (ps.pad_right if ps.pad_right >= 0 else ps.pad_x)
-                    inset_y = ps.pad_top + ps.pad_bottom
             elif self.skinned and (node.name == "toolbar" or node.name == "status-bar" or node.name == "menubar"):  # the chrome band
                 _ = msg(w, "setWantsLayer:", 1)
                 _ = msg(msg(w, "layer"), "setBackgroundColor:", msg(ns_color(self.pal.chrome), "CGColor"))
-            # justify → distribution (BETWEEN) or flexible spacers (START, CENTER, END), all native
-            var grows = False
-            var spacers = False  # a Spacer takes the free space along its stack, as GTK's expanding one (it sat 0 pt tall
-            for c in node.children:  # and the status bar floated mid-window, GitHub's Mac, 2026-10-23)
-                grows = grows or self.rt.shown.nodes[c].grows or (not vertical and self.rt.shown.nodes[c].kind == TABLE)
-                spacers = spacers or self.rt.shown.nodes[c].kind == SPACER
-            if node.justify_items == BETWEEN:
-                _ = msg(w, "setDistribution:", 3)  # NSStackViewDistributionEqualSpacing
-            elif grows or spacers or node.justify_items != 0:
-                _ = msg(w, "setDistribution:", 0)  # fill: the lowest-hugging view takes the free space
-            var lead = 0
-            if (node.justify_items == CENTER or node.justify_items == END) and not grows and not spacers:  # a growing child (or a Spacer) takes it all
-                lead = flexible_spacer(vertical)
-                _ = msg(w, "addArrangedSubview:", lead)
-            var first_spacer = 0
-            var all_grow = not vertical and len(node.children) > 1  # a row whose views all grow shares its width equally
-            for c in node.children:  # (the web's flex: 1 1 0, GTK's homogeneous box, D-447; the Mac gave each its content, D-506)
-                all_grow = all_grow and self.rt.shown.nodes[c].grows and self.rt.shown.nodes[c].w == 0
-            var first_grow = 0
-            var before = lead  # (the view before this one in the stack: a Divider's room goes after it)
-            var built = List[Int]()
-            var ended = False  # (a view at the row's end took the free room before it: no room after the views)
-            for c in node.children:
-                var child = self.build(c, self_addr)
-                built.append(child if self.rt.shown.nodes[c].kind != SPACER else 0)
-                var end_role = self.look.surface(self.rt.shown.nodes[c].name) if self.rt.shown.nodes[c].name != "" else -1
-                if not vertical and not grows and not spacers and end_role >= 0 and self.look.surfaces[end_role].ends_row:
-                    # (the room before it: the web's margin-left auto, GTK's hexpand + END, D-529)
-                    ended = True
-                    var room_before = flexible_spacer(False)
-                    _ = msg(w, "setDistribution:", 0)
-                    _ = msg(w, "addArrangedSubview:", room_before)
-                    _ = msg(w, "setCustomSpacing:afterView:", Float64(0), room_before)
-                _ = msg(w, "addArrangedSubview:", child)
-                ref cn = self.rt.shown.nodes[c]
-                if cn.kind == DIVIDER and not (cn.sized_width() if not vertical else cn.sized_height()):
-                    # a Divider keeps its room each side, as the web's hr: the look's (D-490: below 0 none), else 4 pt above and below
-                    # in a column, 6 pt beside it in a row (D-440)
-                    var own = self.look.controls.divider_gap if vertical else self.look.controls.divider_side
-                    var room = Float64(node.spacing + (max(own, 0) if own != 0 else (4 if vertical else 6)))
-                    if before != 0:
-                        _ = msg(w, "setCustomSpacing:afterView:", room, before)
-                    _ = msg(w, "setCustomSpacing:afterView:", room, child)
-                before = child
-                if all_grow:
-                    if first_grow == 0:
-                        first_grow = child
-                    else:
-                        _ = msg(msg(msg(child, "widthAnchor"), "constraintEqualToAnchor:", msg(first_grow, "widthAnchor")), "setActive:", 1)
-                if cn.grows:  # flex-grow: lowest hugging priority along the stack
-                    # (words that grow in a row nothing stretches take only the room the row was given: the row hugs them in
-                    # its column, whose leading pins pull at 250, as the web's flex item in a shrink-to-fit row; a list
-                    # item's words stood the column's 650 pt for 162, D-532)
-                    var given = node.fills or (i < len(self.parents) and self.parents[i] >= 0 and self.rt.shown.nodes[self.parents[i]].align_items == STRETCH)
-                    var words = cn.kind == TEXT or cn.kind == PARAGRAPH
-                    hug(child, Float32(251 if (not vertical and words and not given) else 1), vertical)
-                elif cn.kind == MENUBAR and vertical:  # (it lives in the system menu bar: its empty view took the column's whole height)
-                    _ = msg(child, "setHidden:", 1)
-                elif cn.kind == SPACER:  # (a growing view first, if there is one)
-                    hug(child, Float32(2 if grows else 1), vertical)
-                    if first_spacer != 0:  # spacers share the free space equally, as GTK's expanding ones (a toolbar's
-                        var along = "heightAnchor" if vertical else "widthAnchor"  # middle tools sit centred)
-                        _ = msg(msg(msg(child, along), "constraintEqualToAnchor:", msg(first_spacer, along)), "setActive:", 1)
-                    else:
-                        first_spacer = child
-                elif grows or spacers:  # beside a growing view, keep to its own size (a chevron took a row's spare room, Mac)
-                    var wrapping = False  # (a wrapping button's own size is its wrapped one: it keeps its line by D-537's 491 instead)
-                    for wb in self.wrap_buttons:
-                        if wb[0] == child:
-                            wrapping = True
-                    hug(child, Float32(490 if wrapping and not vertical else 750), vertical)
-                if not vertical and not cn.fills and node.align_items != STRETCH and cn.h == 0:  # in a row not told to stretch: its own height (a trail in a 60 pt bar stood 60 high)
-                    hug(child, Float32(740), True)  # (740: at 750 a model page's head stood 81 high, run 40263008055; a column's 750 squeezed wrapping words)
-                var wrapper = node.kind == DRAG or node.kind == DROP or node.kind == EMBED or node.kind == WEBCOMP  # (its one view across it: the web's align-items: stretch, D-494)
-                var spans = vertical and (cn.kind == SCROLL or cn.kind == TABLE)  # (a Scroll spans its column: the web's .scroll { width: 100% }, D-502; a Table too: table.table { width: 100% })
-                if not vertical and cn.kind == TABLE and not cn.grows:  # (in a row, a Table takes the row: its width 100 %, a side-scroll's flex: 1 0 auto)
-                    hug(child, Float32(1), False)
-                if vertical and (cn.kind == TEXT or cn.kind == PARAGRAPH) and look_at >= 0 and self.look.surfaces[look_at].block_flow:
-                    # (words in block flow: a block as wide as the column up to their max width, from its leading edge: under
-                    # the column's 250 leading pins they stretch; an equality pulled the cards to the words, D-529)
-                    hug(self.widgets[c] if c < len(self.widgets) and self.widgets[c] != 0 else child, Float32(249), False)  # (the words, not a margin's holder)
-                if vertical and (cn.kind == VSTACK or cn.kind == HSTACK) and len(cn.children) == 0 and cn.w == 0 and not cn.fills and node.align_items != STRETCH:
-                    # (an empty view in a column is as wide as its content, nothing, as the web's: the column's 250
-                    # leading pins stood a markdown gap 668 wide, D-541)
-                    var nothing = msg(msg(child, "widthAnchor"), "constraintEqualToConstant:", Float64(0))
-                    _ = msg(nothing, "setPriority:", Float32(251))
-                    _ = msg(nothing, "setActive:", 1)
-                if cn.fills or node.align_items == STRETCH or wrapper or spans:  # stretch across: match the stack minus its insets
-                    var side = "widthAnchor" if vertical else "heightAnchor"
-                    var inset = Float64(inset_x if vertical else inset_y)
-                    var c2 = msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset)
-                    if vertical and cn.max_w != 0:  # (up to its widest, centred: the web's max-width with auto margins, GTK's clamp)
-                        _ = msg(c2, "setPriority:", Float32(495))
-                        _ = msg(msg(msg(child, "centerXAnchor"), "constraintEqualToAnchor:", msg(w, "centerXAnchor")), "setActive:", 1)
-                    _ = msg(c2, "setActive:", 1)
-            if not vertical:  # a row's padding holds above and below its tallest view (centred, a stack keeps its insets only loosely)
-                var ins = msg[CGRect](w, "edgeInsets")  # (top, left, bottom, right)
-                if ins.x + ins.width > 0:
-                    for v in built:
-                        if v != 0:
-                            var held = msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, "heightAnchor"), ins.x + ins.width)
-                            if node.h > 0:  # (a row given its own height keeps it; a taller view stands out of it, as the web's overflow, D-559)
-                                _ = msg(held, "setPriority:", Float32(742))
-                            _ = msg(held, "setActive:", 1)
-            if node.justify_items == BETWEEN and not vertical and len(built) == len(node.children) and len(built) > 1:
-                # (a row's labels stretch across their share of it, their words centred: the first text reads from the
-                # leading edge, the last from the trailing one, as GTK and the web push them to the ends; giving them
-                # hugging either shrank the row or lost to its fill, D-5728)
-                var first = node.children[0]
-                var last = node.children[len(node.children) - 1]
-                # (the label itself, never a padding or margin holder: those don't take setAlignment:)
-                var first_w = self.widgets[first] if first < len(self.widgets) else 0
-                var last_w = self.widgets[last] if last < len(self.widgets) else 0
-                if self.rt.shown.nodes[first].kind == TEXT and first_w != 0:
-                    _ = msg(first_w, "setAlignment:", 0)  # NSTextAlignmentLeft
-                if self.rt.shown.nodes[last].kind == TEXT and last_w != 0:
-                    _ = msg(last_w, "setAlignment:", 2)  # NSTextAlignmentRight (2 on Apple Silicon)
-            if node.justify_items == CENTER and not grows and not spacers:
-                var trail = flexible_spacer(vertical)
-                _ = msg(w, "addArrangedSubview:", trail)
-                var side = "heightAnchor" if vertical else "widthAnchor"
-                _ = msg(msg(msg(trail, side), "constraintEqualToAnchor:", msg(lead, side)), "setActive:", 1)
-            elif (node.justify_items == START or (node.justify_items == 0 and (vertical or node.fills))) and not grows and not spacers and not ended:
-                # (a filled row's default too: the web's flex-start; without the room its lone label took the row, a
-                # model's repo line 211 for 179, D-552)
-                # its views from the start, the free room after them (a column's default too, as the web's flex-start):
-                # stretched taller than its views, a column stood one of them as tall as the rest (an overview panel's
-                # foot 133 high for 15, D-514); no spacing before that room
-                var last = 0
-                for b in built:
-                    if b != 0:
-                        last = b
-                if last != 0:
-                    _ = msg(w, "setCustomSpacing:afterView:", Float64(0), last)
-                var room = flexible_spacer(vertical)
-                _ = msg(w, "addArrangedSubview:", room)
-                if vertical:  # (a column's own stacks keep their content's height, so the free room is the room's, as the
-                    # web's flex-start: a stack has no size of its own, and the widgets app's header stood 155 high for its
-                    # 64, D-668. 251: over the room's nothing, under a label's 750 resistance and a default's 480)
-                    for q in range(len(node.children)):
-                        ref cq = self.rt.shown.nodes[node.children[q]]
-                        if built[q] != 0 and cq.kind == VSTACK and not cq.grows and cq.h == 0:
-                            var fit = msg(msg(built[q], "heightAnchor"), "constraintEqualToConstant:", Float64(0))
-                            _ = msg(fit, "setPriority:", Float32(251))
-                            _ = msg(fit, "setActive:", 1)
-                if not vertical and not (node.fills or (i < len(self.parents) and self.parents[i] >= 0 and self.rt.shown.nodes[self.parents[i]].align_items == STRETCH)):
-                    # (a row nothing stretches has no free room: none at 251, over its column's 250 leading pins, so the row
-                    # is its views wide, as a web flex row in a shrink-to-fit place: filter chips 940 for 220, D-539. Tried
-                    # and not kept: a room after every row's views (a row's default justify too) at 251 or 485 + depth:
-                    # labels hug at 250, so words took the room; runs 40340434761, 40343522058)
-                    var none = msg(msg(room, "widthAnchor"), "constraintEqualToConstant:", Float64(0))  # (a spacer has no size of its own to hug)
-                    _ = msg(none, "setPriority:", Float32(251))
-                    _ = msg(none, "setActive:", 1)
-            hold_insets(w, Float32(742) if node.kind == HSTACK and node.h > 0 else Float32(1000))  # (a row given a height: its views may stand out of it, D-559)
-            if node.align_items == CENTER or node.align_items == 0:
-                # centred between its insets, not in its whole bounds: NSStackView centres at 260 ('NSStackView.Align'),
-                # so a header padded 10 above and 0 below had its words 5 pt high (D-517)
-                var ins = msg[CGRect](w, "edgeInsets")  # (top, left, bottom, right)
-                var shift = (ins.x - ins.width) / 2 if not vertical else (ins.y - ins.height) / 2
-                if shift != 0:
-                    var axis = "centerYAnchor" if not vertical else "centerXAnchor"
-                    var views = msg(w, "arrangedSubviews")
-                    for j in range(msg(views, "count")):
-                        var v = msg(views, "objectAtIndex:", j)
-                        var c = msg(msg(v, axis), "constraintEqualToAnchor:constant:", msg(w, axis), shift)
-                        _ = msg(c, "setPriority:", Float32(270))
-                        _ = msg(c, "setActive:", 1)
+            self.stack_children(i, w, vertical, look_at, insets[0], insets[1], self_addr)
         if node.kind == WEBCOMP:  # its widget in a WKWebView of its own (kept across rebuilds), else `instead`
             self.place_webview(i, w, self_addr)
         if self.widgets[i] == 0:  # (some branches already stored an inner control)
             self.widgets[i] = w
-        return self.apply_layout(i, w)
+        var outer = self.apply_layout(i, w)
+        if i < len(self.outers):
+            self.outers[i] = outer
+        return outer
+
+    def grid_items(mut self, i: Int, w: Int, start: Int, self_addr: Int):
+        """Grid node i's items from `start` on into its column w (rows of NSStackViews): a whole build gives 0; a partial
+        rebuild whose grid only gained items at its end gives the count it had (D-10716): those stay where they are."""
+        var node = self.rt.shown.nodes[i].copy()  # (copy: building items mutates self)
+        var row = 0
+        var fitted = node.style == 1
+        var col_gap = node.spacing
+        var gk = self.look.surface(node.name) if node.name != "" else -1
+        if gk >= 0 and self.look.surfaces[gk].column_gap >= 0:  # (a role's column gap, the web's column-gap: D-495)
+            col_gap = self.look.surfaces[gk].column_gap
+        var firsts = List[Int]()  # (fitted: the first row's holders, one per column)
+        var shares = List[Float64]()  # (column shares, Grid(shares=[52, 48]): the web's fr columns, D-535)
+        var share_sum = Float64(0)
+        if not fitted:
+            for v in node.options:
+                var f = Float64(1)
+                try:
+                    f = Float64(max(Int(v), 1))
+                except:
+                    f = 1
+                shares.append(f)
+                share_sum += f
+        var shared = len(shares) == node.value and share_sum > 0
+        if start > 0:  # (items added after the ones it has: the last row goes on, a fitted grid's first row sets the columns)
+            var rows = msg(w, "arrangedSubviews")
+            var nrows = msg(rows, "count")
+            if nrows > 0 and start % node.value != 0:
+                row = msg(rows, "lastObject")
+            if fitted and nrows > 0:
+                var holders = msg(msg(rows, "objectAtIndex:", 0), "arrangedSubviews")
+                for q in range(min(msg(holders, "count"), node.value - 1)):
+                    firsts.append(msg(holders, "objectAtIndex:", q))
+        for k in range(start, len(node.children)):
+            if k % node.value == 0:
+                row = new("NSStackView")
+                _ = msg(row, "setOrientation:", 0)
+                _ = msg(row, "setDistribution:", 0 if fitted or shared else 1)  # fitted, shared: by the constraints below; else fill equally
+                _ = msg(row, "setSpacing:", Float64(col_gap))
+                _ = msg(w, "addArrangedSubview:", row)
+                # every row spans the grid, its columns equal (as GTK's homogeneous grid): a row of its own size sat
+                # centred, so the Report's chart tile was half as wide as the tiles above it (GitHub's Mac, 2026-10-23)
+                # (priority 999: strictly above HOLD_SIZE=990 and hugging/resistance 740-760, avoids Cassowary required-equality pivots)
+                var rw = msg(msg(row, "widthAnchor"), "constraintEqualToAnchor:", msg(w, "widthAnchor"))
+                _ = msg(rw, "setPriority:", Float32(999))
+                _ = msg(rw, "setActive:", 1)
+            var c = node.children[k]
+            var item = self.outers[c] if self.relaying and c < len(self.outers) and self.outers[c] != 0 else self.build(c, self_addr)  # (a kept item put back as it is)
+            if not fitted:
+                _ = msg(row, "addArrangedSubview:", item)
+                if shared:  # (each column its share of the row less the gaps; the last the rest, as fit_shares on GTK)
+                    var col_k = k % node.value
+                    if col_k < node.value - 1:
+                        var part = shares[col_k] / share_sum
+                        var c3 = msg(msg(item, "widthAnchor"), "constraintEqualToAnchor:multiplier:constant:", msg(row, "widthAnchor"), part, -Float64(col_gap * (node.value - 1)) * part)
+                        _ = msg(c3, "setActive:", 1)
+                    else:
+                        hug(item, Float32(1), False)
+                    # (its cells as tall as their row, as a table's: a value beside a key on two lines, D-538)
+                    _ = msg(msg(msg(item, "heightAnchor"), "constraintEqualToAnchor:", msg(row, "heightAnchor")), "setActive:", 1)
+                continue
+            # fitted (a definition list): every column but the last as wide as its widest item, the last the rest;
+            # each item its own width from the column's start, centred down (the web's grid-template-columns:
+            # max-content … minmax(0, 1fr), justify-items: start, align-items: center; GTK's place_in_grid, D-495)
+            var col = k % node.value
+            var holder = new("NSStackView")
+            _ = msg(holder, "setOrientation:", 0)
+            _ = msg(holder, "setSpacing:", Float64(0))
+            _ = msg(holder, "setAlignment:", 10)  # centre Y
+            var at_end = node.hint == "E" and col == node.value - 1  # (Grid(end=True): the last column's items at its trailing edge, D-535)
+            if at_end and not self.rt.shown.nodes[node.children[k]].fills:
+                _ = msg(holder, "addArrangedSubview:", flexible_spacer(False))
+            _ = msg(holder, "addArrangedSubview:", item)
+            if self.rt.shown.nodes[node.children[k]].fills:
+                hug(item, Float32(1), False)
+            elif not at_end:
+                _ = msg(holder, "addArrangedSubview:", flexible_spacer(False))
+            _ = msg(row, "addArrangedSubview:", holder)
+            if col == node.value - 1:
+                hug(holder, Float32(1), False)  # (the last column takes the rest)
+                continue
+            if self.rt.shown.nodes[node.children[k]].kind == TEXT:  # (a key column is as wide as its widest words, never
+                # wrapped: the web's max-content, GTK's D-484; a wrapping label's 490 lost to the holder's 740, D-538)
+                _ = msg(item, "setContentCompressionResistancePriority:forOrientation:", Float32(750), 0)
+                for q in range(len(self.wraps)):
+                    if self.wraps[q] == item:
+                        self.wraps[q] = 0
+                _ = msg(item, "setMaximumNumberOfLines:", 1)
+            hug(holder, Float32(740), False)  # (tight round its widest item: below a label's 750 resistance)
+            if col >= len(firsts):
+                firsts.append(holder)
+            else:
+                _ = msg(msg(msg(holder, "widthAnchor"), "constraintEqualToAnchor:", msg(firsts[col], "widthAnchor")), "setActive:", 1)
+
+    def stack_insets(self, i: Int, look_at: Int) -> Tuple[Int, Int]:
+        """What a filling child of stack node i leaves across and down, both sides together: the view's padding, or its
+        look role's (look_at) when it has none of its own."""
+        ref node = self.rt.shown.nodes[i]
+        if look_at >= 0 and node.pad_v == 0 and node.pad_h == 0 and self.look.surfaces[look_at].pad_top >= 0:
+            ref ps = self.look.surfaces[look_at]
+            return ((ps.pad_left if ps.pad_left >= 0 else ps.pad_x) + (ps.pad_right if ps.pad_right >= 0 else ps.pad_x), ps.pad_top + ps.pad_bottom)
+        return (2 * node.pad_h, 2 * node.pad_v)
+
+    def stack_children(mut self, i: Int, w: Int, vertical: Bool, look_at: Int, inset_x: Int, inset_y: Int, self_addr: Int):
+        """Stack node i's children into its NSStackView w, with what their places need (justify, growing, spacers, a
+        Divider's room, stretch). Its own look is already on w (build). While relaying (update_part), a child that kept its
+        view (outers) is put back instead of built again, and its own constraints aren't added twice."""
+        var node = self.rt.shown.nodes[i].copy()  # (copy: building children mutates self)
+        var taken = List[Int]()  # (relaying: the views the stack had, kept alive until they're back in it or let go)
+        if self.relaying:
+            # every view out of the stack (with them go the constraints between them and the stack, and between them);
+            # what the children need is added again below, the kept ones put back as they are (D-10716)
+            var views = msg(w, "arrangedSubviews")
+            for k in range(msg(views, "count")):
+                taken.append(msg(msg(views, "objectAtIndex:", k), "retain"))
+            for v in taken:
+                _ = msg(w, "removeArrangedSubview:", v)  # (a hidden view is arranged but not a subview: both)
+                _ = msg(v, "removeFromSuperview")
+            _ = msg(w, "setDistribution:", -1)  # NSStackViewDistributionGravityAreas, the default: the children decide again
+        # align → NSStackView alignment (NSLayoutAttribute); STRETCH = per-child constraints below
+        var align = 9 if vertical else 10  # centre X / centre Y
+        if node.align_items == START:
+            align = 5 if vertical else 3  # leading / top
+        elif node.align_items == END:
+            align = 6 if vertical else 4  # trailing / bottom
+        elif node.align_items == STRETCH:  # every view is stretched below; placed from the leading (top) inset, as
+            # NSStackView centres a stretched view in its whole bounds: a frame padded 0 above and 14 below put its
+            # card 7 pt low and everything under it (D-505)
+            var centred = False  # (a view held to its widest is centred on the stack: keep the centre then)
+            for c in node.children:
+                if self.rt.shown.nodes[c].max_w != 0:
+                    centred = True
+            if not centred:
+                align = 5 if vertical else 3
+        _ = msg(w, "setAlignment:", align)
+        # justify → distribution (BETWEEN) or flexible spacers (START, CENTER, END), all native
+        var grows = False
+        var spacers = False  # a Spacer takes the free space along its stack, as GTK's expanding one (it sat 0 pt tall
+        for c in node.children:  # and the status bar floated mid-window, GitHub's Mac, 2026-10-23)
+            grows = grows or self.rt.shown.nodes[c].grows or (not vertical and self.rt.shown.nodes[c].kind == TABLE)
+            spacers = spacers or self.rt.shown.nodes[c].kind == SPACER
+        if node.justify_items == BETWEEN:
+            _ = msg(w, "setDistribution:", 3)  # NSStackViewDistributionEqualSpacing
+        elif grows or spacers or node.justify_items != 0:
+            _ = msg(w, "setDistribution:", 0)  # fill: the lowest-hugging view takes the free space
+        var lead = 0
+        if (node.justify_items == CENTER or node.justify_items == END) and not grows and not spacers:  # a growing child (or a Spacer) takes it all
+            lead = flexible_spacer(vertical)
+            _ = msg(w, "addArrangedSubview:", lead)
+        var first_spacer = 0
+        var all_grow = not vertical and len(node.children) > 1  # a row whose views all grow shares its width equally
+        for c in node.children:  # (the web's flex: 1 1 0, GTK's homogeneous box, D-447; the Mac gave each its content, D-506)
+            all_grow = all_grow and self.rt.shown.nodes[c].grows and self.rt.shown.nodes[c].w == 0
+        var first_grow = 0
+        var before = lead  # (the view before this one in the stack: a Divider's room goes after it)
+        var built = List[Int]()
+        var ended = False  # (a view at the row's end took the free room before it: no room after the views)
+        var again_at = List[Bool]()  # (per child: a kept view put back, not built)
+        for c in node.children:
+            var again = self.relaying and c < len(self.outers) and self.outers[c] != 0
+            var child = self.outers[c] if again else self.build(c, self_addr)
+            again_at.append(again)
+            built.append(child if self.rt.shown.nodes[c].kind != SPACER else 0)
+            var end_role = self.look.surface(self.rt.shown.nodes[c].name) if self.rt.shown.nodes[c].name != "" else -1
+            if not vertical and not grows and not spacers and end_role >= 0 and self.look.surfaces[end_role].ends_row:
+                # (the room before it: the web's margin-left auto, GTK's hexpand + END, D-529)
+                ended = True
+                var room_before = flexible_spacer(False)
+                _ = msg(w, "setDistribution:", 0)
+                _ = msg(w, "addArrangedSubview:", room_before)
+                _ = msg(w, "setCustomSpacing:afterView:", Float64(0), room_before)
+            _ = msg(w, "addArrangedSubview:", child)
+            ref cn = self.rt.shown.nodes[c]
+            if cn.kind == DIVIDER and not (cn.sized_width() if not vertical else cn.sized_height()):
+                # a Divider keeps its room each side, as the web's hr: the look's (D-490: below 0 none), else 4 pt above and below
+                # in a column, 6 pt beside it in a row (D-440)
+                var own = self.look.controls.divider_gap if vertical else self.look.controls.divider_side
+                var room = Float64(node.spacing + (max(own, 0) if own != 0 else (4 if vertical else 6)))
+                if before != 0:
+                    _ = msg(w, "setCustomSpacing:afterView:", room, before)
+                _ = msg(w, "setCustomSpacing:afterView:", room, child)
+            before = child
+            if all_grow:
+                if first_grow == 0:
+                    first_grow = child
+                else:
+                    _ = msg(msg(msg(child, "widthAnchor"), "constraintEqualToAnchor:", msg(first_grow, "widthAnchor")), "setActive:", 1)
+            first_spacer = self.child_fit(i, w, c, child, vertical, grows, spacers, look_at, inset_x, inset_y, first_spacer, again)
+        if not vertical:  # a row's padding holds above and below its tallest view (centred, a stack keeps its insets only loosely)
+            var ins = msg[CGRect](w, "edgeInsets")  # (top, left, bottom, right)
+            if ins.x + ins.width > 0:
+                for v in built:
+                    if v != 0:
+                        var held = msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, "heightAnchor"), ins.x + ins.width)
+                        if node.h > 0:  # (a row given its own height keeps it; a taller view stands out of it, as the web's overflow, D-559)
+                            _ = msg(held, "setPriority:", Float32(742))
+                        _ = msg(held, "setActive:", 1)
+        if node.justify_items == BETWEEN and not vertical and len(built) == len(node.children) and len(built) > 1:
+            # (a row's labels stretch across their share of it, their words centred: the first text reads from the
+            # leading edge, the last from the trailing one, as GTK and the web push them to the ends; giving them
+            # hugging either shrank the row or lost to its fill, D-5728)
+            var first = node.children[0]
+            var last = node.children[len(node.children) - 1]
+            # (the label itself, never a padding or margin holder: those don't take setAlignment:)
+            var first_w = self.widgets[first] if first < len(self.widgets) else 0
+            var last_w = self.widgets[last] if last < len(self.widgets) else 0
+            if self.rt.shown.nodes[first].kind == TEXT and first_w != 0:
+                _ = msg(first_w, "setAlignment:", 0)  # NSTextAlignmentLeft
+            if self.rt.shown.nodes[last].kind == TEXT and last_w != 0:
+                _ = msg(last_w, "setAlignment:", 2)  # NSTextAlignmentRight (2 on Apple Silicon)
+        if node.justify_items == CENTER and not grows and not spacers:
+            var trail = flexible_spacer(vertical)
+            _ = msg(w, "addArrangedSubview:", trail)
+            var side = "heightAnchor" if vertical else "widthAnchor"
+            _ = msg(msg(msg(trail, side), "constraintEqualToAnchor:", msg(lead, side)), "setActive:", 1)
+        elif (node.justify_items == START or (node.justify_items == 0 and (vertical or node.fills))) and not grows and not spacers and not ended:
+            # (a filled row's default too: the web's flex-start; without the room its lone label took the row, a
+            # model's repo line 211 for 179, D-552)
+            # its views from the start, the free room after them (a column's default too, as the web's flex-start):
+            # stretched taller than its views, a column stood one of them as tall as the rest (an overview panel's
+            # foot 133 high for 15, D-514); no spacing before that room
+            var last = 0
+            for b in built:
+                if b != 0:
+                    last = b
+            if last != 0:
+                _ = msg(w, "setCustomSpacing:afterView:", Float64(0), last)
+            var room = flexible_spacer(vertical)
+            _ = msg(w, "addArrangedSubview:", room)
+            if vertical:  # (a column's own stacks keep their content's height, so the free room is the room's, as the
+                # web's flex-start: a stack has no size of its own, and the widgets app's header stood 155 high for its
+                # 64, D-668. 251: over the room's nothing, under a label's 750 resistance and a default's 480)
+                for q in range(len(node.children)):
+                    ref cq = self.rt.shown.nodes[node.children[q]]
+                    if built[q] != 0 and cq.kind == VSTACK and not cq.grows and cq.h == 0:
+                        weak_zero(built[q], True, again_at[q])
+            if not vertical and not (node.fills or (i < len(self.parents) and self.parents[i] >= 0 and self.rt.shown.nodes[self.parents[i]].align_items == STRETCH)):
+                # (a row nothing stretches has no free room: none at 251, over its column's 250 leading pins, so the row
+                # is its views wide, as a web flex row in a shrink-to-fit place: filter chips 940 for 220, D-539. Tried
+                # and not kept: a room after every row's views (a row's default justify too) at 251 or 485 + depth:
+                # labels hug at 250, so words took the room; runs 40340434761, 40343522058)
+                var none = msg(msg(room, "widthAnchor"), "constraintEqualToConstant:", Float64(0))  # (a spacer has no size of its own to hug)
+                _ = msg(none, "setPriority:", Float32(251))
+                _ = msg(none, "setActive:", 1)
+        hold_insets(w, Float32(742) if node.kind == HSTACK and node.h > 0 else Float32(1000))  # (a row given a height: its views may stand out of it, D-559)
+        if node.align_items == CENTER or node.align_items == 0:
+            # centred between its insets, not in its whole bounds: NSStackView centres at 260 ('NSStackView.Align'),
+            # so a header padded 10 above and 0 below had its words 5 pt high (D-517)
+            var ins = msg[CGRect](w, "edgeInsets")  # (top, left, bottom, right)
+            var shift = (ins.x - ins.width) / 2 if not vertical else (ins.y - ins.height) / 2
+            if shift != 0:
+                var axis = "centerYAnchor" if not vertical else "centerXAnchor"
+                var views = msg(w, "arrangedSubviews")
+                for j in range(msg(views, "count")):
+                    var v = msg(views, "objectAtIndex:", j)
+                    var c = msg(msg(v, axis), "constraintEqualToAnchor:constant:", msg(w, axis), shift)
+                    _ = msg(c, "setPriority:", Float32(270))
+                    _ = msg(c, "setActive:", 1)
+        for v in taken:  # (a kept view is back in the stack; one that went is let go once this turn is over)
+            _ = msg(v, "autorelease")
+        if self.relaying and self.partial_trace and len(taken) > 0:
+            print("PARTIAL: node " + String(i) + " " + kind_name(node.kind) + " laid out again with all its " + String(len(node.children)) + " views", flush=True)
+
+    def child_fit(mut self, i: Int, w: Int, c: Int, child: Int, vertical: Bool, grows: Bool, spacers: Bool, look_at: Int, inset_x: Int,
+                  inset_y: Int, first_spacer_in: Int, again: Bool) -> Int:
+        """What child c's view needs from its place in stack node i (w): how firmly it keeps its size along and across,
+        stretching across. grows, spacers: stack_flags'. Returns the stack's first Spacer view so far (spacers share the
+        free room). again: a kept view put back (its own constraints aren't added twice)."""
+        var node = self.rt.shown.nodes[i].copy()
+        var cn = self.rt.shown.nodes[c].copy()
+        var first_spacer = first_spacer_in
+        if cn.grows:  # flex-grow: lowest hugging priority along the stack
+            # (words that grow in a row nothing stretches take only the room the row was given: the row hugs them in
+            # its column, whose leading pins pull at 250, as the web's flex item in a shrink-to-fit row; a list
+            # item's words stood the column's 650 pt for 162, D-532)
+            var given = node.fills or (i < len(self.parents) and self.parents[i] >= 0 and self.rt.shown.nodes[self.parents[i]].align_items == STRETCH)
+            var words = cn.kind == TEXT or cn.kind == PARAGRAPH
+            hug(child, Float32(251 if (not vertical and words and not given) else 1), vertical, again)
+        elif cn.kind == MENUBAR and vertical:  # (it lives in the system menu bar: its empty view took the column's whole height)
+            _ = msg(child, "setHidden:", 1)
+        elif cn.kind == SPACER:  # (a growing view first, if there is one)
+            hug(child, Float32(2 if grows else 1), vertical, again)
+            if first_spacer != 0:  # spacers share the free space equally, as GTK's expanding ones (a toolbar's
+                var along = "heightAnchor" if vertical else "widthAnchor"  # middle tools sit centred)
+                _ = msg(msg(msg(child, along), "constraintEqualToAnchor:", msg(first_spacer, along)), "setActive:", 1)
+            else:
+                first_spacer = child
+        elif grows or spacers:  # beside a growing view, keep to its own size (a chevron took a row's spare room, Mac)
+            var wrapping = False  # (a wrapping button's own size is its wrapped one: it keeps its line by D-537's 491 instead)
+            for wb in self.wrap_buttons:
+                if wb[0] == child:
+                    wrapping = True
+            hug(child, Float32(490 if wrapping and not vertical else 750), vertical, again)
+        if not vertical and not cn.fills and node.align_items != STRETCH and cn.h == 0:  # in a row not told to stretch: its own height (a trail in a 60 pt bar stood 60 high)
+            hug(child, Float32(740), True, again)  # (740: at 750 a model page's head stood 81 high, run 40263008055; a column's 750 squeezed wrapping words)
+        var wrapper = node.kind == DRAG or node.kind == DROP or node.kind == EMBED or node.kind == WEBCOMP  # (its one view across it: the web's align-items: stretch, D-494)
+        var spans = vertical and (cn.kind == SCROLL or cn.kind == TABLE)  # (a Scroll spans its column: the web's .scroll { width: 100% }, D-502; a Table too: table.table { width: 100% })
+        if not vertical and cn.kind == TABLE and not cn.grows:  # (in a row, a Table takes the row: its width 100 %, a side-scroll's flex: 1 0 auto)
+            hug(child, Float32(1), False, again)
+        if vertical and (cn.kind == TEXT or cn.kind == PARAGRAPH) and look_at >= 0 and self.look.surfaces[look_at].block_flow:
+            # (words in block flow: a block as wide as the column up to their max width, from its leading edge: under
+            # the column's 250 leading pins they stretch; an equality pulled the cards to the words, D-529)
+            hug(self.widgets[c] if c < len(self.widgets) and self.widgets[c] != 0 else child, Float32(249), False, again)  # (the words, not a margin's holder)
+        if vertical and (cn.kind == VSTACK or cn.kind == HSTACK) and len(cn.children) == 0 and cn.w == 0 and not cn.fills and node.align_items != STRETCH:
+            # (an empty view in a column is as wide as its content, nothing, as the web's: the column's 250
+            # leading pins stood a markdown gap 668 wide, D-541)
+            weak_zero(child, False, again)
+        var rule = vertical and cn.kind == DIVIDER and cn.value != DIVIDER_VERTICAL and not cn.sized_width()  # (a column's line spans it, as GTK's and the web's hr; it stood 280 pt in an A2UI card, goal 106)
+        if cn.fills or node.align_items == STRETCH or wrapper or spans or rule:  # stretch across: match the stack minus its insets
+            var side = "widthAnchor" if vertical else "heightAnchor"
+            var inset = Float64(inset_x if vertical else inset_y)
+            var c2 = msg(msg(child, side), "constraintEqualToAnchor:constant:", msg(w, side), -inset)
+            if vertical and cn.max_w != 0:  # (up to its widest, centred: the web's max-width with auto margins, GTK's clamp)
+                _ = msg(c2, "setPriority:", Float32(495))
+                if node.align_items != START and node.align_items != END:  # (in a START or END column it keeps the column's edge, as its other views: a rule's max width centred it, D-10705, D-10729)
+                    _ = msg(msg(msg(child, "centerXAnchor"), "constraintEqualToAnchor:", msg(w, "centerXAnchor")), "setActive:", 1)
+            else:  # (priority 999: strictly above HOLD_SIZE=990 and hugging/resistance 740-760, avoids Cassowary required-equality pivots across large stacks)
+                _ = msg(c2, "setPriority:", Float32(999))
+            _ = msg(c2, "setActive:", 1)
+        return first_spacer
+
+    def stack_flags(self, v: View, i: Int) -> Tuple[Bool, Bool, Bool, Bool, Bool]:
+        """What stack node i of view v (the shown one or the one before) decides from all its children at once: (a child
+        grows, a Spacer, every view grows (a row's equal shares), a view ends the row, a STRETCH column centred by a
+        view's max width). The same before and after: a partial rebuild adds and removes views in place (relay_in_place)."""
+        ref node = v.nodes[i]
+        var vertical = node.kind == VSTACK
+        var grows = False
+        var spacers = False
+        var all_grow = not vertical and len(node.children) > 1
+        var ended = False
+        var centred = False
+        for c in node.children:
+            ref cn = v.nodes[c]
+            grows = grows or cn.grows or (not vertical and cn.kind == TABLE)
+            spacers = spacers or cn.kind == SPACER
+            all_grow = all_grow and cn.grows and cn.w == 0
+            var end_role = self.look.surface(cn.name) if cn.name != "" else -1
+            ended = ended or (not vertical and end_role >= 0 and self.look.surfaces[end_role].ends_row)
+            centred = centred or cn.max_w != 0
+        return (grows, spacers, all_grow, ended, centred and node.align_items == STRETCH)
+
+    def relay_in_place(mut self, i: Int, o: Int, w: Int, gone_views: List[Int], look_at: Int, inset_x: Int, inset_y: Int, self_addr: Int) -> Bool:
+        """(D-10716) Stack node i (old node o) lays out its changed children in place: the views of children that went
+        come out, new children are built and put at their places, and only they get what their place needs
+        (stack_children's per-child part: child_fit); the kept views aren't touched (taking a big one out of the window
+        and back cost ~1 ms per view: AppKit takes its whole subtree's constraints out of the window's layout and puts them
+        back). False when the change alters what the stack decides from all its children (stack_flags): the caller lays
+        all of them out again (stack_children, relaying)."""
+        var now = self.stack_flags(self.rt.shown, i)
+        var was = self.stack_flags(self.rt.before, o)
+        if now[0] != was[0] or now[1] or was[1] or now[2] or was[2] or now[3] or was[3] or now[4] != was[4]:
+            return False
+        var node = self.rt.shown.nodes[i].copy()  # (copy: building children mutates self)
+        var vertical = node.kind == VSTACK
+        var grows = now[0]
+        var taken = List[Int]()
+        for v in gone_views:  # (let go once this turn is over: one may be the control whose action made this change)
+            taken.append(msg(v, "retain"))
+            _ = msg(w, "removeArrangedSubview:", v)
+            _ = msg(v, "removeFromSuperview")
+        var pos = 0
+        var fresh = List[Tuple[Int, Int]]()  # (child node, its view)
+        for c in node.children:
+            if self.outers[c] != 0:
+                var at = msg(msg(w, "arrangedSubviews"), "indexOfObject:", self.outers[c])
+                if at >= 0 and at < (1 << 40):  # (NSNotFound is NSIntegerMax)
+                    pos = at + 1
+                continue
+            var child = self.build(c, self_addr)
+            _ = msg(w, "insertArrangedSubview:atIndex:", child, pos)
+            pos += 1
+            fresh.append((c, child))
+        for f in fresh:
+            _ = self.child_fit(i, w, f[0], f[1], vertical, grows, False, look_at, inset_x, inset_y, 0, False)
+        # The room after each view: a Divider's each side, none before the free room at a column's end, else the stack's.
+        var start_room = (node.justify_items == START or (node.justify_items == 0 and (vertical or node.fills))) and not grows
+        var own = self.look.controls.divider_gap if vertical else self.look.controls.divider_side
+        var room = Float64(node.spacing + (max(own, 0) if own != 0 else (4 if vertical else 6)))
+        var n_kids = len(node.children)
+        for q in range(n_kids):
+            var view = self.outers[node.children[q]]
+            var want = Float64(3.4028234663852886e38)  # NSStackViewSpacingUseDefault (FLT_MAX)
+            if start_room and q == n_kids - 1:
+                want = 0
+            elif self.divides(node.children[q], vertical) or (q + 1 < n_kids and self.divides(node.children[q + 1], vertical)):
+                want = room
+            var has = msg[Float64](w, "customSpacingAfterView:", view)
+            if (want > 1e30 and has < 1e30) or (want < 1e30 and has != want):
+                _ = msg(w, "setCustomSpacing:afterView:", want, view)
+        # What the stack holds for each new view (stack_children's loops after the children, one view at a time).
+        var ins = msg[CGRect](w, "edgeInsets")  # (top, left, bottom, right)
+        var hold_pad = (ins.y + ins.height) if vertical else (ins.x + ins.width)
+        var shift = (ins.x - ins.width) / 2 if not vertical else (ins.y - ins.height) / 2
+        var centre = (node.align_items == CENTER or node.align_items == 0) and shift != 0
+        for f in fresh:
+            var c = f[0]
+            var v = f[1]
+            if not vertical and ins.x + ins.width > 0:
+                var held = msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, "heightAnchor"), ins.x + ins.width)
+                if node.h > 0:
+                    _ = msg(held, "setPriority:", Float32(742))
+                _ = msg(held, "setActive:", 1)
+            ref cq = self.rt.shown.nodes[c]
+            if start_room and vertical and cq.kind == VSTACK and not cq.grows and cq.h == 0:
+                weak_zero(v, True, False)
+            if hold_pad > 0:
+                hold_inset(w, v, vertical, hold_pad, Float32(742) if node.kind == HSTACK and node.h > 0 else Float32(1000))
+            if centre:
+                var axis = "centerYAnchor" if not vertical else "centerXAnchor"
+                var cc = msg(msg(v, axis), "constraintEqualToAnchor:constant:", msg(w, axis), shift)
+                _ = msg(cc, "setPriority:", Float32(270))
+                _ = msg(cc, "setActive:", 1)
+        for v in taken:
+            _ = msg(v, "autorelease")
+        return True
+
+    def divides(self, c: Int, vertical: Bool) -> Bool:
+        """Node c is a Divider that keeps its room each side in a column (vertical) or a row (stack_children)."""
+        ref cn = self.rt.shown.nodes[c]
+        return cn.kind == DIVIDER and not (cn.sized_width() if not vertical else cn.sized_height())
 
     def segment_track(mut self, i: Int, options: List[String], value: Int, self_addr: Int) -> Int:
         """A segmented control in the look's shape (GTK's toggle-group, the web's .segmented): a track of borderless
@@ -1752,7 +1997,7 @@ struct AppKitHost[A: App](Movable):
         for j in range(len(options)):
             var b = msg(cls("NSButton"), "buttonWithTitle:target:action:", ns_string(options[j]), self.target, sel("segmentPick:"))
             _ = msg(b, "setBordered:", 0)
-            _ = msg(b, "setTag:", tag_for(self_addr, i))
+            _ = msg(b, "setTag:", self.tag(self_addr, i))
             _ = msg(b, "setWantsLayer:", 1)
             constrain(b, "heightAnchor", Float64(sg.h))
             self.style_segment(b, j == value)
@@ -2197,6 +2442,8 @@ struct AppKitHost[A: App](Movable):
             outer = holder
         if node.hidden and outer != w:
             _ = msg(outer, "setHidden:", 1)
+        if node.kind == BUTTON and node.value == BUTTON_DISABLED and w != 0 and msg[Int8](w, "respondsToSelector:", sel("setEnabled:")) != 0:
+            _ = msg(w, "setEnabled:", 0)  # (View.disabled(): greyed, sends no tap:, goal 106 C7; unverified on a Mac)
         return outer
 
     def show(mut self, self_addr: Int):
@@ -2215,6 +2462,16 @@ struct AppKitHost[A: App](Movable):
             _ = msg(self.window, "endSheet:", old_sheet)
             _ = msg(old_sheet, "orderOut:", 0)
         self.widgets = List[Int](length=len(self.rt.shown.nodes), fill=0)  # 0 = nil: patches become no-ops
+        self.outers = List[Int](length=len(self.rt.shown.nodes), fill=0)
+        self.ids = List[Int](capacity=len(self.rt.shown.nodes))  # (a whole rebuild: each node's id is its number)
+        for k in range(len(self.rt.shown.nodes)):
+            self.ids.append(k)
+        self.id_node = self.ids.copy()
+        self.free_ids = List[Int]()
+        self.relaying = False
+        self.last_partial = False
+        self.unfit = List[Int]()
+        self.forget_blanks(True)
         self.shells = List[Int](length=len(self.rt.shown.nodes), fill=0)
         self.objects = List[Int](length=len(self.rt.shown.nodes), fill=0)
         self.dashes = List[Tuple[Int, Int, Int, Int]]()
@@ -2227,7 +2484,7 @@ struct AppKitHost[A: App](Movable):
         self.size_w = List[Int](length=len(self.rt.shown.nodes), fill=0)
         self.wraps = List[Int]()
         self.wrap_buttons = List[Tuple[Int, Int, Float64, Float64, Float64]]()
-        self.wrap_keeps = List[Int]()
+        self.wrap_keeps = List[Tuple[Int, Int]]()
         self.parents = List[Int](length=len(self.rt.shown.nodes), fill=-1)
         for k in range(len(self.rt.shown.nodes)):
             var kk = self.rt.shown.nodes[k].kind
@@ -2254,8 +2511,12 @@ struct AppKitHost[A: App](Movable):
         if len(self.rt.shown.nodes) >= (1 << NODE_BITS):
             var note = msg(cls("NSTextField"), "labelWithString:", ns_string("Too many items to show (limit 65,535)."))
             _ = msg(self.window, "setContentView:", note)  # no stale controls left to use
+            self.hold_size()
             return
+        var built_at = Int(now_ns())
+        self.pinned = List[Int]()  # (the new screen's pinned Scrolls: build() lists them)
         var root = self.build(0, self_addr)
+        self.prof[PROF_BUILD] += Int(now_ns()) - built_at
         if not self.has_menubar:
             make_menu(msg(cls("NSApplication"), "sharedApplication"), self.rt.app.title())
         if self.toast != 0 and not self.toast_claimed:  # the new screen has no toast: the old one goes
@@ -2283,6 +2544,7 @@ struct AppKitHost[A: App](Movable):
             _ = msg(fill, "setPriority:", Float32(490))  # (fills a short screen; a taller one's words hold at 750)
             _ = msg(fill, "setActive:", 1)
             _ = msg(self.window, "setContentView:", page)
+            self.hold_size()
         else:
             var holder = new("NSStackView")  # centres the app's root in the window
             _ = msg(holder, "setOrientation:", 1)
@@ -2290,9 +2552,12 @@ struct AppKitHost[A: App](Movable):
             _ = msg(holder, "setEdgeInsets:", Float64(32), Float64(32), Float64(32), Float64(32))
             _ = msg(holder, "addArrangedSubview:", root)
             _ = msg(self.window, "setContentView:", holder)
+            self.hold_size()
         self.attach_toast()
+        var fit_at = Int(now_ns())
         self.fit_tables()
         self.fit_wraps()
+        self.prof[PROF_FIT] += Int(now_ns()) - fit_at
         self.dash_paths()
         self.start_frames()
         if 0 <= self.focus < len(self.widgets) and self.rt.shown.nodes[self.focus].kind == FIELD:
@@ -2303,18 +2568,430 @@ struct AppKitHost[A: App](Movable):
         self.add_debug_menu(self_addr)
         self.sync_webviews(self_addr)
 
+    def whole(self, why: String) -> Bool:
+        """update_part can't: the window is rebuilt whole (MOJOUI_PARTIAL_TRACE=1 says why). Always False."""
+        if self.partial_trace:
+            print("PARTIAL: whole (" + why + ")", flush=True)
+        return False
+
+    def update_part(mut self, d: Diff, self_addr: Int) -> Bool:
+        """(D-10716) A partial rebuild (Diff.partial), as GTK's update_part: the views the diff kept stay as they are (their
+        scroll, focus, hover, drawn pictures and constraints); only the new parts are built, only the stacks whose
+        children changed lay them out again (stack_children, relaying), only the new labels (and those whose words a patch
+        changed) are fitted. A kept view keeps its tag: its node's id (ids) stays with it while the nodes are renumbered.
+        False when it can't (a grid's columns or a Board's children changed, a popover, sheet, alert, toast, menu or menu
+        bar came or went): the caller rebuilds the whole window (show). MOJOUI_NO_PARTIAL=1 turns it off."""
+        var t0 = Int(now_ns())
+        var n = len(self.rt.shown.nodes)
+        var old_n = len(self.widgets)
+        if not self.partial_ok or not d.partial or self.window == 0:
+            return self.whole("off" if not self.partial_ok else "not partial")
+        if (old_n == 0 or len(d.kept) != n or len(self.rt.before.nodes) != old_n or len(self.outers) != old_n or len(self.ids) != old_n
+                or n >= (1 << NODE_BITS) or n == 0 or d.kept[0] != 0):
+            return self.whole("the views aren't the screen before")
+        var new_of_old = List[Int](length=old_n, fill=-1)
+        for j in range(n):
+            var o = d.kept[j]
+            if o >= old_n:
+                return self.whole("a kept node past the old screen")
+            if o >= 0:
+                new_of_old[o] = j
+        for j in d.resync:
+            var kind = self.rt.shown.nodes[j].kind
+            var o = d.kept[j]
+            if o < 0 or self.widgets[o] == 0 or msg(self.widgets[o], "window") != self.window:  # (a popover's or a sheet's stack: its labels are fitted where it's made)
+                return self.whole("a stack outside the window")
+            if kind == GRID:  # (a grid whose items changed only from some item on: those go, the new ones are added after the rest)
+                if self.grid_from(d, j) < 0:
+                    return self.whole("a Grid's columns changed")
+            elif kind != VSTACK and kind != HSTACK:
+                return self.whole("a " + kind_name(kind) + "'s children changed")
+            else:
+                # (what a stack decides from all its children at once changed (a Spacer or a growing view came or went):
+                # its kept views hold what their old places gave them on themselves (a hug, a shrink-to-fit), so the
+                # window is built again, D-10756)
+                var f_now = self.stack_flags(self.rt.shown, j)
+                var f_was = self.stack_flags(self.rt.before, o)
+                if f_now[0] != f_was[0] or f_now[1] != f_was[1] or f_now[2] != f_was[2] or f_now[3] != f_was[3] or f_now[4] != f_was[4]:
+                    return self.whole("a stack's Spacers or growing views changed")
+        var fresh = 0
+        for j in range(n):
+            if d.kept[j] < 0:
+                fresh += 1
+                if self.own_window(self.rt.shown.nodes[j].kind):
+                    return self.whole("a " + kind_name(self.rt.shown.nodes[j].kind) + " came")
+        var gone = 0
+        for o in range(old_n):
+            if new_of_old[o] < 0:
+                gone += 1
+                if self.own_window(self.rt.before.nodes[o].kind):
+                    return self.whole("a " + kind_name(self.rt.before.nodes[o].kind) + " went")
+        if len(self.id_node) + max(fresh - len(self.free_ids), 0) >= (1 << NODE_BITS):
+            return self.whole("ids used up")
+        for p in d.patches:
+            if p.op == SET_SIZE and (d.kept[p.node] < 0 or not self.size_fits(p.node, d.kept[p.node])):
+                return self.whole("a size it wasn't built with")
+        # The view with the keyboard (a field being edited answers through its field editor): a kept one taken out of
+        # its stack and put back loses it, and gets it back below.
+        var responder = msg(self.window, "firstResponder")
+        var typing = 0
+        if responder != 0 and (msg(responder, "isKindOfClass:", cls("NSView")) & 0xFF) != 0:
+            typing = responder
+            if (msg(responder, "isKindOfClass:", cls("NSTextView")) & 0xFF) != 0 and (msg(responder, "isFieldEditor") & 0xFF) != 0:
+                typing = msg(responder, "delegate")
+        var typing_node = -1  # (its node before this turn, from its tag: a stream's or a timer's turn has no self.focus, D-10765)
+        if typing != 0:
+            var tt = msg(typing, "tag")
+            var tid = tt & ((1 << NODE_BITS) - 1)
+            if (tt >> NODE_BITS) == self_addr and tid < len(self.id_node) and 0 <= self.id_node[tid] < old_n:
+                typing_node = self.id_node[tid]
+        # The views of each changed stack's children that went (taken out of it in place: relay_in_place).
+        var gone_views = List[List[Int]]()  # (a grid's: every item's from the first that changed on, kept ones too: grid_trim)
+        for j in d.resync:
+            var out = List[Int]()
+            var from_item = self.grid_from(d, j) if self.rt.shown.nodes[j].kind == GRID else NO_NODE
+            ref old_kids = self.rt.before.nodes[d.kept[j]].children
+            for k in range(len(old_kids)):
+                var oc = old_kids[k]
+                if (new_of_old[oc] < 0 or k >= from_item) and self.outers[oc] != 0:
+                    out.append(self.outers[oc])
+            gone_views.append(out^)
+        # Ids: the kept nodes keep theirs (their views' tags stay right); the rest take the ids of nodes that went, or new ones.
+        # (an id freed now isn't handed out in this turn: the gone view lives until the turn ends, and an event already on
+        # its way to it would reach the new node; a late event from a view out of the window is dropped too: node_tag,
+        # D-10751. Ids freed in earlier turns are reused, so add and remove turns never use them up)
+        var freed = List[Int]()
+        for o in range(old_n):
+            if new_of_old[o] < 0 and 0 <= self.ids[o] < len(self.id_node):
+                self.id_node[self.ids[o]] = -1
+                freed.append(self.ids[o])
+        var ids = List[Int](length=n, fill=-1)
+        for j in range(n):
+            if d.kept[j] >= 0:
+                ids[j] = self.ids[d.kept[j]]
+                self.id_node[ids[j]] = j
+            elif len(self.free_ids) > 0:
+                ids[j] = self.free_ids.pop()
+                self.id_node[ids[j]] = j
+            else:
+                ids[j] = len(self.id_node)
+                self.id_node.append(j)
+        self.ids = ids^
+        for f in freed:
+            self.free_ids.append(f)
+        # The per-node lists, renumbered (a new node's 0 until it's built).
+        var widgets = List[Int](length=n, fill=0)
+        var outers = List[Int](length=n, fill=0)
+        var shells = List[Int](length=n, fill=0)
+        var objects = List[Int](length=n, fill=0)
+        var size_w = List[Int](length=n, fill=0)
+        var size_h = List[Int](length=n, fill=0)
+        var sized = List[Tuple[Int, Int, Int, Int]](length=n, fill=(0, 0, 0, 0))
+        for j in range(n):
+            var o = d.kept[j]
+            if o < 0:
+                continue
+            widgets[j] = self.widgets[o]
+            outers[j] = self.outers[o]
+            if o < len(self.shells):
+                shells[j] = self.shells[o]
+            if o < len(self.objects):
+                objects[j] = self.objects[o]
+            if o < len(self.size_w):
+                size_w[j] = self.size_w[o]
+            if o < len(self.size_h):
+                size_h[j] = self.size_h[o]
+            if o < len(self.sized):
+                sized[j] = self.sized[o]
+        self.widgets = widgets^
+        self.outers = outers^
+        self.shells = shells^
+        self.objects = objects^
+        self.size_w = size_w^
+        self.size_h = size_h^
+        self.sized = sized^
+        self.parents = List[Int](length=n, fill=-1)
+        for k in range(n):
+            var kk = self.rt.shown.nodes[k].kind
+            if kk == HSTACK or kk == VSTACK or kk == TABLE or kk == DRAG or kk == DROP or kk == EMBED or kk == WEBCOMP:
+                for c in self.rt.shown.nodes[k].children:
+                    self.parents[c] = k
+        # Canvases that stay are renumbered; those that went let their surfaces go (frames on the GPU finish first).
+        var canvas_gone = False
+        for c in self.canvases:
+            if c.node < 0 or c.node >= old_n or new_of_old[c.node] < 0:
+                canvas_gone = True
+        if canvas_gone:
+            self.finish_gpu2d(0)
+            self.stop_frames()  # (its clock may tick on a canvas that went: started again below)
+            var k = len(self.canvases) - 1
+            while k >= 0:
+                var cn = self.canvases[k].node
+                if cn < 0 or cn >= old_n or new_of_old[cn] < 0:
+                    self.canvases[k].drop_surfaces()
+                    _ = self.canvases.pop(k)
+                k -= 1
+        for ref c in self.canvases:
+            c.node = new_of_old[c.node]
+        var kept_canvases = len(self.canvases)
+        # (the Field being typed in, in the new numbering: kept, its node now; rebuilt, the node at its place through the
+        # diff (place_now), as show() gives the keyboard back by self.focus, D-10757, D-10765)
+        var focus_now = -1
+        var focus_was = self.focus if 0 <= self.focus < old_n else typing_node
+        if 0 <= focus_was < old_n:
+            focus_now = new_of_old[focus_was] if new_of_old[focus_was] >= 0 else self.place_now(d, new_of_old, focus_was)
+        self.focus = -1
+        self.popover_node = new_of_old[self.popover_node] if 0 <= self.popover_node < old_n else -1
+        self.sheet_node = new_of_old[self.sheet_node] if 0 <= self.sheet_node < old_n else -1
+        self.ime_node = new_of_old[self.ime_node] if 0 <= self.ime_node < old_n else -1
+        if self.ime_node < 0:
+            self.ime_text = ""
+        var pins = List[Int]()
+        for i in self.pinned:
+            if 0 <= i < old_n and new_of_old[i] >= 0:
+                pins.append(new_of_old[i])
+        self.pinned = pins^
+        var cells = List[Tuple[Int, Int, Int, Int, Int]]()
+        for t in self.tcells:
+            if 0 <= t[4] < old_n and new_of_old[t[4]] >= 0:
+                cells.append((t[0], t[1], t[2], t[3], new_of_old[t[4]]))
+        self.tcells = cells^
+        # The stacks whose children changed: new children built, kept ones put back, in order.
+        var wraps_at = len(self.wraps)
+        var buttons_at = len(self.wrap_buttons)
+        var cells_at = len(self.tcells)
+        var built_at = Int(now_ns())
+        self.boxed = -1
+        self.relaying = True
+        var whole_stacks = 0
+        for r in range(len(d.resync)):
+            var j = d.resync[r]
+            if self.rt.shown.nodes[j].kind == GRID:
+                var start = self.grid_from(d, j)
+                self.grid_trim(j, self.widgets[j], start, gone_views[r])
+                self.grid_items(j, self.widgets[j], start, self_addr)
+                continue
+            var name = self.rt.shown.nodes[j].name
+            var look_at = self.look.surface(name) if name != "" and self.objects[j] == 0 else -1  # (a boxed Board child: its box wears it)
+            var insets = self.stack_insets(j, look_at)
+            if not self.relay_in_place(j, d.kept[j], self.widgets[j], gone_views[r], look_at, insets[0], insets[1], self_addr):
+                whole_stacks += 1  # (what it decides from all its children changed: all of them out and back)
+                self.stack_children(j, self.widgets[j], self.rt.shown.nodes[j].kind == VSTACK, look_at, insets[0], insets[1], self_addr)
+        self.relaying = False
+        # A kept stack that became empty, or stopped being empty, in a column: an empty one is as wide as its nothing
+        # (child_fit's weak shrink-to-fit, D-541), one with views isn't (D-10756).
+        for j in d.resync:
+            ref sn = self.rt.shown.nodes[j]
+            var pj = self.parents[j]
+            if (sn.kind != VSTACK and sn.kind != HSTACK) or pj < 0 or self.outers[j] == 0:
+                continue
+            ref pn = self.rt.shown.nodes[pj]
+            if pn.kind != VSTACK or sn.w != 0 or sn.fills or pn.align_items == STRETCH:
+                continue
+            var was_empty = len(self.rt.before.nodes[d.kept[j]].children) == 0
+            var now_empty = len(sn.children) == 0
+            if was_empty and not now_empty:
+                drop_weak_zero(self.outers[j], False)
+            elif now_empty and not was_empty:
+                weak_zero(self.outers[j], False, True)
+        self.prof[PROF_BUILD] += Int(now_ns()) - built_at
+        # Views that went out of the window leave the lists that follow views (they go once this turn is over).
+        var fresh_labels = List[Int]()
+        for k in range(wraps_at, len(self.wraps)):
+            if self.wraps[k] != 0:
+                fresh_labels.append(self.wraps[k])
+        var wraps = List[Int]()
+        var wrap_set = Set[Int]()
+        for k in range(len(self.wraps)):
+            var l = self.wraps[k]
+            if l != 0 and (k >= wraps_at or msg(l, "window") != 0):
+                wraps.append(l)
+                wrap_set.add(l)
+        self.wraps = wraps^
+        var keeps = List[Tuple[Int, Int]]()
+        for c in self.wrap_keeps:
+            if c[0] in wrap_set:
+                keeps.append(c)
+        self.wrap_keeps = keeps^
+        var buttons = List[Tuple[Int, Int, Float64, Float64, Float64]]()
+        var fresh_buttons = List[Tuple[Int, Int, Float64, Float64, Float64]]()
+        for k in range(len(self.wrap_buttons)):
+            if k >= buttons_at:
+                fresh_buttons.append(self.wrap_buttons[k])
+            if k >= buttons_at or msg(self.wrap_buttons[k][0], "window") != 0:
+                buttons.append(self.wrap_buttons[k])
+        self.wrap_buttons = buttons^
+        var tb = List[Int]()
+        var tk = List[Int]()
+        var tcw = List[Int]()
+        var tch = List[Int]()
+        for k in range(len(self.tick_boxes)):
+            if msg(self.tick_boxes[k], "window") != 0:
+                tb.append(self.tick_boxes[k])
+                tk.append(self.tick_k[k])
+                tcw.append(self.tick_cw[k])
+                tch.append(self.tick_ch[k])
+        self.tick_boxes = tb^
+        self.tick_k = tk^
+        self.tick_cw = tcw^
+        self.tick_ch = tch^
+        var dashes = List[Tuple[Int, Int, Int, Int]]()
+        for x in self.dashes:
+            if msg(x[0], "window") != 0:
+                dashes.append(x)
+        self.dashes = dashes^
+        var rounds = List[Tuple[Int, Int]]()
+        for x in self.rounds:
+            if msg(x[0], "window") != 0:
+                rounds.append(x)
+        self.rounds = rounds^
+        self.forget_blanks(False)
+        var table_cells = List[Tuple[Int, Int, Int, Int, Int]]()
+        for k in range(len(self.tcells)):
+            if k >= cells_at or msg(self.tcells[k][1], "window") != 0:
+                table_cells.append(self.tcells[k])
+        var new_cells = len(self.tcells) > cells_at
+        self.tcells = table_cells^
+        # The kept views' small changes (a new size onto the constraints it was built with), then the fits.
+        var rest = List[Patch]()
+        for p in d.patches:
+            if p.op == SET_SIZE:
+                self.set_size(p.node)
+            else:
+                rest.append(p.copy())
+        self.apply_patches(rest)
+        for k in range(n):  # (a kept long list's rows: asked for again, as after patches)
+            if self.rt.shown.nodes[k].kind == LAZYLIST and self.widgets[k] != 0 and d.kept[k] >= 0:
+                _ = msg(self.widgets[k], "reloadData")
+        var fit_at = Int(now_ns())
+        for l in self.unfit:  # (words a patch changed since their fit)
+            if l in wrap_set:
+                fresh_labels.append(l)
+        self.unfit = List[Int]()
+        if new_cells:
+            self.fit_tables()
+        self.fit_wraps_of(fresh_labels, fresh_buttons, False)
+        self.prof[PROF_FIT] += Int(now_ns()) - fit_at
+        self.dash_paths()
+        if canvas_gone or len(self.canvases) > kept_canvases:
+            self.start_frames()
+        if typing != 0 and msg(self.window, "firstResponder") != responder and msg(typing, "window") == self.window:
+            if (msg(typing, "isKindOfClass:", cls("NSTextField")) & 0xFF) != 0:  # (the caret at the end, as after a whole rebuild)
+                _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("focusField:"), typing, Float64(0))
+            else:
+                _ = msg(self.window, "makeFirstResponder:", typing)
+        elif (typing != 0 and msg(typing, "window") != self.window and 0 <= focus_now < n and self.rt.shown.nodes[focus_now].kind == FIELD
+              and self.widgets[focus_now] != 0 and msg(self.widgets[focus_now], "window") == self.window):
+            # (the field being typed in was built again: the keyboard goes to the new one, D-10757)
+            _ = msg(self.target, "performSelector:withObject:afterDelay:", sel("focusField:"), self.widgets[focus_now], Float64(0))
+        self.sync_webviews(self_addr)
+        self.wake()
+        self.last_partial = True
+        if self.partial_trace:
+            var kinds = String("")
+            for j in range(n):
+                if d.kept[j] < 0 and (self.parents[j] < 0 or d.kept[self.parents[j]] >= 0):
+                    kinds += " " + kind_name(self.rt.shown.nodes[j].kind)
+            print("PARTIAL: new" + kinds)
+            print("PARTIAL: " + String(fresh) + " of " + String(n) + " views built, " + String(gone) + " gone, " + String(len(d.resync)) + " stacks laid out again (" + String(whole_stacks) + " all their views) in "
+                  + String(Float64((Int(now_ns()) - t0) // 1000) / 1000.0) + " ms", flush=True)
+        return True
+
+    def grid_from(self, d: Diff, j: Int) -> Int:
+        """Grid node j (new numbering; the diff's kept says its old one): the first item from which its items changed (every
+        item before it kept its place; from it on, items are taken out and added again, kept ones as they are). -1: the
+        columns changed."""
+        ref now = self.rt.shown.nodes[j]
+        ref was = self.rt.before.nodes[d.kept[j]]
+        if was.value != now.value or was.value < 1:
+            return -1
+        var p = 0
+        while p < len(now.children) and p < len(was.children) and d.kept[now.children[p]] == was.children[p]:
+            p += 1
+        return p
+
+    def grid_trim(mut self, j: Int, w: Int, start: Int, gone_views: List[Int]):
+        """Grid node j's items from item `start` on (their views: gone_views, kept ones too) out of their rows, then the
+        rows with nothing left (grid_items puts the items from `start` on after the rest, the kept ones as they are)."""
+        var fitted = self.rt.shown.nodes[j].style == 1
+        var cols = max(self.rt.shown.nodes[j].value, 1)
+        var taken = List[Int]()
+        for v in gone_views:
+            var piece = msg(v, "superview") if fitted else v  # (a fitted grid's item sits in its column's holder)
+            var row = msg(piece, "superview")
+            if piece == 0 or row == 0:
+                continue
+            taken.append(msg(piece, "retain"))
+            _ = msg(row, "removeArrangedSubview:", piece)
+            _ = msg(piece, "removeFromSuperview")
+            if piece != v:  # (the item out of its holder too: a kept one goes into a new one)
+                taken.append(msg(v, "retain"))
+                _ = msg(piece, "removeArrangedSubview:", v)
+                _ = msg(v, "removeFromSuperview")
+        var keep_rows = (start + cols - 1) // cols
+        var rows = msg(w, "arrangedSubviews")
+        var k = msg(rows, "count") - 1
+        while k >= keep_rows:
+            var row = msg(rows, "objectAtIndex:", k)
+            taken.append(msg(row, "retain"))
+            _ = msg(w, "removeArrangedSubview:", row)
+            _ = msg(row, "removeFromSuperview")
+            k -= 1
+        for v in taken:
+            _ = msg(v, "autorelease")
+
+    def own_window(self, kind: Int) -> Bool:
+        """Views shown in a window, menu or layer of their own (a popover, a sheet, an alert, a toast, the menu bar, a
+        context menu): one that comes or goes rebuilds the whole window (update_part)."""
+        return kind == POPOVER or kind == DIALOG or kind == ALERT or kind == TOAST or kind == MENUBAR or kind == MENU
+
+    def pinned_scroll(self, i: Int) -> Int:
+        """Node i's scroll view when it's a pinned Scroll that's built (0: not one)."""
+        if i < len(self.widgets) and i < len(self.rt.shown.nodes) and self.rt.shown.nodes[i].kind == SCROLL and self.rt.shown.nodes[i].value == 1:
+            return self.widgets[i]
+        return 0
+
+    def note_pins(mut self):
+        """Before a change: the pinned Scrolls the person scrolled away from their end (more than 4 pt, GTK's on_pin_moved)
+        stop following it; back at the end they follow again."""
+        var away = List[Int]()
+        for i in self.pinned:
+            var w = self.pinned_scroll(i)
+            if w != 0 and scroll_from_end(w) > 4.0 and i not in away:
+                away.append(i)
+        self.pin_away = away^
+
+    def remap_pins(mut self, d: Diff):
+        """After a rebuild: the Scrolls the person had scrolled away from keep that, by the nodes the diff kept (a full
+        rebuild keeps none: every pinned Scroll follows its end again). The theme switch's rebuild takes it too (review C2:
+        node numbers from before a shape change matched unrelated nodes)."""
+        if d.partial:
+            var away = List[Int]()
+            for j in range(len(d.kept)):
+                if d.kept[j] >= 0 and d.kept[j] in self.pin_away:
+                    away.append(j)
+            self.pin_away = away^
+        else:
+            self.pin_away = List[Int]()
+
     def follow_ends(mut self):
-        """Pinned Scrolls (a log) to their end after a change (its content may have grown). Unlike GTK and the web, it
-        doesn't yet notice the person scrolled up to read (unverified on a Mac)."""
+        """After a change (patches, a rebuild, a new size): each pinned Scroll (a log, a chat's transcript) back at its end,
+        as GTK's on_pin_changed does when its content or size changes, unless the person had scrolled away from it
+        (note_pins). The window is laid out first, once, so the content's new height is known. (It ran before the change
+        once, and a rebuilt Scroll was left at its top: goal 106's Mac race shots showed the transcript's top.)"""
+        var laid = False
         var keep = List[Int]()
         for i in self.pinned:
-            if i < len(self.widgets) and i < len(self.rt.shown.nodes) and self.rt.shown.nodes[i].kind == SCROLL and self.rt.shown.nodes[i].value == 1 and self.widgets[i] != 0:
-                var doc = msg(self.widgets[i], "documentView")
-                if doc != 0:
-                    _ = msg(doc, "layoutSubtreeIfNeeded")
-                    _ = msg(doc, "scrollPoint:", Float64(0), msg[CGRect](doc, "frame").height)  # (the clip counts y from the top)
-                if i not in keep:
-                    keep.append(i)
+            var w = self.pinned_scroll(i)
+            if w == 0 or i in keep:
+                continue
+            keep.append(i)
+            if i in self.pin_away:
+                continue
+            if not laid and self.window != 0:
+                _ = msg(msg(self.window, "contentView"), "layoutSubtreeIfNeeded")
+                laid = True
+            scroll_to_end(w)
         self.pinned = keep^
 
     def copy_if_asked(mut self):
@@ -2356,13 +3033,16 @@ struct AppKitHost[A: App](Movable):
         self.schedule_effects(self_addr)  # (every event comes through here: what it asked for gets its poll)
         self.copy_if_asked()
         self.open_if_asked()
-        self.follow_ends()
+        self.note_pins()  # (followed after the change below: follow_ends)
         if self.window != 0 and self.rt.app.theme().key() != self.theme_key:
             # the theme switched (light/dark, a skin) with or without new views: native views and drawn canvases carry
             # its colours, so the screen is built again (the widgets' views are kept and get the new tokens, D-673)
             self.queue_snapshot(self_addr)
             self.rebuilds += 1
             self.show(self_addr)
+            if d.rebuild:  # (new views on the same tick: the scrolled-away Scrolls by the nodes the diff kept, as below)
+                self.remap_pins(d)
+            self.follow_ends()
             return
         if d.rebuild or len(d.patches) > 0:
             self.queue_snapshot(self_addr)
@@ -2370,23 +3050,69 @@ struct AppKitHost[A: App](Movable):
             self.resized_in_place += 1
         elif d.rebuild:
             self.rebuilds += 1
-            self.show(self_addr)
+            var shown_at = Int(now_ns())
+            if self.update_part(d, self_addr):  # (only what changed, D-10716; else the whole window)
+                self.partials += 1
+                self.prof[PROF_PARTIALS] += 1
+            else:
+                self.show(self_addr)
+            self.prof[PROF_SHOW] += Int(now_ns()) - shown_at
+            self.prof[PROF_REBUILDS] += 1
+            self.remap_pins(d)
+            self.follow_ends()
             return
-        for p in d.patches:
+        var patched_at = Int(now_ns())
+        self.prof[PROF_PATCHES] += len(d.patches)
+        self.apply_patches(d.patches)
+        self.refit_grown()
+        # Ask for the visible rows of every long list again: row text isn't part of the view.
+        for k in range(len(self.rt.shown.nodes)):
+            if self.rt.shown.nodes[k].kind == LAZYLIST and self.widgets[k] != 0:
+                _ = msg(self.widgets[k], "reloadData")
+        self.sync_webviews(self_addr)
+        self.wake()
+        self.prof[PROF_PATCH] += Int(now_ns()) - patched_at
+        if len(d.patches) > 0 or d.rebuild:
+            self.follow_ends()
+
+    def apply_patches(mut self, patches: List[Patch]):
+        """The diff's small changes onto the views (node numbers of the new screen). SET_SIZE is resize_in_place's (and
+        update_part's); SET_MSG needs nothing: events look the message up in rt.shown."""
+        for p in patches:
             var w = self.widgets[p.node]
             var kind = self.rt.shown.nodes[p.node].kind
             if kind == WEBCOMP:  # (new props: sync_webviews hands them to its page)
                 continue
-            if p.op == SET_TEXT and kind != TEXTAREA and kind != DATE and kind != NAVBAR:
-                if kind == TEXT:  # (in the words' own attributes: the look's line height, letter spacing)
+            if p.op == SET_TEXT and kind == ICON:  # (its new picture, as GTK's goal 81 fix: setTitle: on its NSImageView threw, and the rest of the turn never ran: pnote's New map hung its run, D-10733)
+                if w != 0 and self.rt.shown.nodes[p.node].text != "app-logo":
+                    var drawing = svg_icon(p.text, Float64(self.rt.shown.nodes[p.node].size)) if self.rt.shown.nodes[p.node].size > 0 else 0
+                    _ = msg(w, "setImage:", drawing if drawing != 0 else msg(cls("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", ns_string(sf_symbol(p.text)), 0))
+            elif p.op == SET_TEXT and kind != TEXTAREA and kind != DATE and kind != NAVBAR:
+                if kind == PARAGRAPH:  # styled runs in place (no widget rebuild on streamed markdown chunks)
+                    _ = msg(w, "setAttributedStringValue:", self.paragraph_string(p.node))
+                    if w not in self.unfit:
+                        self.unfit.append(w)
+                elif kind == TEXT:  # (in the words' own attributes: the look's line height, letter spacing)
                     var had = msg(w, "attributedStringValue")
-                    if had != 0 and msg(had, "length") > 0:
+                    var blank = self.blank_of(w) if had == 0 or msg(had, "length") == 0 else 0
+                    if blank != 0:  # (built with no words: the attributes it was built with, its line height and letter spacing, D-10732;
+                        var now = msg(msg(blank, "mutableCopy"), "autorelease")  # its font and ink as they ended up, a tone set after them, D-10750)
+                        if msg(w, "font") != 0:  # (nil into a dictionary throws)
+                            _ = msg(now, "setObject:forKey:", msg(w, "font"), ns_string("NSFont"))
+                        if msg(w, "textColor") != 0:
+                            _ = msg(now, "setObject:forKey:", msg(w, "textColor"), ns_string("NSColor"))
+                        var first = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(self.label_text(p.node, p.text)), now)
+                        _ = msg(w, "setAttributedStringValue:", first)
+                        _ = msg(first, "release")
+                    elif had != 0 and msg(had, "length") > 0:
                         var attrs = msg(had, "attributesAtIndex:effectiveRange:", 0, 0)
                         var words = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(self.label_text(p.node, p.text)), attrs)
                         self.set_label(w, had, words)
-                        _ = msg(words, "release")  # (the field keeps its own copy: one leaked a string per change, e.g. a zoom label's every frame)
+                        _ = msg(words, "release")
                     else:
                         _ = msg(w, "setStringValue:", ns_string(self.label_text(p.node, p.text)))
+                    if w not in self.unfit:  # (its fit, if it wraps, is redone: refit_grown, or the next partial rebuild; an empty label's too: told
+                        self.unfit.append(w)  # its no words' 4 pt, "Updated just now" stood a letter wide, D-10731)
                 elif kind == FIELD:
                     if from_ns(msg(w, "stringValue")) != p.text:  # don't fight the typist
                         _ = msg(w, "setStringValue:", ns_string(p.text))
@@ -2396,9 +3122,10 @@ struct AppKitHost[A: App](Movable):
                         var attrs = msg(had, "attributesAtIndex:effectiveRange:", msg(had, "length") - 1, 0)  # (its words' own, not an icon gap's joiner, D-561)
                         var role = self.look.surface(self.rt.shown.nodes[p.node].name) if self.rt.shown.nodes[p.node].name != "" and from_ns(msg(had, "string")).startswith(ICON_GAP_MARK) else -1
                         _ = msg(w, "setAttributedTitle:", self.icon_spaced(w, msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(p.text), attrs), role))
-                    else:
+                    elif w != 0 and msg[Int8](w, "respondsToSelector:", sel("setTitle:")) != 0:  # (a view with no title: an exception here ended the turn, D-10733)
                         _ = msg(w, "setTitle:", ns_string(p.text))
-            elif p.op == SET_VALUE:
+            elif p.op == SET_VALUE and (kind == TOGGLE or kind == DROPDOWN or kind == SLIDER or kind == PROGRESS):
+                # (only these: a bare SET_VALUE here kept Segmented, Tabs and Radio below from ever being updated, review S3)
                 if kind == TOGGLE:
                     _ = msg(w, "setState:", p.number)
                     for q in range(len(self.tick_boxes)):  # (a drawn tick box: its fill and tick again)
@@ -2439,12 +3166,6 @@ struct AppKitHost[A: App](Movable):
                 else:
                     _ = msg(w, "setFrame:", Float64(moved.x), Float64(moved.y), Float64(moved.w), Float64(moved.h))
             # SET_MSG needs nothing: events look the message up in rt.shown.
-        # Ask for the visible rows of every long list again: row text isn't part of the view.
-        for k in range(len(self.rt.shown.nodes)):
-            if self.rt.shown.nodes[k].kind == LAZYLIST and self.widgets[k] != 0:
-                _ = msg(self.widgets[k], "reloadData")
-        self.sync_webviews(self_addr)
-        self.wake()
 
     def attach_toast(self):
         """The toast floats over the window's content, near its bottom. Attached once the new screen is the content: built
@@ -2548,7 +3269,10 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(attrs, "setObject:forKey:", msg(cls("NSNumber"), "numberWithDouble:", kern), ns_string("NSKern"))
             var piece = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(css_breaks(r.text)), attrs)
             _ = msg(out, "appendAttributedString:", piece)
-        return out
+            _ = msg(piece, "release")
+            _ = msg(attrs, "release")
+        _ = msg(para, "release")
+        return msg(out, "autorelease")
 
     def set_label(mut self, w: Int, had: Int, words: Int):
         """Label w shows `words` (it showed `had`). When the new words take the same room (their one-line size, rounded
@@ -2741,31 +3465,165 @@ struct AppKitHost[A: App](Movable):
                            Float64(d[2]), Float64(d[2]))
             _ = msg(d[1], "setPath:", msg(path, "CGPath"))
 
+    def place_now(self, d: Diff, new_of_old: List[Int], o: Int) -> Int:
+        """(D-10765) The node at old node o's place in the new tree when o itself was built again: up from o to its nearest
+        kept ancestor, across from the kept sibling before it (nodes put in or taken out above move it) among the new
+        siblings up to the next kept one, then down the same children to a node of o's kind (the one as many rebuilt
+        siblings on as o was first). -1 when there's no such place."""
+        ref before = self.rt.before.nodes
+        ref shown = self.rt.shown.nodes
+        var path = List[Int]()  # (the child indices below the first rebuilt ancestor, deepest first)
+        var cur = o
+        var par = -1
+        var at = -1
+        while True:
+            par = -1
+            for q in range(len(before)):
+                for k in range(len(before[q].children)):
+                    if before[q].children[k] == cur:
+                        par = q
+                        at = k
+            if par < 0:
+                return -1
+            if new_of_old[par] >= 0:
+                break
+            path.append(at)
+            cur = par
+        ref old_kids = before[par].children
+        var skipped = 0  # (rebuilt siblings between the kept one before it and it)
+        var k = at - 1
+        while k >= 0 and new_of_old[old_kids[k]] < 0:
+            skipped += 1
+            k -= 1
+        ref new_kids = shown[new_of_old[par]].children
+        var start = 0
+        if k >= 0:
+            start = -1
+            for q in range(len(new_kids)):
+                if new_kids[q] == new_of_old[old_kids[k]]:
+                    start = q + 1
+            if start < 0:
+                return -1
+        var end = start
+        while end < len(new_kids) and d.kept[new_kids[end]] < 0:
+            end += 1
+        var tries = List[Int]()  # (new siblings between the kept ones: o's own count on first, then the rest in order)
+        if start + skipped < end:
+            tries.append(start + skipped)
+        for c in range(start, end):
+            if c != start + skipped:
+                tries.append(c)
+        for c in tries:
+            var now = new_kids[c]
+            var q = len(path) - 1
+            while q >= 0 and path[q] < len(shown[now].children):
+                now = shown[now].children[path[q]]
+                q -= 1
+            if q < 0 and shown[now].kind == before[o].kind:
+                return now
+        return -1
+
+    def keep_blank(mut self, w: Int, shown: String, attrs: Int):
+        """(D-10732) A label built with no words keeps its words' attributes (retained) for its first words: an empty
+        attributed string keeps none, so a patch gave them the plain font (a streamed card's name stood 20 pt high, not 21)."""
+        if shown != "":
+            return
+        for k in range(len(self.blank_attrs)):  # (one entry a label: a later call has the fuller attributes, a role's letter
+            if self.blank_attrs[k][0] == w:  # spacing first, then its line height and tone, D-10750)
+                _ = msg(self.blank_attrs[k][1], "release")
+                self.blank_attrs[k] = (w, msg(attrs, "retain"))
+                return
+        self.blank_attrs.append((msg(w, "retain"), msg(attrs, "retain")))  # (the label retained too while it's listed: one in a popover goes when the popover does)
+
+    def blank_of(mut self, w: Int) -> Int:
+        """Label w's kept attributes (autoreleased, no longer kept) if it was built with no words, else 0."""
+        for k in range(len(self.blank_attrs)):
+            if self.blank_attrs[k][0] == w:
+                var b = self.blank_attrs.pop(k)
+                _ = msg(b[0], "autorelease")
+                return msg(b[1], "autorelease")
+        return 0
+
+    def forget_blanks(mut self, every: Bool):
+        """Lets the kept attributes of labels go: every one (a whole rebuild), else those whose label left the window."""
+        var keep = List[Tuple[Int, Int]]()
+        for b in self.blank_attrs:
+            if not every and msg(b[0], "window") != 0:
+                keep.append(b)
+            else:
+                _ = msg(b[0], "autorelease")  # (autorelease: a whole rebuild may be running inside one of its views' actions)
+                _ = msg(b[1], "release")
+        self.blank_attrs = keep^
+
+    def refit_grown(mut self):
+        """(D-10731) Words a patch changed in a turn with no rebuild: a wrapping label told the width of its old line (or of
+        no words: 4 pt) would wrap its new, longer line at that width until a rebuild refits it (none may come: the stream's
+        last words); one whose new line is wider than it was told is fitted now. One a keep holds to its room already wraps
+        there, and shorter words fit inside the old width: those wait for the next partial rebuild (unfit)."""
+        if len(self.unfit) == 0 or self.window == 0:
+            return
+        var held = Set[Int]()
+        for c in self.wrap_keeps:
+            held.add(c[0])
+        var wrapping = Set[Int]()
+        for l in self.wraps:
+            wrapping.add(l)
+        var grown = List[Int]()
+        var rest = List[Int]()
+        for l in self.unfit:
+            if l not in wrapping:  # (a label that doesn't wrap has no fit to redo: it leaves the list, D-10758)
+                continue
+            if l not in held:
+                var said = msg(l, "attributedStringValue")
+                var line = msg[CGPoint](said, "size").x if said != 0 else 0.0
+                if line > msg[Float64](l, "preferredMaxLayoutWidth") + 1:
+                    grown.append(l)
+                    continue
+            rest.append(l)
+        self.unfit = rest^
+        if len(grown) == 0:
+            return
+        var fit_at = Int(now_ns())
+        self.fit_wraps_of(grown, List[Tuple[Int, Int, Float64, Float64, Float64]](), False)
+        self.prof[PROF_FIT] += Int(now_ns()) - fit_at
+
     def fit_wraps(mut self):
         """Each column label wraps at the width the layout gave it: an NSTextField only wraps at a width it's told, so
         lay out, tell each label its width, lay out again (a long inspector line ran past the panel, GitHub's Mac)."""
-        if (len(self.wraps) == 0 and len(self.wrap_buttons) == 0) or self.window == 0:
+        self.unfit = List[Int]()
+        self.fit_wraps_of(self.wraps.copy(), self.wrap_buttons.copy(), True)
+
+    def fit_wraps_of(mut self, labels: List[Int], buttons: List[Tuple[Int, Int, Float64, Float64, Float64]], every: Bool):
+        """fit_wraps for these labels and wrapping buttons (every: all of them; else a partial rebuild's new ones and the
+        ones whose words changed, D-10716: the others keep their fit)."""
+        if (len(labels) == 0 and len(buttons) == 0) or self.window == 0:
             return
         var content = msg(self.window, "contentView")
-        if len(self.wrap_buttons) > 0:  # (a wrapping button as high as the lines its width needs, D-537)
+        if len(buttons) > 0:  # (a wrapping button as high as the lines its width needs, D-537)
             _ = msg(content, "layoutSubtreeIfNeeded")
-            for wb in self.wrap_buttons:
+            for wb in buttons:
                 var bw = msg[CGRect](wb[0], "frame").width - wb[4]
                 if bw <= 0 or wb[2] <= 0:
                     continue
                 var r = msg[CGRect](msg(wb[0], "attributedTitle"), "boundingRectWithSize:options:", bw, Float64(100000), 1)  # NSStringDrawingUsesLineFragmentOrigin
                 var lines = max(Int(r.height / wb[2] + 0.5), 1)
                 _ = msg(wb[1], "setConstant:", Float64(Int(Float64(lines) * wb[2] + 0.5)) + wb[3])
-            if len(self.wraps) == 0:
+            if len(labels) == 0:
                 _ = msg(content, "layoutSubtreeIfNeeded")
                 return
         var here = List[Int]()  # (a popover's or a sheet's labels are in their own window: show_popover sets theirs)
-        for l in self.wraps:
-            if (msg(l, "isDescendantOf:", content) & 0xFF) != 0:
+        var refit = Set[Int]()
+        for l in labels:
+            if l != 0 and (msg(l, "isDescendantOf:", content) & 0xFF) != 0 and l not in refit:
                 here.append(l)
+                refit.add(l)
+        var others = List[Tuple[Int, Int]]()
         for c in self.wrap_keeps:
-            _ = msg(c, "setActive:", 0)
-        self.wrap_keeps = List[Int]()
+            if every or c[0] in refit:
+                _ = msg(c[1], "setActive:", 0)
+            else:
+                others.append(c)
+        self.wrap_keeps = others^
         for l in here:  # one line again, the width the layout allows now: 0 meant "the frame's width" to AppKit, and inside
             _ = msg(l, "setPreferredMaxLayoutWidth:", Float64(100000))  # a scroll view that frame started tiny, so the column shrank to 117 pt (the Report's inspector, 2026-10-24)
         _ = msg(content, "layoutSubtreeIfNeeded")
@@ -2780,7 +3638,7 @@ struct AppKitHost[A: App](Movable):
                 var keep = msg(msg(l, "widthAnchor"), "constraintGreaterThanOrEqualToConstant:", room)
                 _ = msg(keep, "setPriority:", Float32(252))
                 _ = msg(keep, "setActive:", 1)
-                self.wrap_keeps.append(keep)
+                self.wrap_keeps.append((l, keep))
         _ = msg(content, "layoutSubtreeIfNeeded")
 
     def resize_in_place(mut self, d: Diff) -> Bool:
@@ -2793,28 +3651,33 @@ struct AppKitHost[A: App](Movable):
             if d.kept[k] != k:
                 return False
         for p in d.patches:
-            if p.op != SET_SIZE:
-                continue
-            ref n = self.rt.shown.nodes[p.node]
-            var was = self.sized[p.node]
-            if n.min_w != was[2] or n.max_w != was[3] or (n.w != was[0] and self.size_w[p.node] == 0) or (n.h != was[1] and self.size_h[p.node] == 0):
+            if p.op == SET_SIZE and not self.size_fits(p.node, p.node):
                 return False  # a size it wasn't built with (or none to change): rebuild
-            if n.w == 0 or n.h == 0:
-                if (n.w == 0 and was[0] != 0) or (n.h == 0 and was[1] != 0):
-                    return False
         for p in d.patches:
-            if p.op != SET_SIZE:
-                continue
-            ref n = self.rt.shown.nodes[p.node]
-            var inset = self.box_inset(p.node, n.name) if p.node < len(self.objects) and self.objects[p.node] != 0 else (0, 0)
-            if n.w != self.sized[p.node][0]:
-                _ = msg(self.size_w[p.node], "setConstant:", Float64(n.w - inset[0]))
-            if n.h != self.sized[p.node][1]:
-                _ = msg(self.size_h[p.node], "setConstant:", Float64(n.h - inset[1]))
-            if p.node < len(self.objects) and self.objects[p.node] != 0:  # (a boxed object resized: its box too, as SET_PLACE does)
-                _ = msg(self.objects[p.node], "setFrame:", Float64(n.x), Float64(n.y), Float64(n.w), Float64(n.h))
-            self.sized[p.node] = (n.w, n.h, n.min_w, n.max_w)
+            if p.op == SET_SIZE:
+                self.set_size(p.node)
         return True
+
+    def size_fits(self, node: Int, o: Int) -> Bool:
+        """Node `node`'s new size (in the shown view) goes onto the size constraints its view was built with (as old node o):
+        no new minimum or maximum, a fixed width or height it had (to change) and still has."""
+        ref n = self.rt.shown.nodes[node]
+        var was = self.sized[o]
+        if n.min_w != was[2] or n.max_w != was[3] or (n.w != was[0] and self.size_w[o] == 0) or (n.h != was[1] and self.size_h[o] == 0):
+            return False
+        return not ((n.w == 0 and was[0] != 0) or (n.h == 0 and was[1] != 0))
+
+    def set_size(mut self, node: Int):
+        """Node `node`'s view takes its new width and height (size_fits said it can)."""
+        ref n = self.rt.shown.nodes[node]
+        var inset = self.box_inset(node, n.name) if node < len(self.objects) and self.objects[node] != 0 else (0, 0)
+        if n.w != self.sized[node][0]:
+            _ = msg(self.size_w[node], "setConstant:", Float64(n.w - inset[0]))
+        if n.h != self.sized[node][1]:
+            _ = msg(self.size_h[node], "setConstant:", Float64(n.h - inset[1]))
+        if node < len(self.objects) and self.objects[node] != 0:  # (a boxed object resized: its box too, as SET_PLACE does)
+            _ = msg(self.objects[node], "setFrame:", Float64(n.x), Float64(n.y), Float64(n.w), Float64(n.h))
+        self.sized[node] = (n.w, n.h, n.min_w, n.max_w)
 
     # ---------- the Mac report (Debug menu) ----------
 
@@ -2903,6 +3766,60 @@ struct AppKitHost[A: App](Movable):
         for k in range(min(len(problems), 12)):
             self.report.note("  " + problems[k])
         self.report.cause = "change"
+
+    def node_box(self, i: Int) -> Tuple[Bool, CGRect]:
+        """Where node i's view is in the window, in points from the top left (as dump_views measures it: a field's box, a
+        label's own words without AppKit's 2 pt each side); False when it has no view."""
+        var w = self.widgets[i] if i < len(self.widgets) else 0
+        if i < len(self.shells) and self.shells[i] != 0:
+            w = self.shells[i]
+        if w == 0 or (msg(w, "isKindOfClass:", cls("NSView")) & 0xFF) == 0:
+            return (False, CGRect(0, 0, 0, 0))
+        var cb = msg[CGRect](msg(self.window, "contentView"), "bounds")
+        var b = msg[CGRect](w, "bounds")
+        var r = msg[CGRect](w, "convertRect:toView:", b.x, b.y, b.width, b.height, 0)
+        ref n = self.rt.shown.nodes[i]
+        if (n.kind == TEXT or n.kind == PARAGRAPH) and (i >= len(self.shells) or self.shells[i] == 0):
+            var inset = msg[CGRect](w, "alignmentRectInsets")
+            r.x += inset.y
+            r.width -= inset.y + inset.height
+        return (True, CGRect(r.x, cb.height - (r.y + r.height), r.width, r.height))
+
+    def print_tags(self, prefix: String):
+        """`TAG: <tag> x,y wxh` for every tagged view whose tag starts with prefix (the tags: step)."""
+        _ = msg(msg(self.window, "contentView"), "layoutSubtreeIfNeeded")
+        for k in range(len(self.rt.shown.nodes)):
+            var name = self.rt.shown.nodes[k].name
+            if name == "" or not name.startswith(prefix):
+                continue
+            var box = self.node_box(k)
+            if not box[0]:
+                continue
+            var r = box[1].copy()
+            print("TAG: " + name + " " + pts(r.x) + "," + pts(r.y) + " " + pts(r.width) + "x" + pts(r.height), flush=True)
+
+    def print_words(self, tag: String):
+        """`WORDS: TAG = a | b`: the words of every text inside the first view tagged TAG, in reading order (the words: step)."""
+        var top = -1
+        for k in range(len(self.rt.shown.nodes)):
+            if top < 0 and self.rt.shown.nodes[k].name == tag:
+                top = k
+        if top < 0:
+            print("TEST: nothing tagged " + tag, flush=True)
+            return
+        var said = String("")
+        var stack = List[Int]()
+        stack.append(top)
+        while len(stack) > 0:
+            var k = stack.pop()
+            ref n = self.rt.shown.nodes[k]
+            if (n.kind == TEXT or n.kind == PARAGRAPH) and k < len(self.widgets) and self.widgets[k] != 0:
+                var shown = plain_words(from_ns(msg(self.widgets[k], "stringValue")))
+                if shown != "":
+                    said += (" | " if said != "" else "") + shown
+            for c in range(len(n.children) - 1, -1, -1):  # (first child on top: the views in reading order)
+                stack.append(n.children[c])
+        print("WORDS: " + tag + " = " + said, flush=True)
 
     def dump_views(self, mut problems: List[String]) -> String:
         """Every node of the screen, indented as the view tree: its kind, text, what it asked for and where AppKit put it."""
@@ -3028,6 +3945,41 @@ struct AppKitHost[A: App](Movable):
             out += "\n" + webview_report(self.webviews)
         return out^
 
+    def hold_size(mut self):
+        """The window's new content view held at the window's content size (HOLD_SIZE). AppKit lets any constraint above
+        NSLayoutPriorityWindowSizeStayPut (500) resize a window, and a stack hugs its views along its axis at 750 (hug()):
+        a row stretched across the window (root width == the page's clip == the window, required) pulled the window in to
+        its own views, 1,100 pt to 771 at the first layout and to 435 when agentchat's reply came (goal 106's Mac race,
+        agent A's C2 shots). GTK's window keeps the size it was given or dragged to, and only a minimum grows it: so here.
+        Its constants follow every resize (follow_size, from windowDidResize:); a drag relaxes them (live_resize)."""
+        var content = msg(self.window, "contentView")
+        if content == 0:
+            return
+        var b = msg[CGRect](content, "bounds")
+        self.hold_w = msg(msg(content, "widthAnchor"), "constraintEqualToConstant:", b.width)
+        self.hold_h = msg(msg(content, "heightAnchor"), "constraintEqualToConstant:", b.height)
+        for c in [self.hold_w, self.hold_h]:
+            _ = msg(c, "setPriority:", HOLD_LIVE if self.live_resize else HOLD_SIZE)
+            _ = msg(c, "setActive:", 1)
+
+    def follow_size(mut self):
+        """The holds take the window's content size now (windowDidResize:, sent from inside the resize, before the next
+        layout pass reads them: a test's resize:, the zoom button, a window fitted to its screen, the end of a drag)."""
+        if self.hold_w == 0 or self.window == 0:
+            return
+        var b = msg[CGRect](msg(self.window, "contentView"), "bounds")
+        _ = msg(self.hold_w, "setConstant:", b.width)
+        _ = msg(self.hold_h, "setConstant:", b.height)
+
+    def live_resizing(mut self, on: Bool):
+        """A drag of the window's edge began or ended: the holds step under AppKit's drag (510), then hold the new size."""
+        self.live_resize = on
+        if not on:
+            self.follow_size()
+        if self.hold_w != 0:
+            for c in [self.hold_w, self.hold_h]:
+                _ = msg(c, "setPriority:", HOLD_LIVE if on else HOLD_SIZE)
+
     def queue_resize(mut self, self_addr: Int):
         """The window says its size changed, often from inside AppKit's own layout pass: the app lays out to the new
         size on the next run-loop turn. Rebuilding there replaced the menu bar mid-layout, and macOS 26 aborts on that
@@ -3050,7 +4002,7 @@ struct AppKitHost[A: App](Movable):
         var in_place = self.resized_in_place
         var d = self.rt.resize(w, h)
         self.apply(d, self_addr)
-        if not d.rebuild or self.resized_in_place > in_place:  # (a whole rebuild fitted them already)
+        if not d.rebuild or self.resized_in_place > in_place or self.last_partial:  # (a whole rebuild fitted them already; a partial one only its new views)
             self.fit_tables()
             self.fit_wraps()
         self.dash_paths()
@@ -3081,6 +4033,8 @@ struct AppKitHost[A: App](Movable):
 
     def canvas_send(mut self, node: Int, kind: Int, x: Float64, y: Float64, dx: Float64, dy: Float64, zoom: Float64, self_addr: Int,
                     pressure: Float64 = 0):
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return  # (its node went)
         if self.report.on and kind != PAN and kind != ZOOM and kind != WHEEL:
             self.report.cause = "canvas " + gesture_name(kind)
             self.report.note("event: canvas node " + String(node) + " " + gesture_name(kind) + " at " + pts(x) + ", " + pts(y))
@@ -3094,6 +4048,8 @@ struct AppKitHost[A: App](Movable):
     def queue_pan(mut self, node: Int, x: Float64, y: Float64, dx: Float64, dy: Float64, pressure: Float64):
         """A drag's point: kept until the next frame, where the app gets every one of them and the screen is worked out once
         (Runtime.queue_pan, D-8063). Anything else that happens comes after them."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return
         self.gpu_input(node)
         self.rt.queue_pan(node, PanPoint(x, y, dx, dy, pressure))
         self.wake()
@@ -3117,6 +4073,8 @@ struct AppKitHost[A: App](Movable):
 
     def ime_preedit(mut self, node: Int, text: String, self_addr: Int):
         """The composition on canvas `node` is now `text` ("": over): IME_PREEDIT with the caret, as GTK's preedit."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return  # (a late call from a canvas a rebuild took out: what's composed elsewhere stays, D-10767)
         self.ime_text = text
         self.ime_node = node if text != "" else -1
         var r = self.ime_caret(node)
@@ -3127,6 +4085,8 @@ struct AppKitHost[A: App](Movable):
 
     def ime_commit(mut self, node: Int, text: String, self_addr: Int):
         """Text the input method committed on canvas `node`: IME_COMMIT, and the composition is over."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return  # (as ime_preedit, D-10767)
         var had = self.ime_text != ""
         self.ime_text = ""
         self.ime_node = -1
@@ -3140,6 +4100,8 @@ struct AppKitHost[A: App](Movable):
 
     def canvas_key(mut self, node: Int, name: String, mods: Int, self_addr: Int):
         """A KEY on canvas node `node` (keyDown, and the test steps that stand for it)."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return
         self.gpu_input(node)
         if self.rt.trace:
             print("TRACE: event key " + name + " 0 nodes " + String(len(self.rt.shown.nodes)), flush=True)
@@ -3910,6 +4872,8 @@ struct AppKitHost[A: App](Movable):
 
     def send(mut self, node: Int, second: Bool, text: String, number: Int, self_addr: Int):
         """A control changed: build the event, run update(), patch the controls."""
+        if node < 0 or node >= len(self.rt.shown.nodes):
+            return  # (its node went: a view left over from an older screen)
         ref n = self.rt.shown.nodes[node]
         var message = n.msg2 if second else n.msg
         if message == 0:
@@ -4084,9 +5048,48 @@ def gesture_name(kind: Int) -> String:
     return "gesture" + String(kind)
 
 
-def hug(view: Int, priority: Float32, vertical: Bool):
+def has_weak_zero(view: Int, vertical: Bool) -> Bool:
+    """Whether view already holds a weak shrink-to-fit of its own (its height, or width, equal to 0 at 251: hug's and
+    stack_children's): a kept view put back into its stack by a partial rebuild keeps the constraints on itself, so
+    they aren't added twice (D-10716)."""
+    var attr = 8 if vertical else 7  # NSLayoutAttributeHeight / NSLayoutAttributeWidth
+    var cs = msg(view, "constraints")
+    for j in range(msg(cs, "count")):
+        var c = msg(cs, "objectAtIndex:", j)
+        if (msg(c, "firstItem") == view and msg(c, "secondItem") == 0 and msg(c, "firstAttribute") == attr
+                and msg[Float32](c, "priority") == Float32(251) and msg[Float64](c, "constant") == 0):
+            return True
+    return False
+
+
+def drop_weak_zero(view: Int, vertical: Bool):
+    """(D-10756) Takes view's weak shrink-to-fit (has_weak_zero's) off: a kept empty stack that gained views."""
+    var attr = 8 if vertical else 7
+    var cs = msg(view, "constraints")
+    var off = List[Int]()
+    for j in range(msg(cs, "count")):
+        var c = msg(cs, "objectAtIndex:", j)
+        if (msg(c, "firstItem") == view and msg(c, "secondItem") == 0 and msg(c, "firstAttribute") == attr
+                and msg[Float32](c, "priority") == Float32(251) and msg[Float64](c, "constant") == 0):
+            off.append(c)
+    for c in off:
+        _ = msg(c, "setActive:", 0)
+
+
+def weak_zero(view: Int, vertical: Bool, again: Bool):
+    """View's own height (vertical) or width equal to 0 at 251: a shrink-to-fit over a Spacer's 1 and a column's 250
+    pins, under a label's 750 resistance. again: a kept view being put back (update_part), which may hold it already."""
+    if again and has_weak_zero(view, vertical):
+        return
+    var fit = msg(msg(view, "heightAnchor" if vertical else "widthAnchor"), "constraintEqualToConstant:", Float64(0))
+    _ = msg(fit, "setPriority:", Float32(251))
+    _ = msg(fit, "setActive:", 1)
+
+
+def hug(view: Int, priority: Float32, vertical: Bool, again: Bool = False):
     """How firmly a view keeps its own size along a stack; a stack view (a padded leaf's wrapper too) hugs its views
-    by a priority of its own."""
+    by a priority of its own. again: a kept view put back into its stack (update_part): the constraints it holds on
+    itself from the first time aren't added twice."""
     var orientation = 1 if vertical else 0
     _ = msg(view, "setContentHuggingPriority:forOrientation:", priority, orientation)
     if msg[Int8](view, "respondsToSelector:", sel("setHuggingPriority:forOrientation:")) != 0:
@@ -4095,20 +5098,16 @@ def hug(view: Int, priority: Float32, vertical: Bool):
             if priority > Float32(250):  # and keeps its own length by a weak shrink-to-fit: a stack has no intrinsic size, so
                 # a row's fill distribution gave the console's crumbs (82 pt of words) the bar's free 650 pt and its Spacer
                 # none (D-513); 251: over a Spacer's 1, under a label's 750 resistance
-                var along = msg(msg(view, "heightAnchor" if vertical else "widthAnchor"), "constraintEqualToConstant:", Float64(0))
-                _ = msg(along, "setPriority:", Float32(251))
-                _ = msg(along, "setActive:", 1)
+                weak_zero(view, vertical, again)
         else:
             # across its axis a stack's hugging pins every view's two edges to its own (NSStackView.Edge.Min, at that
             # priority): above a view's own resistance it stands each view as tall as the tallest (the console's app bar
             # at 750 stood brand, crumbs and the beacon slot 60 high: run 40299704650's constraint dump). So across, it
             # pulls at most 250 and keeps its own size by a weak shrink-to-fit instead, just above that pull (D-507)
             _ = msg(view, "setHuggingPriority:forOrientation:", min(priority, Float32(250)), orientation)
-            if priority > Float32(250):
+            if priority > Float32(250) and not (again and has_weak_zero(view, vertical)):  # (put back: it has them all)
                 var side = "heightAnchor" if vertical else "widthAnchor"
-                var fit = msg(msg(view, side), "constraintEqualToConstant:", Float64(0))
-                _ = msg(fit, "setPriority:", Float32(251))
-                _ = msg(fit, "setActive:", 1)
+                weak_zero(view, vertical, False)
                 # its insets hold across, required (they were the Edge.Min pins' only: a padded chip lost its padding)
                 var ins = msg[CGRect](view, "edgeInsets")  # (top, left, bottom, right)
                 var pad = (ins.x + ins.width) if vertical else (ins.y + ins.height)
@@ -4118,8 +5117,8 @@ def hug(view: Int, priority: Float32, vertical: Bool):
                     _ = msg(msg(msg(view, side), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, side), pad), "setActive:", 1)
 
 
-def hold_insets(stack: Int, priority: Float32 = Float32(1000)):
-    """A stack's edge insets across its axis, required: NSStackView keeps them only by its hugging's Edge.Min pins (250
+def hold_insets(stack: Int, priority: Float32 = Float32(999)):
+    """A stack's edge insets across its axis (priority 999 by default, above HOLD_SIZE=990 and hugging/resistance; avoids Cassowary required-constraint pivots): NSStackView keeps them only by its hugging's Edge.Min pins (250
     across), so any weak shrink above that, an ancestor's, took a padded cell's padding away (run 40308229281: a dense
     table's head row 22 high for 38, D-515)."""
     var ins = msg[CGRect](stack, "edgeInsets")  # (top, left, bottom, right)
@@ -4127,14 +5126,18 @@ def hold_insets(stack: Int, priority: Float32 = Float32(1000)):
     var pad = (ins.y + ins.height) if vertical_stack else (ins.x + ins.width)
     if pad <= 0:
         return
-    var side = "widthAnchor" if vertical_stack else "heightAnchor"
     var views = msg(stack, "arrangedSubviews")
     for j in range(msg(views, "count")):
-        var v = msg(views, "objectAtIndex:", j)
-        var held = msg(msg(stack, side), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, side), pad)
-        if priority < 1000:  # (a row given its own height lets a taller view stand out of it, as the web's overflow, D-559)
-            _ = msg(held, "setPriority:", priority)
-        _ = msg(held, "setActive:", 1)
+        hold_inset(stack, msg(views, "objectAtIndex:", j), vertical_stack, pad, priority)
+
+
+def hold_inset(stack: Int, v: Int, vertical_stack: Bool, pad: Float64, priority: Float32):
+    """hold_insets for one of the stack's views (a partial rebuild's new one, relay_in_place)."""
+    var side = "widthAnchor" if vertical_stack else "heightAnchor"
+    var held = msg(msg(stack, side), "constraintGreaterThanOrEqualToAnchor:constant:", msg(v, side), pad)
+    # (cap at 999: strictly above HOLD_SIZE=990 and hugging/resistance, avoids Cassowary required-constraint pivots)
+    _ = msg(held, "setPriority:", Float32(999) if priority >= 1000 else priority)
+    _ = msg(held, "setActive:", 1)
 
 
 def flexible_spacer(vertical: Bool) -> Int:
@@ -4163,8 +5166,47 @@ def on_focus_field(target: Int, cmd: Int, field: Int) abi("C"):
 
 
 def from_tag(control: Int) -> Tuple[Int, Int]:
+    """A view's tag as (host address, node id): the id, not the node (node_tag says which node it is now)."""
     var tag = msg(control, "tag")
     return (tag >> NODE_BITS, tag & ((1 << NODE_BITS) - 1))
+
+
+def node_of[A: App](tag: Int) -> Tuple[Int, Int]:
+    """A tag (tag_for) as (host address, the node its id names on the screen now): a partial rebuild renumbers the nodes,
+    and a kept view keeps its tag, so the tag carries the node's id (AppKitHost.ids). NO_NODE: its node went."""
+    var addr = tag >> NODE_BITS
+    var id = tag & ((1 << NODE_BITS) - 1)
+    if addr <= 0:
+        return (addr, NO_NODE)
+    var host = host_at[A](addr)
+    if id < len(host[].id_node) and host[].id_node[id] >= 0:
+        return (addr, host[].id_node[id])
+    return (addr, NO_NODE)
+
+
+def node_tag[A: App](control: Int) -> Tuple[Int, Int]:
+    """A control's tag as (host address, its node now): node_of; NO_NODE from a view out of every window (out_of_window)."""
+    var t = node_of[A](msg(control, "tag"))
+    if t[0] != 0 and host_at[A](t[0])[].partial_trace and out_of_window(control):  # (the probe's proof: who the late event was for)
+        print("PARTIAL: an event from a view out of the window dropped (its id leads to " + ("no node" if t[1] == NO_NODE else "node " + String(t[1])) + ")", flush=True)
+    if t[1] != NO_NODE and out_of_window(control):
+        return (t[0], NO_NODE)
+    return t
+
+
+def out_of_window(sender: Int) -> Bool:
+    """(D-10751) A view (or a gesture recognizer's view) a rebuild took out of the window: an event that still reaches it
+    (a field's end-of-editing action, a recognizer's last state, a call already queued; macOS 27's window itself drops a
+    press's drag and release to a removed view, the probe saw) is for a node that went, and its id may now name a new
+    node (the probe's new Canvas got the old one's PAN, PAN and RELEASE)."""
+    var v = sender
+    if v == 0:
+        return False
+    if (msg(v, "isKindOfClass:", cls("NSGestureRecognizer")) & 0xFF) != 0:
+        v = msg(v, "view")
+    if v == 0 or (msg(v, "isKindOfClass:", cls("NSView")) & 0xFF) == 0:
+        return False
+    return msg(v, "window") == 0
 
 
 def host_at[A: App](addr: Int) -> Pointer[AppKitHost[A], MutUntrackedOrigin]:
@@ -4226,7 +5268,7 @@ def watch_hangs() -> Int:
 
 
 def on_canvas_frame[A: App](view: Int, cmd: Int, timer: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     host_at[A](t[0])[].ticked_by(timer)
     host_at[A](t[0])[].tick(msg[Float64](msg(cls("NSProcessInfo"), "processInfo"), "systemUptime"), t[0])
 
@@ -4241,7 +5283,7 @@ def on_hidden_check[A: App](view: Int, cmd: Int, nothing: Int) abi("C"):
 
 def on_vsync_seen[A: App](view: Int, cmd: Int, link: Int) abi("C"):
     """MOJOUI_FRAME_WATCH's own display link: which surface the window server holds now."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var holding = 0
     if len(host[].canvases) > 0:
@@ -4252,13 +5294,13 @@ def on_vsync_seen[A: App](view: Int, cmd: Int, link: Int) abi("C"):
 
 
 def on_canvas_resized[A: App](view: Int, cmd: Int, notification: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     host_at[A](t[0])[].wake()
 
 
 def on_canvas_pan[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
     """A drag: PRESS where it starts, PANs while it moves, RELEASE where it ends (as GTK sends them)."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var state = msg(recognizer, "state")
     var at = in_view(view, msg[CGPoint](recognizer, "locationInView:", view))
@@ -4297,7 +5339,7 @@ def pen_pressure(event: Int) -> Float64:
 def on_canvas_mouse_moved[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """(goal 79) The pointer moved over a Canvas(hover=True), no button held: HOVER there (apps draw hover states), as GTK's
     motion; -1, -1 once it is outside."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     if t[1] < 0 or t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].text != "hover":  # (Canvas(hover=True) only, as GTK and the web: the merge with main, D-8211)
         return
@@ -4312,7 +5354,7 @@ def on_canvas_mouse_moved[A: App](view: Int, cmd: Int, event: Int) abi("C"):
 def on_canvas_mouse_down[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """The button goes down: PRESS there at once (GTK's drag-begin), or DOUBLE on a second click."""
     _ = msg(cls("NSEvent"), "setMouseCoalescingEnabled:", 0)  # (every point of a stroke, not one a frame, while the button is down: D-8054)
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     _ = msg(msg(view, "window"), "makeFirstResponder:", view)  # the keyboard, too
     if host[].ime_text != "" and host[].ime_node == t[1]:  # (a press elsewhere: what was being composed is the text, as in a browser's field)
@@ -4334,7 +5376,7 @@ def on_canvas_mouse_down[A: App](view: Int, cmd: Int, event: Int) abi("C"):
 
 def on_canvas_mouse_dragged[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """The pointer moves with the button down: PAN by how far it moved since the last event."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var at = event_point(view, event)
     var k = host[].canvas_at(t[1])
@@ -4353,7 +5395,7 @@ def on_canvas_mouse_dragged[A: App](view: Int, cmd: Int, event: Int) abi("C"):
 def on_canvas_mouse_up[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """The button comes up: RELEASE after a drag, TAP after a click (as GTK's click gesture's released)."""
     _ = msg(cls("NSEvent"), "setMouseCoalescingEnabled:", 1)
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var at = event_point(view, event)
     var k = host[].canvas_at(t[1])
@@ -4368,14 +5410,14 @@ def accepts_first_mouse(view: Int, cmd: Int, event: Int) abi("C") -> Int8:
 
 
 def on_canvas_double[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var at = in_view(view, msg[CGPoint](recognizer, "locationInView:", view))
     host_at[A](t[0])[].canvas_send(t[1], DOUBLE, at.x, at.y, 0, 0, 1, t[0])
 
 
 def on_canvas_secondary[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
     """A right click: SECONDARY, where a context menu opens."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var at = in_view(view, msg[CGPoint](recognizer, "locationInView:", view))
     host_at[A](t[0])[].canvas_send(t[1], SECONDARY, at.x, at.y, 0, 0, 1, t[0])
 
@@ -4386,7 +5428,7 @@ def accepts_first_responder(view: Int, cmd: Int) abi("C") -> Int8:
 
 def on_canvas_key[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """keyDown: on a canvas → KEY (the web's key names, GTK's modifier bits)."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].size != 1:
         return
@@ -4410,7 +5452,7 @@ def on_canvas_key[A: App](view: Int, cmd: Int, event: Int) abi("C"):
 def on_canvas_flags[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """flagsChanged: a modifier went down or came up on a canvas (mojoui.doubletap): KEY named as GTK names it, KeyUp:… when it
     came up."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].size != 1 or not host[].rt.app.hears_key_ups():
         return
@@ -4543,7 +5585,7 @@ def ime_text_of(utf8: Int, n: Int) -> String:
 
 
 def ime_marked_cb[A: App](view: Int, utf8: Int, n: Int, sel_loc: Int, sel_len: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var text = ime_text_of(utf8, n)
     print("IME: marked=\"" + text + "\" selected=" + String(sel_loc) + "," + String(sel_len), flush=True)
@@ -4551,7 +5593,7 @@ def ime_marked_cb[A: App](view: Int, utf8: Int, n: Int, sel_loc: Int, sel_len: I
 
 
 def ime_insert_cb[A: App](view: Int, utf8: Int, n: Int, a: Int, b: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var text = ime_text_of(utf8, n)
     if host[].ime_key != "" and host[].ime_text == "" and text.byte_length() == 1 and Int(text.as_bytes()[0]) < 32:
@@ -4562,7 +5604,7 @@ def ime_insert_cb[A: App](view: Int, utf8: Int, n: Int, a: Int, b: Int) abi("C")
 
 
 def ime_unmark_cb[A: App](view: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     if host[].ime_text != "":
         var text = host[].ime_text
@@ -4570,7 +5612,7 @@ def ime_unmark_cb[A: App](view: Int) abi("C"):
 
 
 def ime_marked_range_cb[A: App](view: Int, loc: Int, len: Int) abi("C") -> Int:
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     if host[].ime_text == "" or host[].ime_node != t[1]:
         return 0
@@ -4580,7 +5622,7 @@ def ime_marked_range_cb[A: App](view: Int, loc: Int, len: Int) abi("C") -> Int:
 
 
 def ime_selected_range_cb[A: App](view: Int, loc: Int, len: Int) abi("C") -> Int:
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     Pointer[Int, MutUntrackedOrigin](unsafe_from_address=loc)[] = utf16_len(host[].ime_text) if host[].ime_node == t[1] else 0
     Pointer[Int, MutUntrackedOrigin](unsafe_from_address=len)[] = 0
@@ -4588,7 +5630,7 @@ def ime_selected_range_cb[A: App](view: Int, loc: Int, len: Int) abi("C") -> Int
 
 
 def ime_rect_cb[A: App](view: Int, loc: Int, len: Int, xywh: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var r = host[].ime_caret(t[1])
     var out = Pointer[Float64, MutUntrackedOrigin](unsafe_from_address=xywh)
@@ -4600,7 +5642,7 @@ def ime_rect_cb[A: App](view: Int, loc: Int, len: Int, xywh: Int) abi("C"):
 
 def ime_command_cb[A: App](view: Int, selector: Int) abi("C"):
     """doCommandBySelector: the keystroke the input method didn't take (Return, arrows, delete…): the KEY it is."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     if host[].ime_key != "":
         host[].canvas_key(t[1], host[].ime_key, host[].ime_mods, t[0])
@@ -4781,6 +5823,32 @@ def is_flipped(view: Int, cmd: Int) abi("C") -> Int8:
     return 1  # a Board's content and a scroll view's clip count y from the top, like every other host
 
 
+def scroll_from_end(scroll: Int) -> Float64:
+    """How far (pt) a scroll view's visible part is from its content's end: its clip's place against the content's height
+    (a MojoTopClipView counts y from the top; AppKit's own clip, from the bottom)."""
+    var clip = msg(scroll, "contentView")
+    var doc = msg(scroll, "documentView")
+    if clip == 0 or doc == 0:
+        return 0
+    var at = msg[CGRect](clip, "bounds")
+    var end = max(msg[CGRect](doc, "frame").height - at.height, 0)
+    return (end - at.y) if msg[Int8](clip, "isFlipped") != 0 else at.y
+
+
+def scroll_to_end(scroll: Int):
+    """A scroll view's visible part at its content's end (the last line at the bottom), its scroll bar told."""
+    var clip = msg(scroll, "contentView")
+    var doc = msg(scroll, "documentView")
+    if clip == 0 or doc == 0:
+        return
+    var at = msg[CGRect](clip, "bounds")
+    var y = max(msg[CGRect](doc, "frame").height - at.height, 0) if msg[Int8](clip, "isFlipped") != 0 else Float64(0)
+    if abs(at.y - y) < 0.5:
+        return
+    _ = msg(clip, "scrollToPoint:", at.x, y)
+    _ = msg(scroll, "reflectScrolledClipView:", clip)
+
+
 def top_scroll_view(across: Bool) -> Int:
     """A scroll view whose clip view counts y from the top: content shorter than the view sits at its top, as on every
     other host (AppKit's own clip view keeps it at the bottom: the owner's Report and inspector pages, 2026-10-23)."""
@@ -4801,7 +5869,7 @@ def top_scroll_view(across: Bool) -> Int:
 
 
 def on_canvas_pinch[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var host = host_at[A](t[0])
     var k = host[].canvas_at(t[1])
     if k < 0:
@@ -4816,7 +5884,7 @@ def on_canvas_pinch[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
 
 
 def on_canvas_tap[A: App](view: Int, cmd: Int, recognizer: Int) abi("C"):
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var at = in_view(view, msg[CGPoint](recognizer, "locationInView:", view))
     host_at[A](t[0])[].canvas_send(t[1], TAP, at.x, at.y, 0, 0, 1, t[0])
 
@@ -4825,7 +5893,7 @@ def on_canvas_scroll[A: App](view: Int, cmd: Int, event: Int) abi("C"):
     """Mouse wheel (4 notches = 2×) or trackpad scroll (pixels): zoom around the pointer. On a Canvas(scroll_pans=True)
     a plain scroll pans (WHEEL: AppKit's scrolling deltas already say how the content moves; a line = 40 points) and
     Command/Control+scroll zooms (built, not run: goal 40)."""
-    var t = from_tag(view)
+    var t = node_tag[A](view)
     var dy = msg[Float64](event, "scrollingDeltaY")
     var precise = (msg(event, "hasPreciseScrollingDeltas") & 0xFF) != 0
     var window_point = msg[CGPoint](event, "locationInWindow")
@@ -4844,7 +5912,7 @@ def on_canvas_scroll[A: App](view: Int, cmd: Int, event: Int) abi("C"):
 
 
 def on_tap[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     host_at[A](t[0])[].send(t[1], False, "", 0, t[0])
 
 
@@ -4853,7 +5921,7 @@ def on_paragraph_tap[A: App](target: Int, cmd: Int, recognizer: Int) abi("C"):
     them: 2 pt in), the run holding it; a link's run sends on_link (event.number = the run, event.text = its href), or
     opens the href when the app doesn't listen."""
     var label = msg(recognizer, "view")
-    var t = from_tag(label)
+    var t = node_tag[A](label)
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].kind != PARAGRAPH:
         return
@@ -4886,7 +5954,7 @@ def on_paragraph_tap[A: App](target: Int, cmd: Int, recognizer: Int) abi("C"):
 
 def on_menu_item[A: App](target: Int, cmd: Int, item: Int) abi("C"):
     """A menu bar item (or its ⌘ shortcut): the ITEM node its tag names."""
-    var t = from_tag(item)
+    var t = node_tag[A](item)
     var host = host_at[A](t[0])
     if t[1] < len(host[].rt.shown.nodes) and host[].rt.shown.nodes[t[1]].kind == ITEM:
         host[].send(t[1], False, "", 0, t[0])
@@ -4924,7 +5992,9 @@ def on_effects_due[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     var addr = msg(number, "longLongValue")
     var host = host_at[A](addr)
     host[].fx_due = -1
+    var polled_at = Int(now_ns())
     var d = host[].rt.poll(now_ns() // 1000)
+    host[].prof[PROF_POLL] += Int(now_ns()) - polled_at
     host[].apply(d, addr)
 
 
@@ -5845,6 +6915,14 @@ def run_step[A: App](host_addr: Int, step: String):
             _ = msg(w, "performClick:", 0)  # AppKit's own click: the button's target and action, as a real click
         else:
             host[].send(i, False, "", 0, host_addr)
+    elif verb == "tapnow":  # (the tap before a watch:) the button's message at once, as GTK's step emits "clicked": no
+        # performClick: highlight (~110 ms on the M4 before the action fires), which no person's click waits for
+        var t = split_at(rest, "@")
+        var i = find_node(host[], BUTTON, t[0], to_int(t[1]))
+        if i < 0:
+            host[].report.note("TEST: no button " + rest)
+            return
+        host[].send(i, False, "", 0, host_addr)
     elif verb == "pick":  # a FilePicker returning that file (a native dialog can't be driven)
         var i = find_node(host[], BUTTON, kv[0], 0)
         if i < 0:
@@ -5866,6 +6944,22 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].send(i, False, text, 0, host_addr)
         if verb == "submit" or verb == "enter":
             host[].send(i, True, text, 0, host_addr)
+    elif verb == "focus":  # focus:Hint: the keyboard to the field with that placeholder, as a click into it
+        var i = find_node(host[], FIELD, rest, 0, by_hint=True)
+        if i < 0 or host[].widgets[i] == 0:
+            host[].report.note("TEST: no field " + rest)
+            return
+        on_focus_field(0, 0, host[].widgets[i])
+    elif verb == "focused":  # focused: which view has the keyboard: `FOCUSED: node N <kind> <placeholder>` (none: `FOCUSED: none`)
+        var r = msg(host[].window, "firstResponder")
+        if r != 0 and (msg(r, "isKindOfClass:", cls("NSTextView")) & 0xFF) != 0 and (msg(r, "isFieldEditor") & 0xFF) != 0:
+            r = msg(r, "delegate")
+        var t = node_tag[A](r) if r != 0 and (msg(r, "isKindOfClass:", cls("NSView")) & 0xFF) != 0 else (host_addr, NO_NODE)
+        if t[0] != host_addr or t[1] >= len(host[].rt.shown.nodes):
+            print("FOCUSED: none", flush=True)
+        else:
+            ref fnode = host[].rt.shown.nodes[t[1]]
+            print("FOCUSED: node " + String(t[1]) + " " + kind_name(fnode.kind) + " " + fnode.hint, flush=True)
     elif verb == "toggle":
         var i = find_node(host[], TOGGLE, rest, 0)
         if i < 0:
@@ -5901,6 +6995,19 @@ def run_step[A: App](host_addr: Int, step: String):
             print("SAYS: " + rest + " = " + (n.tip if n.tip != "" else n.text), flush=True)
         else:
             print("TEST: nothing tagged " + rest, flush=True)
+    elif verb == "tags":  # tags: (or tags:PREFIX) every tagged view's box in the window, `TAG: <tag> x,y wxh` in points from the top left (GTK's, UIKit's and the web's step; goal 106 C2)
+        host[].print_tags(rest)
+    elif verb == "words":  # words:TAG: the words every text inside the first view tagged TAG shows, in order (`WORDS: TAG = a | b`, GTK's step; goal 106 C2: a chat's transcript read back)
+        host[].print_words(rest)
+    elif verb == "shot":  # shot:/path.png: the window's content as AppKit draws it, now (GTK's step); `SHOT: <path> <w>x<h> px <w>x<h> pt` (tags: are in points)
+        var content = msg(host[].window, "contentView")
+        _ = msg(content, "layoutSubtreeIfNeeded")
+        var wh = host[].report.save_png_at(content, rest, host[].webviews)
+        if wh[0] > 0:
+            var cb = msg[CGRect](content, "bounds")
+            print("SHOT: " + rest + " " + String(wh[0]) + "x" + String(wh[1]) + " px " + pts(cb.width) + "x" + pts(cb.height) + " pt", flush=True)
+        else:
+            host[].report.note("TEST: can't write " + rest)
     elif verb == "menu":  # menu:File>Save: the bar's File menu's Save item
         var t = split_at(rest, ">")
         var menu = -1
@@ -5946,6 +7053,38 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].canvases[k].moved = True
             host[].canvas_send(node, PAN, sx + dx / 2, sy + dy / 2, dx / 2, dy / 2, 1, host_addr)
             host[].canvas_send(node, PAN, sx + dx, sy + dy, dx / 2, dy / 2, 1, host_addr)
+    elif verb == "mousedrag":  # mousedrag:K=fx,fy,dx,dy[,1]: a real press, two drags and a release (NSEvents through the window's
+        # sendEvent:, as the mouse's); with ,1 the drags and the release also go straight to the view the press went to, as a
+        # late delivery to a view the press's turn took out (macOS 27's window drops them itself; the probe of D-10751)
+        var node = canvas_node_at(host[], kv[0])
+        var k = host[].canvas_at(node) if node >= 0 else -1
+        if k < 0:
+            host[].report.note("TEST: no canvas " + kv[0])
+            return
+        var view = host[].canvases[k].view
+        var b = msg[CGRect](view, "bounds")
+        var nums = List[Float64]()
+        var left = kv[1]
+        while left != "":
+            var cut = split_at(left, ",")
+            nums.append(Float64(to_int(cut[0])))
+            left = cut[1]
+        if len(nums) < 4:
+            host[].report.note("TEST: mousedrag:K=fx,fy,dx,dy")
+            return
+        var at = msg[CGPoint](view, "convertPoint:toView:", nums[0] / 1000.0 * b.width, nums[1] / 1000.0 * b.height, 0)  # (in the window)
+        var number = msg(host[].window, "windowNumber")
+        var kinds: List[Int] = [1, 6, 6, 2]  # NSEventTypeLeftMouseDown, LeftMouseDragged ×2, LeftMouseUp
+        var steps: List[Float64] = [0.0, 0.5, 1.0, 1.0]
+        var late = len(nums) >= 5 and nums[4] == 1
+        _ = msg(view, "retain")  # (the press may take it out of the window)
+        for q in range(4):
+            var e = msg(cls("NSEvent"), "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+                        kinds[q], at.x + nums[2] * steps[q], at.y - nums[3] * steps[q], 0, Float64(Int(now_ns())) / 1e9, number, 0, q, 1, Float32(1.0 if q < 3 else 0.0))
+            _ = msg(host[].window, "sendEvent:", e)
+            if late and q > 0 and msg(view, "window") == 0:
+                _ = msg(view, "mouseDragged:" if kinds[q] == 6 else "mouseUp:", e)
+        _ = msg(view, "release")
     elif verb == "webjs" or verb == "webkill" or verb == "webtype" or verb == "webclick":
         # webjs:<tag>#<id>=<expression>: its value (awaited) in that widget's page, in the log as JS: <json>;
         # webkill:<tag>#<id>: ends its web process, as a crash would; webtype:<tag>#<id>=<text>: a click into the view,
@@ -6235,6 +7374,64 @@ def run_step[A: App](host_addr: Int, step: String):
         host[].asked_w = to_int(wh[0])
         host[].asked_h = to_int(wh[1])
         _ = msg(host[].window, "setContentSize:", Float64(to_int(wh[0])), Float64(to_int(wh[1])))
+    elif verb == "watch":  # watch:First|Last=N (GTK's step, goal 48's benchmark; goal 106 C6 on the Mac): run the run loop
+        # until a button or text Last exists (N ms at most), timing each turn as GTK's does; prints the same line:
+        # WATCH: first=<ms until a text First showed> last=<ms> stalls=<run-loop turns over 16.7 ms> worst=<ms> turns=<n> peak_mb=<peak RSS>
+        # (a turn: pump_run_loop(0.001), which fires due timers (the runtime's effects: HTTP replies) and AppKit's display
+        # observers, waiting at most 1 ms when idle: GTK's pump(), one non-blocking iteration, sleeps 1 ms when idle)
+        var names = split_at(kv[0], "|")
+        host[].report.measure(True)  # (a measured step: no report picture or log write inside it, as framebench's)
+        var start = Int(now_ns())
+        # (the clock starts when the step before it began, the tap on Send (run as tapnow:, in this same run-loop turn);
+        # lead= is the tap's own time. GTK's starts after its tap and settle(); the web runners', at the click)
+        var nb = len(host[].step_began)
+        var t0 = host[].step_began[nb - 2] if nb >= 2 else start
+        var until = start + to_int(kv[1]) * 1_000_000
+        var first = -1
+        var last = -1
+        var stalls = 0
+        var worst = 0
+        var turns = 0
+        var profile = env("MOJOUI_PROFILE") == "1"
+        var total = List[Int](length=PROF_N + 1, fill=0)  # (the phases summed over every turn; [PROF_N]: AppKit's own, the rest)
+        while Int(now_ns()) < until:
+            for k in range(PROF_N):
+                host[].prof[k] = 0
+            var a = Int(now_ns())
+            pump_run_loop(0.001)
+            var d = Int(now_ns()) - a
+            turns += 1
+            var ours = host[].prof[PROF_POLL] + host[].prof[PROF_SHOW] + host[].prof[PROF_PATCH]
+            for k in range(PROF_N):
+                total[k] += host[].prof[k]
+            total[PROF_N] += max(d - ours, 0)
+            if profile and d > 16_700_000:  # (a slow turn: where its time went, ms; other = AppKit's layout, display, timers)
+                ref f = host[].prof
+                print("PROF: turn=" + String(Float64(d // 1000) / 1000.0) + " poll=" + String(Float64(f[PROF_POLL] // 1000) / 1000.0)
+                      + " show=" + String(Float64(f[PROF_SHOW] // 1000) / 1000.0) + " build=" + String(Float64(f[PROF_BUILD] // 1000) / 1000.0)
+                      + " fit=" + String(Float64(f[PROF_FIT] // 1000) / 1000.0) + " patch=" + String(Float64(f[PROF_PATCH] // 1000) / 1000.0)
+                      + " rebuilds=" + String(f[PROF_REBUILDS]) + " partials=" + String(f[PROF_PARTIALS]) + " patches=" + String(f[PROF_PATCHES])
+                      + " other=" + String(Float64(max(d - ours, 0) // 1000) / 1000.0), flush=True)
+            if d > 16_700_000:
+                stalls += 1
+            worst = max(worst, d)
+            if first < 0 and find_node(host[], TEXT, names[0], 0) >= 0:
+                first = (Int(now_ns()) - t0) // 1000
+            if find_node(host[], TEXT, names[1], 0) >= 0 or find_node(host[], BUTTON, names[1], 0) >= 0:
+                last = (Int(now_ns()) - t0) // 1000
+                break
+        var ru = List[Int](length=18, fill=0)  # (macOS's struct rusage: two timevals, then longs; ru_maxrss in bytes)
+        _ = external_call["getrusage", c_int](c_int(0), Int(ru.unsafe_ptr()))  # RUSAGE_SELF
+        var peak = ru[4] // (1024 * 1024)  # (MiB, as GTK's VmHWM kB // 1024)
+        host[].report.measure(False)
+        print("WATCH: first=" + String(Float64(first) / 1000.0) + " last=" + String(Float64(last) / 1000.0) + " stalls=" + String(stalls)
+              + " worst=" + String(Float64(worst // 1000) / 1000.0) + " turns=" + String(turns) + " peak_mb=" + String(peak)
+              + " lead=" + String(Float64((start - t0) // 1000) / 1000.0), flush=True)
+        if profile:
+            print("PROFTOTAL: poll=" + String(total[PROF_POLL] // 1_000_000) + " show=" + String(total[PROF_SHOW] // 1_000_000) + " build="
+                  + String(total[PROF_BUILD] // 1_000_000) + " fit=" + String(total[PROF_FIT] // 1_000_000) + " patch=" + String(total[PROF_PATCH] // 1_000_000)
+                  + " rebuilds=" + String(total[PROF_REBUILDS]) + " partials=" + String(total[PROF_PARTIALS]) + " patches=" + String(total[PROF_PATCHES]) + " other=" + String(total[PROF_N] // 1_000_000)
+                  + " (ms)", flush=True)
     elif verb != "wait" and verb != "pause" and verb != "waitfor":  # (pause:ms as GTK's and the web's; wait:ms the Mac's older word)
         host[].report.note("TEST: unknown step " + step)
 
@@ -6286,7 +7483,18 @@ def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
         host[].wait_until = Int(now_ns()) + to_int(kw[1]) * 1_000_000
         _ = msg(host[].target, "performSelector:withObject:afterDelay:", sel("testStep:"), ns_number(addr), Float64(0.1))
         return
-    run_step[A](addr, step)
+    host[].step_began.append(Int(now_ns()))
+    var then_watch = host[].step_at < len(host[].steps) and host[].steps[host[].step_at].startswith("watch:")
+    if then_watch and step.startswith("tap:"):
+        run_step[A](addr, "tapnow:" + split_at(step, ":")[1])
+    else:
+        run_step[A](addr, step)
+    if then_watch:  # (GTK runs the two back to back: the watch begins in this same turn, so no turn after the tap goes untimed)
+        var w = host[].steps[host[].step_at]
+        host[].step_at += 1
+        host[].report.note("step " + String(host[].step_at) + ": " + w)
+        host[].step_began.append(Int(now_ns()))
+        run_step[A](addr, w)
     host[].report.cause = "step-" + String(host[].step_at)
     host[].queue_snapshot(addr)
     var wait = 1.5
@@ -6339,7 +7547,18 @@ def on_jobs_ended[A: App](target: Int, cmd: Int, nothing: Int) abi("C"):
 def on_window_resized[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
     var window = msg(notification, "object")
     var addr = msg(msg(window, "identifier"), "longLongValue")
+    host_at[A](addr)[].follow_size()  # (now, inside the resize: the holds keep the new size, not the old)
     host_at[A](addr)[].queue_resize(addr)
+
+
+def on_live_resize_start[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
+    var addr = msg(msg(msg(notification, "object"), "identifier"), "longLongValue")
+    host_at[A](addr)[].live_resizing(True)
+
+
+def on_live_resize_end[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
+    var addr = msg(msg(msg(notification, "object"), "identifier"), "longLongValue")
+    host_at[A](addr)[].live_resizing(False)
 
 
 def on_window_resize_later[A: App](target: Int, cmd: Int, number: Int) abi("C"):
@@ -6349,15 +7568,14 @@ def on_window_resize_later[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 def on_close_overlay[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
     """A dialog's or toast's ✕: on_close."""
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     host_at[A](t[0])[].send(t[1], True, "", 0, t[0])
 
 
 def on_show_popover[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     """Shows the popover built for a node: below its anchor, or at a point in it for a context menu."""
     var tag = msg(number, "longValue")
-    var host_addr = tag >> NODE_BITS
-    var node = tag & ((1 << NODE_BITS) - 1)
+    var host_addr, node = node_of[A](tag)
     var host = host_at[A](host_addr)
     if host[].popover == 0 or host[].popover_node != node or node >= len(host[].rt.shown.nodes):
         return  # the screen changed before it could be shown
@@ -6378,8 +7596,7 @@ def on_popover_closed[A: App](target: Int, cmd: Int, notification: Int) abi("C")
     var holder = msg(msg(popover, "contentViewController"), "view")
     try:
         var tag = Int(from_ns(msg(holder, "identifier")))
-        var host_addr = tag >> NODE_BITS
-        var node = tag & ((1 << NODE_BITS) - 1)
+        var host_addr, node = node_of[A](tag)
         var host = host_at[A](host_addr)
         if host[].popover == popover:
             host[].popover = 0
@@ -6408,8 +7625,7 @@ def on_system_ask[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 def on_show_sheet[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     var tag = msg(number, "longValue")
-    var host_addr = tag >> NODE_BITS
-    var node = tag & ((1 << NODE_BITS) - 1)
+    var host_addr, node = node_of[A](tag)
     var host = host_at[A](host_addr)
     if host[].sheet == 0 or host[].sheet_node != node:
         return
@@ -6418,8 +7634,7 @@ def on_show_sheet[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 def on_toast_timeout[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     var tag = msg(number, "longValue")
-    var host_addr = tag >> NODE_BITS
-    var node = tag & ((1 << NODE_BITS) - 1)
+    var host_addr, node = node_of[A](tag)
     var host = host_at[A](host_addr)
     if host[].toast != 0 and from_ns(msg(host[].toast, "identifier")) == String(tag) and node < len(host[].rt.shown.nodes) and host[].rt.shown.nodes[node].kind == TOAST:
         host[].send(node, True, "", 0, host_addr)
@@ -6435,8 +7650,9 @@ def on_board_pan[A: App](target: Int, cmd: Int, recognizer: Int) abi("C"):
         return
     try:
         var tag = Int(from_ns(msg(child, "identifier")))
-        var host_addr = tag >> NODE_BITS
-        var node = tag & ((1 << NODE_BITS) - 1)
+        var host_addr, node = node_of[A](tag)
+        if out_of_window(child):  # (a card a rebuild removed mid-drag, D-10751)
+            node = NO_NODE
         var host = host_at[A](host_addr)
         var parent = msg(child, "superview")
         var moved = msg[CGPoint](recognizer, "translationInView:", parent)
@@ -6485,8 +7701,25 @@ def end_tiled_drag[A: App](host_addr: Int, board: Int, index: Int, resized: Bool
     var host = host_at[A](host_addr)
     var d = host[].rt.gesture(board, ZOOM if resized else PAN, Float64(index), 0, dx, dy, 1)
     host[].apply(d, host_addr)
-    if view != 0 and msg(view, "superview") != 0 and board < len(host[].rt.shown.nodes) and index < len(host[].rt.shown.nodes[board].children):
-        ref n = host[].rt.shown.nodes[host[].rt.shown.nodes[board].children[index]]
+    if view == 0 or msg(view, "superview") == 0 or out_of_window(view):  # (a card in a stack the rebuild took out, D-10768)
+        return
+    # (the card's node now, from its view's tag: a partial rebuild renumbers the nodes, and the old board and index
+    # could name another view, set to that one's place, D-10755)
+    var card = NO_NODE
+    var id_text = from_ns(msg(view, "identifier"))
+    try:
+        card = node_of[A](Int(id_text))[1]
+    except:
+        return
+    if card >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[card].kind == BOARD:
+        return
+    var on_board = False  # (parents doesn't list a Board's cards)
+    for b in range(len(host[].rt.shown.nodes)):
+        if host[].rt.shown.nodes[b].kind == BOARD:
+            for c in host[].rt.shown.nodes[b].children:
+                on_board = on_board or c == card
+    if on_board:
+        ref n = host[].rt.shown.nodes[card]
         _ = msg(view, "setFrame:", Float64(n.x), Float64(n.y), Float64(n.w), Float64(n.h))
 
 
@@ -6496,8 +7729,9 @@ def tiled_pan[A: App](child: Int, recognizer: Int, state: Int) -> Bool:
     the whole distance, so its tiling decides (a swap, an edge moved). False: not a tiled Board's card."""
     try:
         var tag = Int(from_ns(msg(child, "identifier")))
-        var host_addr = tag >> NODE_BITS
-        var node = tag & ((1 << NODE_BITS) - 1)
+        var host_addr, node = node_of[A](tag)
+        if out_of_window(child):  # (a card a rebuild removed mid-drag, D-10751)
+            return False
         var host = host_at[A](host_addr)
         var board = -1
         var index = -1
@@ -6578,42 +7812,44 @@ def register_fonts():
 
 
 def on_submit[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     host_at[A](t[0])[].send(t[1], True, from_ns(msg(sender, "stringValue")), 0, t[0])
 
 
 def on_text_change[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
     var field = msg(notification, "object")
-    var t = from_tag(field)
+    var t = node_tag[A](field)
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(field, "stringValue")), 0, t[0])
 
 
 def on_toggle[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     host_at[A](t[0])[].send(t[1], False, "", msg(sender, "state"), t[0])
 
 
 def on_select[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     var index = msg(sender, "indexOfSelectedItem")
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(sender, "titleOfSelectedItem")), index, t[0])
 
 
 def on_segment[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     var index = msg(sender, "selectedSegment")
+    if index < 0:
+        return  # (no segment selected: not a choice)
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(sender, "labelForSegment:", index)), index, t[0])
 
 
 def on_segment_pick[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
     """A segment of the look's track (segment_track): its index among the track's buttons, as on_segment's."""
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     var index = msg(msg(msg(sender, "superview"), "arrangedSubviews"), "indexOfObject:", sender)
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(sender, "title")), index, t[0])
 
 
 def on_radio[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     var index = msg(msg(msg(sender, "superview"), "arrangedSubviews"), "indexOfObject:", sender)
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(sender, "title")), index, t[0])
 
@@ -6622,22 +7858,23 @@ def on_text_did_change[A: App](target: Int, cmd: Int, notification: Int) abi("C"
     var text = msg(notification, "object")
     try:
         var tag = Int(from_ns(msg(text, "identifier")))
-        var host_addr = tag >> NODE_BITS
-        host_at[A](host_addr)[].send(tag & ((1 << NODE_BITS) - 1), False, from_ns(msg(text, "string")), 0, host_addr)
+        var host_addr, node = node_of[A](tag)
+        if out_of_window(text):  # (a removed editor's last change, D-10751)
+            return
+        host_at[A](host_addr)[].send(node, False, from_ns(msg(text, "string")), 0, host_addr)
     except:
         return
 
 
 def on_date[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     host_at[A](t[0])[].send(t[1], False, date_text(msg(sender, "dateValue")), 0, t[0])
 
 
 def on_show_alert[A: App](target: Int, cmd: Int, number: Int) abi("C"):
     """Runs the alert for an Alert node (if it's still on screen) and sends the answer."""
     var tag = msg(number, "longValue")
-    var host_addr = tag >> NODE_BITS
-    var node = tag & ((1 << NODE_BITS) - 1)
+    var host_addr, node = node_of[A](tag)
     var host = host_at[A](host_addr)
     if node >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[node].kind != ALERT:
         return  # the screen changed before it could be shown
@@ -6653,7 +7890,9 @@ def on_show_alert[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 
 def on_row_count[A: App](target: Int, cmd: Int, table: Int) abi("C") -> Int:
-    var t = from_tag(table)
+    # (node_of, not node_tag: NSTableView asks while it's being built, before it's in the window, and a new list would
+    # have kept its 0 rows; a removed table isn't drawn, so it doesn't ask, D-10766)
+    var t = node_of[A](msg(table, "tag"))
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].kind != LAZYLIST:
         return 0
@@ -6662,7 +7901,7 @@ def on_row_count[A: App](target: Int, cmd: Int, table: Int) abi("C") -> Int:
 
 def on_row_value[A: App](target: Int, cmd: Int, table: Int, column: Int, row: Int) abi("C") -> Int:
     """NSTableView asks for one row's text only when it scrolls into view."""
-    var t = from_tag(table)
+    var t = node_of[A](msg(table, "tag"))  # (as on_row_count, D-10766)
     var host = host_at[A](t[0])
     if t[1] >= len(host[].rt.shown.nodes) or host[].rt.shown.nodes[t[1]].kind != LAZYLIST:
         return 0
@@ -6673,12 +7912,12 @@ def on_row_tap[A: App](target: Int, cmd: Int, table: Int) abi("C"):
     var row = msg(table, "clickedRow")
     if row < 0:
         return
-    var t = from_tag(table)
+    var t = node_tag[A](table)
     host_at[A](t[0])[].send(t[1], False, "", row, t[0])
 
 
 def on_slide[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
-    var t = from_tag(sender)
+    var t = node_tag[A](sender)
     var value = Int(msg[Float64](sender, "doubleValue") + 0.5)
     host_at[A](t[0])[].send(t[1], False, "", value, t[0])
 
@@ -6804,6 +8043,8 @@ def run[A: App]() -> c_int:
     add_method(c, "systemAppearance:", on_system_appearance[A], "v@:@")
     add_method(c, "appearanceLater:", on_appearance_later[A], "v@:@")
     add_method(c, "windowDidResize:", on_window_resized[A], "v@:@")
+    add_method(c, "windowWillStartLiveResize:", on_live_resize_start[A], "v@:@")
+    add_method(c, "windowDidEndLiveResize:", on_live_resize_end[A], "v@:@")
     add_method(c, "windowDidChangeOcclusionState:", on_occlusion[A], "v@:@")
     add_method(c, "jobsEnded:", on_jobs_ended[A], "v@:@")  # (mojoui.uijobs: a background job ended → App.jobs_message)
     add_method(c, "windowResizeLater:", on_window_resize_later[A], "v@:@")
@@ -6909,6 +8150,7 @@ def run[A: App]() -> c_int:
     if forced != "":  # (a window larger than its screen was shrunk to fit: the runner's screen is 1024 pt wide)
         _ = msg(host[].window, "setContentSize:", Float64(size[0]), Float64(size[1]))
     _ = msg(host[].window, "setDelegate:", host[].target)  # windowDidResize: → App.resize
+    host[].follow_size()  # (a window fitted to its screen above, before the delegate listened: the holds take that size)
     # the size it really got: a window larger than its screen is shrunk before the delegate listens (GitHub's
     # 1024 pt screen: the app laid out to 1,432 pt in a 1,410 pt window, cutting the Report's right edge)
     host[].queue_resize(addr)

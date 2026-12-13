@@ -21,6 +21,7 @@ from mojoui.view import (
     TONE_WARN, TONE_GOOD, TONE_STRONG, TONE_ACCENT, CARD, CARD_WARN, CARD_GOOD,
 )
 from mojoui.menus import CHECKED, DISABLED, DANGER
+from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
 from mojoui.theme import Palette, Theme, mix, Look
 from mojoui.a11y import explicit_name
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE
@@ -641,6 +642,8 @@ struct UIKitHost[A: App](Movable):
             var own = self.role(i)
             if own >= 0 and self.boxed(own):  # (goal 90: a pill, the main action, a row to tick)
                 self.style_button(w, i, own)
+            if node.value == BUTTON_DISABLED:  # (View.disabled(): greyed, sends no tap, goal 106 C7; unverified on an iPhone)
+                _ = msg(w, "setEnabled:", 0)
             if node.align_items == START and node.style != ICON_ONLY and node.style != ICON_ON:  # its content at the leading edge (a list's row; GTK's rule, goal 88)
                 _ = msg(w, "setContentHorizontalAlignment:", 4)  # UIControlContentHorizontalAlignmentLeading
             self.wire(w, i, self_addr, "tap:", TOUCH_UP_INSIDE)
@@ -708,10 +711,16 @@ struct UIKitHost[A: App](Movable):
         elif node.kind == DIVIDER:
             w = self.owned(new("UIView"))
             _ = msg(w, "setBackgroundColor:", msg(cls("UIColor"), "separatorColor"))
-            if not sized:  # (the app sized it: its settings decide)
-                prefer(w, "widthAnchor", Float64(280))
-            if not node.sized_height():
-                constrain(w, "heightAnchor", Float64(1))
+            if node.value == DIVIDER_VERTICAL:  # (Divider(vertical=True): 1 pt wide, a control high, goal 106 C7)
+                if not sized:
+                    constrain(w, "widthAnchor", Float64(1))
+                if not node.sized_height():
+                    constrain(w, "heightAnchor", Float64(28))
+            else:
+                if not sized:  # (the app sized it: its settings decide)
+                    prefer(w, "widthAnchor", Float64(280))
+                if not node.sized_height():
+                    constrain(w, "heightAnchor", Float64(1))
             shown = w
         elif node.kind == CANVAS:
             # A MojoCanvasView (a UIImageView) showing the app's pixels, with UIKit's own
@@ -762,7 +771,7 @@ struct UIKitHost[A: App](Movable):
             shown = w
         elif node.kind == SEGMENTED or node.kind == TABS:
             w = self.owned(msg(msg(cls("UISegmentedControl"), "alloc"), "initWithItems:", ns_array(node.options)))
-            _ = msg(w, "setSelectedSegmentIndex:", node.value)
+            _ = msg(w, "setSelectedSegmentIndex:", node.value if node.value >= 0 else -1)  # (-1: UISegmentedControlNoSegment, goal 106 C7)
             self.wire(w, i, self_addr, "segment:", VALUE_CHANGED)
             if not node.sized_height():
                 constrain(w, "heightAnchor", Float64(40 if node.kind == TABS else 34))
@@ -1813,7 +1822,7 @@ struct UIKitHost[A: App](Movable):
                 for j in range(msg(buttons, "count")):
                     set_radio(msg(buttons, "objectAtIndex:", j), j == p.number)
             elif p.op == SET_TEXT:
-                if node.kind == TEXT:
+                if node.kind == TEXT or node.kind == PARAGRAPH:
                     _ = msg(w, "setText:", ns_string(p.text))
                     if self.skinned and not self.look.is_none() and w != 0:  # (its role's type again: a kern lives in the attributed text)
                         self.style_label(w, p.node, node.style)
@@ -2599,6 +2608,8 @@ def on_toggle[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
 def on_segment[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
     var t = from_tag(sender)
     var index = msg(sender, "selectedSegmentIndex")
+    if index < 0:
+        return  # (UISegmentedControlNoSegment: not a choice)
     host_at[A](t[0])[].send(t[1], False, from_ns(msg(sender, "titleForSegmentAtIndex:", index)), index, t[0])
 
 

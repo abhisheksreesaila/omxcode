@@ -9,11 +9,24 @@
 #   chat.suggest("Show me sales as a chart")
 #   App: requests() → chat.requests(); update(e) → chat.update(e); view() → chat.view(); draw(c, s) → chat.draw(c, s, palette)
 #
-# Messages: base … base + 9_999 are the chat's own; its screens use base + 10_000 … (Screens: 1,000 each).
+# Messages: base … base + 9_999 are the chat's own; its screens use base + 10_000 … (Screens: 1,000 each); then its A2UI
+# surfaces (mojoui.a2ui, 1,000 each).
+#
+# A2UI (goal 106 M3, D-10605): surfaces an agent sends as AG-UI activities (ACTIVITY_SNAPSHOT / ACTIVITY_DELTA of type
+# "generative-ui-surface", CopilotKit 2.0's, or the older "a2ui-surface") are shown in the transcript where they arrived,
+# drawn through the same catalog as render_ui. speak_a2ui() also tells the agent so on every run (CopilotKit's envelope in
+# forwardedProps.copilotkit.ui: the basic catalog's id), and a button's action goes back as CopilotKit sends it: a visible
+# user message and the A2UI action in forwardedProps.copilotkit.ui.metadata.extensions.copilotkit_action.
+#
+# Threads (goal 106 M4, D-10632): chat.keep_threads("myapp") keeps every conversation in SQLite (mojoui.agentthreads: one
+# file in the app's data folder) and adds a thread list to the header: New chat, the threads by their first message, Delete.
+# A thread's messages, shared state, render_ui screens and A2UI surfaces come back after the app restarts (the newest
+# thread opens), and its id is the threadId of every RunAgentInput. Saves run as jobs off the UI thread, when the person
+# sends and when a run ends; new_thread(), open_thread(id), delete_thread(id), rename_thread(id, title) for the app.
 
 from mojoui.view import (
     View, Text, Button, TextField, VStack, HStack, Card, Spacer, Scroll, Divider, Icon, Overlay,
-    CAPTION, HEADLINE, TITLE, BODY, PLAIN, PROMINENT, SUBTLE, ICON_ONLY, START, END, CENTER, STRETCH,
+    CAPTION, HEADLINE, TITLE, BODY, PLAIN, PROMINENT, SUBTLE, ICON_ONLY, ICON_ON, START, END, CENTER, STRETCH,
     SPACE_XS, SPACE_S, SPACE_M, SPACE_L, TONE_NONE, TONE_GOOD, TONE_WARN, TONE_ACCENT, TONE_STRONG, CARD_WARN, NO_MSG,
 )
 from mojoui.overlays import Clipboard
@@ -24,18 +37,28 @@ from mojoui.feedback import Note, Warning
 from mojoui.disclosure import Disclosure
 from mojoui.timeline import Timeline, Stage, STAGE_RUNNING, STAGE_DONE
 from mojoui.app import Event
+from mojoui.effects import Every
+from std.collections import Dict
 from mojoui.canvas import Surface
 from mojoui.theme import Palette
 from mojoui.http import Http, Request
 from mojoui.json import Json, json_string, J_ARRAY, J_STRING
 from mojoui.agui import (
     Agent, Tool, LocalAgent, ToolCall, Message, EV_TEXT, EV_TOOL_START, EV_TOOL_ARGS, EV_TOOL_END, EV_TOOL_RESULT, EV_STATE,
-    EV_STREAM_END, EV_CUSTOM, EV_RUN_ERROR, EV_REASONING,
+    EV_STREAM_END, EV_CUSTOM, EV_RUN_ERROR, EV_REASONING, EV_ACTIVITY,
 )
-from mojoui.genui import schema, MAX_CONTROLS, MAX_NODES
+from mojoui.a2ui import A2ui, ACTIVITY_SURFACE, ACTIVITY_LEGACY, BASIC_CATALOG, MAX_SURFACES, action_message
+from mojoui.genui import schema, ui_schema, describes, Catalog, MAX_CONTROLS, MAX_NODES, DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS
 from mojoui.datahub import Hub, NoData
 from mojoui.album import Album
-from mojoui.agentui import Screens, MAX_RETRIES
+from mojoui.agentui import Screens, MAX_RETRIES, MAX_DESCRIBES
+from mojoui.agentthreads import (
+    ThreadStore, ThreadInfo, SavedThread, ThreadSaveJob, ThreadOpJob, OP_DELETE, OP_RENAME, threads_file, title_of, wall_ms,
+    MAX_THREAD_BYTES, MAX_STATE_BYTES, MAX_SURFACE_BYTES,
+)
+from mojoui.uijobs import start_ui_job
+from mojoui.shared import new_key
+from omxcore import Job, JOB_RUNNING
 
 comptime CHAT_PANEL = 0  # fills what it's given (a chat app, a page)
 comptime CHAT_SIDEBAR = 1  # a column beside the app's content, with a close button
@@ -51,6 +74,14 @@ comptime C_RETRY = 5
 comptime C_REGENERATE = 6
 comptime C_OPEN = 7  # the popup's button / the sidebar's close
 comptime C_URL = 8
+comptime C_THREADS = 9  # the thread list opens or closes
+comptime C_NEW_THREAD = 10
+comptime C_A2UI_POLL = 11  # every(): A2UI images on their way are polled (goal 106 C7)
+comptime C_OPEN_THREAD = 100  # + k (k < MAX_SHOWN_THREADS): open the list's k-th thread
+comptime C_DELETE_THREAD = 300  # + k: delete it
+comptime MAX_SHOWN_THREADS = 50  # threads the list shows (the store keeps more)
+comptime THREAD_ROW = 64  # points a thread's row takes in the list (title over its count, plus the gap); the list shows four, then scrolls
+comptime MAX_SAVES = 32  # saves under way the chat waits on; past it the oldest is let go (it still lands)
 comptime C_SUGGEST = 20  # + k (k < 20)
 comptime C_INTERRUPT = 40  # + option (< 8): an interrupt's choice
 comptime C_COPY = 1000  # + message index (< 1000): copy that reply (later ones have no Copy)
@@ -148,7 +179,8 @@ struct AgentChat[H: Hub = NoData](Movable):
     var suggestions: List[String]  # the app's
     var agent_suggestions: List[String]  # the agent's (CUSTOM "suggestions": a list of strings)
     var again: Bool  # run again once this run's stream ends (the app answered a tool call meanwhile)
-    var version: Int  # moves on when the state changes: canvases redraw
+    var version: Int  # moves on when the state changes (kept for A2UI and callers inspecting chat.version)
+    var screen_version: Int  # moves on when screens' own state changes (not unrelated EV_STATE deltas; bound Sparklines hash their bound slice)
     var pieces: Int  # text deltas streamed in
     var copies: Int  # the clipboard's version
     var copy_text: String
@@ -163,6 +195,20 @@ struct AgentChat[H: Hub = NoData](Movable):
     var options: List[String]
     var asked_after: Int  # the message count when it came (the card sits there)
     var chosen: String  # the last interrupt's answer ("" none)
+    var local: Bool  # run_local is feeding an in-process agent's run: a rerun is its loop's, not an HTTP request
+    var a2ui: A2ui  # the agent's A2UI surfaces (goal 106 M3)
+    var a2ui_on: Bool  # speak_a2ui(): every run carries CopilotKit's generative-UI envelope (the basic catalog)
+    var action: String  # the A2UI action the next run carries ("" none): its client event JSON
+    var store: ThreadStore  # keep_threads(): where the threads live (off until then)
+    var threads: List[ThreadInfo]  # the thread list as shown, newest first (kept in step without reading the file)
+    var threads_open: Bool  # the list is shown
+    var seq: Int  # the open thread's last save (each save's number is one more)
+    var save_jobs: List[Job[String]]  # saves under way …
+    var saving: List[SavedThread]  # … and what each writes (a thread reopened before its save lands reads this)
+    var op_jobs: List[Job[String]]  # deletes and renames under way
+    var store_error: String  # what went wrong last with the threads file ("" nothing)
+    var stamp: Int  # unix ms of this chat's last save
+    var renamed: Dict[String, String]  # names rename_thread gave in this run (id → name): every later save carries it
 
     def __init__(out self, url: String, base: Int = 20_000, canvas_base: Int = 2000, layout: Int = CHAT_PANEL,
                  title: String = "Assistant", welcome: String = "Ask me anything.", show_url: Bool = False, offer_ui: Bool = True):
@@ -179,6 +225,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent_suggestions = List[String]()
         self.again = False
         self.version = 0
+        self.screen_version = 0
         self.pieces = 0
         self.copies = 0
         self.copy_text = ""
@@ -193,6 +240,20 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.options = List[String]()
         self.asked_after = 0
         self.chosen = ""
+        self.local = False
+        self.a2ui = A2ui(base + C_SCREENS + MAX_UIS * MAX_CONTROLS, canvas_base + MAX_UIS * MAX_NODES)
+        self.a2ui_on = False
+        self.action = ""
+        self.store = ThreadStore()
+        self.threads = List[ThreadInfo]()
+        self.threads_open = False
+        self.seq = 0
+        self.save_jobs = List[Job[String]]()
+        self.saving = List[SavedThread]()
+        self.op_jobs = List[Job[String]]()
+        self.store_error = ""
+        self.stamp = 0
+        self.renamed = Dict[String, String]()
         if offer_ui:  # (an app that describes the tool its own way offers it itself: RENDER_UI_ABOUT, mojoui.genui.schema())
             self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, schema()))
 
@@ -207,6 +268,26 @@ struct AgentChat[H: Hub = NoData](Movable):
         what each shows in each run's context, and never sends pixels."""
         self.screens.album = album^
         self.tell()
+
+    def set_catalog(mut self, var kit: Catalog):
+        """The app's own components (mojoui.genui.Catalog: composed from catalog components, or drawn by a Mojo type) on top
+        of the built-ins (goal 106 M1): render_ui's schema lists them from now on (the tool offered already, by the chat or
+        by the app, keeps its description), and the chat validates, previews and renders them like the built-ins.
+        A big catalog (goal 106 M2: past genui's INLINE_SCHEMA_BYTES) goes as names only, with describe_components
+        offered beside render_ui: the chat answers it from the catalog as soon as a call ends (Screens.describe)."""
+        self.screens.kit = kit^
+        var params = ui_schema(self.screens.kit)
+        var found = False
+        for i in range(len(self.agent.tools)):
+            if self.agent.tools[i].name == "render_ui":
+                self.agent.tools[i].parameters = params
+                found = True
+        if not found:
+            self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, params))
+        self.agent.withdraw(DESCRIBE)
+        if describes(self.screens.kit):
+            self.agent.offer(Tool(DESCRIBE, DESCRIBE_ABOUT, DESCRIBE_PARAMS))
+        self.a2ui.set_catalog(self.screens.kit)  # (A2UI: offered as an inline catalog when the agent accepts one, goal 106 C7)
 
     def tell(mut self):
         """The run's context: the datasets and pictures the app holds (each only when there are some)."""
@@ -231,9 +312,322 @@ struct AgentChat[H: Hub = NoData](Movable):
         _ = self.update(Event(self.base + C_ENDED, "", 200))
 
     def run_local[L: LocalAgent](mut self, mut local: L):
-        """A run with an agent in this process: no HTTP; its events go through update() as a stream's would."""
-        var events = local.respond(self.agent.local_input())
-        self.feed(events)
+        """A run with an agent in this process: no HTTP; its events go through update() as a stream's would. A run that
+        needs another (the chat answered describe_components, or refused UI and the agent should hear why) follows here,
+        in this process too, as the HTTP chat's would (at most MAX_RETRIES + MAX_DESCRIBES + 1 runs)."""
+        self.local = True
+        for _ in range(MAX_RETRIES + MAX_DESCRIBES + 1):
+            self.again = False
+            self.ready_props()
+            var events = local.respond(self.agent.local_input())
+            self.feed(events)
+            if not self.again or self.stopped:
+                break
+        self.again = False
+        self.local = False
+
+    def speak_a2ui(mut self):
+        """Tells the agent on every run that this chat renders A2UI v1.0's basic catalog (CopilotKit 2.0's envelope,
+        forwardedProps.copilotkit.ui). Surfaces sent as activities are shown either way."""
+        self.a2ui_on = True
+
+    def a2ui_agent(mut self, capabilities: String) -> String:
+        """The agent's A2UI capabilities (agent_capabilities.json), from its agent card or wherever the app learned them:
+        when it says acceptsInlineCatalogs, every run's envelope also carries the app's own components (set_catalog) as an
+        inline catalog, and surfaces on that catalog draw through them (goal 106 C7). "" read; else why not."""
+        return self.a2ui.agent_capabilities(capabilities)
+
+    def fetch_a2ui_images(mut self, max_bytes: Int = 4 * 1024 * 1024, cache_dir: String = ""):
+        """A2UI Images are fetched from their URLs from here on (mojoui.a2ui.allow_images: http/https, at most `max_bytes`
+        each, off the UI thread). The app forwards every() (App.every) so the chat can take them as they land. Off by
+        default (goal 106 C7)."""
+        self.a2ui.allow_images(max_bytes, cache_dir)
+
+    def every(self) -> List[Every]:
+        """The chat's timers (forward App.every to it): while an A2UI image is on its way, a poll every 100 ms."""
+        var out = List[Every]()
+        if self.a2ui.fetching():
+            out.append(Every(100, self.base + C_A2UI_POLL))
+        return out^
+
+    def envelope(self) -> String:
+        """forwardedProps for the next run: CopilotKit 2.0's generative-UI envelope (A2UI v1.0 renderer capabilities: the
+        basic catalog), the A2UI action that started the run if a button did (copilotkit_action; `a2uiAction.userAction`
+        too for a surface that came by the older a2ui-surface activity), the data models of surfaces made with
+        sendDataModel (a2uiRendererDataModel), and A2UI errors this chat raised (omx_a2ui_errors)."""
+        var ext = '{"copilotkit_format":3,"copilotkit_transport":"tool","copilotkit_targets":[{"id":"chat","kind":"chat"}],"copilotkit_surfaces":{},"copilotkit_contextSent":false'
+        if self.action.byte_length() > 0:
+            ext += ',"copilotkit_action":' + self.action
+        var errors = String("")
+        for ref e in self.a2ui.errors:
+            errors += ("," if errors.byte_length() > 0 else "") + e
+        if errors.byte_length() > 0:
+            ext += ',"omx_a2ui_errors":[' + errors + "]"
+        var out = '{"copilotkit":{"ui":{"1.0":' + self.a2ui.v1_capabilities() + ',"metadata":{"extensions":' + ext + "}}}}}"  # (the basic catalog; the app's own as an inline one when the agent takes it)
+        var data = self.a2ui.data_models()
+        if data.byte_length() > 0:
+            out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiRendererDataModel":' + data + "}"
+        if self.action.byte_length() > 0 and self.a2ui.legacy(self.action):
+            try:
+                var j = Json.parse(self.action)
+                out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiAction":{"userAction":' + j.dump(j.get(0, "action")) + "}}"
+            except:
+                pass
+        return out^
+
+    def ready_props(mut self):
+        """The next run's forwardedProps, when A2UI is spoken (an interrupt's resume, already set, goes alone)."""
+        if (self.a2ui_on or self.action.byte_length() > 0) and self.agent.forwarded.byte_length() == 0:
+            self.agent.forwarded = self.envelope()
+            self.action = ""
+            _ = self.a2ui.take_errors()
+
+    def act(mut self, event_json: String):
+        """A button on an A2UI surface was used: a visible user message (CopilotKit's words for it) and the action itself
+        in the run's forwardedProps, then the agent runs. Dropped while a run is going (a double click), as CopilotKit does."""
+        if self.agent.running:
+            return
+        for c in self.agent.pending():
+            self.agent.answer(c.id, '{"decision":"dismissed"}' if self.asks_first(c.name) else '{"shown":true}')
+        self.agent.say(action_message(event_json, self.a2ui.label_for(event_json)))
+        self.screens.reset()
+        self.action = event_json
+        self.run()
+        self.save()  # (as send(): the person's action is kept even if the app closes mid-run, review round 1)
+
+    # ---- threads (goal 106 M4) ----
+
+    def keep_threads(mut self, app: String, file: String = ""):
+        """Keeps every thread in SQLite: `file`, or threads_file(app) (the app's data folder). The newest thread opens; the
+        header gets the thread list. Call it once, at the start. A file that can't be used leaves the chat as it was
+        (threads live while the app runs; store.problem says why)."""
+        self.store = ThreadStore(file if file.byte_length() > 0 else threads_file(app))
+        self.threads = self.store.list()
+        if len(self.threads) > 0:
+            self.stamp = self.threads[0].updated
+            var id = self.threads[0].id.copy()
+            _ = self.load_thread(id)
+        elif len(self.agent.messages) == 0:
+            self.agent.clear(self.fresh_id())
+
+    def thread_id(self) -> String:
+        return self.agent.thread_id
+
+    def fresh_id(self) -> String:
+        """A thread id no listed thread has."""
+        while True:
+            var id = new_key("t")
+            var used = id == self.agent.thread_id
+            for ref t in self.threads:
+                if t.id == id:
+                    used = True
+            if not used:
+                return id^
+
+    def forget_view(mut self):
+        """What the screen holds of the open thread goes (another opens)."""
+        self.screens.clear()
+        self.a2ui.clear()
+        self.draft = ""
+        self.agent_suggestions = List[String]()
+        self.unfolded = List[String]()
+        self.decided = List[String]()
+        self.asking = False
+        self.question = ""
+        self.options = List[String]()
+        self.asked_after = 0
+        self.chosen = ""
+        self.copied = -1
+        self.stopped = False
+        self.again = False
+        self.action = ""
+        self.threads_open = False
+        self.version += 1
+        self.screen_version += 1
+
+    def saved_copy(self, id: String) -> Optional[SavedThread]:
+        """The thread as last saved: a save still under way (newest first), else the file's row."""
+        for i in range(len(self.saving) - 1, -1, -1):
+            if self.saving[i].id == id:
+                return self.saving[i].copy()
+        return self.store.load(id)
+
+    def load_thread(mut self, id: String) -> Bool:
+        var got = self.saved_copy(id)
+        if not got:
+            return False
+        ref t = got.value()
+        self.forget_view()
+        var why = self.agent.restore(id, t.messages, t.state, t.runs)
+        if why.byte_length() > 0:
+            self.store_error = "thread " + id + ": " + why
+        self.seq = t.seq
+        _ = self.screens.restore(self.agent)
+        _ = self.a2ui.restore(t.surfaces)
+        return True
+
+    def new_thread(mut self) -> Bool:
+        """A new, empty thread opens (it's saved once something is said in it). False while a run is going."""
+        if self.agent.running:
+            return False
+        self.forget_view()
+        self.agent.clear(self.fresh_id())
+        self.seq = 0
+        return True
+
+    def open_thread(mut self, id: String) -> Bool:
+        """Thread `id` opens as it was last saved: its messages, state, screens and surfaces. False while a run is going,
+        or when there's no such thread."""
+        if self.agent.running:
+            return False
+        if id == self.agent.thread_id:
+            self.threads_open = False
+            return True
+        return self.load_thread(id)
+
+    def delete_thread(mut self, id: String) -> Bool:
+        """Thread `id` goes from the list and the file (written off the UI thread). The open one can't go while a run is
+        going; once it has, the newest other thread opens (or a new one)."""
+        var here = id == self.agent.thread_id
+        if here and self.agent.running:
+            return False
+        for i in range(len(self.threads)):
+            if self.threads[i].id == id:
+                _ = self.threads.pop(i)
+                break
+        var i = len(self.saving) - 1
+        while i >= 0:
+            if self.saving[i].id == id:
+                self.saving[i].id = ""  # (its save may still land: the file's `gone` list turns it away)
+            i -= 1
+        if self.store.ok():
+            self.op_jobs.append(start_ui_job(ThreadOpJob(self.store.path, OP_DELETE, id)))
+        if here:
+            var opened = False
+            if len(self.threads) > 0:
+                var next = self.threads[0].id.copy()
+                opened = self.load_thread(next)
+            if not opened:
+                _ = self.new_thread()
+        self.reap()
+        return True
+
+    def rename_thread(mut self, id: String, title: String) -> Bool:
+        """Thread `id` is called `title` from now on (saves keep the name)."""
+        var name = title_of(title)
+        var found = False
+        for i in range(len(self.threads)):
+            if self.threads[i].id == id:
+                self.threads[i].title = name
+                found = True
+        if found and self.store.ok():
+            self.renamed[id] = name
+            self.op_jobs.append(start_ui_job(ThreadOpJob(self.store.path, OP_RENAME, id, name)))
+            # A save of this thread still under way may be its first: the rename's UPDATE can land before that save's
+            # INSERT (no row yet) and the insert would keep the first message as the title. So the newest such save is
+            # sent again, carrying the name and a newer seq: whichever lands last, the name stays. (Review round 1.)
+            var at = -1
+            for i in range(len(self.saving)):
+                if self.saving[i].id == id:
+                    at = i
+            if at >= 0:
+                var again = self.saving[at].copy()
+                again.title = name
+                again.named = True
+                again.seq = max(again.seq, self.seq if id == self.agent.thread_id else 0) + 1
+                if id == self.agent.thread_id:
+                    self.seq = again.seq
+                self.reap()
+                self.save_jobs.append(start_ui_job(ThreadSaveJob(self.store.path, again.copy())))
+                self.saving.append(again^)
+        return found
+
+    def save(mut self):
+        """The open thread written to the file by a job (nothing when threads aren't kept or nothing was said yet):
+        its newest messages (MAX_THREAD_BYTES), its state and its A2UI surfaces. The list moves it to the top."""
+        if not self.store.ok() or len(self.agent.messages) == 0:
+            return
+        var msgs = self.agent.saved_messages(MAX_THREAD_BYTES)
+        var state = self.agent.state.dump()
+        if state.byte_length() > MAX_STATE_BYTES:
+            state = "{}"
+            self.store_error = "the shared state is past " + String(MAX_STATE_BYTES) + " bytes: not kept"
+        var surfaces = self.a2ui.snapshot(msgs[1])
+        if surfaces.byte_length() > MAX_SURFACE_BYTES:
+            surfaces = ""
+            self.store_error = "the A2UI surfaces are past " + String(MAX_SURFACE_BYTES) + " bytes: not kept"
+        var first = String("")
+        for ref m in self.agent.messages:
+            if m.role == "user":
+                first = m.content
+                break
+        self.seq += 1
+        self.stamp = max(wall_ms(), self.stamp + 1)  # (strictly later than this chat's last save: the list's order)
+        var t = SavedThread(self.agent.thread_id, title_of(first), msgs[0], state, surfaces, self.agent.runs, self.seq,
+                            len(self.agent.messages) - msgs[1], self.stamp)
+        if t.id in self.renamed:  # (a name given in this run goes with every save: see rename_thread)
+            t.title = self.renamed.get(t.id, t.title)
+            t.named = True
+        var at = -1
+        for i in range(len(self.threads)):
+            if self.threads[i].id == t.id:
+                at = i
+        var info = ThreadInfo(t.id, t.title, t.updated, t.count)
+        if at >= 0:
+            if self.threads[at].title.byte_length() > 0:
+                info.title = self.threads[at].title  # (a name given by rename_thread stays)
+            _ = self.threads.pop(at)
+        self.threads.insert(0, info^)
+        self.reap()
+        self.save_jobs.append(start_ui_job(ThreadSaveJob(self.store.path, t.copy())))
+        self.saving.append(t^)
+
+    def reap(mut self, wait: Bool = False):
+        """Saves, deletes and renames that have ended let go (their errors in store_error); with `wait`, every one, once it
+        has ended. Past MAX_SAVES under way the oldest is let go unwaited (it still lands)."""
+        var jobs = List[Job[String]]()
+        var copies = List[SavedThread]()
+        while len(self.save_jobs) > 0:
+            var job = self.save_jobs.pop(0)
+            var copy = self.saving.pop(0)
+            if wait:
+                _ = job.wait()
+            if job.poll() == JOB_RUNNING:
+                jobs.append(job^)
+                copies.append(copy^)
+                continue
+            try:
+                var why = job.result()
+                if why.byte_length() > 0:
+                    self.store_error = why
+            except e:
+                self.store_error = String(e)
+        while len(jobs) > MAX_SAVES:
+            _ = jobs.pop(0)
+            _ = copies.pop(0)
+        self.save_jobs = jobs^
+        self.saving = copies^
+        var ops = List[Job[String]]()
+        while len(self.op_jobs) > 0:
+            var job = self.op_jobs.pop(0)
+            if wait:
+                _ = job.wait()
+            if job.poll() == JOB_RUNNING:
+                ops.append(job^)
+                continue
+            try:
+                var why = job.result()
+                if why.byte_length() > 0:
+                    self.store_error = why
+            except e:
+                self.store_error = String(e)
+        while len(ops) > MAX_SAVES:
+            _ = ops.pop(0)
+        self.op_jobs = ops^
+
+    def flush(mut self):
+        """Waits for every save, delete and rename under way (an app's closing(); a test). A save takes milliseconds."""
+        self.reap(wait=True)
 
     def suggest(mut self, text: String):
         """A suggestion chip the chat offers (the first 20)."""
@@ -283,6 +677,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent.answer(c.id, '{"decision":"' + ("approved" if approve else "rejected") + '","arguments":' + (c.arguments if c.arguments.byte_length() > 0 else String("{}")) + "}")
         self.decided.append(c.id)
         self.run()
+        self.save()  # (the person's decision kept, as send() keeps what was said)
 
     def choose(mut self, k: Int):
         """The person picks an interrupt's option k: the run resumes with it."""
@@ -292,6 +687,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.chosen = self.options[k]
         self.agent.resume(json_string(self.chosen))
         self.run()
+        self.save()  # (the choice kept, as send() keeps what was said)
 
     def requests(mut self) -> List[Request]:
         return self.http.take()
@@ -299,10 +695,12 @@ struct AgentChat[H: Hub = NoData](Movable):
     # ---- what happens ----
 
     def owns(self, message: Int) -> Bool:
-        return message >= self.base and message < self.base + C_SCREENS + MAX_UIS * MAX_CONTROLS
+        return message >= self.base and message < self.base + C_SCREENS + MAX_UIS * MAX_CONTROLS + MAX_SURFACES * MAX_CONTROLS
 
     def run(mut self):
         self.stopped = False
+        if not self.agent.running:
+            self.ready_props()
         if not self.agent.run(self.http):
             self.again = True
 
@@ -318,6 +716,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent_suggestions = List[String]()
         self.draft = ""
         self.run()
+        self.save()  # (what was said is kept even if the app closes mid-run)
 
     def ask(mut self, value_json: String):
         """An interrupt (CUSTOM "interrupt", or LangGraph's "on_interrupt"): its question and options. The value may be
@@ -367,6 +766,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             _ = self.agent.messages.pop()
         self.screens.reset()
         self.run()
+        self.save()  # (the shortened thread is kept even if the app closes mid-run, as send(): review round 2)
 
     def retry(mut self):
         """After an error: the same run again (a half-written answer is dropped first)."""
@@ -376,7 +776,13 @@ struct AgentChat[H: Hub = NoData](Movable):
         """The chat's own messages (False: not the chat's)."""
         if not self.owns(e.message):
             return False
+        if len(self.save_jobs) > 0 or len(self.op_jobs) > 0:
+            self.reap()
         var k = e.message - self.base
+        if k == C_A2UI_POLL:
+            if self.a2ui.poll():
+                self.version += 1
+            return True
         if k == C_TYPED:
             self.draft = e.text
         elif k == C_URL:
@@ -394,6 +800,18 @@ struct AgentChat[H: Hub = NoData](Movable):
             self.regenerate()
         elif k == C_OPEN:
             self.open = not self.open
+        elif k == C_THREADS:
+            self.threads_open = not self.threads_open
+        elif k == C_NEW_THREAD:
+            _ = self.new_thread()
+        elif k >= C_OPEN_THREAD and k < C_OPEN_THREAD + MAX_SHOWN_THREADS:
+            if k - C_OPEN_THREAD < len(self.threads):
+                var id = self.threads[k - C_OPEN_THREAD].id.copy()
+                _ = self.open_thread(id)
+        elif k >= C_DELETE_THREAD and k < C_DELETE_THREAD + MAX_SHOWN_THREADS:
+            if k - C_DELETE_THREAD < len(self.threads):
+                var id = self.threads[k - C_DELETE_THREAD].id.copy()
+                _ = self.delete_thread(id)
         elif k >= C_INTERRUPT and k < C_INTERRUPT + 8:
             self.choose(k - C_INTERRUPT)
         elif k >= C_DECIDE and k < C_DECIDE + 3000:
@@ -436,17 +854,29 @@ struct AgentChat[H: Hub = NoData](Movable):
                         n += 1
         elif k == C_PIECE or k == C_ENDED:
             var what = self.agent.handle(e)
-            if self.agent.closed_call and what != EV_TOOL_END and self.screens.take(self.agent):  # (a call sent as chunks ended)
-                self.again = True
+            if self.agent.closed_call and what != EV_TOOL_END:  # (a call sent as chunks ended)
+                if self.screens.describe(self.agent):
+                    self.again = True
+                if self.screens.take(self.agent):
+                    self.again = True
             if what == EV_TEXT:
                 self.pieces += 1
             elif what == EV_TOOL_START or what == EV_TOOL_ARGS:
                 _ = self.screens.preview(self.agent)  # (render_ui still streaming: what's arrived, drawn now; each canvas
                 # redraws only when its own data changed: genui's stamps, not the chat's version)
             elif what == EV_TOOL_END:
+                if self.screens.describe(self.agent):  # (props asked for: answered here, read with another run)
+                    self.again = True
                 if self.screens.take(self.agent):  # (a refusal: the agent hears why with another run)
                     self.again = True
             elif what == EV_STATE:
+                self.version += 1
+            elif what == EV_ACTIVITY and (self.agent.activity_type == ACTIVITY_SURFACE or self.agent.activity_type == ACTIVITY_LEGACY):
+                var at = len(self.agent.messages)
+                if self.agent.activity_delta:
+                    _ = self.a2ui.delta(self.agent.activity_type, self.agent.activity_id, self.agent.activity_json, at)
+                else:
+                    _ = self.a2ui.activity(self.agent.activity_type, self.agent.activity_id, self.agent.activity_json, at)
                 self.version += 1
             elif what == EV_CUSTOM and (self.agent.custom_name == "interrupt" or self.agent.custom_name == "on_interrupt"):
                 var value = self.agent.custom_value.copy()
@@ -462,17 +892,26 @@ struct AgentChat[H: Hub = NoData](Movable):
                     pass
             elif what == EV_STREAM_END:
                 self.screens.unfinished(self.agent)  # (a screen still streaming when the run stopped: never finished)
-                if self.again and not self.stopped:
+                if self.again and not self.stopped and not self.local:  # (run_local loops itself)
                     self.again = False
                     self.run()
+                self.save()
         elif self.screens.owns(e.message):
             self.version += 1
+            self.screen_version += 1
             if self.screens.handle(e, self.agent):
                 self.run()
+                self.save()  # (a screen's action answered: kept as send() keeps a message, review round 2)
+        elif self.a2ui.owns(e.message):
+            self.version += 1
+            var ev = self.a2ui.handle(e)
+            if ev.byte_length() > 0:
+                self.act(ev)
         return True
 
     def draw(mut self, canvas: Int, mut surface: Surface, p: Palette):
         self.screens.draw(canvas, surface, p, self.agent.state)
+        self.a2ui.draw(canvas, surface, p)
 
     # ---- the screen ----
 
@@ -514,7 +953,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             if self.screens.streaming(k):
                 parts.append(HStack(Icon("loader-circle", 14), Text("Building UI", style=CAPTION).tone(TONE_STRONG),
                                     Text("in progress", style=CAPTION), spacing=SPACE_XS).align(CENTER).tag("chat-building"))
-            parts.append(self.screens.view(k, self.agent.state, self.version))
+            parts.append(self.screens.view(k, self.agent.state, self.screen_version))
         var done = not (last and self.agent.running)
         if done and m.content.byte_length() > 0:
             var acts = List[View]()
@@ -656,6 +1095,8 @@ struct AgentChat[H: Hub = NoData](Movable):
         for i in range(n):
             if self.agent.messages[i].role == "assistant":
                 last_reply = i
+        for k in self.a2ui.shown_after(0):
+            items.append(self.a2ui.view(k, self.version).arrive())
         for i in range(n):
             ref m = self.agent.messages[i]
             if m.role == "user":
@@ -666,9 +1107,10 @@ struct AgentChat[H: Hub = NoData](Movable):
                 if m.content.byte_length() > 0:
                     items.append(self.reasoning_view(i).arrive())
             elif m.role == "assistant":
-                if m.content.byte_length() == 0 and len(m.calls) == 0 and len(self.screens.of_message(m.id)) == 0:
-                    continue
-                items.append(self.reply_view(i, i == last_reply).arrive())
+                if m.content.byte_length() > 0 or len(m.calls) > 0 or len(self.screens.of_message(m.id)) > 0:
+                    items.append(self.reply_view(i, i == last_reply).arrive())
+            for k in self.a2ui.shown_after(i + 1):  # (an A2UI surface, where it arrived)
+                items.append(self.a2ui.view(k, self.version).arrive())
             if i == self.asked_after - 1 and self.chosen.byte_length() > 0:  # (an interrupt answered: what was chosen, where it was asked)
                 items.append(HStack(Spacer(), Chip("You chose " + self.chosen, 1), spacing=0).fill())
         var waiting = self.agent.running  # (until the agent has said or started something since the question)
@@ -704,20 +1146,47 @@ struct AgentChat[H: Hub = NoData](Movable):
         row.append(Spacer())
         if self.show_url:
             row.append(TextField(self.agent.url, placeholder="Agent URL", on_change=self.base + C_URL).width(280))
+        if self.store.ok():
+            row.append(Button("Chats", self.base + C_THREADS, style=ICON_ON if self.threads_open else ICON_ONLY, icon="comment").tag("chat-threads"))
+            row.append(Button("New chat", self.base + C_NEW_THREAD, style=ICON_ONLY, icon="rename").tag("chat-new"))
         if closable:
             row.append(Button("Close", self.base + C_OPEN, style=ICON_ONLY, icon="x"))
         return HStack(row^, spacing=SPACE_M).align(CENTER).fill().tag("chat-header")
 
+    def threads_view(self) -> View:
+        """The thread list (the header's Chats): each thread by its first message, the open one marked, with Delete."""
+        var rows = List[View]()
+        rows.append(Text("Chats", style=HEADLINE))
+        var list = List[View]()
+        for k in range(min(len(self.threads), MAX_SHOWN_THREADS)):
+            ref t = self.threads[k]
+            var here = t.id == self.agent.thread_id
+            # The count sits under the title, so a row needs only the title's width and Delete's: on a phone's width the
+            # old one-line row (title, count, Delete) wrapped to two lines and the list's height showed about one row (D-10743).
+            list.append(HStack(VStack(Button(t.title, self.base + C_OPEN_THREAD + k, style=PLAIN if here else SUBTLE, icon="comment"),
+                                      Text(String(t.count) + (" message" if t.count == 1 else " messages"), style=CAPTION),
+                                      spacing=0).align(START), Spacer(),
+                               Button("Delete", self.base + C_DELETE_THREAD + k, style=ICON_ONLY, icon="trash-2").tag("thread-delete:" + t.id),
+                               spacing=SPACE_S).align(CENTER).fill().tag("thread:" + t.id))
+        if len(list) == 0:
+            rows.append(Text("No chats kept yet: each one is listed here once something is said in it.", style=CAPTION))
+        else:
+            var n = len(list)
+            rows.append(Scroll(VStack(list^, spacing=SPACE_XS).align(STRETCH).fill(), height=min(n * THREAD_ROW, 4 * THREAD_ROW)).fill())
+        return Card(rows^, spacing=SPACE_S).fill().tag("chat-thread-list").arrive()
+
     def body(self, closable: Bool) -> View:
         var parts = List[View]()
         parts.append(self.header(closable))
+        if self.threads_open and self.store.ok():
+            parts.append(self.threads_view())
         if len(self.agent.messages) == 0:
             parts.append(self.empty())
         else:
             var items = self.conversation()
             if not self.agent.running and not self.errored():
                 items.append(self.chips())
-            parts.append(Scroll(VStack(items^, spacing=SPACE_L).align(START).fill(), height=0, pinned=True).fill().grow())
+            parts.append(Scroll(VStack(items^, spacing=SPACE_L).align(START).fill().tag("chat-transcript"), height=0, pinned=True).fill().grow())
         parts.append(self.composer())
         if self.show_url:  # (a developer's chat: how the stream is going)
             var status = ("thinking… " + self.agent.step) if self.agent.running else ("ready" if self.agent.ended == "open" or self.agent.ended == "finished" else self.agent.ended)

@@ -107,6 +107,7 @@ def _open(path: String) raises -> Int:
         raise Error("llm: no dlopen in this process")
     var p = path
     var h = _fn[def(Int, Int) thin abi("C") -> Int](dlopen)(Int(p.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
+    _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if h == 0:
         var err = _dlsym(0, "dlerror")
         raise Error("llm: couldn't load " + path + ": " + (_c_text(_fn[def() thin abi("C") -> Int](err)()) if err != 0 else String("")))

@@ -8,7 +8,9 @@ EventEncoder) over HTTP, server-sent events back.
 
 Scripted scenarios (every check uses them): "tools" (state snapshot + delta, a frontend tool call ask_user, answered in
 the next run), "ui" (a signup form built with render_ui; its Submit comes back as the tool result), "bad" (UI outside
-the catalog: the app refuses it and says why), "chat" (streamed words, a chart whose range the user edits).
+the catalog: the app refuses it and says why), "chat" (streamed words, a chart whose range the user edits); goal 106's "custom" (the app's own components), "a2ui"
+(an A2UI surface over AG-UI activities) and "threads" (a plain reply naming the run's threadId, or the custom screen for
+a budget question); goal 106 M5's "start" (docs/quickstart.md: a day plan priced with the app's own PriceTag).
 
 Live (owner, 2026-10-27, D-710): one OpenAI-compatible path. By default the OMX Console (mxconsole) on this machine:
   AGUI_LLM_BASE_URL   http://127.0.0.1:11435/v1   (the console's OpenAI-compatible endpoint)
@@ -222,7 +224,154 @@ def scenario_stubborn(inp, r):
     r.call("render_ui", {"ui": {"component": "Script", "code": "EVIL()"}}, parent=mid)
 
 
-SCENARIOS = {"stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat}
+def offered_components(inp):
+    """The component names render_ui's schema lists in this run (the built-ins and the app's own)."""
+    for t in inp.tools or []:
+        if t.name == "render_ui":
+            return set(((t.parameters or {}).get("$defs") or {}).get("components", {}).keys())
+    return set()
+
+
+def custom_ui():
+    """Goal 106 M1: a trip budget built from the app's own components (examples/agentcustom registers them)."""
+    return {"component": "Card", "title": "Lisbon, three days", "children": [
+        {"component": "Text", "text": "Your passes and how much of the budget they use.", "style": "caption"},
+        {"component": "PriceTag", "name": "Lisbon tram pass", "price": "€6.40", "note": "24 hours, every tram and bus"},
+        {"component": "Gauge", "label": "Budget used", "value": 72, "unit": "%"},
+    ]}
+
+
+def scenario_custom(inp, r):
+    """Uses the app's own components, PriceTag (composed) and Gauge (drawn), only when render_ui's schema offers them."""
+    tool = last_tool(inp)
+    if tool is not None:
+        r.say("Couldn't show it: " + tool.content if "error" in tool.content else "Noted.")
+        return
+    missing = {"PriceTag", "Gauge"} - offered_components(inp)
+    if missing:
+        r.say("This app's catalog has no " + " or ".join(sorted(missing)) + ", so I can't use them.")
+        return
+    mid = r.say("Here is your budget, with the app's own components.", pieces=words("Here is your budget, with the app's own components."))
+    r.call("render_ui", {"ui": custom_ui()}, parent=mid, chunks=6)  # (in pieces: the chat previews it as it streams)
+
+
+A2UI_BASIC = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+A2UI_SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "a2ui", "account-balance.json")
+
+
+def a2ui_envelope(inp):
+    """CopilotKit 2.0's generative-UI envelope in this run's forwardedProps (copilotkit.ui), or {}."""
+    fp = inp.forwarded_props if isinstance(inp.forwarded_props, dict) else {}
+    ui = (fp.get("copilotkit") or {}).get("ui")
+    return ui if isinstance(ui, dict) else {}
+
+
+def a2ui_surface(r, ops, new=False):
+    """A2UI operations as CopilotKit 2.0's runtime emits them (GenerativeUIMiddleware): ACTIVITY_SNAPSHOT for a new
+    surface (its createSurface), then one ACTIVITY_DELTA per operation appended at /operations/-."""
+    from ag_ui.core import ActivityDeltaEvent, ActivitySnapshotEvent
+    sid = [v for k, v in ops[0].items() if k != "version"][0]["surfaceId"]
+    mid = "genui:" + sid
+    rest = ops
+    if new:
+        r.add(ActivitySnapshotEvent(message_id=mid, activity_type="generative-ui-surface", replace=True, content={
+            "surfaceId": sid, "target": "chat", "catalogId": A2UI_BASIC, "operations": [ops[0]], "status": "streaming", "rejected": []}))
+        rest = ops[1:]
+    for op in rest:
+        r.add(ActivityDeltaEvent(message_id=mid, activity_type="generative-ui-surface",
+                                 patch=[{"op": "add", "path": "/operations/-", "value": op}]), 150)
+    r.add(ActivityDeltaEvent(message_id=mid, activity_type="generative-ui-surface",
+                             patch=[{"op": "replace", "path": "/status", "value": "ready"}]))
+
+
+def scenario_a2ui(inp, r):
+    """Goal 106 M3: an A2UI v1.0 surface over AG-UI, CopilotKit 2.0's way, only when the app says it renders A2UI's basic
+    catalog. Run 1 sends the official account-balance sample (tests/fixtures/a2ui, byte for byte from the A2UI repo);
+    "Refresh" sends one updateDataModel (a payment came in: the balance changes); a button's action arrives as
+    CopilotKit sends it (a user message + forwardedProps.copilotkit.ui.metadata.extensions.copilotkit_action)."""
+    ui = a2ui_envelope(inp)
+    if A2UI_BASIC not in ((ui.get("1.0") or {}).get("supportedCatalogIds") or []):
+        r.say("This app doesn't say it renders A2UI's basic catalog, so I won't send a surface.")
+        return
+    action = ((ui.get("metadata") or {}).get("extensions") or {}).get("copilotkit_action")
+    if action:
+        a = action.get("action", {})
+        r.say(f"Got your action {a.get('name')!r} from {a.get('sourceComponentId')!r}.")
+        return
+    if last_user(inp).strip().lower().startswith("refresh"):
+        r.say("A transfer just landed: your balance changed.")
+        a2ui_surface(r, [{"version": "1.0", "updateDataModel": {"surfaceId": "gallery-account-balance", "path": "/balance", "value": 11958.32}}])
+        return
+    with open(A2UI_SAMPLE) as f:
+        ops = json.load(f)["messages"]
+    r.say("Here is your account, as an A2UI surface.", pieces=words("Here is your account, as an A2UI surface."))
+    a2ui_surface(r, ops, new=True)
+    a2ui_surface(r, a2ui_extras(), new=True)  # (goal 106 C1/C7: a segmented control, an upright Divider, a checked Button)
+
+
+def a2ui_extras():
+    """A second, compact surface after the account sample (not a sample: our own), for goal 106 C1 and C7: a chips
+    ChoicePicker (the GTK host's segmented control, whose path C1 reads), a Row split by a Divider with axis vertical,
+    and a Button whose @checks keep it disabled until an account is picked."""
+    sid = "g106-extras"
+    return [
+        {"version": "1.0", "createSurface": {"surfaceId": sid, "catalogId": A2UI_BASIC}},
+        {"version": "1.0", "updateComponents": {"surfaceId": sid, "components": [
+            {"id": "root", "component": "Card", "child": "col"},
+            {"id": "col", "component": "Column", "children": ["pick", "terms", "go"]},
+            {"id": "pick", "component": "ChoicePicker", "label": "Pay from", "displayStyle": "chips", "variant": "mutuallyExclusive",
+             "value": {"@path": "/from"}, "options": [{"label": "Checking", "value": "checking"}, {"label": "Savings", "value": "savings"}]},
+            {"id": "terms", "component": "Row", "children": ["fee", "rule", "when"], "align": "center"},
+            {"id": "fee", "component": "Text", "text": "No fee", "variant": "caption"},
+            {"id": "rule", "component": "Divider", "axis": "vertical"},
+            {"id": "when", "component": "Text", "text": "Arrives today", "variant": "caption"},
+            {"id": "go_text", "component": "Text", "text": "Use this account"},
+            {"id": "go", "component": "Button", "child": "go_text", "action": {"event": {"name": "use_account", "context": {"from": {"@path": "/from"}}}},
+             "@checks": [{"condition": {"@call": "required", "args": {"value": {"@path": "/from"}}}, "message": "Pick an account first"}]},
+        ]}},
+    ]
+
+
+def scenario_threads(inp, r):
+    """Goal 106 M4: a budget question gets the custom scenario's screen (PriceTag and Gauge); anything else a plain reply
+    naming the thread the run came on (its threadId: the app's thread id rides in RunAgentInput)."""
+    tool = last_tool(inp)
+    if tool is None and "budget" not in last_user(inp).lower():
+        text = f"Hello! This is thread {inp.thread_id}; ask me for a budget."
+        r.say(text, pieces=words(text))
+        return
+    scenario_custom(inp, r)
+
+
+def start_ui(own):
+    """Goal 106 M5 (docs/quickstart.md): a day plan whose prices use the app's own PriceTag when render_ui offers it
+    (examples/agentstart registers it), else the built-in Table."""
+    prices = [("Tram 28, day pass", "€6.40"), ("Two pastéis de nata", "€2.60"), ("Castle ticket", "€15.00")]
+    rows = ([{"component": "PriceTag", "name": n, "price": p} for n, p in prices] if own
+            else [{"component": "Table", "columns": ["What", "Price"], "rows": [list(x) for x in prices]}])
+    return {"component": "Card", "title": "A day in Lisbon", "children": [
+        {"component": "Text", "text": "Ride the old tram up, eat on the way, end at the castle.", "style": "caption"}] + rows}
+
+
+def scenario_start(inp, r):
+    """Goal 106 M5: "hello" gets a greeting; anything else a day plan built with render_ui (the app's PriceTag in it
+    when its catalog has one); a refusal or a button comes back as a tool result and gets one sentence."""
+    tool = last_tool(inp)
+    if tool is not None:
+        r.say("Couldn't show it: " + tool.content if "error" in tool.content else "Noted.")
+        return
+    said = last_user(inp).lower()
+    if said.startswith("hello") or said.startswith("hi"):
+        r.say(GREETING + " Ask me to plan a day.", pieces=words(GREETING + " Ask me to plan a day."), delay=30)
+        return
+    own = "PriceTag" in offered_components(inp)
+    text = "Here is a day in Lisbon" + (", priced with your app's own PriceTag." if own else ".")
+    mid = r.say(text, pieces=words(text), delay=20)
+    r.call("render_ui", {"ui": start_ui(own)}, parent=mid, chunks=4)
+
+
+SCENARIOS = {"start": scenario_start, "stubborn": scenario_stubborn, "tools": scenario_tools, "ui": scenario_ui, "bad": scenario_bad, "chat": scenario_chat,
+             "custom": scenario_custom, "a2ui": scenario_a2ui, "threads": scenario_threads}
 
 
 def _goal48():

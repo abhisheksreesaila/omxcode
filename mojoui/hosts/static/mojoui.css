@@ -46,6 +46,8 @@ hr { width: var(--control-width, 280px); border: 0; border-top: 1px solid var(--
 button.icon-only.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .hstack > hr { width: 0; min-width: 0; align-self: center; height: var(--control-height, 28px); border-top: 0; border-left: 1px solid var(--line); margin: 0 6px; }
 .hstack > hr[style*="align-self:stretch"] { height: auto; }  /* a filling divider in a row: its full height */
+hr.vertical { width: 0; min-width: 0; height: var(--control-height, 28px); border-top: 0; border-left: 1px solid var(--line); margin: 0 6px; }  /* Divider(vertical=True), goal 106 C7 */
+button:disabled, button:disabled:hover, button:disabled:active { opacity: .45; filter: none; transform: none; cursor: default; }  /* View.disabled() */
 img.image { max-width: 100%; height: auto; border-radius: 12px; image-rendering: auto; }
 .scroll { overflow-y: auto; width: 100%; display: flex; flex-direction: column; align-items: center; }  /* like a VStack */
 table.table { border-collapse: collapse; width: 100%; }  /* the browser's own column widths, across its parent */

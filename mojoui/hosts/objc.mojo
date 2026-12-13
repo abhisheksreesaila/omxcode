@@ -2,7 +2,7 @@
 #
 # Every Apple UI call is a message: objc_msgSend(object, selector, args...).
 # Mojo can't declare one C symbol with several signatures in a module, so we
-# look objc_msgSend's address up once per call and cast it to the exact C
+# look objc_msgSend's address up (once per process: msg_send_addr) and cast it to the exact C
 # signature of that call: msg(button, "setTag:", 42), msg[Float64](view, "alpha").
 #
 # Apple Silicon only (arm64). There, a CGRect/NSRect (or edge insets) passed by
@@ -14,8 +14,10 @@
 from std.ffi import external_call
 from std.memory import Pointer
 from std.memory.alloc import unsafe_alloc
+from mojoui.shared import get_shared, put_shared
 
 comptime RTLD_DEFAULT = -2  # Apple's "search every loaded library" handle
+comptime SLOT_OBJC_SEND = 251  # mojoui.shared slot: objc_msgSend's address (0: not looked up yet; 250 is the AppKit host's fonts)
 
 
 def cls(name: String) -> Int:
@@ -35,10 +37,20 @@ def protocol(name: String) -> Int:
     return external_call["objc_getProtocol", Int](n.as_c_string_span())
 
 
+def msg_send_addr() -> Int:
+    """objc_msgSend's address, looked up once per process (D-10718): dlsym(RTLD_DEFAULT) walks every loaded image
+    (4.7 us on the M4 in a bare AppKit program, more in an app), and every msg paid it: a label took 0.2-0.6 ms."""
+    var addr = get_shared(SLOT_OBJC_SEND)
+    if addr == 0:
+        var fn_name = String("objc_msgSend")
+        addr = external_call["dlsym", Int](RTLD_DEFAULT, fn_name.as_c_string_span())
+        put_shared(SLOT_OBJC_SEND, addr)
+    return addr
+
+
 def msg[T: RegisterPassable = Int, *A: AnyType](obj: Int, name: String, *args: *A) -> T:
     """Sends a message: [obj name:args...]. T is the C return type (default: an object/Int)."""
-    var fn_name = String("objc_msgSend")
-    var addr = external_call["dlsym", Int](RTLD_DEFAULT, fn_name.as_c_string_span())
+    var addr = msg_send_addr()
     var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=addr)
     var send = Pointer(to=raw).unsafe_bitcast[
         def(o: Int, s: Int, *a: *A) thin abi("C") -> T

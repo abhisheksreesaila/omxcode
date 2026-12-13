@@ -11,9 +11,10 @@
 #       self.frame = Frame(get_shared(0))
 
 from std.math import floor
-from std.os import getenv, setenv, makedirs
-from std.sys import argv, exit
+from std.os import getenv, setenv
+from std.sys import argv, exit, is_defined
 from std.ffi import external_call, c_int
+from std.memory import Pointer
 from std.memory.alloc import alloc, unsafe_alloc, Layout
 from std.atomic import Atomic
 from mojoui import libc
@@ -175,11 +176,22 @@ def new_key(prefix: String) -> String:
 
 
 def make_dir(path: String):
-    """Makes a folder (and its parents) if it isn't there: apps keep their settings with it (no std imports in apps)."""
-    try:
-        makedirs(path, exist_ok=True)
-    except:
-        pass
+    """Makes a folder (and its parents) if it isn't there: apps keep their settings with it (no std imports in apps).
+    Each folder of the path is made with libc's mkdir(path, 0777: the umask applies), on every platform: std.os.makedirs doesn't compile for
+    Android or iOS (it reads errno through get_errno, which Mojo refuses on those targets: goal 106 C3, C7)."""
+    var f = libc._sym("mkdir")
+    if f == 0 or path.byte_length() == 0:
+        return
+    var parts = path.split("/")
+    var at = String("")
+    for i in range(len(parts)):
+        var piece = String(parts[i])
+        if i == 0 and piece == "":
+            continue
+        at = at + "/" + piece if (i > 0 or path.startswith("/")) else piece
+        var p = at
+        _ = Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), UInt32(0o777))  # (the umask takes its bits off, as std.os.makedirs)
+        _ = p  # (keep-alive: its bytes were read by address)
 
 
 def memory_bytes() -> Int:

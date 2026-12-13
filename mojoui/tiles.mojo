@@ -16,7 +16,7 @@ from std.collections import Dict
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 from std.os import getenv
-from std.os.path import exists
+from mojoui.devicefile import path_exists
 from mojoui.clock import now_ns
 from mojoui.shared import get_shared, put_shared
 from mojoui.webcache import CachedFetch, fetch_cached
@@ -30,6 +30,13 @@ comptime MAX_TILES = 192
 comptime MAX_NET = 2  # requests to the tile server at once
 comptime MAX_DISK = 4  # tiles read from the disk cache at once
 comptime RETRY_NS = 20_000_000_000  # a tile that failed is asked for again after this
+
+
+def _exists(path: String) -> Bool:
+    # (libc's access() on every platform: std's exists calls glibc's __xstat, missing from Android's libc (goal 106 C3)
+    # and from Darwin's, which the iOS build links: goal 106 C7)
+    return path_exists(path)
+
 
 
 def tile_key(z: Int, x: Int, y: Int) -> String:
@@ -129,7 +136,7 @@ struct TileStore(Movable):
         if on[0]:
             return
         var path = self.path(z, xx, y)
-        var cached = exists(path)
+        var cached = _exists(path)
         if (cached and on[2] >= MAX_DISK) or (not cached and on[1] >= MAX_NET):
             return
         self.out.append(_Out(key, fetch_cached(self.source(z, xx, y), path, USER_AGENT, decode=True), not cached))

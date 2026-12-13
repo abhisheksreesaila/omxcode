@@ -1,6 +1,7 @@
 # AG-UI in mojoui (goal 35; goal 48: as good as CopilotKit, and faster)
 
 The public walkthrough, with the gallery and the numbers: [docs/agents.html](agents.html). This file is the reference.
+New to omxcode? [quickstart.md](quickstart.md): an agent chat app, with one component of its own, running in five minutes.
 
 AG-UI (https://docs.ag-ui.com) is an open event protocol between an agent backend and a UI. The app POSTs a
 `RunAgentInput` (thread, run, messages, state, tools, context); the run comes back as server-sent events. mojoui speaks
@@ -11,10 +12,11 @@ it with generic pieces any app can use; `examples/agentchat` (60 lines) only com
 | `mojoui.http` streams | `Request.stream(END)`: each SSE event is its own Event in `update()`, then the end (docs/http.md) |
 | `mojoui.jsonpatch` | `JDoc`, a JSON document you can change, and RFC 6902 JSON Patch on it (atomic) |
 | `mojoui.agui` | `Agent`: runs the agent, reads every event, keeps the conversation, the shared state and the run's steps, frontend tools, `resume()` for interrupts, `context`; `LocalAgent`: an agent in the app's own process |
-| `mojoui.genui` | the catalog (38 components) → JSON Schema, the validated "UI from data" renderer, `partial_ui` (a screen still streaming, drawable) |
+| `mojoui.genui` | the catalog (38 components, plus the app's own: `Catalog`) → JSON Schema, the validated "UI from data" renderer, `partial_ui` (a screen still streaming, drawable) |
 | `mojoui.partialjson` | `complete()`: JSON still arriving, cut to its last whole value and closed |
 | `mojoui.agentui` | `Screens`: an agent's render_ui calls previewed while they stream, shown or refused (told why), their actions answered |
 | `mojoui.agentchat` | `AgentChat`: the chat any app drops in (panel, sidebar, popup) with everything below |
+| `mojoui.agentapp` | `AgentApp[chat, theme]`: an `AgentChat` as a whole app, the five-minute start ([quickstart.md](quickstart.md), goal 106 M5) |
 | `mojoui.datahub`, `mojoui.sheethub` | datasets the app holds that an agent's UI names instead of sending rows (MX frame sheets, the GPU) |
 
 ## Goal 48: what a person gets (AgentChat)
@@ -145,44 +147,258 @@ An agent builds UI by calling the frontend tool `render_ui` with `{"ui": node}`;
 - `bind` reads and edits the shared state at a JSON pointer; `action` reports a word back: the first one is render_ui's
   tool result (`{"action": "submit"}`), and the edited state goes with the run.
 
-## Benchmark (goal 48 M5: the same stream into omxcode and CopilotKit)
+### The app's own components (goal 106 M1, D-10601, D-10612..D-10617)
 
-Written by `pixi run python scripts/agui_bench.py` from docs/goals/48/bench.json (2026-11-04 16:57, median of 3 runs,
-ablearn · x86_64 · Linux 7.2.5-3-omarchy). One recorded AG-UI stream (2302 events: 300 words, then a 40-component dashboard as render_ui's
-arguments three bytes at a time, state deltas between) replayed into omxcode on GTK, omxcode on the web host, and a
-CopilotKit 1.84.1 app (bench/copilotkit: CopilotChat, its Node runtime with an AG-UI HttpAgent, `useFrontendTool("render_ui")`
-drawing the partial arguments with plain React components). Both web runners in the same headless Chromium at
-1100×900; GTK in its own window, the same size.
+An app adds components to the agent's catalog at run time, two ways, and hands the `Catalog` to the chat:
+
+```mojo
+var kit = Catalog()
+kit.compose("PriceTag", "a product with its price as a tag",            # composed: catalog components with slots,
+    [text("name", 60, True), text("price", 20, True), text("note", 120)],    # no drawing code: every host draws it
+    '{"component":"Card","title":"${name}","children":[{"component":"Chip","text":"${price}"},{"component":"Text","text":"${note}"}]}')
+kit.add[Gauge]()                     # drawn: struct Gauge(Drawn) with static spec() -> Spec, view(props, canvas, version) -> View, draw(props, surface, palette, font)
+chat.set_catalog(kit^)               # render_ui's schema lists them; the chat validates, previews and renders them
+```
+
+- `schema(kit)`, `validate(args, kit)`, `partial_ui(args, kit)`, `GenUi(args, …, kit=kit)` and `Screens.kit` all read it;
+  without one they are the built-in catalog, unchanged.
+- A slot that is exactly `"${p}"` takes the prop's value as sent (a `kids()` prop's components splice into a list);
+  `"${p}"` inside text takes its words. A slot whose prop wasn't given drops its key, and the part that then misses a
+  required prop isn't shown. Composed templates may hold controls (a Button's action reaches the agent) and the app's
+  drawn components.
+- Bad props are refused with the component's own reason first (`PriceTag needs "price"`, `Gauge's value must be a number
+  from 0 to 100`), then the filled-in tree against the catalog. A bad template, a taken name or a slot naming no prop
+  raises when it is registered (it is tried with sample props).
+- Each one's view is tagged `own:<Name>` (tests and checkers read its box). Drawn components take no input yet.
+- Example: `examples/agentcustom` with the scripted agent's `custom` scenario; proof `tests/test_genui_custom.mojo`,
+  `docs/goals/106/gui.py M1`. The in-process `LlmAgent` takes the same catalog: `agent.set_catalog(kit)` (goal 106 M2).
+
+### Catalogs of any size (goal 106 M2, D-10618..D-10622)
+
+CopilotKit 2.0 sends every component's schema with every run (research §3), so its cost grows with the catalog. Ours
+doesn't past a point:
+
+- A small catalog goes whole, as before: `ui_schema(kit)` is `schema(kit)` while that is ≤ 48 KB
+  (`INLINE_SCHEMA_BYTES`; the built-ins alone are ~40 KB), so the model sees every prop and needs no extra turn.
+- Past it, render_ui's parameters are the compact form (`compact_schema(kit)`): the node's shape and the component
+  names (up to 12 KB of names, `NAMES_BUDGET`; more are found by a query), and the chat offers a second frontend tool,
+  `describe_components`: `{"names": [...]}` (≤ 20) answers those components' JSON Schemas, `{"query": "words"}` the
+  best-matching names with their one-line descriptions. `AgentChat.set_catalog` picks the form and offers or withdraws
+  the tool; the chat answers each call from the catalog the moment it ends (`Screens.describe`: no server, no model)
+  and runs the agent again so it reads the answer (at most 8 a turn). `LlmAgent` answers it inside its own run.
+- The catalog is shared by its copies (an `ArcPointer`, copied on write by `compose`/`add`) and indexed by name, so a
+  screen's copy is a reference count and validation is one look-up per component, whatever the size.
+- An in-process agent's follow-up runs (`AgentChat.run_local`) now stay in the process (before, they went to the URL).
+
+Measured (tests/test_genui_big.mojo, Colab L4 VM, 1,000 own components: 990 composed, 10 drawn, on the 43 built-ins):
+the whole schema would be 618,371 bytes; the tools a RunAgentInput carries are 13,853 (render_ui naming 994 of the
+1,043 components, plus describe_components). Validating a 200-component UI (16 KB) takes 1.26 ms (median of 31; it was
+3.0 ms before refusal text became lazy and templates were parsed once); building its screen (GenUi) 1.6 ms; a catalog
+copy 19 ns; registering the 1,000 36 ms. A scripted agent asks describe_components for one component, reads its props
+from the answer and renders it: two runs, both through AgentChat's own event handling.
+
+### A2UI v1.0 (goal 106 M3, mojoui.a2ui, D-10623..D-10630)
+
+Agents written for Google's declarative UI format ([A2UI](https://a2ui.org), v1.0, the version the official repo marks
+current) drive our screens. `A2ui.apply(message)` takes the agent-to-renderer messages (`createSurface`,
+`updateComponents`, `updateDataModel`, `deleteSurface`; `callRendererFunction` is answered with
+`INVALID_FUNCTION_CALL`); each surface is translated into render_ui's JSON and goes through **the same catalog,
+validator and renderer** as the agent's own UI (`GenUi(…, tagged=True)`), so nothing is drawn the catalog couldn't draw.
+In a chat (`AgentChat`): surfaces arrive as AG-UI activities, the way CopilotKit 2.0's runtime sends them
+(`ACTIVITY_SNAPSHOT` / `ACTIVITY_DELTA`, activity type `generative-ui-surface`, operations appended at `/operations/-`;
+the older `a2ui-surface` with `a2ui_operations` too), and sit in the transcript where they arrived. `chat.speak_a2ui()`
+puts CopilotKit's envelope in every run's `forwardedProps.copilotkit.ui` (A2UI renderer capabilities: the basic
+catalog's id). A button's action goes back as CopilotKit sends it: a visible user message (its `buildActionMessageText`
+words) and the A2UI client event `{"version":"1.0","action":{name, surfaceId, sourceComponentId, timestamp, context}}`
+in `forwardedProps.copilotkit.ui.metadata.extensions.copilotkit_action` (plus `forwardedProps.a2uiAction.userAction`
+for an `a2ui-surface`, and `a2uiRendererDataModel` for surfaces made with `sendDataModel`).
+
+| Basic catalog | Ours | Notes |
+|---|---|---|
+| Text | Text / Markdown | `# ` headings → title or headline style; `**`, lists, code, line breaks → Markdown; `caption` → caption |
+| Row, Column, List | HStack, VStack | a Row's `justify` (end, center, spaceBetween/Around/Evenly) → Spacers; `align`, `weight` ignored |
+| Card | Card | its `child` |
+| Tabs | Tabs | up to 8; one tab → its title over its child |
+| Modal | Disclosure | titled with the trigger's words: a section that opens in place, not a dialog |
+| Divider | Divider | `axis: vertical` stands upright (genui's Divider `axis`; every host draws it); a horizontal one spans its card on GTK |
+| Icon | Icon | the 59 Material names → the nearest of the hosts' Lucide icons (some approximate: mail → file-text, volume → mic) |
+| Image, Video, AudioPlayer | an Icon and a caption (HStack); an Image becomes a Picture when the app allows fetching | off by default: nothing is fetched and the description shows. `chat.fetch_a2ui_images(max_bytes, cache_dir)` (or `A2ui.allow_images`) fetches http(s) Image URLs off the UI thread (mojoui.webcache), refuses files past the cap (4 MB by default) and decodes them on a thread (mojoui.picture); the app forwards `chat.every()` to poll. Video and audio are never fetched |
+| Button | Button | label = the first Text in its child, icon = the first Icon; `primary` → prominent; disabled (greyed, its press sends nothing) while one of its `@checks` fails |
+| TextField | TextField / TextArea | `longText` → TextArea; `number` writes a number back; `obscured` isn't hidden (genui has no secure field) |
+| CheckBox | Checkbox | |
+| ChoicePicker | Radio, Segmented (`chips`), Dropdown (> 8), or Checkboxes (`multipleSelection`) | the value stays A2UI's list of strings |
+| Slider | Slider | `steps` → step size |
+| DateTimeInput | DatePicker (date) / TextField (time only) | a date edit keeps the value's time part |
+
+Bindings: `{"@path"}` (absolute, or relative inside a template), `{"@call"}` with the basic functions (`formatString`
+with nested `${…}`, `formatNumber`, `formatCurrency`, `formatDate` (TR35 tokens, shown as written: no zone
+conversion), `pluralize` (English rules), `required`, `email`, `length`, `numeric`, `and`, `or`, `not`, `@index`), child
+templates `{componentId, path}` (up to 40 items), two-way inputs (an edit writes the data model and re-renders).
+`updateDataModel` replaces at a pointer, adds past a list's end, removes on a missing or null value.
+**Checks** (`@checks`, and the older `checks`): on TextField, CheckBox, ChoicePicker, Slider and DateTimeInput the first
+failing rule's message shows under the input as a caption in the theme's warn tone (once the input holds a value or was
+edited, so an empty form doesn't open on a column of errors); a Button whose checks fail is disabled. Conditions follow
+the spec's DynamicBoolean coercion (`"true"` strings, numbers, ValidationResult's `valid`), and `regex` runs the
+pattern through vendor/json's I-Regexp engine (a Thompson NFA: no pattern runs long; `^`/`$` anchor it; patterns past
+512 bytes or texts past 10,000 fail the check).
+**Your own components** (an **inline catalog**): with `chat.set_catalog(catalog)` and an agent that says
+`acceptsInlineCatalogs` (`chat.a2ui_agent(capabilities)`), the renderer capabilities in the envelope list
+`omxcode/app@1` in `supportedCatalogIds` and describe it in `inlineCatalogs` (each composed or drawn component as a JSON
+Schema, `component` its constant; children are A2UI ChildLists): validated against the official
+`catalog_definition.json` and `renderer_capabilities.json` by `scripts/a2ui_catalog_check.py`. A surface on that
+catalogId draws through the app's own components; basic components join it only with their `@catalogId` (the spec has
+no fallback).
+Refused, as the spec says, with its error message for the agent (`A2ui.errors`, sent in the next run's envelope as
+`omx_a2ui_errors`): a catalog other than the basic one (surface or component, both `@catalogId` and `catalogId`
+spellings: D-10604), a component outside the basic catalog, a second `createSurface` (`INTEGRITY_ERROR`), a version other
+than 1.0, a component inside itself. A missing child shows as a placeholder; nothing shows until `root` exists.
+
+**Not supported (yet):** `openUrl` and other local function-call actions aren't run; renderer functions the agent
+calls are refused; other catalogs (CopilotKit's own `copilotkit/standard@1` included: its agents must target the basic
+catalog or the app's inline one); `weight`, `align`, `Image.fit`; Video and AudioPlayer media; a check message in a
+dedicated error colour (themes have no error role: the warn tone stands in); the image cap is checked after the
+download, not while it streams; AG-UI has no standard place for the agent's own capabilities, so the app passes
+them to `a2ui_agent()`; the markdown transport (`a2ui` fences in text). Hosts: GTK and the web run all of it
+(checks, upright dividers, nothing-picked chips); the owner's M4 Mac (AppKit) and the Android emulator ran the A2UI card,
+its data update and the click (goal 106 C2/C3: docs/goals/106/c2-mac.json, c3-android.json); the iPhone build compiles
+and links but hasn't run; on the Mac and Android the disabled Button, the upright Divider and fetched images are built
+but only seen where the scenario's card shows them; on the iPhone a fetched image won't decode (its picture path is an
+ffmpeg pipe).
+
+Proof: `tests/test_a2ui.mojo` renders all 44 official samples in `tests/fixtures/a2ui` (every v1.0 basic-catalog
+gallery example and the spec's contact-form stream, byte for byte from the A2UI repo at a pinned commit:
+`SOURCE.md`, `scripts/a2ui_fixtures.py`) with no refusal, and checks binding, edits, the click's event, deletion,
+refusals and the AG-UI round trip, plus goal 106 C7's cases (`checks enforced` on the spec's own
+button_checks and checkable_components cases, `vertical divider`, `image url` against a local server it starts,
+`inline catalog` validated against the official schemas); `docs/goals/106/gui.py M3` runs `examples/agenta2ui` against the scripted agent's
+`a2ui` scenario on GTK and the web (the official account-balance sample; "Refresh" sends an `updateDataModel` and the
+balance on screen changes; Pay Bill's event validates against the official client-to-server schema).
+
+## Threads that last (goal 106 M4, mojoui.agentthreads, D-10632..D-10637)
+
+One line keeps every conversation:
+
+```mojo
+self.chat.keep_threads("myapp")   # <data folder>/myapp/agent-threads.db ($OMX_DATA moves it; a second argument names a file)
+```
+
+The header gains **Chats** (the thread list: each thread by its first message, the open one marked, its message count,
+Delete) and **New chat**. On start the most recently used thread opens. Its messages, shared state, render_ui screens and
+A2UI surfaces come back drawn, not as text: screens are made again from the render_ui calls in the saved messages
+(`Screens.restore`: a call the catalog no longer accepts is left out), surfaces from a snapshot of each live surface
+(`A2ui.snapshot`/`restore`: one createSurface with its components and data model). The thread id is the `threadId` of
+every RunAgentInput, and run ids go on from the saved run count. For the app: `new_thread()`, `open_thread(id)`,
+`delete_thread(id)`, `rename_thread(id, title)`, `thread_id()`, `threads` (the list), `flush()` (wait for saves: a test,
+an app's closing()).
+
+How it's kept (CopilotKit 2.0 keeps threads in its runtime's storage and replays stored events; here the client keeps them,
+in the app's own SQLite file, so a desktop app needs no server):
+- One row per thread: messages (RunAgentInput form), state, surfaces, run count, title, a save number. Schema versioned with
+  `PRAGMA user_version` (1); a file from a newer version is left alone and threads aren't kept.
+- Saved when the person sends and when a run ends, by a job on its own connection (`ThreadSaveJob`): no write on the UI
+  thread. A save lands only if its number is newer than the row's; a deleted id is remembered, so a save still under way
+  never brings it back. A thread opened before its save lands is read from that save.
+- Bounded: the newest messages up to 2 MB a thread (never a tool result without its call), state up to 1 MB, surfaces up to
+  1 MB; the 500 most recently used threads.
+- A file that isn't a database is moved aside (`.damaged-<ms>`) and a new one made; a folder that can't be written turns
+  the store off (`store.problem`) and the chat carries on in memory.
+
+Not yet: search across threads, archive, syncing between devices, keeping which screen button was pressed (a reopened
+screen's inputs show the shared state; an action already answered isn't marked).
+
+Proof: `tests/test_agent_threads.mojo` (the store's round trip, the save number, rename, delete and `gone`; two threads
+through AgentChat with the threadId in each run; a fresh chat on the same file showing the newest thread's screen and
+surface drawn; switching through the list; delete; the size cap; a damaged, an empty, an unwritable and a newer file);
+`docs/goals/106/gui.py M4` (examples/agentcustom on GTK and the web against the scripted agent's `threads` scenario: two
+threads made, the app ended and started again as a new process, the list and the open thread's words read back the
+same, the budget screen drawn again).
+
+## Against CopilotKit 2.0 (goal 106, 2026-12-07)
+
+CopilotKit 2.0's candidate release (npm `next`, 2.0.0-rc.68; docs/research/agui-copilotkit2-a2ui.md) is one React
+package plus Vue, Angular and React Native on one core, the runtime as a fetch handler, its own catalog API
+(`createGenerativeUI`, 69 standard components), A2UI over AG-UI activity events, pluggable thread storage, a 1 MB
+gzipped chat and a migrate codemod. Goal 106 closed the four gaps we had; this is where that leaves us, judged on what
+both actually ship, not on packaging.
+
+| | CopilotKit 2.0 | omxcode (goal 106) |
+|---|---|---|
+| Where it draws | the browser: React, Vue, Angular; React Native | native GTK, AppKit (Mac), Android and the web host from one Mojo file: your own components, A2UI and the five-minute app ran on all four (goal 106 C2/C3); threads last on GTK, the web and the Mac, **not on Android** (no SQLite an app may load there); iPhone builds, not run |
+| The app's own components | Zod-typed components in a catalog (`createGenerativeUI`) | `Catalog`: composed (a template of built-ins, no drawing code, every host at once) or drawn (a Mojo type) |
+| Big catalogs | the whole catalog goes in every run (shortened schemas, shared props listed once) | names only past 48 KB plus a local `describe_components` tool: 1,000 components = 13,853 bytes of tools (the full schema: 618,371); a 200-component screen validates in 1.27 ms |
+| A2UI | renders it; also inline catalogs, its own `copilotkit/standard@1`, A2UI inside chat text | v1.0 basic catalog drawn natively through our own components; all 44 official samples render; actions go back in CopilotKit's envelope. `@checks` enforced (messages, disabled Buttons), inline catalogs of the app's own components (schema-validated), Image URLs fetched when the app allows it. **Not yet**: other catalogs, video and audio, the in-text transport |
+| MCP Apps | yes (HTML in a sandboxed iframe) | **no** (parked, D-10602: needs a web view) |
+| Threads | list, rename, archive, delete; storage in memory, SQLite or their hosted platform; the list UI tied to the hosted platform | `keep_threads()`: SQLite in the app's own folder, list, rename, delete, generated screens and A2UI surfaces come back after a restart; **no** archive, search or sync between devices |
+| The agent | any AG-UI server; built-in agent on TanStack AI | any AG-UI server (LangGraph, Pydantic AI proved, goal 48), or `LlmAgent` in the app's own process, no server (first words ~110 ms on an RTX 3090, goal 72) |
+| Data | rows go through the model's context | datasets by name: the agent sends a few hundred bytes, the app shows a million rows (MX frame, GPU) |
+| First run | `npm install` + a provider and a chat component | docs/quickstart.md: fresh checkout to a card on screen in ~3 min (13 lines; most of it the first Mojo build, 171 s), after a one-time 1.5 GB `pixi install` |
+| What ships | ~1 MB gzipped JS for the chat, plus Node for the runtime | a native binary; no JS runtime on GTK |
+| Speed | 2.0.0-rc.68: final screen 379 ms (the race below, 2026-12-11 01:37:13) | final screen GTK 51 ms, web host 98 ms (same stream; bench2.json) |
+| Reach | large community, docs, a codemod | one team; the docs are this file and the quickstart |
+
+Where we're ahead: native drawing, the agent in the same process, big catalogs, datasets by name, threads without a
+hosted platform. Where we're behind: frameworks reached, MCP Apps, A2UI's other catalogs and media beyond images,
+community. Speed against 2.0 is now raced (Benchmark below).
+
+## Benchmark (goal 106 C6: the same stream into omxcode and CopilotKit 2.0.0-rc.68)
+
+Written by `pixi run python scripts/agui_bench.py --copilotkit2` from docs/goals/106/bench2.json (written 2026-12-11 01:37:13, median of 3 runs,
+ablearn · x86_64 · Linux 7.2.15-1-omarchy). Goal 48's race, re-run against CopilotKit 2.0: one recorded AG-UI stream (2302 events: 300
+words, then a 40-component dashboard as render_ui's arguments three bytes at a time, state deltas between) replayed into
+omxcode on GTK, omxcode on the web host, and a CopilotKit 2.0.0-rc.68 app (bench/copilotkit2: `CopilotKitProvider` and
+`CopilotChat` from @copilotkit/react-core 2.0.0-rc.68, its Node runtime `CopilotKitRuntime` with an AG-UI `HttpAgent` in front
+of the same agent, `useFrontendTool("render_ui")` drawing the partial arguments with the same plain React components as
+the 1.84 app). Both web runners in the same headless Chromium at 1100×900; GTK in its own
+window, the same size.
 
 | Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced (~250 events/s) | Peak memory |
 |---|---|---|---|---|---|
-| omxcode, native GTK | 12 ms | 70 ms | 2 (worst 29 ms) | 0 (worst 3 ms) | 74 MB (process) |
-| omxcode, web host | 131 ms | 131 ms | 0 (worst 17 ms) | 8 (worst 33 ms) | 4 MB (JS heap) |
-| CopilotKit (React) | 112 ms | 553 ms | 3 (worst 200 ms) | 0 (worst 17 ms) | 38 MB (JS heap) |
+| omxcode, native GTK | 10 ms | 51 ms | 1 (worst 23 ms) | 0 (worst 2 ms) | 65 MB (process) |
+| omxcode, web host | 64 ms | 98 ms | 0 (worst 17 ms) | 0 (worst 17 ms) | 4 MB (JS heap) |
+| CopilotKit 2.0.0-rc.68 (React) | 152 ms | 379 ms | 3 (worst 167 ms) | 0 (worst 17 ms) | 18 MB (JS heap) |
 
-How it's measured, from the moment Send is pressed (the web runners: a click, CopilotKit: Enter, as its chat takes it):
+How it's measured, from the moment Send is pressed (the web host: a click, CopilotKit: Enter in its chat's text box):
 first UI, the screen's first component ("Orders, live") is in the page's text (web, checked each animation frame) or the
 widget tree (GTK, checked after each main-loop turn): not a paint timestamp. Final screen: its last component ("end of
-dashboard") is there: the final state, not every intermediate one (omxcode rebuilds a streaming screen when a component
-finishes or 64 bytes arrive; CopilotKit renders as React batches). Dropped frames: web, requestAnimationFrame gaps over
-25 ms; GTK, main-loop turns over 16.7 ms. Memory is not the same quantity: web rows are the tab's JS heap (omxcode's web
-host works in its server process, not counted); the GTK row is the whole native process (GTK, fonts, the Mojo runtime),
-started without the demo's million-row dataset. Paced, every runner ends when the stream does, so that column is about
-smoothness, not speed.
+dashboard") is there. Dropped frames: web, requestAnimationFrame gaps over 25 ms; GTK, main-loop turns over 16.7 ms.
+Memory is not the same quantity: web rows are the tab's JS heap (omxcode's web host works in its server process, not
+counted); the GTK row is the whole native process (GTK, fonts, the Mojo runtime). Paced, every runner ends when the stream
+does, so that column is about smoothness, not speed. The runtime's generative-UI middleware is off for this app
+(`generativeUI: false`): with it on, CopilotKit's own render_ui (A2UI operations) would claim the tool's name.
 
 What it says:
-- **Native GTK**: first UI 9.1× sooner and the final screen 7.9× sooner
-  than CopilotKit (70 ms vs 553 ms); paced, 0 stalls (worst main-loop turn 2.6 ms).
-- **The web host** reaches the final screen 4.2× sooner than CopilotKit (131 ms vs 553 ms) with
-  9.7× less JS heap.
-- **Loss: CopilotKit shows the first UI sooner than the web host** (112 ms vs 131 ms): the web host's server takes the stream, then the page asks for the change.
-- **Loss: the web host drops frames under a steady stream** (8 gaps over 25 ms in ~9.0 s, worst 33 ms) where CopilotKit drops 0: each change the server sends is swapped into the page's DOM, and a long chat makes those swaps big. Next: send only the changed views (the GTK host already patches).
-- **CopilotKit's worst frame in a burst**: 200 ms (React reconciling the tool's render at once).
-- **Not measured**: other machines, a phone, a real model's pacing (the paced run stands in), CopilotKit's A2UI renderer
-  (its v2 API; this uses its documented v1 frontend-tool render), cold start.
-- **Only omxcode, in this comparison**: one Mojo file native on GTK and on the web; an agent in the app's own process
-  (tests/test_local_agent.mojo: 2,000+ events in ~26 ms through the same handler); a chart over a million rows the agent
-  never sends (0.3 ms on the GPU).
+- **Native GTK**: first UI 15.5× sooner and the final screen 7.5× sooner than
+  CopilotKit 2.0.0-rc.68 (51 ms vs 379 ms); paced, 0 stalls (worst main-loop turn 1.7 ms).
+- **The web host**: final screen in 98 ms vs CopilotKit's 379 ms (3.9×), JS heap 4 MB vs 18 MB.
+- **Loss: paced, CopilotKit 2.0.0-rc.68 shows the first UI sooner than the omxcode web host** (1440 ms vs 1447 ms).
+- **CopilotKit 2.0.0-rc.68's worst frame in a burst**: 167 ms.
+- **Mac**: raced too, see the next section.
+- **Against CopilotKit 1.84.1** (goal 48, 2026-11-04 16:57, docs/goals/48/bench.json, `scripts/agui_bench.py`): final screen GTK 70 ms, web host 131 ms, CopilotKit 1.84.1 553 ms; that run is kept, not repeated here.
+- **Not measured**: a phone, a real model's pacing (the paced run stands in), CopilotKit's A2UI renderer (its
+  `render_ui` with A2UI operations; this race uses a frontend tool, as goal 48 did), cold start.
+
+### On the Mac (Bhoomijas-MacBook-Pro.local · Apple M4 · macOS 27.2.1)
+
+Written by `pixi run python scripts/agui_bench.py --mac` into bench2.json's `mac` (written 2026-12-11 01:28:20 on the Mac, median of
+3 runs). Everything ran on the Mac itself: the scripted agent (scripts/agui_agent.py, the same recorded bench stream); omxcode's AppKit build (its own window, 1100×900,
+timed by the host's `watch:` step, GTK's mirrored: run-loop turns over 16.7 ms, peak RSS from getrusage); the web host and
+CopilotKit 2.0.0-rc.68 (its runtime on the Mac's node) in the Mac's Google Chrome 158.0.8127.108, headless, driven by Playwright. Each
+run waited for a quiet Mac first (1-minute load under 3, as scripts/mac-ssh does; loads seen 1.8 to 2.9).
+AppKit's clock starts at the tap on Send, which sends the button's message at once (as GTK's step emits "clicked"; no performClick: highlight) and runs the watch in the same run-loop turn (the tap took 22.1 to 26.9 ms); the browsers' at the click. The agent is a Python process on the same Mac, so the paced stream itself runs longer than on Linux.
+
+| Runner | First UI (burst) | Final screen (burst) | Dropped frames, burst | Dropped frames, paced | Peak memory |
+|---|---|---|---|---|---|
+| omxcode, native AppKit | 73 ms | 115 ms | 1 (worst 67 ms) | 4 (worst 32 ms) | 129 MB (process) |
+| omxcode, web host | 76 ms | 122 ms | 0 (worst 17 ms) | 0 (worst 17 ms) | 4 MB (JS heap) |
+| CopilotKit 2.0.0-rc.68 (React) | 69 ms | 202 ms | 1 (worst 117 ms) | 0 (worst 17 ms) | 15 MB (JS heap) |
+
+- **Native AppKit**: final screen 1.8× sooner than CopilotKit (115 ms vs 202 ms); first UI 1.1× later (73 ms vs 69 ms).
+- **The web host**: final screen 1.7× sooner than CopilotKit (122 ms vs 202 ms).
+- **AppKit streams** (the Apple HTTP transport hands each SSE event on as didReceiveData: brings it, since goal 106's fix; proof: docs/goals/106/apple-stream.json): paced, its first UI at 2020 ms of a 12239 ms stream (CopilotKit 2035 ms).
+- **AppKit's window kept its size** (1100 pt wide in every run, asked 1100): the host holds the window's content size above its rows' hugging (it had shrunk to 435 pt when the reply came, goal 106's fix).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode AppKit** (69 ms vs 73 ms).
+- **Loss (Mac): omxcode AppKit drops more frames under a steady stream** (4 vs 0) (worst 32 ms). Cause, measured (MOJOUI_PROFILE on the M4, after the partial rebuild, D-10716): every rebuild is now partial (only new views built, only changed stacks laid out again; before it, each new component rebuilt the whole window, 20-75 ms, docs/goals/106/appkit-profile.txt); the slow turns left, 17-25 ms, are a new KPI card's views made (5-12 ms: an NSTextField is ~40 us, a label with its role's font and ink 0.3-1.5 ms, a shaped chip's shadow layer ~1 ms) plus its labels' fit (0-8 ms), or AppKit's own layout and display after it (up to 17 ms, with the CPU canvases' redraw and the CGImage colour match they cost).
+- **Loss (Mac): CopilotKit 2.0.0-rc.68 shows the first UI sooner than omxcode web host** (69 ms vs 76 ms).
 
 ## Gallery (goal 48: scripted agents, our components, drawn natively)
 

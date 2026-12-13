@@ -1,0 +1,52 @@
+14:05  up 13 days, 12:30, 1 user, load averages: 2.57 2.52 2.94
+PROF: turn=20.247 poll=0.129 show=17.91 build=8.539 fit=5.337 patch=0.0 rebuilds=1 patches=0 other=2.208
+PROF: turn=22.877 poll=0.124 show=20.515 build=10.564 fit=5.154 patch=0.0 rebuilds=1 patches=0 other=2.238
+PROF: turn=32.112 poll=0.219 show=29.391 build=15.333 fit=7.712 patch=0.0 rebuilds=1 patches=0 other=2.502
+PROF: turn=40.583 poll=0.272 show=37.657 build=20.453 fit=8.324 patch=0.0 rebuilds=1 patches=0 other=2.654
+PROF: turn=52.025 poll=0.505 show=48.694 build=30.334 fit=9.43 patch=0.0 rebuilds=1 patches=0 other=2.826
+PROF: turn=61.631 poll=0.656 show=58.771 build=37.709 fit=11.55 patch=0.0 rebuilds=1 patches=0 other=2.204
+PROF: turn=57.85 poll=0.543 show=54.813 build=35.752 fit=10.078 patch=0.0 rebuilds=1 patches=0 other=2.494
+PROF: turn=49.372 poll=0.438 show=47.96 build=30.275 fit=9.169 patch=0.0 rebuilds=1 patches=0 other=0.974
+PROF: turn=54.183 poll=0.412 show=51.348 build=32.225 fit=9.857 patch=0.0 rebuilds=1 patches=0 other=2.423
+PROF: turn=39.299 poll=0.176 show=36.554 build=20.106 fit=9.732 patch=0.0 rebuilds=1 patches=0 other=2.569
+PROF: turn=67.811 poll=0.574 show=64.729 build=42.667 fit=12.114 patch=0.0 rebuilds=1 patches=0 other=2.508
+PROF: turn=37.31 poll=0.216 show=34.809 build=20.753 fit=7.312 patch=0.0 rebuilds=1 patches=0 other=2.285
+PROF: turn=47.822 poll=0.267 show=45.124 build=23.307 fit=14.237 patch=0.0 rebuilds=1 patches=0 other=2.431
+PROF: turn=40.463 poll=0.272 show=37.806 build=20.43 fit=10.204 patch=0.0 rebuilds=1 patches=0 other=2.385
+PROF: turn=42.354 poll=0.284 show=39.724 build=22.677 fit=9.835 patch=0.0 rebuilds=1 patches=0 other=2.346
+PROF: turn=44.324 poll=0.256 show=41.72 build=23.826 fit=10.328 patch=0.0 rebuilds=1 patches=0 other=2.348
+PROF: turn=44.185 poll=0.288 show=42.311 build=24.285 fit=10.46 patch=0.0 rebuilds=1 patches=0 other=1.586
+PROF: turn=45.613 poll=0.281 show=42.873 build=23.691 fit=10.831 patch=0.0 rebuilds=1 patches=0 other=2.459
+PROF: turn=49.288 poll=0.296 show=46.725 build=26.896 fit=11.397 patch=0.0 rebuilds=1 patches=0 other=2.267
+PROF: turn=48.062 poll=0.362 show=41.214 build=21.36 fit=11.307 patch=0.003 rebuilds=1 patches=0 other=6.483
+PROF: turn=45.543 poll=0.224 show=42.878 build=22.58 fit=11.839 patch=0.0 rebuilds=1 patches=0 other=2.441
+PROF: turn=53.452 poll=0.37 show=50.683 build=30.434 fit=11.24 patch=0.0 rebuilds=1 patches=0 other=2.399
+PROF: turn=46.928 poll=0.308 show=44.216 build=24.784 fit=11.339 patch=0.0 rebuilds=1 patches=0 other=2.404
+PROF: turn=43.648 poll=0.275 show=42.504 build=23.145 fit=11.123 patch=0.0 rebuilds=1 patches=0 other=0.869
+PROF: turn=75.11 poll=0.956 show=71.665 build=47.639 fit=13.068 patch=0.0 rebuilds=1 patches=0 other=2.489
+PROF: turn=52.969 poll=0.713 show=42.416 build=22.628 fit=11.551 patch=0.001 rebuilds=1 patches=0 other=9.839
+PROF: turn=47.076 poll=0.438 show=44.232 build=24.29 fit=11.539 patch=0.0 rebuilds=1 patches=0 other=2.406
+PROF: turn=49.363 poll=0.474 show=46.41 build=26.304 fit=11.645 patch=0.0 rebuilds=1 patches=0 other=2.479
+PROF: turn=49.713 poll=0.483 show=46.825 build=26.571 fit=11.798 patch=0.0 rebuilds=1 patches=0 other=2.405
+PROF: turn=48.963 poll=0.47 show=46.02 build=25.503 fit=11.982 patch=0.0 rebuilds=1 patches=0 other=2.473
+PROF: turn=49.753 poll=0.458 show=46.891 build=26.212 fit=12.045 patch=0.0 rebuilds=1 patches=0 other=2.404
+PROF: turn=50.368 poll=0.483 show=47.415 build=26.624 fit=12.128 patch=0.0 rebuilds=1 patches=0 other=2.47
+PROF: turn=51.049 poll=0.478 show=48.129 build=27.098 fit=12.22 patch=0.0 rebuilds=1 patches=0 other=2.442
+PROF: turn=52.726 poll=0.486 show=49.69 build=28.532 fit=12.296 patch=0.0 rebuilds=1 patches=0 other=2.55
+PROF: turn=52.092 poll=0.493 show=49.123 build=27.669 fit=12.497 patch=0.0 rebuilds=1 patches=0 other=2.476
+PROF: turn=52.898 poll=0.478 show=49.94 build=27.856 fit=12.986 patch=0.0 rebuilds=1 patches=0 other=2.48
+PROF: turn=52.393 poll=0.509 show=49.396 build=27.096 fit=13.092 patch=0.0 rebuilds=1 patches=0 other=2.488
+PROF: turn=53.203 poll=0.48 show=50.201 build=27.524 fit=13.429 patch=0.0 rebuilds=1 patches=0 other=2.522
+PROF: turn=53.466 poll=0.499 show=50.464 build=28.196 fit=13.121 patch=0.0 rebuilds=1 patches=0 other=2.503
+PROF: turn=52.491 poll=0.498 show=49.538 build=27.145 fit=13.24 patch=0.0 rebuilds=1 patches=0 other=2.455
+PROF: turn=54.717 poll=0.472 show=51.745 build=27.625 fit=14.789 patch=0.0 rebuilds=1 patches=0 other=2.5
+PROF: turn=56.04 poll=0.463 show=52.845 build=26.966 fit=15.96 patch=0.0 rebuilds=1 patches=0 other=2.732
+PROF: turn=56.14 poll=0.433 show=54.639 build=27.514 fit=17.459 patch=0.0 rebuilds=1 patches=0 other=1.068
+PROF: turn=55.183 poll=0.496 show=52.095 build=28.639 fit=13.775 patch=0.0 rebuilds=1 patches=0 other=2.592
+PROF: turn=62.411 poll=0.488 show=51.802 build=28.093 fit=13.985 patch=0.002 rebuilds=1 patches=0 other=10.119
+PROF: turn=62.142 poll=0.465 show=51.864 build=28.062 fit=14.015 patch=0.0 rebuilds=1 patches=0 other=9.813
+WATCH: first=2039.302 last=12212.808 stalls=46 worst=75.11 turns=4685 peak_mb=442 lead=43.99
+PROFTOTAL: poll=292 show=3621 build=1878 fit=947 patch=2 rebuilds=194 patches=1559 other=8244 (ms)
+TAG: chat 0,0 1100x900
+SHOT: /Users/bhoomijaprasad/omxcode-g106/build/diag/prof-bench_paced.png 1100x900 px 1100x900 pt
+

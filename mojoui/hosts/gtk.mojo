@@ -24,7 +24,7 @@ from mojoui.view import (
     SEGMENTED, RADIO, TEXTAREA, ALERT, TABS, NAVBAR, DATE, ICON, GRID, LAZYLIST, CANVAS, BOARD, MENUBAR, MENU, ITEM, DIALOG, TOAST, POPOVER, SECONDARY, PAN, ZOOM, TAP, WHEEL, HOVER, IME_COMMIT, IME_PREEDIT, PASTE,
     START, CENTER, END, STRETCH, BETWEEN, AUTO, Node, CARD, CARD_WARN, CARD_GOOD,
     TITLE, HEADLINE, CAPTION, PROMINENT, DESTRUCTIVE, OVERLAY, PRESS, RELEASE, DOUBLE, SUBTLE, ICON_ONLY, ICON_ON, TOOL, TOOL_ON, TOOL_INLINE, TOOL_INLINE_ON, TOKEN, TOKEN_LIT, KEY, SHIFT, CTRL, ALT,
-    BOARD_LIVE, BOARD_ZOOM, BOARD_VIEW, BOARD_PICK, HOVER,
+    BOARD_LIVE, BOARD_ZOOM, BOARD_VIEW, BOARD_PICK, HOVER, DIVIDER_VERTICAL, BUTTON_DISABLED,
 )
 from mojoui.a11y import audit, explicit_name, needs_name, accessible_name
 from mojoui.diff import Diff, Patch, diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE, SET_SIZE, SET_TIP, SET_TONES
@@ -120,6 +120,72 @@ def ccall[T: RegisterPassable = Int, *A: AnyType](name: String, *args: *A) -> T:
     var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=addr)
     var f = Pointer(to=raw).unsafe_bitcast[def(*a: *A) thin abi("C") -> T]()[]
     return f(*args)
+
+
+def toggle_groups() -> Bool:
+    """Has this libadwaita AdwToggleGroup, GNOME's segmented control (1.7 on)? Looked up at run time, so one build links
+    against older ones too (Ubuntu 24.04's 1.5, D-10610): Segmented and Tabs are then linked GtkToggleButtons."""
+    var n = String("adw_toggle_group_new")
+    return external_call["dlsym", Int](RTLD_DEFAULT, n.as_c_string_span()) != 0
+
+
+def seg_set_active(w: Int, index: Int):
+    """A Segmented's (or Tabs') chosen option, either build of it (toggle_groups)."""
+    if toggle_groups():
+        # index < 0 (none chosen, goal 106 C7: an A2UI ChoicePicker with no value): GTK_INVALID_LIST_POSITION, no toggle on
+        _ = ccall("adw_toggle_group_set_active", w, c_uint(0xFFFFFFFF) if index < 0 else c_uint(index))
+        return
+    # Linked toggle buttons in one group. Turning a button on fires "toggled", and on_seg_button may then run the app's
+    # update and redraw synchronously (outside writing(): a test step, a burst), which can free `w` and its buttons: so
+    # only the chosen button is touched, last, and nothing after it (the group turns the others off; a button turned off
+    # never reaches the app). index < 0 (none chosen): every button off, none on. (Review round 1.)
+    var b = external_call["gtk_widget_get_first_child", Int](w)
+    if index < 0:
+        while b != 0:
+            external_call["gtk_toggle_button_set_active", NoneType](b, c_int(0))
+            b = external_call["gtk_widget_get_next_sibling", Int](b)
+        return
+    for _ in range(index):
+        if b == 0:
+            return
+        b = external_call["gtk_widget_get_next_sibling", Int](b)
+    if b != 0:
+        external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1))
+
+
+def seg_active(w: Int) -> Int:
+    """The chosen option's index, or -1 when none is (GTK_INVALID_LIST_POSITION; every linked button off)."""
+    if toggle_groups():
+        var at = ccall[c_uint]("adw_toggle_group_get_active", w)
+        return -1 if at == c_uint(0xFFFFFFFF) else Int(at)
+    var b = external_call["gtk_widget_get_first_child", Int](w)
+    var j = 0
+    while b != 0:
+        if external_call["gtk_toggle_button_get_active", c_int](b) != 0:
+            return j
+        b = external_call["gtk_widget_get_next_sibling", Int](b)
+        j += 1
+    return -1
+
+
+def seg_label(w: Int, index: Int) -> String:
+    if toggle_groups():
+        # AdwToggle *adw_toggle_group_get_toggle (AdwToggleGroup *, guint index): NULL past the end (or for
+        # GTK_INVALID_LIST_POSITION, what get_active answers with nothing chosen); const char *adw_toggle_get_label
+        # (AdwToggle *): may be NULL too (c_str gives ""). (Review round 1; libadwaita 1.7 isn't on the VM: unrun.)
+        if index < 0:
+            return ""
+        var t = ccall("adw_toggle_group_get_toggle", w, c_uint(index))
+        if t == 0:
+            return ""
+        return c_str(ccall("adw_toggle_get_label", t))
+    if index < 0:
+        return ""
+    var b = external_call["gtk_widget_get_first_child", Int](w)
+    for _ in range(index):
+        if b != 0:
+            b = external_call["gtk_widget_get_next_sibling", Int](b)
+    return c_str(external_call["gtk_button_get_label", Int](b)) if b != 0 else String("")
 
 
 def connect(obj: Int, signal: String, callback: def(Int, Int) thin abi("C"), data: Int):
@@ -1709,6 +1775,21 @@ struct GtkHost[A: App](Movable):
             var plain = String("mui-divider")
             external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
             add_class(sep, "mui-divider-up")
+        elif self.rt.shown.nodes[c].kind == DIVIDER and self.rt.shown.nodes[c].value == DIVIDER_VERTICAL:
+            # Divider(vertical=True) outside a row stands up too: 1 px wide, a control high unless the app gave it a
+            # height (goal 106 C7, A2UI's axis "vertical"; a sized one stands up too: review S2)
+            var sep = self.widgets[c]
+            external_call["gtk_orientable_set_orientation", NoneType](sep, c_int(VERTICAL))
+            if not self.rt.shown.nodes[c].sized_height():
+                external_call["gtk_widget_set_size_request", NoneType](sep, c_int(-1), c_int(28))
+            var plain = String("mui-divider")
+            external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
+            add_class(sep, "mui-divider-up")
+        elif node.kind == VSTACK and self.rt.shown.nodes[c].kind == DIVIDER and not self.rt.shown.nodes[c].sized_width():
+            # a Divider in a column spans it, as the web's hr does (goal 106 C7: it stopped at its 280 px when the column
+            # aligned its children to the start); it keeps that 280 as its least width, so no column narrows
+            external_call["gtk_widget_set_halign", NoneType](self.widgets[c], c_int(0))  # GTK_ALIGN_FILL
+            external_call["gtk_widget_set_halign", NoneType](child, c_int(0))
         if node.kind == VSTACK and self.rt.shown.nodes[c].kind == TEXT and node.align_items == START:
             external_call["gtk_label_set_justify", NoneType](self.widgets[c], c_int(0))  # left-aligned lines too
             external_call["gtk_label_set_xalign", NoneType](self.widgets[c], Float32(0))
@@ -2053,16 +2134,35 @@ struct GtkHost[A: App](Movable):
                 external_call["gtk_widget_set_can_target", NoneType](holder, c_int(0))
             w = holder
         elif node.kind == SEGMENTED or node.kind == TABS:
-            w = external_call["adw_toggle_group_new", Int]()  # GNOME's own segmented control
-            for j in range(len(node.options)):
-                var t = external_call["adw_toggle_new", Int]()
-                var label = node.options[j]
-                external_call["adw_toggle_set_label", NoneType](t, label.as_c_string_span())
-                external_call["adw_toggle_group_add", NoneType](w, t)
-            external_call["adw_toggle_group_set_active", NoneType](w, c_uint(node.value))
+            if getenv("MOJOUI_TEST") != "":  # (which build of the segmented control this libadwaita gave, for goal 106 C1)
+                print("MOJOUI segmented: " + ("adw_toggle" if toggle_groups() else "linked"), flush=True)
+            if toggle_groups():
+                w = ccall("adw_toggle_group_new")  # GNOME's own segmented control
+                for j in range(len(node.options)):
+                    var t = ccall("adw_toggle_new")
+                    var label = node.options[j]
+                    _ = ccall("adw_toggle_set_label", t, label.as_c_string_span())
+                    _ = ccall("adw_toggle_group_add", w, t)
+                seg_set_active(w, node.value)
+                connect3(w, "notify::active", on_toggle_group[Self.A], self_addr)
+            else:  # (libadwaita before 1.7: linked toggle buttons, one chosen at a time)
+                w = external_call["gtk_box_new", Int](c_int(HORIZONTAL), c_int(0))
+                add_class(w, "linked")
+                var first = 0
+                for j in range(len(node.options)):
+                    var label = node.options[j]
+                    var b = external_call["gtk_toggle_button_new_with_label", Int](label.as_c_string_span())
+                    if first == 0:
+                        first = b
+                    else:
+                        external_call["gtk_toggle_button_set_group", NoneType](b, first)
+                    external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1 if j == node.value else 0))
+                    set_node(b, i)
+                    set_index(b, j)
+                    connect(b, "toggled", on_seg_button[Self.A], self_addr)
+                    external_call["gtk_box_append", NoneType](w, b)
             if node.kind == TABS:
                 add_class(w, "round")
-            connect3(w, "notify::active", on_toggle_group[Self.A], self_addr)
         elif node.kind == RADIO:
             w = external_call["gtk_box_new", Int](c_int(VERTICAL), c_int(4))
             var first = 0
@@ -2598,6 +2698,8 @@ struct GtkHost[A: App](Movable):
                 external_call["gtk_box_append", NoneType](w, child)
             if j == CENTER:
                 external_call["gtk_box_append", NoneType](w, spacer(orientation))
+        if node.kind == BUTTON and node.value == BUTTON_DISABLED:  # (View.disabled(): greyed, takes no clicks, goal 106 C7)
+            external_call["gtk_widget_set_sensitive", NoneType](w, c_int(0))
         set_node(w, i)
         if self.widgets[i] == 0:  # (some branches already stored an inner control)
             self.widgets[i] = w
@@ -3383,7 +3485,10 @@ struct GtkHost[A: App](Movable):
             var kind = self.rt.shown.nodes[p.node].kind
             if p.op == SET_TEXT:
                 var t = p.text
-                if kind == TEXT:
+                if kind == PARAGRAPH:
+                    var markup = pango_markup(self.rt.shown.nodes[p.node], self.look)
+                    external_call["gtk_label_set_markup", NoneType](w, markup.as_c_string_span())
+                elif kind == TEXT:
                     var shown = label_words(self.rt.shown.nodes, p.node) if self.rt.shown.nodes[p.node].text == t else css_breaks(t)
                     external_call["gtk_label_set_text", NoneType](w, shown.as_c_string_span())
                 elif kind == BUTTON and self.rt.shown.nodes[p.node].hint != "":
@@ -3433,7 +3538,7 @@ struct GtkHost[A: App](Movable):
                 var t = p.text
                 external_call["gtk_label_set_text", NoneType](title, t.as_c_string_span())
             elif p.op == SET_VALUE and (kind == SEGMENTED or kind == TABS):
-                external_call["adw_toggle_group_set_active", NoneType](w, c_uint(p.number))
+                seg_set_active(w, p.number)
             elif p.op == SET_VALUE and kind == RADIO:
                 var b = external_call["gtk_widget_get_first_child", Int](w)
                 var j = 0
@@ -8117,7 +8222,17 @@ def on_selected[A: App](dropdown: Int, pspec: Int, host_addr: Int) abi("C"):
 def on_toggle_group[A: App](group: Int, pspec: Int, host_addr: Int) abi("C"):
     if writing():
         return
-    host_at[A](host_addr)[].send_option(get_node(group), Int(external_call["adw_toggle_group_get_active", c_uint](group)), host_addr)
+    var at = seg_active(group)
+    if at < 0:
+        return  # (nothing chosen: not a choice to report)
+    host_at[A](host_addr)[].send_option(get_node(group), at, host_addr)
+
+
+def on_seg_button[A: App](button: Int, host_addr: Int) abi("C"):
+    """A Segmented's button chosen, when it is built of linked toggle buttons (libadwaita before 1.7: toggle_groups)."""
+    if writing() or external_call["gtk_toggle_button_get_active", c_int](button) == 0:
+        return  # (the button being switched off also fires)
+    host_at[A](host_addr)[].send_option(get_node(button), get_index(button), host_addr)
 
 
 def on_radio[A: App](button: Int, host_addr: Int) abi("C"):
@@ -8609,7 +8724,7 @@ def burst[A: App](host_addr: Int, line: String):
         elif kind == SLIDER:
             external_call["gtk_range_set_value", NoneType](w, Float64(to_int(value)))
         elif kind == SEGMENTED:
-            external_call["adw_toggle_group_set_active", NoneType](w, c_uint(to_int(value)))
+            seg_set_active(w, to_int(value))
         elif kind == RADIO:
             var b = external_call["gtk_widget_get_first_child", Int](w)
             for _ in range(to_int(value)):
@@ -8896,7 +9011,7 @@ def run_step[A: App](host_addr: Int, step: String):
                 b = external_call["gtk_widget_get_next_sibling", Int](b)
             external_call["gtk_check_button_set_active", NoneType](b, c_int(1))
         else:
-            external_call["adw_toggle_group_set_active", NoneType](host[].widgets[i], c_uint(index))
+            seg_set_active(host[].widgets[i], index)
     elif verb == "textarea":
         var kv = split_at(rest, "=")
         var i = find(host[], TEXTAREA, "", to_int(kv[0]))
@@ -9809,6 +9924,28 @@ def run_step[A: App](host_addr: Int, step: String):
             print("SAYS: " + rest + " = " + (n.tip if n.tip != "" else n.text), flush=True)
         else:
             print("TEST: nothing tagged " + rest, flush=True)
+    elif verb == "words":  # words:TAG: the words every text inside the first view tagged TAG shows, in order, as the labels hold them (`WORDS: TAG = a | b`; goal 106 M4: a chat's transcript read back)
+        pump()
+        var top = -1
+        for k in range(len(host[].rt.shown.nodes)):
+            if top < 0 and host[].rt.shown.nodes[k].name == rest:
+                top = k
+        if top < 0:
+            print("TEST: nothing tagged " + rest, flush=True)
+        else:
+            var said = String("")
+            var stack = List[Int]()
+            stack.append(top)
+            while len(stack) > 0:
+                var k = stack.pop()
+                ref n = host[].rt.shown.nodes[k]
+                if (n.kind == TEXT or n.kind == PARAGRAPH) and k < len(host[].widgets) and host[].widgets[k] != 0:
+                    var shown = plain_words(c_str(external_call["gtk_label_get_text", Int](host[].widgets[k])))
+                    if shown != "":
+                        said += (" | " if said != "" else "") + shown
+                for c in range(len(n.children) - 1, -1, -1):  # (first child on top: the views in reading order)
+                    stack.append(n.children[c])
+            print("WORDS: " + rest + " = " + said, flush=True)
     elif verb == "gaps":  # gaps:start forgets the frames painted so far; gaps:N runs the main loop N ms, then prints the longest gap between painted frames
         # (a freeze detector, D-1309: gaps:start shows the window if a test hasn't, listens to its paints as MOJOUI_TRACE
         # does, and asks for a redraw on every frame until gaps:N ends, so a window with nothing moving still paints at the
@@ -10299,9 +10436,7 @@ def report_pass[A: App](host_addr: Int, alerts: Bool):
         elif n.kind == PROGRESS:
             print("PROGRESS: " + String(Int(external_call["gtk_progress_bar_get_fraction", Float64](w) * 100.0 + 0.5)))
         elif n.kind == SEGMENTED or n.kind == TABS:
-            var index = external_call["adw_toggle_group_get_active", c_uint](w)
-            var t = external_call["adw_toggle_group_get_toggle", Int](w, index)
-            print(("SEGMENTED: " if n.kind == SEGMENTED else "TABS: ") + c_str(external_call["adw_toggle_get_label", Int](t)))
+            print(("SEGMENTED: " if n.kind == SEGMENTED else "TABS: ") + seg_label(w, seg_active(w)))
         elif n.kind == RADIO:
             var b = external_call["gtk_widget_get_first_child", Int](w)
             while b != 0:

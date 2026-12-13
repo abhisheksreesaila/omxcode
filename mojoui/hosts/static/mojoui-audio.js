@@ -13,6 +13,7 @@
 (() => {
   const RATE_OUT = 24000;
   let ws = null, ctx = null, gain = null, analyser = null, claimed = false, bumped = false;
+  let ctxWanted = false, ctxPromise = null, workletPromise = null, pendingPlay = [], gestureArmed = false;
   let micStream = null, micNode = null, micSrc = null, micWanted = false, micBusy = false;
   let nextAt = 0, sources = [], pill = null;
   const stats = { scheduledMs: 0, flushes: [], micFrames: 0, micSamples: 0, played: 0, micError: '', frames: 0, underruns: 0, camFrames: 0, camError: '' };
@@ -29,21 +30,45 @@
     if (pill) pill.hidden = !on;
   };
 
-  const ensureCtx = async () => {
-    if (!ctx) {
-      ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-      gain = ctx.createGain(); analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
-      gain.connect(analyser); analyser.connect(ctx.destination);
-      try { await ctx.audioWorklet.addModule('/audio/worklet.js'); } catch (e) { stats.micError = 'worklet: ' + e; }
-    }
-    if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
-    send({ t: 'latency', us: Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1e6) });
-    return ctx.state === 'running';
+  const armGesture = () => {
+    if (gestureArmed) return;
+    gestureArmed = true;
+    for (const n of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(n, enable, true);
+  };
+  const disarmGesture = () => {
+    if (!gestureArmed) return;
+    gestureArmed = false;
+    for (const n of ['pointerdown', 'keydown', 'touchend']) document.removeEventListener(n, enable, true);
+  };
+
+  // Created lazily on first actual audio need (mic, speaker frame, or tap prompt) so non-audio apps never stall
+  // the browser's main thread inside CoreAudio/ALSA init on the user's first pointerdown.
+  const ensureCtx = () => {
+    if (ctx && ctx.state === 'running') return Promise.resolve(true);
+    if (ctxPromise) return ctxPromise;
+    ctxPromise = (async () => {
+      if (!ctx) {
+        ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+        gain = ctx.createGain(); analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+        gain.connect(analyser); analyser.connect(ctx.destination);
+      }
+      if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+      send({ t: 'latency', us: Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1e6) });
+      return ctx.state === 'running';
+    })().finally(() => { ctxPromise = null; });
+    return ctxPromise;
+  };
+  const ensureWorklet = () => {
+    if (workletPromise) return workletPromise;
+    workletPromise = ctx.audioWorklet.addModule('/audio/worklet.js').catch(e => {
+      stats.micError = 'worklet: ' + e;
+      workletPromise = null;
+    });
+    return workletPromise;
   };
 
   // the app's speaker: each frame becomes a buffer scheduled right after the last, so nothing gaps or overlaps
-  const play = bytes => {
-    if (!ctx || ctx.state !== 'running') return;
+  const schedule = bytes => {
     const i16 = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), f = new Float32Array(i16.length);
     for (let i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;
     const b = ctx.createBuffer(1, f.length, RATE_OUT); b.copyToChannel(f, 0);
@@ -53,8 +78,24 @@
     stats.scheduledMs += b.duration * 1000; stats.played += f.length; stats.frames += 1;
     sources.push(s); s.onended = () => { sources = sources.filter(x => x !== s); };
   };
+  const drainPending = () => {
+    if (!ctx || ctx.state !== 'running' || !pendingPlay.length) return;
+    const queued = pendingPlay; pendingPlay = [];
+    for (const chunk of queued) schedule(chunk);
+  };
+  const play = bytes => {
+    ctxWanted = true;
+    if (ctx && ctx.state === 'running') { drainPending(); schedule(bytes); return; }
+    if (pendingPlay.length < 64) pendingPlay.push(bytes.slice());
+    if (!claimed) { armGesture(); showPill(true); return; }
+    ensureCtx().then(ok => {
+      if (ok) { showPill(false); drainPending(); }
+      else { armGesture(); showPill(true); }
+    });
+  };
   const flush = () => {
     stats.flushes.push(performance.now());
+    pendingPlay = [];
     sources.forEach(s => { try { s.stop(); } catch (e) {} });
     sources = []; nextAt = 0;
   };
@@ -65,7 +106,9 @@
     micBusy = true;
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return send({ t: 'mic_fail', code: 103 });
+      ctxWanted = true;
       await ensureCtx();
+      await ensureWorklet();
       micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (!micWanted) { micStream.getTracks().forEach(t => t.stop()); micStream = null; return; }
       micSrc = ctx.createMediaStreamSource(micStream);
@@ -130,8 +173,8 @@
     else if (m.t === 'snap') snap(m.id);
     else if (m.t === 'mic') { micWanted = !!m.on; if (micWanted) micOn(); else micOff(); }
     else if (m.t === 'flush') flush();
-    else if (m.t === 'tap') showPill(!claimed || !ctx || ctx.state !== 'running');
-    else if (m.t === 'bumped') { bumped = true; claimed = false; micOff(); camOff(); flush(); }
+    else if (m.t === 'tap') { ctxWanted = true; const need = !claimed || !ctx || ctx.state !== 'running'; if (need) armGesture(); showPill(need); }
+    else if (m.t === 'bumped') { bumped = true; claimed = false; micOff(); camOff(); flush(); armGesture(); }
   };
 
   const connect = () => {
@@ -146,22 +189,26 @@
     ws.onclose = () => { micOff(); camOff(); flush(); if (!bumped) setTimeout(connect, 1500); };
   };
 
-  // the first touch: audio may start now, and this page is the one the app uses
-  const enable = async () => {
+  // the first touch: claim this page for audio; only create AudioContext once the app actually wants audio
+  const enable = async e => {
     if (!root() || root().dataset.audio !== '1') return;
-    for (const n of ['pointerdown', 'keydown', 'touchend']) document.removeEventListener(n, enable, true);
+    disarmGesture();
+    const fromPill = !!(e && e.target && e.target.id === 'mojoui-audio-pill');
     claimed = true; bumped = false;
     send({ t: 'claim' });  // (at once: the app's own button may be what this tap is, and its answer comes next)
-    await ensureCtx();
-    showPill(false);
+    if (ctxWanted || fromPill) {
+      const ok = await ensureCtx();
+      if (ok) { showPill(false); drainPending(); }
+      else { armGesture(); showPill(true); }
+    }
   };
 
   document.addEventListener('DOMContentLoaded', () => {
     if (!root() || root().dataset.audio !== '1') return;
     connect();
-    for (const n of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(n, enable, true);
+    armGesture();
   });
-  document.addEventListener('click', e => { if (e.target && e.target.id === 'mojoui-audio-pill') enable(); });
+  document.addEventListener('click', e => { if (e.target && e.target.id === 'mojoui-audio-pill') enable(e); });
   addEventListener('pagehide', () => { micOff(); camOff(); if (ws) ws.close(); });
 
   window.mojouiAudio = {

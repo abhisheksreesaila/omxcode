@@ -19,7 +19,7 @@ from mojoui.scene import Painter, SurfacePainter, Scene
 from mojoui.text import Font, MONO, RIGHT, CENTRE, LEFT, REGULAR
 from mojoui.cellstyle import CellStyle, swatch, fill_over, AUTO_ALIGN, ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT, ITALIC_SLANT
 from mojoui.draw import rect, hline, line, circle, with_alpha
-from std.time import perf_counter_ns
+from mojoui.clock import now_ns
 from std.math import exp
 from mojoui.theme import Palette, mix
 from mojoui.maths import log2
@@ -978,7 +978,7 @@ struct DataGrid(Copyable, Movable):
         """Moves the drawn ring toward `to` (points) on a critically damped spring (~140 ms to settle). A scroll or the
         first ring jumps straight there. Returns whether it is still moving (draw again next frame)."""
         var view = (self.top, self.left)
-        var now = Int(perf_counter_ns())
+        var now = now_ns()  # (mojoui.clock's: std's perf_counter_ns calls Apple's clock_gettime_nsec_np on Android too)
         if still or len(self.ring) != 4 or view[0] != self.ring_view[0] or view[1] != self.ring_view[1]:  # (less motion asked for: it jumps)
             self.ring = to.copy()
             self.ring_to = to^

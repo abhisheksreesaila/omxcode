@@ -3,13 +3,17 @@
 # (mojoui.uijobs.wake_pipe) and watches its read end on its main loop; a byte down it sends App.jobs_message() to update().
 
 from std.ffi import external_call, c_int
-from std.sys import CompilationTarget
+from std.sys import CompilationTarget, is_defined
 from std.memory import Pointer
 from mojoui.shared import get_shared
 from mojoui.hosts.objc import msg, cls, sel, fn_address
 
 comptime SLOT_WAKE_WRITE = 90  # mojoui.shared slots: the pipe's ends + 1 (0: none yet)
 comptime SLOT_WAKE_READ = 91
+# Apple's wake (jobsEnded: on the main dispatch queue). Android's triple isn't Linux to CompilationTarget either, but it has
+# no Objective-C: there no waker is needed (the host's effects poll finds an ended job), and taking the Apple branch left
+# objc_getClass/sel_registerName undefined in libmojoui.so, which Android's linker refuses to load (goal 106 C3).
+comptime APPLE_WAKE = not CompilationTarget.is_linux() and not is_defined["MOJOUI_ANDROID"]()
 
 
 def libc_fn(name: String) -> Int:
@@ -84,7 +88,7 @@ struct UIWaker(Copyable, Movable):
     def __init__(out self):
         self.fd = wake_write_fd()
         self.target = 0
-        comptime if not CompilationTarget.is_linux():
+        comptime if APPLE_WAKE:
             var target = msg(msg(cls("NSApplication"), "sharedApplication"), "delegate")
             if target != 0 and msg(target, "respondsToSelector:", sel("jobsEnded:")) != 0:
                 self.target = target  # (the host's target: it lives as long as the process, so it isn't retained)
@@ -96,7 +100,7 @@ struct UIWaker(Copyable, Movable):
 
     def wake(self):
         """From any thread: the host's main loop looks again (App.jobs_message to update())."""
-        comptime if not CompilationTarget.is_linux():
+        comptime if APPLE_WAKE:
             # the main dispatch queue (AppKit drains it in every run-loop mode): from a raw pthread,
             # performSelectorOnMainThread:… never arrived (a FrameFeed's probe on the owner's Mac, goal 58)
             if self.target != 0:

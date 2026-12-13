@@ -474,4 +474,6 @@ struct BrainCall(Movable):
 def external_rmdir(path: String) -> Int:
     from std.ffi import external_call, c_int
     var p = path
-    return Int(external_call["rmdir", c_int](p.as_c_string_span().unsafe_ptr()))
+    var rc = Int(external_call["rmdir", c_int](p.as_c_string_span().unsafe_ptr()))
+    _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
+    return rc

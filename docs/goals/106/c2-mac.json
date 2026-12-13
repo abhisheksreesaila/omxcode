@@ -1,0 +1,270 @@
+{
+ "milestone": "C2",
+ "machine": "Apple M4, macOS 27.2.1, Bhoomijas-MacBook-Pro",
+ "host": "AppKit (mojoui/hosts/appkit.mojo), native arm64 build on the Mac",
+ "agent": "scripts/agui_agent.py on this box, reached from the Mac through ssh -R",
+ "source_hash": "373016632be3e438",
+ "rerun": "pixi run python docs/goals/106/mac.py",
+ "when": "2026-12-11 01:33:53",
+ "apps": {
+  "agentstart": {
+   "card": true,
+   "rects_pt": {
+    "PriceTag": [
+     44,
+     261,
+     175,
+     21
+    ]
+   },
+   "window_pt": [
+    900,
+    820
+   ],
+   "transcript": "Plan a day in Lisbon | Here is a day in Lisbon, priced with your app's own PriceTag. | A day in Lisbon | Ride the old tram up, eat on the way, end at the castle. | Tram 28, day pass | €6.40 | Two pastéis de nata | €2.60 | Castle ticket | €15.00",
+   "card_words_missing": [],
+   "runs": 1,
+   "shot": "c2-mac-agentstart.png",
+   "report": "build/mac-ssh/agentstart-20261211-012854",
+   "shot_rects": "c2-mac-agentstart-rects.png"
+  },
+  "agentcustom": {
+   "composed": true,
+   "drawn": true,
+   "gauge_ink_share": 0.0211,
+   "components": {
+    "PriceTag": "composed",
+    "Gauge": "drawn"
+   },
+   "rects_pt": {
+    "PriceTag": [
+     44,
+     261,
+     892,
+     84
+    ],
+    "Gauge": [
+     44,
+     357,
+     892,
+     133
+    ]
+   },
+   "window_pt": [
+    980,
+    820
+   ],
+   "offered": [
+    "Gauge",
+    "PriceTag"
+   ],
+   "refused": [],
+   "runs": 1,
+   "shot": "c2-mac-agentcustom.png",
+   "shot_rects": "c2-mac-agentcustom-rects.png",
+   "report": "build/mac-ssh/agentcustom-20261211-013003"
+  },
+  "agenta2ui": {
+   "bound_text_changed": true,
+   "bound_before": "$12,458.32",
+   "bound_after": "$11,958.32",
+   "event_valid": true,
+   "event_invalid_why": "",
+   "client_event": {
+    "version": "1.0",
+    "action": {
+     "name": "pay_bill",
+     "surfaceId": "gallery-account-balance",
+     "sourceComponentId": "pay_btn",
+     "timestamp": "2026-12-11T09:32:33.954Z",
+     "context": {}
+    }
+   },
+   "schema": "tests/fixtures/a2ui/schema/a2ui_client_to_server.json",
+   "runs": 3,
+   "rects_pt": {
+    "gallery-account-balance": [
+     28,
+     234,
+     924,
+     159
+    ],
+    "gallery-account-balance:main_column": [
+     44,
+     250,
+     892,
+     127
+    ],
+    "gallery-account-balance:header": [
+     44,
+     250,
+     142,
+     21
+    ],
+    "gallery-account-balance:account_icon": [
+     44,
+     250,
+     20,
+     20
+    ],
+    "gallery-account-balance:account_name": [
+     72,
+     250,
+     114,
+     21
+    ],
+    "gallery-account-balance:balance": [
+     44,
+     279,
+     72,
+     21
+    ],
+    "gallery-account-balance:updated": [
+     44,
+     308,
+     101,
+     18
+    ],
+    "gallery-account-balance:divider": [
+     44,
+     332,
+     892,
+     5
+    ],
+    "gallery-account-balance:actions": [
+     44,
+     343,
+     180,
+     34
+    ],
+    "gallery-account-balance:transfer_btn": [
+     44,
+     343,
+     89,
+     34
+    ],
+    "gallery-account-balance:pay_btn": [
+     141,
+     343,
+     83,
+     34
+    ],
+    "g106-extras": [
+     28,
+     409,
+     924,
+     164
+    ],
+    "g106-extras:col": [
+     44,
+     425,
+     892,
+     132
+    ],
+    "g106-extras:pick": [
+     44,
+     425,
+     892,
+     54
+    ],
+    "g106-extras:terms": [
+     44,
+     487,
+     130,
+     28
+    ],
+    "g106-extras:fee": [
+     44,
+     492,
+     38,
+     18
+    ],
+    "g106-extras:rule": [
+     88,
+     487,
+     5,
+     28
+    ],
+    "g106-extras:when": [
+     99,
+     492,
+     75,
+     18
+    ],
+    "g106-extras:go": [
+     44,
+     523,
+     142,
+     34
+    ]
+   },
+   "window_pt": [
+    980,
+    820
+   ],
+   "divider_rect": [
+    44,
+    332,
+    892,
+    5
+   ],
+   "card_content_rect": [
+    44,
+    250,
+    892,
+    127
+   ],
+   "shot": "c2-mac-agenta2ui.png",
+   "shot_after_update": "c2-mac-agenta2ui-after.png",
+   "shot_rects": "c2-mac-agenta2ui-rects.png",
+   "report": "build/mac-ssh/agenta2ui-20261211-013119"
+  },
+  "threads": {
+   "same_transcript": true,
+   "problems": [],
+   "before": {
+    "threads": [
+     "t4e92f902145c82",
+     "t4e92d696062181"
+    ],
+    "transcript": "Budget for three days in Lisbon | Here is your budget, with the app's own components. | Lisbon, three days | Your passes and how much of the budget they use. | Lisbon tram pass | €6.40 | 24 hours, every tram and bus | Budget used | 72%",
+    "report": "build/mac-ssh/agentcustom-20261211-013243"
+   },
+   "after_restart": {
+    "threads": [
+     "t4e92f902145c82",
+     "t4e92d696062181"
+    ],
+    "transcript": "Budget for three days in Lisbon | Here is your budget, with the app's own components. | Lisbon, three days | Your passes and how much of the budget they use. | Lisbon tram pass | €6.40 | 24 hours, every tram and bus | Budget used | 72%",
+    "other_thread": "Hello there | Hello! This is thread t4e92d696062181; ask me for a budget.",
+    "report": "build/mac-ssh/agentcustom-20261211-013328"
+   },
+   "relaunched": "two mac-ssh runs: the app quit after the first (its closing() saves), a new process for the second",
+   "data_folder": "{data}/g106-threads-1796981562",
+   "run_thread_ids": [
+    "t4e92d696062181",
+    "t4e92f902145c82"
+   ],
+   "runs": 2,
+   "own_rects_pt": {
+    "PriceTag": [
+     44,
+     261,
+     892,
+     84
+    ],
+    "Gauge": [
+     44,
+     357,
+     892,
+     133
+    ]
+   },
+   "window_pt": [
+    980,
+    820
+   ],
+   "shot": "c2-mac-threads.png"
+  }
+ }
+}

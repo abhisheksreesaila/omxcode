@@ -1,6 +1,6 @@
 # Compare the screen before and after an update, so hosts change only what changed.
 
-from mojoui.view import View, Node, NAVBAR, ALERT, CANVAS, BOARD, VSTACK, HSTACK, GRID, TABLE, TOAST, AUTO, START, DRAG, EMBED, WEBCOMP, IMAGE
+from mojoui.view import View, Node, NAVBAR, ALERT, CANVAS, BOARD, VSTACK, HSTACK, GRID, TABLE, TOAST, AUTO, START, DRAG, EMBED, WEBCOMP, IMAGE, BUTTON, DIVIDER, PARAGRAPH
 
 comptime SET_TEXT = 1  # label text, button title, field contents, toggle label
 comptime SET_MSG = 2
@@ -73,12 +73,13 @@ def same_shape(a: View, b: View) -> Bool:
             or x.style != y.style
             or (x.spacing != y.spacing and x.kind != BOARD)  # a Board's width and height are a patch
             or x.children != y.children
-            or (x.options != y.options and x.kind != BOARD)  # a Board's tones are a patch
+            or (x.options != y.options and x.kind != BOARD and x.kind != PARAGRAPH)  # a Board's tones and a Paragraph's runs are patches
             or x.hint != y.hint
             or (x.msg2 != y.msg2 and x.kind != CANVAS)  # a canvas starting or stopping frames is a patch
             or (x.size != y.size and x.kind != BOARD)
             or ((x.kind == DRAG or x.kind == EMBED) and x.text != y.text)  # (a new payload or page: built again, not patched)
             or (x.kind == WEBCOMP and x.value != y.value)  # (another widget id: another widget; new props are a patch)
+            or ((x.kind == BUTTON or x.kind == DIVIDER) and x.value != y.value)  # (disabled or enabled, upright or flat: built again, goal 106 C7)
         ):
             return False
         if on_board[i]:
@@ -90,7 +91,7 @@ def same_shape(a: View, b: View) -> Bool:
         elif not x.same_layout(y):  # layout settings changed: lay it out again
             return False
         # A Back button appearing or going, a picture becoming tappable or not, or an alert's question changing, is a new layout.
-        if (x.kind == NAVBAR or x.kind == IMAGE) and (x.msg == 0) != (y.msg == 0):
+        if (x.kind == NAVBAR or x.kind == IMAGE or x.kind == PARAGRAPH) and (x.msg == 0) != (y.msg == 0):
             return False
         if x.kind == ALERT and (x.text != y.text or x.hint != y.hint):
             return False
@@ -103,7 +104,7 @@ def node_patches(a: Node, b: Node, i: Int, on_board: Bool, mut patches: List[Pat
         patches.append(Patch(SET_PLACE, i, "", 0))
     if b.kind == BOARD and a.options != b.options:
         patches.append(Patch(SET_TONES, i, "", 0))
-    if a.text != b.text:
+    if a.text != b.text or (b.kind == PARAGRAPH and (a.options != b.options or a.value != b.value)):
         patches.append(Patch(SET_TEXT, i, b.text, 0))
     if a.msg != b.msg:
         patches.append(Patch(SET_MSG, i, "", b.msg))
@@ -125,7 +126,7 @@ def compatible(x: Node, y: Node, x_on_board: Bool, y_on_board: Bool) -> Bool:
         x.kind != y.kind
         or x.style != y.style
         or (x.spacing != y.spacing and x.kind != BOARD)  # a Board's width and height are a patch
-        or (x.options != y.options and x.kind != BOARD)  # a Board's tones are a patch
+        or (x.options != y.options and x.kind != BOARD and x.kind != PARAGRAPH)  # a Board's tones and a Paragraph's runs are patches
         or x.hint != y.hint
         or (x.msg2 != y.msg2 and x.kind != CANVAS)  # a canvas starting or stopping frames is a patch
         or (x.size != y.size and x.kind != BOARD)
@@ -144,8 +145,10 @@ def compatible(x: Node, y: Node, x_on_board: Bool, y_on_board: Bool) -> Bool:
         return False
     if x.kind == WEBCOMP and x.value != y.value:  # (another widget id: another widget)
         return False
+    if (x.kind == BUTTON or x.kind == DIVIDER) and x.value != y.value:  # (a button disabled or enabled again, a divider turned: built again)
+        return False
     # A Back button appearing or going, a picture becoming tappable or not, or an alert's question changing, is a new layout.
-    if (x.kind == NAVBAR or x.kind == IMAGE) and (x.msg == 0) != (y.msg == 0):
+    if (x.kind == NAVBAR or x.kind == IMAGE or x.kind == PARAGRAPH) and (x.msg == 0) != (y.msg == 0):
         return False
     if x.kind == ALERT and (x.text != y.text or x.hint != y.hint):
         return False

@@ -34,7 +34,7 @@ def wake_pipe() -> Int:
     """The read end of the process's job-wake pipe (made on the first call; -1 if it can't be): a host watches it and,
     when it's readable, calls drain_wakes() and sends App.jobs_message() to update()."""
     comptime if not CompilationTarget.is_linux():
-        return -1  # (Apple: no pipe; see WakeUI)
+        return -1  # (Apple: no pipe, see WakeUI; Android: its host watches none, the effects poll finds an ended job)
     var have = get_shared(SLOT_WAKE_READ)
     if have > 0:
         return have - 1

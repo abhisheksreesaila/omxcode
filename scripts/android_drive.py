@@ -250,10 +250,46 @@ def report(scale):
 
 def android_run(example, steps, shot=None, landscape=False, dpi=None):
     """Returns (result, output) like a process run: result.returncode is 0 on success."""
+    try:
+        launch(example, landscape, dpi)
+    except FileNotFoundError as e:
+        return SimpleNamespace(returncode=1), str(e)
+    scale = density()
+    out, failed = "", False
+    try:
+        for s in [s for s in steps.split(";") if s]:
+            step(s, scale)
+        time.sleep(0.5)
+        out += "NATIVE: Android " + adb("shell", "getprop", "ro.build.version.release").strip() + "\n"
+        out += "\n".join(report(scale)) + "\n"
+        if shot:
+            Path(shot).write_bytes(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+            out += f"SHOT: {shot}\n"
+    except Exception as e:  # a failing step is a failing run
+        out += f"STEP FAILED: {e!r}\n"
+        failed = True
+    crashes = crash_lines()
+    if crashes:
+        out += "CRASH: " + " | ".join(crashes[:6]) + "\n"
+        failed = True
+    adb("shell", "settings", "put", "system", "user_rotation", "0")
+    adb("shell", "wm", "density", "reset")
+    return SimpleNamespace(returncode=1 if failed else 0), out
+
+
+def crash_lines():
+    """The crashes logged since the launch (logcat is cleared at launch)."""
+    log = adb("logcat", "-d", "-s", "AndroidRuntime:E", "mojoui:*", "art:E", "DEBUG:*")
+    return [l for l in log.splitlines() if re.search(r"FATAL|JNI DETECTED ERROR|no method|Exception|signal \d+", l)]
+
+
+def launch(example, landscape=False, dpi=None, clear=False):
+    """The example's APK installed and started fresh (a new process), its own views up and its window focused.
+    clear: the app's data wiped first (pm clear), as a first start. FileNotFoundError when there's no APK."""
     ensure_emulator()
     apk = next((ROOT / "build" / example / "android").glob("*.apk"), None)
     if apk is None:
-        return SimpleNamespace(returncode=1), f"no APK for {example}"
+        raise FileNotFoundError(f"no APK for {example}")
     pkg = f"dev.mojoui.{example}"
     try:
         adb("install", "-r", str(apk), check=True, timeout=120)
@@ -266,6 +302,8 @@ def android_run(example, steps, shot=None, landscape=False, dpi=None):
     adb("shell", "settings", "put", "system", "user_rotation", "1" if landscape else "0")
     adb("shell", "wm", "density", str(dpi) if dpi else "reset")  # dpi: a "bigger" screen in dp (more fits)
     adb("shell", "am", "force-stop", pkg)
+    if clear:
+        adb("shell", "pm", "clear", pkg)
     # a loaded machine can leave a "System UI isn't responding" dialog over everything: close it, or every
     # later tap lands on the dialog (seen twice: docs/lessons.md)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
@@ -287,28 +325,7 @@ def android_run(example, steps, shot=None, landscape=False, dpi=None):
             break
         time.sleep(0.5)
     time.sleep(1.5)
-    scale = density()
-    out, failed = "", False
-    try:
-        for s in [s for s in steps.split(";") if s]:
-            step(s, scale)
-        time.sleep(0.5)
-        out += "NATIVE: Android " + adb("shell", "getprop", "ro.build.version.release").strip() + "\n"
-        out += "\n".join(report(scale)) + "\n"
-        if shot:
-            Path(shot).write_bytes(subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True).stdout)
-            out += f"SHOT: {shot}\n"
-    except Exception as e:  # a failing step is a failing run
-        out += f"STEP FAILED: {e!r}\n"
-        failed = True
-    log = adb("logcat", "-d", "-s", "AndroidRuntime:E", "mojoui:*", "art:E", "DEBUG:*")
-    crashes = [l for l in log.splitlines() if re.search(r"FATAL|JNI DETECTED ERROR|no method|Exception|signal \d+", l)]
-    if crashes:
-        out += "CRASH: " + " | ".join(crashes[:6]) + "\n"
-        failed = True
-    adb("shell", "settings", "put", "system", "user_rotation", "0")
-    adb("shell", "wm", "density", "reset")
-    return SimpleNamespace(returncode=1 if failed else 0), out
+    return pkg
 
 
 if __name__ == "__main__":

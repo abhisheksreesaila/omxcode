@@ -3,7 +3,7 @@
 from std.testing import assert_equal, assert_true
 from mojoui.app import Event
 from mojoui.json import Json, json_string
-from mojoui.view import View, TEXT, BUTTON, FIELD
+from mojoui.view import View, TEXT, BUTTON, FIELD, CANVAS
 from mojoui.partialjson import complete
 from mojoui.genui import GenUi, partial_ui, sample, catalog
 from mojoui.jsonpatch import JDoc
@@ -164,6 +164,33 @@ def main() raises:
             field = n.text
     assert_equal(field, "Porto")
     assert_true(chat.version >= 2, "a state change moves the version on (canvases redraw)")
+    # screen_version stays put on EV_STATE (unbound canvases don't redraw), while bound Sparklines hash their own slice
+    var sv_before = chat.screen_version
+    var spark_v0 = -1
+    for ref n in form.view(st, sv_before).nodes:
+        if n.kind == CANVAS:
+            spark_v0 = n.value
+    ev(chat, '{"type":"STATE_DELTA","delta":[{"op":"add","path":"/trend","value":[1,2]},{"op":"add","path":"/other","value":1}]}')
+    assert_equal(chat.screen_version, sv_before, "EV_STATE does not bump screen_version")
+    var spark_v1 = -1
+    for ref n in form.view(chat.agent.state, chat.screen_version).nodes:
+        if n.kind == CANVAS:
+            spark_v1 = n.value
+    assert_equal(spark_v1, spark_v0, "same bound Sparkline slice hashes identically")
+    ev(chat, '{"type":"STATE_DELTA","delta":[{"op":"replace","path":"/other","value":2}]}')
+    var spark_v2 = -1
+    for ref n in form.view(chat.agent.state, chat.screen_version).nodes:
+        if n.kind == CANVAS:
+            spark_v2 = n.value
+    assert_equal(spark_v2, spark_v1, "unrelated state delta leaves bound Sparkline version unchanged")
+    ev(chat, '{"type":"STATE_DELTA","delta":[{"op":"replace","path":"/trend","value":[1,2,5]}]}')
+    var spark_v3 = -1
+    for ref n in form.view(chat.agent.state, chat.screen_version).nodes:
+        if n.kind == CANVAS:
+            spark_v3 = n.value
+    assert_true(spark_v3 != spark_v2, "bound Sparkline version changes when its slice changes")
+    chat.forget_view()
+    assert_true(chat.screen_version > sv_before, "forget_view() bumps screen_version")
     print("state: ok")
     # a run stopped while a screen streams: the preview says so instead of loading forever (review item 4)
     var stopped = AgentChat("http://unused/", base=B, canvas_base=2000)

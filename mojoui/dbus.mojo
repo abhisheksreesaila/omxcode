@@ -43,6 +43,7 @@ def gio_loaded() -> Bool:
     var f = Pointer(to=raw).unsafe_bitcast[def(Int, c_int) thin abi("C") -> Int]()[]
     var name = String("libgio-2.0.so.0")
     var h = f(Int(name.as_c_string_span().unsafe_ptr()), c_int(2 | 0x100))  # RTLD_NOW | RTLD_GLOBAL
+    _ = name  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if h == 0:
         return False
     put_shared(SLOT_GIO, h)
@@ -72,6 +73,7 @@ def variant(text: String) raises -> Int:
     var err = List[Int](length=1, fill=0)
     var t = text
     var v = gio[Int]("g_variant_parse", Int(0), Int(t.as_c_string_span().unsafe_ptr()), Int(0), Int(0), Int(err.unsafe_ptr()))
+    _ = t  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if v == 0:
         var why = gerror_text(err[0])
         _ = len(err)

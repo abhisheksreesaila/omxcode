@@ -7,7 +7,7 @@
 
 from std.ffi import external_call, c_int
 from std.memory import Pointer
-from mojoui.libc import write_fd, read_fd, close, _sym, _darwin
+from mojoui.libc import write_fd, read_fd, close, _sym, _darwin, errno, EINTR, file_mode
 from mojoui.shared import environment
 
 
@@ -24,7 +24,7 @@ def _path_mode(name: String, path: String, mode: Int) -> Int:
 
 
 def ensure_dir(path: String) -> Bool:
-    """Makes `path` and its missing parents (0755). True if it exists afterwards (as a folder or anything else)."""
+    """Makes `path` and its missing parents (0777 less the umask). True if it exists afterwards (as a folder or anything else)."""
     if path.byte_length() == 0:
         return False
     var parts = path.split("/")
@@ -34,12 +34,26 @@ def ensure_dir(path: String) -> Bool:
         if i == 0 and piece == "":
             continue
         at = at + "/" + piece if (i > 0 or path.startswith("/")) else piece
-        _ = _path_mode("mkdir", at, 0o755)
+        _ = _path_mode("mkdir", at, 0o777)  # (the umask takes its bits off, as std.os.makedirs)
     return _path_mode("access", path, 0) == 0  # (access(path, F_OK): int access(const char *, int), the same registers)
 
 
+def path_exists(path: String) -> Bool:
+    """Whether anything is at `path`: access(path, F_OK). std.os.path's exists and isfile call glibc's __xstat on Linux-like
+    targets, which Android's libc doesn't have (the library then fails to load: goal 106 C3)."""
+    return path.byte_length() > 0 and _path_mode("access", path, 0) == 0
+
+
+def is_file(path: String) -> Bool:
+    """Whether a regular file is at `path` (stat's mode: S_ISREG; a folder, a FIFO or a device is not), through
+    mojoui.libc.file_mode rather than std (see path_exists)."""
+    var mode = file_mode(path)
+    return mode >= 0 and (mode & 0o170000) == 0o100000
+
+
 def write_file(path: String, data: Span[UInt8, _]) -> Bool:
-    """Writes `data` to `path` (created or emptied, 0644). True when every byte was written."""
+    """Writes `data` to `path` (created or emptied, 0644). True when every byte was written: a short write carries on
+    from where it stopped, an interrupted one (EINTR) is tried again, any other failure gives False."""
     var fd = _path_mode("creat", path, 0o644)
     if fd < 0:
         return False
@@ -48,11 +62,14 @@ def write_file(path: String, data: Span[UInt8, _]) -> Bool:
     var ok = True
     while done < n:
         var w = write_fd(fd, Int(data.unsafe_ptr()) + done, n - done)  # (by dlsym: the standard library declares write itself)
+        if w < 0 and errno() == EINTR:
+            continue
         if w <= 0:
             ok = False
             break
         done += w
-    _ = close(fd)
+    if close(fd) != 0:
+        ok = False
     return ok
 
 
@@ -78,7 +95,8 @@ def write_text_atomic(path: String, text: String) -> Bool:
 
 
 def read_bytes(path: String) -> List[UInt8]:
-    """The file's bytes; empty when it's missing or unreadable (goal 88: a saved checklist read back on the phone).
+    """The file's bytes; empty when it's missing or unreadable, or when a read fails part way (never a partial file:
+    an interrupted read (EINTR) is tried again) (goal 88: a saved checklist read back on the phone).
     open(path, O_RDONLY): the mode is the variadic argument and O_RDONLY needs none, so the two fixed arguments travel
     in registers on every target."""
     var out = List[UInt8]()
@@ -88,7 +106,12 @@ def read_bytes(path: String) -> List[UInt8]:
     var chunk = List[UInt8](length=16384, fill=0)
     while True:
         var n = read_fd(fd, Int(chunk.unsafe_ptr()), len(chunk))
-        if n <= 0:
+        if n < 0 and errno() == EINTR:
+            continue
+        if n < 0:
+            out.clear()  # (a read error part way: nothing, not the bytes before it)
+            break
+        if n == 0:
             break
         for i in range(n):
             out.append(chunk[i])

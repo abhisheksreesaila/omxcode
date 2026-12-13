@@ -249,6 +249,7 @@ def file_tail(path: String, max_bytes: Int = 4000) -> String:
         var preadf = external_call["dlsym", Int](0, n_pread.as_c_string_span())
         var closef = external_call["dlsym", Int](0, n_close.as_c_string_span())
         var fd = _by_address[def(Int, c_int) thin abi("C") -> c_int](openf)(Int(p.as_c_string_span().unsafe_ptr()), c_int(0))
+        _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if Int(fd) < 0:
             return ""
         var buf = List[UInt8](length=Int(n), fill=0)

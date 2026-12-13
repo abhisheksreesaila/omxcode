@@ -123,12 +123,75 @@ build_linux() {
 build_web() {
   local out="build/$EX/web"; mkdir -p "$out"; rm -f "$out/mojoui_app.so"
   echo "== Web ($EX): Mojo Python module for FastHTML"
-  mojo_build hosts/web_main.mojo --emit shared-lib "${LINK[@]}" -o "$out/mojoui_app.so"
+  local apple=()  # (macOS: mojoui's media code calls the Objective-C runtime by name; the library must link it, goal 106 C6)
+  if [ "$(uname)" = Darwin ]; then apple=(-Xlinker -lobjc -Xlinker -framework -Xlinker Foundation); fi
+  mojo_build hosts/web_main.mojo --emit shared-lib ${LINK[@]+"${LINK[@]}"} ${apple[@]+"${apple[@]}"} -o "$out/mojoui_app.so"
   # Its JavaScript and CSS (docs/js.md), for every app: examples/$EX/web/widgets/* bundled by esbuild into $out/assets
   # by content hash (a web/package.json is installed first with npm ci from its lockfile, into build/$EX/npm), then
   # the lint: every asset App.web_assets() lists was bundled, and nothing else is there
   pixi run python scripts/web_assets.py "$EX"
   stamp "$out"; echo "   $out/mojoui_app.so  (serve: pixi run python mojoui/hosts/web.py $out)"
+}
+
+# SQLite for Android (goal 106 C3). mojoui.sqlite dlopens "libsqlite3.so"; Android lets an app load only the NDK's public
+# libraries (no SQLite among them) and its own lib/<abi>/, so the APK carries one, built from SQLite's official amalgamation
+# (public domain, https://sqlite.org/download.html) with the NDK's clang. Pinned: version, file and the SHA3-256 sqlite.org
+# publishes for it; downloaded once into a cache (not committed), checked, then compiled per ABI and cached by version, NDK
+# and flags. The NDK: $ANDROID_NDK_HOME, else the newest under /mnt/data/android-sdk-extra/ndk/ or $sdk/ndk/ (installed with
+# sdkmanager --sdk_root=/mnt/data/android-sdk-extra "ndk;30.0.16248370"). No NDK: said, and the APK is built without it
+# (the app's threads then live only while it runs).
+SQLITE_VERSION=3.55.0
+SQLITE_ZIP=sqlite-amalgamation-3550000.zip
+SQLITE_URL=https://sqlite.org/2026/$SQLITE_ZIP
+SQLITE_SHA3=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+# (the defines of a typical system build, Debian's and Arch's: threads, FTS3/4/5, R*Tree, JSON, maths, column metadata…)
+SQLITE_FLAGS=(-O2 -fPIC -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4
+  -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_MATH_FUNCTIONS
+  -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_STAT4
+  -DSQLITE_SECURE_DELETE -DSQLITE_USE_URI=1 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DHAVE_USLEEP=1 -DHAVE_FDATASYNC=1)
+# -Bsymbolic: every app process already holds Android's own libsqlite.so (the framework's), with the same sqlite3_* names;
+# without it this library's calls to its own exported functions bound to that other SQLite, and opens failed with
+# SQLITE_MISUSE ("bad parameter or other API misuse") inside the app while the same library worked in a plain process
+SQLITE_LINK=(-shared -Wl,-soname,libsqlite3.so -Wl,-Bsymbolic -Wl,-z,max-page-size=16384 -Wl,--gc-sections)
+
+android_ndk() {  # the NDK's folder, or nothing
+  if [[ -n "${ANDROID_NDK_HOME:-}" && -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" ]]; then echo "$ANDROID_NDK_HOME"; return; fi
+  local d best="" bestv=""  # (the newest version among complete NDKs: sorted by version, not by path)
+  for d in /mnt/data/android-sdk-extra/ndk/* "${ANDROID_HOME:-$HOME/Android/Sdk}"/ndk/*; do
+    [[ -d "$d/toolchains/llvm/prebuilt/linux-x86_64/bin" ]] || continue
+    if [[ -z "$bestv" || "$(printf '%s\n%s\n' "$bestv" "$(basename "$d")" | sort -V | tail -n1)" != "$bestv" ]]; then best=$d; bestv=$(basename "$d"); fi
+  done
+  echo "$best"
+}
+
+android_sqlite() {  # android_sqlite <ndk> <cpu: x86_64|aarch64> <out .so>: SQLite for that ABI, from the cache when built before
+  local ndk=$1 cpu=$2 dst=$3
+  local cache="${SQLITE_CACHE:-}"
+  [[ -n "$cache" ]] || { if [[ -w /mnt/data ]]; then cache=/mnt/data/cache/sqlite; else cache=build/cache/sqlite; fi; }
+  mkdir -p "$cache"
+  if [[ ! -f "$cache/$SQLITE_ZIP" ]]; then
+    echo "   SQLite $SQLITE_VERSION: downloading $SQLITE_URL"
+    curl -fsSL --connect-timeout 20 --max-time 600 -o "$cache/$SQLITE_ZIP.part.$$" "$SQLITE_URL" && mv "$cache/$SQLITE_ZIP.part.$$" "$cache/$SQLITE_ZIP"
+  fi
+  local got; got=$(openssl dgst -sha3-256 -r "$cache/$SQLITE_ZIP" | cut -d' ' -f1)
+  if [[ "$got" != "$SQLITE_SHA3" ]]; then
+    echo "SQLite: $cache/$SQLITE_ZIP has SHA3-256 $got, not the published $SQLITE_SHA3: refused" >&2
+    rm -f "$cache/$SQLITE_ZIP"; return 1
+  fi
+  local tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+  local key; key=$(echo "$SQLITE_VERSION $(basename "$ndk") $cpu ${SQLITE_FLAGS[*]} ${SQLITE_LINK[*]}" | sha256sum | cut -c1-12)
+  local so="$cache/libsqlite3-$cpu-$key.so"
+  if [[ ! -f "$so" ]]; then
+    local src="$cache/sqlite-amalgamation-$SQLITE_VERSION"
+    if [[ ! -f "$src/sqlite3.c" || ! -f "$src/sqlite3.h" ]]; then  # (unpacked beside, then moved: an interrupted unzip leaves no half folder)
+      rm -rf "$src" "$src.part.$$"; mkdir -p "$src.part.$$"
+      unzip -q -j "$cache/$SQLITE_ZIP" '*/sqlite3.c' '*/sqlite3.h' -d "$src.part.$$" && mv "$src.part.$$" "$src"
+    fi
+    echo "   SQLite $SQLITE_VERSION for $cpu-linux-android29 ($(basename "$ndk"))"
+    "$tc/clang" --target="$cpu-linux-android29" "${SQLITE_FLAGS[@]}" "${SQLITE_LINK[@]}" -o "$so.part.$$" "$src/sqlite3.c" -ldl -lm
+    "$tc/llvm-strip" --strip-unneeded "$so.part.$$" && mv "$so.part.$$" "$so"
+  fi
+  cp "$so" "$dst"
 }
 
 build_android() {  # a signed APK: the app + mojoui as libmojoui.so (arm64 phones, x86_64 emulators) + one Java file
@@ -138,10 +201,15 @@ build_android() {  # a signed APK: the app + mojoui as libmojoui.so (arm64 phone
   local jar; jar="$(ls -d "$sdk"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n1)"
   [[ -n "$bt" && -n "$jar" ]] || { echo "no Android SDK at $sdk (run scripts/android_setup.sh)" >&2; return 1; }
   echo "== Android ($EX): Android views via JNI, $(basename "$(dirname "$jar")")"
+  local ndk; ndk=$(android_ndk)
+  [[ -n "$ndk" ]] || echo "   (no Android NDK: the APK carries no SQLite, so mojoui.sqlite and an agent's kept threads are off on Android; see android_ndk)"
   for abi in arm64-v8a:aarch64 x86_64:x86_64; do
     local dir="${abi%%:*}" cpu="${abi##*:}"
     mkdir -p "$out/lib/$dir" "$out/stubs-$dir"
-    mojo_build hosts/android_main.mojo -D MOJOUI_ANDROID --target-triple "$cpu-linux-android29" --emit object -o "$out/app-$dir.o"
+    # (-D MXFRAME_SERIAL, as apple_objects: no Mojo async runtime is linked here, only mojo_rt's stand-ins, so the omxcore
+    # engine's kernels and jobs run in a loop; without it KGEN_CompilerRT_AsyncRT_* stayed undefined and Android refused
+    # to load the library: goal 106 C3)
+    mojo_build hosts/android_main.mojo -D MOJOUI_ANDROID -D MXFRAME_SERIAL --target-triple "$cpu-linux-android29" --emit object -o "$out/app-$dir.o"
     mojo_build mojoui/hosts/mojo_rt.mojo --target-triple "$cpu-linux-android29" --emit object -o "$out/rt-$dir.o"
     mojo_build mojoui/hosts/no_gpu_rt.mojo --target-triple "$cpu-linux-android29" --emit object -o "$out/nogpu-$dir.o"
     # Empty stand-ins carrying only the system libraries' names (like apple/sdk/*.tbd).
@@ -151,6 +219,7 @@ build_android() {  # a signed APK: the app + mojoui as libmojoui.so (arm64 phone
     done
     pixi run ld.lld -shared -soname libmojoui.so -z noexecstack --gc-sections -o "$out/lib/$dir/libmojoui.so" \
       "$out/app-$dir.o" "$out/rt-$dir.o" "$out/nogpu-$dir.o" "$out"/stubs-"$dir"/*.so
+    [[ -z "$ndk" ]] || android_sqlite "$ndk" "$cpu" "$out/lib/$dir/libsqlite3.so"
   done
   # The framework's one Java file → dex
   mkdir -p "$out/classes" "$out/dex"
