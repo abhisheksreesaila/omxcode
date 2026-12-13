@@ -33,6 +33,26 @@ video { width: 100%; flex: 1; min-height: 0; object-fit: contain; background: #0
 .chip.hot { color: #000; background: var(--coral); border-color: var(--coral); transform: scale(1.12); }
 .chip .n { font-size: 11px; opacity: .8; margin-left: 4px; }
 .more { font: 12px "Geist Mono", monospace; color: #5d5d64; }
+.log { flex: 1.1; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.log .head { display: flex; justify-content: space-between; font: 600 12px "Geist Mono", monospace; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
+#lines { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
+.ln { display: grid; grid-template-columns: 44px 1fr; gap: 8px; font: 13px "Geist Mono", monospace; color: #9a9aa3; white-space: nowrap; }
+.ln .tt { color: #5d5d64; }
+.ln b { color: var(--fg); font-weight: 600; }
+.ln i { font-style: normal; color: #7a7a83; overflow: hidden; text-overflow: ellipsis; }
+.ln.last b { color: var(--coral); }
+.ln .x { color: var(--coral); font-size: 11px; margin-left: 4px; }
+.sum { position: fixed; inset: 0; background: var(--bg); padding: 56px 72px; display: none; flex-direction: column; gap: 26px; }
+.sum.on { display: flex; }
+.sum h2 { font-size: 44px; font-weight: 700; letter-spacing: -.02em; }
+.sum .answer { white-space: pre-line; font-size: 22px; line-height: 1.45; max-width: 1500px; border-left: 4px solid var(--coral); padding-left: 22px; }
+.sum .stats { display: flex; gap: 48px; }
+.sum .stat b { display: block; font: 700 46px "Geist Mono", monospace; color: var(--coral); }
+.sum .stat span { font-size: 15px; color: var(--dim); }
+.sum .used { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+.sum .used .chip { font-size: 16px; padding: 6px 12px; color: var(--fg); background: #2a1a1d; border-color: #5a2a31; }
+.sum .used .chip em { font-style: normal; color: #5d5d64; margin-right: 8px; }
+.sum .lbl { font: 600 13px "Geist Mono", monospace; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
 .foot { font-size: 15px; color: var(--dim); }
 .foot b { color: var(--fg); }
 </style>
@@ -47,9 +67,19 @@ video { width: 100%; flex: 1; min-height: 0; object-fit: contain; background: #0
   </div>
   <div class="right">
     <div class="now"><div class="lbl">Calling now</div><div class="tool" id="tool">waiting</div><div class="args" id="args"></div><div class="res" id="res"></div></div>
+    <div class="log"><div class="head"><span>Tool log</span><span id="ncalls"></span></div><div id="lines"></div></div>
     <div class="board"><div class="head"><span>omxplorer's tools</span><span id="count"></span></div><div id="groups"></div></div>
     <div class="foot"><b>Every button is a tool.</b> Claude calls them over MCP. No screenshots, no clicking pixels.</div>
   </div>
+</div>
+<div class="sum" id="sum">
+  <div class="kicker">Claude Code · omxplorer on Linux · DROID, 63,344 robot runs</div>
+  <h2>"Why do runs fail?"</h2>
+  <div class="answer" id="answer"></div>
+  <div class="stats" id="stats"></div>
+  <div class="lbl">Tools Claude used, in order</div>
+  <div class="used" id="usedlist"></div>
+  <div class="foot"><b>Every button is a tool.</b> Claude calls them over MCP. No screenshots, no clicking pixels.</div>
 </div>
 <script>
 window.DEMO = /*DATA*/null;
@@ -63,7 +93,12 @@ const GROUPS = [
 ];
 const ev = (window.DEMO && window.DEMO.events) || [];
 const seen = (window.DEMO && window.DEMO.tools) || {};
-const calls = ev.filter(e => e.kind === "call").map(e => ({ t: e.t, ...JSON.parse(e.body) }));
+// Calls and results come in the same order. A call the app never received ("No such tool") is left out; `act` on a named
+// control is shown as that control (act {name: "pivot-rows", value} → pivot-rows value).
+const results = ev.filter(e => e.kind === "result");
+const calls = ev.filter(e => e.kind === "call").map((e, i) => ({ t: e.t, res: results[i], ...JSON.parse(e.body) }))
+  .filter(c => !(c.res && /No such tool available/.test(c.res.body)))
+  .map(c => c.tool === "act" && c.args && c.args.name ? { ...c, tool: c.args.name, args: c.args.value || {} } : c);
 const all = new Set([...Object.keys(seen), ...calls.map(c => c.tool)]);
 const used = new Set(calls.map(c => c.tool));
 const chips = {};
@@ -76,7 +111,7 @@ for (const [name, re] of GROUPS.concat([["Everything else on screen", /./]])) {
   const g = document.createElement("div"); g.className = "group";
   g.innerHTML = `<div class="gname">${name}</div><div class="chips"></div>`;
   const box = g.querySelector(".chips");
-  const cap = name.startsWith("Everything") ? 40 : 99;
+  const cap = name.startsWith("Everything") ? 24 : 99;
   names.forEach((n, i) => {
     placed.add(n);
     if (i >= cap && !used.has(n)) return;
@@ -98,14 +133,60 @@ function update(t) {
   if (last) {
     document.getElementById("tool").textContent = last.tool;
     const a = JSON.stringify(last.args); document.getElementById("args").textContent = a === "{}" ? "" : a;
-    const r = ev.find(e => e.kind === "result" && e.t >= last.t);
+    const r = last.res;
     document.getElementById("res").textContent = r && r.t <= t ? "→ " + r.body.split("\n")[0] : "";
   }
   const s = ev.filter(e => e.kind === "say" && e.t <= t).pop();
   document.getElementById("say").textContent = s ? s.body.replace(/\*\*/g, "") : "…";
 }
-window.renderAt = update;  // scripts/agentreplay.py --mp4 bakes the page frame by frame
-function tick() { update(v.currentTime); requestAnimationFrame(tick); }
+// The running log: one line per call, a run of the same tool folded into ×n.
+const runs = [];
+for (const c of calls) {
+  const prev = runs[runs.length - 1];
+  if (prev && prev.tool === c.tool && JSON.stringify(prev.args) === JSON.stringify(c.args)) { prev.n++; prev.ts.push(c.t); continue; }
+  runs.push({ t: c.t, tool: c.tool, args: c.args, n: 1, ts: [c.t] });
+}
+function brief(args) {
+  const v = Object.values(args || {}).map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
+  return v.replace(/\s+/g, " ").replace(/^.*\/(?=[^\/ ]+$)/, "");
+}
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const linesEl = document.getElementById("lines");
+const runEls = runs.map(r => {
+  const d = document.createElement("div"); d.className = "ln";
+  d.innerHTML = `<span class="tt">${mmss(r.t)}</span><span><b></b><span class="x"></span> <i></i></span>`;
+  d.querySelector("b").textContent = r.tool; d.querySelector("i").textContent = brief(r.args);
+  d.style.display = "none"; linesEl.appendChild(d); return d;
+});
+// The closing card: Claude's last words, the counts, every tool it used in the order it first used it.
+const doneEv = ev.find(e => e.kind === "done");
+const END = (window.DEMO && window.DEMO.end) || (doneEv ? doneEv.t : 1e9);
+const lastSay = ev.filter(e => e.kind === "say").pop();
+document.getElementById("answer").textContent = lastSay ? lastSay.body.split(/\n\s*\n/)[0].replace(/\*\*/g, "").replace(/^#+ /gm, "") : "";
+const order = [], count = {};
+for (const c of calls) { if (!(c.tool in count)) order.push(c.tool); count[c.tool] = (count[c.tool] || 0) + 1; }
+const first = calls.length ? calls[0].t : 0, lastT = calls.length ? calls[calls.length - 1].t : 0;
+document.getElementById("stats").innerHTML = [[calls.length, "tool calls"], [order.length, `different tools, of ${all.size} on screen`],
+  [mmss((lastSay ? Math.max(lastSay.t, lastT) : lastT) - first), "minutes, first call to answer"], [0, "screenshots"]]
+  .map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join("");
+document.getElementById("usedlist").innerHTML = order.map((n, i) => `<span class="chip"><em>${i + 1}</em>${n}${count[n] > 1 ? `<span class="n">×${count[n]}</span>` : ""}</span>`).join("");
+document.getElementById("ncalls").textContent = `${calls.length} calls`;
+const base = update;
+function render(t) {
+  base(t);
+  let k = 0;
+  runs.forEach((r, i) => {
+    const m = r.ts.filter(x => x <= t).length;
+    runEls[i].style.display = m ? "" : "none";
+    runEls[i].querySelector(".x").textContent = m > 1 ? `×${m}` : "";
+    if (m) k = i;
+  });
+  runEls.forEach((el, i) => el.classList.toggle("last", i === k));
+  document.getElementById("ncalls").textContent = `${calls.filter(c => c.t <= t).length} of ${calls.length} calls`;
+  document.getElementById("sum").classList.toggle("on", t >= END - 0.05);
+}
+window.renderAt = render;  // scripts/agentreplay.py --mp4 bakes the page frame by frame
+function tick() { render(v.ended ? END : v.currentTime); requestAnimationFrame(tick); }
 if (!location.hash.includes("bake")) requestAnimationFrame(tick);
 </script>
 </body>

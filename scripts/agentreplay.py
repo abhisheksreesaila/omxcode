@@ -21,17 +21,23 @@ def build(out):
     events = [json.loads(l) for l in (out / "events.jsonl").read_text().splitlines() if l.strip()]
     tools = json.loads((out / "tools.json").read_text()) if (out / "tools.json").exists() else {}
     page = (ROOT / "docs/demo/replay.html").read_text()
-    page = page.replace("/*DATA*/null", json.dumps({"events": events, "tools": tools}).replace("</", "<\\/"))
+    end = duration(out / "agent.mp4") if (out / "agent.mp4").exists() else None
+    page = page.replace("/*DATA*/null", json.dumps({"events": events, "tools": tools, "end": end}).replace("</", "<\\/"))
     page = page.replace("../../mojoui/hosts/static/fonts/", (ROOT / "mojoui/hosts/static/fonts").as_uri() + "/")
     (out / "replay.html").write_text(page)
     print(out / "replay.html")
 
 
-def bake(out, step=0.25):
+def duration(mp4):
+    return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp4)],
+                                capture_output=True, text=True, check=True).stdout)
+
+
+def bake(out, step=0.25, tail=10):
+    """tail: seconds of the closing card after the window's video ends (the video box is off then)."""
     from playwright.sync_api import sync_playwright
     out = Path(out).resolve()
-    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out / "agent.mp4")],
-                               capture_output=True, text=True, check=True).stdout)
+    dur = duration(out / "agent.mp4")
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         b = p.chromium.launch(executable_path="/usr/bin/chromium")
         page = b.new_page(viewport={"width": 1920, "height": 1080})
@@ -39,7 +45,7 @@ def bake(out, step=0.25):
         page.evaluate("document.fonts.ready")
         page.evaluate("v.removeAttribute('src'); v.removeAttribute('controls'); v.load()")
         box = page.evaluate("(() => { const r = v.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
-        n = int(dur / step) + 1
+        n = int((dur + tail) / step) + 1
         for i in range(n):
             page.evaluate(f"renderAt({i * step})")
             page.screenshot(path=f"{tmp}/f{i:05d}.png")
@@ -49,7 +55,7 @@ def bake(out, step=0.25):
         fx, fy = x + (w - fw) / 2, y + (h - fh) / 2
         fw, fh = int(fw) // 2 * 2, int(fh) // 2 * 2
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(1 / step), "-i", f"{tmp}/f%05d.png", "-i", str(out / "agent.mp4"),
-                        "-filter_complex", f"[1:v]scale={fw}:{fh}:flags=lanczos[a];[0:v]fps=30[bg];[bg][a]overlay={int(fx)}:{int(fy)}:shortest=1,format=yuv420p",
+                        "-filter_complex", f"[1:v]scale={fw}:{fh}:flags=lanczos[a];[0:v]fps=30[bg];[bg][a]overlay={int(fx)}:{int(fy)}:eof_action=pass:enable='lt(t,{dur - 0.05:.2f})',format=yuv420p",
                         "-c:v", "libx264", "-preset", "medium", "-crf", "22", "-movflags", "+faststart", str(out / "agent-demo.mp4")], check=True)
     print(out / "agent-demo.mp4")
 

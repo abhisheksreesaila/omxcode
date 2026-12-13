@@ -39,8 +39,12 @@ Do it the way an analyst would, in the app, so a viewer can watch:
 3. Pick failed run F00118 in the fleet sheet so its video and telemetry open. Seek the video to the moment it lets go of the
    object (the gripper opens) and read how high the hand is.
 4. Test a hunch over all runs with one query (ask in words, then SQL with JOIN LINKED): do runs that let go above 0.6 m fail more?
-5. If height isn't it, make a pivot of the fleet: count of runs by lab and outcome.
-Then answer the question in two or three sentences, with the numbers you read. Say only what the app showed you.
+5. If height isn't it, make a pivot of the fleet: count of runs by lab and outcome (the pivot's inspector has pivot-value,
+   pivot-rows and pivot-columns). Read every lab's failure rate.
+6. TRI is a big lab that looks very good. Check its failures over time with a query on the fleet: the date of its last
+   failure, then how many TRI runs and failures there are up to that date and after it.
+Then answer the question in two or three sentences, with the numbers you read. Say only what the app showed you: if failures
+stop being recorded, say that, not why.
 Keep going without asking me anything."""
 
 
