@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Claude drives omxplorer: every button is a tool</title>
+<style>
+@font-face { font-family: Geist; src: url("../../mojoui/hosts/static/fonts/Geist-Variable.ttf"); }
+@font-face { font-family: "Geist Mono"; src: url("../../mojoui/hosts/static/fonts/GeistMono-Variable.ttf"); }
+:root { --bg:#000; --card:#141416; --line:#26262b; --dim:#8a8a93; --fg:#f2f2f4; --coral:#ff5d6c; --ok:#5ad08a; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.4 Geist, system-ui, sans-serif; overflow: hidden; }
+.stage { display: grid; grid-template-columns: 1fr 520px; gap: 20px; height: 100vh; padding: 20px; }
+.left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.kicker { font: 600 14px "Geist Mono", monospace; letter-spacing: .12em; color: var(--coral); text-transform: uppercase; }
+h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+h1 span { color: var(--dim); font-weight: 500; }
+video { width: 100%; flex: 1; min-height: 0; object-fit: contain; background: #0b0b0d; border-radius: 14px; border: 1px solid var(--line); }
+.say { min-height: 64px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; }
+.say b { font: 600 13px "Geist Mono", monospace; color: var(--coral); padding-top: 2px; white-space: nowrap; }
+.say p { font-size: 16px; max-height: 4.2em; overflow: hidden; }
+.right { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.now { background: var(--card); border: 1px solid var(--coral); border-radius: 14px; padding: 14px 16px; }
+.now .lbl { font: 600 12px "Geist Mono", monospace; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
+.now .tool { font: 600 26px "Geist Mono", monospace; color: var(--coral); margin-top: 4px; }
+.now .args { font: 13px "Geist Mono", monospace; color: var(--fg); opacity: .85; margin-top: 6px; max-height: 3.6em; overflow: hidden; word-break: break-word; }
+.now .res { font: 13px "Geist Mono", monospace; color: var(--ok); margin-top: 6px; max-height: 2.8em; overflow: hidden; }
+.board { flex: 1; min-height: 0; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.board .head { display: flex; justify-content: space-between; font: 600 12px "Geist Mono", monospace; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
+.group .gname { font: 600 13px Geist; color: var(--dim); margin-bottom: 5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { font: 13px "Geist Mono", monospace; padding: 3px 8px; border-radius: 7px; background: #1d1d21; color: #6d6d75; border: 1px solid transparent; transition: background .25s, color .25s, border-color .25s, transform .3s cubic-bezier(.3,1.6,.5,1); }
+.chip.used { color: var(--fg); background: #2a1a1d; border-color: #5a2a31; }
+.chip.hot { color: #000; background: var(--coral); border-color: var(--coral); transform: scale(1.12); }
+.chip .n { font-size: 11px; opacity: .8; margin-left: 4px; }
+.more { font: 12px "Geist Mono", monospace; color: #5d5d64; }
+.foot { font-size: 15px; color: var(--dim); }
+.foot b { color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="left">
+    <div class="kicker">Claude Code · omxplorer on Linux · DROID, 63,344 robot runs</div>
+    <h1>"Why do runs fail?" <span>Claude answers it with the app's own buttons.</span></h1>
+    <video id="v" src="agent.mp4" controls muted playsinline></video>
+    <div class="say"><b>Claude</b><p id="say">…</p></div>
+  </div>
+  <div class="right">
+    <div class="now"><div class="lbl">Calling now</div><div class="tool" id="tool">waiting</div><div class="args" id="args"></div><div class="res" id="res"></div></div>
+    <div class="board"><div class="head"><span>omxplorer's tools</span><span id="count"></span></div><div id="groups"></div></div>
+    <div class="foot"><b>Every button is a tool.</b> Claude calls them over MCP. No screenshots, no clicking pixels.</div>
+  </div>
+</div>
+<script>
+window.DEMO = /*DATA*/null;
+const GROUPS = [
+  ["Look", /^(screen|read)$/],
+  ["Bring data in", /^(open-file|insert-|choose-|create-|file|import)/],
+  ["Link the cards", /^(links?|unlink|link-)/],
+  ["Pick a run, watch it", /^(grid|seek|play|pause|episode|telemetry|fleet|scrub|video)/],
+  ["Ask the data", /^(query|ask|sql|run-query|table-|answer)/],
+  ["Pivot", /^(pivot|inspector|dropdown|pivot-)/],
+];
+const ev = (window.DEMO && window.DEMO.events) || [];
+const seen = (window.DEMO && window.DEMO.tools) || {};
+const calls = ev.filter(e => e.kind === "call").map(e => ({ t: e.t, ...JSON.parse(e.body) }));
+const all = new Set([...Object.keys(seen), ...calls.map(c => c.tool)]);
+const used = new Set(calls.map(c => c.tool));
+const chips = {};
+const groupsEl = document.getElementById("groups");
+const placed = new Set();
+for (const [name, re] of GROUPS.concat([["Everything else on screen", /./]])) {
+  const names = [...all].filter(n => !placed.has(n) && re.test(n));
+  if (!names.length) continue;
+  names.sort((a, b) => (used.has(b) - used.has(a)) || a.localeCompare(b));
+  const g = document.createElement("div"); g.className = "group";
+  g.innerHTML = `<div class="gname">${name}</div><div class="chips"></div>`;
+  const box = g.querySelector(".chips");
+  const cap = name.startsWith("Everything") ? 40 : 99;
+  names.forEach((n, i) => {
+    placed.add(n);
+    if (i >= cap && !used.has(n)) return;
+    const c = document.createElement("span"); c.className = "chip"; c.textContent = n; box.appendChild(c); chips[n] = c;
+  });
+  if (names.length > cap) { const m = document.createElement("span"); m.className = "more"; m.textContent = `+${names.length - cap} more`; box.appendChild(m); }
+  groupsEl.appendChild(g);
+}
+document.getElementById("count").textContent = `${used.size} used of ${all.size}`;
+const v = document.getElementById("v");
+function update(t) {
+  const n = {}; let last = null;
+  for (const c of calls) { if (c.t > t) break; n[c.tool] = (n[c.tool] || 0) + 1; last = c; }
+  for (const [name, el] of Object.entries(chips)) {
+    el.classList.toggle("used", !!n[name]);
+    el.classList.toggle("hot", !!last && last.tool === name && t - last.t < 1.6);
+    el.innerHTML = name + (n[name] > 1 ? `<span class="n">×${n[name]}</span>` : "");
+  }
+  if (last) {
+    document.getElementById("tool").textContent = last.tool;
+    const a = JSON.stringify(last.args); document.getElementById("args").textContent = a === "{}" ? "" : a;
+    const r = ev.find(e => e.kind === "result" && e.t >= last.t);
+    document.getElementById("res").textContent = r && r.t <= t ? "→ " + r.body.split("\n")[0] : "";
+  }
+  const s = ev.filter(e => e.kind === "say" && e.t <= t).pop();
+  document.getElementById("say").textContent = s ? s.body.replace(/\*\*/g, "") : "…";
+}
+window.renderAt = update;  // scripts/agentreplay.py --mp4 bakes the page frame by frame
+function tick() { update(v.currentTime); requestAnimationFrame(tick); }
+if (!location.hash.includes("bake")) requestAnimationFrame(tick);
+</script>
+</body>
+</html>
