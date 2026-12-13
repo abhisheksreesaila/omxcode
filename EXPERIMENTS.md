@@ -4,6 +4,15 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-13: a pivot from an inserted table, and a guided and a blind agent demo
+- **Setup.** omxplorer on Linux, DROID fleet data (63,344 runs). Claude Sonnet, headless, with only omxplorer's MCP tools (`scripts/agentdemo.py --mode guided|unguided`); videos by `scripts/agentreplay.py --mp4`.
+- **Worked.** A pivot now reads the picked table card (`fleet.csv` added with insert-table), so linked video and sensors stay; all 13 labs fit at 1920x1080. `tests/test_omx_card_pivot.py` (through the real app) and `tests/test_pivot_source.mojo` pass; the first one fails on the old build. Both runs' figures match an independent DuckDB recount.
+- **Found.** Guided (2:16, 78 calls): TRI records no failures after 2023-11-30 (7,631 runs). Blind (1:38, 36 calls): no TRI finding; early stops, no grasp, more pausing, big lab differences. The blind run read a copy of the data without `truth.json`.
+- **Careful.** The guided answer says release height "isn't it", from the 48,344 runs where the gripper reopens. The other 15,000 fail at 47.7% and hold 7,159 of the 13,746 failures.
+- **Broke, then fixed.** The replay counted a refused SQL query as a success.
+- **Not done.** Data > Sort still reads the main sheet with a card cell picked (the guided run hit it), and so do charts. Card pivots are not saved in `.omx`. Web and Mac not built. No review by the other model family.
+- **Next small step.** Make Sort and charts follow the picked table card.
+
 ## 2026-12-11: Goal 106 AG-UI streaming & web/native perf pass (branch goal-106-agui, hash 373016632be3e438)
 - **Setup.** Close every remaining speed/frame-drop loss against CopilotKit 2.0.0-rc.68 across Linux GTK, Linux web, Mac AppKit, and Mac web (`bench` burst + `bench_paced` steady stream).
 - **Worked.**

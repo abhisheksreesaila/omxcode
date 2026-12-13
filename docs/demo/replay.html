@@ -143,10 +143,13 @@ const all_calls = ev.filter(e => e.kind === "call").map(e => ({ t: e.t, res: res
 const rejected = all_calls.filter(c => c.res && /No such tool available/.test(c.res.body));
 const calls = all_calls.filter(c => !rejected.includes(c))
   .map(c => c.tool === "act" && c.args && c.args.name ? { ...c, tool: c.args.name, args: c.args.value || {} } : c);
+// A query the app rejects comes back as an ordinary result, with the message on the status bar: count it as failed too.
+const badSql = r => /status-bar: SQL error/.test(r.body);
 const errors = calls.filter(c => c.res && c.res.body.startsWith("ERROR")).length;
+const sqlErrors = calls.filter(c => c.res && badSql(c.res)).length;
 const onscreen = new Set([...Object.keys(D.tools || {}), ...calls.map(c => c.tool)]);
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-const plain = s => s.replace(/^\s*\|.*$/gm, "").replace(/\*\*|`/g, "").replace(/^#+ /gm, "").replace(/\s+/g, " ").trim();  // (a table stays on the closing card)
+const plain = s => s.replace(/^\s*\|.*$/gm, "").replace(/\*\*|`/g, "").replace(/^\s*[-*] /gm, "• ").replace(/^#+ /gm, "").replace(/\s+/g, " ").trim();  // (a table stays on the closing card)
 function brief(args) {
   const v = Object.values(args || {}).map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
   return v.replace(/\s+/g, " ").replace(/(^| )\/[^ ]*\/(?=[^\/ ]+( |$))/g, "$1");
@@ -204,8 +207,9 @@ const renders = calls.filter(c => c.tool === "render").length;
 const answered = says.length ? says[says.length - 1].t : (calls.length ? calls[calls.length - 1].t : 0);
 $("stats").innerHTML = [[calls.length, "tool calls the app received"], [order.length, `different tools, of ${onscreen.size} seen on screen`],
   [mmss(answered - (calls.length ? calls[0].t : 0)), "minutes, first call to answer"],
-  [errors + rejected.length, `calls that failed (${errors} app errors, ${rejected.length} to tools not loaded)`],
-  [renders, "pictures of the app Claude asked for"], [done.num_turns || "—", "model turns"]]
+  [errors + sqlErrors + rejected.length, `calls that failed (${sqlErrors} SQL ${sqlErrors === 1 ? "query" : "queries"} refused, ${errors} other app errors, ${rejected.length} to tools not loaded)`],
+  renders ? [renders, "pictures of the app Claude asked for"]
+    : [calls.filter(c => c.tool === "screen" || c.tool === "read").length, "calls that only read the app, as text (screen, read)"], [done.num_turns || "—", "model turns"]]
   .map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join("");
 $("usedlist").innerHTML = order.map(n => chip(n, count[n])).join("");
 const init = ev.find(e => e.kind === "init");
@@ -260,8 +264,8 @@ function render(t) {
     $("tool").textContent = last.tool;
     const a = JSON.stringify(last.args); $("args").textContent = a === "{}" ? "" : a;
     const r = last.res && last.res.t <= t ? last.res : null;
-    $("res").textContent = r ? "→ " + r.body.split("\n")[0] : "";
-    $("res").classList.toggle("err", !!r && r.body.startsWith("ERROR"));
+    $("res").textContent = r ? "→ " + (badSql(r) ? r.body.match(/SQL error[^\n]*/)[0] : r.body.split("\n")[0]) : "";
+    $("res").classList.toggle("err", !!r && (r.body.startsWith("ERROR") || badSql(r)));
   }
   const s = says.filter(e => e.t <= t).pop();
   $("say").textContent = s ? plain(s.body) : "…";
