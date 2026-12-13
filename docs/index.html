@@ -5,9 +5,9 @@
 <link rel="canonical" href="https://omxlabs.tech/omxcode/">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>omxcode · One interface for people and AI agents</title>
-<meta name="description" content="Explore a recorded MCP session. Open and close Settings and see which tools become available to an agent in omxplorer.">
+<meta name="description" content="Build apps for people and AI agents. In omxcode, the same code that draws a button also makes its action available to an agent through MCP.">
 <meta property="og:title" content="omxcode · One interface for people and AI agents">
-<meta property="og:description" content="Explore a recorded MCP session. Open and close Settings and see which tools become available to an agent in omxplorer.">
+<meta property="og:description" content="Build apps for people and AI agents. In omxcode, the same code that draws a button also makes its action available to an agent through MCP.">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/host/settings-1.png">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
@@ -308,10 +308,10 @@ section { padding: 96px 24px; }
   <div class="wrap hrow">
     <div class="intro">
       <div class="eyebrow">omxcode · App framework</div>
-      <h1>Can an AI agent press a button <span class="two">after it disappears?</span></h1>
-      <p class="lede">Open Settings in this recording of omxplorer. Seven new tools appear for the agent. Click Done and see what happens when it tries again.</p>
+      <h1>What if your AI agent <span class="two">could use the same app you do?</span></h1>
+      <p class="lede">With omxcode, you build a button once. A person can click it. An AI agent can call the same action as a tool.</p>
       <div class="ctas"><a class="cta" href="start.html">Build an app</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Read the MCP guide</a></div>
-      <p class="shared-view">One view defines the controls you see and the tools the agent can call through MCP.</p>
+      <p class="shared-view">Try the replay. Open Settings in omxplorer and watch the agent gain seven tools. Click Done to close the dialog.</p>
     </div>
     <div class="capture" id="session">
       <div class="snapshots">
@@ -322,7 +322,7 @@ section { padding: 96px 24px; }
       <div class="host-controls" role="group" aria-label="Replay the MCP capture">
         <button aria-pressed="true">Start</button><button aria-pressed="false">Open Settings</button><button aria-pressed="false">Click Done</button>
       </div>
-      <div aria-live="polite" class="host-result"><b>17 tools</b> · Settings is available. Its Done button is absent.</div>
+      <div aria-live="polite" class="host-result"><b>17 tools</b> · Open Settings to see which tools the agent gains.</div>
       <p>Interactive replay · Linux · <a href="img/host/trace.json">Raw tool lists ↗</a></p>
     </div>
   </div>
@@ -678,7 +678,7 @@ build/hello/linux/hello</pre>
 <script src="omxqua/src/omxqua.js" defer></script>
 <script>
 (() => {
- const messages = ['Settings is available. Its Done button is absent.', 'Seven actions appear, including settings-done and close-dialog.', 'The seven actions disappear. A repeat call to settings-done was rejected.'];
+ const messages = ['Open Settings to see which tools the agent gains.', 'The agent can now change the theme or click Done.', 'Settings is closed. The app rejected a second attempt to click Done.'];
  const buttons = document.querySelectorAll('.host-controls button');
  const hotspot = document.querySelector('.hotspot');
  hotspot.onclick = () => buttons[hotspot.classList.contains('done') ? 2 : 1].click();

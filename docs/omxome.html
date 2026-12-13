@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>omxome · A shared kitchen screen with a local assistant</title>
-<meta name="description" content="A Pixel Tablet for timers, lists and household profiles. Luma runs on a desktop GPU at home. See the working prototype and the next experiments.">
-<meta property="og:title" content="omxome · A shared kitchen screen with a local assistant">
+<title>omxome · A personal AI assistant for a shared home</title>
+<meta name="description" content="Meet omxome, a personal AI assistant for a shared home. Switch between a household view and individual profiles on one tablet. Luma runs locally on a desktop GPU.">
+<meta property="og:title" content="omxome · A personal AI assistant for a shared home">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/omx/tablet-near.jpg">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
@@ -292,11 +292,11 @@ section { padding: 112px 24px; }
 <main>
 <section class="ohero">
   <div class="wrap">
-    <div class="kitchen"><div class="eyebrow">omxome · Kitchen prototype</div>
-    <h1>What should a kitchen screen remember <em class="x">about you?</em></h1>
-    <p class="tagline">From the sink, I just need the time. At the counter, I want my checklist. We use the same tablet for both.</p>
-    <p class="at-home">Luma, our voice assistant, runs on a desktop GPU at home. The Pixel Tablet is where we talk to her.</p>
-    <a class="more" href="#status">What works today</a></div>
+    <div class="kitchen"><div class="eyebrow">omxome · Personal AI assistant</div>
+    <h1>What should a shared screen remember <em class="x">about you?</em></h1>
+    <p class="tagline">Our family shares one screen. In Home view, everyone can see the timers, weather and checklist. Tap your profile to make the screen yours.</p>
+    <p class="at-home">At our house, the tablet sits on the kitchen counter. Luma answers by voice using the GPU on my desktop.</p>
+    <a class="more" href="#household">Try the profiles ↓</a></div>
     <div class="hero-stage">
       <div class="tab hero-tab">
         <span class="cam" aria-hidden="true"></span>
@@ -320,8 +320,8 @@ section { padding: 112px 24px; }
 <section id="status" class="center stand">
   <div class="wrap">
     <div class="eyebrow rv">Where it stands</div>
-    <h2 class="rv">What works in our kitchen?</h2>
-    <p class="lede rv">omxome runs in our own kitchen every day. Here is what works there now, and what we are building next.</p>
+    <h2 class="rv">What can the assistant do today?</h2>
+    <p class="lede rv">We use omxome at home every day. Here’s what works in the prototype and what we’re still building.</p>
     <div class="cols two">
       <div class="card live rv">
         <div class="card-head"><div class="k">Working today</div><span class="cnt">6 live</span></div>
@@ -409,7 +409,7 @@ section { padding: 112px 24px; }
   <div class="wrap">
     <div class="eyebrow rv">Everything is a card on a stage</div>
     <h2 class="rv">Answers that stay <span class="two">where you left them.</span></h2>
-    <p class="lede rv">Chat scrolls away. A kitchen needs the opposite: the timer, the list and the time to leave still there when you look back.</p>
+    <p class="lede rv">Pin a timer or a checklist so it stays on screen while you ask Luma another question.</p>
     <div class="why">
       <ol>
         <li class="rv"><b>The stage is the big panel</b><span>Morning Brief, Conversation and Notes live there. When Luma answers, it lands on the stage as a card you can use, not a line of text.</span></li>
@@ -443,12 +443,12 @@ section { padding: 112px 24px; }
   <div class="wrap">
     <div class="eyebrow rv">Profiles</div>
     <h2 class="rv">One tablet, <span class="two">the whole household.</span></h2>
-    <p class="lede rv">The counter is shared, so the default view belongs to the house. Switch to your own view with a tap, or to a safe view for kids.</p>
+    <p class="lede rv">Start in Home view, then choose a parent or child to preview what each person sees.</p>
     <div class="who rv" role="group" aria-label="Preview household profiles">
-      <button type="button" class="row on" aria-pressed="true" data-role="counter" data-summary="Shared view · timers, weather, checklist &amp; counter controls"><span class="av">HO</span><span><span class="nm">Household</span><span class="ds">The shared counter view</span></span><span class="bd">Counter</span></button>
-      <button type="button" class="row" aria-pressed="false" data-role="adult" data-summary="Preview · sample calendar and proposed mail access"><span class="av">A</span><span><span class="nm">A parent</span><span class="ds">Their calendar, their mail, and approvals that ask first</span></span><span class="bd">Adult</span></button>
-      <button type="button" class="row kid-row" aria-pressed="false" data-role="kid" data-summary="Kid-Guard · timer controls, planned lights integration"><span class="av">K</span><span><span class="nm">A child</span><span class="ds">Lights and timers yes; private mail and anything risky no</span></span><span class="bd kid">Kid-Guard</span></button>
-      <div class="who-foot" aria-live="polite"><i></i><span><b>Household:</b> <span class="who-msg">Shared view · timers, weather, checklist &amp; counter controls</span></span></div>
+      <button type="button" class="row on" aria-pressed="true" data-role="counter" data-summary="Home view · timers, weather and the family checklist"><span class="av">HO</span><span><span class="nm">Household</span><span class="ds">The shared Home view</span></span><span class="bd">Home</span></button>
+      <button type="button" class="row" aria-pressed="false" data-role="adult" data-summary="Preview · sample calendar and proposed mail access"><span class="av">A</span><span><span class="nm">A parent</span><span class="ds">Sample calendar and planned mail access</span></span><span class="bd">Adult</span></button>
+      <button type="button" class="row kid-row" aria-pressed="false" data-role="kid" data-summary="Kid-Guard · timer controls, planned lights integration"><span class="av">K</span><span><span class="nm">A child</span><span class="ds">Timer controls and planned lighting controls</span></span><span class="bd kid">Kid-Guard</span></button>
+      <div class="who-foot" aria-live="polite"><i></i><span><b>Household:</b> <span class="who-msg">Home view · timers, weather and the family checklist</span></span></div>
     </div>
     <p class="fine-note rv">These profiles preview planned calendar, mail and lighting integrations. Today you pick who is asking with a tap. Telling voices apart on its own is being tested.</p>
   </div>
@@ -458,7 +458,7 @@ section { padding: 112px 24px; }
   <div class="wrap">
     <div class="eyebrow rv">Local AI, streamed from your desk</div>
     <h2 class="rv">The tablet listens. <span class="two">Your desktop thinks.</span></h2>
-    <p class="lede rv">A tablet can't run a large model, and your kitchen doesn't belong in a data centre. The tablet listens, speaks and draws; the desktop down the hall thinks over home Wi-Fi.</p>
+    <p class="lede rv">The tablet handles voice and touch. Over home Wi-Fi, the desktop runs the model and sends back the answer. Web searches use the internet.</p>
     <div class="house">
       <div class="card rv"><div class="k">On the counter · Pixel Tablet</div><h3>Ears, voice and screen</h3>
         <ul><li>Hears "Hey Luma" and notices when you start and stop talking</li><li>Draws every card and gesture on its own graphics chip</li><li>Plays answers through the charging dock's speaker</li><li>Keeps the last values on screen if the Wi-Fi drops</li></ul></div>
