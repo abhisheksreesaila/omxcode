@@ -9,6 +9,7 @@ scrolled to pos_z) and 04-result.png (the release-height query's result card). W
 frames and crops beside it; --mp4 also bakes <out>/linkage.mp4 (slide 1, 30 fps) and <out>/slide-2.png … slide-4.png.
 """
 
+import base64
 import csv
 import html
 import json
@@ -76,8 +77,17 @@ def build(data, shots, out):
     sql = re.sub(r"(--[^\n]*)", r"<i>\1</i>", sql)
     sql = re.sub(r"\b(WITH|SELECT|FROM|JOIN LINKED|WHERE|GROUP BY|CASE|WHEN|THEN|ELSE|END|AS|MAX|COUNT|SUM)\b", r"<b>\1</b>", sql)
     page = (ROOT / "docs/demo/linkage.html").read_text()
-    blob = json.dumps({"tele": tele, "rows": picked, "frames": n_frames, "sql": sql}).replace("</", "<\\/")
+    # one self-contained file: the frames, screenshots and fonts ride inside it (a page opened through a viewer that serves
+    # only the page itself still has them)
+    uri = lambda f, mime: f"data:{mime};base64," + base64.b64encode(f.read_bytes()).decode()
+    frame_data = [uri(frames / f"f{i:03d}.jpg", "image/jpeg") for i in range(n_frames)]
+    blob = json.dumps({"tele": tele, "rows": picked, "frames": n_frames, "sql": sql, "frameData": frame_data}).replace("</", "<\\/")
     page = page.replace("/*DATA*/null", blob)
+    for f in ("Geist-Variable.ttf", "GeistMono-Variable.ttf"):
+        page = page.replace(f'url("fonts/{f}")', f'url("{uri(out / "fonts" / f, "font/ttf")}")')
+    for f in ("hunch.png", "result.png"):
+        page = page.replace(f'src="shots/{f}"', f'src="{uri(out / "shots" / f, "image/png")}"')
+    assert "fonts/" not in page and 'src="shots/' not in page
     (out / "index.html").write_text(page)
     print(out / "index.html", f"({len(tele)} readings, {n_frames} frames)")
 

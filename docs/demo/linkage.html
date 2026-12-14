@@ -177,7 +177,8 @@ const rowEls = [...$("tbl").querySelectorAll(".tr:not(.h)")];
 const hero = D.rows[HERO] || { episode: "F00118", lab: "AUTOLab", date: "2023-11-21", task: "", outcome: "failure" };
 $("hub").innerHTML = `<div class="tr"><b>${hero.episode}</b><span>${hero.lab}</span><span>${hero.date}</span><span>${hero.task}</span><span class="pill bad">${hero.outcome}</span></div>`;
 $("sql").innerHTML = D.sql;
-$("frame").src = "frames/f000.jpg";
+const frameSrc = i => D.frameData ? D.frameData[i] : `frames/f${String(i).padStart(3, "0")}.jpg`;  // (inlined by scripts/linkage.py)
+$("frame").src = frameSrc(0);
 const T = D.tele;  // [t, pos_z, gripper 0..1, event]
 const tMax = T.length ? T[T.length - 1][0] : 16.2;
 // the chart inside #tele (panel coordinates)
@@ -294,8 +295,8 @@ function render1(t) {
     `<div class="r${lo + k === i ? " cur" : ""}"><span>${r[0].toFixed(2)}</span><span>${r[3] || "·"}</span><span>${r[1].toFixed(3)}</span></div>`).join("");
   // video frame + scrub bar
   const fi = Math.min(D.frames - 1, Math.round(p * 4));
-  const src = `frames/f${String(Math.max(0, fi)).padStart(3, "0")}.jpg`;
-  if (!$("frame").src.endsWith(src)) $("frame").src = src;
+  const src = frameSrc(Math.max(0, fi));
+  if ($("frame").getAttribute("src") !== src) $("frame").src = src;
   const bx = 28 + 620 * p / tMax;
   $("vknob").style.left = bx + "px"; $("vfill").style.width = (bx - 28) + "px";
   $("vtime").textContent = `${p.toFixed(1)} s`;
