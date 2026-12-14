@@ -62,3 +62,11 @@ Glossary: `GLOSSARY.md`
   - [x] `https://app.omxlabs.tech/health` `200 OK`
   - [x] Live Playwright tour completes Steps 1–4 in `< 45 s` with strict single clicks (`3` clicks to Conclusion Card, `0` retries) and verified screenshots in `build/g62/live-f005-shots/` (`14.48 s` at `1440×900`, `26.06 s` at `1280×800`, `27.07 s` at `390×844`, `1.78 s` `--skip-tour`; `0` script errors)
   - [x] Sonnet ticket review PASS
+
+### F-006 · Type-to-filter on a table (after the fund videos)
+- **Status:** `todo` (owner 2026-12-14: wanted, not for the demo; the demo sorts by episode and picks F00118)
+- **Goal:** Type in a filter and the grid shows only the matching rows (e.g. `F001…` narrows to the F00100s), with Sort still working and the status bar saying "N of 63,344 rows"; Clear brings every row back. The grid already shows a subset through `DataGrid.order`. Agents get it as tools (`filter-column`, `filter-value`).
+- **Checks:**
+  - [ ] Typing `F00118` in the fleet table leaves one row; clicking it plays its video and follows its telemetry
+  - [ ] `clip is not blank` leaves the 3,546 runs with a video
+  - [ ] Same on GTK and web; reviewer PASS
