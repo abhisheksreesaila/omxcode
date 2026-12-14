@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How the robot data connects</title>
+<!-- Built by scripts/linkage.py (data, frames, screenshots and fonts go next to the page). Keys: → / space next beat or slide,
+     ← back, A plays slide 1 straight through. #auto plays it on load; #bake leaves it to renderAt(t) / showSlide(n). -->
+<style>
+@font-face { font-family: Geist; src: url("fonts/Geist-Variable.ttf"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.ttf"); font-weight: 100 900; }
+:root { --bg:#000; --s1:#131316; --s2:#1b1b20; --ink:#f4f4f6; --ink2:#a3a3ad; --ink3:#6b6b74; --line:rgba(255,255,255,.10);
+  --coral:#ff5d6c; --ok:#5ad08a; --sans:Geist, system-ui, sans-serif; --mono:"Geist Mono", ui-monospace, monospace; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); overflow: hidden; }
+#fit { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; }
+.slide { position: absolute; inset: 0; display: none; }
+.slide.on { display: block; }
+.kick { position: absolute; left: 96px; top: 64px; font: 500 22px var(--mono); color: var(--coral); letter-spacing: .06em; text-transform: uppercase; }
+.title { position: absolute; left: 96px; top: 100px; font-size: 56px; font-weight: 650; letter-spacing: -.02em; }
+.cap { position: absolute; left: 96px; right: 96px; bottom: 54px; font-size: 40px; font-weight: 600; letter-spacing: -.01em; }
+.cap span { color: var(--coral); }
+.abs { position: absolute; }
+/* slide 1 */
+#tbl { left: 330px; top: 200px; width: 1260px; }
+.tr { display: grid; grid-template-columns: 150px 150px 170px 540px 170px; height: 46px; align-items: center; padding: 0 22px;
+  font: 400 22px var(--mono); color: var(--ink2); border-bottom: 1px solid var(--line); }
+.tr.h { font: 600 18px var(--mono); color: var(--ink3); text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px solid rgba(255,255,255,.2); }
+.tr b { color: var(--ink); font-weight: 500; }
+.pill { justify-self: start; font: 600 18px var(--mono); padding: 3px 12px; border-radius: 999px; color: var(--ink2); background: rgba(255,255,255,.06); }
+.pill.bad { background: rgba(255,93,108,.16); color: var(--coral); }
+.pill.good { background: rgba(90,208,138,.14); color: var(--ok); }
+#count { left: 330px; top: 830px; font: 500 26px var(--mono); color: var(--ink2); }
+#count b { color: var(--ink); }
+#count .bad { color: var(--coral); } #count .good { color: var(--ok); }
+#hub { height: 46px; border-radius: 12px; background: var(--s2); box-shadow: 0 0 0 2px var(--coral), 0 16px 40px rgba(0,0,0,.6); }
+#hub .tr { border: 0; }
+#hubtag { font: 600 18px var(--mono); color: var(--coral); letter-spacing: .08em; text-transform: uppercase; }
+#cursor { width: 34px; height: 34px; pointer-events: none; }
+#ripple { width: 60px; height: 60px; border-radius: 50%; border: 3px solid var(--coral); }
+canvas#dots { position: absolute; inset: 0; }
+.panel { border-radius: 22px; background: var(--s1); box-shadow: 0 0 0 1px var(--line), 0 18px 40px rgba(0,0,0,.5); }
+.panel .ph { position: absolute; left: 28px; top: 18px; font-size: 28px; font-weight: 650; }
+.panel .ph small { font: 500 18px var(--mono); color: var(--ink2); margin-left: 10px; }
+#tele { left: 96px; top: 420px; width: 820px; height: 540px; }
+#vid { left: 1004px; top: 420px; width: 820px; height: 540px; }
+#vid img { position: absolute; left: 28px; top: 70px; width: 764px; height: 430px; border-radius: 12px; object-fit: cover; background: #0b0b0d; }
+.bar { position: absolute; height: 6px; border-radius: 3px; background: rgba(255,255,255,.14); }
+.knob { position: absolute; width: 22px; height: 22px; margin: -8px 0 0 -11px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px rgba(255,93,108,.5); }
+#vtime { font: 500 20px var(--mono); color: var(--ink2); }
+.mini { font: 400 19px var(--mono); }
+.mini .r { display: grid; grid-template-columns: 120px 150px 160px; height: 30px; align-items: center; padding: 0 12px; color: var(--ink2); border-radius: 6px; }
+.mini .r.h { color: var(--ink3); font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }
+.mini .r.cur { background: rgba(255,93,108,.16); color: var(--ink); }
+.linklabel { font: 500 22px var(--mono); color: var(--ink); background: var(--s2); padding: 8px 14px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); white-space: nowrap; }
+.linklabel em { display: block; font: 400 18px var(--sans); color: var(--ink2); font-style: normal; margin-top: 2px; }
+.linklabel.new { box-shadow: 0 0 0 2px var(--coral); text-align: center; }
+.call { font: 600 22px var(--sans); color: #000; background: var(--coral); padding: 7px 14px; border-radius: 10px; white-space: nowrap; }
+svg.wires { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: visible; pointer-events: none; }
+/* slides 2-4 */
+.shot { position: absolute; border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 18px 40px rgba(0,0,0,.6); overflow: hidden; }
+.shot img { display: block; width: 100%; height: 100%; }
+.note { position: absolute; font-size: 28px; line-height: 1.3; }
+.note .n { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--coral); color: #000; font: 700 22px var(--mono); margin-right: 14px; vertical-align: 2px; }
+.note small { display: block; font-size: 21px; color: var(--ink2); margin: 6px 0 0 58px; }
+.badge { position: absolute; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--coral); color: #000; font: 700 22px var(--mono); box-shadow: 0 0 0 4px #000; }
+.ring { position: absolute; border: 4px solid var(--coral); border-radius: 10px; box-shadow: 0 0 0 6px rgba(255,93,108,.18); }
+.big { position: absolute; font-size: 44px; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; }
+.big span { color: var(--coral); }
+.steps3 { position: absolute; left: 96px; right: 96px; top: 260px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+.step3 { background: var(--s1); border-radius: 22px; padding: 34px 34px 38px; box-shadow: 0 0 0 1px var(--line); font-size: 32px; line-height: 1.3; font-weight: 600; }
+.step3 .n { font: 600 22px var(--mono); color: var(--coral); display: block; margin-bottom: 18px; }
+.step3 small { display: block; font-size: 22px; font-weight: 400; color: var(--ink2); margin-top: 14px; }
+pre.sql { position: absolute; left: 96px; right: 96px; top: 580px; background: var(--s1); border-radius: 16px; padding: 24px 30px; font: 400 19px/1.55 var(--mono); color: var(--ink2); white-space: pre-wrap; box-shadow: 0 0 0 1px var(--line); }
+pre.sql b { color: var(--ink); font-weight: 500; }
+pre.sql i { color: var(--coral); font-style: normal; }
+.foot { position: absolute; left: 96px; right: 96px; bottom: 50px; font-size: 21px; color: var(--ink3); }
+#hint { position: fixed; right: 14px; bottom: 10px; font: 12px var(--mono); color: #444; }
+</style>
+</head>
+<body>
+<div id="fit">
+
+<!-- ======================= 1: how the data connects (animated) ======================= -->
+<section class="slide" id="s1">
+  <div class="kick">omxplorer · DROID robot data</div>
+  <div class="title" id="t1">How the data connects</div>
+  <canvas id="dots" width="1920" height="1080"></canvas>
+  <svg class="wires" id="wires"></svg>
+  <div class="abs" id="tbl"></div>
+  <div class="abs" id="count"><b>63,344</b> runs · <span class="bad">13,746 failed</span> · <span class="good">49,598 worked</span></div>
+  <div class="abs panel" id="tele"><div class="ph">telemetry <small>F00118 · 244 of 16,847,616 readings</small></div>
+    <svg id="chart" class="abs" style="left:0;top:0;width:820px;height:540px;overflow:visible"></svg>
+    <div class="abs mini" id="mini" style="left:330px;top:396px"></div>
+  </div>
+  <div class="abs panel" id="vid"><div class="ph">video <small id="vname">clips/F00118.mp4</small></div>
+    <img id="frame" alt="">
+    <div class="bar" id="vbar" style="left:28px;top:520px;width:620px"></div>
+    <div class="abs" style="left:28px;top:520px;height:6px;border-radius:3px;background:var(--coral)" id="vfill"></div>
+    <div class="knob" id="vknob" style="top:520px"></div>
+    <div class="abs" id="vtime" style="left:672px;top:506px"></div>
+  </div>
+  <div class="abs" id="hubtag">the run you picked</div>
+  <div class="abs" id="hub"></div>
+  <div class="abs linklabel" id="L1">episode = episode<em>1 run → its 244 readings</em></div>
+  <div class="abs linklabel" id="L2">clip = file<em>1 run → its video</em></div>
+  <div class="abs linklabel new" id="L3">t ~ t<em>same clock</em></div>
+  <div class="abs call" id="c1"></div>
+  <div class="abs call" id="c2"></div>
+  <svg class="abs" id="cursor" viewBox="0 0 24 24"><path d="M3 2 L3 20 L8 15 L11.5 22 L14.5 20.6 L11 13.8 L18 13.8 Z" fill="#fff" stroke="#000" stroke-width="1.3"/></svg>
+  <div class="abs" id="ripple"></div>
+  <div class="cap" id="cap1"></div>
+</section>
+
+<!-- ======================= 2: a hunch ======================= -->
+<section class="slide" id="s2">
+  <div class="kick">Step 1 · one failed run</div>
+  <div class="title">A hunch: did it let go too high?</div>
+  <div class="shot" style="left:96px;top:200px;width:945px;height:810px"><img src="shots/hunch.png" alt="F00118 at 13.5 s in omxplorer"></div>
+  <div class="ring" style="left:508px;top:384px;width:532px;height:34px"></div>
+  <div class="ring" style="left:978px;top:758px;width:76px;height:76px;border-radius:50%"></div>
+  <div class="ring" style="left:604px;top:850px;width:106px;height:34px"></div>
+  <div class="badge" style="left:1050px;top:381px">1</div>
+  <div class="badge" style="left:930px;top:776px">2</div>
+  <div class="badge" style="left:556px;top:847px">3</div>
+  <div class="note" style="left:1180px;top:310px;width:650px"><span class="n">1</span>Run F00118 is marked a <b style="color:var(--coral)">failure</b><small>The fleet row we picked. Its video and sensors opened with it.</small></div>
+  <div class="note" style="left:1180px;top:500px;width:650px"><span class="n">2</span>At 13.5 s the gripper opens<small>The pink line drops: the robot lets go of the clothes.</small></div>
+  <div class="note" style="left:1180px;top:700px;width:650px"><span class="n">3</span>The hand is <b style="color:var(--coral)">0.62 m</b> up<small>pos_z, the hand's height, in the sensor row for that moment.</small></div>
+  <div class="big" style="left:1180px;top:880px;width:680px;font-size:36px">So maybe: <span>runs that let go high fail more?</span></div>
+</section>
+
+<!-- ======================= 3: test it on every run ======================= -->
+<section class="slide" id="s3">
+  <div class="kick">Step 2 · every run at once</div>
+  <div class="title">Check the hunch on all 63,344 runs</div>
+  <div class="steps3">
+    <div class="step3"><span class="n">1</span>For each run, find the height where it let go<small>The moment its gripper opens, from its sensor readings.</small></div>
+    <div class="step3"><span class="n">2</span>Split the runs in two<small>Let go above 0.6 m, or at 0.6 m and below.</small></div>
+    <div class="step3"><span class="n">3</span>Count the failures in each group<small>If height matters, the high group fails more.</small></div>
+  </div>
+  <pre class="sql" id="sql"></pre>
+  <div class="foot">One query across 16.8 million sensor readings, joined through the links: it answered in 135 ms on the GPU.</div>
+</section>
+
+<!-- ======================= 4: the answer ======================= -->
+<section class="slide" id="s4">
+  <div class="kick">Step 3 · the answer</div>
+  <div class="title">The hunch doesn't hold up</div>
+  <div class="shot" style="left:96px;top:220px;width:1160px;height:290px"><img src="shots/result.png" alt="the release height query's result"></div>
+  <div class="ring" style="left:96px;top:382px;width:1160px;height:52px"></div>
+  <div class="ring" style="left:96px;top:436px;width:1160px;height:52px"></div>
+  <div class="note" style="left:1300px;top:370px;width:560px"><span class="n">1</span>Let go low: <b>13.7%</b> failed<small>45,622 runs, 6,237 failures</small></div>
+  <div class="note" style="left:1300px;top:480px;width:560px"><span class="n">2</span>Let go high: <b>12.9%</b> failed<small>2,722 runs, 350 failures</small></div>
+  <div class="big" style="left:96px;top:600px;width:1700px">About the same. <span>Height isn't why runs fail.</span></div>
+  <div class="big" style="left:96px;top:700px;width:1700px;font-size:34px;color:var(--ink2);font-weight:500">A wrong guess, ruled out in seconds instead of an afternoon. Next question: does it depend on which lab ran it?</div>
+  <div class="foot">15,000 runs have no recorded gripper opening, so they sit in neither group.</div>
+</section>
+
+</div>
+<div id="hint">→ next · ← back · A play</div>
+<script>
+window.DATA = /*DATA*/null;
+const D = window.DATA || { tele: [], rows: [], frames: 0, sql: "" };
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const span = (t, a, b) => ease((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $("fit").style.transformOrigin = "50% 50%"; $("fit").style.transform = `translate(-50%,-50%) scale(${s})`; }
+addEventListener("resize", fit); fit();
+
+// ---------- slide 1 pieces ----------
+const COLS = ["episode", "lab", "date", "task", "outcome"];
+const HERO = D.rows.findIndex(r => r.episode === "F00118");
+$("tbl").innerHTML = `<div class="tr h">${COLS.map(c => `<span>${c}</span>`).join("")}</div>` + D.rows.map(r =>
+  `<div class="tr"><b>${r.episode}</b><span>${r.lab}</span><span>${r.date}</span><span>${r.task}</span><span class="pill" data-o="${r.outcome}">${r.outcome}</span></div>`).join("");
+const rowEls = [...$("tbl").querySelectorAll(".tr:not(.h)")];
+const hero = D.rows[HERO] || { episode: "F00118", lab: "AUTOLab", date: "2023-11-21", task: "", outcome: "failure" };
+$("hub").innerHTML = `<div class="tr"><b>${hero.episode}</b><span>${hero.lab}</span><span>${hero.date}</span><span>${hero.task}</span><span class="pill bad">${hero.outcome}</span></div>`;
+$("sql").innerHTML = D.sql;
+$("frame").src = "frames/f000.jpg";
+const T = D.tele;  // [t, pos_z, gripper 0..1, event]
+const tMax = T.length ? T[T.length - 1][0] : 16.2;
+// the chart inside #tele (panel coordinates)
+const CX0 = 60, CX1 = 790, HY0 = 90, HY1 = 280, GY0 = 310, GY1 = 370;
+const zMin = 0.05, zMax = 0.75;
+const px = t => CX0 + (CX1 - CX0) * t / tMax;
+const pzY = z => HY1 - (HY1 - HY0) * (z - zMin) / (zMax - zMin);
+const pgY = g => GY1 - (GY1 - GY0) * g;
+const chart = $("chart");
+chart.innerHTML = `
+  <text x="${CX0}" y="${HY0 - 12}" fill="#a3a3ad" font-family="Geist" font-size="18">hand height (pos_z)</text>
+  <text x="${CX0}" y="${GY0 - 10}" fill="#a3a3ad" font-family="Geist" font-size="18">gripper (up = holding)</text>
+  <line x1="${CX0}" x2="${CX1}" y1="${pzY(0.6)}" y2="${pzY(0.6)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="6 6"/>
+  <text x="${CX1}" y="${pzY(0.6) - 8}" text-anchor="end" fill="#6b6b74" font-family="Geist Mono" font-size="15">0.6 m</text>
+  <polyline id="zline" fill="none" stroke="#7aa2ff" stroke-width="3" points="${T.map(r => px(r[0]) + "," + pzY(r[1])).join(" ")}"/>
+  <polyline id="gline" fill="none" stroke="#e27ad8" stroke-width="3" points="${T.map(r => px(r[0]) + "," + pgY(r[2])).join(" ")}"/>
+  <line id="ccur" y1="${HY0 - 4}" y2="${GY1 + 6}" stroke="#ff5d6c" stroke-width="3"/>
+  <circle id="cdot" r="8" fill="#ff5d6c" stroke="#000" stroke-width="2"/>`;
+// dots: 2,400 readings from every run, scattered; the first 244 are F00118's and fly to its chart
+const N = 2400, rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+const dots = [];
+for (let i = 0; i < N; i++) dots.push({ x: lerp(110, 1810, rnd()), y: lerp(430, 980, rnd()), r: lerp(1.6, 3.2, rnd()) });
+const ctx = $("dots").getContext("2d");
+
+function wire(id, d, color, w, k) {  // a path drawn up to share k
+  let p = document.getElementById(id);
+  if (!p) { p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.id = id; p.setAttribute("fill", "none"); $("wires").appendChild(p); }
+  p.setAttribute("d", d); p.setAttribute("stroke", color); p.setAttribute("stroke-width", w);
+  const L = p.getTotalLength ? p.getTotalLength() : 1000;
+  p.style.strokeDasharray = L; p.style.strokeDashoffset = L * (1 - clamp(k));
+}
+const vis = (el, o, dy = 0) => { el.style.opacity = o; el.style.transform = `translateY(${(1 - o) * dy}px)`; el.style.display = o <= 0.001 ? "none" : ""; };
+const place = (el, x, y) => { el.style.left = x + "px"; el.style.top = y + "px"; };
+
+// the beats (seconds) and where a press of → stops
+const STOPS = [2.4, 4.6, 7.0, 11.0, 13.0, 15.2, 21.0, 25.4, 28.5];
+const CAPS = [
+  [0, "<span>63,344</span> robot runs. One row per run."],
+  [2.4, "Each run either <span style='color:var(--ok)'>worked</span> or <span>failed</span>."],
+  [4.6, "Pick one: run <span>F00118</span>. It failed."],
+  [7.0, "Its sensors: <span>244 readings</span>, out of 16.8 million."],
+  [11.0, "Its video: <span>one clip</span> per run."],
+  [13.0, "The new part: video and sensors share <span>one clock</span>."],
+  [15.2, "Scrub the video, and <span>the sensors follow</span>."],
+  [21.0, "Click a sensor reading, and <span>the video jumps there</span>."],
+  [25.4, "One click: the run, its sensors and its video, <span>in step</span>."],
+];
+const END1 = STOPS[STOPS.length - 1];
+function nearest(p) { let b = 0; for (let i = 0; i < T.length; i++) if (Math.abs(T[i][0] - p) < Math.abs(T[b][0] - p)) b = i; return b; }
+
+function render1(t) {
+  // caption
+  let cap = CAPS[0][1]; for (const [a, c] of CAPS) if (t >= a) cap = c;
+  $("cap1").innerHTML = cap;
+  // the table: rows cascade in, outcomes colour, then everything but the hero fades
+  const out = span(t, 6.0, 7.0);
+  vis($("tbl"), 1 - out);
+  rowEls.forEach((el, i) => { const k = span(t, 0.2 + i * 0.12, 0.7 + i * 0.12); el.style.opacity = k; el.style.transform = `translateX(${(1 - k) * 40}px)`;
+    const pill = el.querySelector(".pill"); const on = t >= 2.6 + i * 0.08;
+    pill.className = "pill" + (on ? (pill.dataset.o === "failure" ? " bad" : " good") : ""); });
+  vis($("count"), span(t, 1.4, 2.2) * (1 - out));
+  // the click on F00118
+  const heroEl = rowEls[HERO];
+  const rowY = 200 + 46 * (HERO + 1), rowX = 330;
+  const curK = span(t, 4.7, 5.6);
+  const cx = lerp(1500, rowX + 90, curK), cy = lerp(900, rowY + 26, curK);
+  // later the cursor drives the scrubs
+  let cur = { x: cx, y: cy, o: t > 4.6 && t < 6.6 ? 1 : 0 };
+  if (heroEl) heroEl.style.background = t >= 5.7 ? "rgba(255,93,108,.12)" : "";
+  const rip = clamp((t - 5.65) / 0.5);
+  $("ripple").style.opacity = t > 5.65 && t < 6.15 ? 1 - rip : 0;
+  place($("ripple"), rowX + 90 - 30 * (1 + rip), rowY + 23 - 30 * (1 + rip));
+  $("ripple").style.width = $("ripple").style.height = 60 * (1 + rip) + "px";
+  // the hero row becomes the hub at the top
+  const hk = span(t, 6.2, 7.2);
+  $("hub").style.opacity = t >= 5.7 ? 1 : 0;
+  place($("hub"), lerp(rowX, 330, hk), lerp(rowY, 250, hk)); $("hub").style.width = "1260px";
+  place($("hubtag"), 330, 212); vis($("hubtag"), span(t, 7.0, 7.6));
+  // telemetry: dots everywhere, then F00118's gather into its chart
+  const cloud = span(t, 7.2, 8.0), gather = span(t, 8.6, 10.2), fade = span(t, 8.6, 10.4);
+  vis($("tele"), span(t, 9.4, 10.4));
+  ctx.clearRect(0, 0, 1920, 1080);
+  if (t >= 7.2) {
+    for (let i = 0; i < N; i++) {
+      const d = dots[i], mine = i < T.length;
+      let x = d.x, y = d.y, a = cloud * (mine ? 1 : 1 - fade) * 0.55;
+      if (mine) { const r = T[i]; x = lerp(d.x, 96 + px(r[0]), gather); y = lerp(d.y, 420 + pzY(r[1]), gather); a = cloud * (gather > .98 ? 1 - span(t, 10.2, 10.6) : 0.9); }
+      if (a <= 0.01) continue;
+      ctx.globalAlpha = a; ctx.fillStyle = mine && t > 8.4 ? "#7aa2ff" : "#8a8a93";
+      ctx.beginPath(); ctx.arc(x, y, mine && t > 8.4 ? 3.2 : d.r, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // link 1: hub → telemetry
+  wire("w1", "M 520 296 C 520 360 400 380 400 420", "#f4f4f6", 3, span(t, 9.6, 10.6));
+  place($("L1"), 420, 330); vis($("L1"), span(t, 10.2, 10.8), 10);
+  // the video panel + link 2
+  vis($("vid"), span(t, 11.0, 11.8), 20);
+  wire("w2", "M 1400 296 C 1400 360 1500 380 1500 420", "#f4f4f6", 3, span(t, 11.2, 12.2));
+  place($("L2"), 1530, 330); vis($("L2"), span(t, 11.8, 12.4), 10);
+  // link 3: telemetry ↔ video, by time
+  wire("w3", "M 916 690 L 1004 690", "#ff5d6c", 5, span(t, 13.1, 13.9));
+  place($("L3"), 896, 600); vis($("L3"), span(t, 13.6, 14.2), 10);
+  // the playhead: scrub the video forward, then drag the sensors back
+  let p = 0, driver = "";
+  if (t >= 15.4 && t < 21.2) { p = lerp(0, 13.53, span(t, 15.6, 19.4)); driver = "video"; }
+  else if (t >= 21.2) { p = lerp(13.53, 5.33, span(t, 21.6, 24.4)); driver = "tele"; }
+  const i = nearest(p), row = T[i] || [0, 0, 0, ""];
+  // chart cursor + mini table
+  $("ccur").setAttribute("x1", px(row[0])); $("ccur").setAttribute("x2", px(row[0]));
+  $("cdot").setAttribute("cx", px(row[0])); $("cdot").setAttribute("cy", pzY(row[1]));
+  const lo = Math.max(0, Math.min(T.length - 3, i - 1));
+  $("mini").innerHTML = `<div class="r h"><span>t</span><span>gripper</span><span>pos_z</span></div>` + T.slice(lo, lo + 3).map((r, k) =>
+    `<div class="r${lo + k === i ? " cur" : ""}"><span>${r[0].toFixed(2)}</span><span>${r[3] || "·"}</span><span>${r[1].toFixed(3)}</span></div>`).join("");
+  // video frame + scrub bar
+  const fi = Math.min(D.frames - 1, Math.round(p * 4));
+  const src = `frames/f${String(Math.max(0, fi)).padStart(3, "0")}.jpg`;
+  if (!$("frame").src.endsWith(src)) $("frame").src = src;
+  const bx = 28 + 620 * p / tMax;
+  $("vknob").style.left = bx + "px"; $("vfill").style.width = (bx - 28) + "px";
+  $("vtime").textContent = `${p.toFixed(1)} s`;
+  // the cursor moves to whichever side is driving
+  if (driver === "video") { cur = { x: 1004 + bx + 4, y: 420 + 524, o: 1 - span(t, 20.6, 21.2) }; }
+  if (driver === "tele") { cur = { x: 96 + px(row[0]) + 4, y: 420 + pzY(row[1]) + 6, o: span(t, 21.2, 21.6) * (1 - span(t, 24.8, 25.3)) }; }
+  place($("cursor"), cur.x, cur.y); $("cursor").style.opacity = cur.o;
+  // callouts at the two moments
+  const atOpen = t >= 19.4 && t < 21.4, atGrip = t >= 24.4;
+  $("c1").textContent = "13.5 s · lets go · hand at 0.62 m"; place($("c1"), 1004 + 28 + 18, 420 + 82); vis($("c1"), atOpen ? span(t, 19.4, 19.8) : 0, 8);
+  $("c2").textContent = "5.3 s · grips the clothes"; place($("c2"), 1004 + 28 + 18, 420 + 82); vis($("c2"), atGrip ? span(t, 24.4, 24.8) : 0, 8);
+  // the end: all three links glow
+  const glow = span(t, 25.6, 26.4);
+  ["w1", "w2"].forEach(id => document.getElementById(id).setAttribute("stroke", glow > 0 ? "#ff5d6c" : "#f4f4f6"));
+}
+
+// ---------- slides + keys ----------
+const slides = [...document.querySelectorAll(".slide")];
+let slide = 0, t1 = 0, target = 0, playing = false, last = null;
+function showSlide(n) { slide = clamp(n, 0, slides.length - 1); slides.forEach((s, k) => s.classList.toggle("on", k === slide)); }
+window.showSlide = showSlide;
+window.renderAt = t => { showSlide(0); t1 = t; render1(t); };
+function next() {
+  if (slide === 0 && t1 < END1 - 0.01) { target = STOPS.find(s => s > t1 + 0.01) || END1; playing = true; return; }
+  showSlide(slide + 1);
+}
+function back() {
+  if (slide > 0) { showSlide(slide - 1); return; }
+  const prev = [0, ...STOPS].filter(s => s < t1 - 0.05).pop() || 0; t1 = prev; target = prev; playing = false; render1(t1);
+}
+addEventListener("keydown", e => {
+  if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); next(); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); back(); }
+  else if (e.key === "a" || e.key === "A") { showSlide(0); t1 = 0; target = END1; playing = true; }
+});
+addEventListener("click", next);
+function tick(now) {
+  if (last !== null && playing && slide === 0) { t1 = Math.min(target, t1 + (now - last) / 1000); if (t1 >= target) playing = false; }
+  last = now; if (slide === 0) render1(t1); requestAnimationFrame(tick);
+}
+showSlide(0); render1(0);
+if (!location.hash.includes("bake")) {
+  if (location.hash.includes("auto")) { target = END1; playing = true; } else { target = STOPS[0]; playing = true; }
+  requestAnimationFrame(tick);
+} else { $("hint").style.display = "none"; }
+</script>
+</body>
+</html>
