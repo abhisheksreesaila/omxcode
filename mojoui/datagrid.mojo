@@ -599,6 +599,16 @@ struct DataGrid(Copyable, Movable):
         """The card column c's files play in, "" when none."""
         return self.plays[c] if 0 <= c < len(self.plays) else String("")
 
+    def row_plays[S: GridSource](self, row: Int, src: S) -> Int:
+        """What row `row` plays (PLAY_NONE, PLAY_VIDEO, PLAY_AUDIO): the file in its first playing column that has one. The
+        gutter marks such a row, so the rows with a video show however far the grid is scrolled sideways."""
+        for c in range(min(len(self.plays), src.grid_columns())):
+            if self.plays[c] != "":
+                var kind = play_kind(src.grid_text(c, row), self.plays[c])
+                if kind != PLAY_NONE:
+                    return kind
+        return PLAY_NONE
+
     def hover_link[S: GridSource](self, src: S) -> Bool:
         """The pointer is on a cell drawn as a link (the app shows a pointer: Canvas(…).cursor("pointer"))."""
         if self.hover_row < 0 or self.hover_col < 0:
@@ -1212,6 +1222,13 @@ struct DataGrid(Copyable, Movable):
         # the selection: a translucent wash over the cells it covers (the active cell stays clear), then the gutter
         s.begin_layer("selection")
         var wash = with_alpha(p.accent, 0.10)
+        var any_plays = False
+        for c in range(min(len(self.plays), src.grid_columns())):
+            if self.plays[c] != "":
+                any_plays = True
+        # (a grid with marks: the numbers sit 4 pt further right, so "63,344" in the mono face clears a mark ending at 11 pt;
+        # six-digit row numbers still reach it)
+        var num_right = (GRID_GUTTER - (6.0 if any_plays else 10.0)) * k
         var span_l = max(lefts[blk[2]], gut) if 0 <= blk[2] < len(lefts) else gut
         var span_r = min(lefts[min(blk[3], len(lefts) - 1)] + widths[min(blk[3], len(lefts) - 1)], right) if 0 <= blk[2] < len(lefts) else right
         var act_l = -1.0
@@ -1231,7 +1248,14 @@ struct DataGrid(Copyable, Movable):
                 else:
                     s.rect(l, ry + 1, rr - l, GRID_ROW_H * k - 1, wash, 0)
             s.rect(0, ry, gut, GRID_ROW_H * k, p.accent_wash if row_sel[r] else p.card, 0)
-            s.text(font, grouped(row_ids[r] + 1), (GRID_GUTTER - 10) * k, ry + 18 * k, 12 * k, p.accent if row_sel[r] else p.ink3, p.regular, RIGHT, 0)
+            s.text(font, grouped(row_ids[r] + 1), num_right, ry + 18 * k, 12 * k, p.accent if row_sel[r] else p.ink3, p.regular, RIGHT, 0)
+            var marks = self.row_plays(row_ids[r], src) if any_plays else PLAY_NONE
+            if marks == PLAY_VIDEO:  # (a row with a file to play: ▶ or ♪ in the gutter, left of its number)
+                s.polygon([3 * k, ry + 10 * k, 9.5 * k, ry + 13.5 * k, 3 * k, ry + 17 * k], p.accent)  # (a smaller ▶ than a cell's)
+                s.note("gutter " + String(row_ids[r]) + " play")
+            elif marks == PLAY_AUDIO:
+                _note_mark(s, 2 * k, ry + 12 * k, k, p.accent)
+                s.note("gutter " + String(row_ids[r]) + " play")
             s.rect(0, Float64(Int(ry + GRID_ROW_H * k)), Float64(Int(gut)), 1, p.line, 0)
         s.line(gut, 0, gut, h, 1, p.line)
         s.begin_layer("ring")
