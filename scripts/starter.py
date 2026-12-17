@@ -203,7 +203,7 @@ def story(folder):
             },
             {
                 "headline": "Come back any time",
-                "body": "This button starts the walkthrough again. You can't break anything here: this copy is yours and goes away when you close the page.",
+                "body": "This button starts the walkthrough again. Try anything you like in between: it always starts from the same run.",
                 "cta": "Got it",
                 "focus": ["walkthrough"],
             },

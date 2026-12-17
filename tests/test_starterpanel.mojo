@@ -198,6 +198,7 @@ def main() raises:
     # A question that follows the picked row: the hero's name gives way to the row's, its quotes doubled
     var fq = Question("log", "its log", "SELECT t FROM telemetry WHERE episode = 'F00118'", True)
     assert_equal(fq.sql_for("F00118", "F0'9"), "SELECT t FROM telemetry WHERE episode = 'F0''9'")
+    assert_equal(fq.sql_for("", "F0'9"), fq.sql)  # (a starter without a hero: nothing to put it in place of)
 
     # The welcome: nothing lit, the two ways in; the first step waits behind it
     var none = List[String]()
@@ -283,7 +284,15 @@ def main() raises:
     assert_false(panel.showing(starter))
     assert_equal(panel.update(Event(7800 + SP_RESTART, "", 0), starter), SP_ACT_RESTART)
     assert_true(panel.tour_active and panel.tour_step == 0 and not panel.welcoming)  # (no second welcome)
-    panel.look_most = 1
+    # a window made narrow on a later stop: back to the last one that fits, never "2 of 1"
+    assert_equal(panel.update(Event(7800 + SP_EXPLORE, "", 0), starter), SP_ACT_EXPLORE)
+    assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_LOOK)
+    assert_equal(panel.looking, 1)
+    panel.fit(starter, 1)
+    assert_equal(panel.looking, 0)
+    assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_LOOK)
+    assert_false(panel.showing(starter))
+    assert_equal(panel.update(Event(7800 + SP_RESTART, "", 0), starter), SP_ACT_RESTART)
     assert_equal(panel.update(Event(7800 + SP_EXPLORE, "", 0), starter), SP_ACT_EXPLORE)
     assert_equal(panel.stop_view(starter, none, none).nodes[tag_index(panel.stop_view(starter, none, none), "look-done")].text, "Got it")
     assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_LOOK)

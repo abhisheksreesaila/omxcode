@@ -763,7 +763,8 @@ struct Main(App):
         """The window's content area: the sheet, the report and the inspector fill it (goal 25 M2)."""
         self.win_w = max(width, 640)
         self.view_w = width
-        self.story.look_most = 1 if width < 1100 else 8  # (the questions panel and the Walkthrough button it points at need the room)
+        self.story.fit(self.starter, 1 if width < 1100 else 8)  # (the questions panel and the Walkthrough button it points at need the room)
+        self.look_panel()
         if self.screen == ROBOT_SCREEN:
             self.robot.fit(self.robot_w())
         self.win_h = max(height, 480)
@@ -1145,10 +1146,15 @@ struct Main(App):
         var f = self.work.take_file()
         if f:
             self.table_landed(f.take())
+        var asked = self.work.running_query()
         var a = self.work.take_answer()
         if a:
             self.answer_landed(a.take())
             self.ask_story_run()
+        elif asked and not self.work.running_query():  # (it failed, or was stopped: what waited for it is asked now)
+            self.ask_story_run()
+            if self.story.tour_active and not self.story_asks(self.query_name):  # (the walkthrough's own failed one isn't asked again)
+                self.ask_tour_question()
         var sa = self.work.take_script()
         if sa:
             self.script_landed(sa.take())
@@ -1758,6 +1764,15 @@ struct Main(App):
                 self.run_question(q)
                 return
 
+    def story_asks(self, name: String) -> Bool:
+        """The walkthrough's step asks the question `name`."""
+        if not self.starter.has_tour():
+            return False
+        for q in self.starter.steps[self.story.step(self.starter)].questions:
+            if q == name:
+                return True
+        return False
+
     def place_table(mut self, t: Int, x: Int, y: Int, w: Int, h: Int, reveal: Bool = False):
         ref c = self.tables.cards[t]
         c.x = x
@@ -1884,7 +1899,7 @@ struct Main(App):
 
     def explore_layout(mut self):
         """The workspace the walkthrough leaves: the run's three cards as it showed them, the answers under them."""
-        var w = self.sheet_width()
+        var w = self.sheet_width() - (18 if self.view_w >= STORY_PHONE_W else 0)  # (the scroll bar's, as tour_board_width leaves it)
         self.table_touched = True
         var y = self.place_run(0, 0, w, max(self.board_h() - 8, 420), True)
         var answers = List[String]()
@@ -1929,11 +1944,24 @@ struct Main(App):
             self.story_hero()
         self.sync_lanes()
         if self.view_w >= 1100:  # (room for the ready questions beside the cards)
-            self.links_open = False
-            self.learn.open = False
-            self.inspector_open = True
-            self.story.inspector_open = True
+            self.open_questions()
         self.explore_layout()
+
+    def open_questions(mut self):
+        """The story's ready questions, in the side panel."""
+        self.links_open = False
+        self.learn.open = False
+        self.inspector_open = True
+        self.story.inspector_open = True
+
+    def look_panel(mut self):
+        """The look around points at the questions: their panel is open (a window that was narrow left it closed)."""
+        if self.story.looking < 0 or self.inspector_open and self.story.inspector_open:
+            return
+        var at = self.story.stop(self.starter)
+        if at and "questions" in at.value().focus:
+            self.open_questions()
+            self.retile()
 
     def lit_tags(self, names: List[String]) -> List[String]:
         """What the walkthrough calls a card by its role, as the view's tag on this screen; anything else is a tag already."""
@@ -4522,6 +4550,8 @@ struct Main(App):
                 self.apply_tour_step()
             elif act == SP_ACT_SKIP or act == SP_ACT_EXPLORE:
                 self.exit_tour()
+            elif act == SP_ACT_LOOK:
+                self.look_panel()
             elif act == SP_ACT_DOWNLOAD:
                 if self.starter.download_url != "":
                     self.sys.open_url(self.starter.download_url)

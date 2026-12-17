@@ -155,7 +155,8 @@ class Visitor:
           return { ok: !clipped.length && bs.scrollWidth <= bs.clientWidth + 1, clipped };
         }""")
         phone = page.viewport_size["width"] < 720  # (one column: what doesn't fit above the card isn't lit yet)
-        ok = (s["lit"] == s["holes"] or phone and 0 < s["holes"] < s["lit"]) and s["over"] <= 0.25 and s["focus"] and s["inside"] and (clip["ok"] or label.startswith("look"))
+        moved = label.endswith("made narrow")  # (a board keeps its cards where they are when the window narrows: they scroll; it never re-lays what a visitor may have moved)
+        ok = (s["lit"] == s["holes"] or phone and 0 < s["holes"] < s["lit"]) and s["over"] <= 0.25 and s["focus"] and s["inside"] and (clip["ok"] or moved)
         self.R.setdefault("stops", []).append({"stop": label, "ok": ok, **s, "clip": clip})
         self.page.screenshot(path=str(self.shots / f"stop-{len(self.R['stops']):02d}.png"))
         return ok
@@ -264,6 +265,7 @@ class Visitor:
         good.append(self.stop("8 agent native"))
         agent = all(w in card.inner_text() for w in ("seek", "run-query", "link")) and page.locator("[data-tag=tour-link]").count() == 1
 
+        phone = page.viewport_size["width"] < 720
         # then the look around: each of its stops points at something on screen, and after it nothing is dark
         page.locator("[data-tag=tour-explore]").first.click()
         looks = 0
@@ -276,6 +278,18 @@ class Visitor:
             try_settle(page)
             if last:
                 break
+            if looks == 2 and not phone:  # (the window made narrow on a later stop, then wide again: every stop shown points at something)
+                size = page.viewport_size
+                page.set_viewport_size({"width": 800, "height": 700})
+                good.append(self.wait_text(r"\b1 of 1\b", timeout=10) is not None)
+                good.append(self.stop("look, made narrow"))
+                page.set_viewport_size(size)
+                assert self.wait_text(r"\b1 of 3\b", timeout=10) is not None, "the look around didn't come back to 3 stops"
+                page.locator("[data-tag=look-next]").first.click()
+                assert self.wait_text(r"\b2 of 3\b", timeout=10) is not None
+                good.append(self.stop("look 2, wide again"))
+                page.locator("[data-tag=look-next]").first.click()
+                try_settle(page)
         page.wait_for_selector("#mojoui-veil", state="detached", timeout=10000)
         page.wait_for_selector("[data-tag=story-rail]", state="detached", timeout=15000)
         self.open_questions()
@@ -283,7 +297,6 @@ class Visitor:
         objs = self.objects()
         self.R["timings"]["start_s"] = round(took, 2)
         self.R["start_objects"] = objs
-        phone = page.viewport_size["width"] < 720
         checks = {"stops": all(good), "wires": sorted(wires) == (["run ID"] if phone else ["run ID", "time"]), "paused": paused, "row_stays": stays, "row_seeks": follows, "release": release,
                   "sql": sql, "tri": tri, "agent": agent, "video": any(o.startswith("video") and TRUTH["hero"] in o for o in objs),
                   "log": any("sensor_log" in o and "244 rows" in o for o in objs), "fleet": TRUTH["fleet"] in page.inner_text("body")}

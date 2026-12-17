@@ -2307,8 +2307,7 @@ def render_node(s, i, sid):
                    data_seconds=str(n["size"] or 6), data_v=str(s.shape), role="status")
     if kind == POPOVER and n["style"] == 1:  # a Spotlight's card: what's lit, kept and joined is drawn around it (mojoui-spotlight.js)
         return Div(*[render(s, c, sid) for c in n["children"]], cls="spotlight", id=nid, data_kind="spotlight", data_title=n["hint"],
-                   data_spot=json.dumps(n["options"]), data_node=str(i), data_sid=sid, data_v=str(s.shape), role="dialog", aria_label=n["hint"] or None,
-                   style=f"width:{n['w'] or 400}px")
+                   data_spot=json.dumps(n["options"]), data_node=str(i), data_sid=sid, data_v=str(s.shape), role="dialog", aria_label=n["hint"] or None)
     if kind == POPOVER:  # a panel under (or at x, y inside) the view tagged text; placed by mojouiMenu.place
         head = (H4(n["hint"], cls="popover-title"),) if n["hint"] else ()
         return Div(*head, *[render(s, c, sid) for c in n["children"]], cls="popover", id=nid, data_kind="popover", data_title=n["hint"],

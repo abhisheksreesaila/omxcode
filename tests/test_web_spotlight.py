@@ -95,6 +95,20 @@ def main():
         assert press(page, "table") == [] and press(page, "log") == ["log"]
         for tag in ("video", "log"):
             assert not meets(page.evaluate(BOX, ".spotlight"), page.evaluate(BOX, f"[data-tag={tag}]")), tag
+        # Tab reaches the lit views and the card, never what's dark; right after the stop too (the card doesn't grab it back)
+        for wait in (0, 1700):
+            show(page, spotlight(["video"], f"Tab {wait}", keep=["rail"]))
+            page.wait_for_timeout(wait)
+            at = []
+            for key in ["Tab"] * 6 + ["Shift+Tab"] * 12:
+                page.keyboard.press(key)
+                at.append(page.evaluate("(a => a === document.body ? '' : a.dataset.tag || a.textContent.trim())(document.activeElement)"))
+            assert set(at) == {"rail", "video", "next"}, at
+        # a video playing swaps its readouts ten times a second: a still stop draws nothing for them
+        drawn = page.evaluate("""async () => { let n = 0; const o = new MutationObserver(m => n += m.length);
+            o.observe(document.getElementById('mojoui-veil'), {subtree: true, childList: true, attributes: true});
+            for (let i = 0; i < 10; i++) { mojouiSpotlight.wake(); await new Promise(r => setTimeout(r, 100)); } o.disconnect(); return n; }""")
+        assert drawn == 0, drawn
         # below the fold: brought on screen
         show(page, spotlight(["far"], "Further down"))
         r = page.evaluate(BOX, "[data-tag=far]")

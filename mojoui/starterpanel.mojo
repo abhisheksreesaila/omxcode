@@ -117,7 +117,14 @@ struct StarterPanel(Copyable, Movable):
         self.asked_question = -1
 
     def looks(self, starter: Starter) -> Int:
+        """How many of the look around's stops this screen shows."""
         return min(len(starter.look), self.look_most)
+
+    def fit(mut self, starter: Starter, most: Int):
+        """The window changed: the look around has room for `most` stops. One past them goes back to the last that's left."""
+        self.look_most = most
+        if self.looking >= 0:
+            self.looking = min(self.looking, self.looks(starter) - 1)
 
     def owns(self, message: Int) -> Bool:
         return self.msg_base <= message < self.msg_base + SP_MESSAGES
@@ -372,14 +379,14 @@ struct StarterPanel(Copyable, Movable):
 
     def stop(self, starter: Starter) -> Optional[TourStep]:
         """What the light is on now: the look around's stop, else the walkthrough's step (none at the welcome)."""
-        if 0 <= self.looking < len(starter.look):
+        if 0 <= self.looking < self.looks(starter):
             return starter.look[self.looking].copy()
         if self.tour_active and not self.welcoming and starter.has_tour():
             return starter.steps[self.step(starter)].copy()
         return None
 
     def showing(self, starter: Starter) -> Bool:
-        return 0 <= self.looking < len(starter.look) or (self.tour_active and starter.has_tour())
+        return 0 <= self.looking < self.looks(starter) or (self.tour_active and starter.has_tour())
 
     def stop_view(self, starter: Starter, lit: List[String], wires: List[String], public: Bool = False, win_w: Int = 1440) -> View:
         """The welcome, the step or the look around's stop as a Spotlight on the views tagged `lit` (the app turns the

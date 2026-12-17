@@ -2411,7 +2411,15 @@ struct GtkHost[A: App](Movable):
             for c in node.children:
                 external_call["gtk_box_append", NoneType](box, self.build(c, self_addr))
             var popover = external_call["gtk_popover_new", Int]()
-            external_call["gtk_popover_set_child", NoneType](popover, box)
+            var inside = box
+            if node.style == 1:  # (a Spotlight's words wrap at its width, not at the window's)
+                var wide = node.w if node.w > 0 else 400
+                external_call["gtk_widget_set_size_request", NoneType](box, c_int(wide), c_int(-1))
+                inside = external_call["adw_clamp_new", Int]()
+                external_call["adw_clamp_set_maximum_size", NoneType](inside, c_int(wide))
+                external_call["adw_clamp_set_tightening_threshold", NoneType](inside, c_int(wide))
+                external_call["adw_clamp_set_child", NoneType](inside, box)
+            external_call["gtk_popover_set_child", NoneType](popover, inside)
             external_call["gtk_popover_set_position", NoneType](popover, c_int(3))  # GTK_POS_BOTTOM
             add_class(popover, "mui-popover-surface")
             connect(popover, "map", on_popover_map, 0)  # (once it shows, the keyboard goes in: arrows and Return pick)
@@ -2424,19 +2432,9 @@ struct GtkHost[A: App](Movable):
             var at_y = node.y
             if node.style == 1:  # (a Spotlight stays while the person uses what it points at: a click elsewhere isn't its close)
                 external_call["gtk_popover_set_autohide", NoneType](popover, c_int(0))
-                var wide = node.w if node.w > 0 else 400
-                external_call["gtk_widget_set_size_request", NoneType](box, c_int(wide), c_int(-1))
-                _ = external_call["g_object_ref", Int](box)
-                external_call["gtk_popover_set_child", NoneType](popover, 0)
-                var clamp = external_call["adw_clamp_new", Int]()  # (its words wrap at its width, not at the window's)
-                external_call["adw_clamp_set_maximum_size", NoneType](clamp, c_int(wide))
-                external_call["adw_clamp_set_tightening_threshold", NoneType](clamp, c_int(wide))
-                external_call["adw_clamp_set_child", NoneType](clamp, box)
-                external_call["g_object_unref", NoneType](box)
-                external_call["gtk_popover_set_child", NoneType](popover, clamp)
                 if anchor != self.window:
-                    connect(popover, "map", on_spotlight_map, wide)
-                if anchor == self.window:  # (it points at nothing: in the window's middle)
+                    connect(popover, "map", on_spotlight_map, node.w if node.w > 0 else 400)
+                else:  # (it points at nothing: in the window's middle)
                     external_call["gtk_popover_set_has_arrow", NoneType](popover, c_int(0))
                     at_x = max(Int(external_call["gtk_widget_get_width", c_int](anchor)), 900) // 2
                     at_y = max(Int(external_call["gtk_widget_get_height", c_int](anchor)), 600) // 4

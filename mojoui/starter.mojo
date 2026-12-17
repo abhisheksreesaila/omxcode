@@ -42,6 +42,8 @@ struct Question(Copyable, Movable):
 
     def sql_for(self, hero: String, picked: String) -> String:
         """The question's SQL for another row than the hero: its name in the hero's place (quotes doubled)."""
+        if hero == "":
+            return self.sql
         return self.sql.replace("'" + hero + "'", "'" + picked.replace("'", "''") + "'")
 
 
