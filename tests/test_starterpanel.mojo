@@ -1,5 +1,5 @@
 # mojoui.starterpanel, TableCards.follow_time & TableWork.ask(extra_paths):
-# Option B guided story rail (desktop + phone wrap), callout, data-driven SQL conclusion (5,000 & 63,344 runs) & playhead sync.
+# Option B guided story rail (desktop + phone wrap), callout with its figures and several questions a step, the last step's ways on & playhead sync.
 #   scripts/mxbuild.sh tests/test_starterpanel.mojo -o build/test_starterpanel && build/test_starterpanel
 from std.time import sleep
 from std.testing import assert_equal, assert_true, assert_false
@@ -14,11 +14,11 @@ from mojoui.tablecard import TableCards
 from mojoui.tablejobs import TableWork
 from mojoui.links import Links, Selection, parse_link
 from mojoui.starter import Starter, share_starter
-from mojoui.starterpanel import (StarterPanel, ConclusionStats, know_starter_tables, rail_height, STORY_RAIL_H, STORY_RAIL_PHONE_H,
+from mojoui.starterpanel import (StarterPanel, know_starter_tables, rail_height, STORY_RAIL_H, STORY_RAIL_PHONE_H,
                                  SP_START, SP_TOGGLE, SP_NEXT, SP_BACK, SP_SKIP, SP_RESTART, SP_SQL_TOGGLE,
-                                 SP_EXPLORE, SP_STEP_BASE, SP_RUN_BASE, SP_ACT_START, SP_ACT_TOGGLE,
-                                 SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART, SP_ACT_EXPLORE, SP_ACT_SQL, SP_ACT_QUESTION)
-from mojoui.view import View, BUTTON, PROMINENT
+                                 SP_EXPLORE, SP_LINK, SP_STEP_BASE, SP_RUN_BASE, SP_ACT_START, SP_ACT_TOGGLE,
+                                 SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART, SP_ACT_EXPLORE, SP_ACT_SQL, SP_ACT_QUESTION, SP_ACT_LINK)
+from mojoui.view import View, BUTTON, PROGRESS, PROMINENT
 
 
 def write(path: String, text: String) raises:
@@ -111,7 +111,7 @@ def main() raises:
     assert_equal(tables.cards[k].grid.cur_row, 191)
     print("table-follow-time: ok")
 
-    # 2. Starter story.json with data-driven conclusion + TableWork.ask(extra_paths)
+    # 2. Starter story.json with figures and questions by step + TableWork.ask(extra_paths)
     var fleet5k = build_fleet_sheet(5000, 1240, 970, 0, 189)
     fleet5k.write_csv(dir + "/fleet.csv")
     write(dir + "/story.json",
@@ -121,20 +121,13 @@ def main() raises:
           + '"download_url": "https://omxlabs.tech/#download", "download_label": "Download GPU app (all 63,344 runs)", '
           + '"questions": [{"name": "episode_telemetry", "question": "F00118 telemetry", "sql": "SELECT t, gripper FROM telemetry WHERE gripper > 0.9"}, '
           + '{"name": "grip_failures", "question": "Grip failures", "sql": "SELECT episode FROM fleet WHERE success = 0 AND (missed_grasp > 0 OR regrasps > 0)"}], '
+          + '"link_url": "https://omxlabs.tech/replay", "link_label": "Watch the replay", '
           + '"steps": ['
-          + '{"label": "Import fleet", "headline": "5,000 robot runs", "body": "F00118 failed.", "cta": "Join video & telemetry →", "focus": ["table"]}, '
-          + '{"label": "Join video & sheet", "headline": "Video + 244 rows", "body": "Joined on episode.", "cta": "Freeze drop at 12.73s →", "question": "episode_telemetry", "links": ["episode_telemetry.t ~ episode.t +0"], "focus": ["video", "episode_telemetry"]}, '
-          + '{"label": "Drop at 12.73s", "headline": "Row 192: gripper opens", "body": "Gripper 0.965 at z=0.629m.", "cta": "Check all failures →", "seek": 12.73, "focus": ["video", "episode_telemetry"]}, '
-          + '{"label": "Fleet conclusion", "headline": "Fleet pattern", "body": "Live fleet query.", "cta": "Explore freely", "question": "grip_failures", "focus": ["conclusion", "grip_failures"]}], '
-          + '"conclusion": {'
-          + '"sql": "SELECT SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN success = 0 AND (missed_grasp > 0 OR regrasps > 0) THEN 1 ELSE 0 END), SUM(CASE WHEN peak_speed > 2.175 THEN 1 ELSE 0 END), MAX(peak_speed) FROM fleet", '
-          + '"headline": "{c1} of {c0} failed runs ({pct}%) show grip loss — {c2} exceed the 2.175 rad/s joint speed limit.", '
-          + '"kpi1_label": "failed runs with missed grasp or regrasp (incl. {hero})", '
-          + '"kpi2_title": "{c2} runs (peak {c3} rad/s)", '
-          + '"kpi2_label": "exceeding Franka 2.175 rad/s joint velocity limit", '
-          + '"kpi3_public": "hosted CPU sample · native Linux app runs all 63,344 runs on GPU", '
-          + '"kpi3_native": "queried live across fleet & 15 Hz telemetry", '
-          + '"body": "Across {rows} runs, {c1} of {c0} failures ({pct}%) had grip loss while {c2} runs exceeded 2.175 rad/s (peak {c3} rad/s)."}}')
+          + '{"label": "The failed run", "headline": "Why?", "body": "F00118 failed.", "cta": "Find the moment", "questions": ["episode_telemetry"], "links": ["episode_telemetry.t ~ episode.t +0"], "focus": ["video", "episode_telemetry"]}, '
+          + '{"label": "The release", "headline": "At 13.53 s", "body": "Gripper 0.07 at z=0.62m.", "cta": "Test it", "questions": ["episode_telemetry"], "seek": 13.535, "focus": ["video", "episode_telemetry"]}, '
+          + '{"label": "Every run", "headline": "No pattern", "body": "Two queries.", "cta": "See the agent", "questions": ["grip_failures", "episode_telemetry"], '
+          + '"figures": [{"title": "13.7%", "label": "at or below 60 cm", "bar": 68}, {"title": "1,707 to 0", "label": "recorded failures"}], "focus": ["grip_failures"]}, '
+          + '{"label": "Agent-native", "headline": "One action for both", "body": "Every control is a tool.", "cta": "Explore freely", "focus": ["video"]}]}')
     assert_equal(share_starter(dir), 2)
     var starter = Starter.read(dir)
 
@@ -186,25 +179,6 @@ def main() raises:
     assert_equal(len(card_links), 1, "user's own Telemetry.csv TableCard keeps its schema and link")
     print("know-starter-tables-collision: ok")
 
-    # 3. Live ConclusionStats & rendered conclusion_view text on BOTH 5,000-run sample AND 63,344-run desktop scale
-    var stats5k = ConclusionStats.compute("fleet", fleet5k, starter.conclusion, starter.table_paths())
-    assert_equal(stats5k.total_rows, 5000)
-    assert_equal(stats5k.c0, 1240)
-    assert_equal(stats5k.c1, 970)
-    assert_equal(stats5k.pct, 78)
-    assert_equal(stats5k.c2, 0)
-    assert_equal(stats5k.c3, "1.89")
-    assert_equal(stats5k.extra_rows, 244)
-
-    var fleet63k = build_fleet_sheet(63344, 15836, 12194, 3, 241)
-    var stats63k = ConclusionStats.compute("fleet", fleet63k, starter.conclusion, starter.table_paths())
-    assert_equal(stats63k.total_rows, 63344)
-    assert_equal(stats63k.c0, 15836)
-    assert_equal(stats63k.c1, 12194)
-    assert_equal(stats63k.pct, 77)
-    assert_equal(stats63k.c2, 3)
-    assert_equal(stats63k.c3, "2.41")
-
     var panel = StarterPanel(7800)
 
     # Start card & Inspector panel debt pieces + their actions
@@ -242,35 +216,40 @@ def main() raises:
     assert_equal(panel.update(Event(7800 + SP_STEP_BASE + 3, "", 0), starter), SP_ACT_STEP)
     assert_equal(panel.tour_step, 3)
 
-    # Verify actual rendered text on Step 4 Conclusion Card for BOTH 5k web & 63,344 native
-    var conc5k = panel.conclusion_view(starter, stats5k, public=True)
-    assert_equal(
-        conc5k.nodes[tag_index(conc5k, "conclusion-headline")].text,
-        "970 of 1,240 failed runs (78%) show grip loss — 0 exceed the 2.175 rad/s joint speed limit.",
-    )
-    assert_equal(conc5k.nodes[tag_index(conc5k, "conclusion-kpi1")].text, "970 / 1,240 (78%)")
-    assert_equal(conc5k.nodes[tag_index(conc5k, "conclusion-kpi2")].text, "0 runs (peak 1.89 rad/s)")
-    assert_equal(conc5k.nodes[tag_index(conc5k, "conclusion-kpi3")].text, "5,000 rows · 244 linked rows")
-    assert_equal(count_prominent(conc5k), 1)
-    assert_true(tag_index(conc5k, "tour-download") >= 0)
-
-    var conc63k = panel.conclusion_view(starter, stats63k, public=False)
-    assert_equal(
-        conc63k.nodes[tag_index(conc63k, "conclusion-headline")].text,
-        "12,194 of 15,836 failed runs (77%) show grip loss — 3 exceed the 2.175 rad/s joint speed limit.",
-    )
-    assert_equal(conc63k.nodes[tag_index(conc63k, "conclusion-kpi2")].text, "3 runs (peak 2.41 rad/s)")
-    assert_true(conc63k.nodes[tag_index(conc63k, "conclusion-body")].text.find("while 3 runs exceeded 2.175 rad/s") >= 0)
-    assert_equal(tag_index(conc63k, "tour-download"), -1)  # native desktop copy hides download button
-    assert_equal(count_prominent(conc63k), 1)
+    # The last step ends the tour: the link is its main button, Explore and (public only) Download beside it
+    var end = panel.callout_view(starter, public=True)
+    assert_equal(count_prominent(end), 1)
+    assert_equal(end.nodes[tag_index(end, "tour-link")].text, "Watch the replay")
+    assert_true(tag_index(end, "tour-explore") >= 0 and tag_index(end, "tour-download") >= 0 and tag_index(end, "tour-restart") >= 0)
+    assert_equal(tag_index(end, "tour-next"), -1)
+    assert_equal(tag_index(panel.callout_view(starter, public=False), "tour-download"), -1)  # the native copy offers no download
+    assert_equal(panel.update(Event(7800 + SP_LINK, "", 0), starter), SP_ACT_LINK)
+    assert_true(panel.tour_active and panel.tour_step == 3, "the link leaves the tour where it is")
 
     assert_equal(panel.update(Event(7800 + SP_BACK, "", 0), starter), SP_ACT_STEP)
     assert_equal(panel.tour_step, 2)
+
+    # A step with figures and two questions: both figures show, one with its bar, Show SQL carries both queries, and
+    # what it shows more of makes it taller (the Board places the cards under it by this height)
+    var found = panel.callout_view(starter)
+    var bars = 0
+    var figures = 0
+    for i in range(len(found.nodes)):
+        bars += 1 if found.nodes[i].kind == PROGRESS else 0
+        figures += 1 if found.nodes[i].name == "tour-figure" else 0
+    assert_equal(figures, 2)
+    assert_equal(bars, 1)
+    assert_true(panel.step_sql(starter).find("missed_grasp") >= 0 and panel.step_sql(starter).find("gripper > 0.9") >= 0)
+    var shut = panel.callout_height(starter, 1300)
+    assert_true(panel.callout_height(starter, 360) > shut)
+    assert_equal(panel.update(Event(7800 + SP_SQL_TOGGLE, "", 0), starter), SP_ACT_SQL)
+    assert_true(panel.callout_height(starter, 1300) > shut)
+
     assert_equal(panel.update(Event(7800 + SP_EXPLORE, "", 0), starter), SP_ACT_EXPLORE)
     assert_false(panel.tour_active)
     assert_equal(panel.update(Event(7800 + SP_RESTART, "", 0), starter), SP_ACT_RESTART)
     assert_true(panel.tour_active and panel.tour_step == 0)
     assert_equal(panel.update(Event(7800 + SP_SKIP, "", 0), starter), SP_ACT_SKIP)
     assert_false(panel.tour_active)
-    print("conclusion-stats-5k-and-63k: ok")
+    print("tour-figures-and-ways-on: ok")
     print("starterpanel: ok")

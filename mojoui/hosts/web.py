@@ -345,15 +345,31 @@ MENU_JS = r"""
   afterSwaps(menus.place);
   addEventListener('load', menus.place); addEventListener('resize', menus.place);
   // The app lays out to the window (App.resize): its size on load, then whenever it settles after a change.
-  let sizeTimer = 0, sizeSent = '';
+  let sizeTimer = 0, sizeSent = '', sizing = 0, late = 0, checking = 0, missed = false;
   const tellSize = () => {
     const root = document.getElementById('mojoui-root');
     const w = Math.round(innerWidth), h = Math.round(innerHeight);
     if (!root || !root.dataset.sid || sizeSent === w + 'x' + h) return;
-    sizeSent = w + 'x' + h;
-    htmx.ajax('POST', `/resize/${root.dataset.sid}`, { values: { w, h }, swap: 'none', source: lane('size') });
+    sizeSent = w + 'x' + h; late = 0; sizing++;
+    htmx.ajax('POST', `/resize/${root.dataset.sid}`, { values: { w, h }, swap: 'none', source: lane('size') })
+      .catch(() => {}).finally(() => { sizing--; if (missed && !sizing) checkWin(); });
   };
   addEventListener('load', tellSize);
+  // A whole screen built before the app heard the size can arrive after the resize's own answer (two connections) and cover
+  // the right layout with the old one: each says the size it was built for (data-win), and one for another size is asked for
+  // again: once the resize on its way has been answered (before it the server would build for the old size too), and a few
+  // times at most for one size (a resize that never reached the server would have it asking forever).
+  const checkWin = () => {
+    checking = 0; missed = sizing > 0;
+    if (missed) return;
+    const root = document.getElementById('mojoui-root');
+    if (!sizeSent || !root || root.dataset.win === undefined) return;
+    if (root.dataset.win === sizeSent) late = 0;
+    else if (late++ < 5) window.mojouiPending(true);
+  };
+  document.addEventListener('htmx:oobAfterSwap', e => {  // (one swap tells many times: checked once, after it)
+    if (!checking && e.detail && e.detail.target && e.detail.target.id === 'mojoui-root') checking = setTimeout(checkWin, 0);
+  });
   // The browser's colour scheme (App.appearance): on load and when the person switches.
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   const tellScheme = () => {
@@ -1765,6 +1781,7 @@ class Session:
         self.bg_snaps = {}  # consecutive background-rebuilt shape -> sent_nodes (cleared on any user rebuild or remap)
         self.had_alerts = False
         self.root_full = False
+        self.win = ""  # the window's size the app was last told ("1280x800"): each whole screen says which it was built for
 
     @property
     def nodes(self):
@@ -3041,7 +3058,7 @@ def make_app(module_dir):
         full = s.nodes[0]["grows"] or s.nodes[0]["fills"]  # the screen fills the window
         s.had_alerts = bool(alerts)
         s.root_full = full
-        page = Main(version, Div(id="mojoui-sizes", hidden=True), I(id="mojoui-part", hidden=True), busy_mark(s), render(s, 0, sid), id="mojoui-root", cls="full" if full else None, inert=bool(alerts), data_sid=sid,
+        page = Main(version, Div(id="mojoui-sizes", hidden=True), I(id="mojoui-part", hidden=True), busy_mark(s), render(s, 0, sid), id="mojoui-root", cls="full" if full else None, inert=bool(alerts), data_sid=sid, data_win=s.win if hasattr(mod, "resize") else None,
                     data_audio="1" if AUDIO else None,  # (the page opens its audio socket: docs/web-audio.md)
                     data_push="1" if PUSH else None,  # (playing canvases' pictures pushed: the public copy, or MOJOUI_PUSH=1)
                     data_agent="1" if AGENT_SOCKET else None, data_dev="1" if DEV else None)  # (widgets tell the host what they show only while an agent may read it)
@@ -3931,6 +3948,7 @@ def make_app(module_dir):
         with s.lock:
             if s.closed:
                 return ""
+            s.win = f"{w}x{h}"
             d = json.loads(mod.resize(s.handle, w, h))  # (not input: a page that resizes itself doesn't keep an idle tab alive)
             s.nodes = json.loads(mod.view(s.handle))
             return changes(s, sid, d)

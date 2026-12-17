@@ -293,6 +293,14 @@ def async_tests(media: String) raises:
     assert_true(not player.ready(), "the probe hadn't landed when the constructor returned")
     assert_true(opened_ms < 20, "open took " + String(opened_ms) + " ms")
     assert_true(player.pending(), "the picture asks for display frames while it opens")
+    var swapped = Player(media + "/drone_a.mp4", msg_base=400, canvas_base=400)  # (a clip put in a playing one's place: its frames still tick)
+    swapped.state.play()
+    _ = swapped.update(Event(400 + FRAME, "", 16_667))
+    assert_true(swapped.state.playing, "a display frame before the probe landed isn't the clip's end: it still plays once it opens")
+    assert_true(swapped.settle() and swapped.state.playing, "it opened, still playing")
+    for _ in range(6):
+        _ = swapped.update(Event(400 + FRAME, "", 16_667))
+    assert_true(swapped.state.frame > 0, "and its frames move on")
     var px = blank(640, 360)
     var surface = Surface(Int(px.unsafe_ptr()), 640, 360, 1.0)
     var backdrop = UInt32(0xFFE9EEF4)
@@ -349,6 +357,11 @@ def async_tests(media: String) raises:
         waited += 1
     assert_true("not a video" in bad.problem(), "problem: " + bad.problem())
     assert_true(not bad.pending(), "a failed open stops asking for frames")
+    bad.state.play()  # (played before or after its reason came: either way it stops, and the canvas asks for no more display frames)
+    _ = bad.update(Event(300 + FRAME, "", 16_667))
+    assert_true(not bad.state.playing, "a file that can't open doesn't play on")
+    _ = bad.update(Event(300 + PLAY, "", 0))
+    assert_true(not bad.state.playing and "paused" in bad.describe(), "Play on it doesn't start it either: " + bad.describe())
     var missing = False
     try:
         _ = Player(media + "/no-such-video.mp4")

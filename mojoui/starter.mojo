@@ -8,16 +8,16 @@
 #   @staticmethod
 #   def init_shared():
 #       _ = share_starter(environment("OMX_STARTER"))          # (no folder: nothing)
-#   var s = Starter.read(folder)                              # its words, files, links, questions, steps and conclusion
+#   var s = Starter.read(folder)                              # its words, files, links, questions and steps
 #   s.path(s.sheet)  → folder + "/fleet.csv"
 #
 # story.json: {"title", "start", "lead", "credit", "license", "source", "sheet": "fleet.csv", "tables": ["telemetry.parquet"],
 #              "documents": "docs", "links": ["fleet.episode = telemetry.episode", …], "hero": "F00118",
 #              "public_note": "CPU sample · {rows} runs", "download_url": "https://…", "download_label": "Download …",
 #              "questions": [{"name": "episode_telemetry", "question": "…", "sql": "SELECT …"}, …],
-#              "steps": [{"label", "headline", "body", "cta", "question", "links", "seek", "focus"}, …],
-#              "conclusion": {"sql": "SELECT …", "headline": "{c1} of {c0} …", "kpi1_label": "…",
-#                             "kpi2_title": "…", "kpi2_label": "…", "kpi3_public": "…", "kpi3_native": "…", "body": "…"}}
+#              "link_url": "https://…", "link_label": "Watch …" (the last step's main button, when there is one),
+#              "steps": [{"label", "headline", "body", "cta", "questions": ["name", …], "links", "seek", "focus",
+#                         "figures": [{"title": "13.7%", "label": "…", "bar": 68}, …]}, …]}
 
 from omxcore import Catalog, sql, PlannerOptions
 from mojoui.json import Json
@@ -37,43 +37,29 @@ struct Question(Copyable, Movable):
 
 
 @fieldwise_init
+struct Figure(Copyable, Movable):
+    """One of a step's results, said large over its words; `bar` draws its share under it, 0 to 100 (-1: no bar)."""
+
+    var title: String
+    var label: String
+    var bar: Int
+
+
+@fieldwise_init
 struct TourStep(Copyable, Movable):
-    """One step of a guided story tour (`steps` in story.json): its rail label, anchored callout copy, optional question
-    name to run, links to add, video time to seek & pause (-1: none), and card roles to lift on the Board."""
+    """One step of a guided story tour (`steps` in story.json): its rail label, anchored callout copy, the questions it
+    runs (by name; each answer is a card), links to add, video time to seek & pause (-1: it plays), the card roles to lift
+    on the Board, and the figures its callout shows."""
 
     var label: String
     var headline: String
     var body: String
     var cta: String
-    var question: String
+    var questions: List[String]
     var links: List[String]
     var seek: Float64
     var focus: List[String]
-
-
-@fieldwise_init
-struct ConclusionSpec(Copyable, Movable):
-    """Data-driven conclusion query & copy templates from story.json (`{c0}`, `{c1}`, `{pct}`, `{c2}`, `{c3}`, `{rows}`,
-    `{extra_rows}`, `{hero}`), keeping domain column names, thresholds and copy out of `mojoui/`."""
-
-    var sql: String          # 1-row aggregate returning up to 4 columns: c0 (denominator), c1 (numerator), c2 (check), c3 (peak/detail)
-    var headline: String
-    var kpi1_label: String
-    var kpi2_title: String
-    var kpi2_label: String
-    var kpi3_public: String
-    var kpi3_native: String
-    var body: String
-
-    def __init__(out self):
-        self.sql = ""
-        self.headline = "{c1} of {c0} ({pct}%)"
-        self.kpi1_label = "matched rows"
-        self.kpi2_title = "{c2}"
-        self.kpi2_label = "secondary check"
-        self.kpi3_public = "hosted sample"
-        self.kpi3_native = "loaded dataset"
-        self.body = ""
+    var figures: List[Figure]
 
 
 struct Starter(Copyable, Movable):
@@ -85,8 +71,10 @@ struct Starter(Copyable, Movable):
     var license: String
     var source: String
     var public_note: String  # badge shown on the hosted copy ("CPU sample · {rows} runs")
-    var download_url: String  # optional native download URL on the conclusion card
+    var download_url: String  # optional native download URL on the tour's last step
     var download_label: String  # label for the download button
+    var link_url: String  # a page the last step sends people to ("": none), its main button
+    var link_label: String
     var sheet: String  # the file the sheet opens (relative to the folder)
     var tables: List[String]  # files that become table cards (or shared SQL catalog tables during a tour)
     var documents: String  # a folder of documents ("": none)
@@ -95,7 +83,6 @@ struct Starter(Copyable, Movable):
     var hero: String  # the row the story opens on: the first cell that equals it, in the sheet's first column
     var questions: List[Question]
     var steps: List[TourStep]  # optional progressive guided tour steps
-    var conclusion: ConclusionSpec
 
     def __init__(out self):
         self.folder = ""
@@ -108,6 +95,8 @@ struct Starter(Copyable, Movable):
         self.public_note = "Sample · {rows} rows"
         self.download_url = ""
         self.download_label = "Download desktop app"
+        self.link_url = ""
+        self.link_label = "Learn more"
         self.sheet = ""
         self.tables = List[String]()
         self.documents = ""
@@ -116,7 +105,6 @@ struct Starter(Copyable, Movable):
         self.hero = ""
         self.questions = List[Question]()
         self.steps = List[TourStep]()
-        self.conclusion = ConclusionSpec()
 
     @staticmethod
     def read(folder: String) raises -> Starter:
@@ -133,6 +121,8 @@ struct Starter(Copyable, Movable):
         s.public_note = j.text(j.get(0, "public_note"), "Sample · {rows} rows")
         s.download_url = j.text(j.get(0, "download_url"))
         s.download_label = j.text(j.get(0, "download_label"), "Download desktop app")
+        s.link_url = j.text(j.get(0, "link_url"))
+        s.link_label = j.text(j.get(0, "link_label"), "Learn more")
         s.sheet = j.text(j.get(0, "sheet"))
         s.documents = j.text(j.get(0, "documents"))
         s.hero = j.text(j.get(0, "hero"))
@@ -160,28 +150,26 @@ struct Starter(Copyable, Movable):
             var foc = j.get(n, "focus")
             for m in range(j.size(foc) if foc >= 0 else 0):
                 sfocus.append(j.text(j.at(foc, m)))
+            var sasks = List[String]()
+            var qn = j.get(n, "questions")
+            for m in range(j.size(qn) if qn >= 0 else 0):
+                sasks.append(j.text(j.at(qn, m)))
+            var figures = List[Figure]()
+            var fg = j.get(n, "figures")
+            for m in range(j.size(fg) if fg >= 0 else 0):
+                var f = j.at(fg, m)
+                figures.append(Figure(j.text(j.get(f, "title")), j.text(j.get(f, "label")), Int(j.real(j.get(f, "bar"), -1.0))))
             s.steps.append(TourStep(
                 j.text(j.get(n, "label"), "Step " + String(k + 1)),
                 j.text(j.get(n, "headline")),
                 j.text(j.get(n, "body")),
                 j.text(j.get(n, "cta"), "Next →"),
-                j.text(j.get(n, "question")),
+                sasks^,
                 slinks^,
                 j.real(j.get(n, "seek"), -1.0),
                 sfocus^,
+                figures^,
             ))
-        var cn = j.get(0, "conclusion")
-        if cn >= 0:
-            s.conclusion = ConclusionSpec(
-                j.text(j.get(cn, "sql")),
-                j.text(j.get(cn, "headline"), "{c1} of {c0} ({pct}%)"),
-                j.text(j.get(cn, "kpi1_label"), "matched rows"),
-                j.text(j.get(cn, "kpi2_title"), "{c2}"),
-                j.text(j.get(cn, "kpi2_label"), "secondary check"),
-                j.text(j.get(cn, "kpi3_public"), "hosted sample"),
-                j.text(j.get(cn, "kpi3_native"), "loaded dataset"),
-                j.text(j.get(cn, "body")),
-            )
         if s.title == "" or s.sheet == "":
             raise Error("story.json names no title or sheet")
         for name in s.files():
@@ -253,11 +241,10 @@ def share_starter(folder: String) -> Int:
             if root_sql != "":
                 _ = sql(catalog, "SELECT COUNT(*) FROM " + quote_ident(root_sql), PlannerOptions())
             for step in s.steps:
-                var qi = s.question_index(step.question)
-                if qi >= 0 and s.questions[qi].sql != "":
-                    _ = sql(catalog, "SELECT * FROM (" + s.questions[qi].sql + ") AS _warm LIMIT 1", PlannerOptions())
-            if s.conclusion.sql != "":
-                _ = sql(catalog, s.conclusion.sql, PlannerOptions())
+                for name in step.questions:
+                    var qi = s.question_index(name)
+                    if qi >= 0 and s.questions[qi].sql != "":
+                        _ = sql(catalog, s.questions[qi].sql, PlannerOptions())
         except w:
             print("STARTER: warm-up skipped: " + String(w), flush=True)
         return n

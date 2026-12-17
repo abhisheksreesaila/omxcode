@@ -214,6 +214,9 @@ struct Player(Movable):
             self.state = PlayerState(self.info.fps, self.info.frames, self.info.duration)
             self.state.playing = playing
             changed = True
+        if self.state.playing and self.problem() != "":  # (a file that can't open or be read has nothing to play)
+            self.state.playing = False
+            changed = True
         if self.info.known():
             self.feed.want(self.state.frame)
         if self.feed.take(self.buf):
@@ -293,7 +296,8 @@ struct Player(Movable):
         elif which == PAUSE:
             self.state.pause()
         elif which == FRAME:
-            _ = self.state.tick(event.number)
+            if self.info.known():  # (a clip put in a playing one's place ticks before its probe lands: no length yet isn't its end)
+                _ = self.state.tick(event.number)
         elif which == SCRUB:
             if event.number == PRESS or event.number == PAN or event.number == TAP:
                 self._seek_x(event.x)

@@ -199,7 +199,7 @@ def m1():
     if not adds or max(adds) >= 300:
         probs.append(f"a further tab adds {adds} MB (RSS + swap {rss})")
     (OUT / "m1/memory.json").write_text(json.dumps(mems, indent=1))
-    q1 = results[0].get("timings", {}).get("question1", {}) if results else {}
+    q1 = results[0].get("timings", {}).get("question4", {}) if results else {}  # (regrasped)
     return (not probs), ("; ".join(probs)[:1500] if probs else
                          f"one click → fleet 63,344 + telemetry 16,847,616 + links, clips, paper in {results[0]['timings'].get('start_s')} s; "
                          f"{len(story.get('questions', []))} questions with their SQL, regrasps 2,997 in {q1.get('clickToRowsMs')} ms; "

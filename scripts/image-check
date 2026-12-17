@@ -17,8 +17,7 @@ curl -fsS "http://127.0.0.1:$PORT/health"; echo
 docker exec "$ID" sh -c 'touch /app/x 2>/dev/null || touch /data/robot/x 2>/dev/null' && { echo "the app or the data is writable" >&2; exit 1; }
 # the whole story against the container, Export pack included (its PDFs print with the image's Chromium: round 4)
 TRUTH_ARG=()
-if [ -n "${STORY_TRUTH:-}" ]; then TRUTH_ARG=(--truth "$STORY_TRUTH")
-elif [[ "${OMX_STARTER_SRC:-}" == *small* || "${OMX_STARTER_URL:-}" == *small* ]]; then TRUTH_ARG=(--truth sample); fi
+if [ -n "${STORY_TRUTH:-}" ]; then TRUTH_ARG=(--truth "$STORY_TRUTH"); fi
 pixi run python docs/goals/62/story.py --url "http://127.0.0.1:$PORT/" --out build/g62/image-visitor "${TRUTH_ARG[@]}"
 pixi run python -I -c 'import json, sys; b = json.load(open(sys.argv[1]))["beats"]; p = b.get("Export pack downloads", {}); print("Export pack:", p.get("note")); sys.exit(0 if p.get("ok") else 1)' build/g62/image-visitor/results.json \
     || { echo "Export pack didn't arrive from the container" >&2; exit 1; }

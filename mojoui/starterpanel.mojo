@@ -1,20 +1,18 @@
 # mojoui.starterpanel: a starter's Start card, inspector Story panel, set-up chain, and Option B guided tour
-# (Top Story Rail + Anchored Callout Card + live SQL Conclusion Card). Retires the Starter story app-local debt so any
+# (Top Story Rail + Anchored Callout Card with the step's figures). Retires the Starter story app-local debt so any
 # app with a Board can offer a starter dataset or progressive walkthrough without domain hardcoding in `mojoui/`.
 
-from omxcore import Catalog
 from mojoui.app import Event
-from mojoui.charts import grouped, fixed
-from mojoui.csvio import read_table, shared_import
+from mojoui.charts import grouped
+from mojoui.csvio import shared_import
 from mojoui.files import file_stem
-from mojoui.sheet import Sheet, FLOAT, DECIMAL
 from mojoui.links import Links
 from mojoui.sqlname import sql_name
-from mojoui.starter import Starter, ConclusionSpec
-from mojoui.tablecard import add_sheet, query_table, TableCards
-from mojoui.view import (View, Text, Button, Icon, Card, HStack, VStack, Spacer, Divider,
-                         HEADLINE, BODY, CAPTION, PROMINENT, SUBTLE, TOOL_INLINE_ON,
-                         TONE_ACCENT, TONE_STRONG, TONE_GOOD, TONE_WARN, CENTER, START, STRETCH)
+from mojoui.starter import Starter, Figure
+from mojoui.tablecard import TableCards
+from mojoui.view import (View, Text, Button, Icon, Card, HStack, VStack, Spacer, Divider, ProgressBar,
+                         TITLE, HEADLINE, BODY, CAPTION, PROMINENT, SUBTLE, TOOL_INLINE_ON,
+                         TONE_ACCENT, TONE_STRONG, CENTER, START, STRETCH)
 
 comptime STORY_NONE = 0
 comptime STORY_SHEET = 1
@@ -38,6 +36,7 @@ comptime SP_RESTART = 5
 comptime SP_SQL_TOGGLE = 6
 comptime SP_EXPLORE = 7
 comptime SP_DOWNLOAD = 8
+comptime SP_LINK = 9
 comptime SP_STEP_BASE = 10  # + 0..7: jump to step k from the top rail
 comptime SP_RUN_BASE = 20   # + 0..9: run starter question k from the inspector
 comptime SP_MESSAGES = 32
@@ -53,6 +52,7 @@ comptime SP_ACT_EXPLORE = 6
 comptime SP_ACT_DOWNLOAD = 7
 comptime SP_ACT_SQL = 8
 comptime SP_ACT_QUESTION = 9
+comptime SP_ACT_LINK = 10
 
 
 def know_starter_tables(starter: Starter, mut links: Links, has_page: Bool, page_name: String, ref tables: TableCards):
@@ -84,96 +84,6 @@ def know_starter_tables(starter: Starter, mut links: Links, has_page: Bool, page
 def rail_height(win_w: Int) -> Int:
     """Height of the Option B story rail: 2 compact rows on narrow/phone viewports, 1 slim row on laptop/desktop."""
     return STORY_RAIL_PHONE_H if win_w < STORY_PHONE_W else STORY_RAIL_H
-
-
-@fieldwise_init
-struct ConclusionStats(Copyable, Movable):
-    """Live summary computed from `ConclusionSpec.sql` over the loaded tables (c0 = denominator, c1 = numerator,
-    pct = round(100 * c1 / c0), c2 = secondary count, c3 = secondary formatted value, total_rows, extra_rows)."""
-
-    var total_rows: Int
-    var extra_rows: Int
-    var c0: Int
-    var c1: Int
-    var pct: Int
-    var c2: Int
-    var c3: String
-
-    def __init__(out self):
-        self.total_rows = 0
-        self.extra_rows = 0
-        self.c0 = 0
-        self.c1 = 0
-        self.pct = 0
-        self.c2 = 0
-        self.c3 = "0"
-
-    def fill(self, tmpl: String, hero: String = "") -> String:
-        """Substitutes `{c0}`, `{c1}`, `{pct}`, `{c2}`, `{c3}`, `{rows}`, `{extra_rows}`, `{hero}` with live values."""
-        return (
-            tmpl.replace("{c0}", grouped(self.c0))
-            .replace("{c1}", grouped(self.c1))
-            .replace("{pct}", String(self.pct))
-            .replace("{c2}", grouped(self.c2))
-            .replace("{c3}", self.c3)
-            .replace("{rows}", grouped(self.total_rows))
-            .replace("{extra_rows}", grouped(self.extra_rows))
-            .replace("{hero}", hero)
-        )
-
-    @staticmethod
-    def compute(sheet_name: String, sheet: Sheet, spec: ConclusionSpec, extra_paths: List[String] = []) raises -> ConclusionStats:
-        var out = ConclusionStats()
-        out.total_rows = sheet.rows()
-        var catalog = Catalog()
-        if sheet_name != "" and sheet.rows() > 0:
-            add_sheet(catalog, sql_name(sheet_name), sheet.frame)
-        for p in extra_paths:
-            var sn = sql_name(file_stem(p))
-            var sh = shared_import(p)
-            if sh:
-                out.extra_rows += sh.value().rows
-                if sn != "":
-                    catalog.add_table(sn, sh.value().table)
-            else:
-                var imp = read_table(p)
-                out.extra_rows += imp.rows
-                if sn != "":
-                    catalog.add_table(sn, imp.table)
-        if spec.sql == "" or sheet.rows() == 0:
-            return out^
-        var ans = Sheet(query_table(catalog, spec.sql).share(), False)
-        if ans.rows() > 0:
-            if ans.columns() >= 1:
-                try:
-                    var s0 = ans.plain_text(0, 0)
-                    out.c0 = 0 if s0 == "" else Int(atof(s0))
-                except:
-                    out.c0 = 0
-            if ans.columns() >= 2:
-                try:
-                    var s1 = ans.plain_text(1, 0)
-                    out.c1 = 0 if s1 == "" else Int(atof(s1))
-                except:
-                    out.c1 = 0
-            if ans.columns() >= 3:
-                try:
-                    var s2 = ans.plain_text(2, 0)
-                    out.c2 = 0 if s2 == "" else Int(atof(s2))
-                except:
-                    out.c2 = 0
-            if ans.columns() >= 4:
-                var k3 = ans.kind(3)
-                if k3 == FLOAT or k3 == DECIMAL:
-                    try:
-                        out.c3 = fixed(atof(ans.plain_text(3, 0)), 2)
-                    except:
-                        out.c3 = ans.plain_text(3, 0)
-                else:
-                    out.c3 = ans.plain_text(3, 0)
-        if out.c0 > 0:
-            out.pct = Int(Float64(out.c1) * 100.0 / Float64(out.c0) + 0.5)
-        return out^
 
 
 struct StarterPanel(Copyable, Movable):
@@ -221,18 +131,44 @@ struct StarterPanel(Copyable, Movable):
         self.sql_open = False
         self.inspector_open = False
 
-    def is_conclusion(self, starter: Starter) -> Bool:
-        return self.tour_active and starter.has_tour() and self.tour_step == len(starter.steps) - 1
+    def step(self, starter: Starter) -> Int:
+        """The tour's step, held within the story's steps."""
+        return min(max(self.tour_step, 0), max(len(starter.steps) - 1, 0))
 
     def step_sql(self, starter: Starter) -> String:
-        if not starter.has_tour() or self.tour_step < 0 or self.tour_step >= len(starter.steps):
+        """The SQL behind the step: every question it runs, one after the other."""
+        if not starter.has_tour():
             return ""
-        var q = starter.question_index(starter.steps[self.tour_step].question)
-        if q >= 0:
-            return starter.questions[q].sql
-        if self.is_conclusion(starter):
-            return starter.conclusion.sql
-        return ""
+        var out = String("")
+        for name in starter.steps[self.step(starter)].questions:
+            var q = starter.question_index(name)
+            if q >= 0:
+                out += ("\n\n" if out != "" else "") + starter.questions[q].sql
+        return out
+
+    def callout_height(self, starter: Starter, w: Int) -> Int:
+        """The room the step's callout needs on a Board `w` wide: the Board places cards by their heights, so it's reckoned
+        here from the words, the figures and the SQL (a letter is about 6.6 pt wide in the body, 6 in a caption)."""
+        if not starter.has_tour():
+            return 0
+        ref step = starter.steps[self.step(starter)]
+        var narrow = w < STORY_PHONE_W
+        var inner = max(w - 32, 200)
+        var h = 142 + 19 * (step.body.count_codepoints() * 66 // (inner * 10) + 1)
+        if step.headline.count_codepoints() * 11 > inner:
+            h += 28
+        if len(step.figures) > 0:
+            var each = inner if narrow else (inner - 24 * (len(step.figures) - 1)) // len(step.figures)
+            var tallest = 0
+            for f in step.figures:
+                var fh = 34 + 17 * (f.label.count_codepoints() * 6 // each + 1) + (12 if f.bar >= 0 else 0)
+                tallest = tallest + fh + 10 if narrow else max(tallest, fh)
+            h += tallest + 8
+        if narrow and self.step(starter) == len(starter.steps) - 1:
+            h += 80  # (the last step's buttons take three rows)
+        if self.sql_open:
+            h += 17 * (self.step_sql(starter).count_codepoints() * 6 // inner + 3) + 8
+        return h
 
     def focuses(self, starter: Starter, role: String) -> Bool:
         """True when `role` is spotlighted (`TONE_LIFT`) in the active tour step."""
@@ -293,6 +229,8 @@ struct StarterPanel(Copyable, Movable):
             return SP_ACT_RESTART
         if m == SP_DOWNLOAD:
             return SP_ACT_DOWNLOAD
+        if m == SP_LINK:
+            return SP_ACT_LINK
         if SP_RUN_BASE <= m < SP_RUN_BASE + STORY_MAX_QUESTIONS:
             var q = m - SP_RUN_BASE
             if q < len(starter.questions):
@@ -408,11 +346,22 @@ struct StarterPanel(Copyable, Movable):
             spacing=0,
         ).fill().height(STORY_RAIL_H).tag("story-rail")
 
-    def callout_view(self, starter: Starter) -> View:
-        """Option B Anchored Callout Coachmark placed directly beside/below the spotlighted card(s) on the Board."""
-        if len(starter.steps) == 0:
+    def figure_view(self, f: Figure) -> View:
+        var parts = List[View]()
+        parts.append(Text(f.title, TITLE).tone(TONE_ACCENT))
+        if f.bar >= 0:
+            parts.append(ProgressBar(min(f.bar, 100)).fill())
+        parts.append(Text(f.label, CAPTION))
+        return VStack(parts^, spacing=4).align(START).grow().tag("tour-figure")
+
+    def callout_view(self, starter: Starter, public: Bool = False, w: Int = 1280) -> View:
+        """Option B Anchored Callout: the step's words, its figures, the SQL behind it and the way on, on a Board `w` wide.
+        The last step ends the tour: its main button is the story's link when it has one, else Explore."""
+        if not starter.has_tour():
             return VStack()
-        var idx = min(max(self.tour_step, 0), len(starter.steps) - 1)
+        var idx = self.step(starter)
+        var last = idx == len(starter.steps) - 1
+        var narrow = w < STORY_PHONE_W
         ref step = starter.steps[idx]
         var sql_text = self.step_sql(starter)
         var head_row = List[View]()
@@ -430,95 +379,35 @@ struct StarterPanel(Copyable, Movable):
             )
         var parts = List[View]()
         parts.append(HStack(head_row^, spacing=8).fill().align(CENTER))
-        parts.append(Text(step.headline, HEADLINE).tag("tour-headline"))
+        parts.append(Text(step.headline, TITLE).tag("tour-headline"))
+        if len(step.figures) > 0:
+            var figures = List[View]()
+            for f in step.figures:
+                figures.append(self.figure_view(f))
+            parts.append((VStack(figures^, spacing=10).align(STRETCH) if narrow else HStack(figures^, spacing=24).align(START)).fill().tag("tour-figures"))
         parts.append(Text(step.body, BODY).tag("tour-body"))
         if self.sql_open and sql_text != "":
             parts.append(Text(sql_text, CAPTION).tag("tour-sql"))
-        var actions = List[View]()
+
+        var ways = List[View]()  # (back, and on the last step the side roads)
         if idx > 0:
-            actions.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
-        actions.append(Spacer())
-        actions.append(Button(step.cta, self.msg_base + SP_NEXT, PROMINENT, icon="chevron-right").tag("tour-next"))
-        parts.append(HStack(actions^, spacing=8).fill().align(CENTER))
+            ways.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
+        if last:
+            ways.append(Button("Restart", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
+        ways.append(Spacer())
+        if last and public and starter.download_url != "":
+            ways.append(Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download").tag("tour-download"))
+        var on = List[View]()
+        var linked = last and starter.link_url != ""
+        on.append(Button(step.cta, self.msg_base + SP_NEXT, SUBTLE if linked else PROMINENT, icon="chevron-right").tag("tour-explore" if last else "tour-next"))
+        if linked:
+            on.append(Button(starter.link_label, self.msg_base + SP_LINK, PROMINENT, icon="play").tag("tour-link"))
+        if narrow and last:
+            parts.append(HStack(ways^, spacing=6).fill().align(CENTER))
+            on.insert(0, Spacer())
+            parts.append(HStack(on^, spacing=6).fill().align(CENTER))
+        else:
+            for v in on:
+                ways.append(v.copy())
+            parts.append(HStack(ways^, spacing=8).fill().align(CENTER))
         return Card(parts^, spacing=8).tag("tour-callout")
-
-    def conclusion_view(self, starter: Starter, stats: ConclusionStats, public: Bool = False, win_w: Int = 1280) -> View:
-        """Step 4 Conclusion Card rendered from `starter.conclusion` templates + live `stats`."""
-        if len(starter.steps) == 0:
-            return VStack()
-        ref spec = starter.conclusion
-        var sql_text = self.step_sql(starter)
-        var top_row = List[View]()
-        top_row.append(
-            Text("STEP " + String(len(starter.steps)) + " OF " + String(len(starter.steps)) + " · " + starter.steps[len(starter.steps) - 1].label.upper(), CAPTION)
-            .tone(TONE_ACCENT)
-            .tag("conclusion-eyebrow")
-        )
-        top_row.append(Spacer())
-        if sql_text != "":
-            top_row.append(
-                Button("Hide SQL" if self.sql_open else "Show SQL", self.msg_base + SP_SQL_TOGGLE, SUBTLE, icon="terminal")
-                .tag("tour-sql-toggle")
-            )
-        var headline = stats.fill(spec.headline, starter.hero)
-        var kpi1 = VStack(
-            Text(grouped(stats.c1) + " / " + grouped(stats.c0) + " (" + String(stats.pct) + "%)", HEADLINE).tone(TONE_WARN).tag("conclusion-kpi1"),
-            Text(stats.fill(spec.kpi1_label, starter.hero), CAPTION),
-            spacing=2,
-        ).align(START).grow()
-        var kpi2 = VStack(
-            Text(stats.fill(spec.kpi2_title, starter.hero), HEADLINE).tone(TONE_GOOD if stats.c2 == 0 else TONE_WARN).tag("conclusion-kpi2"),
-            Text(stats.fill(spec.kpi2_label, starter.hero), CAPTION),
-            spacing=2,
-        ).align(START).grow()
-        var kpi3_sub = stats.fill(spec.kpi3_public if public else spec.kpi3_native, starter.hero)
-        var kpi3_head = grouped(stats.total_rows) + " rows" + (" · " + grouped(stats.extra_rows) + " linked rows" if stats.extra_rows > 0 else String(""))
-        var kpi3 = VStack(
-            Text(kpi3_head, HEADLINE).tone(TONE_STRONG).tag("conclusion-kpi3"),
-            Text(kpi3_sub, CAPTION),
-            spacing=2,
-        ).align(START).grow()
-
-        var parts = List[View]()
-        parts.append(HStack(top_row^, spacing=8).fill().align(CENTER))
-        parts.append(Text(headline, HEADLINE).tag("conclusion-headline"))
-        if win_w < STORY_PHONE_W:
-            parts.append(VStack(kpi1^, kpi2^, kpi3^, spacing=8).fill().align(START).tag("conclusion-kpis"))
-        else:
-            parts.append(HStack(kpi1^, kpi2^, kpi3^, spacing=20).fill().align(STRETCH).tag("conclusion-kpis"))
-        if spec.body != "":
-            parts.append(Text(stats.fill(spec.body, starter.hero), CAPTION).tag("conclusion-body"))
-        if self.sql_open and sql_text != "":
-            parts.append(Text(sql_text, CAPTION).tag("tour-sql"))
-
-        var explore_lbl = starter.steps[len(starter.steps) - 1].cta if len(starter.steps) > 0 else String("Explore freely")
-        if win_w < STORY_PHONE_W:
-            var a1 = List[View]()
-            if len(starter.steps) > 1:
-                a1.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
-            a1.append(Button("Restart", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
-            a1.append(Spacer())
-            a1.append(Button(explore_lbl, self.msg_base + SP_EXPLORE, PROMINENT, icon="check").tag("tour-explore"))
-            parts.append(HStack(a1^, spacing=6).fill().align(CENTER))
-            if public and starter.download_url != "":
-                parts.append(
-                    HStack(
-                        Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download").tag("tour-download"),
-                        Spacer(),
-                        spacing=6,
-                    ).fill().align(CENTER)
-                )
-        else:
-            var actions = List[View]()
-            if len(starter.steps) > 1:
-                actions.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
-            actions.append(Button("Restart tour", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
-            actions.append(Spacer())
-            if public and starter.download_url != "":
-                actions.append(
-                    Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download")
-                    .tag("tour-download")
-                )
-            actions.append(Button(explore_lbl, self.msg_base + SP_EXPLORE, PROMINENT, icon="check").tag("tour-explore"))
-            parts.append(HStack(actions^, spacing=8).fill().align(CENTER))
-        return Card(parts^, spacing=8).tag("conclusion-card")

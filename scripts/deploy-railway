@@ -276,10 +276,7 @@ pause
 stage "Play the story against it"
 say "A headless browser plays the whole robot story there, as a visitor would (docs/goals/62/story.py)."
 TRUTH_ARG=()
-if [[ -n "${STORY_TRUTH:-}" ]]; then TRUTH_ARG=(--truth "$STORY_TRUTH")
-elif [[ "${OMX_STARTER_SRC:-}" == *small* || "${OMX_STARTER_URL:-}" == *small* ]] || grep -q 'small' "$DEPLOY/Dockerfile" 2>/dev/null; then
-  TRUTH_ARG=(--truth sample)
-fi
+if [[ -n "${STORY_TRUTH:-}" ]]; then TRUTH_ARG=(--truth "$STORY_TRUTH"); fi
 pixi run python docs/goals/62/story.py --url "${RAILWAY_URL%/}/" --out build/g62/railway-visitor --no-pack "${TRUTH_ARG[@]}" \
   | grep -E "^### BEAT|^RESULT" || warn "the story didn't pass there: build/g62/railway-visitor/results.json"
 pause

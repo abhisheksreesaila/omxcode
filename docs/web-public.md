@@ -33,7 +33,10 @@ its session (a beacon to `/bye`).
 plays its set-up. Its tables are read once per process (`mojoui.csvio.share_file` from `App.init_shared`) and every
 visitor reads the same columns: each further tab that plays the whole robot story adds 25–40 MB, not 2.5 GB.
 `scripts/starter.py --from <goal 47's full set> --to build/starter/robot` makes the robot starter (1.15 GB: the
-tables, the paper and all 3,546 clips re-encoded to 480 px).
+tables, the paper and all 3,546 clips re-encoded to 480 px). With `--lean` it makes the web copy's (45 MB): every run and
+every gripper event, so the story's answers are the full set's, with the 15 Hz log and the clips of 43 runs. A sample
+of the runs won't do: one weighted towards failures turned the release-height answer around. The tour's words and
+figures come from the same SQL the tour runs, checked when the starter is made.
 
 ## Run it
 

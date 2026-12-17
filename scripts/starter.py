@@ -1,15 +1,15 @@
 """The robot starter: goal 47's DROID set made ready for the hosted copy (goal 62). omxplorer's Start screen offers it
 when OMX_STARTER names its folder; the web host loads its tables once per process and every visitor reads them.
 
-    pixi run python scripts/starter.py --from build/g47/full --to build/starter/robot [--clips all|story] [--width 480]
+    pixi run python scripts/starter.py --from build/g47/full --to build/starter/robot [--clips all|story] [--width 480] [--lean]
 
 The folder holds: fleet.csv and telemetry.parquet (copied as they are), limits.csv, paper/, ATTRIBUTION.txt, clips/ (each
 re-encoded to the width the page shows: H.264, 15 fps as recorded, every frame kept, no sound) and story.json, which
 tells omxplorer what the starter is: its sheet, its table cards, its documents, its links, the run it opens on, and the
 story's questions in words with their SQL (from scripts/scenario.py's ROBOT_* constants, the ones goal 47's scenario
 asks). Every file is made read-only. Run again, it checks what it made (sizes against manifest.json) and only makes
-what is missing; --clips story keeps only the story's clips (the picked failures and the regrasped ones), for a small
-volume."""
+what is missing; --clips story keeps only the story's clips (the picked failures and the regrasped ones); --lean makes the
+small set app.omxlabs.tech serves."""
 
 import argparse
 import csv
@@ -24,22 +24,60 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from scenario import ROBOT_LINKS, ROBOT_Q1, ROBOT_SQL1, ROBOT_Q2, ROBOT_SQL2, ROBOT_SQL3, ROBOT_PICKED  # noqa: E402
+from scenario import ROBOT_LINKS, ROBOT_Q1, ROBOT_SQL1, ROBOT_SQL3, ROBOT_PICKED  # noqa: E402
 
 CREDIT = "Robot runs: DROID (Khazatsky et al., 2024), CC-BY-4.0"
 
 
-def story(fleet_rows):
+# The pitch deck's two fleet questions (omxlabs.tech/omxplorer/deck.pdf, slide 6)
+# (no WITH: the public copy refuses it, mojoui.tablejobs.public_refusal)
+RELEASE_SQL = (
+    "SELECT CASE WHEN h > 0.6 THEN 'above 60 cm' ELSE '60 cm or below' END AS let_go, COUNT(*) AS runs, "
+    "SUM(CASE WHEN outcome = 'failure' THEN 1 ELSE 0 END) AS failures, "
+    "100.0 * SUM(CASE WHEN outcome = 'failure' THEN 1 ELSE 0 END) / COUNT(*) AS failure_pct "
+    "FROM (SELECT fleet.episode AS ep, fleet.outcome AS outcome, MAX(telemetry.pos_z) AS h FROM fleet "
+    "JOIN telemetry ON fleet.episode = telemetry.episode WHERE telemetry.gripper_event = 'open' GROUP BY fleet.episode, fleet.outcome) AS r "
+    "GROUP BY CASE WHEN h > 0.6 THEN 'above 60 cm' ELSE '60 cm or below' END ORDER BY let_go"
+)
+_LAST = "(SELECT MAX(date) FROM fleet WHERE lab = 'TRI' AND outcome = 'failure')"
+TRI_SQL = (
+    f"SELECT CASE WHEN date <= {_LAST} THEN 'up to last failure' ELSE 'after it' END AS period, MIN(date) AS first_run, MAX(date) AS last_run, "
+    "COUNT(*) AS runs, SUM(CASE WHEN outcome = 'failure' THEN 1 ELSE 0 END) AS failures FROM fleet WHERE lab = 'TRI' "
+    f"GROUP BY CASE WHEN date <= {_LAST} THEN 'up to last failure' ELSE 'after it' END ORDER BY first_run"
+)
+
+
+def findings(folder):
+    """The story's numbers, asked of the folder's own tables with the SQL the app runs (so the words and the answer
+    cards can't disagree): the two release-height rows, the two TRI rows, and (runs, runs with a video)."""
+    import duckdb
+    c = duckdb.connect()
+    c.execute(f"CREATE VIEW fleet AS SELECT * FROM '{folder}/fleet.csv'")
+    c.execute(f"CREATE VIEW telemetry AS SELECT * FROM '{folder}/telemetry.parquet'")
+    low, high = c.execute(RELEASE_SQL).fetchall()
+    before, after = c.execute(TRI_SQL).fetchall()
+    assert float(high[3]) <= float(low[3]) and after[4] == 0, f"the story's words no longer fit the data: {low} {high} {before} {after}"
+    return low, high, before, after, c.execute("SELECT COUNT(*), SUM(CASE WHEN clip <> '' THEN 1 ELSE 0 END) FROM fleet").fetchone()
+
+
+def story(folder):
+    """The pitch deck as a four-step tour: the failed run (slide 2), the release (slide 5), every run (slide 6), one
+    set of controls for people and agents (slides 7 and 8)."""
+    low, high, before, after, (runs, filmed) = findings(folder)
+    stopped = f"{before[2]:%B} {before[2].day}, {before[2].year}"
+    slice_link = ["episode_telemetry.t ~ episode.t +0"]
     return {
-        "title": "Why did the robot drop it?",
+        "title": "How do we learn from a failed robot run?",
         "start": "Start the robot story",
-        "lead": f"{fleet_rows:,} robot runs from DROID, with their telemetry and video linked",
+        "lead": f"{runs:,} robot runs from DROID with their gripper events, {filmed:,} of them with video beside their 15 Hz sensor log",
         "credit": CREDIT,
         "license": "CC-BY-4.0",
         "source": "https://droid-dataset.github.io",
-        "public_note": "CPU sample · {rows} runs",
-        "download_url": "https://omxlabs.tech/#download",
-        "download_label": "Download GPU app (all 63,344 runs)",
+        "public_note": f"{{rows}} runs, {filmed:,} with video · shared CPU",
+        "download_url": "https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app",
+        "download_label": "Download for Linux",
+        "link_url": "https://omxlabs.tech/omxplorer/deck.html#/agent",
+        "link_label": "Watch Claude repeat the test",
         "sheet": "fleet.csv",
         "tables": ["telemetry.parquet"],
         "documents": "paper",
@@ -47,69 +85,67 @@ def story(fleet_rows):
         "hero": "F00118",
         "steps": [
             {
-                "label": "Inspect failed run",
-                "headline": "Run F00118 failed — video & 15 Hz sensors linked",
-                "body": "F00118 tried to place a peach shirt and two yellow towels into a brown box and dropped it. Its camera clip and 244 sensor rows share one cursor — click any row or freeze at the drop.",
-                "cta": "Freeze at the drop (12.73 s)",
-                "question": "episode_telemetry",
-                "seek": -1.0,
-                "links": ["episode_telemetry.t ~ episode.t +0"],
+                "label": "The failed run",
+                "headline": "The shirt caught on the rim. Why?",
+                "body": "Did the shirt slip out of the gripper? Did the gripper open too soon? Was the hand too high when it let go? "
+                "The video shows what happened. The 244 sensor readings beside it, matched by run ID and time, can tell us why.",
+                "cta": "Find the moment it let go",
+                "questions": ["episode_telemetry"],
+                "links": slice_link,
                 "focus": ["episode", "episode_telemetry"],
             },
             {
-                "label": "The drop (12.73 s)",
-                "headline": "Row 192 at 12.73 s: gripper opens high above the box",
-                "body": "At t = 12.73 s (row 192), gripper begins opening from 0.974 -> 0.965 -> 0.912 -> 0.070 while pos_z = 0.629 m stays high above the box rim. Click any row to jump the video — now let's check the whole fleet.",
-                "cta": f"Widen to {fleet_rows:,}-run fleet",
-                "question": "episode_telemetry",
-                "seek": 12.735,
-                "links": ["episode_telemetry.t ~ episode.t +0"],
+                "label": "The release",
+                "headline": "At 13.53 s the gripper opens, with the hand at 62 cm",
+                "body": "The run ID picks the readings and the timestamp picks the frame. Drag the slider or click a row and the other follows. "
+                "Now we have a hunch to test: robots that let go higher up fail more often.",
+                "cta": f"Test it on {runs:,} runs",
+                "questions": ["episode_telemetry"],
+                "seek": 13.535,
+                "links": slice_link,
                 "focus": ["episode", "episode_telemetry"],
             },
             {
-                "label": "Widen to fleet",
-                "headline": f"Is F00118 a fluke — or across {fleet_rows:,} runs?",
-                "body": f"F00118 is one row inside {fleet_rows:,} real DROID runs with linked 15 Hz sensor logs. Instead of exporting to a Python notebook, let's run live SQL across the whole fleet right here.",
-                "cta": "Run fleet SQL",
-                "question": "",
-                "seek": -1.0,
-                "links": [],
-                "focus": ["fleet"],
+                "label": "Every run",
+                "headline": "Higher releases didn't fail more often",
+                "body": f"We tested the hunch on the {low[1] + high[1]:,} runs with a recorded opening. In separate tools that takes a viewer, two exports "
+                f"and a Python script. Here it's one query. A second query raised a new question. TRI's recorded failures stop after {stopped}. "
+                "Did performance change, or did different runs make it into the dataset?",
+                "cta": "See how an agent does this",
+                "questions": ["release_height", "tri_failures"],
+                "figures": [
+                    {"title": f"{low[3]:.1f}%", "label": f"failed when the hand opened at or below 60 cm: {low[2]:,} of {low[1]:,} runs", "bar": round(float(low[3]) * 5)},
+                    {"title": f"{high[3]:.1f}%", "label": f"failed when it opened above 60 cm: {high[2]:,} of {high[1]:,} runs", "bar": round(float(high[3]) * 5)},
+                    {"title": f"{before[4]:,} to {after[4]:,}", "label": f"TRI's recorded failures: {before[3]:,} runs through {stopped}, then {after[3]:,} runs after it"},
+                ],
+                "focus": ["release_height", "tri_failures"],
             },
             {
-                "label": "Fleet conclusion",
-                "headline": "Grip loss across the fleet",
-                "body": "Computed live from the loaded fleet table.",
+                "label": "Agent-native",
+                "headline": "What does it truly mean to be agent native?",
+                "body": "Most apps give agents a separate command line. Add a button to the app and the command line falls behind. "
+                "Here, one action serves both: the moment a control exists, an agent can call it as a tool.",
                 "cta": "Explore freely",
-                "question": "grip_failures",
-                "seek": -1.0,
-                "links": ["grip_failures.clip = episode.file"],
-                "focus": ["grip_failures"],
+                "questions": ["episode_telemetry"],
+                "seek": 13.535,
+                "links": slice_link,
+                "figures": [
+                    {"title": "seek", "label": "You drag the slider. The agent calls seek."},
+                    {"title": "run-query", "label": "You run a query. The agent calls run-query."},
+                    {"title": "link", "label": "You link two tables. The agent calls link."},
+                ],
+                "focus": ["episode", "episode_telemetry"],
             },
         ],
-        "conclusion": {
-            "sql": "SELECT SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) AS failed_runs, SUM(CASE WHEN success = 0 AND (missed_grasp > 0 OR regrasps > 0 OR slipped > 0) THEN 1 ELSE 0 END) AS grip_loss_runs, SUM(CASE WHEN peak_speed > 2.175 THEN 1 ELSE 0 END) AS over_speed_limit, MAX(peak_speed) AS max_peak_speed FROM fleet",
-            "headline": "Grip loss shows up in {c1} of {c0} failed runs ({pct}%)",
-            "kpi1_label": "failed runs with missed grasp, regrasp, or slip",
-            "kpi2_title": "{c2} violations (max {c3} rad/s)",
-            "kpi2_label": "runs over Franka's 2.175 rad/s joint speed limit",
-            "kpi3_public": "CPU sample loaded (63,344 runs on desktop)",
-            "kpi3_native": "loaded dataset queried live",
-            "body": "Live SQL over {rows} loaded runs: {c1} of {c0} failures ({pct}%) record grip loss (including {hero}), while {c2} runs exceed the 2.175 rad/s speed limit.",
-        },
         "questions": [
-            {"name": "regrasped", "question": ROBOT_Q1, "sql": ROBOT_SQL1},
-            {"name": "fastest", "question": ROBOT_Q2, "sql": ROBOT_SQL2},
+            {"name": "release_height", "question": "do robots that let go above 60 cm fail more often?", "sql": RELEASE_SQL},
+            {"name": "tri_failures", "question": "when did TRI's recorded failures stop?", "sql": TRI_SQL},
             {"name": "picked", "question": "the featured drop and the two failures beside it on its bench (Export pack them)", "sql": ROBOT_SQL3},
+            {"name": "regrasped", "question": ROBOT_Q1, "sql": ROBOT_SQL1},
             {
                 "name": "episode_telemetry",
-                "question": "F00118's 244 sensor rows ordered by time with gripper & wrist height",
+                "question": "F00118's 244 sensor readings in order, with the gripper and the hand's height",
                 "sql": "SELECT t, gripper, gripper_event, pos_z, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t",
-            },
-            {
-                "name": "grip_failures",
-                "question": "failed runs with a missed grasp, regrasp, or slip across the loaded fleet",
-                "sql": "SELECT episode, lab, task, grasps, missed_grasp, regrasps, slipped, peak_speed, clip FROM fleet WHERE success = 0 AND (missed_grasp > 0 OR regrasps > 0 OR slipped > 0) ORDER BY episode",
             },
         ],
     }
@@ -137,54 +173,41 @@ def copy(src, dst):
     return True
 
 
-def sample(src, dst, runs):
-    """The hosted copy's small set (owner, 2026-12-04: a few thousand runs show the idea; a shared CPU lags on 63,344): every
-    run the story names (the featured drop and its bench, the regrasped failures with clips, the runs near the speed limit),
-    then a fixed sample (seed 47) of the rest, the same share from each lab; telemetry keeps only those runs' rows. Returns
-    True when it wrote the files (once: a second run with the same --runs finds them)."""
-    import random
+def lean(src, dst, shipped):
+    """The hosted copy's tables: every run and every gripper event, so the story's two queries answer exactly as they do on
+    the full set, but the 15 Hz logs of only the runs whose clips ship (`shipped`). (The 5,000-run sample before it was
+    weighted towards failures, so it answered the release-height question the other way round from the full set.) A run
+    whose clip doesn't ship names none."""
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
-    mark = dst / ".runs"
-    if mark.exists() and mark.read_text() == str(runs) and (dst / "fleet.csv").exists() and (dst / "telemetry.parquet").exists():
-        return False
     with open(src / "fleet.csv", newline="") as f:
         reader = csv.DictReader(f)
         fields, rows = reader.fieldnames, list(reader)
-    truth = json.loads((src / "truth.json").read_text())
-    tel = pq.read_table(src / "telemetry.parquet")
-    fast = set(pc.unique(pc.filter(tel["episode"], pc.greater(tel["speed"], 1.5225))).to_pylist())
-    must = set(ROBOT_PICKED) | {truth["hero"]} | set(truth.get("regrasped_failures", [])[:200]) | fast
-    keep = {r["episode"] for r in rows if r["episode"] in must}
-    rest = [r for r in rows if r["episode"] not in keep]
-    random.Random(47).shuffle(rest)
-    want = max(0, runs - len(keep))
-    by_lab = {}
-    for r in rest:
-        by_lab.setdefault(r["lab"], []).append(r)
-    for lab, rs in by_lab.items():  # each lab keeps its share of the rest, so the pivot by lab reads like the full set
-        keep |= {r["episode"] for r in rs[: round(want * len(rs) / max(1, len(rest)))]}
-    for r in rest:  # rounding leaves a few short (or over): top up to exactly runs from the same shuffled order
-        if len(keep) >= runs:
-            break
-        keep.add(r["episode"])
+    logged = [r["episode"] for r in rows if r["clip"] in shipped]
+    for r in rows:
+        if r["clip"] not in shipped:
+            r["clip"], r["video"] = "", "0"
     for d in ("fleet.csv", "telemetry.parquet"):
         if (dst / d).exists():
             (dst / d).chmod(0o644)
     with open(dst / "fleet.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
-        w.writerows(r for r in rows if r["episode"] in keep)
-    pq.write_table(tel.filter(pc.is_in(tel["episode"], value_set=pa_array(sorted(keep)))), dst / "telemetry.parquet", compression="zstd")
+        w.writerows(rows)
+    tel = pq.read_table(src / "telemetry.parquet")
+    import pyarrow as pa
+    keep = pc.or_(pc.not_equal(pc.fill_null(tel["gripper_event"], ""), ""), pc.is_in(tel["episode"], value_set=pa.array(logged, pa.string())))
+    pq.write_table(tel.filter(keep), dst / "telemetry.parquet", compression="zstd")
     for d in ("fleet.csv", "telemetry.parquet"):
         (dst / d).chmod(0o444)
-    mark.write_text(str(runs))
-    return True
 
 
-def pa_array(values):
-    import pyarrow as pa
-    return pa.array(values, pa.string())
+def write_story(folder):
+    f = folder / "story.json"
+    if f.exists():
+        f.chmod(0o644)
+    f.write_text(json.dumps(story(folder), indent=1) + "\n")
+    f.chmod(0o444)
 
 
 def main():
@@ -193,25 +216,12 @@ def main():
     ap.add_argument("--to", dest="dst", default="")
     ap.add_argument("--clips", choices=["all", "story"], default="all")
     ap.add_argument("--width", type=int, default=480)
-    ap.add_argument("--runs", type=int, default=0, help="keep this many runs (0: all): the story's runs, then a fixed sample across labs")
-    ap.add_argument("--story-only", dest="story_only", default="", help="refresh only story.json in an existing starter dir from its fleet.csv")
-    ap.add_argument("--story-rows", dest="story_rows", type=int, default=0, help="with --story-out, write story.json for this many runs")
-    ap.add_argument("--story-out", dest="story_out", default="", help="write standalone story.json to this file")
+    ap.add_argument("--lean", action="store_true", help="the hosted copy's small set: every run and gripper event, the story's clips and only their 15 Hz logs")
+    ap.add_argument("--story-only", dest="story_only", default="", help="refresh only story.json in an existing starter folder, from its tables")
     a = ap.parse_args()
     if a.story_only:
-        d = Path(a.story_only)
-        n = sum(1 for _ in csv.DictReader(open(d / "fleet.csv")))
-        sf = d / "story.json"
-        if sf.exists():
-            sf.chmod(0o644)
-        sf.write_text(json.dumps(story(n), indent=1) + "\n")
-        sf.chmod(0o444)
-        print(f"story.json refreshed in {d} ({n:,} runs)")
-        return
-    if a.story_out:
-        assert a.story_rows > 0, "--story-out requires --story-rows"
-        Path(a.story_out).write_text(json.dumps(story(a.story_rows), indent=1) + "\n")
-        print(f"story.json written to {a.story_out} ({a.story_rows:,} runs)")
+        write_story(Path(a.story_only))
+        print(f"story.json refreshed in {a.story_only}")
         return
     assert a.src and a.dst, "--from and --to are required"
     src, dst = Path(a.src).resolve(), Path(a.dst)
@@ -220,14 +230,12 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
         d.chmod(0o755)
     made = [f for f in ("limits.csv", "ATTRIBUTION.txt") if copy(src / f, dst / f)]
-    if a.runs:
-        made += ["fleet.csv", "telemetry.parquet"] if sample(src, dst, a.runs) else []
-    else:
+    if not a.lean:
         made += [f for f in ("fleet.csv", "telemetry.parquet") if copy(src / f, dst / f)]
     made += [f"paper/{p.name}" for p in sorted((src / "paper").glob("*.pdf")) if copy(p, dst / "paper" / p.name)]
-    rows = list(csv.DictReader(open(dst / "fleet.csv")))
+    rows = list(csv.DictReader(open(src / "fleet.csv")))
     wanted = sorted({r["clip"] for r in rows if r["clip"]})
-    if a.clips == "story":
+    if a.lean or a.clips == "story":
         truth = json.loads((src / "truth.json").read_text())
         keep = set(ROBOT_PICKED) | set(truth.get("regrasped_failures", [])[:200]) | {truth["hero"]}
         wanted = [c for c in wanted if Path(c).stem in keep]
@@ -236,10 +244,11 @@ def main():
     with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) // 2)) as ex:
         problems = [p for p in ex.map(lambda c: encode(src / c, dst / c, a.width), todo) if p]
     have = sorted(str(p.relative_to(dst)) for p in (dst / "clips").glob("*.mp4"))
-    (dst / "story.json").chmod(0o644) if (dst / "story.json").exists() else None
-    (dst / "story.json").write_text(json.dumps(story(len(rows)), indent=1) + "\n")
-    (dst / "story.json").chmod(0o444)
-    manifest = {"from": str(src), "clips": a.clips, "width": a.width, "files": {}}
+    if a.lean:
+        lean(src, dst, set(have))
+        made += ["fleet.csv", "telemetry.parquet"]
+    write_story(dst)
+    manifest = {"from": str(src), "clips": "story" if a.lean else a.clips, "width": a.width, "files": {}}
     for p in sorted(dst.rglob("*")):
         if p.is_file() and p.name != "manifest.json" and not p.name.startswith("."):
             manifest["files"][str(p.relative_to(dst))] = p.stat().st_size

@@ -58,6 +58,7 @@ def main() raises:
     assert_equal(play_kind("", "video"), PLAY_NONE)  # (an empty cell stays plain)
     assert_equal(play_kind("   ", "video"), PLAY_NONE)
     assert_equal(play_kind("clips/F00118.mp4", ""), PLAY_NONE)  # (a column that plays nowhere: plain text)
+    assert_equal(play_kind("droid-paper.pdf", "paper"), PLAY_NONE)  # (a document opens, it doesn't play: every robot run names one)
     print("kind: ok")
     assert_equal(play_tip("clip", "video"), "clip plays in video: click a cell to play it")
     print("tip: ok")

@@ -55,13 +55,15 @@ comptime AUDIO_TYPES = ".wav,.mp3,.m4a,.flac,.ogg,.opus,.aac"
 
 def play_kind(text: String, card: String) -> Int:
     """How a cell draws (goal 78 M3): in a column that plays in card `card` (a key link onto that card's file; "" none), a
-    non-empty value is a link: PLAY_AUDIO for an audio file's path, else PLAY_VIDEO; an empty one stays plain (PLAY_NONE)."""
+    non-empty value is a link: PLAY_AUDIO for an audio file's path, else PLAY_VIDEO; an empty one and a document stay plain (PLAY_NONE)."""
     var t = String(text.strip())
     if card == "" or t == "":
         return PLAY_NONE
     var dot = t.rfind(".")
     if dot > 0:
         var ext = String(t[byte=dot:]).lower()
+        if ext == ".pdf":
+            return PLAY_NONE
         for a in AUDIO_TYPES.split(","):
             if ext == String(a):
                 return PLAY_AUDIO
