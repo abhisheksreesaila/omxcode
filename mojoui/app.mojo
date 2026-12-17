@@ -8,10 +8,11 @@ from mojoui.canvas import Surface
 from mojoui.scene import Scene
 from mojoui.theme import Theme
 from mojoui.http import Request
-from mojoui.effects import Every, Timer, InFlight, start, Backend, POLL_US
+from mojoui.effects import Every, Timer, Wake, InFlight, start, Backend, POLL_US
 from mojoui.webcomponent import Command, is_event_name, is_widget_tag
 from mojoui.systemask import SystemAsk, ASK_LOCATE
 from mojoui.location import Fix, test_fix
+from mojoui.actions import Actions
 from mojoui.json import Json, json_string
 from mojoui.embed import is_web_url
 from mojoui.clock import now_ns
@@ -218,6 +219,14 @@ trait App(Movable, Deinitable):
         return False
 
     @staticmethod
+    def command_line(args: List[String]) -> Int:
+        """The app run as a command, before any window or toolkit starts (goal 102): `args` are the process's words, its
+        own name first. An exit code (0 or more) ends the process with it: `pnote --mcp` serves MCP over stdio,
+        `pnote do <tool> …` performs one action (mojoui.mcp, mojoui.actioncli). -1 (the default): not a command, open
+        the window."""
+        return -1
+
+    @staticmethod
     def one_instance() -> String:
         """A name for an app that runs as one instance (letters and digits; "keeper"): launching it again hands over
         to the running one, which opens its window, and the new process exits before it builds anything (no App, no
@@ -250,6 +259,13 @@ trait App(Movable, Deinitable):
         later. The event says only "a job ended": update() polls its jobs as it would on a frame. The default: 0."""
         return 0
 
+    def actions(self) -> Actions:
+        """(goal 101) The app's actions (mojoui.actions), declared once: what Siri, Shortcuts and Spotlight, the Mac's Services
+        menu, its Dock menu and a Spotlight result (and next an MCP server and a command line) may ask it to do. Their calls
+        reach update() on App.jobs_message: take them with mojoui.actiondesk.take_calls and answer each. Hosts ask for it when
+        a call comes (build it cheaply). The default: none."""
+        return Actions()
+
     def input_lines(self) -> Int:
         """A message for the lines another program writes to this one's standard input (0: stdin isn't read). Desktop
         hosts (GTK) watch stdin on their main loop: each whole line reaches update() as Event(message, text=line),
@@ -266,6 +282,12 @@ trait App(Movable, Deinitable):
         """The timers the app wants now: Every(ms, msg) sends a `msg` event every `ms` milliseconds (number = the tick's
         count), from the first poll after it appears until the app stops listing it. Asked after every update()."""
         return List[Every]()
+
+    def wakes(self) -> List[Wake]:
+        """(goal 101 review 4) Deadlines the app wants now: Wake(at_ns, msg) sends `msg` once when mojoui.clock.now_ns() reaches
+        at_ns. Matched by msg: a moved deadline moves the wake (no poll until it's due), the same one listed again is ignored,
+        one delivered isn't delivered again. Asked after every update(). The default: none."""
+        return List[Wake]()
 
     def commands(mut self) -> List[Command]:
         """The widget commands asked for since the runtime last looked (after every update()): keep a
@@ -341,6 +363,8 @@ struct Runtime[A: App](Movable):
     var inflight: List[InFlight]  # HTTP requests out on their workers
     var undeliverable: List[Event]  # replies made without sending (an app with HTTP = False), handed over at the next poll
     var timers: List[Timer]
+    var wake_list: List[Wake]  # (App.wakes) the deadlines armed now
+    var woke: List[Wake]  # the last deadline delivered, per msg (not delivered twice)
     var commands_out: List[Command]  # widget commands for the host to take (take_commands)
     var opens_out: List[String]  # pages for the host to open in the browser (take_opens)
     var asks_out: List[SystemAsk]  # (goal 82) system dialogs for the host to open (take_asks)
@@ -365,6 +389,8 @@ struct Runtime[A: App](Movable):
         self.inflight = List[InFlight]()
         self.undeliverable = List[Event]()
         self.timers = List[Timer]()
+        self.wake_list = List[Wake]()
+        self.woke = List[Wake]()
         self.commands_out = List[Command]()
         self.opens_out = List[String]()
         self.asks_out = List[SystemAsk]()
@@ -438,6 +464,26 @@ struct Runtime[A: App](Movable):
             if not kept:
                 next.append(Timer(w.ms, w.msg))
         self.timers = next^
+        # (deadlines: matched by msg alone; nothing to start, so nothing is polled until due. A delivered deadline is spent only
+        # while the app goes on listing that msg at that same time: unlisted, or listed at another time, it is free again, so
+        # the same time listed later fires (goal 101 review 5, D-8992))
+        var listed = self.app.wakes()
+        var spent = List[Wake]()
+        for d in self.woke:
+            for w in listed:
+                if w.msg == d.msg and w.at_ns == d.at_ns:
+                    spent.append(d.copy())
+                    break
+        self.woke = spent^
+        var armed = List[Wake]()
+        for w in listed:
+            var done = False
+            for d in self.woke:
+                if d.msg == w.msg and d.at_ns == w.at_ns:
+                    done = True
+            if not done:
+                armed.append(w.copy())
+        self.wake_list = armed^
         self._collect_asks()
         for url in self.app.opens():
             if is_web_url(url):
@@ -582,7 +628,7 @@ struct Runtime[A: App](Movable):
 
     def busy(self) -> Bool:
         """Requests are out or timers run: the host should keep polling (wake_in)."""
-        return len(self.inflight) > 0 or len(self.undeliverable) > 0 or len(self.timers) > 0
+        return len(self.inflight) > 0 or len(self.undeliverable) > 0 or len(self.timers) > 0 or len(self.wake_list) > 0
 
     def wake_in(self, now_us: Int) -> Int:
         """Microseconds until the host should poll() again; -1: nothing to wait for (until the next event)."""
@@ -596,7 +642,42 @@ struct Runtime[A: App](Movable):
                 return 0
             var w = max(t.due_us() - now_us, 0)
             best = w if best < 0 else min(best, w)
+        var wk = self.wake_wait_us()
+        if wk >= 0:
+            best = wk if best < 0 else min(best, wk)
         return best
+
+    def wake_wait_us(self, now: Int = -1) -> Int:
+        """Microseconds until the next App.wakes deadline (-1: none), on mojoui.clock's own clock (`now`: a reading already
+        taken), rounded up: a deadline 1–999 ns away is 1 µs, never an early poll (review 5)."""
+        var best = -1
+        if len(self.wake_list) == 0:
+            return best
+        var t = now if now >= 0 else now_ns()
+        for w in self.wake_list:
+            var us = (max(w.at_ns - t, 0) + 999) // 1000
+            best = us if best < 0 else min(best, us)
+        return best
+
+    def wake_and_timer_in(self, now_us: Int) -> Tuple[Int, Int]:
+        """(wake_in, timer_wake_in) from one reading of the clock, so a host can tell whether the next wake is a timer's
+        (GTK's priority) without the two disagreeing by the microseconds between two readings (review 5)."""
+        var t = now_ns()
+        var wk = self.wake_wait_us(t)
+        var best = -1
+        var timer = -1
+        if len(self.undeliverable) > 0:
+            best = 0
+        elif len(self.inflight) > 0:
+            best = POLL_US
+        for tm in self.timers:
+            var w = 0 if tm.start_us < 0 else max(tm.due_us() - now_us, 0)
+            timer = w if timer < 0 else min(timer, w)
+        if wk >= 0:
+            timer = wk if timer < 0 else min(timer, wk)
+        if timer >= 0 and best != 0:
+            best = timer if best < 0 else min(best, timer)
+        return (best, timer)
 
     def timer_wake_in(self, now_us: Int) -> Int:
         """Like wake_in, for the timers alone (-1: none): hosts give a timer's poll a higher priority than the
@@ -605,6 +686,9 @@ struct Runtime[A: App](Movable):
         for t in self.timers:
             var w = 0 if t.start_us < 0 else max(t.due_us() - now_us, 0)
             best = w if best < 0 else min(best, w)
+        var wk = self.wake_wait_us()
+        if wk >= 0:
+            best = wk if best < 0 else min(best, wk)
         return best
 
     def poll(mut self, now_us: Int) -> Diff:
@@ -654,10 +738,36 @@ struct Runtime[A: App](Movable):
             if t.start_us >= 0 and now_us >= t.due_us():
                 t.count = (now_us - t.start_us) // (t.ms * 1000)  # (a host that slept past several ticks: one event, the count jumps)
                 due.append((t.msg, t.count))
+        var now_w = now_ns()
+        var due_w = List[Wake]()
+        for w in self.wake_list:
+            if now_w >= w.at_ns:
+                due_w.append(w.copy())
         var before = self.changes
         var only_timers = not changed
         for d in due:
             self._update(Event(d[0], "", d[1]))
+            self.take_effects()
+            changed = True
+        for w in due_w:  # (each deadline once: remembered so the app listing it again doesn't deliver it again)
+            var still = False  # (review 5, D-8994: an update earlier in this poll may have moved or withdrawn it)
+            for x in self.wake_list:
+                if x.msg == w.msg and x.at_ns == w.at_ns:
+                    still = True
+            if not still:
+                continue
+            var kept = List[Wake]()
+            for d in self.woke:
+                if d.msg != w.msg:
+                    kept.append(d.copy())
+            kept.append(w.copy())
+            self.woke = kept^
+            var rest = List[Wake]()
+            for x in self.wake_list:
+                if x.msg != w.msg or x.at_ns != w.at_ns:
+                    rest.append(x.copy())
+            self.wake_list = rest^
+            self._update(Event(w.msg, "", 1))
             self.take_effects()
             changed = True
         if not changed:

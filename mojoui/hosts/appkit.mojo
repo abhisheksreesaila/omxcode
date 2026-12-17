@@ -18,7 +18,7 @@ from mojoui.view import FIELD_SECRET, IME_COMMIT, IME_PREEDIT, PASTE, HOVER
 from mojoui.view import PASTE_FILE
 from mojoui import libc
 from mojoui.systemask import SystemAsk, ASK_PICK, ASK_SAVE, ASK_PRINT, ASK_SHARE, ASK_FULLSCREEN, ASK_LOCATE, ASK_OPEN_URL, ASK_COPY, ASK_NOTIFY, ASK_UNNOTIFY, maps_link
-from mojoui.shared import put_shared, get_shared, ensure_shared
+from mojoui.shared import put_shared, get_shared, ensure_shared, arguments, exit_with
 
 comptime SLOT_MAC_FONTS = 250  # (D-10717) mojoui.shared slot: look_font's fonts made so far, an NSMutableDictionary (0: none yet)
 comptime SLOT_MAC_IME = 238  # (D-7979) mojoui.shared slot: 1 when the canvas class is an NSTextInputClient (bridge/mac_ime.m)
@@ -61,6 +61,7 @@ from mojoui.hosts.appkit_webview import (
 from mojoui.hosts.gtk_webview import Inbound, IN_EVENT, IN_REPLY, theme_message
 from mojoui.webcomponent import is_widget_tag
 from mojoui.json import json_string
+from mojoui.actions import post_action, action_reply
 from mojoui.macactivity import InputActivity
 from mojoui.hosts.framewatch import FrameWatch
 from mojoui.hosts.objc import (
@@ -2995,11 +2996,12 @@ struct AppKitHost[A: App](Movable):
         self.pinned = keep^
 
     def copy_if_asked(mut self):
-        """A Clipboard view whose version moved on: its text goes on the general pasteboard as plain text."""
+        """A Clipboard view whose version moved on: its text goes on the general pasteboard as plain text (in test mode the
+        private one paste_board() reads, so a test never replaces what the person copied: goal 102, D-12008)."""
         for ref n in self.rt.shown.nodes:
             if n.kind == CLIPBOARD and n.value > 0 and n.value != self.clip_version:
                 self.clip_version = n.value
-                var board = msg(cls("NSPasteboard"), "generalPasteboard")
+                var board = paste_board()
                 _ = msg(board, "clearContents")
                 _ = msg(board, "setString:forType:", ns_string(n.text), ns_string("public.utf8-plain-text"))
 
@@ -3116,7 +3118,9 @@ struct AppKitHost[A: App](Movable):
                 elif kind == FIELD:
                     if from_ns(msg(w, "stringValue")) != p.text:  # don't fight the typist
                         _ = msg(w, "setStringValue:", ns_string(p.text))
-                else:  # buttons and checkboxes (a drawn button's title keeps its type and ink)
+                elif kind == BUTTON or kind == TOGGLE or (w != 0 and msg[Int8](w, "respondsToSelector:", sel("setTitle:")) != 0):  # buttons and
+                    # checkboxes (a drawn button's title keeps its type and ink); any other view with a title. A kind with none (a
+                    # Clipboard's words, a Route's path) takes nothing here: setTitle: on it raised and unwound apply() (goal 102, D-12009)
                     var had = msg(w, "attributedTitle") if kind == BUTTON else 0
                     if had != 0 and msg(had, "length") > 0:
                         var attrs = msg(had, "attributesAtIndex:effectiveRange:", msg(had, "length") - 1, 0)  # (its words' own, not an icon gap's joiner, D-561)
@@ -6923,6 +6927,38 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].report.note("TEST: no button " + rest)
             return
         host[].send(i, False, "", 0, host_addr)
+    elif verb == "act":  # act:name {json}: an action call posted as the host's own ways in post one (goal 101, mojoui.actions), then App.jobs_message
+        var nr = split_at(rest, " ")
+        var id = post_action(nr[0], nr[1], "Test")
+        var jm = host[].rt.app.jobs_message()
+        if jm != 0:
+            var d = host[].rt.dispatch(Event(jm, String(""), 0))
+            host[].apply(d, host_addr)
+        var r = action_reply(id)
+        print("ACT: " + nr[0] + " -> " + (r.value().wire() if r else String("(answered later)")), flush=True)
+    elif verb == "activity":  # activity:<type> <id>: the app delegate continues a user activity as the system does for a Spotlight result (type com.apple.corespotlightitem) or Handoff (goal 101)
+        var tr = split_at(rest, " ")
+        var act = msg(msg(msg(cls("NSUserActivity"), "alloc"), "initWithActivityType:", ns_string(tr[0])), "autorelease")
+        var key = "kCSSearchableItemActivityIdentifier" if tr[0] == "com.apple.corespotlightitem" else "id"
+        _ = msg(act, "setUserInfo:", msg(cls("NSDictionary"), "dictionaryWithObject:forKey:", ns_string(tr[1]), ns_string(key)))
+        var ok = msg[Int8](host[].target, "application:continueUserActivity:restorationHandler:", msg(cls("NSApplication"), "sharedApplication"), act, 0)
+        print("ACTIVITY: " + tr[0] + " " + tr[1] + " -> " + ("handled" if ok != 0 else "not handled"), flush=True)
+    elif verb == "service":  # service:<user data>=<text>: the Services menu's call, as the system makes it, with the text on a pasteboard of its own (goal 101)
+        var pb = msg(cls("NSPasteboard"), "pasteboardWithUniqueName")
+        _ = msg(pb, "clearContents")
+        _ = msg(pb, "setString:forType:", ns_string(kv[1]), ns_string("public.utf8-plain-text"))
+        _ = msg(host[].target, "omxService:userData:error:", pb, ns_string(kv[0]), 0)
+        _ = msg(pb, "releaseGlobally")
+        print("SERVICE: sent " + kv[0], flush=True)
+    elif verb == "dock":  # dock:<n>: the Dock menu as the system asks for it (applicationDockMenu:), its item n chosen (goal 101)
+        var menu = msg(host[].target, "applicationDockMenu:", msg(cls("NSApplication"), "sharedApplication"))
+        var n = to_int(rest)
+        if menu == 0 or n >= msg(menu, "numberOfItems"):
+            print("DOCK: no item " + rest, flush=True)
+            return
+        var it = msg(menu, "itemAtIndex:", n)
+        print("DOCK: " + from_ns(msg(it, "title")) + " of " + String(msg(menu, "numberOfItems")), flush=True)
+        _ = msg(msg(cls("NSApplication"), "sharedApplication"), "sendAction:to:from:", msg(it, "action"), msg(it, "target"), it)
     elif verb == "pick":  # a FilePicker returning that file (a native dialog can't be driven)
         var i = find_node(host[], BUTTON, kv[0], 0)
         if i < 0:
@@ -7020,6 +7056,30 @@ def run_step[A: App](host_addr: Int, step: String):
             host[].report.note("TEST: no menu item " + rest)
             return
         host[].send(item, False, "", 0, host_addr)
+    elif verb == "tapbox":  # tapbox:K=Name: the app's named box (App.bench_step(canvas, "box:Name") → its centre, points), clicked as tapat: (goal 101 review 5)
+        var bnode = canvas_node_at(host[], kv[0])
+        var bk = host[].canvas_at(bnode) if bnode >= 0 else -1
+        if bk < 0:
+            host[].report.note("TEST: no canvas " + kv[0])
+            return
+        bench_settle[A](host_addr, 3_000_000_000)  # (review 7: laid out and drawn at its current version before its boxes are read)
+        bnode = canvas_node_at(host[], kv[0])  # (review 8: looked up again: settling may have rebuilt the screen)
+        bk = host[].canvas_at(bnode) if bnode >= 0 else -1
+        if bk < 0:
+            print("TEST: no canvas " + kv[0], flush=True)
+            host[].report.note("TEST: no canvas " + kv[0])
+            return
+        var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + kv[1])
+        if pt[0] < 0:
+            print("TEST: no box " + kv[1], flush=True)  # (stdout, where checks read it, and the report)
+            host[].report.note("TEST: no box " + kv[1])
+            return
+        var bb = msg[CGRect](host[].canvases[bk].view, "bounds")
+        if bb.width <= 0 or bb.height <= 0:
+            print("TEST: canvas " + kv[0] + " has no size yet", flush=True)
+            host[].report.note("TEST: canvas " + kv[0] + " has no size yet")
+            return
+        run_step[A](host_addr, "tapat:" + kv[0] + "=" + String(Int(pt[0] / bb.width * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bb.height * 1000.0 + 0.5)))
     elif verb == "tapat" or verb == "dragat" or verb == "drag":  # a canvas's click or drag, in GTK's words (K: the nth canvas, or its tag)
         var node = canvas_node_at(host[], kv[0])
         var k = host[].canvas_at(node) if node >= 0 else -1
@@ -7544,6 +7604,97 @@ def on_jobs_ended[A: App](target: Int, cmd: Int, nothing: Int) abi("C"):
         host[].apply(d, addr)
 
 
+def host_of_target(target: Int) -> Int:
+    """The host whose window has this delegate (its identifier is the host's address); 0 when no window is open yet."""
+    var wins = msg(msg(cls("NSApplication"), "sharedApplication"), "windows")
+    for i in range(msg(wins, "count")):
+        var w = msg(wins, "objectAtIndex:", i)
+        if msg(w, "delegate") == target and msg(w, "identifier") != 0:
+            return msg(msg(w, "identifier"), "longLongValue")
+    return 0
+
+
+def post_and_wake(target: Int, name: String, args: String, source: String):
+    """(goal 101) A call of the app's action from one of the Mac's own ways in, into mojoui.actions' inbox; the app takes it on
+    the next run-loop turn's App.jobs_message (never inside the system's callback: lesson of D-47)."""
+    var id = post_action(name, args, source)
+    print("MAC ACTION: " + source + " " + name + " #" + String(id), flush=True)
+    _ = msg(target, "performSelector:withObject:afterDelay:", sel("jobsEnded:"), 0, Float64(0))
+
+
+def on_dock_menu[A: App](target: Int, cmd: Int, app: Int) abi("C") -> Int:
+    """applicationDockMenu:: the app's Dock actions (Action.in_dock) above the system's own items."""
+    var addr = host_of_target(target)
+    if addr == 0:
+        return 0
+    var reg = host_at[A](addr)[].rt.app.actions()
+    var items = reg.dock_items()
+    if len(items) == 0:
+        return 0
+    var menu = msg(msg(msg(cls("NSMenu"), "alloc"), "initWithTitle:", ns_string("")), "autorelease")
+    for i in items:
+        var it = msg(msg(cls("NSMenuItem"), "alloc"), "initWithTitle:action:keyEquivalent:", ns_string(reg.list[i].title), sel("dockItem:"), ns_string(""))
+        _ = msg(it, "setTarget:", target)
+        _ = msg(it, "setTag:", i)
+        _ = msg(menu, "addItem:", it)
+        _ = msg(it, "release")
+    return menu
+
+
+def on_dock_item[A: App](target: Int, cmd: Int, item: Int) abi("C"):
+    var addr = host_of_target(target)
+    if addr == 0:
+        return
+    var reg = host_at[A](addr)[].rt.app.actions()
+    var i = msg(item, "tag")
+    if i >= 0 and i < len(reg.list) and reg.list[i].dock:
+        post_and_wake(target, reg.list[i].name, "{}", "Dock")
+
+
+def on_service[A: App](target: Int, cmd: Int, pboard: Int, user_data: Int, error: Int) abi("C"):
+    """The Services menu's item (NSServices' NSMessage omxService): the selected text to the action NSUserData names, which
+    must be the app's selection action (Actions.selection)."""
+    var addr = host_of_target(target)
+    if addr == 0:
+        return
+    var reg = host_at[A](addr)[].rt.app.actions()
+    var name = from_ns(user_data)
+    var text = from_ns(msg(pboard, "stringForType:", ns_string("public.utf8-plain-text")))
+    if text == "":
+        text = from_ns(msg(pboard, "stringForType:", ns_string("NSStringPboardType")))
+    if name == "" or name != reg.selection or String(text.strip()) == "":
+        print("MAC ACTION: Services refused '" + name + "' (" + String(text.byte_length()) + " bytes)", flush=True)
+        return
+    post_and_wake(target, name, reg.selection_args(text), "Services")
+
+
+def will_continue_activity(target: Int, cmd: Int, app: Int, kind: Int) abi("C") -> Int8:
+    return 1  # (YES: the app shows the activity itself, no system progress window)
+
+
+def on_continue_activity[A: App](target: Int, cmd: Int, app: Int, activity: Int, handler: Int) abi("C") -> Int8:
+    """A Spotlight result of the app's (Core Spotlight: the item's identifier) or a Handoff activity (its userInfo "id"):
+    the app's opener action (Actions.opener) with that id."""
+    var addr = host_of_target(target)
+    if addr == 0:
+        return 0
+    var reg = host_at[A](addr)[].rt.app.actions()
+    var kind = from_ns(msg(activity, "activityType"))
+    var info = msg(activity, "userInfo")
+    var id = String("")
+    if info != 0:
+        var v = msg(info, "objectForKey:", ns_string("kCSSearchableItemActivityIdentifier"))
+        if v == 0:
+            v = msg(info, "objectForKey:", ns_string("id"))
+        if v != 0:
+            id = from_ns(v) if msg[Int8](v, "isKindOfClass:", cls("NSString")) != 0 else from_ns(msg(v, "stringValue"))
+    if reg.opener == "" or id == "":
+        print("MAC ACTION: activity " + kind + " with no id for the app", flush=True)
+        return 0
+    post_and_wake(target, reg.opener, reg.open_args(id), "Spotlight" if kind == "com.apple.corespotlightitem" else "Handoff")
+    return 1
+
+
 def on_window_resized[A: App](target: Int, cmd: Int, notification: Int) abi("C"):
     var window = msg(notification, "object")
     var addr = msg(msg(window, "identifier"), "longLongValue")
@@ -7999,6 +8150,10 @@ def make_menu(app: Int, title: String):
 
 def run[A: App]() -> c_int:
     """Opens the app in a native AppKit window and runs until it's closed."""
+    var command = A.command_line(arguments())  # (goal 102: `pnote --mcp`, `pnote do …`: no NSApplication, no window)
+    if command >= 0:
+        exit_with(command)  # (the entry points drop run's result; a command's exit code is its answer to a script)
+        return c_int(command)
     _ = pool_push()
     var host = alloc(Layout[AppKitHost[A]].single()).unsafe_leak()  # lives as long as the app
     host.unsafe_write(AppKitHost[A]())
@@ -8047,6 +8202,13 @@ def run[A: App]() -> c_int:
     add_method(c, "windowDidEndLiveResize:", on_live_resize_end[A], "v@:@")
     add_method(c, "windowDidChangeOcclusionState:", on_occlusion[A], "v@:@")
     add_method(c, "jobsEnded:", on_jobs_ended[A], "v@:@")  # (mojoui.uijobs: a background job ended → App.jobs_message)
+    # (goal 101) the Mac's own ways in to the app's actions (App.actions, mojoui.actions' inbox): the Dock menu, the Services
+    # menu (Info.plist NSServices: NSMessage omxService, NSUserData the action), a Spotlight result or Handoff (the opener)
+    add_method(c, "applicationDockMenu:", on_dock_menu[A], "@@:@")
+    add_method(c, "dockItem:", on_dock_item[A], "v@:@")
+    add_method(c, "omxService:userData:error:", on_service[A], "v@:@@^@")
+    add_method(c, "application:continueUserActivity:restorationHandler:", on_continue_activity[A], "B@:@@@?")
+    add_method(c, "application:willContinueUserActivityWithType:", will_continue_activity, "B@:@@")
     add_method(c, "windowResizeLater:", on_window_resize_later[A], "v@:@")
     add_method(c, "showPopover:", on_show_popover[A], "v@:@")
     add_method(c, "popoverDidClose:", on_popover_closed[A], "v@:@")
@@ -8114,6 +8276,7 @@ def run[A: App]() -> c_int:
     register_fonts()
     host[].target = msg(c, "new")
     _ = msg(app, "setDelegate:", host[].target)
+    _ = msg(app, "setServicesProvider:", host[].target)  # (goal 101: the Services menu's omxService:userData:error:)
 
     var size = host[].rt.app.window_size()
     var forced = env("MOJOUI_WINDOW")  # tests, as GTK's: "1440x900" (scripts/side.py puts the hosts side by side at one size)

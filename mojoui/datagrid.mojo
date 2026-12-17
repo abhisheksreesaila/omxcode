@@ -1099,11 +1099,15 @@ struct DataGrid(Copyable, Movable):
                 for b in range(n):
                     var bh = max(bars[b] * tall, 1.0 * k if bars[b] > 0 else 0.0)
                     s.rect(x + 8 * k + Float64(b) * bw, base_y - bh, max(bw - 1.5 * k, 1.0), bh, p.accent_ink if c == col_pick else p.accent_tint, 0)
+            s.crisp(True)  # (goal 104: the grid's lines on whole device px, no grey double line at fractional scales)
             s.line(x + cw, 0, x + cw, h, 1, p.line)
             if c == self.resize_col:
                 s.line(x + cw - 1, 0, x + cw - 1, h, 2, p.accent)  # the edge being dragged
+            s.crisp(False)
         s.rect(0, 0, gut, head, p.raised, 0)  # (the gutter stays put when the grid scrolls sideways)
-        s.rect(Float64(Int(0)), Float64(Int(head)), Float64(Int(w) - Int(0)), 1, p.line_strong, 0)
+        s.crisp(True)
+        s.rect(0, head, w, 1, p.line_strong, 0)  # the header rule
+        s.crisp(False)
         var yes_no = List[Bool](capacity=ncols)  # columns of true/false: drawn as small pills, true green, false a quiet grey
         for c in range(ncols):
             yes_no.append(src.grid_badge(c) == "bool")
@@ -1217,7 +1221,9 @@ struct DataGrid(Copyable, Movable):
                 if st.strike():
                     s.rect(tx, base - 4.5 * k, tw, max(1.0, k), color, 0)
             y += GRID_ROW_H * k
-            s.rect(Float64(Int(gut)), Float64(Int(y)), Float64(Int(right) - Int(gut)), 1, p.line, 0)
+            s.crisp(True)
+            s.rect(gut, y, right - gut, 1, p.line, 0)
+            s.crisp(False)
             shown += 1
         # the selection: a translucent wash over the cells it covers (the active cell stays clear), then the gutter
         s.begin_layer("selection")
@@ -1256,8 +1262,12 @@ struct DataGrid(Copyable, Movable):
             elif marks == PLAY_AUDIO:
                 _note_mark(s, 2 * k, ry + 12 * k, k, p.accent)
                 s.note("gutter " + String(row_ids[r]) + " play")
-            s.rect(0, Float64(Int(ry + GRID_ROW_H * k)), Float64(Int(gut)), 1, p.line, 0)
+            s.crisp(True)
+            s.rect(0, ry + GRID_ROW_H * k, gut, 1, p.line, 0)
+            s.crisp(False)
+        s.crisp(True)
         s.line(gut, 0, gut, h, 1, p.line)
+        s.crisp(False)
         s.begin_layer("ring")
         # the selection ring around the block (or the cell): it glides to where the selection went, on a spring
         if blk[2] >= 0 and ring_top >= 0 and blk[2] < len(lefts):

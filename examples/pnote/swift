@@ -1,2 +1,3 @@
-# the Swift bridge modules this app borrows (scripts/swift_bridge.sh; goal 83, borrowed in goal 84): Apple on-device AI, the speech analyser
-llm speech
+# the Swift bridge modules this app borrows (scripts/swift_bridge.sh; goal 83, borrowed in goal 84): Apple on-device AI, the speech analyser;
+# goal 101: App Intents (Intents.swift, written from pnactions.mojo by scripts/gen_apple.sh), Spotlight, text in pictures, translation
+llm speech intents examples/pnote/Intents.swift spotlight vision translate

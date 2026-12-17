@@ -67,7 +67,10 @@ struct Shot(Movable):
 
     def ink(self, c: Int, row: Int, bg: UInt32) -> Tuple[Int, Int, Int, Int]:
         """(pixels not the background, their leftmost x, their rightmost x, the middle x of the top half's ink minus
-        the bottom half's ×10) inside cell (c, row), a pixel in from its edges."""
+        the bottom half's ×10) inside cell (c, row), a pixel in from its edges. (Goal 104, D-10412) The middles are
+        weighted by how much ink each pixel carries, not by whether it differs at all: a faint edge pixel counted as
+        much as a stem made the lean depend on how text is antialiased (9 tenths at the base, 2 with Chromium's
+        pre-blend), while the weighted lean reads the slant itself (11 tenths either way)."""
         var count = 0
         var lo = W
         var hi = -1
@@ -79,16 +82,20 @@ struct Shot(Movable):
         var y1 = self.top(row) + 26 - 2
         for y in range(y0, y1):
             for x in range(self.lefts[c] + 2, self.lefts[c] + self.widths[c] - 2):
-                if self.at(x, y) != (bg & 0x00FFFFFF):
+                var v = self.at(x, y)
+                if v != (bg & 0x00FFFFFF):
                     count += 1
                     lo = min(lo, x)
                     hi = max(hi, x)
+                    var w = 0
+                    for sh in range(3):
+                        w = max(w, abs(Int((v >> UInt32(sh * 8)) & 0xFF) - Int((bg >> UInt32(sh * 8)) & 0xFF)))
                     if y < self.top(row) + 11:
-                        top_x += x
-                        top_n += 1
+                        top_x += x * w
+                        top_n += w
                     elif y < self.top(row) + 18:
-                        bottom_x += x
-                        bottom_n += 1
+                        bottom_x += x * w
+                        bottom_n += w
         var lean = (top_x * 10 // max(top_n, 1)) - (bottom_x * 10 // max(bottom_n, 1))
         return (count, lo, hi, lean)
 

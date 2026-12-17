@@ -2,10 +2,13 @@
 # goal 75's 19 scenes, made by the base commit's own code (3686e45b, bench/nanoui/refdump.mojo run there:
 # docs/goals/80/ref-base.txt), against this commit's, with one thread and with the default number. The two fonttext scenes
 # use the system's fonts for other scripts, so their hashes are the owner's Linux machine's: on another machine REF_STRICT=0
-# reports them instead of judging them.
+# reports them instead of judging them. (Goal 104, D-10410) Text changed on purpose there (hinting by the face's own
+# program, the mask pre-blend): this test switches that look off (FONTTEXT_HINT=light, MOJOUI_TEXT_GAMMA=off, before
+# anything draws), so it still holds every picture, text too, to the base's bits; the new look is held to Chromium by
+# goal 104's corpus instead.
 #   pixi run mojo run -O3 -I . tests/test_cpu_reference.mojo
 from std.testing import assert_equal, assert_true
-from std.os import getenv
+from std.os import getenv, setenv
 
 from mojoui.canvas import Surface
 from mojoui.text import Font
@@ -38,6 +41,8 @@ def hash_of(sc: Scene, atlas: GlyphAtlas, font: Font, threads: Int) -> String:
 
 
 def main() raises:
+    _ = setenv("FONTTEXT_HINT", "light")
+    _ = setenv("MOJOUI_TEXT_GAMMA", "off")
     var fh = open("docs/goals/80/ref-base.txt", "r")
     var want = Dict[String, String]()
     for line in fh.read().split("\n"):

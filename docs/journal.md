@@ -2170,6 +2170,40 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - Mac pnote dictation: first fetch of the notes file missed its WAL (words "lost"); fetched with -wal/-shm: WER 0/45.
 - Goal 82 M6 `ai` failed on goal 83's longer refusal sentence; web words restored.
 - Packaged Mac app with steps from a scratch HOME: `$(cat ~/…)` after `HOME=…` read the scratch HOME → no steps, the app ran on and held the Mac lock until stopped. Proved the shipped dylib with test_applebrain instead.
+
+## 2026-12-01 (goal 104: text and lines as crisp as the best)
+- Probes (docs/goals/104/probe_*.py): with the font loaded by file:// Chromium silently fell back to a serif (about:blank can't load file URLs): every probe now embeds faces as data: URLs and asserts a face loaded.
+- Subpixel probe, centroid of ink as a line moves by quarter device px: Chromium at 1× and 2× moves 0, 1, 0, 0 (whole-pixel glyphs); at 1.6× gradual (each glyph rounds on its own fraction). Same rule as fonttext's on Linux.
+- Gamma fit (fit_gamma.py): linear (ours) 10.6 levels, Skia (0.2, 1.2) 9.4 on one Geist line; unhinted + (0.2, 1.2) 4.65 at 1.6×, 5.4 at 1×, 4.1 at 2×. Full hinting 22: Chromium isn't hinting at all here.
+- Border probe: 1 CSS px at 1.6× = columns 255, 153 (1.6 px), box origin snapped to whole CSS px; at 1.25× columns 128, 192 (not snapped to device px).
+- Base corpus (base.json): 22.2 levels; IBM Plex Sans the worst face (30.4), still 26.8 unhinted: something besides hinting there (to look at in M1).
+
+### Goal 104 M2 (the Mac)
+- The Mac base (CoreGraphics' default render, rounded positions): 32.03 levels off Chrome 158, ink 25 % off for light on dark.
+- Skia's CoreText way of drawing (white background, black fill, smoothing on, linearised back) with Linux's pre-blend: 15.15. Fitting the pre-blend to Chrome on the Mac (fit_corpus.py, raw coverage from MOJOUI_TEXT_GAMMA=off): contrast 0 and sRGB's curve best (11.04 in the fit). Rerun: 10.99 on cpu, gpu2d and metal; black on white identical to Chrome's pixels.
+- A whole line moved by quarter px failed even for Chrome (steps 0.14–0.37); one glyph moves exactly 0.25 in both (D-10407).
+- Left: light on dark (27.7) — Chrome's Mac light text is thinner than one pre-blend table gives; a per-row fitted table might close it. Not needed for the bar (≤ 25.6).
+
+### Goal 104 M3 (crisp lines) and M4's CPU half
+- OP_CRISP in scene.mojo (Painter.crisp), snapped in Scene.raster, gpu2d.fill_layers (a scan pointer carries the state across skipped or tile-subset ops) and SurfacePainter; one rule (crisp_span) for all.
+- tests/test_crisp.mojo passed first time on the CPU paths (30 cases); the Metal half (tests/test_crisp_metal.mojo) passed on the M4 (30 cases). GL waits: GPU 0 is held by another process (5.6 GB), gpu-free says no.
+- datagrid: crisp around its rules; test_datagrid, test_grid_keys, test_cellstyle pass.
+- M4 CPU tests: gpu2d, cull, scene, fonttext, textfast, text pass; glyphwarm passes as designed (make, then warm: checker fixed, D-10409); cpu_reference passes 38/38 with the new text look off (D-10410).
+- Neon review (12-01): NEEDS WORK, no design fault. Took every fix (D-10412). test_scene then failed on one pixel by one level: the Scene keeps Float32 positions, SurfacePainter used Float64, and the pre-blend's slope made the difference visible; fixed at the source (SurfacePainter rounds through Float32). test_cellstyle's italic lean was presence-counted and marginal at the base (9 vs > 8); weighted by ink it reads 11 with or without the pre-blend. CPU tests and the Mac's (crisp metal, Metal tests) pass again.
+
+## 2026-12-04 20:10 — goal 104: the GPU runs (M1 GL, M3 GL)
+- The GPU came free (owner stopped/let me stop omx-local's servers and the voice service; restarted after).
+- First try: corpus_gl and test_crisp's GL half failed "GL2D.start: no GL context current": both programs called GL2D.start without making a context (test_gpu2d_gl calls headless_gl33() first). Fixed in both; the renderer itself was untouched.
+- M1 PASS on all three paths: cpu, gpu2d (CPU executor) and GL each 7.201 vs the base's 22.201 (bar ≤ 11.1); every face and scale lower; no cell worse; ink off 0.92 % / 0.47 %. GL's 270 pictures equal the CPU executor's pixel for pixel (0 differing pixels).
+- M3 PASS: test_crisp with GL (30 cases × CPU executor, Scene.raster, SurfacePainter, GL), Metal on the M4 30 cases.
+
+## 2026-12-04 20:30 — goal 104 M4: goal 80's race found a frame-build slowdown
+- M4's first run: goal 79 M1 BLOCKED (Mac's Tailscale address timed out; LAN 10.0.0.74 answers) and goal 80's held-out race FAIL: document frame_med 1.285× (0.074 vs 0.058), text 1.14×, canvas 1.16×, every round; GPU time level. The CPU fallback raster also slower (3.5 → 5 ms; not judged).
+- Toggling MOJOUI_TEXT_GAMMA=off and FONTTEXT_HINT=light at run time: no change. No perf on this machine, so bisected by building bench variants in scratch: v1 (no crisp scan) −0.003 ms; v2 (gamma off in code + old rounding) back to the base; caching gamma()'s address alone: no change; v4 (only the glyph_place call replaced by the old rounding) back to the base; v5 (the call inside `if quarter:`, a branch Linux never takes) slow again. So the call itself in the loop costs it. Fix in D-10413; document 0.062–0.065 vs base 0.062–0.064 after.
+- After the fix: next full race text 1.049, then canvas 1.133 with nothing on its path changed (fill_layers' speed swings with how its loop compiles). Quarter branch compiled only into Mac builds; crisp snapping moved into one @no_inline helper (_crisp_snap). Final run (21:55): M1, M2, M3, M4 PASS; race worst list frame_med 1.023 (bar 1.03); goal 79's M1 PASS on Linux and the Mac (LAN address; Tailscale timed out), its scores none lower than the base by more than the checker's 0.005 (step 5 moved 0.855 → 0.854; Neon's review), text steps 1/4/8 up (step 4 0.709 → 0.744); 10 renderer and text tests pass; the Mac's Metal tests pass.
+- M5 (Linux half): look.py linux on the base tree and this one, on the hidden screen. Personal Note's two pictures are GPU frames (GL; paper gpu_frames=4, night 3, cpu_frames=0); the workbook's grid canvas doesn't ask for the GPU, so its picture is the CPU raster (GdkMemoryTexture, cpu_frames=1): the grid crop shows the CPU text path (corrected after Neon's review). The first pnote crop boxes (set before any picture existed) missed the text; moved to the body text and the night sidebar. Before vs after: pnote paper 31,299 px differ (mean 22.6 levels), night 43,943, grid 80,880 (mean 8.2).
+- Services stopped for the run (omx-v1-serve, mojoui-voice; owner's OK) restarted at 22:00.
+
 - 11-30: owner downloaded Spanish and Hindi. scripts/check 83 M5 refused (gpu-free: another project's sd-server); the Mac test directly: es installed, translated with Spanish words, M5 PASS. Hindi probe: en → hi → en exact (D-8816).
 
 ## 2026-12-07 · goal 106 starts

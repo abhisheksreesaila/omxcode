@@ -349,6 +349,9 @@ struct PdfPainter(Painter, Movable):
         self._fill(color)
         self._round_rect(x, y, w, h, radius, radius, br, radius)
 
+    def crisp(mut self, on: Bool):
+        pass  # (a PDF has no device pixels)
+
     def line(mut self, x0: Float64, y0: Float64, x1: Float64, y1: Float64, width: Float64, color: UInt32):
         if (color >> 24) == 0:
             return

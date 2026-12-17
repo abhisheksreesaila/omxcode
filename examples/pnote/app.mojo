@@ -17,7 +17,7 @@ from mojoui import (
 from mojoui.sidebar import Sidebar, SidebarHead, SidebarItem
 from mojoui.overlays import Clipboard
 from mojoui.canvas import rgba
-from mojoui.effects import Every
+from mojoui.effects import Every, Wake
 from mojoui.scene import Scene, SurfacePainter, Painter
 from mojoui.text import Font
 from mojoui.sqlite import Database, fts_prefix_query
@@ -47,6 +47,11 @@ from mojoui.glyphwarm import WARM_TICK_MS
 from mojoui.menus import MenuBar, Menu, Item, Separator
 from mojoui import SECONDARY
 from std.sys import CompilationTarget
+from mojoui.actions import Actions
+from pnactions import pnote_actions
+from pnservice import PnService
+from mojoui.mcp import serve_stdio
+from mojoui.actioncli import run_command, err_line, tools_text
 
 comptime NEW_PAGE = 1
 comptime NEW_CANVAS = 2
@@ -66,6 +71,7 @@ comptime FEED_RETRY_MS = 100  # (goal 82 M7) a file event that came during a sav
 comptime JOBS_WAKE = 13  # (goal 82 M7) App.jobs_message: the notes file was written (mojoui.filewatch), or a job ended
 comptime VOICE_TICK = 82  # (goal 82 M5) every 30 ms while dictating: samples over, words back
 comptime SAVE_TICK = 10  # the web look's save debounce (mojoui.docstore.SaveTimer)
+comptime MAC_TICK = 14  # (goal 101 review 3) the Mac's background work (Spotlight's sync, the pictures' first scan) when its wait ends
 
 comptime PAGE = 0
 comptime CANVAS = 1
@@ -368,6 +374,69 @@ struct Main(App):
             print("PNOTE ERROR: " + self.problem, flush=True)
         self.report()
 
+    @staticmethod
+    def command_line(args: List[String]) -> Int:
+        """(goal 102) Personal Note as a command, before any window: `pnote --mcp` serves MCP over stdio (Settings → Plug-ins
+        → AI assistants; on unless turned off), `pnote tools`, `pnote do <tool> …` (mojoui.actioncli). `--database <path>`
+        (or PNOTE_DB) picks the notes file; the person's own otherwise, the file the window opens."""
+        var words = List[String]()
+        var db = environment("PNOTE_DB", "")
+        var mcp = False
+        var commanded = False
+        for k in range(1, len(args)):
+            commanded = commanded or args[k] == "--mcp" or ((args[k] == "do" or args[k] == "tools") and (k == 1 or args[k - 1] != "--database"))
+        if not commanded:
+            return -1  # (the window; its own words, a file to open, are its own)
+        var i = 1
+        while i < len(args):  # (a command's words are strict (review, D-12006): a slip must never open the person's own notes file)
+            var a = args[i]
+            if a == "--database":
+                if i + 1 >= len(args) or args[i + 1] == "" or args[i + 1].startswith("--"):
+                    err_line("pnote: --database needs a notes file's path")
+                    return 64
+                db = args[i + 1]
+                i += 2
+                continue
+            if a.startswith("--database="):
+                db = String(a[byte=11:])
+                if db == "":
+                    err_line("pnote: --database needs a notes file's path")
+                    return 64
+            elif a == "--mcp":
+                mcp = True
+            elif mcp or (len(words) == 0 and a != "do" and a != "tools"):
+                err_line("pnote: “" + a + "” isn't understood here (pnote --mcp [--database <file>] | pnote [--database <file>] tools | do <tool> …)")
+                return 64
+            else:
+                words.append(a)
+            i += 1
+        if mcp and len(words) > 0:
+            err_line("pnote: --mcp takes no other words")
+            return 64
+        if not mcp and words[0] == "tools":  # (the list needs no notes file: nothing is opened or made)
+            if len(words) > 1:
+                err_line("pnote: tools takes no other words")
+                return 64
+            print(tools_text(pnote_actions()), end="", flush=True)
+            return 0
+        if db == "":
+            db = default_notes_file()
+        try:
+            if mcp:
+                if read_setting("pnote", "mcp", "on") == "off":
+                    err_line("pnote --mcp: AI assistants are turned off in Personal Note (Settings → Plug-ins).")  # (stderr: stdout is the protocol)
+                    return 3
+                var svc = PnService(db, "MCP")
+                var res = PnService(db, "MCP")
+                serve_stdio(pnote_actions(), svc, res, "1.0.0",
+                    "Personal Note: the person's own notes on this computer. Page notes can be read and written; canvases and mind maps read only. Secure notes are never readable. Every write is shown in the app as an agent's edit the person can undo; write_note needs the revision read_note returned.")
+                return 0
+            var svc = PnService(db, "Command line")
+            return run_command(pnote_actions(), words, svc)
+        except e:
+            err_line("pnote: can't open the notes file " + db + ": " + String(e))
+            return 1
+
     def title(self) -> String:
         return "Personal Note"
 
@@ -573,6 +642,14 @@ struct Main(App):
             self.map_cam.reset()
         self.version += 1
 
+    def wakes(self) -> List[Wake]:
+        """(goal 101 review 4, D-8981) The Mac's background work (Spotlight's sync, the pictures' first scan) as one deadline."""
+        if len(self.web) > 0:
+            var at = self.web[0].mac_wake_at()
+            if at >= 0:
+                return [Wake(at, MAC_TICK)]
+        return List[Wake]()
+
     def every(self) -> List[Every]:
         if len(self.web) > 0 and (self.web[0].voice_busy() or self.web[0].ai_busy()):  # (a save still goes: text_in queues it, the voice tick lands it below)
             return [Every(30, VOICE_TICK)]
@@ -588,6 +665,10 @@ struct Main(App):
 
     def jobs_message(self) -> Int:
         return JOBS_WAKE if len(self.web) > 0 else 0
+
+    def actions(self) -> Actions:
+        """(goal 101) Personal Note's actions (pnactions.mojo): Siri, Shortcuts, Spotlight, the Services and Dock menus."""
+        return pnote_actions() if len(self.web) > 0 else Actions()
 
     def draws_after_closing(self) -> Bool:
         return len(self.web) > 0
@@ -868,8 +949,13 @@ struct Main(App):
                 return
             if m == JOBS_WAKE:  # (the notes file was written: mojoui.filewatch woke the host; goal 84: or the keyring answered)
                 var landed = self.web[0].key_landed()
-                if self.web[0].file_event() or landed:
+                var acted = self.web[0].take_actions()  # (goal 101: Siri, Shortcuts, the Services and Dock menus, a Spotlight result)
+                var mac = self.web[0].mac_tick()  # (goal 101: Spotlight's index, a picture's words, a translation landed)
+                if self.web[0].file_event() or landed or acted or mac:
                     self.version += 1
+                return
+            if m == MAC_TICK:  # (goal 101 review 3: the Mac's background work's own wait ended)
+                _ = self.web[0].mac_idle_step()
                 return
             if m == WARM_TICK:
                 self.web[0].ready_step()
@@ -1037,7 +1123,8 @@ struct Main(App):
             comptime if CompilationTarget.is_macos():  # (the system menu bar: Personal Note's own menus, desktop_menu.py; Edit is the system's)
                 var bar = MenuBar([
                     Menu("File", [Item("New note", MENU0 + 0, shortcut="Ctrl+N"), Item("Quick note", MENU0 + 1), Separator(),
-                                  Item("Export backup…", MENU0 + 2), Item("Export Markdown…", MENU0 + 3), Item("Import backup…", MENU0 + 10)]),
+                                  Item("Export backup…", MENU0 + 2), Item("Export Markdown…", MENU0 + 3), Item("Import backup…", MENU0 + 10), Separator(),
+                                  Item("Translate Selection", MENU0 + 11)]),  # (goal 101: Apple's on-device translation)
                     Menu("View", [Item("Zoom In", MENU0 + 4, shortcut="Ctrl+="), Item("Zoom Out", MENU0 + 5, shortcut="Ctrl+-"), Item("Fit", MENU0 + 6, shortcut="Ctrl+0"), Separator(),
                                   Item("Crayon", MENU0 + 7, checked=self.web[0].panel.skin_name == "crayon"), Item("Paper", MENU0 + 8, checked=self.web[0].panel.skin_name == "paper"),
                                   Item("Night", MENU0 + 9, checked=self.web[0].panel.skin_name == "night")]),

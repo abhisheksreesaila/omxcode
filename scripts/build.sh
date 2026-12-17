@@ -312,7 +312,8 @@ plist_extra() {  # plist_extra <Info.plist>: examples/$EX/Info.extra.plist's lin
   : > "$1.add"
   while IFS= read -r line; do
     case "$line" in *"<key>"*) ;; *) continue ;; esac
-    k=$(printf '%s' "$line" | sed 's/.*<key>\([^<]*\)<\/key>.*/\1/')
+    k=$(printf '%s' "$line" | sed 's/^[^<]*<key>\([^<]*\)<\/key>.*/\1/')  # (the line's first key: a dict value has keys of its own)
+    line=${line//HelloMojo/$NAME}  # (as plist() does: the bundle's own name, e.g. the Services menu's NSPortName, goal 101)
     grep -q "<key>$k</key>" "$1" || printf '%s\n' "$line" >> "$1.add"
   done < "$extra"
   awk -v add="$1.add" '/<\/dict>/ {last=NR} {lines[NR]=$0} END {for (i=1;i<=NR;i++) {if (i==last) {while ((getline l < add) > 0) print l} print lines[i]}}' "$1" > "$1.new"
@@ -321,6 +322,9 @@ plist_extra() {  # plist_extra <Info.plist>: examples/$EX/Info.extra.plist's lin
 
 build_mac() {
   local out="build/$EX/mac"; mkdir -p "$out"
+  if [ -f "examples/$EX/gen_apple.mojo" ]; then  # (goal 101, D-8958: its App Intents and Info.plist lines must match its action registry)
+    GEN_APPLE_NOLOCK=1 bash scripts/gen_apple.sh "$EX" --check || { echo "== Mac ($EX): examples/$EX's Apple files don't match its actions: run scripts/gen_apple.sh $EX"; exit 1; }
+  fi
   local app="$out/$NAME.app"
   # MOJOUI_DEBUG=1: a debug build, as on Linux (D-679): each widget's WKWebView inspectable from Safari's Develop menu,
   # bundles with source maps; release builds (the default) have neither

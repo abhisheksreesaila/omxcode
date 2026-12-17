@@ -371,6 +371,7 @@ uniform vec3 xf;
 flat out vec4 g_box;
 flat out vec4 g_uv;
 flat out float g_base;
+flat out float g_lut;
 flat out vec4 v_col;
 flat out vec4 v_clip;
 void main() {
@@ -386,6 +387,7 @@ void main() {
     g_box = vec4(left, top, sc, slant);
     g_uv = vec4(a_uv.xy, gw, gh);
     g_base = base;
+    g_lut = a_sl.z;
     v_col = a_col;
     v_clip = a_clip * k + vec4(t, t);
     if (gw <= 0.0 || gh <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -499,6 +501,7 @@ uniform vec4 lim;
 flat out vec4 g_box;
 flat out vec4 g_uv;
 flat out float g_base;
+flat out float g_lut;
 flat out vec4 v_col;
 flat out vec4 v_clip;
 void main() {
@@ -514,6 +517,7 @@ void main() {
     g_box = vec4(left, top, sc, slant);
     g_uv = vec4(a_uv.xy, gw, gh);
     g_base = base;
+    g_lut = a_sl.z;
     v_col = a_col;
     v_clip = a_clip * k + vec4(t, t);
     if (gw <= 0.0 || gh <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -534,6 +538,7 @@ comptime GLYPH_FS = """
 flat in vec4 g_box;
 flat in vec4 g_uv;
 flat in float g_base;
+flat in float g_lut;
 flat in vec4 v_col;
 flat in vec4 v_clip;
 uniform sampler2D atlas;
@@ -570,7 +575,17 @@ void main() {
             if (ax >= 0.0 && ax < g_uv.z && ay >= 0.0 && ay < g_uv.w) cov += bil(vec2(g_uv.x + ax, g_uv.y + ay), n);
         }
     }
-    cov = cov / (fs * fs) * v_col.a;
+    cov = cov / (fs * fs);
+    if (g_lut > 0.5) {  // (goal 104) the text colour's pre-blend table, the atlas's last 8 rows, read between entries
+        int row = n.y - 8 + int(g_lut + 0.5) - 1;
+        float x = clamp(cov, 0.0, 1.0) * 255.0;
+        int i = min(int(x), 254);
+        float f = x - float(i);
+        float ta = texelFetch(atlas, ivec2(i, row), 0).r;
+        float tb = texelFetch(atlas, ivec2(i + 1, row), 0).r;
+        cov = ta + (tb - ta) * f;
+    }
+    cov = cov * v_col.a;
     if (cov <= 0.003) discard;
     o = vec4(v_col.rgb, cov);
 }
