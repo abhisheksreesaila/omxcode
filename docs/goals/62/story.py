@@ -4,11 +4,11 @@ Chromium), no agent link, no upload. One visitor per process, so M5 can run N at
     pixi run python docs/goals/62/story.py --url http://127.0.0.1:PORT/ --out build/g62/visitor-1 [--viewport 1440x900]
         [--no-pack] [--no-video] [--server-pid PID] [--mem-file F]
 
-Beats: start (one click on the Start screen: the fleet linked to its telemetry, clips and paper, F00118 on screen),
+Beats: start (the welcome, the walkthrough's 8 stops and the look around, each with its views lit, F00118 on screen),
 pivot (n by lab × outcome, chosen in the inspector), video (F00118 plays: distinct pictures a second, bytes per new
 picture), question 4 (regrasps: 2,997 rows) and, when the tour was skipped, question 2 (TRI's failures by period: 2 rows),
 each one click on Run (click → rows shown), pack (question 3, the three picked failures, then Export pack: it arrives as
-one download), restart (another run picked, then the tour again: it opens on F00118 again). Writes results.json in --out and prints one JSON line at the end."""
+one download), restart (another run picked: its clip and its sensor log; then the walkthrough again, on F00118). Writes results.json in --out and prints one JSON line at the end."""
 
 import argparse
 import json
@@ -130,173 +130,166 @@ class Visitor:
         return None
 
     # ---- the beats ----
-    def start(self, timeout=180, skip_tour=False):
+    SPOT = """() => { const s = document.querySelector('.spotlight'); if (!s) return null; const r = s.getBoundingClientRect();
+      const lit = JSON.parse(s.dataset.spot || '[]').filter(o => o.startsWith('lit:')).length, holes = window.mojouiSpotlight.at().holes;
+      const over = holes.map(b => { const w = Math.min(r.right, b.r) - Math.max(r.left, b.l), h = Math.min(r.bottom, b.b) - Math.max(r.top, b.t); return w > 0 && h > 0 ? w * h / ((b.r - b.l) * (b.b - b.t)) : 0; });
+      return {title: s.dataset.title, lit, holes: holes.length, over: +Math.max(0, ...over).toFixed(2), focus: !!document.activeElement.closest('.spotlight'),
+              inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1}; }"""
+
+    def stop(self, label):
+        """The walkthrough's stop now on screen: as many lit views as it names, the card inside the window and over no more
+        than a corner of what it points at, the keyboard on it, no card of the board cut off."""
         page = self.page
-        rail_sel = "[data-tag=story-rail], [data-name=story-rail]"
-        page.locator(rail_sel).first.wait_for(timeout=30000)
-        t0 = time.perf_counter()
-        self.wait_text(re.escape(TRUTH["hero"]), timeout=30)
-        if skip_tour:
-            # Step 1 Skip tour: exercises exit_tour() when len(self.media) == 0 before running starter questions & Export pack
-            page.locator("[data-tag=tour-skip], [data-name=tour-skip]").first.click()
-            page.wait_for_selector(rail_sel, state="detached", timeout=15000)
-            try_settle(page)
+        try_settle(page)
+        page.wait_for_timeout(700)  # (the light glides there)
+        s = page.evaluate(self.SPOT) or {"title": "", "lit": -1, "holes": -2, "over": 1, "focus": False, "inside": False}
+        clip = page.evaluate("""() => {
+          const bs = document.querySelector('.board-scroll');
+          if (!bs) return { ok: false, reason: 'no .board-scroll' };
+          const bsr = bs.getBoundingClientRect(), right = window.innerWidth >= 720 ? bsr.right - 15 : bsr.right + 1, clipped = [];
+          for (const el of document.querySelectorAll('.board > .object')) {
+            if (el.dataset.tag === 'board-guide' || el.dataset.tone === '1') continue;
+            const r = el.getBoundingClientRect();
+            if (r.width && r.height && (r.left < bsr.left - 0.5 || r.right > right)) clipped.push(el.dataset.tag);
+          }
+          return { ok: !clipped.length && bs.scrollWidth <= bs.clientWidth + 1, clipped };
+        }""")
+        phone = page.viewport_size["width"] < 720  # (one column: what doesn't fit above the card isn't lit yet)
+        ok = (s["lit"] == s["holes"] or phone and 0 < s["holes"] < s["lit"]) and s["over"] <= 0.25 and s["focus"] and s["inside"] and (clip["ok"] or label.startswith("look"))
+        self.R.setdefault("stops", []).append({"stop": label, "ok": ok, **s, "clip": clip})
+        self.page.screenshot(path=str(self.shots / f"stop-{len(self.R['stops']):02d}.png"))
+        return ok
+
+    def next_stop(self, tag, count):
+        self.page.locator(f"[data-tag={tag}]").first.click()
+        assert self.wait_text(count, timeout=20) is not None, f"{tag} didn't lead to {count}"
+
+    def leave(self):
+        """Escape ends the walkthrough, then the look around; nothing dark is left."""
+        page = self.page
+        for _ in range(2):
+            if page.locator(".spotlight").count():
+                page.keyboard.press("Escape")
+                try_settle(page)
+                page.wait_for_timeout(400)
+        page.wait_for_selector("#mojoui-veil", state="detached", timeout=10000)
+
+    def open_questions(self):
+        page = self.page
+        if not page.locator("[data-tag=questions]").count():  # (a narrow window leaves it closed; View's Story opens it)
             page.locator("[data-tag=ribbon-tab-view]").first.click()
             try_settle(page)
             page.locator("button[data-kind=button]", has_text=re.compile(r"^\s*Story\s*$")).first.click()
             try_settle(page)
+
+    def start(self, timeout=180, skip_tour=False):
+        page = self.page
+        t0 = time.perf_counter()
+        page.locator("[data-tag=tour-begin]").first.wait_for(timeout=30000)
+        self.wait_text(re.escape(TRUTH["hero"]), timeout=30)
+        good = [self.stop("welcome")]
+        if skip_tour:
+            page.locator("[data-tag=tour-free]").first.click()
+            page.locator("[data-tag=look-next], [data-tag=look-done]").first.wait_for(timeout=20000)
+            good.append(self.stop("look 1"))
+            self.leave()
+            self.open_questions()
             took = time.perf_counter() - t0
             objs = self.objects()
             self.R["timings"]["start_s"] = round(took, 2)
             self.R["start_objects"] = objs
-            body = page.inner_text("body")
             hero = [o for o in objs if o.startswith("video") and TRUTH["hero"] in o]
-            ok = bool(hero) and TRUTH["fleet"] in body
-            return self.beat("start", ok, f"{took:.1f} s (skipped on Step 1 -> story_hero); {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
+            return self.beat("start", all(good) and bool(hero) and TRUTH["fleet"] in page.inner_text("body"), f"{took:.1f} s (straight to exploring); {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
 
-        def check_no_clip(label):
-            res = page.evaluate("""() => {
-              const bs = document.querySelector('.board-scroll');
-              if (!bs) return { ok: false, reason: 'no .board-scroll' };
-              const bsr = bs.getBoundingClientRect();
-              const desktop = window.innerWidth >= 720;
-              const clipped = [];
-              for (const el of document.querySelectorAll('.board > .object')) {
-                const tag = el.dataset.tag || '';
-                if (tag === 'board-guide' || el.dataset.tone === '1') continue;
-                const r = el.getBoundingClientRect();
-                if (r.width === 0 || r.height === 0) continue;
-                if (r.left < bsr.left - 0.5) clipped.push({ tag, edge: 'left', delta: Math.round(r.left - bsr.left) });
-                const rightLimit = desktop ? (bsr.right - 15) : (bsr.right + 1);
-                if (r.right > rightLimit) clipped.push({ tag, edge: 'right', delta: Math.round(r.right - rightLimit) });
-              }
-              const hScroll = bs.scrollWidth > bs.clientWidth + 1;
-              return { ok: clipped.length === 0 && !hScroll, clipped, hScroll, cw: bs.clientWidth, sw: bs.scrollWidth };
-            }""")
-            return {"step": label, **res}
+        # 1 to 4: the three imports one at a time, then the three joined
+        self.next_stop("tour-begin", r"\b1 of 8\b")
+        assert self.wait_text(r"\b244 rows\b", timeout=30) is not None, "the sensor log's 244 rows did not appear"
+        assert self.wait_text(r"/ 0:16\b", timeout=30) is not None, "the video's 0:16 did not appear"
+        good.append(self.stop("1 runs"))
+        self.next_stop("tour-next", r"\b2 of 8\b")
+        good.append(self.stop("2 camera"))
+        self.next_stop("tour-next", r"\b3 of 8\b")
+        good.append(self.stop("3 sensor log"))
+        self.next_stop("tour-next", r"\b4 of 8\b")
+        good.append(self.stop("4 connected"))
+        wires = page.evaluate("[...document.querySelectorAll('#mojoui-veil .wires text')].map(t => t.textContent)")
 
-        # Step 1: opens directly on single failed run F00118 (video 0:16 + 244 time-linked sensor rows)
-        assert self.wait_text(r"(?i)step 1 of 4", timeout=15) is not None, "Step 1 eyebrow did not appear"
-        assert self.wait_text(r"\b244 rows\b", timeout=30) is not None, "Step 1 244 rows did not appear"
-        assert self.wait_text(r"/ 0:16\b", timeout=30) is not None, "Step 1 video duration 0:16 did not appear"
-        try_settle(page)
-        clip_checks = [check_no_clip("step1")]
-
-        # Step 1 -> Step 2: one click stops the clip where the gripper opens (13.53 s, row 204), paused; the rows drive it:
-        # +6 rows (13.93 s) still reads 0:13, one more (14.0 s) reads 0:14
-        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
-        assert self.wait_text(r"(?i)step 2 of 4", timeout=15) is not None, "Step 1 -> Step 2 single click failed"
-        assert self.wait_text(r"0:13 / 0:16", timeout=15) is not None, "Step 2 did not seek to 0:13 / 0:16"
-        vcard = page.locator("[data-kind=object][data-tag^=video], [data-kind=object][data-name^=video]").first
-        has_play_btn = vcard.locator("button", has_text=re.compile(r"^\s*play\s*$", re.I)).count() > 0
-        has_pause_btn = vcard.locator("button", has_text=re.compile(r"^\s*pause\s*$", re.I)).count() > 0
-        page.wait_for_timeout(1100)  # a playing video at 13.535 s reaches 14.0 s in 465 ms; paused must still read 0:13 / 0:16
-        step2_paused_hold = has_play_btn and (not has_pause_btn) and ("0:13 / 0:16" in vcard.inner_text())
-        clip_checks.append(check_no_clip("step2"))
-
-        sel_info = None
-        t_sel = time.time()
-        while time.time() - t_sel < 10:
-            cand = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", "[data-tag=tablecard0]") or page.evaluate(
-                "s => (" + GRID_SELECTION_Y + ")(s)", "[data-name=tablecard0]"
-            )
-            if cand and cand["y"] >= 52:  # the highlighted row, below the 26 px header
-                sel_info = cand
-                break
+        # 5: the clip stops where the gripper opens (13.53 s), paused; the log's rows drive it: +6 rows (13.93 s) still
+        # reads 0:13, one more (14.0 s) reads 0:14
+        self.next_stop("tour-next", r"\b5 of 8\b")
+        assert self.wait_text(r"0:13 / 0:16", timeout=15) is not None, "stop 5 did not seek to 0:13 / 0:16"
+        vcard = page.locator("[data-kind=object][data-tag^=video]").first
+        page.wait_for_timeout(1100)  # (a playing video at 13.535 s reaches 14.0 s in 465 ms; paused must still read 0:13)
+        paused = vcard.locator("button", has_text=re.compile(r"^\s*play\s*$", re.I)).count() > 0 and "0:13 / 0:16" in vcard.inner_text()
+        good.append(self.stop("5 release"))
+        log = "[data-tag=tablecard0]"
+        sel, t_sel = None, time.time()
+        while not sel and time.time() - t_sel < 10:
+            page.locator(log).first.scroll_into_view_if_needed()  # (a phone: below the video)
             page.wait_for_timeout(150)
-        step2_row210_stays_013 = False
-        step2_row211_seeks_014 = False
-        if sel_info:
-            page.locator("[data-tag=tablecard0], [data-name=tablecard0]").first.scroll_into_view_if_needed()  # (a phone: below the step card)
-            sel_info = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", "[data-tag=tablecard0]") or sel_info
-            page.mouse.click(sel_info["x"], sel_info["top"] + sel_info["y"])
+            cand = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", log)
+            sel = cand if cand and cand["y"] >= 52 else None  # (below the 26 px header)
+        stays = follows = False
+        if sel:
+            page.mouse.click(sel["x"], sel["top"] + sel["y"])
             try_settle(page)
             for _ in range(6):
                 page.keyboard.press("ArrowDown")
                 try_settle(page)
             page.wait_for_timeout(250)
-            step2_row210_stays_013 = "0:13 / 0:16" in vcard.inner_text()
+            stays = "0:13 / 0:16" in vcard.inner_text()
             page.keyboard.press("ArrowDown")
-            step2_row211_seeks_014 = self.wait_text(r"0:14 / 0:16", timeout=10) is not None
-            page.wait_for_function(
-                """() => {
-                  const v = document.querySelector('[data-kind=canvas][data-tag=video]');
-                  const m = v && document.getElementById('n' + v.dataset.node + '-meta');
-                  return !!(m && m.dataset.frames === '0');
-                }""",
-                timeout=10000,
-            )
-            try_settle(page)
-        step2_ok = step2_paused_hold and step2_row210_stays_013 and step2_row211_seeks_014
+            follows = self.wait_text(r"0:14 / 0:16", timeout=10) is not None
 
-        # Step 2 -> Step 3: every run, two queries; the callout's figures are the answers' own numbers
-        callout = page.locator("[data-tag=tour-callout], [data-name=tour-callout]").first
-        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
-        assert self.wait_text(r"(?i)step 3 of 4", timeout=15) is not None, "Step 2 -> Step 3 single click failed"
+        # 6 and 7: every run, two queries; the card's figures are the answers' own numbers
+        self.next_stop("tour-next", r"\b6 of 8\b")
         page.wait_for_function(
             "() => ['release_height', 'tri_failures'].every(n => [...document.querySelectorAll('[data-kind=object][data-tag^=tablecard]')].some(o => o.textContent.includes(n) && o.textContent.includes('2 rows')))",
             timeout=30000,
         )
+        good.append(self.stop("6 release height"))
+        card = page.locator(".spotlight").first
+        release = all(TRUTH[k] in card.inner_text() for k in ("release_low", "release_high"))
+        page.locator("[data-tag=tour-sql-toggle]").first.click()
+        sql = self.wait_text(r"SELECT", timeout=10) is not None
+        page.locator("[data-tag=tour-sql-toggle]").first.click()
         try_settle(page)
-        clip_checks.append(check_no_clip("step3"))
-        step3_text = callout.inner_text()
-        step3_ok = all(TRUTH[k] in step3_text for k in ("release_low", "release_high", "tri"))
+        self.next_stop("tour-next", r"\b7 of 8\b")
+        good.append(self.stop("7 TRI"))
+        tri = TRUTH["tri"] in card.inner_text()
 
-        # Step 3 -> Step 4: the run again beside the controls an agent calls, and the link to its replay
-        page.locator("[data-tag=tour-next], [data-name=tour-next]").first.click()
-        assert self.wait_text(r"(?i)step 4 of 4", timeout=15) is not None, "Step 3 -> Step 4 single click failed"
-        assert self.wait_text(r"0:13 / 0:16", timeout=15) is not None, "Step 4 did not stop the clip at 0:13 / 0:16"
-        try_settle(page)
-        clip_checks.append(check_no_clip("step4"))
-        all_unclipped = all(c["ok"] for c in clip_checks)
-        step4_text = callout.inner_text()
-        link = page.locator("[data-tag=tour-link], [data-name=tour-link]").count()
-        step4_ok = all(w in step4_text for w in ("seek", "run-query", "link")) and link == 1
-        self.R["tour_checks"] = {
-            "single_clicks_to_last_step": 3,
-            "step2_selection": sel_info,
-            "step2_paused_hold": step2_paused_hold,
-            "step2_row210_stays_013": step2_row210_stays_013,
-            "step2_row211_seeks_014": step2_row211_seeks_014,
-            "clip_checks": clip_checks,
-            "all_unclipped": all_unclipped,
-            "step3_text": step3_text[:400],
-            "step3_ok": step3_ok,
-            "step4_text": step4_text[:400],
-            "step4_ok": step4_ok,
-        }
+        # 8: the run again beside the controls an agent calls, and the link to its replay
+        self.next_stop("tour-next", r"\b8 of 8\b")
+        assert self.wait_text(r"0:13 / 0:16", timeout=15) is not None, "stop 8 did not stop the clip at 0:13 / 0:16"
+        good.append(self.stop("8 agent native"))
+        agent = all(w in card.inner_text() for w in ("seek", "run-query", "link")) and page.locator("[data-tag=tour-link]").count() == 1
 
-        # Explore freely -> open View -> Story inspector for follow-up questions
-        try_settle(page)
-        page.locator("[data-tag=tour-explore], [data-name=tour-explore]").first.click()
-        page.wait_for_selector(rail_sel, state="detached", timeout=15000)
-        try_settle(page)
-        page.locator("[data-tag=ribbon-tab-view]").first.click()
-        try_settle(page)
-        page.locator("button[data-kind=button]", has_text=re.compile(r"^\s*Story\s*$")).first.click()
-        try_settle(page)
+        # then the look around: each of its stops points at something on screen, and after it nothing is dark
+        page.locator("[data-tag=tour-explore]").first.click()
+        looks = 0
+        while looks < 5:
+            page.locator("[data-tag=look-next], [data-tag=look-done]").first.wait_for(timeout=20000)
+            looks += 1
+            good.append(self.stop(f"look {looks}"))
+            last = page.locator("[data-tag=look-done]").count() > 0
+            page.locator("[data-tag=look-done]" if last else "[data-tag=look-next]").first.click()
+            try_settle(page)
+            if last:
+                break
+        page.wait_for_selector("#mojoui-veil", state="detached", timeout=10000)
+        page.wait_for_selector("[data-tag=story-rail]", state="detached", timeout=15000)
+        self.open_questions()
         took = time.perf_counter() - t0
         objs = self.objects()
         self.R["timings"]["start_s"] = round(took, 2)
         self.R["start_objects"] = objs
-        hero = [o for o in objs if o.startswith("video") and TRUTH["hero"] in o]
-        slices = [o for o in objs if "episode_telemetry" in o and "244 rows" in o]
-        ok = (
-            bool(hero)
-            and bool(slices)
-            and bool(sel_info)
-            and step2_ok
-            and step3_ok
-            and step4_ok
-            and all_unclipped
-            and TRUTH["fleet"] in page.inner_text("body")
-        )
-        return self.beat(
-            "start",
-            ok,
-            f"{took:.1f} s (4-step tour, step2={step2_ok}, step3={step3_ok}, step4={step4_ok}, unclipped={all_unclipped}); {len(objs)} cards: "
-            + "; ".join(o[:60] for o in objs),
-        )
+        phone = page.viewport_size["width"] < 720
+        checks = {"stops": all(good), "wires": sorted(wires) == (["run ID"] if phone else ["run ID", "time"]), "paused": paused, "row_stays": stays, "row_seeks": follows, "release": release,
+                  "sql": sql, "tri": tri, "agent": agent, "video": any(o.startswith("video") and TRUTH["hero"] in o for o in objs),
+                  "log": any("sensor_log" in o and "244 rows" in o for o in objs), "fleet": TRUTH["fleet"] in page.inner_text("body")}
+        self.R["tour_checks"] = checks
+        bad = [k for k, v in checks.items() if not v] + [x["stop"] for x in self.R["stops"] if not x["ok"]]
+        return self.beat("start", not bad, f"{took:.1f} s, 8 stops + {looks} to look around; failed: {bad or 'nothing'}; {len(objs)} cards: " + "; ".join(o[:60] for o in objs))
 
     def pivot(self):
         page = self.page
@@ -378,11 +371,7 @@ class Visitor:
 
     def question(self, k, name, rows_re, expect):
         page = self.page
-        if not page.locator("[data-tag=questions]").count():  # (the inspector turned to a pivot: back to the story, as a visitor would)
-            page.locator("[data-tag=ribbon-tab-view]").first.click()  # (goal 76: Story lives on the ribbon's View tab, D-7624)
-            try_settle(page)
-            page.locator("button[data-kind=button]", has_text=re.compile(r"^\s*Story\s*$")).first.click()
-            try_settle(page)
+        self.open_questions()  # (the inspector may have turned to a pivot)
         run = page.locator(f"[data-tag=questions] button[data-tag=run-question-{k}]").first
         run.wait_for(timeout=30000)
         named = rf"(?<![a-z_]){name}(?![a-z_])"  # (a card's text can run on, "regrasped2,997 rows": no word boundary there)
@@ -418,8 +407,8 @@ class Visitor:
         raise RuntimeError("still not on screen after five scrolls")
 
     def restart(self, card=""):
-        """Another filmed run picked (in the fleet table, or in answer card `card`, its third row), then Restart guided
-        tour: step 1 shows F00118's video again."""
+        """Another filmed run picked (in the fleet table, or in answer card `card`, its third row), then the
+        Walkthrough button: stop 1 has F00118's video and its log again. Ends on the board, the walkthrough left with Escape."""
         page = self.page
         name = "restart after another run" + (f" (in {card})" if card else "")
         fleet = "[data-kind=object][data-tag=table], [data-kind=object][data-name=table]"
@@ -444,22 +433,30 @@ class Visitor:
             box = self.into_view(grid)
             page.mouse.click(box["x"] + 100, box["y"] + 30 + 26 * 2.5)
             other = other and self.wait_text(r"F00124\.mp4", timeout=15) is not None
-        page.locator("[data-tag=ribbon-tab-view]").first.click()
-        try_settle(page)
-        again = page.locator("button[data-kind=button]", has_text=re.compile(r"Restart guided tour"))
-        if not again.count():
-            page.locator("button[data-kind=button]", has_text=re.compile(r"^\s*Story\s*$")).first.click()
-            try_settle(page)
-        again.first.click()
-        step1 = self.wait_text(r"(?i)step 1 of 4", timeout=15) is not None
+        # the sensor log is the picked run's now (a log has its own length: F00118's is 244 rows)
+        logs = lambda: [o for o in self.objects() if re.search(r"(?<![a-z_])sensor_log(?![a-z_])", o)]
+        t1 = time.time()
+        while any("244 rows" in o for o in logs()) and time.time() - t1 < 15:
+            page.wait_for_timeout(200)
+        moved = logs()
+        follows = bool(moved) and not any("244 rows" in o for o in moved)
+        page.locator("[data-tag=walkthrough]").first.click()
+        step1 = self.wait_text(r"\b1 of 8\b", timeout=15) is not None
         hero = self.wait_text(r"F00118\.mp4", timeout=15) is not None
-        try_settle(page)
+        back = self.wait_text(r"\b244 rows\b", timeout=15) is not None
+        lit = self.stop("1 runs, again")
         cards = [o for o in self.objects() if o.startswith("video")]
-        return self.beat(name, other and step1 and hero and len(cards) == 1, f"picked F00124: {other}; step 1: {step1}; " + "; ".join(c[:60] for c in cards))
+        ok = other and follows and step1 and hero and back and lit and len(cards) == 1
+        self.beat(name, ok, f"picked F00124: {other}, its log: {follows}; stop 1: {step1}, lit: {lit}, F00118's log back: {back}; " + "; ".join(c[:60] for c in cards))
+        self.leave()
+        return ok
 
     def sql_shown(self):
+        words = " ".join(self.page.locator("[data-tag=questions]").all_inner_texts())
+        self.page.locator("[data-tag=questions-sql]").first.click()
+        try_settle(self.page)
         text = " ".join(self.page.locator("[data-tag=questions]").all_inner_texts())
-        ok = "SELECT" in text and "JOIN LINKED" in text and "failures where the gripper" in text
+        ok = "SELECT" not in words and "SELECT" in text and "JOIN LINKED" in text and "Failures where the gripper" in text
         self.R["questions_text"] = text[:2000]
         return self.beat("questions in words with their SQL", ok, text[:200], shot=False)
 
@@ -497,15 +494,13 @@ def play(page, out, net, pack=True, video=True, skip_tour=False, tour_only=False
         v.pivot()
         if video:
             v.video()
-        if skip_tour:  # (the tour's step 3 has put this card up already: its Run couldn't be told from the card there)
+        if skip_tour:  # (the walkthrough has put this card up already: its Run couldn't be told from the card there)
             v.question(2, "tri_failures", r"(?<![\d,])2 rows", "2 rows")
         v.question(4, "regrasped", re.escape(TRUTH["regrasps"]), TRUTH["regrasps"])
         if pack:
             v.question(3, "picked", r"(?<![\d,])3 rows", "3 rows")
             v.pack("picked")
             v.restart("picked")
-            page.locator("[data-tag=tour-skip], [data-name=tour-skip]").first.click()
-            try_settle(page)
         v.restart()
     except Exception as e:
         v.beat("crashed", False, repr(e)[:400])
@@ -520,8 +515,8 @@ def main():
     ap.add_argument("--viewport", default="1440x900")
     ap.add_argument("--no-pack", action="store_true")
     ap.add_argument("--no-video", action="store_true")
-    ap.add_argument("--skip-tour", action="store_true", help="click Skip tour on Step 1 before running questions and Export pack")
-    ap.add_argument("--tour-only", action="store_true", help="verify the 4-step Guided Story Tour + Story SQL without desktop ribbon beats (for <700px phone viewports)")
+    ap.add_argument("--skip-tour", action="store_true", help="Explore on my own from the welcome, before running questions and Export pack")
+    ap.add_argument("--tour-only", action="store_true", help="the walkthrough, the look around and the questions' SQL without desktop ribbon beats (for <700px phone viewports)")
     ap.add_argument(
         "--truth",
         default="",

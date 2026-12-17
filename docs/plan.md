@@ -81,3 +81,13 @@ Glossary: `GLOSSARY.md`
   - [x] A window other than 1440 px never shows a screen built for 1440 (`tests/test_web_viewport.py`)
   - [x] Neon ticket review PASS (round 3; rounds 1 and 2 found the restart, resize and failed-clip bugs)
   - [x] Deployed (Railway f1f823da) and played live on 2026-12-17: every beat at 1440×900 and 1280×800, the tour at 390×844
+
+### F-008 · A spotlight walkthrough: the demo explains itself
+- **Status:** `in progress`
+- **Why:** The owner opened app.omxlabs.tech as a stranger would and couldn't follow it: it opens on panels with no word on what the data is, how it's connected or where to look. People who ask for "a live demo, no deck" get only this link, so it has to carry the story alone.
+- **Scope:** `Spotlight` in `mojoui.overlays` (the screen goes dark but for the named views; a card of words beside them; connectors between lit views), drawn on the web, an anchored card over dimmed cards on GTK. omxplorer: a welcome, the three imports and how they connect, then the deck's four chapters one lit thing at a time; "Explore on my own" gets a short look around; a Walkthrough button always brings it back. The words live in story.json (`scripts/starter.py`).
+- **Checks:**
+  - [x] `tests/test_overlays.mojo`, `tests/test_starterpanel.mojo`, `tests/test_web_spotlight.py` (what's lit can be used, what's dark can't; keyboard; the card never covers a lit view when there's room); Escape in story.py
+  - [x] `docs/goals/62/story.py` passes at 1440×900, 1280×800, 1920×1080 and 390×844 (tour only); `docs/goals/62/story_gtk.py` walks it in the Linux app
+  - [ ] Neon review PASS
+  - [ ] Deployed and played live (needs the owner's `go`)

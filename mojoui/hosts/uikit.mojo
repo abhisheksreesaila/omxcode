@@ -387,7 +387,7 @@ struct UIKitHost[A: App](Movable):
             var pop = msg(vc, "popoverPresentationController")
             var anchor = self.view
             for k in range(len(self.rt.shown.nodes)):
-                if self.rt.shown.nodes[k].name == node.text and k < len(self.widgets) and self.widgets[k] != 0:
+                if node.text != "" and self.rt.shown.nodes[k].name == node.text and k < len(self.widgets) and self.widgets[k] != 0:
                     anchor = self.widgets[k]
             _ = msg(pop, "setSourceView:", anchor)
             if node.kind == MENU or node.x != 0 or node.y != 0:

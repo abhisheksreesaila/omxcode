@@ -2402,7 +2402,7 @@ struct GtkHost[A: App](Movable):
         elif node.kind == POPOVER:
             var box = external_call["gtk_box_new", Int](c_int(VERTICAL), c_int(8))
             add_class(box, "mui-popover")
-            if node.hint != "":
+            if node.hint != "" and node.style != 1:  # (a Spotlight's hint is for a screen reader: its card says it)
                 var title = node.hint
                 var label = external_call["gtk_label_new", Int](title.as_c_string_span())
                 add_class(label, "title-4")
@@ -2418,15 +2418,32 @@ struct GtkHost[A: App](Movable):
             var arrows = external_call["gtk_event_controller_key_new", Int]()
             connect_any(arrows, "key-pressed", on_popover_key, popover)
             external_call["gtk_widget_add_controller", NoneType](popover, arrows)
-            var anchor = self.window
-            for k in range(len(self.rt.shown.nodes)):
-                if self.rt.shown.nodes[k].name == node.text and k < len(self.widgets) and self.widgets[k] != 0:
-                    anchor = self.widgets[k]
+            var anchor = self.anchor_of(node.text)
             external_call["gtk_widget_set_parent", NoneType](popover, anchor)
-            if node.x != 0 or node.y != 0:
+            var at_x = node.x
+            var at_y = node.y
+            if node.style == 1:  # (a Spotlight stays while the person uses what it points at: a click elsewhere isn't its close)
+                external_call["gtk_popover_set_autohide", NoneType](popover, c_int(0))
+                var wide = node.w if node.w > 0 else 400
+                external_call["gtk_widget_set_size_request", NoneType](box, c_int(wide), c_int(-1))
+                _ = external_call["g_object_ref", Int](box)
+                external_call["gtk_popover_set_child", NoneType](popover, 0)
+                var clamp = external_call["adw_clamp_new", Int]()  # (its words wrap at its width, not at the window's)
+                external_call["adw_clamp_set_maximum_size", NoneType](clamp, c_int(wide))
+                external_call["adw_clamp_set_tightening_threshold", NoneType](clamp, c_int(wide))
+                external_call["adw_clamp_set_child", NoneType](clamp, box)
+                external_call["g_object_unref", NoneType](box)
+                external_call["gtk_popover_set_child", NoneType](popover, clamp)
+                if anchor != self.window:
+                    connect(popover, "map", on_spotlight_map, wide)
+                if anchor == self.window:  # (it points at nothing: in the window's middle)
+                    external_call["gtk_popover_set_has_arrow", NoneType](popover, c_int(0))
+                    at_x = max(Int(external_call["gtk_widget_get_width", c_int](anchor)), 900) // 2
+                    at_y = max(Int(external_call["gtk_widget_get_height", c_int](anchor)), 600) // 4
+            if at_x != 0 or at_y != 0:
                 var rect = List[Int32](length=4, fill=0)
-                rect[0] = Int32(node.x)
-                rect[1] = Int32(node.y)
+                rect[0] = Int32(at_x)
+                rect[1] = Int32(at_y)
                 rect[2] = 1
                 rect[3] = 1
                 external_call["gtk_popover_set_pointing_to", NoneType](popover, Int(rect.unsafe_ptr()))
@@ -2453,10 +2470,7 @@ struct GtkHost[A: App](Movable):
             external_call["gtk_popover_set_position", NoneType](popover, c_int(3))  # GTK_POS_BOTTOM
             add_class(popover, "mui-menu-popover")
             if node.style == 1:  # a context menu: over its anchor at (x, y); closing it (not through an item) is on_close
-                var anchor = self.window
-                for k in range(len(self.rt.shown.nodes)):
-                    if self.rt.shown.nodes[k].name == node.text and k < len(self.widgets) and self.widgets[k] != 0:
-                        anchor = self.widgets[k]
+                var anchor = self.anchor_of(node.text)
                 var rect = List[Int32](length=4, fill=0)
                 rect[0] = Int32(node.x)
                 rect[1] = Int32(node.y)
@@ -2864,6 +2878,16 @@ struct GtkHost[A: App](Movable):
         set_app_data("mojoui-id-node", Int(self.id_node.unsafe_ptr()))
         set_app_data("mojoui-id-node-n", len(self.id_node))
 
+    def anchor_of(self, tag: String) -> Int:
+        """The widget of the view tagged `tag`, for a popover; none, or no tag: the window. (An empty tag matched the untagged
+        views, once one inside the popover itself: GTK realized the two for ever.)"""
+        var found = self.window
+        if tag != "":
+            for k in range(min(len(self.rt.shown.nodes), len(self.widgets))):
+                if self.rt.shown.nodes[k].name == tag and self.widgets[k] != 0:
+                    found = self.widgets[k]
+        return found
+
     def update_part(mut self, self_addr: Int):
         """A partial rebuild (Diff.partial): the widgets the diff kept stay as they are (with their hover, scroll,
         focus, animations and a drag in progress); only the new parts are built, and only the stacks whose children
@@ -2990,11 +3014,8 @@ struct GtkHost[A: App](Movable):
         var moving = List[Int]()  # kept popovers whose anchor is being built again: held, then moved to the new one
         for j in range(n):
             if kept[j] >= 0 and (self.kinds[j] == POPOVER or (self.kinds[j] == MENU and self.rt.shown.nodes[j].style == 1)) and self.widgets[j] != 0:
-                var stays = external_call["gtk_widget_get_parent", Int](self.widgets[j]) == self.window  # (no anchor: it sits on the window, which stays)
-                for k in range(n):
-                    if self.rt.shown.nodes[k].name == self.rt.shown.nodes[j].text and kept[k] >= 0 and self.widgets[k] != 0:
-                        stays = external_call["gtk_widget_get_parent", Int](self.widgets[j]) == self.widgets[k]
-                if not stays:
+                # (so far only the kept views have their widgets: an anchor being built again isn't found, and this one moves)
+                if external_call["gtk_widget_get_parent", Int](self.widgets[j]) != self.anchor_of(self.rt.shown.nodes[j].text):
                     _ = external_call["g_object_ref", Int](self.widgets[j])
                     external_call["gtk_widget_unparent", NoneType](self.widgets[j])
                     moving.append(j)
@@ -3053,11 +3074,7 @@ struct GtkHost[A: App](Movable):
         if self.reveal_pending >= 0:
             _ = external_call["gtk_widget_add_tick_callback", c_uint](self.window, on_reveal_tick[Self.A], self_addr, 0)
         for j in moving:  # a kept popover whose anchor was built again moves to the new anchor
-            var anchor = self.window
-            for k in range(n):
-                if self.rt.shown.nodes[k].name == self.rt.shown.nodes[j].text and self.widgets[k] != 0:
-                    anchor = self.widgets[k]
-            external_call["gtk_widget_set_parent", NoneType](self.widgets[j], anchor)
+            external_call["gtk_widget_set_parent", NoneType](self.widgets[j], self.anchor_of(self.rt.shown.nodes[j].text))
             external_call["g_object_unref", NoneType](self.widgets[j])
             external_call["gtk_popover_popup", NoneType](self.widgets[j])
         if self.key_node < 0 and key_before >= 0:  # the canvas that had the keyboard was built again: the new one has it
@@ -6857,6 +6874,22 @@ def on_popover_map(popover: Int, data: Int) abi("C"):
     takes the keyboard, so arrows move through its choices and Return picks one, as in a native menu."""
     _ = external_call["g_object_ref", Int](popover)  # (held until the idle turn: a rebuild may drop it before then)
     _ = external_call["g_idle_add", c_uint](on_popover_focus, popover)
+
+
+def on_spotlight_map(popover: Int, wide: Int) abi("C"):
+    """A walkthrough's card just showed: beside the view it points at when the window has the room there (right, else
+    left), so it covers neither the view nor falls below the window; else below it."""
+    var anchor = external_call["gtk_widget_get_parent", Int](popover)
+    var root = external_call["gtk_widget_get_root", Int](popover)
+    if anchor == 0 or root == 0:
+        return
+    var rect = List[Float32](length=4, fill=0)
+    if external_call["gtk_widget_compute_bounds", c_int](anchor, root, Int(rect.unsafe_ptr())) == 0:
+        return
+    var left = Int(rect[0])
+    var right = Int(external_call["gtk_widget_get_width", c_int](root)) - Int(rect[0] + rect[2])
+    var side = 1 if right >= wide + 24 else (0 if left >= wide + 24 else 3)  # GTK_POS_RIGHT, _LEFT, _BOTTOM
+    external_call["gtk_popover_set_position", NoneType](popover, c_int(side))
 
 
 def on_popover_focus(popover: Int) abi("C") -> c_int:

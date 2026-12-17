@@ -61,11 +61,12 @@ def findings(folder):
 
 
 def story(folder):
-    """The pitch deck as a four-step tour: the failed run (slide 2), the release (slide 5), every run (slide 6), one
-    set of controls for people and agents (slides 7 and 8)."""
+    """The pitch deck as a walkthrough: a welcome, then four chapters (the rail's), the light on one thing at a time. The
+    failed run brings in the three imports one by one and how they connect (slides 2 to 4), the release is slide 5, every
+    run slide 6, agent-native slides 7 and 8. Then a short look around for who explores on their own."""
     low, high, before, after, (runs, filmed) = findings(folder)
     stopped = f"{before[2]:%B} {before[2].day}, {before[2].year}"
-    slice_link = ["episode_telemetry.t ~ episode.t +0"]
+    both = {"questions": ["sensor_log"], "links": ["sensor_log.seconds ~ episode.t +0"]}
     return {
         "title": "How do we learn from a failed robot run?",
         "start": "Start the robot story",
@@ -83,69 +84,140 @@ def story(folder):
         "documents": "paper",
         "links": list(ROBOT_LINKS),
         "hero": "F00118",
+        "welcome": {
+            "headline": "How do we learn from a failed robot run?",
+            "body": "A robot was asked to put a shirt in a box. The shirt caught on the rim. "
+            f"We have the video, the robot's sensor log, and the records of {runs - 1:,} other runs. "
+            "Let's find out what happened, then check whether it happens to other robots. It takes about two minutes.",
+            "cta": "Start the walkthrough",
+            "skip": "Explore on my own",
+        },
         "steps": [
             {
                 "label": "The failed run",
-                "headline": "The shirt caught on the rim. Why?",
-                "body": "Did the shirt slip out of the gripper? Did the gripper open too soon? Was the hand too high when it let go? "
-                "The video shows what happened. The 244 sensor readings beside it, matched by run ID and time, can tell us why.",
+                "headline": "First import: the list of runs",
+                "body": f"Each row is one time a robot tried a task: which lab, which day, what it was asked to do, and whether it worked. "
+                f"There are {runs:,}. The highlighted row, F00118, is the one that failed on us.",
+                "cta": "Next: the video",
+                "seek": 0.0,
+                "focus": ["table"],
+                **both,
+            },
+            {
+                "label": "The failed run",
+                "headline": "Second import: the camera",
+                "body": "This is the video of run F00118. Watch the shirt catch on the rim of the box. "
+                "Did it slip? Did the gripper open too soon? Was the hand too high? The video alone can't say.",
+                "cta": "Next: the sensor log",
+                "seek": 9.0,
+                "play": True,
+                "focus": ["episode"],
+                **both,
+            },
+            {
+                "label": "The failed run",
+                "headline": "Third import: the sensor log",
+                "body": "Fifteen times a second the robot wrote down how closed its gripper was, how high its hand was, and how fast it moved. "
+                "The highlighted row moves as the video plays.",
+                "cta": "How do they connect?",
+                "seek": 9.0,
+                "play": True,
+                "focus": ["sensor_log"],
+                **both,
+            },
+            {
+                "label": "The failed run",
+                "headline": "Three files, now connected",
+                "body": "The run ID says which video and which sensor readings belong to a row. Time says which reading belongs to which video frame. "
+                "Pick a run and you get all three, lined up.",
                 "cta": "Find the moment it let go",
-                "questions": ["episode_telemetry"],
-                "links": slice_link,
-                "focus": ["episode", "episode_telemetry"],
+                "focus": ["table", "episode", "sensor_log"],
+                "wires": ["table>episode:run ID", "episode>sensor_log:time"],
+                **both,
             },
             {
                 "label": "The release",
                 "headline": "At 13.53 s the gripper opens, with the hand at 62 cm",
-                "body": "The run ID picks the readings and the timestamp picks the frame. Drag the slider or click a row and the other follows. "
-                "Now we have a hunch to test: robots that let go higher up fail more often.",
-                "cta": f"Test it on {runs:,} runs",
-                "questions": ["episode_telemetry"],
+                "body": "The log marks the moment: open. The video stopped on the same frame. Try it: drag the slider, or click another row, and the other one follows.",
+                "cta": "So, was it too high?",
                 "seek": 13.535,
-                "links": slice_link,
-                "focus": ["episode", "episode_telemetry"],
+                "focus": ["episode", "sensor_log"],
+                "wires": ["episode>sensor_log:time"],
+                **both,
             },
             {
                 "label": "Every run",
                 "headline": "Higher releases didn't fail more often",
-                "body": f"We tested the hunch on the {low[1] + high[1]:,} runs with a recorded opening. In separate tools that takes a viewer, two exports "
-                f"and a Python script. Here it's one query. A second query raised a new question. TRI's recorded failures stop after {stopped}. "
-                "Did performance change, or did different runs make it into the dataset?",
-                "cta": "See how an agent does this",
+                "body": f"Maybe robots that let go higher up fail more. One query over the {low[1] + high[1]:,} runs with a recorded opening says no. "
+                "In separate tools this takes a video viewer, two exports and a Python script.",
+                "cta": "But something else turned up",
                 "questions": ["release_height", "tri_failures"],
+                "sql": True,
                 "figures": [
                     {"title": f"{low[3]:.1f}%", "label": f"failed when the hand opened at or below 60 cm: {low[2]:,} of {low[1]:,} runs", "bar": round(float(low[3]) * 5)},
                     {"title": f"{high[3]:.1f}%", "label": f"failed when it opened above 60 cm: {high[2]:,} of {high[1]:,} runs", "bar": round(float(high[3]) * 5)},
+                ],
+                "focus": ["release_height"],
+            },
+            {
+                "label": "Every run",
+                "headline": "One lab's failures stop on a single day",
+                "body": f"The lab is TRI. After {stopped}, its recorded failures stop. Did the robots get better, or did different runs make it into the dataset? "
+                "Worth knowing before you train on it.",
+                "cta": "Can an agent do this?",
+                "questions": ["release_height", "tri_failures"],
+                "sql": True,
+                "figures": [
                     {"title": f"{before[4]:,} to {after[4]:,}", "label": f"TRI's recorded failures: {before[3]:,} runs through {stopped}, then {after[3]:,} runs after it"},
                 ],
-                "focus": ["release_height", "tri_failures"],
+                "focus": ["tri_failures"],
             },
             {
                 "label": "Agent-native",
                 "headline": "What does it truly mean to be agent native?",
-                "body": "Most apps give agents a separate command line. Add a button to the app and the command line falls behind. "
-                "Here, one action serves both: the moment a control exists, an agent can call it as a tool.",
-                "cta": "Explore freely",
-                "questions": ["episode_telemetry"],
+                "body": "Everything you just did, an agent can do with the same controls. Most apps give agents a separate command line. Add a button to the app "
+                "and the command line falls behind. Here, the moment a control exists, an agent can call it as a tool.",
+                "cta": "Explore on my own",
                 "seek": 13.535,
-                "links": slice_link,
                 "figures": [
                     {"title": "seek", "label": "You drag the slider. The agent calls seek."},
                     {"title": "run-query", "label": "You run a query. The agent calls run-query."},
                     {"title": "link", "label": "You link two tables. The agent calls link."},
                 ],
-                "focus": ["episode", "episode_telemetry"],
+                "focus": ["episode", "sensor_log"],
+                **both,
+            },
+        ],
+        "look": [
+            {
+                "headline": "Pick any run",
+                "body": f"These are the {runs:,} runs. A ▶ beside a row means it has a video ({filmed:,} do). Click one and its video and sensor log open with it, lined up by time.",
+                "cta": "Next",
+                "focus": ["table", "episode", "sensor_log"],
+            },
+            {
+                "headline": "Ask a question",
+                "body": "Five questions are ready. Press Run and the answer arrives as a new table under your cards. To write your own in SQL, open Insert and choose Query.",
+                "cta": "Next",
+                "focus": ["questions"],
+            },
+            {
+                "headline": "Come back any time",
+                "body": "This button starts the walkthrough again. You can't break anything here: this copy is yours and goes away when you close the page.",
+                "cta": "Got it",
+                "focus": ["walkthrough"],
             },
         ],
         "questions": [
-            {"name": "release_height", "question": "do robots that let go above 60 cm fail more often?", "sql": RELEASE_SQL},
-            {"name": "tri_failures", "question": "when did TRI's recorded failures stop?", "sql": TRI_SQL},
-            {"name": "picked", "question": "the featured drop and the two failures beside it on its bench (Export pack them)", "sql": ROBOT_SQL3},
-            {"name": "regrasped", "question": ROBOT_Q1, "sql": ROBOT_SQL1},
+            {"name": "release_height", "question": "Do robots that let go above 60 cm fail more often?", "sql": RELEASE_SQL},
+            {"name": "tri_failures", "question": "When did TRI's recorded failures stop?", "sql": TRI_SQL},
+            {"name": "picked", "question": "The failed run and two more from the same bench, to export together", "sql": ROBOT_SQL3},
+            {"name": "regrasped", "question": ROBOT_Q1[0].upper() + ROBOT_Q1[1:], "sql": ROBOT_SQL1},
             {
-                "name": "episode_telemetry",
+                "name": "sensor_log",
                 "question": "F00118's 244 sensor readings in order, with the gripper and the hand's height",
-                "sql": "SELECT t, gripper, gripper_event, pos_z, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t",
+                "sql": "SELECT t AS seconds, gripper, gripper_event AS event, pos_z AS hand_height, speed FROM telemetry WHERE episode = 'F00118' ORDER BY t",
+                "follows": True,
             },
         ],
     }

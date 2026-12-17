@@ -140,6 +140,19 @@ dialog.alert .buttons { display: flex; gap: 8px; justify-content: center; }
 .popover { position: fixed; z-index: 35; min-width: 260px; padding: 12px 14px; border-radius: 6px; display: flex; flex-direction: column; gap: 8px;
   background: light-dark(#fff, #2c2c2e); color: inherit; box-shadow: 0 4px 16px rgba(16,24,40,.12), 0 0 0 1px var(--line); }
 .popover-title { margin: 0; font-size: 13px; font-weight: 600; }
+/* Spotlight (mojoui-spotlight.js): the dark with its lit holes, the connectors, the card of words */
+#mojoui-veil { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 34; pointer-events: none; animation: mojoui-fade .35s ease-out both; }
+#mojoui-veil .dark { fill: rgba(3,6,9,.74); pointer-events: fill; }
+#mojoui-veil .ring { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-opacity: .9; }
+#mojoui-veil .wires line { stroke: var(--accent); stroke-width: 2; } #mojoui-veil .wires circle { fill: var(--accent); }
+#mojoui-veil .wires rect { fill: var(--accent); } #mojoui-veil .wires text { fill: #06130c; font-size: 12.5px; font-weight: 650; text-anchor: middle; }
+.spotlight { position: fixed; z-index: 36; left: var(--spot-x, 50%); top: var(--spot-y, 30%); max-width: calc(100vw - 16px); max-height: calc(100vh - 24px); overflow: auto; border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.45); box-sizing: border-box; }
+.spotlight.arriving { animation: mojoui-spot .38s cubic-bezier(.22,1,.36,1) both; }
+@keyframes mojoui-spot { from { opacity: 0; transform: translateY(10px); } }
+@keyframes mojoui-fade { from { opacity: 0; } }
+@media (max-width: 719px) { .spotlight { max-height: 58vh; } }
+@media (prefers-reduced-motion: reduce) { #mojoui-veil, .spotlight.arriving { animation: none; } }
 label.toggle.check input { accent-color: var(--accent); }
 .board-scroll { overflow: auto; position: relative; min-height: 0; scrollbar-width: thin; }
 .board { position: relative; flex: none; min-width: 100%; min-height: 100%; box-sizing: border-box; }
@@ -151,6 +164,7 @@ label.toggle.check input { accent-color: var(--accent); }
 @keyframes mojoui-revealed { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 button.with-icon, button.icon-only { display: inline-flex; align-items: center; gap: 6px; }
+button.prominent.with-icon { justify-content: center; }  /* (stretched on a phone: its words stay in the middle) */
 button svg { flex: none; }
 .board > .object { position: absolute; box-sizing: border-box; overflow: hidden; }  /* content never covers the resize corner */
 .board > .object > .vstack.card > :first-child { touch-action: none; cursor: move; }
@@ -161,8 +175,7 @@ button svg { flex: none; }
 @media (max-width: 719px) { .board > .object[data-tag=cell-editor], .board > .object[data-tag=board-guide] { display: none !important; }  /* (no place over a cell or free-canvas guide in the list) */
   .board { width: auto !important; height: auto !important; display: flex; flex-direction: column; gap: 16px; }
   .board > .object { position: static !important; width: auto !important; left: auto; top: auto; } .board > .object::after { display: none; }
-  .board > .object[data-tag=tour-callout] { order: -2; } .board > .object[data-tone='1'] { order: 2; }
-  .board > .object[data-tag=tour-callout], .board > .object[data-tag=tour-callout] > .vstack.card { height: auto !important; }
+  .board > .object[data-tone='1'] { order: 2; }
   .board > .object > .vstack.card > :first-child { touch-action: auto; cursor: default; } }
 .canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .canvas canvas:active { cursor: grabbing; }

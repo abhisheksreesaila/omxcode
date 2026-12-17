@@ -147,7 +147,7 @@ from mojoui.links import Selection, CardRows, Follow, Reaction, Link, End, BY_AG
 from mojoui.starter import Starter, Question, share_starter
 from mojoui.starterpanel import (StarterPanel, know_starter_tables, rail_height, STORY_PHONE_W, STORY_NONE, STORY_SHEET, STORY_TABLES, STORY_DOCS, STORY_READY,
                                  SP_TOGGLE, SP_ACT_NONE, SP_ACT_START, SP_ACT_TOGGLE, SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART,
-                                 SP_ACT_EXPLORE, SP_ACT_DOWNLOAD, SP_ACT_LINK, SP_ACT_SQL, SP_ACT_QUESTION)
+                                 SP_ACT_EXPLORE, SP_ACT_DOWNLOAD, SP_ACT_LINK, SP_ACT_SQL, SP_ACT_QUESTION, SP_ACT_LOOK, SP_RESTART)
 from mojoui.systemask import SystemAsk, SystemAsks
 from mojoui.effects import Every
 from mojoui.asksql import AskBook, implied_sql, lineage
@@ -320,7 +320,7 @@ comptime PICK_DOCS = 7750  # Insert > Documents…: a folder of PDFs (or one PDF
 comptime PUBLIC_PACK_ROWS = 20  # the public web copy packs at most this many rows (a download, and a job on a shared server)
 comptime PACK_DIR = "pack"  # Export pack writes <documents>/pack/<row's key>.pdf and .mp4
 comptime ASK_TEXT = 7751  # the Query dialog's "Ask in words" (taught with the SQL beside it: mojoui.asksql.AskBook)
-comptime STORY_MSG = 7800  # StarterPanel (7800–7831: Start card, Story inspector, Option B guided tour rail & callouts)
+comptime STORY_MSG = 7800  # StarterPanel (7800–7831: Start card, Story inspector, the walkthrough)
 comptime STORY_TOGGLE = STORY_MSG + SP_TOGGLE
 comptime BUDGET_TICK = 7840  # the public copy's question budget: a tick while a question runs (goal 62 M7)
 comptime LINKS_TOGGLE = 7682  # the toolbar's Links: the inspector shows the sheet's links
@@ -525,7 +525,10 @@ struct Main(App):
     var fleet_cams: List[FleetCamera]  # the fleet's cameras as videos; the story's hero run's open as cards once it's ready
     var fleet_hero: String
     var starter: Starter  # the starter the Start screen offers (OMX_STARTER; none: no folder)
-    var story: StarterPanel  # mojoui.starterpanel: Start card, Story inspector, and Option B guided tour
+    var story: StarterPanel  # mojoui.starterpanel: Start card, Story inspector, and the walkthrough
+    var story_run: String  # the run the story's per-run question last answered for (its log card)
+    var story_time: Float64  # the video's time the walkthrough's log last followed
+    var story_run_next: String  # one picked since, asked once no query runs ("": none)
     var tour_seek_pending: Float64  # >= 0: tour step waiting to seek+pause once video probe lands
     var sys: SystemAsks  # platform asks (e.g. open_url for Download GPU app)
     var ribbon_at: Int  # the ribbon's selected tab (RIBBON_HOME…; remembered for the session, not saved in the document)
@@ -697,6 +700,9 @@ struct Main(App):
             self.robot.open(environment("OMX_ROBOT_POOL"))
             self.screen = ROBOT_SCREEN
         self.story = StarterPanel(STORY_MSG)
+        self.story_run = ""
+        self.story_run_next = ""
+        self.story_time = -1.0
         self.tour_seek_pending = -1.0
         self.sys = SystemAsks()
         self.ribbon_at = RIBBON_HOME
@@ -757,6 +763,7 @@ struct Main(App):
         """The window's content area: the sheet, the report and the inspector fill it (goal 25 M2)."""
         self.win_w = max(width, 640)
         self.view_w = width
+        self.story.look_most = 1 if width < 1100 else 8  # (the questions panel and the Walkthrough button it points at need the room)
         if self.screen == ROBOT_SCREEN:
             self.robot.fit(self.robot_w())
         self.win_h = max(height, 480)
@@ -765,11 +772,11 @@ struct Main(App):
             self.editor.value().resize(self.win_w - 40, self.win_h - 32)  # (less the editor's margins)
 
     def tour_focused(self) -> Bool:
-        """True while the Option B guided tour is active: hides spreadsheet formatting chrome so the story & cards lead."""
+        """True while the walkthrough is active: hides spreadsheet formatting chrome so the story & cards lead."""
         return self.story.tour_active and self.starter.has_tour()
 
     def tour_phone(self) -> Bool:
-        """True on a narrow/phone viewport (< 760 pt) while the Option B guided tour is active."""
+        """True on a narrow/phone viewport (< 760 pt) while the walkthrough is active."""
         return self.tour_focused() and self.view_w < STORY_PHONE_W
 
     def grid_h(self) -> Int:
@@ -873,7 +880,7 @@ struct Main(App):
             return
         var for_story = self.story.phase == STORY_SHEET and path == self.starter.path(self.starter.sheet)
         if not for_story:
-            self.story.tour_active = False
+            self.story.close()
             self.tour_seek_pending = -1.0
         var sh = shared_import(path)
         if sh:
@@ -992,8 +999,11 @@ struct Main(App):
             if self.media.cards[v].kind == OBJ_VIDEO and self.media.cards[v].player and self.media.cards[v].ready():
                 var target = self.tour_seek_pending
                 self.tour_seek_pending = -1.0
-                self.media.cards[v].player.value().state.pause()
                 self.media.cards[v].player.value().seek(target)
+                if self.story.tour_active and self.starter.has_tour() and self.starter.steps[self.story.step(self.starter)].play:
+                    self.media.cards[v].player.value().state.play()
+                else:
+                    self.media.cards[v].player.value().state.pause()
                 _ = self.sync_time_tables()
                 return True
         return False
@@ -1005,9 +1015,11 @@ struct Main(App):
         var moved = False
         for v in range(len(self.media)):
             if self.media.cards[v].kind == OBJ_VIDEO and self.media.cards[v].player and self.media.cards[v].ready():
-                if not force and self.media.cards[v].player.value().state.playing:
-                    continue
                 var t = self.media.cards[v].player.value().state.t()
+                if not force and self.media.cards[v].player.value().state.playing:  # (the walkthrough's log is one short run: it keeps up, four times a second)
+                    if not self.tour_focused() or abs(t - self.story_time) < 0.25:
+                        continue
+                self.story_time = t
                 var follows = self.links.follow(Selection.at_time(self.media.cards[v].title(), t))
                 if self.tables.follow_time(follows, reveal=reveal) > 0:
                     moved = True
@@ -1136,6 +1148,7 @@ struct Main(App):
         var a = self.work.take_answer()
         if a:
             self.answer_landed(a.take())
+            self.ask_story_run()
         var sa = self.work.take_script()
         if sa:
             self.script_landed(sa.take())
@@ -1539,10 +1552,10 @@ struct Main(App):
         if self.story.phase == STORY_DOCS:
             self.story_ready()
 
-    # ---------- the starter's story & Option B guided tour (mojoui.starterpanel) ----------
+    # ---------- the starter's story & walkthrough (mojoui.starterpanel) ----------
 
     def start_story(mut self):
-        """Starts the starter: 0-click Option B guided tour when `starter.has_tour()`, else the classic set-up chain."""
+        """Starts the starter: 0-click walkthrough when `starter.has_tour()`, else the classic set-up chain."""
         if not self.starter.has():
             return
         self.story.begin(self.starter)
@@ -1585,6 +1598,32 @@ struct Main(App):
             self.open_documents(self.starter.path(self.starter.documents))
         else:
             self.story_ready()
+
+    def story_follow(mut self, sel: Selection):
+        """Another run picked, in the sheet or in an answer that names it: the story's per-run question (its log card, once
+        it's there) is asked again for it."""
+        if not self.starter.has() or self.name != file_stem(self.starter.sheet) or self.frame.columns() == 0:
+            return
+        var run = sel.value_of(self.frame.name(0))
+        if run == "" or run == self.story_run:
+            self.story_run_next = ""
+            return
+        self.story_run_next = run
+        self.ask_story_run()
+
+    def ask_story_run(mut self):
+        """Asks for the run picked last (one query runs at a time: an answer that lands asks the next)."""
+        if self.story_run_next == "" or self.work.running_query():
+            return
+        for q in range(len(self.starter.questions)):
+            if self.starter.questions[q].follows and self.tables.find(self.starter.questions[q].name) >= 0:
+                self.query_ask = ""
+                self.query_text = self.starter.questions[q].sql_for(self.starter.hero, self.story_run_next)
+                self.query_name = self.starter.questions[q].name
+                self.story_run = self.story_run_next
+                self.run_query()
+                break
+        self.story_run_next = ""
 
     def ensure_link(mut self, text: String):
         try:
@@ -1635,6 +1674,9 @@ struct Main(App):
         """The story's question k, as the Query dialog runs it (its words taught with its SQL): the answer is a card."""
         if k < 0 or k >= len(self.starter.questions):
             return
+        if self.starter.questions[k].follows:
+            self.story_run = self.starter.hero
+            self.story_run_next = ""
         self.query_ask = self.starter.questions[k].question
         self.query_text = self.starter.questions[k].sql
         self.query_name = self.starter.questions[k].name
@@ -1648,11 +1690,23 @@ struct Main(App):
             return max(260, w - 18)
         return w
 
-    def tour_step_is_media(self) -> Bool:
-        return self.story.focuses(self.starter, "episode") or self.story.focuses(self.starter, "video")
+    def story_log(self) -> String:
+        """The story's per-run question: the card that follows the picked run ("": none)."""
+        for q in self.starter.questions:
+            if q.follows:
+                return q.name
+        return ""
+
+    def tour_step_on_run(self) -> Bool:
+        """The step is about the one run (the sheet, its video, its log), not about the answers over every run."""
+        var log = self.story_log()
+        for name in self.starter.steps[self.story.step(self.starter)].questions:
+            if name == log:
+                return True
+        return False
 
     def apply_tour_step(mut self):
-        """Executes the data/media/query transitions for the current Option B guided tour step."""
+        """Executes the data/media/query transitions for the current walkthrough step."""
         if not self.story.tour_active or not self.starter.has_tour():
             return
         self.peek.close()
@@ -1661,9 +1715,9 @@ struct Main(App):
         self.table_touched = True
         var idx = self.story.step(self.starter)
         var hero_row = self.select_hero_row()
-        self.tour_seek_pending = -1.0
-
-        if self.tour_step_is_media():  # (the hero run's video, linked to its readings: every step so far's links)
+        var play = self.starter.steps[idx].play
+        self.tour_seek_pending = self.starter.steps[idx].seek
+        if self.tour_step_on_run():  # (the hero run's video, linked to its readings: every step so far's links)
             self.know_tables()
             for i in range(len(self.starter.links)):
                 var tc = self.starter.links[i]
@@ -1678,19 +1732,18 @@ struct Main(App):
                 self.followed_row = hero_row
                 self.followed_links = self.links.changed
                 self.follow_selection(self.sheet_selection(), -1)
-            self.tour_seek_pending = self.starter.steps[idx].seek
-            if self.tour_seek_pending >= 0:
-                _ = self.apply_pending_tour_seek()
-                _ = self.sync_time_tables()
-            else:
-                for v in range(len(self.media)):
-                    if self.media.cards[v].player and not self.media.cards[v].player.value().state.playing:
-                        self.media.cards[v].player.value().seek(0.0)
-                        self.media.cards[v].player.value().state.play()
-        else:
-            for v in range(len(self.media)):
-                if self.media.cards[v].player:
+            if self.story_run != "":
+                self.story_follow(self.sheet_selection())
+        for v in range(len(self.media)):
+            if self.media.cards[v].player:
+                if play and self.tour_seek_pending < 0:
+                    self.media.cards[v].player.value().seek(0.0)
+                    self.media.cards[v].player.value().state.play()
+                else:
                     self.media.cards[v].player.value().state.pause()
+        if self.tour_seek_pending >= 0:
+            _ = self.apply_pending_tour_seek()
+        _ = self.sync_time_tables()
         self.ask_tour_question()
         self.tour_layout(reveal=True)
 
@@ -1724,88 +1777,125 @@ struct Main(App):
         if reveal and self.grid.cur_row >= 0:
             self.grid.reveal_cell(self.grid.cur_row, 0, self.frame)
 
+    def place_run(mut self, x: Int, y: Int, w: Int, h: Int, reveal: Bool = False) -> Int:
+        """One run's three cards in `w` by `h`: the sheet on the left; on the right its video at its own shape with its log
+        under it, so nothing moves while the light goes from one to the next. Returns where they end."""
+        var log = self.tables.find(self.story_log())
+        if w < 820:  # (narrow: one under the other, what the step lights first)
+            var at = y
+            for lit in range(2):
+                for c in range(3):
+                    var on = self.story.focuses(self.starter, "table" if c == 0 else ("episode" if c == 1 else self.story_log()))
+                    if on != (lit == 0):
+                        continue
+                    if c == 0:
+                        self.place_fleet(x, at, w, 260, reveal)
+                        at += 272
+                    elif c == 1:
+                        for v in range(len(self.media)):
+                            self.media.cards[v].x = x
+                            self.media.cards[v].y = at
+                            self.media.cards[v].w = w
+                            self.media.cards[v].h = self.media.cards[v].height_for(w)
+                        at += (self.media.cards[0].h if len(self.media) > 0 else (w - 28) * 9 // 16 + 132) + 12
+                    elif log >= 0:
+                        self.fit_columns(log, [84.0, 84.0, 84.0, 112.0, 84.0])  # (readable on a phone: it scrolls sideways)
+                        self.place_table(log, x, at, w, 240, reveal)
+                        at += 252
+            return at
+        var most = h * 58 // 100
+        var vw = min(min(w * 48 // 100, (most - 132) * 16 // 9 + 28), w - 372)
+        var vh = self.media.cards[0].height_for(vw) if len(self.media) > 0 else (vw - 28) * 9 // 16 + 132
+        var rx = x + w - vw
+        for v in range(len(self.media)):
+            self.media.cards[v].x = rx
+            self.media.cards[v].y = y
+            self.media.cards[v].w = vw
+            self.media.cards[v].h = vh
+        if log >= 0:
+            self.fit_columns(log, [76.0, 76.0, 76.0, 100.0, 76.0])
+            self.place_table(log, rx, y + vh + 12, vw, max(h - vh - 12, 180), reveal)
+        var tall = max(h, vh + 192)
+        self.place_fleet(x, y, w - vw - 12, tall, reveal)
+        return y + tall + 12
+
+    def place_answers(mut self, names: List[String], x: Int, y: Int, w: Int) -> Int:
+        """The answer cards named, side by side (narrow: one under the other). Returns where they end."""
+        var on = List[Int]()
+        for name in names:
+            var t = self.tables.find(name)
+            if t >= 0:
+                on.append(t)
+        var stacked = w < 820
+        var each = w if stacked or len(on) == 0 else (w - 12 * (len(on) - 1)) // len(on)
+        var at_x = x
+        var at_y = y
+        var tallest = 0
+        for t in on:
+            var h = min((100 if each < 480 else 64) + 26 * (self.tables.cards[t].sheet.rows() + 2), 300)  # (a narrow card: its buttons take a row)
+            self.place_table(t, at_x, at_y, each, h)
+            tallest = max(tallest, h)
+            if stacked:
+                at_y += h + 12
+            else:
+                at_x += each + 12
+        return at_y if stacked else at_y + (tallest + 12 if tallest > 0 else 0)
+
     def tour_layout(mut self, reveal: Bool = False):
-        """Places active cards cleanly inside [pad, board_w - pad] so every spotlighted card + Option B callout fits
-        above the fold with zero horizontal clipping at 1920x1080, 1440x900, 1280x800, and 390x844."""
+        """The step's cards where the light goes to them: the run's three, or the answers over the sheet. The rest wait below."""
         if not self.story.tour_active or not self.starter.has_tour() or self.screen != SHEET:
             return
         var board_w = self.tour_board_width()
         var pad = 0 if self.tour_phone() else 2
         var w = max(240, board_w - 2 * pad)
         var bh = self.board_h()
-        var ch = self.story.callout_height(self.starter, w)
         self.table_touched = True
-        var answers = List[Int]()  # (the step's answer cards, in its order)
-        for name in self.starter.steps[self.story.step(self.starter)].questions:
-            var t = self.tables.find(name)
-            if t >= 0:
-                answers.append(t)
-
-        var below = pad  # where the cards this step doesn't use wait, dimmed
-        if self.tour_step_is_media():  # big video + its readings side by side, the callout under them (on a phone: above)
-            if w < 960:
-                var y = pad + ch + 10
-                for v in range(len(self.media)):
-                    self.media.cards[v].x = pad
-                    self.media.cards[v].y = y
-                    self.media.cards[v].w = w
-                    self.media.cards[v].h = self.media.cards[v].height_for(w)
-                y += (self.media.cards[0].h if len(self.media) > 0 else (w - 28) * 9 // 16 + 124) + 10
-                for t in answers:
-                    self.fit_columns(t, [92.0, 102.0, 142.0, 96.0, 96.0])  # (readable on a phone: it scrolls sideways)
-                    self.place_table(t, pad, y, w, 216, reveal)
-                self.place_fleet(pad, y + 228, w, 180, reveal)
-                below = y + 428
-            else:
-                var max_vh = max(280, bh - ch - 20)
-                var vw = min(560, max(380, w * 44 // 100))
-                var vh = self.media.cards[0].height_for(vw) if len(self.media) > 0 else (vw - 28) * 9 // 16 + 132
-                if vh > max_vh:
-                    vw = max(340, (max_vh - 132) * 16 // 9 + 28)
-                    vh = self.media.cards[0].height_for(vw) if len(self.media) > 0 else max_vh
-                for v in range(len(self.media)):
-                    self.media.cards[v].x = pad
-                    self.media.cards[v].y = pad
-                    self.media.cards[v].w = vw
-                    self.media.cards[v].h = vh
-                var tx = pad + vw + 12
-                for t in answers:
-                    self.fit_columns(t, [88.0, 88.0, 88.0, 88.0, 88.0])
-                    self.place_table(t, tx, pad, max(360, pad + w - tx), vh, reveal)
-                self.place_fleet(pad, pad + vh + ch + 36, w, 220, reveal)
-                below = pad + vh + ch + 272
-        else:  # the callout, its answers side by side under it (on a phone: one under the other), then the whole sheet
-            var y = pad + ch + 12
-            var each = w if w < STORY_PHONE_W or len(answers) < 2 else (w - 12 * (len(answers) - 1)) // len(answers)
-            var x = pad
-            var tallest = 0
-            for t in answers:
-                var h = min((100 if w < STORY_PHONE_W else 64) + 26 * (self.tables.cards[t].sheet.rows() + 2), 300)  # (a phone's card: its buttons take a row)
-                self.place_table(t, x, y, each, h)
-                tallest = max(tallest, h)
-                if each == w:
-                    y += h + 12
-                else:
-                    x += each + 12
-            if x > pad:
-                y += tallest + 12
-            var fh = max(220, bh - y - 6)
+        var here = List[String]()
+        var below: Int
+        if self.tour_step_on_run():
+            here.append(self.story_log())
+            below = self.place_run(pad, pad, w, bh - 2 * pad - 4, reveal)
+        else:
+            here = self.starter.steps[self.story.step(self.starter)].questions.copy()
+            var y = self.place_answers(here, pad, pad, w)
+            var fh = max(260, bh - y - 6)
             self.place_fleet(pad, y, w, fh, reveal)
-            below = y + fh + 36
-        var parked_x = pad
-        for v in range(len(self.media)):
-            if not self.tour_step_is_media():
+            below = y + fh + 12
+            for v in range(len(self.media)):
                 self.media.cards[v].x = pad
                 self.media.cards[v].y = below
                 self.media.cards[v].w = min(420, w)
                 self.media.cards[v].h = self.media.cards[v].height_for(self.media.cards[v].w)
-                parked_x = pad + 436 if w >= 900 else pad
-        if parked_x == pad and not self.tour_step_is_media() and len(self.media) > 0:
-            below += self.media.cards[0].h + 12
+                below += self.media.cards[v].h + 12
+        self.park(here, pad, below, w)
+        self.fb.seen = self.card_tags()
+
+    def park(mut self, shown: List[String], x: Int, y: Int, w: Int):
+        """The cards a step doesn't use, out of its way under the rest: the other answers, a visitor's own charts and pivots."""
+        var below = y
         for t in range(len(self.tables)):
-            if t not in answers:
-                self.place_table(t, parked_x, below, w - (parked_x - pad), 260)
+            if self.tables.cards[t].name not in shown:
+                self.place_table(t, x, below, w, 260)
                 below += 272
+        for k in range(len(self.objects)):
+            var r = self.card_rects()[1 + k]
+            self.set_card_rect(1 + k, TileRect(x, below, r.w, r.h))
+            below += r.h + 12
+
+    def explore_layout(mut self):
+        """The workspace the walkthrough leaves: the run's three cards as it showed them, the answers under them."""
+        var w = self.sheet_width()
+        self.table_touched = True
+        var y = self.place_run(0, 0, w, max(self.board_h() - 8, 420), True)
+        var answers = List[String]()
+        for t in range(len(self.tables)):
+            if self.tables.cards[t].name != self.story_log():
+                answers.append(self.tables.cards[t].name)
+        y = self.place_answers(answers, 0, y, w)
+        for k in range(len(self.objects)):
+            var r = self.card_rects()[1 + k]
+            self.set_card_rect(1 + k, TileRect(0, y, r.w, r.h))
+            y += r.h + 12
         self.fb.seen = self.card_tags()
 
     def fit_columns(mut self, t: Int, floors: List[Float64]):
@@ -1819,7 +1909,7 @@ struct Main(App):
                 g.set_width(c, need)
 
     def exit_tour(mut self):
-        """Dismisses the Option B guided tour and leaves all cards, starter links, & tools unlocked in a tidy workspace."""
+        """Dismisses the walkthrough and leaves all cards, starter links, & tools unlocked in a tidy workspace."""
         self.peek.close()
         self.story.tour_active = False
         self.tour_seek_pending = -1.0
@@ -1838,35 +1928,50 @@ struct Main(App):
         if len(self.media) == 0:
             self.story_hero()
         self.sync_lanes()
-        if len(self.media) == 0 and len(self.tables) == 0 and len(self.objects) == 0:
-            self.table_touched = False
-            self.table_x = 0
-            self.table_y = 0
-            self.table_w = self.sheet_width()
-            self.table_h_set = 0
-            self.retile()
-        else:
-            var places = self.fb.act(ACT_TIDY, self.card_rects(), self.sheet_width(), self.board_h())
-            self.place_cards(places)
+        if self.view_w >= 1100:  # (room for the ready questions beside the cards)
+            self.links_open = False
+            self.learn.open = False
+            self.inspector_open = True
+            self.story.inspector_open = True
+        self.explore_layout()
+
+    def lit_tags(self, names: List[String]) -> List[String]:
+        """What the walkthrough calls a card by its role, as the view's tag on this screen; anything else is a tag already."""
+        var out = List[String]()
+        for name in names:
+            var tag = name
+            if name == self.name:
+                tag = "table"
+            for k in range(len(self.media)):
+                if self.media.cards[k].name == name:
+                    tag = "video" + String(k)
+            var t = self.tables.find(name)
+            if t >= 0:
+                tag = "tablecard" + String(t)
+            out.append(tag)
+        return out^
+
+    def story_stop(self) -> View:
+        """The welcome, the walkthrough's stop or the look around's, over the screen."""
+        var lit = List[String]()
+        var wires = List[String]()
+        var at = self.story.stop(self.starter)
+        if at:
+            lit = self.lit_tags(at.value().focus)
+            for w in at.value().wires:  # ("table>episode:run ID", its two ends as tags)
+                var ends = w.split(":", 1)
+                var two = List[String]()
+                for e in String(ends[0]).split(">"):
+                    two.append(String(e))
+                if len(ends) == 2 and len(two) == 2:
+                    var tags = self.lit_tags(two)
+                    wires.append(tags[0] + ">" + tags[1] + ":" + String(ends[1]))
+        return self.story.stop_view(self.starter, lit, wires, self.public, self.view_w)
 
     def tour_card_tone(self, role: String) -> Int:
-        if not self.story.tour_active or not self.starter.has_tour():
+        if not self.tour_focused() or self.story.welcoming:
             return BOARD_PLAIN
         return BOARD_FOCUS if self.story.focuses(self.starter, role) else BOARD_DIM
-
-    def append_tour_overlay(self, width: Int, mut items: List[View], mut tones: List[Int], mut bottom: Int):
-        """Appends the step's callout onto the Board: under the video and its readings, else (and on a phone) on top."""
-        if not self.story.tour_active or not self.starter.has_tour():
-            return
-        var pad = 0 if self.tour_phone() else 2
-        var w = max(240, width - 2 * pad)
-        var ch = self.story.callout_height(self.starter, w)
-        var y = pad
-        if self.tour_step_is_media() and w >= 960:
-            y += (self.media.cards[0].h if len(self.media) > 0 else 360) + 12
-        items.append(self.story.callout_view(self.starter, self.public, w).at(pad, y).width(w).height(ch))
-        tones.append(BOARD_FOCUS)
-        bottom = max(bottom, y + ch + 16)
 
     def docs_busy(self) -> Bool:
         for k in range(len(self.doc_feeds)):
@@ -2233,6 +2338,7 @@ struct Main(App):
         with the chosen field marked, linked tables select its rows."""
         if sel.row < 0:
             return
+        self.story_follow(sel)
         var follows = self.links.follow(sel)
         var clips = self.media.video_paths()
         _ = self.poll_media()  # (a probe that landed since: the player knows its length before it seeks)
@@ -2973,8 +3079,10 @@ struct Main(App):
             if len(self.links) > 0:  # (it gets Export pack below: room for its title bar)
                 w = max(w, ACTION_MIN_W)
             var spot = self.free_place(w, 320)
+            var again = self.tables.find(called) >= 0
             var k = self.tables.adopt(a^.take_card(), spot[0], spot[1], w, 320)
-            self.reveal_table(k)
+            if not again or called != self.story_log():  # (the story's log follows the picked run where it is)
+                self.reveal_table(k)
             self.timed(ms)
             self.links.forget_derived(called)  # (where its columns came from: a row of it follows like a row of its source)
             for l in lineage(self.asked_sql):
@@ -3037,7 +3145,7 @@ struct Main(App):
             return List[Float64]()
 
     def open_sample(mut self):
-        self.story.tour_active = False
+        self.story.close()
         self.tour_seek_pending = -1.0
         var rows = 1_000_000
         var asked = environment("OMX_ROWS")
@@ -3057,7 +3165,7 @@ struct Main(App):
         self.to_sheet()
 
     def open_blank(mut self):
-        self.story.tour_active = False
+        self.story.close()
         self.tour_seek_pending = -1.0
         try:
             self.use_table(Sheet(blank_table().share()))
@@ -4420,8 +4528,6 @@ struct Main(App):
             elif act == SP_ACT_LINK:
                 if self.starter.link_url != "":
                     self.sys.open_url(self.starter.link_url)
-            elif act == SP_ACT_SQL:
-                self.tour_layout()
             elif act == SP_ACT_QUESTION:
                 self.run_question(self.story.asked_question)
             self.version += 1
@@ -4626,7 +4732,7 @@ struct Main(App):
         elif m == CREATE:
             self.to_sheet()
         elif m == BACK:
-            self.story.tour_active = False
+            self.story.close()
             self.tour_seek_pending = -1.0
             self.screen = START_SCREEN
             self.version += 1
@@ -5769,6 +5875,8 @@ struct Main(App):
         var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
         var says = self.island.now.lead + (" · " + self.island.now.text if self.island.now.text != "" else String(""))
         var island: List[View] = [IslandView(ISLAND_CANVAS, self.island_v, ISLAND_TAP, ISLAND_FRAME if moving else NO_MSG).tooltip(says)]  # (the document, the GPU and what's happening, in one place: D-255)
+        if self.starter.has_tour() and self.story.phase == STORY_READY and self.win_w >= 900:  # (always in sight: the way back to the story)
+            island.insert(0, Button("Walkthrough", STORY_MSG + SP_RESTART, SUBTLE, icon="play").tag("walkthrough").tooltip("Start the walkthrough again"))
         return island^
 
     def video_overlays(self) -> List[View]:
@@ -5864,6 +5972,8 @@ struct Main(App):
     def overlays(self) -> List[View]:
         """What floats over the screen right now: a dialog, the toast, ƒx's popover (each is in the view only while open)."""
         var out = List[View]()
+        if self.screen == SHEET and self.story.phase == STORY_READY and self.story.showing(self.starter):
+            out.append(self.story_stop())
         if self.addm.open:  # (Add a model: paste, the line before any download, progress, the answer, run on all)
             out.append(Dialog("Add a model", VStack(self.addm.view(find_plugins(), self.frame.rows(), 0), spacing=12).fill().align(START),
                               on_close=ADD_MODEL_MSG + 7, width=640))
@@ -6467,7 +6577,6 @@ struct Main(App):
                     base_tone = BOARD_FOCUS
             tones.append(base_tone)
         var board_w = self.tour_board_width()
-        self.append_tour_overlay(board_w, items, tones, bottom)
         for v in self.ld.views(board_w):  # (what floats over the cards: the column dragged, the panel; the peek's lines and labels)
             items.append(v.copy())
         if not focused_tour:

@@ -4,7 +4,7 @@
 from std.testing import assert_equal, assert_true
 
 from mojoui import View, Text, Button, VStack, Radio, DIALOG, TOAST, POPOVER, TOGGLE, BUTTON, TEXT, RADIO, PROMINENT, diff
-from mojoui.overlays import Dialog, Toast, Popover, Checkbox
+from mojoui.overlays import Dialog, Toast, Popover, Spotlight, SPOTLIGHT, Checkbox
 
 
 def main() raises:
@@ -46,6 +46,20 @@ def main() raises:
     assert_equal(p.nodes[0].msg2, 31)
     assert_equal(p.nodes[0].x, 0)
     assert_equal(len(p.nodes), 4)
+    # a spotlight: a popover of its own style, on its first lit view, naming what's lit, kept and joined
+    var lit: List[String] = ["table", "video0"]
+    var sp = Spotlight(lit, VStack(Text("First, every run")), on_close=41, wires=["table>video0:run ID"], keep=["story-rail"], title="Every run")
+    assert_equal(sp.nodes[0].kind, POPOVER)
+    assert_equal(sp.nodes[0].style, SPOTLIGHT)
+    assert_equal(sp.nodes[0].text, "table")
+    assert_equal(sp.nodes[0].msg2, 41)
+    assert_equal(sp.nodes[0].hint, "Every run")
+    var said: List[String] = ["lit:table", "lit:video0", "keep:story-rail", "wire:table>video0:run ID"]
+    assert_equal(len(sp.nodes[0].options), len(said))
+    for k in range(len(said)):
+        assert_equal(sp.nodes[0].options[k], said[k])
+    assert_equal(Spotlight(List[String](), Text("Welcome"), on_close=41).nodes[0].text, "")  # (nothing lit: the middle of the window)
+    assert_equal(p.nodes[0].style, 0)
     # tooltips: on any view; changing one is a new layout (hosts set it when they build)
     var b = Button("Save", 1, icon="save").tooltip("Save the document (Ctrl+S)")
     assert_equal(b.nodes[0].tip, "Save the document (Ctrl+S)")

@@ -174,7 +174,7 @@ MENU_JS = r"""
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.querySelector('.menu.open:not(.context)')) { menus.closeAll(); e.preventDefault(); e.stopPropagation(); return; }  // (the menu took it: nothing after it does, not a focused canvas either, goal 76)
-    if (e.key === 'Escape') { const c = document.querySelector('.menu.context, .popover') || document.querySelector('.dialog-layer');
+    if (e.key === 'Escape') { const c = document.querySelector('.menu.context, .popover') || document.querySelector('.dialog-layer') || document.querySelector('.spotlight');
       if (c) { menus.dismiss(c); e.preventDefault(); e.stopPropagation(); return; } }
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
     const fkey = /^F\d{1,2}$/.test(e.key);
@@ -1692,7 +1692,7 @@ def content_name(name, data):
 def host_files():
     """The host's own files, by content hash: {name: (hashed name, bytes, media type)}. mojoui.js is every adapter
     (canvas, board, menus, effects, the page's listeners, widgets) in one script."""
-    js = "\n".join([CANVAS_JS, BOARD_JS, MENU_JS, EFFECTS_JS, PAGE_JS, (STATIC / "mojoui-audio.js").read_text(), (STATIC / "mojoui-notice.js").read_text(),
+    js = "\n".join([CANVAS_JS, BOARD_JS, MENU_JS, EFFECTS_JS, PAGE_JS, (STATIC / "mojoui-audio.js").read_text(), (STATIC / "mojoui-notice.js").read_text(), (STATIC / "mojoui-spotlight.js").read_text(),
                     (STATIC / "mojoui-widgets.js").read_text()]).encode()
     out = {}
     for name, data, media in (("htmx.min.js", (STATIC / "htmx.min.js").read_bytes(), "text/javascript"),
@@ -2305,6 +2305,10 @@ def render_node(s, i, sid):
         parts.append(Button("✕", type="button", cls="toast-close", aria_label="Close", **dict(common, hx_vals=json.dumps({"n": i, "second": 1}))))
         return Div(*parts, cls="toast", id=nid, data_kind="toast", data_title=n["text"], data_action=action, data_node=str(i), data_sid=sid,
                    data_seconds=str(n["size"] or 6), data_v=str(s.shape), role="status")
+    if kind == POPOVER and n["style"] == 1:  # a Spotlight's card: what's lit, kept and joined is drawn around it (mojoui-spotlight.js)
+        return Div(*[render(s, c, sid) for c in n["children"]], cls="spotlight", id=nid, data_kind="spotlight", data_title=n["hint"],
+                   data_spot=json.dumps(n["options"]), data_node=str(i), data_sid=sid, data_v=str(s.shape), role="dialog", aria_label=n["hint"] or None,
+                   style=f"width:{n['w'] or 400}px")
     if kind == POPOVER:  # a panel under (or at x, y inside) the view tagged text; placed by mojouiMenu.place
         head = (H4(n["hint"], cls="popover-title"),) if n["hint"] else ()
         return Div(*head, *[render(s, c, sid) for c in n["children"]], cls="popover", id=nid, data_kind="popover", data_title=n["hint"],

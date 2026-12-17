@@ -691,7 +691,7 @@ struct AppKitHost[A: App](Movable):
 
     def anchor_view(self, name: String) -> Int:
         for k in range(len(self.rt.shown.nodes)):
-            if self.rt.shown.nodes[k].name == name and k < len(self.widgets) and self.widgets[k] != 0:
+            if name != "" and self.rt.shown.nodes[k].name == name and k < len(self.widgets) and self.widgets[k] != 0:  # ("": no anchor)
                 return self.widgets[k]
         return msg(self.window, "contentView")
 

@@ -14,10 +14,14 @@
 # story.json: {"title", "start", "lead", "credit", "license", "source", "sheet": "fleet.csv", "tables": ["telemetry.parquet"],
 #              "documents": "docs", "links": ["fleet.episode = telemetry.episode", …], "hero": "F00118",
 #              "public_note": "CPU sample · {rows} runs", "download_url": "https://…", "download_label": "Download …",
-#              "questions": [{"name": "episode_telemetry", "question": "…", "sql": "SELECT …"}, …],
+#              "questions": [{"name": "sensor_log", "question": "…", "sql": "SELECT … = 'F00118'", "follows": true}, …],
+#              (follows: the SQL names the hero, and picking another row of the sheet asks it again for that row)
 #              "link_url": "https://…", "link_label": "Watch …" (the last step's main button, when there is one),
-#              "steps": [{"label", "headline", "body", "cta", "questions": ["name", …], "links", "seek", "focus",
-#                         "figures": [{"title": "13.7%", "label": "…", "bar": 68}, …]}, …]}
+#              "welcome": {"headline", "body", "cta", "skip"},   (what a visitor reads first: start the walkthrough, or not)
+#              "steps": [{"label", "headline", "body", "cta", "questions": ["name", …], "links", "seek", "play", "focus",
+#                         "wires", "sql", "figures": [{"title": "13.7%", "label": "…", "bar": 68}, …]}, …],
+#              "look": [{"headline", "body", "cta", "focus"}, …]}  (a short look around for who explores on their own)
+# Steps in a row with the same label are one chapter: the rail shows chapters, the light goes from step to step.
 
 from omxcore import Catalog, sql, PlannerOptions
 from mojoui.json import Json
@@ -34,6 +38,11 @@ struct Question(Copyable, Movable):
     var name: String
     var question: String
     var sql: String
+    var follows: Bool  # its SQL names the hero: picking another row of the sheet asks it again for that row
+
+    def sql_for(self, hero: String, picked: String) -> String:
+        """The question's SQL for another row than the hero: its name in the hero's place (quotes doubled)."""
+        return self.sql.replace("'" + hero + "'", "'" + picked.replace("'", "''") + "'")
 
 
 @fieldwise_init
@@ -47,9 +56,10 @@ struct Figure(Copyable, Movable):
 
 @fieldwise_init
 struct TourStep(Copyable, Movable):
-    """One step of a guided story tour (`steps` in story.json): its rail label, anchored callout copy, the questions it
-    runs (by name; each answer is a card), links to add, video time to seek & pause (-1: it plays), the card roles to lift
-    on the Board, and the figures its callout shows."""
+    """One stop of a walkthrough (`steps` and `look` in story.json): its chapter (`label`), the card's words, the questions
+    it runs (by name; each answer is a card), links to add, video time to seek & pause at, or to play from (-1: leave it), what it lights (card
+    roles, or any view's tag), the figures its card shows, the connectors between two lit things ("fleet>episode:run ID"),
+    whether the video plays (from `seek`, else its start), and whether its card offers the questions' SQL."""
 
     var label: String
     var headline: String
@@ -60,6 +70,42 @@ struct TourStep(Copyable, Movable):
     var seek: Float64
     var focus: List[String]
     var figures: List[Figure]
+    var wires: List[String]
+    var play: Bool
+    var sql: Bool
+
+
+@fieldwise_init
+struct Welcome(Copyable, Movable):
+    """What a visitor reads before anything else: the story's question in a few plain words, and the two ways in."""
+
+    var headline: String  # "": no welcome, the walkthrough opens on its first step
+    var body: String
+    var cta: String
+    var skip: String
+
+
+def _texts(j: Json, at: Int) -> List[String]:
+    var out = List[String]()
+    for k in range(j.size(at) if at >= 0 else 0):
+        out.append(j.text(j.at(at, k)))
+    return out^
+
+
+def _stops(j: Json, at: Int) -> List[TourStep]:
+    """A list of walkthrough stops (story.json's `steps` or `look`)."""
+    var out = List[TourStep]()
+    for k in range(j.size(at) if at >= 0 else 0):
+        var n = j.at(at, k)
+        var figures = List[Figure]()
+        var fg = j.get(n, "figures")
+        for m in range(j.size(fg) if fg >= 0 else 0):
+            var f = j.at(fg, m)
+            figures.append(Figure(j.text(j.get(f, "title")), j.text(j.get(f, "label")), Int(j.real(j.get(f, "bar"), -1.0))))
+        out.append(TourStep(j.text(j.get(n, "label"), "Step " + String(k + 1)), j.text(j.get(n, "headline")), j.text(j.get(n, "body")), j.text(j.get(n, "cta"), "Next"),
+                            _texts(j, j.get(n, "questions")), _texts(j, j.get(n, "links")), j.real(j.get(n, "seek"), -1.0), _texts(j, j.get(n, "focus")), figures^,
+                            _texts(j, j.get(n, "wires")), j.flag(j.get(n, "play")), j.flag(j.get(n, "sql"))))
+    return out^
 
 
 struct Starter(Copyable, Movable):
@@ -82,7 +128,9 @@ struct Starter(Copyable, Movable):
     var videos: List[String]  # videos opened as cards before the links (relative to the folder; goal 68: a fleet's cameras)
     var hero: String  # the row the story opens on: the first cell that equals it, in the sheet's first column
     var questions: List[Question]
-    var steps: List[TourStep]  # optional progressive guided tour steps
+    var steps: List[TourStep]  # the walkthrough's stops ([]: no walkthrough)
+    var welcome: Welcome
+    var look: List[TourStep]  # the look around for who explores on their own ([]: none)
 
     def __init__(out self):
         self.folder = ""
@@ -105,6 +153,8 @@ struct Starter(Copyable, Movable):
         self.hero = ""
         self.questions = List[Question]()
         self.steps = List[TourStep]()
+        self.welcome = Welcome("", "", "Start", "Skip")
+        self.look = List[TourStep]()
 
     @staticmethod
     def read(folder: String) raises -> Starter:
@@ -138,38 +188,12 @@ struct Starter(Copyable, Movable):
         var q = j.get(0, "questions")
         for k in range(j.size(q) if q >= 0 else 0):
             var n = j.at(q, k)
-            s.questions.append(Question(j.text(j.get(n, "name"), "Question " + String(k + 1)), j.text(j.get(n, "question")), j.text(j.get(n, "sql"))))
-        var st = j.get(0, "steps")
-        for k in range(j.size(st) if st >= 0 else 0):
-            var n = j.at(st, k)
-            var slinks = List[String]()
-            var ln = j.get(n, "links")
-            for m in range(j.size(ln) if ln >= 0 else 0):
-                slinks.append(j.text(j.at(ln, m)))
-            var sfocus = List[String]()
-            var foc = j.get(n, "focus")
-            for m in range(j.size(foc) if foc >= 0 else 0):
-                sfocus.append(j.text(j.at(foc, m)))
-            var sasks = List[String]()
-            var qn = j.get(n, "questions")
-            for m in range(j.size(qn) if qn >= 0 else 0):
-                sasks.append(j.text(j.at(qn, m)))
-            var figures = List[Figure]()
-            var fg = j.get(n, "figures")
-            for m in range(j.size(fg) if fg >= 0 else 0):
-                var f = j.at(fg, m)
-                figures.append(Figure(j.text(j.get(f, "title")), j.text(j.get(f, "label")), Int(j.real(j.get(f, "bar"), -1.0))))
-            s.steps.append(TourStep(
-                j.text(j.get(n, "label"), "Step " + String(k + 1)),
-                j.text(j.get(n, "headline")),
-                j.text(j.get(n, "body")),
-                j.text(j.get(n, "cta"), "Next →"),
-                sasks^,
-                slinks^,
-                j.real(j.get(n, "seek"), -1.0),
-                sfocus^,
-                figures^,
-            ))
+            s.questions.append(Question(j.text(j.get(n, "name"), "Question " + String(k + 1)), j.text(j.get(n, "question")), j.text(j.get(n, "sql")), j.flag(j.get(n, "follows"))))
+        s.steps = _stops(j, j.get(0, "steps"))
+        s.look = _stops(j, j.get(0, "look"))
+        var w = j.get(0, "welcome")
+        if w >= 0:
+            s.welcome = Welcome(j.text(j.get(w, "headline")), j.text(j.get(w, "body")), j.text(j.get(w, "cta"), "Start"), j.text(j.get(w, "skip"), "Skip"))
         if s.title == "" or s.sheet == "":
             raise Error("story.json names no title or sheet")
         for name in s.files():

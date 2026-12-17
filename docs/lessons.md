@@ -144,3 +144,4 @@ One line per rule that prevents a mistake that happened.
 - A clip swapped into a playing card ticks before its probe lands: until the length is known, a display frame must not move the clock (duration 0 read as "ended", so it sat paused). Ask `info.known()` before any end-of-clip test (F-007).
 - A demo's data must give the story's own answers: a sample weighted towards failures turned the release-height finding around (17.5 % vs 20.4 % against 13.7 % vs 12.9 %). Thin the rows that aren't asked about, never the runs (F-007).
 - Before calling live traffic a loop, watch past the clip's end: a playing clip refreshes its readouts ten times a second by design (2026-12-17).
+- An empty name is no name: GTK's popover matched its empty anchor to any untagged view, one inside itself, and recursed until it crashed. A lookup by tag returns nothing for "" (2026-12-17, F-008).

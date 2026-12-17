@@ -1,9 +1,10 @@
 # mojoui.overlays: what floats over the page, the same on every host: a Dialog with a scrim, a Toast with an action,
-# a Popover anchored to a view, a Checkbox, and a tooltip on any view.
+# a Popover anchored to a view, a Spotlight (a tour's lit view in a dark screen), a Checkbox, and a tooltip on any view.
 #
 #   Dialog("Settings", VStack(…, Button("Done", DONE, PROMINENT)), on_close=DONE)      # modal; Escape and ✕ send on_close
 #   Toast("Sorted by revenue, largest first", "Undo", UNDO, on_close=TOAST_GONE)    # bottom centre; goes by itself after a while
 #   Popover("formula-bar", "Formulas", VStack(…), on_close=POP_CLOSE)               # under the view tagged "formula-bar"
+#   Spotlight(["table"], VStack(…), on_close=SKIP, wires=["table>video0:run ID"])    # all dark but the table; words beside it
 #   Checkbox("Show GPU timings", on, TIMINGS)                                        # a box with a tick (Toggle is the switch)
 #   Button("Save", SAVE, icon="save").tooltip("Save the document (Ctrl+S)")
 #
@@ -11,6 +12,8 @@
 # and takes it out on its on_close (a click elsewhere, Escape, ✕, the toast's time running out) or its own buttons.
 
 from mojoui.view import View, Node, DIALOG, TOAST, POPOVER, TOGGLE, CLIPBOARD, _one, _container
+
+comptime SPOTLIGHT = 1  # a Popover's style: a walkthrough's stop (Spotlight)
 
 
 def Dialog(title: String, content: View, on_close: Int, width: Int = 560) -> View:
@@ -48,6 +51,29 @@ def Popover(anchor: String, title: String, content: View, on_close: Int, x: Int 
     n.msg2 = on_close
     n.x = x
     n.y = y
+    var items = List[View]()
+    items.append(content.copy())
+    return _container(n^, items)
+
+
+def Spotlight(lit: List[String], content: View, on_close: Int, wires: List[String] = List[String](), keep: List[String] = List[String](),
+              width: Int = 400, title: String = "") -> View:
+    """One stop of a walkthrough: the screen goes dark except for the views tagged in `lit`, with `content` on a card beside
+    them (in the middle when `lit` is empty: a welcome). What's lit can still be used; what's dark can't be pressed. `wires`
+    joins two lit views with a labelled connector ("table>video0:run ID"); `keep` stays lit without being the subject (the
+    tour's own rail). Escape sends `on_close`. Going to the next stop glides the light there. `title` is what a screen
+    reader hears. Drawn so on the web; GTK shows the card beside the first lit view (dim the rest with Board tones); the other
+    hosts show a plain popover."""
+    var n = Node(POPOVER, lit[0] if len(lit) > 0 else String(""), style=SPOTLIGHT)
+    n.hint = title
+    n.msg2 = on_close
+    n.w = width
+    for t in lit:
+        n.options.append("lit:" + t)
+    for t in keep:
+        n.options.append("keep:" + t)
+    for t in wires:
+        n.options.append("wire:" + t)
     var items = List[View]()
     items.append(content.copy())
     return _container(n^, items)

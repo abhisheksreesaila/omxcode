@@ -1,6 +1,8 @@
-# mojoui.starterpanel: a starter's Start card, inspector Story panel, set-up chain, and Option B guided tour
-# (Top Story Rail + Anchored Callout Card with the step's figures). Retires the Starter story app-local debt so any
-# app with a Board can offer a starter dataset or progressive walkthrough without domain hardcoding in `mojoui/`.
+# mojoui.starterpanel: a starter's Start card, inspector Story panel, set-up chain, and its walkthrough: a welcome, then
+# the light going from stop to stop (mojoui.overlays.Spotlight) under a rail of chapters, then, for who explores on their
+# own, a short look around. The words are story.json's, so any app with a Board can offer one without domain hardcoding.
+#
+#   a stop is lit by what the app calls it: the app turns roles into tags (lit_tags) and hands them to stop_view()
 
 from mojoui.app import Event
 from mojoui.charts import grouped
@@ -8,7 +10,8 @@ from mojoui.csvio import shared_import
 from mojoui.files import file_stem
 from mojoui.links import Links
 from mojoui.sqlname import sql_name
-from mojoui.starter import Starter, Figure
+from mojoui.overlays import Spotlight
+from mojoui.starter import Starter, Figure, TourStep
 from mojoui.tablecard import TableCards
 from mojoui.view import (View, Text, Button, Icon, Card, HStack, VStack, Spacer, Divider, ProgressBar,
                          TITLE, HEADLINE, BODY, CAPTION, PROMINENT, SUBTLE, TOOL_INLINE_ON,
@@ -24,7 +27,7 @@ comptime STORY_RAIL_H = 38
 comptime STORY_RAIL_PHONE_H = 85
 comptime STORY_PHONE_W = 760
 comptime STORY_MAX_QUESTIONS = 10
-comptime STORY_MAX_STEPS = 8
+comptime STORY_MAX_STEPS = 8  # chapters on the rail
 
 # Message offsets from msg_base (SP_MESSAGES = 32)
 comptime SP_START = 0
@@ -37,7 +40,7 @@ comptime SP_SQL_TOGGLE = 6
 comptime SP_EXPLORE = 7
 comptime SP_DOWNLOAD = 8
 comptime SP_LINK = 9
-comptime SP_STEP_BASE = 10  # + 0..7: jump to step k from the top rail
+comptime SP_STEP_BASE = 10  # + 0..7: jump to chapter k from the top rail
 comptime SP_RUN_BASE = 20   # + 0..9: run starter question k from the inspector
 comptime SP_MESSAGES = 32
 
@@ -53,6 +56,7 @@ comptime SP_ACT_DOWNLOAD = 7
 comptime SP_ACT_SQL = 8
 comptime SP_ACT_QUESTION = 9
 comptime SP_ACT_LINK = 10
+comptime SP_ACT_LOOK = 11  # the look around moved on, or ended
 
 
 def know_starter_tables(starter: Starter, mut links: Links, has_page: Bool, page_name: String, ref tables: TableCards):
@@ -82,7 +86,7 @@ def know_starter_tables(starter: Starter, mut links: Links, has_page: Bool, page
 
 
 def rail_height(win_w: Int) -> Int:
-    """Height of the Option B story rail: 2 compact rows on narrow/phone viewports, 1 slim row on laptop/desktop."""
+    """Height of the story rail: 2 compact rows on narrow/phone viewports, 1 slim row on laptop/desktop."""
     return STORY_RAIL_PHONE_H if win_w < STORY_PHONE_W else STORY_RAIL_H
 
 
@@ -93,6 +97,9 @@ struct StarterPanel(Copyable, Movable):
     var inspector_open: Bool
     var tour_active: Bool
     var tour_step: Int
+    var welcoming: Bool  # the welcome is up: step 0 waits behind it
+    var looking: Int  # the look around's stop (-1: none)
+    var look_most: Int  # how many of its stops this screen has room for (a phone shows no side panel: 1)
     var sql_open: Bool
     var asked_question: Int
 
@@ -103,17 +110,25 @@ struct StarterPanel(Copyable, Movable):
         self.inspector_open = False
         self.tour_active = False
         self.tour_step = 0
+        self.welcoming = False
+        self.looking = -1
+        self.look_most = STORY_MAX_STEPS
         self.sql_open = False
         self.asked_question = -1
+
+    def looks(self, starter: Starter) -> Int:
+        return min(len(starter.look), self.look_most)
 
     def owns(self, message: Int) -> Bool:
         return self.msg_base <= message < self.msg_base + SP_MESSAGES
 
     def begin(mut self, starter: Starter):
-        """Starts a starter's setup chain; enters Step 1 of the guided tour when `starter.has_tour()`."""
+        """Starts a starter's setup chain; a starter with a walkthrough opens on its welcome, its first step behind it."""
         self.phase = STORY_SHEET
         self.tables_landed = 0
         self.sql_open = False
+        self.looking = -1
+        self.welcoming = starter.has_tour() and starter.welcome.headline != ""
         if starter.has_tour():
             self.tour_active = True
             self.tour_step = 0
@@ -128,8 +143,39 @@ struct StarterPanel(Copyable, Movable):
             return
         self.tour_active = True
         self.tour_step = 0
+        self.welcoming = False
+        self.looking = -1
         self.sql_open = False
         self.inspector_open = False
+
+    def leave(mut self, starter: Starter):
+        """The walkthrough ends (finished, skipped or never begun): the look around, if the story has one."""
+        self.tour_active = False
+        self.welcoming = False
+        self.sql_open = False
+        self.looking = 0 if self.looks(starter) > 0 else -1
+
+    def close(mut self):
+        """No walkthrough and no look around: the app opened something else."""
+        self.tour_active = False
+        self.welcoming = False
+        self.looking = -1
+
+    def chapters(self, starter: Starter) -> List[Int]:
+        """Each chapter's first step: steps in a row with one label are a chapter."""
+        var out = List[Int]()
+        for k in range(len(starter.steps)):
+            if (k == 0 or starter.steps[k].label != starter.steps[k - 1].label) and len(out) < STORY_MAX_STEPS:
+                out.append(k)
+        return out^
+
+    def chapter(self, starter: Starter) -> Int:
+        var firsts = self.chapters(starter)
+        var at = 0
+        for k in range(len(firsts)):
+            if firsts[k] <= self.step(starter):
+                at = k
+        return at
 
     def step(self, starter: Starter) -> Int:
         """The tour's step, held within the story's steps."""
@@ -146,32 +192,8 @@ struct StarterPanel(Copyable, Movable):
                 out += ("\n\n" if out != "" else "") + starter.questions[q].sql
         return out
 
-    def callout_height(self, starter: Starter, w: Int) -> Int:
-        """The room the step's callout needs on a Board `w` wide: the Board places cards by their heights, so it's reckoned
-        here from the words, the figures and the SQL (a letter is about 6.6 pt wide in the body, 6 in a caption)."""
-        if not starter.has_tour():
-            return 0
-        ref step = starter.steps[self.step(starter)]
-        var narrow = w < STORY_PHONE_W
-        var inner = max(w - 32, 200)
-        var h = 142 + 19 * (step.body.count_codepoints() * 66 // (inner * 10) + 1)
-        if step.headline.count_codepoints() * 11 > inner:
-            h += 28
-        if len(step.figures) > 0:
-            var each = inner if narrow else (inner - 24 * (len(step.figures) - 1)) // len(step.figures)
-            var tallest = 0
-            for f in step.figures:
-                var fh = 34 + 17 * (f.label.count_codepoints() * 6 // each + 1) + (12 if f.bar >= 0 else 0)
-                tallest = tallest + fh + 10 if narrow else max(tallest, fh)
-            h += tallest + 8
-        if narrow and self.step(starter) == len(starter.steps) - 1:
-            h += 80  # (the last step's buttons take three rows)
-        if self.sql_open:
-            h += 17 * (self.step_sql(starter).count_codepoints() * 6 // inner + 3) + 8
-        return h
-
     def focuses(self, starter: Starter, role: String) -> Bool:
-        """True when `role` is spotlighted (`TONE_LIFT`) in the active tour step."""
+        """True when the walkthrough's step lights `role`."""
         if not self.tour_active or not starter.has_tour() or self.tour_step < 0 or self.tour_step >= len(starter.steps):
             return False
         for f in starter.steps[self.tour_step].focus:
@@ -192,13 +214,19 @@ struct StarterPanel(Copyable, Movable):
         if m == SP_SQL_TOGGLE:
             self.sql_open = not self.sql_open
             return SP_ACT_SQL
+        if self.looking >= 0 and (m == SP_NEXT or m == SP_BACK or m == SP_SKIP):
+            var to = self.looking + (1 if m == SP_NEXT else -1)
+            self.looking = -1 if m == SP_SKIP or to >= self.looks(starter) else max(to, 0)
+            return SP_ACT_LOOK
+        if m == SP_NEXT and starter.has_tour() and self.welcoming:
+            self.welcoming = False
+            return SP_ACT_STEP
         if m == SP_NEXT and starter.has_tour():
             if self.tour_step + 1 < len(starter.steps):
                 self.tour_step += 1
                 self.sql_open = False
                 return SP_ACT_STEP
-            self.tour_active = False
-            self.sql_open = False
+            self.leave(starter)
             return SP_ACT_EXPLORE
         if m == SP_BACK and starter.has_tour():
             if self.tour_step > 0:
@@ -207,25 +235,21 @@ struct StarterPanel(Copyable, Movable):
                 return SP_ACT_STEP
             return SP_ACT_NONE
         if SP_STEP_BASE <= m < SP_STEP_BASE + STORY_MAX_STEPS and starter.has_tour():
-            var target = m - SP_STEP_BASE
-            if 0 <= target < len(starter.steps) and target != self.tour_step:
-                self.tour_step = target
+            var firsts = self.chapters(starter)
+            var k = m - SP_STEP_BASE
+            if k < len(firsts) and (firsts[k] != self.tour_step or self.welcoming):
+                self.tour_step = firsts[k]
                 self.tour_active = True
+                self.welcoming = False
+                self.looking = -1
                 self.sql_open = False
                 return SP_ACT_STEP
             return SP_ACT_NONE
-        if m == SP_SKIP:
-            self.tour_active = False
-            self.sql_open = False
-            return SP_ACT_SKIP
-        if m == SP_EXPLORE:
-            self.tour_active = False
-            self.sql_open = False
-            return SP_ACT_EXPLORE
+        if m == SP_SKIP or m == SP_EXPLORE:
+            self.leave(starter)
+            return SP_ACT_SKIP if m == SP_SKIP else SP_ACT_EXPLORE
         if m == SP_RESTART and starter.has_tour():
-            self.tour_active = True
-            self.tour_step = 0
-            self.sql_open = False
+            self.begin_tour(starter)
             return SP_ACT_RESTART
         if m == SP_DOWNLOAD:
             return SP_ACT_DOWNLOAD
@@ -257,7 +281,7 @@ struct StarterPanel(Copyable, Movable):
         ).fill().tag("starter")
 
     def inspector_panel(self, starter: Starter) -> List[View]:
-        """The inspector's Story section: the starter's questions with SQL + Run, plus Restart tour when available."""
+        """The inspector's Story section: the starter's questions with SQL + Run, and the walkthrough when it has one."""
         var parts = List[View]()
         parts.append(Text(starter.title, HEADLINE))
         if starter.lead != "":
@@ -265,22 +289,19 @@ struct StarterPanel(Copyable, Movable):
         if starter.has_tour():
             parts.append(
                 HStack(
-                    Button("Restart guided tour", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("story-restart-tour"),
+                    Button("Start the walkthrough", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("story-restart-tour"),
                     Spacer(),
                 ).fill()
             )
         for k in range(min(len(starter.questions), STORY_MAX_QUESTIONS)):
-            parts.append(
-                VStack(
-                    Text(starter.questions[k].question),
-                    Text(starter.questions[k].sql, CAPTION),
-                    HStack(
-                        Spacer(),
-                        Button("Run", self.msg_base + SP_RUN_BASE + k, SUBTLE, icon="play").tag("run-question-" + String(k + 1)),
-                    ).fill(),
-                    spacing=6,
-                ).fill().align(START).tag("question-" + String(k + 1))
-            )
+            var one = List[View]()
+            one.append(Text(starter.questions[k].question))
+            if self.sql_open:
+                one.append(Text(starter.questions[k].sql, CAPTION))
+            one.append(HStack(Button("Run", self.msg_base + SP_RUN_BASE + k, SUBTLE, icon="play").tag("run-question-" + String(k + 1)), Spacer()).fill())
+            parts.append(VStack(one^, spacing=6).fill().align(START).tag("question-" + String(k + 1)))
+        if len(starter.questions) > 0:
+            parts.append(HStack(Button("Hide the SQL" if self.sql_open else "Show the SQL", self.msg_base + SP_SQL_TOGGLE, SUBTLE, icon="terminal").tag("questions-sql"), Spacer()).fill())
         if starter.credit != "":
             parts.append(Text(starter.credit, CAPTION))
         var out = List[View]()
@@ -288,24 +309,22 @@ struct StarterPanel(Copyable, Movable):
         return out^
 
     def rail_view(self, starter: Starter, public: Bool = False, sample_rows: Int = 0, win_w: Int = 1440, brand: String = "") -> View:
-        """Option B Top Story Rail directly below the ribbon: wraps cleanly into 2 compact rows on phone (`win_w < 760`),
-        single slim 38 pt row on laptop/desktop."""
-        var total = min(len(starter.steps), STORY_MAX_STEPS)
+        """The walkthrough's chapters across the top: one 38 pt row, or 2 compact ones on a phone (`win_w < 760`)."""
+        var firsts = self.chapters(starter)
+        var here = self.chapter(starter)
         var badge = starter.public_note.replace("{rows}", grouped(sample_rows))
         if win_w < STORY_PHONE_W:
             var r1 = List[View]()
-            for k in range(total):
-                var done = k < self.tour_step
-                var active = k == self.tour_step
-                var lbl = ("✓" if done else String(k + 1))
+            for k in range(len(firsts)):
+                var lbl = ("✓" if k < here else String(k + 1))
                 r1.append(
-                    Button(lbl, self.msg_base + SP_STEP_BASE + k, TOOL_INLINE_ON if active else SUBTLE)
+                    Button(lbl, self.msg_base + SP_STEP_BASE + k, TOOL_INLINE_ON if k == here else SUBTLE)
                     .tag("tour-step-" + String(k + 1))
-                    .tooltip(starter.steps[k].label)
+                    .tooltip(starter.steps[firsts[k]].label)
                 )
             r1.append(Spacer())
             r1.append(Button("Skip", self.msg_base + SP_SKIP, SUBTLE, icon="close").tag("tour-skip"))
-            var cur_lbl = starter.steps[min(max(self.tour_step, 0), max(total - 1, 0))].label if total > 0 else starter.title
+            var cur_lbl = starter.steps[firsts[here]].label if len(firsts) > 0 else starter.title
             var r2 = List[View]()
             r2.append(Text(cur_lbl, CAPTION).tone(TONE_STRONG).tag("rail-title"))
             r2.append(Spacer())
@@ -323,14 +342,11 @@ struct StarterPanel(Copyable, Movable):
             row.append(Text(brand, HEADLINE).tag("rail-brand"))
             row.append(Text("·", CAPTION))
         row.append(Text(starter.title, CAPTION).tone(TONE_STRONG).tag("rail-title"))
-        for k in range(total):
-            var done = k < self.tour_step
-            var active = k == self.tour_step
-            var prefix = ("✓ " if done else String(k + 1) + " · ")
+        for k in range(len(firsts)):
             row.append(
-                Button(prefix + starter.steps[k].label, self.msg_base + SP_STEP_BASE + k, TOOL_INLINE_ON if active else SUBTLE)
+                Button(("✓ " if k < here else String(k + 1) + " · ") + starter.steps[firsts[k]].label, self.msg_base + SP_STEP_BASE + k, TOOL_INLINE_ON if k == here else SUBTLE)
                 .tag("tour-step-" + String(k + 1))
-                .tooltip("Step " + String(k + 1) + " of " + String(total) + ": " + starter.steps[k].headline)
+                .tooltip("Chapter " + String(k + 1) + " of " + String(len(firsts)))
             )
         row.append(Spacer())
         if public and badge != "":
@@ -338,7 +354,7 @@ struct StarterPanel(Copyable, Movable):
         row.append(
             Button("Skip tour", self.msg_base + SP_SKIP, SUBTLE, icon="close")
             .tag("tour-skip")
-            .tooltip("Exit the guided walkthrough and explore all tools freely")
+            .tooltip("Leave the walkthrough and explore on your own")
         )
         return VStack(
             HStack(row^, spacing=8).padding(4, 12).fill().align(CENTER).height(STORY_RAIL_H - 1),
@@ -354,60 +370,91 @@ struct StarterPanel(Copyable, Movable):
         parts.append(Text(f.label, CAPTION))
         return VStack(parts^, spacing=4).align(START).grow().tag("tour-figure")
 
-    def callout_view(self, starter: Starter, public: Bool = False, w: Int = 1280) -> View:
-        """Option B Anchored Callout: the step's words, its figures, the SQL behind it and the way on, on a Board `w` wide.
-        The last step ends the tour: its main button is the story's link when it has one, else Explore."""
-        if not starter.has_tour():
+    def stop(self, starter: Starter) -> Optional[TourStep]:
+        """What the light is on now: the look around's stop, else the walkthrough's step (none at the welcome)."""
+        if 0 <= self.looking < len(starter.look):
+            return starter.look[self.looking].copy()
+        if self.tour_active and not self.welcoming and starter.has_tour():
+            return starter.steps[self.step(starter)].copy()
+        return None
+
+    def showing(self, starter: Starter) -> Bool:
+        return 0 <= self.looking < len(starter.look) or (self.tour_active and starter.has_tour())
+
+    def stop_view(self, starter: Starter, lit: List[String], wires: List[String], public: Bool = False, win_w: Int = 1440) -> View:
+        """The welcome, the step or the look around's stop as a Spotlight on the views tagged `lit` (the app turns the
+        stop's roles into its tags; `wires` too)."""
+        var keep: List[String] = ["story-rail"]
+        var narrow = win_w < STORY_PHONE_W
+        var wide = win_w - 16 if narrow else 400
+        if self.welcoming:
+            return Spotlight(List[String](), self.welcome_card(starter, narrow), self.msg_base + SP_SKIP, width=min(wide, 520) if narrow else 540, title=starter.welcome.headline)
+        var at = self.stop(starter)
+        if not at:
             return VStack()
+        var card = self.look_card(starter, at.value()) if self.looking >= 0 else self.step_card(starter, at.value(), public, narrow)
+        return Spotlight(lit, card, self.msg_base + SP_SKIP, wires=wires, keep=keep, width=wide, title=at.value().headline)
+
+    def welcome_card(self, starter: Starter, narrow: Bool) -> View:
+        var go = Button(starter.welcome.cta, self.msg_base + SP_NEXT, PROMINENT, icon="play").tag("tour-begin")
+        var free = Button(starter.welcome.skip, self.msg_base + SP_SKIP, SUBTLE).tag("tour-free")
+        var ways = VStack(go^, free^, spacing=8).fill().align(STRETCH) if narrow else HStack(free^, Spacer(), go^, spacing=8).fill().align(CENTER)
+        return Card(
+            Text(starter.welcome.headline, TITLE).tag("tour-headline"),
+            Text(starter.welcome.body, BODY).tag("tour-body"),
+            Text(starter.credit, CAPTION),
+            ways^,
+            spacing=14,
+        ).tag("tour-callout")
+
+    def look_card(self, starter: Starter, stop: TourStep) -> View:
+        var last = self.looking == self.looks(starter) - 1
+        var ways = List[View]()
+        if self.looking > 0:
+            ways.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
+        ways.append(Spacer())
+        ways.append(Button(starter.look[len(starter.look) - 1].cta if last else stop.cta, self.msg_base + SP_NEXT, PROMINENT).tag("look-done" if last else "look-next"))
+        return Card(
+            HStack(Text("LOOK AROUND", CAPTION).tone(TONE_ACCENT), Spacer(), Text(String(self.looking + 1) + " of " + String(self.looks(starter)), CAPTION), spacing=8).fill().tag("tour-eyebrow"),
+            Text(stop.headline, HEADLINE).tag("tour-headline"),
+            Text(stop.body, BODY).tag("tour-body"),
+            HStack(ways^, spacing=8).fill().align(CENTER),
+            spacing=10,
+        ).tag("tour-callout")
+
+    def step_card(self, starter: Starter, step: TourStep, public: Bool, narrow: Bool) -> View:
+        """A step's words, its figures, the SQL behind it and the way on. The last step ends the walkthrough: its main button
+        explores; the story's link and (a public copy) the download are side roads over it."""
         var idx = self.step(starter)
         var last = idx == len(starter.steps) - 1
-        var narrow = w < STORY_PHONE_W
-        ref step = starter.steps[idx]
-        var sql_text = self.step_sql(starter)
-        var head_row = List[View]()
-        head_row.append(
-            Text("STEP " + String(idx + 1) + " OF " + String(len(starter.steps)) + " · " + step.label.upper(), CAPTION)
-            .tone(TONE_ACCENT)
-            .tag("tour-eyebrow")
-        )
-        head_row.append(Spacer())
-        if sql_text != "":
-            head_row.append(
-                Button("Hide SQL" if self.sql_open else "Show SQL", self.msg_base + SP_SQL_TOGGLE, SUBTLE, icon="terminal")
-                .tag("tour-sql-toggle")
-                .tooltip("View the SQL query behind this step")
-            )
+        var sql_text = self.step_sql(starter) if step.sql else String("")
         var parts = List[View]()
-        parts.append(HStack(head_row^, spacing=8).fill().align(CENTER))
-        parts.append(Text(step.headline, TITLE).tag("tour-headline"))
+        parts.append(HStack(
+            Text(step.label.upper(), CAPTION).tone(TONE_ACCENT), Spacer(),
+            Text(String(idx + 1) + " of " + String(len(starter.steps)), CAPTION), spacing=8).fill().align(CENTER).tag("tour-eyebrow"))
+        parts.append(Text(step.headline, HEADLINE).tag("tour-headline"))
+        parts.append(Text(step.body, BODY).tag("tour-body"))
         if len(step.figures) > 0:
             var figures = List[View]()
             for f in step.figures:
                 figures.append(self.figure_view(f))
-            parts.append((VStack(figures^, spacing=10).align(STRETCH) if narrow else HStack(figures^, spacing=24).align(START)).fill().tag("tour-figures"))
-        parts.append(Text(step.body, BODY).tag("tour-body"))
-        if self.sql_open and sql_text != "":
-            parts.append(Text(sql_text, CAPTION).tag("tour-sql"))
-
-        var ways = List[View]()  # (back, and on the last step the side roads)
+            parts.append(VStack(figures^, spacing=10).align(STRETCH).fill().tag("tour-figures"))
+        if sql_text != "":
+            parts.append(HStack(Button("Hide SQL" if self.sql_open else "Show SQL", self.msg_base + SP_SQL_TOGGLE, SUBTLE, icon="terminal")
+                                .tag("tour-sql-toggle").tooltip("The query behind this answer"), Spacer(), spacing=8).fill())
+            if self.sql_open:
+                parts.append(Text(sql_text, CAPTION).tag("tour-sql"))
+        if last and (starter.link_url != "" or public and starter.download_url != ""):  # (the side roads, over the way on)
+            var side = List[View]()
+            if public and starter.download_url != "":
+                side.append(Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download").tag("tour-download"))
+            if starter.link_url != "":
+                side.append(Button(starter.link_label, self.msg_base + SP_LINK, SUBTLE, icon="play").tag("tour-link"))
+            parts.append(VStack(side^, spacing=4).fill().align(START))
+        var ways = List[View]()
         if idx > 0:
             ways.append(Button("Back", self.msg_base + SP_BACK, SUBTLE, icon="back").tag("tour-back"))
-        if last:
-            ways.append(Button("Restart", self.msg_base + SP_RESTART, SUBTLE, icon="rotate-cw").tag("tour-restart"))
         ways.append(Spacer())
-        if last and public and starter.download_url != "":
-            ways.append(Button(starter.download_label, self.msg_base + SP_DOWNLOAD, SUBTLE, icon="download").tag("tour-download"))
-        var on = List[View]()
-        var linked = last and starter.link_url != ""
-        on.append(Button(step.cta, self.msg_base + SP_NEXT, SUBTLE if linked else PROMINENT, icon="chevron-right").tag("tour-explore" if last else "tour-next"))
-        if linked:
-            on.append(Button(starter.link_label, self.msg_base + SP_LINK, PROMINENT, icon="play").tag("tour-link"))
-        if narrow and last:
-            parts.append(HStack(ways^, spacing=6).fill().align(CENTER))
-            on.insert(0, Spacer())
-            parts.append(HStack(on^, spacing=6).fill().align(CENTER))
-        else:
-            for v in on:
-                ways.append(v.copy())
-            parts.append(HStack(ways^, spacing=8).fill().align(CENTER))
-        return Card(parts^, spacing=8).tag("tour-callout")
+        ways.append(Button(step.cta, self.msg_base + SP_NEXT, PROMINENT, icon="chevron-right").tag("tour-explore" if last else "tour-next"))
+        parts.append(HStack(ways^, spacing=8).fill().align(CENTER))
+        return Card(parts^, spacing=10).tag("tour-callout")

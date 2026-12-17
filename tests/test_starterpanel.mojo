@@ -1,5 +1,5 @@
 # mojoui.starterpanel, TableCards.follow_time & TableWork.ask(extra_paths):
-# Option B guided story rail (desktop + phone wrap), callout with its figures and several questions a step, the last step's ways on & playhead sync.
+# the walkthrough: its welcome, chapters on the rail (desktop + phone wrap), a stop's card with its figures, the look around, & playhead sync.
 #   scripts/mxbuild.sh tests/test_starterpanel.mojo -o build/test_starterpanel && build/test_starterpanel
 from std.time import sleep
 from std.testing import assert_equal, assert_true, assert_false
@@ -13,12 +13,12 @@ from mojoui.theme import Palette
 from mojoui.tablecard import TableCards
 from mojoui.tablejobs import TableWork
 from mojoui.links import Links, Selection, parse_link
-from mojoui.starter import Starter, share_starter
+from mojoui.starter import Starter, Question, share_starter
 from mojoui.starterpanel import (StarterPanel, know_starter_tables, rail_height, STORY_RAIL_H, STORY_RAIL_PHONE_H,
                                  SP_START, SP_TOGGLE, SP_NEXT, SP_BACK, SP_SKIP, SP_RESTART, SP_SQL_TOGGLE,
                                  SP_EXPLORE, SP_LINK, SP_STEP_BASE, SP_RUN_BASE, SP_ACT_START, SP_ACT_TOGGLE,
-                                 SP_ACT_STEP, SP_ACT_SKIP, SP_ACT_RESTART, SP_ACT_EXPLORE, SP_ACT_SQL, SP_ACT_QUESTION, SP_ACT_LINK)
-from mojoui.view import View, BUTTON, PROGRESS, PROMINENT
+                                 SP_ACT_NONE, SP_ACT_STEP, SP_ACT_LOOK, SP_ACT_SKIP, SP_ACT_RESTART, SP_ACT_EXPLORE, SP_ACT_SQL, SP_ACT_QUESTION, SP_ACT_LINK)
+from mojoui.view import View, BUTTON, PROGRESS, PROMINENT, POPOVER
 
 
 def write(path: String, text: String) raises:
@@ -122,10 +122,13 @@ def main() raises:
           + '"questions": [{"name": "episode_telemetry", "question": "F00118 telemetry", "sql": "SELECT t, gripper FROM telemetry WHERE gripper > 0.9"}, '
           + '{"name": "grip_failures", "question": "Grip failures", "sql": "SELECT episode FROM fleet WHERE success = 0 AND (missed_grasp > 0 OR regrasps > 0)"}], '
           + '"link_url": "https://omxlabs.tech/replay", "link_label": "Watch the replay", '
+          + '"welcome": {"headline": "Why did it drop it?", "body": "A robot dropped a shirt.", "cta": "Start", "skip": "Explore"}, '
+          + '"look": [{"headline": "Pick a run", "body": "Any.", "cta": "Next", "focus": ["fleet"]}, {"headline": "Come back", "body": "Here.", "cta": "Got it", "focus": ["walkthrough"]}], '
           + '"steps": ['
           + '{"label": "The failed run", "headline": "Why?", "body": "F00118 failed.", "cta": "Find the moment", "questions": ["episode_telemetry"], "links": ["episode_telemetry.t ~ episode.t +0"], "focus": ["video", "episode_telemetry"]}, '
-          + '{"label": "The release", "headline": "At 13.53 s", "body": "Gripper 0.07 at z=0.62m.", "cta": "Test it", "questions": ["episode_telemetry"], "seek": 13.535, "focus": ["video", "episode_telemetry"]}, '
-          + '{"label": "Every run", "headline": "No pattern", "body": "Two queries.", "cta": "See the agent", "questions": ["grip_failures", "episode_telemetry"], '
+          + '{"label": "The failed run", "headline": "Connected", "body": "By run ID.", "cta": "Go on", "questions": ["episode_telemetry"], "focus": ["fleet", "video"], "wires": ["fleet>video:run ID"]}, '
+          + '{"label": "The release", "headline": "At 13.53 s", "body": "Gripper 0.07 at z=0.62m.", "cta": "Test it", "questions": ["episode_telemetry"], "seek": 13.535, "play": true, "focus": ["video", "episode_telemetry"]}, '
+          + '{"label": "Every run", "headline": "No pattern", "body": "Two queries.", "cta": "See the agent", "questions": ["grip_failures", "episode_telemetry"], "sql": true, '
           + '"figures": [{"title": "13.7%", "label": "at or below 60 cm", "bar": 68}, {"title": "1,707 to 0", "label": "recorded failures"}], "focus": ["grip_failures"]}, '
           + '{"label": "Agent-native", "headline": "One action for both", "body": "Every control is a tool.", "cta": "Explore freely", "focus": ["video"]}]}')
     assert_equal(share_starter(dir), 2)
@@ -192,46 +195,70 @@ def main() raises:
     assert_equal(panel.update(Event(7800 + SP_RUN_BASE + 1, "", 0), starter), SP_ACT_QUESTION)
     assert_equal(panel.asked_question, 1)
 
-    # Option B desktop + phone rail & step tour
-    panel.begin_tour(starter)
-    assert_true(panel.tour_active and not panel.inspector_open)
+    # A question that follows the picked row: the hero's name gives way to the row's, its quotes doubled
+    var fq = Question("log", "its log", "SELECT t FROM telemetry WHERE episode = 'F00118'", True)
+    assert_equal(fq.sql_for("F00118", "F0'9"), "SELECT t FROM telemetry WHERE episode = 'F0''9'")
+
+    # The welcome: nothing lit, the two ways in; the first step waits behind it
+    var none = List[String]()
+    panel.begin(starter)
+    assert_true(panel.tour_active and panel.welcoming and panel.showing(starter) and not panel.inspector_open)
+    var hi = panel.stop_view(starter, none, none)
+    assert_equal(hi.nodes[0].kind, POPOVER)
+    assert_equal(hi.nodes[0].text, "")
+    assert_true(tag_index(hi, "tour-begin") >= 0 and tag_index(hi, "tour-free") >= 0)
+    assert_equal(count_prominent(hi), 1)
+    assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_STEP)
+    assert_true(not panel.welcoming and panel.tour_step == 0)
+
+    # The rail shows chapters (two steps share the first), on a phone as compact pills
+    assert_equal(len(panel.chapters(starter)), 4)
     assert_equal(rail_height(1440), STORY_RAIL_H)
     assert_equal(rail_height(390), STORY_RAIL_PHONE_H)
     var rail_desk = panel.rail_view(starter, public=True, sample_rows=5000, win_w=1440)
     var rail_phone = panel.rail_view(starter, public=True, sample_rows=5000, win_w=390)
     assert_equal(rail_desk.nodes[tag_index(rail_desk, "sample-pill")].text, "CPU sample · 5,000 runs")
     assert_equal(rail_phone.nodes[tag_index(rail_phone, "sample-pill")].text, "CPU sample · 5,000 runs")
-    assert_equal(rail_phone.nodes[tag_index(rail_phone, "tour-step-1")].text, "1")  # compact pill on 390px phone
+    assert_equal(rail_phone.nodes[tag_index(rail_phone, "tour-step-1")].text, "1")
+    assert_true(tag_index(rail_desk, "tour-step-4") >= 0 and tag_index(rail_desk, "tour-step-5") == -1)
     assert_equal(count_prominent(rail_desk), 0)
     assert_equal(count_prominent(rail_phone), 0)
 
-    var c1 = panel.callout_view(starter)
+    # A stop's card is a Spotlight on the tags the app gives it, the rail kept lit, its connectors passed on
+    var c1 = panel.stop_view(starter, ["video0"], none)
+    assert_equal(c1.nodes[0].kind, POPOVER)
+    assert_equal(c1.nodes[0].text, "video0")
+    assert_equal(c1.nodes[0].options[1], "keep:story-rail")
     assert_equal(tag_index(c1, "tour-back"), -1)
+    assert_equal(tag_index(c1, "tour-sql-toggle"), -1)  # (a step that doesn't offer its SQL)
     assert_equal(count_prominent(c1), 1)
     assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_STEP)
     assert_equal(panel.tour_step, 1)
-    assert_equal(panel.update(Event(7800 + SP_SQL_TOGGLE, "", 0), starter), SP_ACT_SQL)
-    assert_true(tag_index(panel.callout_view(starter), "tour-sql") >= 0)
+    assert_equal(panel.chapter(starter), 0)
+    assert_equal(panel.stop(starter).value().wires[0], "fleet>video:run ID")
+    assert_true(panel.focuses(starter, "fleet") and not panel.focuses(starter, "episode_telemetry"))
 
+    assert_equal(panel.update(Event(7800 + SP_STEP_BASE + 1, "", 0), starter), SP_ACT_STEP)
+    assert_equal(panel.tour_step, 2)  # (chapter 2 starts at the third step)
+    assert_true(panel.stop(starter).value().play and panel.stop(starter).value().seek == 13.535)
+    assert_equal(panel.update(Event(7800 + SP_STEP_BASE + 1, "", 0), starter), SP_ACT_NONE)
     assert_equal(panel.update(Event(7800 + SP_STEP_BASE + 3, "", 0), starter), SP_ACT_STEP)
-    assert_equal(panel.tour_step, 3)
+    assert_equal(panel.tour_step, 4)
 
-    # The last step ends the tour: the link is its main button, Explore and (public only) Download beside it
-    var end = panel.callout_view(starter, public=True)
+    # The last step: its main button explores; the link and (public only) the download beside it
+    var end = panel.stop_view(starter, none, none, public=True)
     assert_equal(count_prominent(end), 1)
     assert_equal(end.nodes[tag_index(end, "tour-link")].text, "Watch the replay")
-    assert_true(tag_index(end, "tour-explore") >= 0 and tag_index(end, "tour-download") >= 0 and tag_index(end, "tour-restart") >= 0)
+    assert_true(tag_index(end, "tour-explore") >= 0 and tag_index(end, "tour-download") >= 0)
     assert_equal(tag_index(end, "tour-next"), -1)
-    assert_equal(tag_index(panel.callout_view(starter, public=False), "tour-download"), -1)  # the native copy offers no download
+    assert_equal(tag_index(panel.stop_view(starter, none, none, public=False), "tour-download"), -1)  # the native copy offers no download
     assert_equal(panel.update(Event(7800 + SP_LINK, "", 0), starter), SP_ACT_LINK)
-    assert_true(panel.tour_active and panel.tour_step == 3, "the link leaves the tour where it is")
+    assert_true(panel.tour_active and panel.tour_step == 4, "the link leaves the tour where it is")
 
+    # A step with figures and two questions: both figures show, one with its bar; Show SQL carries both queries
     assert_equal(panel.update(Event(7800 + SP_BACK, "", 0), starter), SP_ACT_STEP)
-    assert_equal(panel.tour_step, 2)
-
-    # A step with figures and two questions: both figures show, one with its bar, Show SQL carries both queries, and
-    # what it shows more of makes it taller (the Board places the cards under it by this height)
-    var found = panel.callout_view(starter)
+    assert_equal(panel.tour_step, 3)
+    var found = panel.stop_view(starter, none, none)
     var bars = 0
     var figures = 0
     for i in range(len(found.nodes)):
@@ -240,16 +267,26 @@ def main() raises:
     assert_equal(figures, 2)
     assert_equal(bars, 1)
     assert_true(panel.step_sql(starter).find("missed_grasp") >= 0 and panel.step_sql(starter).find("gripper > 0.9") >= 0)
-    var shut = panel.callout_height(starter, 1300)
-    assert_true(panel.callout_height(starter, 360) > shut)
+    assert_equal(tag_index(found, "tour-sql"), -1)
     assert_equal(panel.update(Event(7800 + SP_SQL_TOGGLE, "", 0), starter), SP_ACT_SQL)
-    assert_true(panel.callout_height(starter, 1300) > shut)
+    assert_true(tag_index(panel.stop_view(starter, none, none), "tour-sql") >= 0)
 
-    assert_equal(panel.update(Event(7800 + SP_EXPLORE, "", 0), starter), SP_ACT_EXPLORE)
-    assert_false(panel.tour_active)
-    assert_equal(panel.update(Event(7800 + SP_RESTART, "", 0), starter), SP_ACT_RESTART)
-    assert_true(panel.tour_active and panel.tour_step == 0)
+    # Leaving it, however it's left, looks around (two stops; on a phone one), then nothing is over the app
     assert_equal(panel.update(Event(7800 + SP_SKIP, "", 0), starter), SP_ACT_SKIP)
-    assert_false(panel.tour_active)
-    print("tour-figures-and-ways-on: ok")
+    assert_true(not panel.tour_active and panel.looking == 0 and panel.showing(starter))
+    assert_true(tag_index(panel.stop_view(starter, none, none), "look-next") >= 0)
+    assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_LOOK)
+    assert_true(tag_index(panel.stop_view(starter, none, none), "look-done") >= 0)
+    assert_equal(panel.update(Event(7800 + SP_BACK, "", 0), starter), SP_ACT_LOOK)
+    assert_equal(panel.looking, 0)
+    assert_equal(panel.update(Event(7800 + SP_SKIP, "", 0), starter), SP_ACT_LOOK)
+    assert_false(panel.showing(starter))
+    assert_equal(panel.update(Event(7800 + SP_RESTART, "", 0), starter), SP_ACT_RESTART)
+    assert_true(panel.tour_active and panel.tour_step == 0 and not panel.welcoming)  # (no second welcome)
+    panel.look_most = 1
+    assert_equal(panel.update(Event(7800 + SP_EXPLORE, "", 0), starter), SP_ACT_EXPLORE)
+    assert_equal(panel.stop_view(starter, none, none).nodes[tag_index(panel.stop_view(starter, none, none), "look-done")].text, "Got it")
+    assert_equal(panel.update(Event(7800 + SP_NEXT, "", 0), starter), SP_ACT_LOOK)
+    assert_false(panel.showing(starter))
+    print("walkthrough: ok")
     print("starterpanel: ok")
