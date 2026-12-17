@@ -33,6 +33,7 @@ def spotlight(lit, words, wires=(), keep=()):
 
 PAGE = """<!doctype html><html><body style="margin:0"><style>%s</style><div id="mojoui-root">
 <button data-tag="rail" style="position:absolute;left:0;top:0;width:100%%;height:48px">rail</button>
+<div class="menu" style="position:absolute;right:0;top:60px"><button class="menu-title" data-tag="menu">File</button></div>
 <div id="scroll" style="position:absolute;left:0;right:0;top:48px;bottom:0;overflow:auto"><div style="position:relative;height:2400px">
 %s</div></div><div id="at"></div></div><script>window.htmx = {}; window.hits = [];
 document.addEventListener('click', e => { const t = e.target.closest('[data-tag]'); if (t) hits.push(t.dataset.tag); });
@@ -109,6 +110,17 @@ def main():
             o.observe(document.getElementById('mojoui-veil'), {subtree: true, childList: true, attributes: true});
             for (let i = 0; i < 10; i++) { mojouiSpotlight.wake(); await new Promise(r => setTimeout(r, 100)); } o.disconnect(); return n; }""")
         assert drawn == 0, drawn
+        # a frame that comes late (a busy page, a tab in the background) still ends the glide where the light belongs
+        show(page, spotlight(["table"], "Before the stall"))
+        page.evaluate("""() => { const raf = window.requestAnimationFrame; let n = 0;
+            window.requestAnimationFrame = f => n++ === 0 ? raf(f) : setTimeout(() => raf(f), 700); }""")
+        page.evaluate("h => show(h)", spotlight(["video", "log"], "After it", wires=["video>log:time"]))
+        page.wait_for_timeout(2500)
+        holes, v = page.evaluate("mojouiSpotlight.at().holes"), page.evaluate(BOX, "[data-tag=video]")
+        assert len(holes) == 2 and abs(holes[0]["l"] - (v["l"] - 4)) < 1.5, (holes, v)
+        assert page.evaluate("document.querySelectorAll('#mojoui-veil .wires text').length") == 1
+        page.reload()
+        page.set_content(build(WIDE))
         # below the fold: brought on screen
         show(page, spotlight(["far"], "Further down"))
         r = page.evaluate(BOX, "[data-tag=far]")

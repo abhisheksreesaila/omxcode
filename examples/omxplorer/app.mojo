@@ -764,10 +764,10 @@ struct Main(App):
         self.win_w = max(width, 640)
         self.view_w = width
         self.story.fit(self.starter, 1 if width < 1100 else 8)  # (the questions panel and the Walkthrough button it points at need the room)
-        self.look_panel()
         if self.screen == ROBOT_SCREEN:
             self.robot.fit(self.robot_w())
         self.win_h = max(height, 480)
+        self.look_panel()
         self.retile()
         if self.editor:
             self.editor.value().resize(self.win_w - 40, self.win_h - 32)  # (less the editor's margins)
@@ -1899,7 +1899,7 @@ struct Main(App):
 
     def explore_layout(mut self):
         """The workspace the walkthrough leaves: the run's three cards as it showed them, the answers under them."""
-        var w = self.sheet_width() - (18 if self.view_w >= STORY_PHONE_W else 0)  # (the scroll bar's, as tour_board_width leaves it)
+        var w = self.sheet_width() - 18 if self.view_w >= STORY_PHONE_W else max(260, self.view_w - 2 * BOARD_PAD)  # (the scroll bar's, as tour_board_width leaves it; a phone: its own width)
         self.table_touched = True
         var y = self.place_run(0, 0, w, max(self.board_h() - 8, 420), True)
         var answers = List[String]()
@@ -1961,7 +1961,6 @@ struct Main(App):
         var at = self.story.stop(self.starter)
         if at and "questions" in at.value().focus:
             self.open_questions()
-            self.retile()
 
     def lit_tags(self, names: List[String]) -> List[String]:
         """What the walkthrough calls a card by its role, as the view's tag on this screen; anything else is a tag already."""
@@ -4552,6 +4551,7 @@ struct Main(App):
                 self.exit_tour()
             elif act == SP_ACT_LOOK:
                 self.look_panel()
+                self.retile()
             elif act == SP_ACT_DOWNLOAD:
                 if self.starter.download_url != "":
                     self.sys.open_url(self.starter.download_url)

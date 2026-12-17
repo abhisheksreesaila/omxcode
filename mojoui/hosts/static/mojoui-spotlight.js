@@ -101,9 +101,9 @@
     const where = JSON.stringify([innerWidth, innerHeight, el.offsetWidth, el.offsetHeight, rects, keep]), gliding = t - began < GLIDE + 100;
     still = fresh || gliding || where !== last ? 0 : still + 1;
     if (still) { if (still < 3) frame = requestAnimationFrame(draw); return; }
-    last = where;
     put(el, lit, top);
     const p = calm.matches ? 1 : Math.min(1, (t - began) / GLIDE), k = 1 - Math.pow(1 - p, 4);
+    last = p >= 1 ? where : '';  // (only a finished picture can rest: a late frame still ends the glide)
     const n = Math.max(lit.length, p < 1 ? from.length : 0);
     now = []; for (let i = 0; i < n; i++) { const b = lit[i] || point(from[i]), a = from[i] || (from[0] && lit.length === 1 ? from[0] : point(b)); now.push(mix(a, b, k)); }
     dark.setAttribute('d', `M0 0H${innerWidth}V${innerHeight}H0Z` + keep.map(r => `M${r.l} ${r.t}H${r.r}V${r.b}H${r.l}Z`).join('') + now.map(box).join(''));
@@ -120,7 +120,7 @@
   document.addEventListener('pointerdown', e => { if (!e.target.closest || !e.target.closest('.spotlight')) held = false; }, true);
   // the keyboard stays in the light too: Tab into the dark comes back to the card (a menu or dialog a lit view opened is fine)
   const dim = e => { const r = e.getBoundingClientRect(), mine = { l: r.left, t: r.top, r: r.right, b: r.bottom };
-    return !e.closest('.spotlight, .menu, .popover, .dialog-layer, dialog, [data-tag=cell-editor]') && !lights.some(l => meet(mine, l) > 0); };
+    return !e.closest('.spotlight, .menu.open, .menu.context, .popover, .dialog-layer, dialog, [data-tag=cell-editor]') && !lights.some(l => meet(mine, l) > 0); };
   const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
   document.addEventListener('keydown', e => {  // Tab steps through what's lit and the card, round and round
     if (!veil || e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
