@@ -401,19 +401,32 @@ class Visitor:
         ok = bool(card) and expect in card[-1]
         return self.beat(f"question {k}: {name}", ok, f"click → rows {ms} ms; {card[-1] if card else 'no card'}")
 
+    def into_view(self, loc):
+        """Scrolled to and still there once the page is quiet: over a real network the screen a click asked for can land
+        during the scroll (the element swapped, the board back where it was), and a click would go below the window."""
+        page = self.page
+        for _ in range(5):
+            try:
+                loc.scroll_into_view_if_needed(timeout=5000)
+                try_settle(page)
+                box = loc.bounding_box()
+                if box and box["y"] >= 0 and box["y"] + 100 <= page.viewport_size["height"]:
+                    return box
+            except Exception as e:
+                if "not attached" not in str(e) and "Timeout" not in str(e):
+                    raise
+        raise RuntimeError("still not on screen after five scrolls")
+
     def restart(self, card=""):
         """Another filmed run picked (in the fleet table, or in answer card `card`, its third row), then Restart guided
         tour: step 1 shows F00118's video again."""
         page = self.page
         name = "restart after another run" + (f" (in {card})" if card else "")
         fleet = "[data-kind=object][data-tag=table], [data-kind=object][data-name=table]"
-        page.locator(fleet).first.scroll_into_view_if_needed()
-        try_settle(page)
+        self.into_view(page.locator(fleet).first)
         if card:
             grid = page.locator("[data-tag^=tablecard]:has(button[data-tag=export-pack])", has_text=re.compile(rf"(?<![a-z_]){card}(?![a-z_])")).last.locator("canvas").first
-            grid.scroll_into_view_if_needed()
-            try_settle(page)
-            box = grid.bounding_box()
+            box = self.into_view(grid)
             page.mouse.click(box["x"] + 100, box["y"] + 30 + 26 * 2.5)
         else:
             sel = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", fleet)
@@ -422,16 +435,13 @@ class Visitor:
             page.mouse.click(sel["x"], sel["top"] + sel["y"] + 26)  # (the next row: F00124, filmed too)
         other = self.wait_text(r"F00124\.mp4", timeout=15) is not None
         if card:  # (the fleet's own row, still the one picked there, clicked again: its clip comes back; then the card's once more)
-            page.locator(fleet).first.scroll_into_view_if_needed()
-            try_settle(page)
+            self.into_view(page.locator(fleet).first)
             sel = page.evaluate("s => (" + GRID_SELECTION_Y + ")(s)", fleet)
             if sel:
                 page.mouse.click(sel["x"], sel["top"] + sel["y"])
             if not sel or self.wait_text(r"F00118\.mp4", timeout=10) is None:
                 return self.beat(name, False, f"F00118 clicked again in the fleet table doesn't bring its clip back (row shown: {bool(sel)})")
-            grid.scroll_into_view_if_needed()
-            try_settle(page)
-            box = grid.bounding_box()
+            box = self.into_view(grid)
             page.mouse.click(box["x"] + 100, box["y"] + 30 + 26 * 2.5)
             other = other and self.wait_text(r"F00124\.mp4", timeout=15) is not None
         page.locator("[data-tag=ribbon-tab-view]").first.click()
