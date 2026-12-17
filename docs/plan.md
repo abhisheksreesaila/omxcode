@@ -72,7 +72,7 @@ Glossary: `GLOSSARY.md`
   - [ ] Same on GTK and web; reviewer PASS
 
 ### F-007 · The web tour tells the pitch deck's story
-- **Status:** `done locally, waits for the owner's go to deploy`
+- **Status:** `done` (live 2026-12-17)
 - **Why:** The owner submitted the deck to the No Excuses Fund; its "Try the four-step demo" link opens app.omxlabs.tech, which still told the older grip-loss story. A judge who clicks should meet the same story as in the PDF.
 - **Scope:** The four steps (the failed run; the release at 13.53 s and 62 cm; every run: release height and TRI's recorded failures; agent-native, with a link to Claude's replay), the web copy's data (`scripts/starter.py --lean`), and the home page's hero and section 01 (the omxlabs site's own repo). The PDF stays as submitted.
 - **Checks:**
@@ -80,4 +80,4 @@ Glossary: `GLOSSARY.md`
   - [x] `docs/goals/62/story.py` passes at 1440×900, 1280×800, 1920×1080 and (tour only) 390×844
   - [x] A window other than 1440 px never shows a screen built for 1440 (`tests/test_web_viewport.py`)
   - [x] Neon ticket review PASS (round 3; rounds 1 and 2 found the restart, resize and failed-clip bugs)
-  - [ ] Deployed and played live (needs the owner's `go`)
+  - [x] Deployed (Railway f1f823da) and played live on 2026-12-17: every beat at 1440×900 and 1280×800, the tour at 390×844
