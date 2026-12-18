@@ -27,7 +27,7 @@ comptime LEDGER = 3
 comptime GRAPHITE = 4
 comptime BLUEPRINT = 5
 comptime LIQUID = 6  # the default (D-225)
-comptime BRAND_GREEN: UInt32 = 0xFF437A0E  # #0e7a43 (R in the low byte); Liquid dark lifts it (dark_tint)
+comptime BRAND_AMBER: UInt32 = 0xFF0B9EF5  # #f59e0b Tungsten Amber (R in the low byte); Liquid dark lifts it (dark_tint)
 comptime LIGHT = 0  # the appearance (Settings → Appearance, settings.txt appearance=light|dark|system): Liquid light,
 comptime DARK = 1  # Liquid dark (the default, owner 2026-10-30: "we can do Liquid dark mode", D-1241), or the system's
 comptime SYSTEM = 2
@@ -380,7 +380,7 @@ comptime OPEN_TYPES = TABLE_TYPES + "," + VIDEO_TYPES + "," + IMAGE_TYPES
 comptime MAX_OBJECTS = 40  # per sheet, and tiles per report (canvas ids 10…49, 60…99, 120…159)
 comptime TABLE_H = 400  # the table's height once objects share the sheet
 
-comptime OMX_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="24" height="24"><g transform="translate(6 6) scale(.97)"><defs><clipPath id="L1c"><circle cx="42.0" cy="42.0" r="20.5"/></clipPath></defs><circle cx="42.0" cy="42.0" r="25.0" fill="none" stroke="#1f9d55" stroke-width="9.0"/><g clip-path="url(#L1c)"><rect x="28.5" y="47" width="7.5" height="60" rx="2" fill="#1f9d55"/><rect x="38.3" y="37.5" width="7.5" height="60" rx="2" fill="#1f9d55"/><rect x="48" y="28" width="7.5" height="60" rx="2" fill="#1f9d55"/></g><line x1="59.68" y1="59.68" x2="80" y2="80" stroke="#1f9d55" stroke-width="12" stroke-linecap="round"/></g></svg>'  # logo 1, the lens over bars (docs/design/brand/, D-254)
+comptime OMX_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="24" height="24"><g transform="translate(6 6) scale(.97)"><defs><clipPath id="L1c"><circle cx="42.0" cy="42.0" r="20.5"/></clipPath></defs><circle cx="42.0" cy="42.0" r="25.0" fill="none" stroke="#f59e0b" stroke-width="9.0"/><g clip-path="url(#L1c)"><rect x="28.5" y="47" width="7.5" height="60" rx="2" fill="#f59e0b"/><rect x="38.3" y="37.5" width="7.5" height="60" rx="2" fill="#f59e0b"/><rect x="48" y="28" width="7.5" height="60" rx="2" fill="#f59e0b"/></g><line x1="59.68" y1="59.68" x2="80" y2="80" stroke="#f59e0b" stroke-width="12" stroke-linecap="round"/></g></svg>'  # logo 1, Tungsten Amber lens over bars
 comptime APP = "omxcode"  # (settings live in ~/.config/omxcode; ~/.config/omxapp's are adopted, D-285)
 comptime W = 1440  # the window (Stitch's artboards; the web check's viewport)
 comptime INSPECTOR_W = 300
@@ -847,8 +847,8 @@ struct Main(App):
         self.looks.append(skin_theme(self.skin, self.accent(), self.dark()))
 
     def accent(self) -> UInt32:
-        """Liquid's tint: the brand's green in every mode (D-4733); other skins keep theirs."""
-        return BRAND_GREEN if self.skin == LIQUID else 0
+        """Liquid's tint: Tungsten Amber across every mode; other skins keep theirs."""
+        return BRAND_AMBER if self.skin == LIQUID else 0
 
     def logo(self) -> String:
         return OMX_LOGO  # omxplorer's own skin on every platform (D-149), never the desktop's theme
@@ -7177,7 +7177,8 @@ struct Main(App):
                              tones=tones, on_hold=NO_MSG, clips=True).fill().grow()
         # Sizes come from the window (App.resize), never asked of it, so the window never grows/jitters.
         var show_fx = not focused_tour and self.dest == DEST_DATA and (self.active_table == 0 or self.active_table > len(self.tables))
-        var main = (VStack(fx, area^, spacing=8) if show_fx else VStack(area^, spacing=0)).padding(8 if not focused_tour else BOARD_PAD).grow().align(STRETCH)
+        var pad = 0 if (not focused_tour and self.dest == DEST_DATA) else (8 if not focused_tour else BOARD_PAD)
+        var main = (VStack(fx, area^, spacing=0) if show_fx else VStack(area^, spacing=0)).padding(pad).grow().align(STRETCH)
         if self.sidecar_bottom_active():
             main = VStack(main^, self.sidecar_view(), spacing=0).grow().align(STRETCH)
         var row: View

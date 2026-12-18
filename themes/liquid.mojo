@@ -116,22 +116,21 @@ comptime LIGHT_TOP = "#dde4ee"  # (its gradient: a shade lighter at the top, a s
 comptime LIGHT_BOTTOM = "#cfd8e4"
 comptime LIGHT_EDGE = "rgba(15,23,42,0.10)"  # a light card's hairline edge on the canvas
 comptime LIGHT_LIFT = "0 8px 24px rgba(15,23,42,0.10)"  # its one soft shadow
-comptime DARK_PAGE = "#0b0d12"  # Liquid dark's canvas (goal 73 M3, D-7321): deeper than the cards (#1b1f27), which stand lighter on it (L* 3.6 against 11.7)
+comptime DARK_PAGE = "#101113"  # Warm obsidian canvas: crisp flat instrument look for Tungsten Amber
 
 
 def liquid_dark_palette() -> Palette:
-    """Liquid, dark (owner, 2026-10-30: "you can design a new liquid dark", D-1240): a deep cool canvas #0b0d12, the
-    glass islands a step lighter, solid content cards #1b1f27 (raised #252a34), crisp #323946 hairlines, ink #f1f4f9 /
-    #c4cad6 / #8f98a8 (≥ 4.5:1 on the cards), Liquid's teal lifted for the dark (#3cc4cf; a mode's tint goes over it
-    with dark_tint), its tones (ok #34d399, warn #fbbf24, bad #f87171, info #7aa7ff) and Liquid's data palette, lifted."""
-    var card = hx("#1b1f27")
-    var accent = hx("#3cc4cf")
+    """Liquid, dark: warm obsidian canvas #101113, flat content surface #181a1f (raised #21242b), crisp #2b2f38
+    hairlines, ink #f1f4f9 / #c4cad6 / #8f98a8 (≥ 4.5:1), semantic tones (ok #34d399, warn #f97316, bad #f87171,
+    info #38bdf8)."""
+    var card = hx("#181a1f")
+    var accent = hx("#f59e0b")
     var page = hx(DARK_PAGE)
-    return Palette(True, page, card, hx("#252a34"), hx("#f1f4f9"), hx("#c4cad6"), hx("#8f98a8"),
-                   hx("#323946"), hx("#424a5a"), accent, hx("#04201f"), mix(card, accent, 0.45), mix(card, accent, 0.16),
-                   hx("#7aa7ff"), hx("#34d399"), hx("#f87171"), hx("#fbbf24"), REGULAR, MEDIUM,
-                   [hx("#3cc4cf"), hx("#fbbf24"), hx("#818cf8"), hx("#f472b6"), hx("#4ade80"), hx("#d4a85a"), hx("#94a3b8"), hx("#e879f9")],
-                   mix(page, WHITE, 0.07), hx("#f1f4f9"), hx("#323946"))  # (the chrome: the glass's tone)
+    return Palette(True, page, card, hx("#21242b"), hx("#f1f4f9"), hx("#c4cad6"), hx("#8f98a8"),
+                   hx("#2b2f38"), hx("#3a3f4b"), accent, hx("#1a1204"), mix(card, accent, 0.45), mix(card, accent, 0.16),
+                   hx("#38bdf8"), hx("#34d399"), hx("#f87171"), hx("#f97316"), REGULAR, MEDIUM,
+                   [hx("#f59e0b"), hx("#38bdf8"), hx("#34d399"), hx("#f472b6"), hx("#a78bfa"), hx("#fb923c"), hx("#94a3b8"), hx("#2dd4bf")],
+                   mix(page, WHITE, 0.05), hx("#f1f4f9"), hx("#2b2f38"))
 
 
 def liquid_palette(dark: Bool) -> Palette:
@@ -261,11 +260,13 @@ def liquid_css(p: Palette) -> String:
         + w + "button:active { transform: scale(0.97); }\n"
         + w + "button.image-button, " + w + "button.flat.image-button { border-radius: 10px; }\n"
         + w + "button.suggested-action { box-shadow: 0 1px 2px " + hex_of(p.accent_tint) + ", inset 0 1px " + highlight + "; }\n"
-        # the formula bar: a field on the backdrop
-        + w + ".mui-tag-formula-bar entry { font-size: 13px; }\n"
+        # flat edge-to-edge docked surfaces: no nested rounded card borders around the main grid or formula bar
+        + w + ".mui-tag-table { border-radius: 0; border: 0; box-shadow: none; background: " + hex_of(p.card) + "; }\n"
+        + w + ".mui-tag-formula-bar { border-bottom: 1px solid " + line + "; padding: 3px 10px; background: " + hex_of(p.page) + "; }\n"
+        + w + ".mui-tag-formula-bar entry { font-size: 13px; border-radius: 6px; }\n"
         + w + "entry, " + w + "dropdown > button { font-size: 13px; }\n"
-        # content: solid white cards (the table, charts, pivots, report tiles), 16 px corners
-        + w + ".mui-card { border-radius: 16px; " + solid + " }\n"
+        # content cards (report tiles, charts): crisp 10px corners
+        + w + ".mui-card { border-radius: 10px; " + solid + " }\n"
         + w + ".mui-tag-tile { animation: liquid-land 320ms cubic-bezier(0.22, 1, 0.36, 1); transition: box-shadow 150ms " + spring + "; }\n"
         + w + ".mui-tag-tile:hover { box-shadow: " + solid_hover + "; }\n"
         # a tile's or an object's ✕ shows on hover (or keyboard focus) only: a report reads as a report (goal 26 M0)

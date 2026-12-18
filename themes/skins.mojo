@@ -21,17 +21,19 @@ def ledger_palette() -> Palette:
 
 
 def graphite_palette() -> Palette:
-    """Mid-dark omxqua (owner, goal 41: "has to follow omxqua"): opaque tonal surfaces a step apart (page #23262b, panels
-    and cards #2a2e34, raised #33383f, the sheet a step below at SHEET), a #464d57 hairline, omxqua's green #3ccf6e as
-    the one accent, its semantic tones (ok #3ccf6e, warn #f5a524, bad #f2555a, info #52a9ff) and its data palette."""
-    var card = hx("#2a2e34")
-    var accent = hx("#3ccf6e")
-    return Palette(True, hx("#23262b"), card, hx("#33383f"), hx("#e6e8eb"), hx("#c3c8cf"), hx("#98a1ac"),
-                   hx("#464d57"), hx("#59616c"), accent, hx("#0d2416"), mix(card, accent, 0.45), mix(card, accent, 0.16),
-                   hx("#52a9ff"), hx("#3ccf6e"), hx("#f2555a"), hx("#f5a524"), REGULAR, MEDIUM, [hx("#3aa0ff"), hx("#8b7bff"), hx("#2bc3ad"), hx("#ff8a3d"), hx("#f2555a"), hx("#e0b400"), hx("#98a1ac"), hx("#d86fc9")], hx("#2a2e34"), hx("#e6e8eb"), hx("#464d57"))
+    """Tungsten Amber on warm obsidian: opaque tonal surfaces a step apart (page #121418, panels and cards #181a1f,
+    raised #21242b, crisp #2c303a hairline), Tungsten Amber #f59e0b as the one accent, semantic tones (ok #34d399,
+    warn #f97316, bad #f87171, info #38bdf8)."""
+    var card = hx("#181a1f")
+    var accent = hx("#f59e0b")
+    return Palette(True, hx("#121418"), card, hx("#21242b"), hx("#eef2f7"), hx("#c3c8cf"), hx("#8e98a6"),
+                   hx("#2c303a"), hx("#3d4350"), accent, hx("#1a1204"), mix(card, accent, 0.45), mix(card, accent, 0.16),
+                   hx("#38bdf8"), hx("#34d399"), hx("#f87171"), hx("#f97316"), REGULAR, MEDIUM,
+                   [hx("#f59e0b"), hx("#38bdf8"), hx("#34d399"), hx("#f472b6"), hx("#a78bfa"), hx("#fb923c"), hx("#94a3b8"), hx("#2dd4bf")],
+                   hx("#14161b"), hx("#eef2f7"), hx("#2c303a"))
 
 
-comptime SHEET = "#1e2125"  # graphite's sheet (the Board behind the cards): a step below the page, as omxqua's surface-0
+comptime SHEET = "#101216"  # graphite's sheet (the Board behind the cards): a step below the page, as omxqua's surface-0
 
 
 def blueprint_palette() -> Palette:
@@ -75,6 +77,11 @@ def skin_css(p: Palette, cls: String) -> String:
         + w + ".mui-island { background-color: " + card + "; border-radius: 6px; padding: 6px 10px; min-height: 32px; box-shadow: inset 0 0 0 1px " + line + ", " + shadow + "; }\n"
         + w + ".mui-board { background-color: " + page + "; }\n"
         # the chrome band: toolbar, sheet tabs, status bar (tagged views)
+        + w + ".mui-tag-table { border-radius: 0; border: 0; box-shadow: none; background-color: " + card + "; }\n"
+        + w + ".mui-tag-sidecar { background-color: " + card + "; border-radius: 0; box-shadow: none; }\n"
+        + w + ".mui-tag-sidecar-bottom { background-color: " + card + "; border-radius: 0; box-shadow: none; }\n"
+        + w + ".mui-tag-qb-rail { border-right: 1px solid " + line + "; background-color: " + card + "; }\n"
+        + w + ".mui-tag-formula-bar { border-bottom: 1px solid " + line + "; padding: 3px 10px; background-color: " + page + "; }\n"
         + w + ".mui-tag-formula-bar entry { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }\n"
         + w + ".mui-tag-toolbar label, " + w + ".mui-tag-toolbar button { color: " + chrome_ink + "; }\n"
         # buttons: secondary with a hairline, primary filled, quiet ones flat; hover raised, pressed washed
