@@ -150,6 +150,18 @@ def main() raises:
     var x = find(insp, "panel-close")
     assert_true(x > 0 and insp.nodes[x].msg == 42 and insp.nodes[x].style == ICON_ONLY)
     assert_equal(find(Inspector(["Links"], 0, NO_TAB, [Section("Links", [Text("none")])], 300), "panel-close"), -1)
+    # pin / unpin: collapsing hides every band while keeping the exact same node count (instant patch, no rebuild)
+    var rp = Ribbon(t, 1, ON_TAB, pinned=True, on_pin=77)
+    var ru = Ribbon(t, 1, ON_TAB, pinned=False, on_pin=77)
+    assert_equal(len(rp.nodes), len(ru.nodes))
+    var pin_p = find(rp, "ribbon-pin")
+    var pin_u = find(ru, "ribbon-pin")
+    assert_true(pin_p > 0 and rp.nodes[pin_p].msg == 77 and rp.nodes[pin_p].text == "Unpin")
+    assert_true(pin_u > 0 and ru.nodes[pin_u].msg == 77 and ru.nodes[pin_u].text == "Pin")
+    for idx in tagged(ru, "toolbar"):
+        assert_true(ru.nodes[idx].hidden)
+    var dp = diff(rp, ru)
+    assert_true(dp.partial and dp.kept[0] == 0)
     print("ribbon: ok")
 
 

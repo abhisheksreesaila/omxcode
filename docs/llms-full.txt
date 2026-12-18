@@ -1435,6 +1435,8 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Bottom tabs, renamed in place` | `mojoui/sheetchrome.mojo` | Button, In-place editor, Quiet buttons | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | maccheck, omxplorer |
 | `Rail (a slim column of icon tools beside the sheet: role sidebar)` | `mojoui/sheetchrome.mojo` | Button with an icon, Tooltips, VStack | 🔨 | 🔨 | ❌ | 🔨 | 🔨 | 🔨 | — |
 | `Ribbon (tabs of captioned tool groups; the other tabs' tools hidden, still reachable)` | `mojoui/ribbon.mojo` | Toolbar button (icon over label), Icon toggle shown pressed, File picker, Hidden (in the tree, not drawn; agents and test steps still reach it), Divider, Tooltips | 🔨 | ✅ | ❌ | ❌ | ❌ | ❌ | omxplorer, ribbon |
+| `Sidecar (dockable right/bottom linked panel for video, signals, docs, charts)` | `mojoui/sidecar.mojo` | Button with an icon, Quiet buttons, Divider, Tooltips | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ | omxplorer |
+| `QueryBook (saved SQL workbook: left query index + schema, right SQL editor + inline results)` | `mojoui/querybook.mojo` | TextArea, TextField, Button with an icon, Quiet buttons, Divider | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer |
 | `Regions (the window's sidebar, toolbar, sheet, inspector, status bar and cards, named from the shells' roles: GTK's and the web driver's regions: step)` | `mojoui/regions.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | media, omxplorer |
 | `Cell styles (bold, italic, underline, strikethrough, colours, alignment)` | `mojoui/cellstyle.mojo` | Canvas | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, media, omx, omxplorer, pnote, stage |
 | `Island (the window's living status: work, results, undo, errors)` | `mojoui/island.mojo` | Canvas, Canvas: pan, zoom, tap, Canvas frames (animation) | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ❌ | omxplorer |
@@ -1590,12 +1592,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 266 | 16 | 8 |
-| Web | 203 | 53 | 34 |
-| Android | 31 | 146 | 113 |
-| Mac (AppKit) | 22 | 218 | 50 |
-| iPhone (UIKit) | 30 | 177 | 83 |
-| Agent (MCP) | 67 | 81 | 142 |
+| Linux (GTK) | 268 | 16 | 8 |
+| Web | 205 | 53 | 34 |
+| Android | 31 | 147 | 114 |
+| Mac (AppKit) | 22 | 220 | 50 |
+| iPhone (UIKit) | 30 | 179 | 83 |
+| Agent (MCP) | 67 | 81 | 144 |
 
 ## Inside one app, not components yet (the debt)
 

@@ -121,26 +121,32 @@ def band_view(tab: RibbonTab, shown: Bool, compact: Bool) -> View:
     return HStack(items^, spacing=6).fill().align(CENTER).height(h).padding(4, 10).tag("toolbar").hidden(not shown)
 
 
-def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View] = [], trailing: List[View] = [], compact: Bool = False) -> View:
+def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View] = [], trailing: List[View] = [], compact: Bool = False,
+           pinned: Bool = True, on_pin: Int = NO_MSG) -> View:
     """The ribbon: the tab row (leading views, the tab names, then the trailing views at the far end) and the bands.
     Tab k sends `on_tab + k`; the selected one stands out (a quiet segmented row). `compact` (a narrow window): every
-    tool only its icon (its title the tooltip and its name), no captions, a lower band. Every tab's tools stay in the
-    tree (D-7601): only the selected tab's band shows."""
+    tool only its icon (its title the tooltip and its name), no captions, a lower band. `pinned` False collapses the
+    bands (hiding them in place so toggling never rebuilds widgets); `on_pin` adds a pin/unpin toggle in the header.
+    Every tab's tools stay in the tree (D-7601): only the selected tab's band shows while pinned."""
     var row = List[View]()
     for v in leading:
         row.append(v.copy())
     var names = List[View]()
     for k in range(len(tabs)):
-        var b = Button(tabs[k].title, on_tab + k, PLAIN if k == selected else SUBTLE).tag("ribbon-tab-" + slug(tabs[k].title))
+        var b = Button(tabs[k].title, on_tab + k, PLAIN if (pinned and k == selected) else SUBTLE).tag("ribbon-tab-" + slug(tabs[k].title))
         names.append(b^.tooltip("The " + tabs[k].title + " tools" + (" (shown while it's open)" if tabs[k].contextual else "")))
     row.append(HStack(names^, spacing=2).align(CENTER).tag("ribbon-tabs"))
     row.append(Spacer())
+    if on_pin != NO_MSG:
+        var pin_tip = "Collapse the ribbon for more room" if pinned else "Pin the ribbon open"
+        var pin_icon = "chevron-up" if pinned else "chevron-down"
+        row.append(Button("Unpin" if pinned else "Pin", on_pin, SUBTLE, icon=pin_icon).tooltip(pin_tip).tag("ribbon-pin"))
     for v in trailing:
         row.append(v.copy())
     var parts = List[View]()
     parts.append(HStack(row^, spacing=10).fill().align(CENTER).height(RIBBON_HEAD_H).padding(2, 10).tag("menubar"))
     for k in range(len(tabs)):
-        parts.append(band_view(tabs[k], k == selected, compact))
+        parts.append(band_view(tabs[k], pinned and k == selected, compact))
     return VStack(parts^, spacing=0).fill().tag("ribbon")
 
 

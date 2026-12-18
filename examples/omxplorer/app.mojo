@@ -84,6 +84,8 @@ from mojoui.numformat import (ColumnFormat, format_number, AUTO, NUMBER, CURRENC
 from mojoui.inspector import Inspector, Section, Row, Stepper, StatCards, NavRow, InspectorPage
 from mojoui.sheetchrome import Tool, FormulaBar, StatusBar, Tab, BottomTabs, AppBar
 from mojoui.ribbon import Ribbon, RibbonTab, RibbonGroup, RibbonTool, ribbon_tab, ribbon_group, ribbon_tool, ribbon_picker, ribbon_toggle, RIBBON_HEAD_H, RIBBON_BAND_H, RIBBON_BAND_COMPACT_H
+from mojoui.sidecar import Sidecar, SidecarState, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM, SC_VIDEO, SC_SIGNALS, SC_DOCS, SC_CHARTS
+from mojoui.querybook import QueryBook, SavedQuery, QB_SELECT, QB_NEW, QB_NAME, QB_SQL, QB_ASK, QB_RUN, QB_PROMOTE, QB_SNAPSHOT, QB_TO_REPORT, QB_DELETE, QB_MESSAGES
 from mojoui.cellstyle import (CellStyle, BOLD, ITALIC, UNDERLINE, STRIKE, INK_MASK, FILL_MASK, ALIGN_MASK, ink_bits, fill_bits, align_bits,
                               AUTO_ALIGN, ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT, SWATCH_NAMES, swatch_name)
 from mojoui.swatches import SwatchPicker, draw_swatches, swatch_at
@@ -341,6 +343,23 @@ comptime RIBBON_DATA = 2
 comptime RIBBON_FORMAT = 3
 comptime RIBBON_VIEW = 4
 comptime RIBBON_REPORT = 5  # (contextual: only while the Report tab is open)
+comptime RIBBON_QUERIES = 5  # (contextual: while Queries destination is open)
+comptime DEST_DATA = 0
+comptime DEST_QUERIES = 1
+comptime DEST_REPORT = 2
+comptime RIBBON_PIN = 8200
+comptime DEST_TAB = 8201  # + 0..2: Data / Queries / Report
+comptime DATA_TAB = 8210  # + 0..31: equal full-bleed data tabs (0 = primary sheet, 1+k = table card k)
+comptime SIDECAR_TOGGLE = 8250
+comptime SIDECAR_FLIP = 8251
+comptime SIDECAR_CLOSE = 8252
+comptime SIDECAR_TAB = 8255  # + 0..3: Video&Signals / Docs / Charts
+comptime MARK_ROW = 8260
+comptime NEXT_MARKED = 8261
+comptime REPORT_SOURCE = 8262
+comptime QB_MSG = 8270  # + 0..47 (QueryBook: QB_MESSAGES = 48)
+comptime SIDECAR_W = 390
+comptime SIDECAR_BOTTOM_H = 260
 comptime ROBOT_MSG = 8000  # the Robot search page (mojoui.robotsearch: ROBOT_MSGS from here)
 comptime PEEK_CANVAS = 180
 comptime EDITOR_MSG = 4300  # the video editor (mojoui.mediatimeline: 64 messages, 3 canvases), opened from a video card's Edit
@@ -544,6 +563,13 @@ struct Main(App):
     var pack_card: String  # the table it packs
     var doc_opening: Optional[Job[DocumentSet]]  # Insert > Documents…: the folder being opened (mojoui.documentjobs)
     var doc_opening_path: String
+    var dest: Int  # DEST_DATA, DEST_QUERIES, DEST_REPORT
+    var active_table: Int  # 0: primary self.frame, 1+k: self.tables.cards[k]
+    var ribbon_pinned: Bool  # whether the ribbon band stays expanded (settings.txt: ribbon=pinned|unpinned)
+    var sidecar: SidecarState  # unified docked sidecar (Right / Bottom / Off) for video, signals, docs, charts
+    var qb: QueryBook  # dedicated Queries workspace (left index + schema, large SQL editor + inline results)
+    var marked: List[Int]  # Spotfire-style marked rows on the primary table (sorted indices)
+    var report_source: Int  # 0: primary sheet, 1+k: self.tables.cards[k] for new Report tiles
 
     def __init__(out self):
         self.screen = START_SCREEN
@@ -659,6 +685,11 @@ struct Main(App):
         self.asking = -1
         self.ask_text = ""
         self.ask_said = ""
+        self.marked = List[Int]()
+        self.active_table = 0
+        self.report_source = 0
+        self.qb = QueryBook()
+        self.dest = DEST_DATA
         self.lit = List[Int]()
         self.insp_page = 0
         self.chart_undo = List[Tuple[Int, Int, SheetObject]]()
@@ -718,6 +749,13 @@ struct Main(App):
         self.pack_card = ""
         self.doc_opening = None
         self.doc_opening_path = ""
+        self.dest = DEST_DATA
+        self.active_table = 0
+        self.ribbon_pinned = read_setting(APP, "ribbon", "pinned") != "unpinned"
+        self.sidecar = SidecarState()
+        self.qb = QueryBook()
+        self.marked = List[Int]()
+        self.report_source = 0
         self.version = 1
         var auto_open = environment("OMX_OPEN")  # a file to open straight away: OMX_OPEN (scripts/omxplorer.sh), or
         if auto_open == "":  # the command line's (`omxplorer path/to/file.csv`, the launcher entry's %f)
@@ -788,7 +826,8 @@ struct Main(App):
             return max(floor_h, self.win_h - rh - 2 * BOARD_PAD)
         if self.tour_focused():
             return max(floor_h, self.win_h - rh - 2 * BOARD_PAD - 30)
-        return max(floor_h, self.win_h - CHROME_H - rh)
+        var bottom_dock = SIDECAR_BOTTOM_H + 1 if self.sidecar_bottom_active() else 0
+        return max(floor_h, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh - bottom_dock)
 
     def asks(mut self) -> List[SystemAsk]:
         return self.sys.take()
@@ -829,6 +868,11 @@ struct Main(App):
         self.insp_page = 0
         self.ask_text = ""
         self.ask_said = ""
+        self.marked = List[Int]()
+        self.active_table = 0
+        self.report_source = 0
+        self.qb = QueryBook()
+        self.dest = DEST_DATA
 
     def open_path(mut self, path: String):
         """A CSV or Parquet file → the Import step (its columns as read; a Parquet file too big for memory is streamed,
@@ -949,6 +993,7 @@ struct Main(App):
             spot = self.free_place(w, w * 9 // 16 + 132)
         try:
             var k = self.media.add(path, spot[0], spot[1], w)
+            self.sidecar_auto_open(SC_VIDEO)
             if self.media.cards[k].kind == OBJ_VIDEO:  # (two quiet actions: the rows it holds, and a reel of some of them)
                 var n = self.video_number(k)
                 var tail = "" if n == 0 else "-" + String(n + 1)
@@ -1167,6 +1212,8 @@ struct Main(App):
         if self.work.problem != "":
             if self.query_open:
                 self.query_said = self.work.problem
+            if self.dest == DEST_QUERIES or asked:
+                self.qb.record_error(self.work.problem)
             if self.script.open:
                 self.script.said = self.work.problem
             self.message = self.work.problem
@@ -1232,6 +1279,7 @@ struct Main(App):
                 spot = under
         try:
             var k = self.tracks.add(name, log^, video, spot[0], spot[1], w, TRACK_H)
+            self.sidecar_auto_open(SC_VIDEO)
             self.tracks.cards[k].note = "In step with " + (file_name(video) if video != "" else String("no video yet"))
             self.reveal = 1 + len(self.objects) + len(self.media) + len(self.tables) + k
             self.reveal_count += 1
@@ -1543,6 +1591,7 @@ struct Main(App):
             d.card.x = spot[0]
             d.card.y = spot[1]
             self.docs.append(d^)
+            self.sidecar_auto_open(SC_DOCS)
             self.doc_feeds.append(FolderFeed())
             self.doc_feeds[k].poll(self.docs[k])
             self.reveal = 1 + len(self.objects) + len(self.media) + len(self.tables) + len(self.tracks) + k
@@ -2903,6 +2952,7 @@ struct Main(App):
             text = implied_sql(text, self.links)  # (JOIN LINKED: the joins the sheet's key links imply)
         except e:
             self.query_said = String(e)
+            self.qb.record_error(self.query_said)
             self.message = String(e)
             self.version += 1
             return
@@ -2915,6 +2965,7 @@ struct Main(App):
         else:
             self.query_said = self.work.problem
             self.work.problem = ""
+            self.qb.record_error(self.query_said)
         self.version += 1
 
     def script_videos(self) -> VideoFunctions:
@@ -3122,6 +3173,8 @@ struct Main(App):
                 self.tables.cards[k].act_with("Export pack", "download", "export-pack", "A PDF and a video clip for every row of " + self.tables.cards[k].name + ": what its links reach (the video's frame, the document's page, the linked rows), in your documents' pack folder")
             self.query_said = grouped(self.tables.cards[k].sheet.rows()) + " rows in " + fixed(shown_ms(ms), 1) + " ms"
             self.query_open = False
+            self.qb.record_success(called, self.tables.cards[k].sheet.rows(), ms)
+            self.refresh_report_source(called)
             self.message = called + ": " + self.query_said
             if self.trace:
                 print("QUERY: " + called + " " + String(self.tables.cards[k].sheet.rows()) + " rows")
@@ -3135,6 +3188,7 @@ struct Main(App):
                 self.ask_tour_question()
         except e:
             self.query_said = String(e)
+            self.qb.record_error(self.query_said)
         self.version += 1
 
     def seek_to_row(mut self, row: Int):
@@ -3440,8 +3494,13 @@ struct Main(App):
             except e:  # (one that can't: the others still follow)
                 self.message = "Couldn't compute: " + String(e)
         try:
+            var empty_filter = ReportFilter(-1, 0)
             for k in range(len(self.tiles)):
-                compute_tile(self.tiles[k], self.frame, self.filter)
+                var sj = self.tile_sheet_index(self.tiles[k].source)
+                if sj >= 0:
+                    compute_tile(self.tiles[k], self.tables.cards[sj].sheet, empty_filter)
+                elif sj == -1:
+                    compute_tile(self.tiles[k], self.frame, self.filter)
         except e:
             self.message = "Couldn't compute: " + String(e)
         self.version += 1
@@ -3474,6 +3533,7 @@ struct Main(App):
         obj.y = spot[1]
         self.message = "Pivot of " + source + ": " + object_title(obj, self.tables.cards[j].sheet) + " (" + fixed(shown_ms(obj.milliseconds), 1) + " ms on " + self.tables.cards[j].sheet.last_device() + ")"
         self.objects.append(obj^)
+        self.sidecar_auto_open(SC_CHARTS)
         self.active = len(self.objects) - 1
         self.insp_tab = 2
         self.fit_pivot(self.active)
@@ -3509,8 +3569,18 @@ struct Main(App):
                 t.chart = c^
                 t.col = t.chart.value  # (compute_tile reads the tile's column and group)
                 t.group = t.chart.group
-                compute_tile(t, self.frame, self.filter)
-                self.message = object_title(t.chart, self.frame)  # (the chart's short title: its sentence and its time are on it)
+                var sj = self.tile_sheet_index(t.source)
+                if sj == -2:
+                    self.message = "Source '" + t.source + "' is closed"
+                    self.version += 1
+                    return
+                if sj >= 0:
+                    var empty_filter = ReportFilter(-1, 0)
+                    compute_tile(t, self.tables.cards[sj].sheet, empty_filter)
+                    self.message = object_title(t.chart, self.tables.cards[sj].sheet)
+                else:
+                    compute_tile(t, self.frame, self.filter)
+                    self.message = object_title(t.chart, self.frame)  # (the chart's short title: its sentence and its time are on it)
                 self.tiles[cref - TILE_REF] = t^
             elif self.big():  # (its words change now; its numbers come from a job and the bars move when they land)
                 self.message = object_title(c, self.frame)
@@ -3559,11 +3629,165 @@ struct Main(App):
         self.retile()
 
     def follow_tab(mut self):
-        """The ribbon follows the document's tab: the Report's own tools while it's open (a contextual tab), Home back on the sheet."""
-        if self.sheet_tab == 1:
+        """The ribbon follows the active destination: Report's contextual tools on Report, Queries' on Queries, Home on Data."""
+        if self.dest == DEST_REPORT:
+            self.sheet_tab = 1
             self.ribbon_at = RIBBON_REPORT
-        elif self.ribbon_at == RIBBON_REPORT:
-            self.ribbon_at = RIBBON_HOME
+        elif self.dest == DEST_QUERIES:
+            self.sheet_tab = 0
+            self.ribbon_at = RIBBON_QUERIES
+            self.qb.ensure_default(sql_name(self.name) if self.name != "" else String("data"))
+        else:
+            self.sheet_tab = 0
+            if self.ribbon_at >= RIBBON_REPORT:
+                self.ribbon_at = RIBBON_HOME
+
+    def set_dest(mut self, dest: Int):
+        """Switch between Data (0), Queries (1), and Report (2) cleanly."""
+        self.dest = max(0, min(dest, DEST_REPORT))
+        self.renaming = -1
+        self.picking = 0
+        self.follow_tab()
+        self.version += 1
+
+    def has_sidecar_content(self) -> Bool:
+        """True when there is linked media, synced signals, documents, or sheet charts to dock in the sidecar."""
+        return len(self.media) > 0 or len(self.tracks) > 0 or len(self.docs) > 0 or len(self.objects) > 0
+
+    def sidecar_right_active(self) -> Bool:
+        return (self.dest == DEST_DATA and not self.tour_focused() and not self.inspector_open
+                and self.sidecar.dock == DOCK_RIGHT and self.has_sidecar_content())
+
+    def sidecar_bottom_active(self) -> Bool:
+        return (self.dest == DEST_DATA and not self.tour_focused()
+                and self.sidecar.dock == DOCK_BOTTOM and self.has_sidecar_content())
+
+    def sidecar_auto_open(mut self, tab: Int):
+        """When linked media, signals, docs or a chart arrives, dock the sidecar on the right if it was off."""
+        if self.sidecar.dock == DOCK_OFF:
+            self.sidecar.open_default()
+        if self.sidecar.dock == DOCK_RIGHT and self.dest == DEST_DATA:
+            self.inspector_open = False
+        self.sidecar.tab = tab
+
+    def is_row_marked(self, row: Int) -> Bool:
+        if row < 0:
+            return False
+        for r in self.marked:
+            if r == row:
+                return True
+        return False
+
+    def toggle_mark(mut self):
+        """Spotfire-style marking: toggle ★ on the current primary-table row without touching filters."""
+        if self.active_table != 0:
+            self.message = "Marking ★ applies to the primary table"
+            self.version += 1
+            return
+        var row = self.grid.cur_row
+        if row < 0 or row >= self.frame.rows():
+            self.message = "Select a row to mark"
+            self.version += 1
+            return
+        for i in range(len(self.marked)):
+            if self.marked[i] == row:
+                _ = self.marked.pop(i)
+                self.message = "Unmarked row " + grouped(row + 1) + " (" + String(len(self.marked)) + " marked)"
+                self.version += 1
+                return
+        self.marked.append(row)
+        sort(self.marked)
+        self.message = "Marked ★ row " + grouped(row + 1) + " (" + String(len(self.marked)) + " marked)"
+        self.version += 1
+
+    def jump_next_marked(mut self):
+        """Jump selection to the next marked row (wrapping around) and follow linked video/signals."""
+        var valid = List[Int]()
+        for r in self.marked:
+            if 0 <= r < self.frame.rows():
+                valid.append(r)
+        self.marked = valid^
+        if len(self.marked) == 0:
+            self.message = "No marked rows yet (use Mark ★ on any row)"
+            self.version += 1
+            return
+        var cur = self.grid.cur_row
+        var target = self.marked[0]
+        for r in self.marked:
+            if r > cur:
+                target = r
+                break
+        self.dest = DEST_DATA
+        self.active_table = 0
+        self.follow_tab()
+        var col = max(self.grid.cur_col, 0)
+        self.grid.select(target, col)
+        self.grid.reveal_cell(target, col, self.frame)
+        self.select_cell(target, col)
+        if (target != self.followed_row or self.links.changed != self.followed_links) and len(self.links.for_card(self.name)) > 0:
+            self.followed_row = target
+            self.followed_links = self.links.changed
+            self.follow_selection(self.sheet_selection(), -1)
+        self.message = "★ Marked row " + grouped(target + 1) + " (" + String(len(self.marked)) + " total)"
+        self.version += 1
+
+    def tile_sheet_index(self, source: String) -> Int:
+        """-1 for the primary sheet, k >= 0 for self.tables.cards[k], or -2 when a named source is missing/closed."""
+        if source == "" or source == self.sheet_name:
+            return -1
+        var j = self.tables.named(source)
+        return j if j >= 0 else -2
+
+    def source_names(self) -> List[String]:
+        var out = List[String]()
+        out.append(self.sheet_name)
+        for k in range(len(self.tables)):
+            out.append(self.tables.cards[k].name)
+        return out^
+
+    def report_source_clamped(self) -> Int:
+        return self.report_source if 0 <= self.report_source <= len(self.tables) else 0
+
+    def report_source_name(self) -> String:
+        var idx = self.report_source_clamped()
+        return "" if idx == 0 else self.tables.cards[idx - 1].name
+
+    def refresh_report_source(mut self, source_name: String):
+        """Recompute any live Report tiles bound to `source_name` after a query re-run."""
+        var j = self.tables.named(source_name)
+        if j < 0:
+            return
+        var empty_filter = ReportFilter(-1, 0)
+        for k in range(len(self.tiles)):
+            if self.tiles[k].source == source_name:
+                try:
+                    compute_tile(self.tiles[k], self.tables.cards[j].sheet, empty_filter)
+                except:
+                    pass
+
+    def schema_lines(self) -> List[String]:
+        """Compact table + column reference lines for the Queries workspace left rail."""
+        var out = List[String]()
+        if self.has_table:
+            var cols = String("")
+            var n = min(self.frame.columns(), 6)
+            for c in range(n):
+                cols += (", " if c > 0 else "") + self.frame.name(c)
+            if self.frame.columns() > n:
+                cols += ", +" + String(self.frame.columns() - n)
+            out.append(sql_name(self.name) + " (" + grouped(self.frame.rows()) + "r): " + cols)
+        for k in range(len(self.tables)):
+            ref s = self.tables.cards[k].sheet
+            var cols = String("")
+            var n = min(s.columns(), 5)
+            for c in range(n):
+                cols += (", " if c > 0 else "") + s.name(c)
+            if s.columns() > n:
+                cols += ", +" + String(s.columns() - n)
+            out.append(self.tables.sql_name_of(k) + " (" + grouped(s.rows()) + "r): " + cols)
+        if len(self.links) > 0:
+            out.append("Links: " + String(len(self.links)) + " active (JOIN LINKED works)")
+        return out^
 
     def ask_here(mut self, cref: Int):
         """The ask field moves to chart `cref` (its last reply and marks go with the old one)."""
@@ -3586,7 +3810,8 @@ struct Main(App):
             return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD)
         if self.tour_focused():
             return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD - 30)
-        return max(TILE_MIN_H, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh)
+        var bottom_dock = SIDECAR_BOTTOM_H + 1 if self.sidecar_bottom_active() else 0
+        return max(TILE_MIN_H, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh - bottom_dock)
 
     def card_tags(self) -> List[String]:
         """The Board's cards by their tags, in the Board's order (sheet_screen): the table, the objects, the media, the
@@ -4662,6 +4887,141 @@ struct Main(App):
             return
         if m >= RIBBON_TAB and m < RIBBON_TAB + 6:
             self.ribbon_at = m - RIBBON_TAB
+            if not self.ribbon_pinned:
+                self.ribbon_pinned = True
+                write_setting(APP, "ribbon", "pinned")
+            self.version += 1
+            return
+        if m == RIBBON_PIN:
+            self.ribbon_pinned = not self.ribbon_pinned
+            write_setting(APP, "ribbon", "pinned" if self.ribbon_pinned else "unpinned")
+            self.version += 1
+            return
+        if m == DEST_TAB:
+            self.set_dest(event.number)
+            return
+        if m >= DATA_TAB and m < DATA_TAB + 32:
+            var idx = m - DATA_TAB
+            if idx == 0 and self.active_table == 0 and self.renaming < 0:
+                self.renaming = 0
+            elif idx == 0 or idx - 1 < len(self.tables):
+                self.active_table = idx
+                self.renaming = -1
+                self.picking = 0
+            self.version += 1
+            return
+        if m == SIDECAR_TOGGLE:
+            if not self.has_sidecar_content():
+                self.message = "Sidecar opens when a video, telemetry track, document, or chart is loaded"
+            else:
+                self.sidecar.toggle()
+                if self.sidecar.dock == DOCK_RIGHT:
+                    self.inspector_open = False
+            self.version += 1
+            return
+        if m == SIDECAR_FLIP:
+            self.sidecar.flip_dock()
+            if self.sidecar.dock == DOCK_RIGHT:
+                self.inspector_open = False
+            self.version += 1
+            return
+        if m == SIDECAR_CLOSE:
+            self.sidecar.close()
+            self.version += 1
+            return
+        if m >= SIDECAR_TAB and m < SIDECAR_TAB + 4:
+            var idx = m - SIDECAR_TAB
+            var tab_ids = List[Int]()
+            if len(self.media) > 0 or len(self.tracks) > 0:
+                tab_ids.append(SC_VIDEO)
+            if len(self.docs) > 0:
+                tab_ids.append(SC_DOCS)
+            if len(self.objects) > 0:
+                tab_ids.append(SC_CHARTS)
+            if 0 <= idx < len(tab_ids):
+                self.sidecar.tab = tab_ids[idx]
+            self.version += 1
+            return
+        if m == MARK_ROW:
+            self.toggle_mark()
+            return
+        if m == NEXT_MARKED:
+            self.jump_next_marked()
+            return
+        if m == REPORT_SOURCE:
+            if 0 <= event.number <= len(self.tables):
+                self.report_source = event.number
+                self.report_col = 0
+            self.version += 1
+            return
+        if m >= QB_MSG and m < QB_MSG + QB_MESSAGES:
+            var qm = m - QB_MSG
+            if qm >= QB_SELECT and qm < QB_NEW:
+                self.qb.select(qm - QB_SELECT)
+            elif qm == QB_NEW:
+                var tbl = sql_name(self.name) if self.name != "" else String("data")
+                self.qb.add(tbl)
+            elif qm == QB_NAME:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    self.qb.queries[self.qb.active].name = event.text
+                return
+            elif qm == QB_SQL:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    self.qb.queries[self.qb.active].sql = event.text
+                return
+            elif qm == QB_ASK:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    self.qb.queries[self.qb.active].ask = event.text
+                return
+            elif qm == QB_RUN:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    ref q = self.qb.queries[self.qb.active]
+                    self.query_name = q.name
+                    self.query_text = q.sql
+                    self.query_ask = q.ask
+                    self.run_query()
+                    return
+            elif qm == QB_PROMOTE:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    var rname = self.qb.queries[self.qb.active].result_table
+                    var j = self.tables.find(rname) if rname != "" else -1
+                    if j >= 0:
+                        self.active_table = j + 1
+                        self.set_dest(DEST_DATA)
+                        self.message = "Opened " + rname + " as a Data tab"
+                        return
+                    self.message = "Run the query first before opening as a tab"
+            elif qm == QB_SNAPSHOT:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    var rname = self.qb.queries[self.qb.active].result_table
+                    var j = self.tables.find(rname) if rname != "" else -1
+                    if j >= 0:
+                        var snap_name = rname + "_snap"
+                        try:
+                            var snap_sheet = self.tables.query("SELECT * FROM " + self.tables.sql_name_of(j), "", self.frame)
+                            var spot = self.free_place(640, 320)
+                            var k = self.tables.add(snap_name, snap_sheet^, spot[0], spot[1], 640, 320, self.font, self.pal)
+                            self.tables.cards[k].note = "Snapshot of " + rname
+                            self.active_table = k + 1
+                            self.set_dest(DEST_DATA)
+                            self.message = "Created snapshot tab " + snap_name
+                        except e:
+                            self.message = "Couldn't snapshot: " + String(e)
+                        return
+                    self.message = "Run the query first to take a snapshot"
+            elif qm == QB_TO_REPORT:
+                if 0 <= self.qb.active < len(self.qb.queries):
+                    var rname = self.qb.queries[self.qb.active].result_table
+                    var j = self.tables.find(rname) if rname != "" else -1
+                    if j >= 0:
+                        self.report_source = j + 1
+                        self.report_col = 0
+                        self.set_dest(DEST_REPORT)
+                        self.message = "Report source set to " + rname
+                        return
+                    self.message = "Run the query first to send it to Report"
+            elif qm == QB_DELETE:
+                self.qb.remove_active()
             self.version += 1
             return
         if event.number == KEY and event.text == "Escape" and self.inspector_open and not self.editing_at(m):
@@ -5035,11 +5395,7 @@ struct Main(App):
                 self.message = "Formats apply to number columns"
                 self.version += 1
         elif m == SHOW_REPORT or m == SHOW_SHEET:
-            self.sheet_tab = 1 if m == SHOW_REPORT else 0
-            self.follow_tab()
-            self.renaming = -1
-            self.picking = 0
-            self.version += 1
+            self.set_dest(DEST_REPORT if m == SHOW_REPORT else DEST_DATA)
         elif m == SAVE:
             var folder = self.documents()
             var path = folder + "/" + (self.name if self.name != "" else "omxplorer") + ".omx"
@@ -5052,7 +5408,11 @@ struct Main(App):
                 for o in self.objects:
                     if o.source == "":
                         kept.append(o.copy())
-                save_omx(path, self.frame, kept, self.tiles, self.filter, tabs, canvas)
+                var kept_tiles = List[ReportTile]()  # (query-sourced tiles stay out of .omx, same as table-card pivots)
+                for t in self.tiles:
+                    if t.source == "":
+                        kept_tiles.append(t.copy())
+                save_omx(path, self.frame, kept, kept_tiles, self.filter, tabs, canvas)
                 self.source = path
                 remember(APP, path, self.recent)
                 self.message = "Saved " + file_name(path) if self.public else "Saved " + path
@@ -5086,6 +5446,7 @@ struct Main(App):
                 if later:
                     self.ask_chart(len(self.objects), obj)
                 self.objects.append(obj^)
+                self.sidecar_auto_open(SC_CHARTS)
                 self.active = len(self.objects) - 1
                 if m == INSERT_PIVOT and problem == "" and not later:
                     self.fit_pivot(self.active)
@@ -5164,11 +5525,7 @@ struct Main(App):
             self.reel_card = -1
             self.version += 1
         elif m == QUERY_OPEN:
-            self.query_open = not self.query_open
-            if self.query_open and self.query_text == "":  # (a start: the tables it can read, by name)
-                self.query_text = "SELECT * FROM " + sql_name(self.name) + " LIMIT 100"
-            self.query_said = ""
-            self.version += 1
+            self.set_dest(DEST_QUERIES)
         elif m == QUERY_TEXT:
             self.query_text = event.text
         elif m == ASK_TEXT:
@@ -5309,31 +5666,59 @@ struct Main(App):
                     self.message = "Couldn't compute: " + String(e)
                 self.version += 1
         elif m == REPORT_COL:  # (every column: Distinct counts text too; the number tiles say so on a text column)
-            if 0 <= event.number < self.frame.columns():
+            var sidx = self.report_source_clamped()
+            var max_c = self.frame.columns() if sidx == 0 else self.tables.cards[sidx - 1].sheet.columns()
+            if 0 <= event.number < max_c:
                 self.report_col = event.number
             self.version += 1
         elif m >= ADD_TILE and m <= ADD_TILE + TILE_LAST:
-            var texts = self.groupings()
+            var sidx = self.report_source_clamped()
+            var src_name = self.report_source_name()
             var col = self.report_col
-            var t = new_tile(m - ADD_TILE, col, texts[0] if len(texts) > 0 else -1)
-            var number = col >= 0 and (self.frame.kind(col) == INT or self.frame.kind(col) == DECIMAL)
-            if col < 0:
-                self.message = "A tile needs a column: pick one in Tiles of"
-            elif not number and t.kind != TILE_DISTINCT and t.kind != TILE_COUNT:
-                self.message = materialize[TILE_NAMES]()[t.kind] + " needs a number column: " + self.frame.name(col) + " isn't one (Distinct counts any column)"
-            elif len(self.tiles) >= MAX_OBJECTS:
-                self.message = "A report holds up to " + String(MAX_OBJECTS) + " tiles: remove one first"
-            elif t.kind == TILE_CHART and len(texts) == 0:
-                self.message = "A chart tile needs a text column to group by"
+            if sidx > 0:
+                ref sf = self.tables.cards[sidx - 1].sheet
+                var texts = groupings_of(sf)
+                var t = new_tile(m - ADD_TILE, col, texts[0] if len(texts) > 0 else -1, source=src_name)
+                var number = col >= 0 and col < sf.columns() and (sf.kind(col) == INT or sf.kind(col) == DECIMAL or sf.kind(col) == FLOAT)
+                if col < 0 or col >= sf.columns():
+                    self.message = "A tile needs a column: pick one in Tiles of"
+                elif not number and t.kind != TILE_DISTINCT and t.kind != TILE_COUNT:
+                    self.message = materialize[TILE_NAMES]()[t.kind] + " needs a number column: " + sf.name(col) + " isn't one"
+                elif len(self.tiles) >= MAX_OBJECTS:
+                    self.message = "A report holds up to " + String(MAX_OBJECTS) + " tiles: remove one first"
+                elif t.kind == TILE_CHART and len(texts) == 0:
+                    self.message = "A chart tile needs a text column to group by"
+                else:
+                    try:
+                        var empty_filter = ReportFilter(-1, 0)
+                        compute_tile(t, sf, empty_filter)
+                    except e:
+                        self.message = "Couldn't compute: " + String(e)
+                    var chart_tile = t.kind == TILE_CHART
+                    self.tiles.append(t^)
+                    if chart_tile:
+                        self.ask_here(TILE_REF + len(self.tiles) - 1)
             else:
-                try:
-                    compute_tile(t, self.frame, self.filter)
-                except e:
-                    self.message = "Couldn't compute: " + String(e)
-                var chart_tile = t.kind == TILE_CHART
-                self.tiles.append(t^)
-                if chart_tile:
-                    self.ask_here(TILE_REF + len(self.tiles) - 1)  # (no panel opens: goal 76)
+                var texts = self.groupings()
+                var t = new_tile(m - ADD_TILE, col, texts[0] if len(texts) > 0 else -1)
+                var number = col >= 0 and col < self.frame.columns() and (self.frame.kind(col) == INT or self.frame.kind(col) == DECIMAL)
+                if col < 0 or col >= self.frame.columns():
+                    self.message = "A tile needs a column: pick one in Tiles of"
+                elif not number and t.kind != TILE_DISTINCT and t.kind != TILE_COUNT:
+                    self.message = materialize[TILE_NAMES]()[t.kind] + " needs a number column: " + self.frame.name(col) + " isn't one (Distinct counts any column)"
+                elif len(self.tiles) >= MAX_OBJECTS:
+                    self.message = "A report holds up to " + String(MAX_OBJECTS) + " tiles: remove one first"
+                elif t.kind == TILE_CHART and len(texts) == 0:
+                    self.message = "A chart tile needs a text column to group by"
+                else:
+                    try:
+                        compute_tile(t, self.frame, self.filter)
+                    except e:
+                        self.message = "Couldn't compute: " + String(e)
+                    var chart_tile = t.kind == TILE_CHART
+                    self.tiles.append(t^)
+                    if chart_tile:
+                        self.ask_here(TILE_REF + len(self.tiles) - 1)  # (no panel opens: goal 76)
             self.version += 1
         elif m >= TILE_CLOSE and m < TILE_CLOSE + 100:
             if m - TILE_CLOSE < len(self.tiles):
@@ -5344,11 +5729,13 @@ struct Main(App):
         elif m >= TILE_TAP and m < TILE_TAP + 100:
             var k = m - TILE_TAP
             if k < len(self.tiles) and event.number == TAP:
-                var cv = chart_view(self.tiles[k].chart, self.frame)
-                cv.size = self.chart_sizes[60 + k]
-                if cv.tap(event.x, event.y, self.font, self.pal):
-                    self.tiles[k].chart.selected = cv.selected
-                    self.version += 1
+                var sj = self.tile_sheet_index(self.tiles[k].source)
+                if sj != -2:
+                    var cv = chart_view(self.tiles[k].chart, self.tables.cards[sj].sheet) if sj >= 0 else chart_view(self.tiles[k].chart, self.frame)
+                    cv.size = self.chart_sizes[60 + k]
+                    if cv.tap(event.x, event.y, self.font, self.pal):
+                        self.tiles[k].chart.selected = cv.selected
+                        self.version += 1
             if k < len(self.tiles) and event.number == TAP and self.tiles[k].kind == TILE_CHART:
                 self.ask_here(TILE_REF + k)
                 self.version += 1
@@ -5366,9 +5753,16 @@ struct Main(App):
         elif m >= CHOICE and m < CHOICE + 100:
             if self.word_ref >= 0 and self.has_chart(self.word_ref):
                 var c = self.chart_of(self.word_ref)
-                var was = chart_sentence(c, self.frame)
-                if apply_choice(c, self.frame, self.word_slot, m - CHOICE) and chart_sentence(c, self.frame) != was:  # (re-picking the current choice: no Undo step)
-                    self.set_chart(self.word_ref, c^)
+                var sj = self.tile_sheet_index(self.tiles[self.word_ref - TILE_REF].source) if self.word_ref >= TILE_REF else -1
+                if sj >= 0:
+                    ref sf = self.tables.cards[sj].sheet
+                    var was = chart_sentence(c, sf)
+                    if apply_choice(c, sf, self.word_slot, m - CHOICE) and chart_sentence(c, sf) != was:
+                        self.set_chart(self.word_ref, c^)
+                else:
+                    var was = chart_sentence(c, self.frame)
+                    if apply_choice(c, self.frame, self.word_slot, m - CHOICE) and chart_sentence(c, self.frame) != was:  # (re-picking the current choice: no Undo step)
+                        self.set_chart(self.word_ref, c^)
             self.word_ref = -1
             self.version += 1
         elif m == WORD_CLOSE:
@@ -5380,9 +5774,16 @@ struct Main(App):
         elif m >= INSP_SET and m < INSP_SET + 7:  # (the inspector's controls: the same choices as the sentence's words)
             if self.asking >= 0 and self.has_chart(self.asking):
                 var c = self.chart_of(self.asking)
-                var was = chart_sentence(c, self.frame)
-                if apply_choice(c, self.frame, m - INSP_SET, event.number) and chart_sentence(c, self.frame) != was:
-                    self.set_chart(self.asking, c^)
+                var sj = self.tile_sheet_index(self.tiles[self.asking - TILE_REF].source) if self.asking >= TILE_REF else -1
+                if sj >= 0:
+                    ref sf = self.tables.cards[sj].sheet
+                    var was = chart_sentence(c, sf)
+                    if apply_choice(c, sf, m - INSP_SET, event.number) and chart_sentence(c, sf) != was:
+                        self.set_chart(self.asking, c^)
+                else:
+                    var was = chart_sentence(c, self.frame)
+                    if apply_choice(c, self.frame, m - INSP_SET, event.number) and chart_sentence(c, self.frame) != was:
+                        self.set_chart(self.asking, c^)
             self.version += 1
         elif m == NUM_PICK or m == NUM_LO or m == NUM_HI:  # the Rows page's number condition
             if self.asking >= 0 and self.has_chart(self.asking):
@@ -5681,11 +6082,15 @@ struct Main(App):
         elif self.tables.draws(canvas):
             self.tables.draw(canvas, surface, self.font, self.pal)
         elif 60 <= canvas < 60 + len(self.tiles):
-            var cv = chart_view(self.tiles[canvas - 60].chart, self.frame)
-            cv.draw(surface, self.font, self.chart_palette())
-            if self.tiles[canvas - 60].chart.moved < MOVE_FRAMES:
-                self.tiles[canvas - 60].chart.moved += 1
-                surface.again = True
+            var sj = self.tile_sheet_index(self.tiles[canvas - 60].source)
+            if sj == -2:
+                surface.fill(self.pal.card)
+            else:
+                var cv = chart_view(self.tiles[canvas - 60].chart, self.tables.cards[sj].sheet) if sj >= 0 else chart_view(self.tiles[canvas - 60].chart, self.frame)
+                cv.draw(surface, self.font, self.chart_palette())
+                if self.tiles[canvas - 60].chart.moved < MOVE_FRAMES:
+                    self.tiles[canvas - 60].chart.moved += 1
+                    surface.again = True
         else:
             surface.fill(self.pal.card)  # (a KPI tile's sparkline: none yet)
 
@@ -6059,13 +6464,15 @@ struct Main(App):
                 Text("Money keeps its decimals; division rounds the way the column does.", CAPTION), spacing=6).align(START).max_width(420), on_close=HELP_CLOSE))
         if self.word_ref >= 0 and self.has_chart(self.word_ref):  # a chart word's choices, attached to the word
             var c = self.chart_of(self.word_ref)
-            var rows = List[View]()
-            var now = chosen(c, self.frame, self.word_slot)
-            var choices = chart_choices(c, self.frame, self.word_slot)
-            for k in range(min(len(choices), 60)):
-                rows.append(Button(choices[k], CHOICE + k, SUBTLE, icon="check" if k == now else "").fill().align(START).tag("choice"))
-            out.append(Popover("word-" + String(self.word_ref) + "-" + String(self.word_slot), materialize[SLOT_NAMES]()[self.word_slot],
-                               VStack(rows^, spacing=2).align(STRETCH).max_width(260), on_close=WORD_CLOSE))
+            var sj = self.tile_sheet_index(self.tiles[self.word_ref - TILE_REF].source) if self.word_ref >= TILE_REF else -1
+            if sj != -2:
+                var rows = List[View]()
+                var now = chosen(c, self.tables.cards[sj].sheet, self.word_slot) if sj >= 0 else chosen(c, self.frame, self.word_slot)
+                var choices = chart_choices(c, self.tables.cards[sj].sheet, self.word_slot) if sj >= 0 else chart_choices(c, self.frame, self.word_slot)
+                for k in range(min(len(choices), 60)):
+                    rows.append(Button(choices[k], CHOICE + k, SUBTLE, icon="check" if k == now else "").fill().align(START).tag("choice"))
+                out.append(Popover("word-" + String(self.word_ref) + "-" + String(self.word_slot), materialize[SLOT_NAMES]()[self.word_slot],
+                                   VStack(rows^, spacing=2).align(STRETCH).max_width(260), on_close=WORD_CLOSE))
         if self.panel_open:
             out.append(Popover("island", "Activity", self.island_panel(), on_close=PANEL_CLOSE))
         return out^
@@ -6112,7 +6519,9 @@ struct Main(App):
         return VStack(parts^, spacing=8).align(STRETCH).width(380)
 
     def ribbon_h(self) -> Int:
-        """The ribbon's height: its tab row and a band (labelled, or icons only in a narrow window), the theme's padding."""
+        """The ribbon's height: tab row + band when pinned, or tab row only when unpinned (reclaims ~78pt)."""
+        if not self.ribbon_pinned:
+            return RIBBON_HEAD_H + 1
         return RIBBON_HEAD_H + (RIBBON_BAND_COMPACT_H if self.win_w < COMPACT_W else RIBBON_BAND_H) + RIBBON_PAD_H
 
     def ribbon_tabs(self) -> List[RibbonTab]:
@@ -6130,6 +6539,11 @@ struct Main(App):
             home.append(ribbon_group("Sort", [ribbon_tool("Sort", "sort", SORT, "Sort by the selected column; again to flip", on=self.grid.sort_col >= 0)]))
             home.append(ribbon_group("Rows", [ribbon_tool("Add row", "row-plus", ADD_ROW, "A new row at the end (Ctrl+Shift+R)"),
                                               ribbon_tool("Formula", "formula", NEW_FORMULA, "A new column computed from others", on=self.formula_open)]))
+            var mark_label = "Marked ★" if self.is_row_marked(self.grid.cur_row) else "Mark ★"
+            var triage: List[RibbonTool] = [ribbon_tool(mark_label, "sparkles", MARK_ROW, "Mark/unmark current row for triage without changing filters", on=self.is_row_marked(self.grid.cur_row), tag="mark-row"),
+                                            ribbon_tool("Next ★", "arrow-right", NEXT_MARKED, "Jump to the next marked row and sync video/signals", tag="next-marked-tool"),
+                                            ribbon_tool("Sidecar", "layout-grid", SIDECAR_TOGGLE, "Show or hide the linked media/signals/charts sidecar", on=self.sidecar.is_open(), tag="sidecar-toggle")]
+            home.append(ribbon_group("Triage", triage^))
         var files: List[RibbonTool] = [ribbon_picker("Table", "table", PICK_TABLE, ".csv,.tsv,.txt,.parquet", "Insert a table: a CSV or Parquet file as a card beside the sheet's own (read in the background)", tag="insert-table")]
         if not self.public:  # (the public copy's host opens CSV, Parquet and video only)
             files.append(ribbon_picker("Documents", "file", PICK_DOCS, "folder,.pdf", "Insert documents: a folder of PDFs (or one) as a card; say which fields to read and Read finds them (OCR)", tag="insert-documents"))
@@ -6174,7 +6588,16 @@ struct Main(App):
                                        ribbon_group("Canvas", self.canvas_tools()),
                                        ribbon_group("App", [ribbon_tool("Settings", "gear", SETTINGS, "Settings (Ctrl+,)"), ribbon_tool("About", "file", ABOUT, "About omxplorer")])]
         var tabs: List[RibbonTab] = [ribbon_tab("Home", home^), ribbon_tab("Insert", insert^), ribbon_tab("Data", data^), ribbon_tab("Format", fmt^), ribbon_tab("View", view^)]
-        if not on_sheet:  # (the Report's own tools: tiles of a column, the filter every tile reads)
+        if self.dest == DEST_QUERIES:
+            var qtools: List[RibbonTool] = [
+                ribbon_tool("New query", "plus", QB_MSG + QB_NEW, "Add a new saved SQL query"),
+                ribbon_tool("Run", "play", QB_MSG + QB_RUN, "Run the active SQL query"),
+                ribbon_tool("Open as Tab", "table", QB_MSG + QB_PROMOTE, "Promote result to a full-bleed Data tab"),
+                ribbon_tool("Snapshot", "copy", QB_MSG + QB_SNAPSHOT, "Freeze an editable copy as a Data tab"),
+                ribbon_tool("To Report", "chart-bar", QB_MSG + QB_TO_REPORT, "Send this query result to Report as a data source"),
+            ]
+            tabs.append(ribbon_tab("Queries", [ribbon_group("SQL Workbook", qtools^)], contextual=True))
+        elif self.dest == DEST_REPORT:  # (the Report's own tools: tiles of a column, the filter every tile reads)
             var tiles = List[RibbonTool]()
             for t in self.report_tools():
                 tiles.append(ribbon_tool(t.title, t.icon, t.message, t.tip))
@@ -6190,16 +6613,18 @@ struct Main(App):
         return out^
 
     def ribbon(self) -> View:
-        """The sheet's ribbon (mojoui.ribbon): the mark and the File menu leading, the tabs, the status island trailing."""
+        """The sheet's ribbon (mojoui.ribbon): mark, File menu, Data·Queries·Report switcher, tabs, pin toggle, status island."""
         var tabs = self.ribbon_tabs()
         var at = self.ribbon_at if self.ribbon_at < len(tabs) else RIBBON_HOME
         var mark = HStack(Icon("app-logo", 18), Text("omxplorer", HEADLINE), spacing=6).align(CENTER).tag("app-mark")
+        var dests: List[String] = ["Data", "Queries", "Report"]
+        var dest_switch = Segmented(dests^, self.dest, DEST_TAB).tag("dest-switcher")
         var trailing = List[View]()
         if self.frame.streamed():  # (from disk, editable: D-213)
             trailing.append(Text("Streamed from disk", CAPTION).tone(TONE_ACCENT).tooltip("This file is bigger than memory: its rows are read from disk as they're shown, and your edits are kept beside it until you save").tag("streamed"))
         for v in self.island_views():
             trailing.append(v.copy())
-        return Ribbon(tabs, at, RIBBON_TAB, leading=[mark^, self.menus(True)], trailing=trailing, compact=self.win_w < COMPACT_W)
+        return Ribbon(tabs, at, RIBBON_TAB, leading=[mark^, self.menus(True), dest_switch^], trailing=trailing, compact=self.win_w < COMPACT_W, pinned=self.ribbon_pinned, on_pin=RIBBON_PIN)
 
     def format_groups(self, full: Bool) -> List[RibbonGroup]:
         """The format toggles (format_tools) as captioned ribbon groups; `full` (the Format tab) adds automatic alignment."""
@@ -6247,13 +6672,22 @@ struct Main(App):
                 Tool("Chart tile", "chart-bar", ADD_TILE + TILE_CHART, False, "A chart of the column by group")]
 
     def report_controls(self) -> List[View]:
-        """Before the Report's tile tools: the column new tiles use; after them, the filter every tile reads through."""
-        var every = List[Int]()
-        for c in range(self.frame.columns()):
-            every.append(c)
+        """Before the Report's tile tools: source table/query picker + column picker for new tiles."""
+        var sidx = self.report_source_clamped()
         var out = List[View]()
         var compact = self.win_w < COMPACT_W  # (a narrow toolbar: short labels, never two lines)
-        out.append(HStack(Text("Of" if compact else "Tiles of", CAPTION), Dropdown(self.names_of(every), max(self.report_col, 0), REPORT_COL).tag("tiles-of").tooltip("The column new tiles add up, average or count"), spacing=6).align(CENTER))
+        if len(self.tables) > 0:
+            out.append(HStack(Text("From" if compact else "Source", CAPTION), Dropdown(self.source_names(), sidx, REPORT_SOURCE).tag("report-source").tooltip("Which table or query result new tiles read from"), spacing=6).align(CENTER))
+        var col_names = List[String]()
+        if sidx > 0:
+            ref sf = self.tables.cards[sidx - 1].sheet
+            for c in range(sf.columns()):
+                col_names.append(sf.name(c))
+        else:
+            for c in range(self.frame.columns()):
+                col_names.append(self.frame.name(c))
+        var cur_col = max(0, min(self.report_col, max(0, len(col_names) - 1)))
+        out.append(HStack(Text("Of" if compact else "Tiles of", CAPTION), Dropdown(col_names^, cur_col, REPORT_COL).tag("tiles-of").tooltip("The column new tiles add up, average or count"), spacing=6).align(CENTER))
         return out^
 
     def filter_controls(self) -> List[View]:
@@ -6292,12 +6726,19 @@ struct Main(App):
         return Inspector(tabs, 0, NO_MSG, sections, INSPECTOR_W, on_close=DOCK_CLOSE)
 
     def chart_inspector(self, cref: Int) -> List[View]:
-        """A chart's inspector: its sentence and what's set, a row per part opening its page (Data, Order, Rows, Style)."""
+        """A chart's inspector: resolves the chart's source sheet (primary or query result) without copying."""
+        var sj = self.tile_sheet_index(self.tiles[cref - TILE_REF].source) if cref >= TILE_REF else -1
+        if sj == -2:
+            return [Section("Chart", [Text("Source '" + self.tiles[cref - TILE_REF].source + "' was closed.", CAPTION)])]
+        if sj >= 0:
+            return self.chart_inspector_for(cref, self.tables.cards[sj].sheet, self.tables.cards[sj].name)
+        return self.chart_inspector_for(cref, self.frame, self.sheet_name)
+
+    def chart_inspector_for(self, cref: Int, f: Sheet, src_label: String) -> List[View]:
+        """A chart's inspector over its resolved sheet `f`."""
         var c = self.chart_of(cref)
-        ref f = self.frame
         if self.insp_page == 1:
             var nums = number_columns(f)
-            var texts = text_columns(f)
             var at_value = 0
             for k in range(len(nums)):
                 if nums[k] == c.value:
@@ -6306,7 +6747,7 @@ struct Main(App):
             var at_group = max(chosen(c, f, SLOT_GROUP), 0)
             return InspectorPage("Data", PAGE, [
                 Section("Combine", [Segmented(materialize[COMBINES](), c.combine, INSP_SET + SLOT_COMBINE).fill()]),
-                Section("Value", [Dropdown(self.names_of(nums), at_value, INSP_SET + SLOT_VALUE).fill(),
+                Section("Value", [Dropdown(column_names(f, nums), at_value, INSP_SET + SLOT_VALUE).fill(),
                                   Text("Count reads rows: the value doesn't matter to it" if c.combine == COMBINE_COUNT else "Numbers and formula columns", CAPTION)]),
                 Section("Group by", [Dropdown(groups, at_group, INSP_SET + SLOT_GROUP).fill()])])
         if self.insp_page == 2:
@@ -6492,30 +6933,141 @@ struct Main(App):
     def sheet_width(self) -> Int:
         if self.tour_phone():
             return max(260, self.view_w - 2 * BOARD_PAD)
-        return self.win_w - 2 * BOARD_PAD - (INSPECTOR_W + 1 if self.inspector_open and not self.tour_focused() else 0)  # (goal 76: no rail; the board's padding, and a docked panel with its line only while one is open)
+        var right_w = 0
+        if self.inspector_open and not self.tour_focused() and self.dest != DEST_QUERIES:
+            right_w = INSPECTOR_W + 1
+        elif self.sidecar_right_active():
+            right_w = SIDECAR_W + 1
+        return max(320, self.win_w - 2 * BOARD_PAD - right_w)
+
+    def sidecar_view(self) -> View:
+        """Unified docked linked sidecar: video + synced signals, docs, or sheet charts, dockable Right or Bottom."""
+        var tab_names = List[String]()
+        var tab_ids = List[Int]()
+        if len(self.media) > 0 or len(self.tracks) > 0:
+            tab_names.append("Video & Signals" if len(self.media) > 0 and len(self.tracks) > 0 else ("Video" if len(self.media) > 0 else "Signals"))
+            tab_ids.append(SC_VIDEO)
+        if len(self.docs) > 0:
+            tab_names.append("Docs")
+            tab_ids.append(SC_DOCS)
+        if len(self.objects) > 0:
+            tab_names.append("Charts")
+            tab_ids.append(SC_CHARTS)
+        var active_idx = 0
+        var active_id = tab_ids[0] if len(tab_ids) > 0 else SC_VIDEO
+        for i in range(len(tab_ids)):
+            if tab_ids[i] == self.sidecar.tab:
+                active_idx = i
+                active_id = tab_ids[i]
+                break
+        var items = List[View]()
+        var horizontal = self.sidecar.dock == DOCK_BOTTOM
+        if active_id == SC_VIDEO:
+            for k in range(len(self.media)):
+                var mv = self.media.view(k).fill()
+                if horizontal:
+                    items.append(mv^.width(340).height(SIDECAR_BOTTOM_H - 56))
+                else:
+                    items.append(mv^.height(240))
+            for k in range(len(self.tracks)):
+                var tv = self.tracks.view(k, self.version * 100003 + self.track_frame(k)).fill()
+                if horizontal:
+                    items.append(tv^.width(420).height(SIDECAR_BOTTOM_H - 56))
+                else:
+                    items.append(tv^.height(210))
+        elif active_id == SC_DOCS:
+            for k in range(len(self.docs)):
+                var dv = self.docs[k].view().fill()
+                items.append(dv^.height(SIDECAR_BOTTOM_H - 56 if horizontal else 360))
+        elif active_id == SC_CHARTS:
+            for k in range(len(self.objects)):
+                ref o = self.objects[k]
+                var asked = self.asking == k
+                var j = self.tables.named(o.source) if o.source != "" else -1
+                var card: View
+                if j >= 0:
+                    card = object_card(o, self.tables.cards[j].sheet, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k)
+                else:
+                    card = object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
+                                       self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
+                items.append(card^.fill().height(SIDECAR_BOTTOM_H - 56 if horizontal else 300))
+        var content = HStack(items^, spacing=10).fill().align(STRETCH) if horizontal else VStack(items^, spacing=10).fill().align(STRETCH)
+        var scrolled = Scroll(content^, height=SIDECAR_BOTTOM_H - 44 if horizontal else max(240, self.board_h() + FX_H - 44)).fill().grow()
+        var title = "Linked Sidecar"
+        var sub = (String(len(self.links)) + " link" + ("s" if len(self.links) != 1 else "")) if len(self.links) > 0 else String("")
+        return Sidecar(title, sub, tab_names, active_idx, scrolled^, SIDECAR_TAB, SIDECAR_FLIP, SIDECAR_CLOSE, dock=self.sidecar.dock, width=SIDECAR_W, height=SIDECAR_BOTTOM_H)
+
+    def queries_view(self) -> View:
+        """Dedicated Queries workspace: left query index + schema, right large SQL editor + inline results."""
+        var result_view: View
+        if 0 <= self.qb.active < len(self.qb.queries):
+            var rname = self.qb.queries[self.qb.active].result_table
+            var j = self.tables.find(rname) if rname != "" else -1
+            if j >= 0:
+                result_view = self.tables.view(j, self.version).fill().grow()
+            else:
+                result_view = Card(Text("Press Run to execute SQL. Results appear here and can be opened as a Data tab, frozen as a Snapshot, or sent to Report.", CAPTION), spacing=8).fill()
+        else:
+            result_view = Card(Text("Click + New to create a SQL query.", CAPTION), spacing=8).fill()
+        return self.qb.view(self.schema_lines(), result_view^, QB_MSG, editor_h=185, body_h=self.board_h() + FX_H)
 
     def report_view(self) -> View:
-        """The Report tab (Stitch 06): KPI and chart tiles over the filtered rows, and the row that adds them."""
+        """The Report tab: multi-source KPI and tappable Sentence chart tiles with jitter-free column widths."""
         var kpis = List[View]()
         var charts = List[View]()
         var first_kpi = True  # (the first figure wears the brand's green)
+        var n_charts = 0
+        for t in self.tiles:
+            if t.kind == TILE_CHART:
+                n_charts += 1
+        var chart_cols = 2 if n_charts >= 2 else 1
+        var page_w = max(320, self.sheet_width() - 12)
+        var card_w = max(220, (page_w - 24) // chart_cols - 32)
+        var sent_chars = max(20, (card_w - 56) // 9)
+        var empty_filter = ReportFilter(-1, 0)
         for k in range(len(self.tiles)):
             ref t = self.tiles[k]
+            var sj = self.tile_sheet_index(t.source)
+            if sj == -2:
+                var gone = VStack(
+                    HStack(Text(t.source, HEADLINE), Spacer(), Button("Remove", TILE_CLOSE + k, ICON_ONLY, icon="close"), spacing=8).fill().align(CENTER),
+                    Text("Source '" + t.source + "' was closed. Re-run its query or remove this tile.", CAPTION).tone(TONE_WARN),
+                    spacing=8).fill()
+                if t.kind == TILE_CHART:
+                    charts.append(ChartTile([gone^]))
+                else:
+                    kpis.append(KpiTile(gone^))
+                continue
             if t.kind == TILE_CHART:
-                var cv = chart_view(t.chart, self.frame)
                 var asked = self.asking == TILE_REF + k
                 var parts = List[View]()
-                parts.append(HStack(Sentence(chart_words(t.chart, self.frame, WORD + (TILE_REF + k) * 10, TILE_REF + k, self.lit.copy() if asked else List[Int]()),
-                                             width=max(30, (self.sheet_width() - 120) // 9), tag="sentence-" + String(TILE_REF + k)),
-                                    Spacer(), Button("Remove", TILE_CLOSE + k, ICON_ONLY, icon="close"), spacing=8).fill().align(START))
-                if asked:
-                    for v in self.ask_views():
-                        parts.append(v.copy())
-                parts.append(Canvas(60 + k, self.version, on_gesture=TILE_TAP + k).fill().height(240))
-                parts.append(Text(readout(t.chart, self.frame), CAPTION))
+                if sj >= 0:
+                    ref sf = self.tables.cards[sj].sheet
+                    var src_sent = max(18, (card_w - 136) // 9)
+                    parts.append(HStack(Sentence(chart_words(t.chart, sf, WORD + (TILE_REF + k) * 10, TILE_REF + k, self.lit.copy() if asked else List[Int]()),
+                                                 width=src_sent, tag="sentence-" + String(TILE_REF + k)),
+                                        Spacer(), Text(t.source, CAPTION).tone(TONE_ACCENT), Button("Remove", TILE_CLOSE + k, ICON_ONLY, icon="close"), spacing=8).fill().align(START))
+                    if asked:
+                        for v in self.ask_views():
+                            parts.append(v.copy())
+                    parts.append(Canvas(60 + k, self.version, on_gesture=TILE_TAP + k).fill().height(240))
+                    parts.append(Text(readout(t.chart, sf), CAPTION))
+                else:
+                    parts.append(HStack(Sentence(chart_words(t.chart, self.frame, WORD + (TILE_REF + k) * 10, TILE_REF + k, self.lit.copy() if asked else List[Int]()),
+                                                 width=sent_chars, tag="sentence-" + String(TILE_REF + k)),
+                                        Spacer(), Button("Remove", TILE_CLOSE + k, ICON_ONLY, icon="close"), spacing=8).fill().align(START))
+                    if asked:
+                        for v in self.ask_views():
+                            parts.append(v.copy())
+                    parts.append(Canvas(60 + k, self.version, on_gesture=TILE_TAP + k).fill().height(240))
+                    parts.append(Text(readout(t.chart, self.frame), CAPTION))
                 charts.append(ChartTile(parts^))
             else:
-                kpis.append(KpiTile(kpi_of(t, self.frame, self.filter, first_kpi).view(120 + k, self.version, TILE_CLOSE + k, tile_fact(t, self.frame))))
+                if sj >= 0:
+                    ref sf = self.tables.cards[sj].sheet
+                    kpis.append(KpiTile(kpi_of(t, sf, empty_filter, first_kpi).view(120 + k, self.version, TILE_CLOSE + k, tile_fact(t, sf))))
+                else:
+                    kpis.append(KpiTile(kpi_of(t, self.frame, self.filter, first_kpi).view(120 + k, self.version, TILE_CLOSE + k, tile_fact(t, self.frame))))
                 first_kpi = False
         if len(kpis) > 0:  # (Stitch's report: a dashed card where the next tile goes)
             kpis.append(AddTile("Add a tile from the toolbar"))
@@ -6531,115 +7083,152 @@ struct Main(App):
             facts = cut
         var page = ReportPage(self.report_name, self.sheet_name + " · " + self.filter.words(self.frame), kpis, charts, facts)
         if len(self.tiles) == 0:  # (an empty report says where tiles come from)
-            page = VStack(page^, Card(Text("An empty report: add a tile from the toolbar above (Sum, Average, Count or Chart of the column you pick there). Every tile reads the table, so edits show here at once.", CAPTION), spacing=8).fill(), spacing=16).fill().align(START)
-        return Scroll(page^.width(self.sheet_width() - 8).padding(4, 4), height=self.grid_h() + FX_H).fill().grow().tag("report-page")  # (full width: the charts span it)
+            page = VStack(page^, Card(Text("An empty report: pick a Source and column in the toolbar above to add KPI or Chart tiles. Every tile stays live when data or queries update.", CAPTION), spacing=8).fill(), spacing=16).fill().align(START)
+        return Scroll(page^.width(page_w).padding(4, 4), height=self.board_h() + FX_H).fill().grow().tag("report-page")
 
     def sheet_screen(self) -> View:
         var width = self.sheet_width()
         var cell = (self.frame.name(self.grid.cur_col) if self.grid.cur_col >= 0 else "") + (" " + String(self.grid.cur_row + 1) if self.grid.cur_row >= 0 else "")
         var fx = FormulaBar("New column", "", FORMULA_SUBMIT, placeholder="A new column: its name, then its formula", on_help=FX_HELP) if self.formula_open else FormulaBar(cell, self.edit_text, FX_COMMIT, CELL_CANCEL, on_help=FX_HELP)
         var sorted = ("sorted by " + self.frame.name(self.grid.sort_col) + (" ↓" if self.grid.sort_desc else " ↑")) if self.grid.sort_col >= 0 else String("")
-        var head = HStack(Text(self.table_title if self.table_title != "" else self.sheet_name, HEADLINE), Text(grouped(self.frame.rows()) + " rows", CAPTION).tone(TONE_ACCENT), Spacer(),
-                          Text(sorted, CAPTION), spacing=12).fill().align(CENTER).height(HEADER_H - 8)
-        var th = self.table_h()
-        var items = List[View]()  # child 0: the table (its title bar is the drag handle; it stays put); then the objects; then the editor
         var plays = False  # (a column whose files play in a card: its cells are links, underlined under the pointer, goal 78)
         for p in self.grid.plays:
             if p != "":
                 plays = True
-        var sheet_grid = Canvas(0, self.version + self.grid.version, on_gesture=GRID, keys=True, scroll_pans=True, hover=plays).fill().height(th - HEADER_H).tag("grid")
-        if plays:
-            sheet_grid = sheet_grid^.cursor("pointer" if self.grid.hover_link(self.frame) else "").tooltip(self.grid.hover_tip(self.frame))
-        items.append(VStack(head, sheet_grid^.settable("row", 1, Float64(max(self.frame.rows(), 1))).label("Table " + self.sheet_name + ", " + grouped(self.frame.rows()) + " rows"), spacing=8)
-                     .at(self.table_x, self.table_y).width(self.table_w if self.table_w > 0 else width).height(th).tag("table"))
-        var bottom = self.table_y + th
-        for k in range(len(self.objects)):
-            ref o = self.objects[k]
-            var asked = self.asking == k
-            var j = self.tables.named(o.source) if o.source != "" else -1
-            var card: View
-            if j >= 0:  # (a table card's pivot)
-                card = object_card(o, self.tables.cards[j].sheet, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k)
-            else:
-                card = object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
-                                   self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
-            items.append(card^.at(o.x, o.y).width(o.w).height(o.h).tag("chart" + String(k) if o.kind == OBJ_CHART else "pivot" + String(k)))
-            bottom = max(bottom, o.y + o.h)
-        for k in range(len(self.media)):
-            ref c = self.media.cards[k]
-            items.append(self.media.view(k).at(c.x, c.y).width(c.w).height(c.h).tag(("video" if c.kind == OBJ_VIDEO else "image") + String(k)))
-            bottom = max(bottom, c.y + c.h)
-        for k in range(len(self.tables)):
-            ref t = self.tables.cards[k]
-            items.append(self.tables.view(k, self.version).at(t.x, t.y).width(t.w).height(t.h).tag("tablecard" + String(k)))
-            bottom = max(bottom, t.y + t.h)
-        for k in range(len(self.tracks)):
-            ref r = self.tracks.cards[k]
-            items.append(self.tracks.view(k, self.version * 100003 + self.track_frame(k)).at(r.x, r.y).width(r.w).height(r.h).tag("track" + String(k)))
-            bottom = max(bottom, r.y + r.h)
-        for k in range(len(self.docs)):
-            ref d = self.docs[k].card
-            items.append(self.docs[k].view().at(d.x, d.y).width(d.w).height(d.h).tag("documents" + String(k)))
-            bottom = max(bottom, d.y + d.h)
         var ed = self.grid.editor_place(self.frame)
-        if ed[2] > 0:
-            items.append(self.grid.editor(self.edit_text, CELL_COMMIT, CELL_CANCEL).at(self.table_x + ed[0], self.table_y + HEADER_H + ed[1]).width(ed[2]).height(30))
-        var card_roles = List[String]()
-        card_roles.append(self.name if self.name != "" else String("table"))
-        for k in range(len(self.objects)):
-            card_roles.append("chart" + String(k) if self.objects[k].kind == OBJ_CHART else "pivot" + String(k))
-        for k in range(len(self.media)):
-            card_roles.append(self.media.cards[k].name if self.media.cards[k].name != "" else (String("video") if self.media.cards[k].kind == OBJ_VIDEO else String("image")))
-        for k in range(len(self.tables)):
-            card_roles.append(self.tables.cards[k].name)
-        for _ in range(len(self.tracks)):
-            card_roles.append("track")
-        for _ in range(len(self.docs)):
-            card_roles.append("documents")
         var focused_tour = self.tour_focused()
-        var tones = List[Int]()  # (a peek, a drop, or the guided tour's spotlight: mojoui.boardlook)
-        for i in range(len(items)):
-            var peek_tone = BOARD_PLAIN if focused_tour else self.peek.tone(i)
-            var base_tone = max(peek_tone, self.ld.tone(i))
-            if base_tone == BOARD_PLAIN and i < len(card_roles):
-                base_tone = self.tour_card_tone(card_roles[i])
-                if base_tone == BOARD_DIM and i == 0 and self.story.focuses(self.starter, "table"):
-                    base_tone = BOARD_FOCUS
-            tones.append(base_tone)
-        var board_w = self.tour_board_width()
-        for v in self.ld.views(board_w):  # (what floats over the cards: the column dragged, the panel; the peek's lines and labels)
-            items.append(v.copy())
-        if not focused_tour:
-            for v in self.peek.views(board_w, bottom + 24):
-                items.append(v.copy())
-        var hold_msg = NO_MSG if focused_tour else HOLD
-        var area: View
-        if self.sheet_tab != 0:
-            area = self.report_view()
-        elif self.free:  # (goal 78: cards anywhere at any size; the page grows right and down, zooms, snaps while dragging)
-            area = FreeCanvas(items^, self.card_rects(), board_w, max(bottom, self.board_h()), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
-                              tones=tones^, on_hold=hold_msg).fill().grow()
-        else:
-            area = Board(items^, board_w, max(bottom, self.board_h()), on_move=MOVE, on_resize=RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
-                         tones=tones, on_hold=hold_msg, clips=True).fill().grow()
-        # The sheet's column takes the room the inspector leaves, the row takes the height the bars leave: sizes
-        # come from the window (App.resize), never asked of it, so the window never grows to fit them (goal 25 M2).
         var phone_tour = self.tour_phone()
-        var main = (VStack(fx, area^, spacing=BOARD_PAD) if self.sheet_tab == 0 and not focused_tour else VStack(area^, spacing=BOARD_PAD)).padding(BOARD_PAD).grow().align(STRETCH)
-        var row = (HStack(main, self.inspector(), spacing=0) if self.inspector_open and not focused_tour else HStack(main, spacing=0)).align(STRETCH)  # (docked, goal 54; no rail, a panel only while one is open: goal 76)
-        var tabs: List[Tab] = [Tab(self.sheet_name, "sheet"), Tab(self.report_name, "chart-bar")]
-        var chip = List[View]()  # (the GPU's state shows once, in the menu bar)
+        var area: View
+        if not focused_tour and self.dest == DEST_QUERIES:
+            area = self.queries_view()
+        elif not focused_tour and self.dest == DEST_REPORT:
+            area = self.report_view()
+        elif not focused_tour:
+            # Equal full-bleed Data tabs: active table fills 100% of the workspace (no floating card soup).
+            var aidx = self.active_table if self.active_table <= len(self.tables) else 0
+            if aidx == 0:
+                var full_h = max(TILE_MIN_H, self.board_h())
+                var full_grid = Canvas(0, self.version + self.grid.version, on_gesture=GRID, keys=True, scroll_pans=True, hover=plays).fill().height(max(120, full_h - HEADER_H)).tag("grid")
+                if plays:
+                    full_grid = full_grid^.cursor("pointer" if self.grid.hover_link(self.frame) else "").tooltip(self.grid.hover_tip(self.frame))
+                var mark_badge = Text("★ " + String(len(self.marked)) + " marked", CAPTION).tone(TONE_ACCENT) if len(self.marked) > 0 else Text("", CAPTION)
+                var flat_head = HStack(Text(self.table_title if self.table_title != "" else self.sheet_name, HEADLINE),
+                                       Text(grouped(self.frame.rows()) + " rows", CAPTION).tone(TONE_ACCENT),
+                                       mark_badge^, Spacer(), Text(sorted, CAPTION), spacing=12).fill().align(CENTER).height(HEADER_H - 8).padding(0, 8)
+                var flat_items = List[View]()
+                flat_items.append(VStack(flat_head^, full_grid^.settable("row", 1, Float64(max(self.frame.rows(), 1))).label("Table " + self.sheet_name + ", " + grouped(self.frame.rows()) + " rows"), spacing=6)
+                                  .at(0, 0).width(width).height(full_h).tag("table"))
+                if ed[2] > 0:
+                    flat_items.append(self.grid.editor(self.edit_text, CELL_COMMIT, CELL_CANCEL).at(ed[0], HEADER_H + ed[1]).width(ed[2]).height(30))
+                area = Board(flat_items^, width, full_h, clips=True).fill().grow()
+            else:
+                area = self.tables.view(aidx - 1, self.version).fill().grow().tag("tablecard" + String(aidx - 1))
+        else:
+            var head = HStack(Text(self.table_title if self.table_title != "" else self.sheet_name, HEADLINE), Text(grouped(self.frame.rows()) + " rows", CAPTION).tone(TONE_ACCENT), Spacer(),
+                              Text(sorted, CAPTION), spacing=12).fill().align(CENTER).height(HEADER_H - 8)
+            var th = self.table_h()
+            var items = List[View]()
+            var sheet_grid = Canvas(0, self.version + self.grid.version, on_gesture=GRID, keys=True, scroll_pans=True, hover=plays).fill().height(th - HEADER_H).tag("grid")
+            if plays:
+                sheet_grid = sheet_grid^.cursor("pointer" if self.grid.hover_link(self.frame) else "").tooltip(self.grid.hover_tip(self.frame))
+            items.append(VStack(head, sheet_grid^.settable("row", 1, Float64(max(self.frame.rows(), 1))).label("Table " + self.sheet_name + ", " + grouped(self.frame.rows()) + " rows"), spacing=8)
+                         .at(self.table_x, self.table_y).width(self.table_w if self.table_w > 0 else width).height(th).tag("table"))
+            var bottom = self.table_y + th
+            for k in range(len(self.objects)):
+                ref o = self.objects[k]
+                var asked = self.asking == k
+                var j = self.tables.named(o.source) if o.source != "" else -1
+                var card: View
+                if j >= 0:
+                    card = object_card(o, self.tables.cards[j].sheet, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k)
+                else:
+                    card = object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
+                                       self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
+                items.append(card^.at(o.x, o.y).width(o.w).height(o.h).tag("chart" + String(k) if o.kind == OBJ_CHART else "pivot" + String(k)))
+                bottom = max(bottom, o.y + o.h)
+            for k in range(len(self.media)):
+                ref c = self.media.cards[k]
+                items.append(self.media.view(k).at(c.x, c.y).width(c.w).height(c.h).tag(("video" if c.kind == OBJ_VIDEO else "image") + String(k)))
+                bottom = max(bottom, c.y + c.h)
+            for k in range(len(self.tables)):
+                ref t = self.tables.cards[k]
+                items.append(self.tables.view(k, self.version).at(t.x, t.y).width(t.w).height(t.h).tag("tablecard" + String(k)))
+                bottom = max(bottom, t.y + t.h)
+            for k in range(len(self.tracks)):
+                ref r = self.tracks.cards[k]
+                items.append(self.tracks.view(k, self.version * 100003 + self.track_frame(k)).at(r.x, r.y).width(r.w).height(r.h).tag("track" + String(k)))
+                bottom = max(bottom, r.y + r.h)
+            for k in range(len(self.docs)):
+                ref d = self.docs[k].card
+                items.append(self.docs[k].view().at(d.x, d.y).width(d.w).height(d.h).tag("documents" + String(k)))
+                bottom = max(bottom, d.y + d.h)
+            if ed[2] > 0:
+                items.append(self.grid.editor(self.edit_text, CELL_COMMIT, CELL_CANCEL).at(self.table_x + ed[0], self.table_y + HEADER_H + ed[1]).width(ed[2]).height(30))
+            var card_roles = List[String]()
+            card_roles.append(self.name if self.name != "" else String("table"))
+            for k in range(len(self.objects)):
+                card_roles.append("chart" + String(k) if self.objects[k].kind == OBJ_CHART else "pivot" + String(k))
+            for k in range(len(self.media)):
+                card_roles.append(self.media.cards[k].name if self.media.cards[k].name != "" else (String("video") if self.media.cards[k].kind == OBJ_VIDEO else String("image")))
+            for k in range(len(self.tables)):
+                card_roles.append(self.tables.cards[k].name)
+            for _ in range(len(self.tracks)):
+                card_roles.append("track")
+            for _ in range(len(self.docs)):
+                card_roles.append("documents")
+            var tones = List[Int]()  # (guided tour spotlight: mojoui.boardlook)
+            for i in range(len(items)):
+                var base_tone = self.ld.tone(i)
+                if base_tone == BOARD_PLAIN and i < len(card_roles):
+                    base_tone = self.tour_card_tone(card_roles[i])
+                    if base_tone == BOARD_DIM and i == 0 and self.story.focuses(self.starter, "table"):
+                        base_tone = BOARD_FOCUS
+                tones.append(base_tone)
+            var board_w = self.tour_board_width()
+            for v in self.ld.views(board_w):
+                items.append(v.copy())
+            if self.sheet_tab != 0:
+                area = self.report_view()
+            elif self.free:
+                area = FreeCanvas(items^, self.card_rects(), board_w, max(bottom, self.board_h()), self.fb, MOVE, RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
+                                  tones=tones^, on_hold=NO_MSG).fill().grow()
+            else:
+                area = Board(items^, board_w, max(bottom, self.board_h()), on_move=MOVE, on_resize=RESIZE, reveal=self.reveal, reveal_count=self.reveal_count,
+                             tones=tones, on_hold=NO_MSG, clips=True).fill().grow()
+        # Sizes come from the window (App.resize), never asked of it, so the window never grows/jitters.
+        var show_fx = not focused_tour and self.dest == DEST_DATA and (self.active_table == 0 or self.active_table > len(self.tables))
+        var main = (VStack(fx, area^, spacing=8) if show_fx else VStack(area^, spacing=0)).padding(8 if not focused_tour else BOARD_PAD).grow().align(STRETCH)
+        if self.sidecar_bottom_active():
+            main = VStack(main^, self.sidecar_view(), spacing=0).grow().align(STRETCH)
+        var row: View
+        if self.inspector_open and not focused_tour and self.dest != DEST_QUERIES:
+            row = HStack(main^, self.inspector(), spacing=0).align(STRETCH)
+        elif self.sidecar_right_active():
+            row = HStack(main^, self.sidecar_view(), spacing=0).align(STRETCH)
+        else:
+            row = HStack(main^, spacing=0).align(STRETCH)
+        var data_tabs = List[Tab]()
+        data_tabs.append(Tab(self.sheet_name, "sheet"))
+        for k in range(len(self.tables)):
+            data_tabs.append(Tab(self.tables.cards[k].name, "table"))
+        var active_data_tab = self.active_table if self.active_table < len(data_tabs) else 0
+        var chip = List[View]()
+        if len(self.marked) > 0:
+            chip.append(Button("★ " + String(len(self.marked)) + " marked · Next →", NEXT_MARKED, SUBTLE).tag("next-marked"))
+        if self.has_sidecar_content() and self.dest == DEST_DATA:
+            var sc_label = "Sidecar: Right" if self.sidecar.dock == DOCK_RIGHT else ("Sidecar: Bottom" if self.sidecar.dock == DOCK_BOTTOM else "Show Sidecar")
+            chip.append(Button(sc_label, SIDECAR_TOGGLE, SUBTLE).tag("sidecar-chip"))
         var parts = List[View]()
         if not focused_tour:  # (hide spreadsheet formatting ribbon during the guided tour so robotics story & cards lead)
             parts.append(self.ribbon())
         if focused_tour:
             parts.append(self.story.rail_view(self.starter, self.public, self.frame.rows(), self.view_w, brand="omxplorer"))
         parts.append(row^.fill().grow())
-        if not focused_tour:
-            parts.append(BottomTabs(tabs, self.sheet_tab, TAB, self.renaming, RENAME_SUBMIT, RENAME_CANCEL, chip).height(30))
+        if not focused_tour and self.dest == DEST_DATA:
+            parts.append(BottomTabs(data_tabs, active_data_tab, DATA_TAB, self.renaming, RENAME_SUBMIT, RENAME_CANCEL, chip).height(30))
         if not phone_tour:
             parts.append(self.status().height(30))
-        if self.ctx_col >= 0 and self.sheet_tab == 0:
+        if self.ctx_col >= 0 and self.dest == DEST_DATA and active_data_tab == 0:
             parts.append(self.context_menu())
         parts.append(Clipboard(self.clip_text, self.clip_version))
         for o in self.overlays():

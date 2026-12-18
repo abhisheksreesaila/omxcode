@@ -29,6 +29,7 @@ struct ReportTile(Copyable, Movable):
     var count: Int  # (computed) how many rows
     var present: Int  # (computed) how many of them have a value (an average divides by this; a median: 1 when there is one)
     var chart: SheetObject  # (charts) the chart's numbers
+    var source: String  # "": the primary sheet; else the TableCard / query result name
 
 
 @fieldwise_init
@@ -46,8 +47,10 @@ struct ReportFilter(Copyable, Movable):
         return "every row" if self.col < 0 else sheet.name(self.col) + " = " + sheet.text_of(self.col, Int64(self.code))
 
 
-def new_tile(kind: Int, col: Int, group: Int) -> ReportTile:
-    return ReportTile(kind, col, group, 0, 0, 0, SheetObject.chart(col, group, 0, 0))
+def new_tile(kind: Int, col: Int, group: Int, source: String = "") -> ReportTile:
+    var ch = SheetObject.chart(col, group, 0, 0)
+    ch.source = source
+    return ReportTile(kind, col, group, 0, 0, 0, ch^, source)
 
 
 def compute_tile(mut t: ReportTile, sheet: Sheet, filter: ReportFilter) raises:
@@ -110,7 +113,8 @@ def tile_fact(t: ReportTile, sheet: Sheet) -> String:
 
 
 def kpi_of(t: ReportTile, sheet: Sheet, filter: ReportFilter, accent: Bool) -> KpiView:
-    return KpiView(tile_label(t, sheet), tile_value(t, sheet), filter.words(sheet), List[Float64](), accent, 0)
+    var note = (t.source + " · " + filter.words(sheet)) if t.source != "" else filter.words(sheet)
+    return KpiView(tile_label(t, sheet), tile_value(t, sheet), note, List[Float64](), accent, 0)
 
 
 def KpiTile(var card: View) -> View:

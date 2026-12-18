@@ -231,6 +231,10 @@ def liquid_css(p: Palette) -> String:
         + w + ".mui-board { background-color: transparent; }\n"
         # shell A (goal 54): the side parts docked, a line where each meets the board
         + w + ".mui-tag-inspector, " + w + ".mui-card.mui-tag-inspector { border-left: 1px solid " + strong + "; border-radius: 0; box-shadow: none; }\n"
+        + w + ".mui-tag-sidecar { border-left: 1px solid " + strong + "; background: " + hex_of(p.card) + "; border-radius: 0; box-shadow: none; }\n"
+        + w + ".mui-tag-sidecar-bottom { border-top: 1px solid " + strong + "; background: " + hex_of(p.card) + "; border-radius: 0; box-shadow: none; }\n"
+        + w + ".mui-tag-qb-rail { border-right: 1px solid " + strong + "; background: " + hex_of(p.card) + "; border-radius: 0; box-shadow: none; }\n"
+        + w + ".mui-tag-sql textview, " + w + ".mui-tag-sql { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 13px; }\n"
         + w + ".mui-tag-sidebar, " + w + ".mui-card.mui-tag-sidebar { border-right: 1px solid " + strong + "; border-radius: 0; box-shadow: none; }\n"
         # the menu bar: one glass strip, one type
         + w + ".mui-tag-menubar .mui-menubar { background: transparent; }\n"

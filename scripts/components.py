@@ -265,6 +265,8 @@ COMPOSITES = [
     ("Bottom tabs, renamed in place", "mojoui/sheetchrome.mojo", ["Button", "In-place editor", "Quiet buttons"], "BottomTabs("),
     ("Rail (a slim column of icon tools beside the sheet: role sidebar)", "mojoui/sheetchrome.mojo", ["Button with an icon", "Tooltips", "VStack"], "Rail("),
     ("Ribbon (tabs of captioned tool groups; the other tabs' tools hidden, still reachable)", "mojoui/ribbon.mojo", ["Toolbar button (icon over label)", "Icon toggle shown pressed", "File picker", "Hidden (in the tree, not drawn; agents and test steps still reach it)", "Divider", "Tooltips"], "Ribbon("),
+    ("Sidecar (dockable right/bottom linked panel for video, signals, docs, charts)", "mojoui/sidecar.mojo", ["Button with an icon", "Quiet buttons", "Divider", "Tooltips"], "Sidecar("),
+    ("QueryBook (saved SQL workbook: left query index + schema, right SQL editor + inline results)", "mojoui/querybook.mojo", ["TextArea", "TextField", "Button with an icon", "Quiet buttons", "Divider"], "QueryBook("),
     ("Regions (the window's sidebar, toolbar, sheet, inspector, status bar and cards, named from the shells' roles: GTK's and the web driver's regions: step)", "mojoui/regions.mojo", [], "regions("),
     ("Cell styles (bold, italic, underline, strikethrough, colours, alignment)", "mojoui/cellstyle.mojo", ["Canvas"], "restyle("),
     ("Island (the window's living status: work, results, undo, errors)", "mojoui/island.mojo", ["Canvas", "Canvas: pan, zoom, tap", "Canvas frames (animation)"], "IslandView("),
