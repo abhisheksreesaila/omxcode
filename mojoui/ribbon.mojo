@@ -14,7 +14,7 @@
 # row), "toolbar" (each band: the role a toolbar had), "ribbon-group", "ribbon-caption".
 
 from mojoui.view import (View, Text, Button, FilePicker, HStack, VStack, Spacer, Divider, CAPTION, TOOL, TOOL_ON, ICON_ONLY,
-                         ICON_ON, PLAIN, SUBTLE, CENTER, NO_MSG)
+                         ICON_ON, PLAIN, SUBTLE, CENTER, END, NO_MSG)
 
 comptime RIBBON_HEAD_H = 38  # the tab row's height (an app bar's)
 comptime RIBBON_BAND_H = 78  # a band's height, labelled: every tab the same, so switching tabs never moves the page
@@ -109,8 +109,8 @@ def group_view(g: RibbonGroup, compact: Bool) -> View:
     return VStack(tools^, Spacer(), HStack(Text(g.caption, CAPTION).tag("ribbon-caption")), spacing=0).align(CENTER).height(RIBBON_BAND_H - 8).tag("ribbon-group")
 
 
-def band_view(tab: RibbonTab, shown: Bool, compact: Bool) -> View:
-    """A tab's band: its groups, a divider between each two, the rest of the row free."""
+def band_view(tab: RibbonTab, shown: Bool, compact: Bool, on_pin: Int = NO_MSG) -> View:
+    """A tab's band: its groups, a divider between each two, with an optional unpin icon tucked in the lower-right corner."""
     var items = List[View]()
     for k in range(len(tab.groups)):
         if k > 0:
@@ -118,6 +118,9 @@ def band_view(tab: RibbonTab, shown: Bool, compact: Bool) -> View:
         items.append(group_view(tab.groups[k], compact))
     items.append(Spacer())
     var h = RIBBON_BAND_COMPACT_H if compact else RIBBON_BAND_H
+    if on_pin != NO_MSG:
+        var pin_btn = Button("Unpin ribbon", on_pin, ICON_ONLY, icon="pin").tooltip("Unpin ribbon (collapse for more room)").tag("ribbon-unpin")
+        items.append(VStack(Spacer(), pin_btn^, spacing=0).height(h - 8).align(END))
     return HStack(items^, spacing=6).fill().align(CENTER).height(h).padding(4, 10).tag("toolbar").hidden(not shown)
 
 
@@ -126,8 +129,8 @@ def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View
     """The ribbon: the tab row (leading views, the tab names, then the trailing views at the far end) and the bands.
     Tab k sends `on_tab + k`; the selected one stands out (a quiet segmented row). `compact` (a narrow window): every
     tool only its icon (its title the tooltip and its name), no captions, a lower band. `pinned` False collapses the
-    bands (hiding them in place so toggling never rebuilds widgets); `on_pin` adds a pin/unpin toggle in the header.
-    Every tab's tools stay in the tree (D-7601): only the selected tab's band shows while pinned."""
+    bands (hiding them in place so toggling never rebuilds widgets); `on_pin` places the unpin icon in the lower-right
+    corner of the ribbon band when expanded, and reveals a quiet re-pin icon in the header only while collapsed."""
     var row = List[View]()
     for v in leading:
         row.append(v.copy())
@@ -138,15 +141,13 @@ def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View
     row.append(HStack(names^, spacing=2).align(CENTER).tag("ribbon-tabs"))
     row.append(Spacer())
     if on_pin != NO_MSG:
-        var pin_tip = "Unpin ribbon (collapse for more room)" if pinned else "Pin ribbon open"
-        var pin_icon = "pin" if pinned else "pin-off"
-        row.append(Button("Unpin ribbon" if pinned else "Pin ribbon", on_pin, ICON_ON if pinned else ICON_ONLY, icon=pin_icon).tooltip(pin_tip).tag("ribbon-pin"))
+        row.append(Button("Pin ribbon", on_pin, ICON_ONLY, icon="pin-off").tooltip("Pin ribbon open").tag("ribbon-pin").hidden(pinned))
     for v in trailing:
         row.append(v.copy())
     var parts = List[View]()
     parts.append(HStack(row^, spacing=10).fill().align(CENTER).height(RIBBON_HEAD_H).padding(2, 10).tag("menubar"))
     for k in range(len(tabs)):
-        parts.append(band_view(tabs[k], pinned and k == selected, compact))
+        parts.append(band_view(tabs[k], pinned and k == selected, compact, on_pin))
     return VStack(parts^, spacing=0).fill().tag("ribbon")
 
 

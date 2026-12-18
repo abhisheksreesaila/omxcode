@@ -156,8 +156,10 @@ def main() raises:
     assert_equal(len(rp.nodes), len(ru.nodes))
     var pin_p = find(rp, "ribbon-pin")
     var pin_u = find(ru, "ribbon-pin")
-    assert_true(pin_p > 0 and rp.nodes[pin_p].msg == 77 and rp.nodes[pin_p].hint == "pin")
-    assert_true(pin_u > 0 and ru.nodes[pin_u].msg == 77 and ru.nodes[pin_u].hint == "pin-off")
+    var unpin_p = find(rp, "ribbon-unpin")
+    assert_true(pin_p > 0 and rp.nodes[pin_p].hidden)  # header re-pin hidden while pinned
+    assert_true(unpin_p > 0 and rp.nodes[unpin_p].msg == 77 and rp.nodes[unpin_p].hint == "pin")
+    assert_true(pin_u > 0 and not ru.nodes[pin_u].hidden and ru.nodes[pin_u].msg == 77 and ru.nodes[pin_u].hint == "pin-off")
     for idx in tagged(ru, "toolbar"):
         assert_true(ru.nodes[idx].hidden)
     var dp = diff(rp, ru)
