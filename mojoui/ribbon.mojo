@@ -133,14 +133,14 @@ def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View
         row.append(v.copy())
     var names = List[View]()
     for k in range(len(tabs)):
-        var b = Button(tabs[k].title, on_tab + k, PLAIN if (pinned and k == selected) else SUBTLE).tag("ribbon-tab-" + slug(tabs[k].title))
+        var b = Button(tabs[k].title, on_tab + k, PLAIN if k == selected else SUBTLE).tag("ribbon-tab-" + slug(tabs[k].title))
         names.append(b^.tooltip("The " + tabs[k].title + " tools" + (" (shown while it's open)" if tabs[k].contextual else "")))
     row.append(HStack(names^, spacing=2).align(CENTER).tag("ribbon-tabs"))
     row.append(Spacer())
     if on_pin != NO_MSG:
-        var pin_tip = "Collapse the ribbon for more room" if pinned else "Pin the ribbon open"
-        var pin_icon = "chevron-up" if pinned else "chevron-down"
-        row.append(Button("Unpin" if pinned else "Pin", on_pin, SUBTLE, icon=pin_icon).tooltip(pin_tip).tag("ribbon-pin"))
+        var pin_tip = "Unpin ribbon (collapse for more room)" if pinned else "Pin ribbon open"
+        var pin_icon = "pin" if pinned else "pin-off"
+        row.append(Button("Unpin ribbon" if pinned else "Pin ribbon", on_pin, ICON_ON if pinned else ICON_ONLY, icon=pin_icon).tooltip(pin_tip).tag("ribbon-pin"))
     for v in trailing:
         row.append(v.copy())
     var parts = List[View]()

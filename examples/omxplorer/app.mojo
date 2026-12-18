@@ -84,7 +84,7 @@ from mojoui.numformat import (ColumnFormat, format_number, AUTO, NUMBER, CURRENC
 from mojoui.inspector import Inspector, Section, Row, Stepper, StatCards, NavRow, InspectorPage
 from mojoui.sheetchrome import Tool, FormulaBar, StatusBar, Tab, BottomTabs, AppBar
 from mojoui.ribbon import Ribbon, RibbonTab, RibbonGroup, RibbonTool, ribbon_tab, ribbon_group, ribbon_tool, ribbon_picker, ribbon_toggle, RIBBON_HEAD_H, RIBBON_BAND_H, RIBBON_BAND_COMPACT_H
-from mojoui.sidecar import Sidecar, SidecarState, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM, SC_VIDEO, SC_SIGNALS, SC_DOCS, SC_CHARTS
+from mojoui.sidecar import Sidecar, SidecarState, draw_sidecar_handle, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM, SC_VIDEO, SC_SIGNALS, SC_DOCS, SC_CHARTS
 from mojoui.querybook import QueryBook, SavedQuery, QB_SELECT, QB_NEW, QB_NAME, QB_SQL, QB_ASK, QB_RUN, QB_PROMOTE, QB_SNAPSHOT, QB_TO_REPORT, QB_DELETE, QB_MESSAGES
 from mojoui.cellstyle import (CellStyle, BOLD, ITALIC, UNDERLINE, STRIKE, INK_MASK, FILL_MASK, ALIGN_MASK, ink_bits, fill_bits, align_bits,
                               AUTO_ALIGN, ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT, SWATCH_NAMES, swatch_name)
@@ -353,7 +353,9 @@ comptime DATA_TAB = 8210  # + 0..31: equal full-bleed data tabs (0 = primary she
 comptime SIDECAR_TOGGLE = 8250
 comptime SIDECAR_FLIP = 8251
 comptime SIDECAR_CLOSE = 8252
+comptime SIDECAR_RESIZE = 8253
 comptime SIDECAR_TAB = 8255  # + 0..3: Video&Signals / Docs / Charts
+comptime SIDECAR_HANDLE_CANVAS = 185
 comptime MARK_ROW = 8260
 comptime NEXT_MARKED = 8261
 comptime REPORT_SOURCE = 8262
@@ -805,6 +807,7 @@ struct Main(App):
         if self.screen == ROBOT_SCREEN:
             self.robot.fit(self.robot_w())
         self.win_h = max(height, 480)
+        self.sidecar.clamp_size(self.win_w, self.win_h)
         self.look_panel()
         self.retile()
         if self.editor:
@@ -826,7 +829,7 @@ struct Main(App):
             return max(floor_h, self.win_h - rh - 2 * BOARD_PAD)
         if self.tour_focused():
             return max(floor_h, self.win_h - rh - 2 * BOARD_PAD - 30)
-        var bottom_dock = SIDECAR_BOTTOM_H + 1 if self.sidecar_bottom_active() else 0
+        var bottom_dock = self.sidecar.height + 1 if self.sidecar_bottom_active() else 0
         return max(floor_h, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh - bottom_dock)
 
     def asks(mut self) -> List[SystemAsk]:
@@ -3629,18 +3632,15 @@ struct Main(App):
         self.retile()
 
     def follow_tab(mut self):
-        """The ribbon follows the active destination: Report's contextual tools on Report, Queries' on Queries, Home on Data."""
+        """Sync legacy sheet_tab and ribbon_at with the 3-tab destination ribbon (Data=0, Queries=1, Report=2)."""
+        self.ribbon_at = self.dest
         if self.dest == DEST_REPORT:
             self.sheet_tab = 1
-            self.ribbon_at = RIBBON_REPORT
         elif self.dest == DEST_QUERIES:
             self.sheet_tab = 0
-            self.ribbon_at = RIBBON_QUERIES
             self.qb.ensure_default(sql_name(self.name) if self.name != "" else String("data"))
         else:
             self.sheet_tab = 0
-            if self.ribbon_at >= RIBBON_REPORT:
-                self.ribbon_at = RIBBON_HOME
 
     def set_dest(mut self, dest: Int):
         """Switch between Data (0), Queries (1), and Report (2) cleanly."""
@@ -3810,7 +3810,7 @@ struct Main(App):
             return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD)
         if self.tour_focused():
             return max(TILE_MIN_H, self.win_h - rh - 2 * BOARD_PAD - 30)
-        var bottom_dock = SIDECAR_BOTTOM_H + 1 if self.sidecar_bottom_active() else 0
+        var bottom_dock = self.sidecar.height + 1 if self.sidecar_bottom_active() else 0
         return max(TILE_MIN_H, self.win_h - SHELL_CHROME_H - self.ribbon_h() - rh - bottom_dock)
 
     def card_tags(self) -> List[String]:
@@ -4885,12 +4885,8 @@ struct Main(App):
             self.close_panels()
             self.version += 1
             return
-        if m >= RIBBON_TAB and m < RIBBON_TAB + 6:
-            self.ribbon_at = m - RIBBON_TAB
-            if not self.ribbon_pinned:
-                self.ribbon_pinned = True
-                write_setting(APP, "ribbon", "pinned")
-            self.version += 1
+        if m >= RIBBON_TAB and m < RIBBON_TAB + 3:
+            self.set_dest(m - RIBBON_TAB)
             return
         if m == RIBBON_PIN:
             self.ribbon_pinned = not self.ribbon_pinned
@@ -4928,6 +4924,10 @@ struct Main(App):
         if m == SIDECAR_CLOSE:
             self.sidecar.close()
             self.version += 1
+            return
+        if m == SIDECAR_RESIZE:
+            if self.sidecar.handle_resize(event, self.win_w, self.win_h):
+                self.version += 1
             return
         if m >= SIDECAR_TAB and m < SIDECAR_TAB + 4:
             var idx = m - SIDECAR_TAB
@@ -6053,6 +6053,9 @@ struct Main(App):
         if canvas == PEEK_CANVAS:
             self.peek.draw(surface, self.pal)
             return
+        if canvas == SIDECAR_HANDLE_CANVAS:
+            draw_sidecar_handle(surface, self.pal, self.sidecar.dock == DOCK_BOTTOM)
+            return
         if canvas == 0:
             self.grid.draw(surface, self.frame, self.font, self.pal)
         elif canvas == 1:
@@ -6525,84 +6528,61 @@ struct Main(App):
         return RIBBON_HEAD_H + (RIBBON_BAND_COMPACT_H if self.win_w < COMPACT_W else RIBBON_BAND_H) + RIBBON_PAD_H
 
     def ribbon_tabs(self) -> List[RibbonTab]:
-        """The sheet's tools as Office's tabs, trimmed to what omxplorer has (goal 76): Home, Insert, Data, Format, View, and
-        the Report's own tab while it's open. A tool may sit on two tabs (Links on Insert and View)."""
-        var on_sheet = self.sheet_tab == 0
-        var home = List[RibbonGroup]()
-        var doc: List[RibbonTool] = [ribbon_tool("Save", "save", SAVE, "Save the document (Ctrl+S)"), ribbon_tool("Undo", "undo", UNDO, "Undo the last change (Ctrl+Z)")]
-        if on_sheet:
-            doc.append(ribbon_tool("Copy", "copy", COPY, "Copy the selection (Ctrl+C)"))
-        home.append(ribbon_group("Document", doc^))
-        if on_sheet:
-            for g in self.format_groups(False):
-                home.append(g.copy())
-            home.append(ribbon_group("Sort", [ribbon_tool("Sort", "sort", SORT, "Sort by the selected column; again to flip", on=self.grid.sort_col >= 0)]))
-            home.append(ribbon_group("Rows", [ribbon_tool("Add row", "row-plus", ADD_ROW, "A new row at the end (Ctrl+Shift+R)"),
-                                              ribbon_tool("Formula", "formula", NEW_FORMULA, "A new column computed from others", on=self.formula_open)]))
-            var mark_label = "Marked ★" if self.is_row_marked(self.grid.cur_row) else "Mark ★"
-            var triage: List[RibbonTool] = [ribbon_tool(mark_label, "sparkles", MARK_ROW, "Mark/unmark current row for triage without changing filters", on=self.is_row_marked(self.grid.cur_row), tag="mark-row"),
-                                            ribbon_tool("Next ★", "arrow-right", NEXT_MARKED, "Jump to the next marked row and sync video/signals", tag="next-marked-tool"),
-                                            ribbon_tool("Sidecar", "layout-grid", SIDECAR_TOGGLE, "Show or hide the linked media/signals/charts sidecar", on=self.sidecar.is_open(), tag="sidecar-toggle")]
-            home.append(ribbon_group("Triage", triage^))
-        var files: List[RibbonTool] = [ribbon_picker("Table", "table", PICK_TABLE, ".csv,.tsv,.txt,.parquet", "Insert a table: a CSV or Parquet file as a card beside the sheet's own (read in the background)", tag="insert-table")]
-        if not self.public:  # (the public copy's host opens CSV, Parquet and video only)
-            files.append(ribbon_picker("Documents", "file", PICK_DOCS, "folder,.pdf", "Insert documents: a folder of PDFs (or one) as a card; say which fields to read and Read finds them (OCR)", tag="insert-documents"))
-        files.append(ribbon_tool("Video", "video", INSERT_VIDEO, "Insert a video"))
-        files.append(ribbon_tool("Picture", "image", INSERT_IMAGE, "Insert a picture"))
-        files.append(ribbon_picker("Open", "import", PICK, self.open_types(), "Open a CSV, Parquet or .omx file, or a video or picture"))
-        files.append(ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet: runs, moments, stops, cameras", tag="open-bags-tool"))
-        var make: List[RibbonTool] = [ribbon_tool("Chart", "chart-bar", INSERT_CHART, "A chart of the selected column (Ctrl+Shift+C)"),
-                                      ribbon_tool("Pivot", "pivot", INSERT_PIVOT, "A pivot table of the selected column (Ctrl+Shift+P)"),
-                                      ribbon_tool("Query", "database", QUERY_OPEN, "Ask the sheet's tables in SQL: joins, IN, subqueries; the answer is a table", on=self.query_open)]
-        if not self.public:  # (the public copy asks one SELECT at a time, inside its budgets: no Script window, goal 62's review)
-            make.append(ribbon_tool("Script", "terminal", SCRIPT_OPEN, "A script over every table and video here: statements in order, each result a card", on=self.script.open))
-        if on_sheet:
-            make.append(ribbon_tool("Formula column", "formula", NEW_FORMULA, "A new column computed from others", on=self.formula_open))
-        var links_tip = "The links on this sheet (" + String(len(self.links)) + "): see, unlink, set a time offset"
-        var insert: List[RibbonGroup] = [ribbon_group("From a file", files^), ribbon_group("Make", make^),
-                                         ribbon_group("Connect", [ribbon_tool("Links", "share", LINKS_TOGGLE, links_tip, on=self.links_open)])]
-        var data = List[RibbonGroup]()
-        if on_sheet:
-            var col = self.grid.cur_col
-            var style = self.frame.format_of(col).style if col >= 0 else AUTO
-            data.append(ribbon_group("Sort", [ribbon_tool("Sort up", "sort", SORT_ASC, "Smallest first (Ctrl+Shift+↑)"), ribbon_tool("Sort down", "sort", SORT_DESC, "Largest first (Ctrl+Shift+↓)")]))
-            data.append(ribbon_group("Format as", [ribbon_tool("Number", "format", FMT_NUMBER, "The whole column as numbers", on=style == NUMBER),
-                                                   ribbon_tool("Currency", "currency", FMT_CURRENCY, "The whole column as money", on=style == CURRENCY, tag="as-currency"),
-                                                   ribbon_tool("Percent", "percent", FMT_PERCENT, "The whole column as percentages", on=style == PERCENT, tag="as-percent")]))
-        data.append(ribbon_group("Models", [ribbon_tool("Learn from labels", "sparkles", LEARN_TOGGLE, "Teach a column by example: label about 20 rows, a decision tree fills the rest and says its rule", on=self.learn.open),
-                                            ribbon_tool("Add a model", "brain", ADD_MODEL_OPEN, "A model from the Hugging Face Hub, a file or a folder: it answers on the row or frame you're on", on=self.addm.open)]))
-        data.append(ribbon_group("Compare", [ribbon_tool("Compare", "chart", COMPARE_OPEN, "Compare inspections: two of the sheet's tables, row by row")]))
-        var fmt = List[RibbonGroup]()
-        if on_sheet:
-            for g in self.format_groups(True):
-                fmt.append(g.copy())
+        """Three top-level destination tabs (Data · Queries · Report), each owning one clean contextual band.
+        Cell/column formatting and detailed properties live in the right-hand Inspector."""
+        var files: List[RibbonTool] = [
+            ribbon_picker("Open", "import", PICK, self.open_types(), "Open a CSV, Parquet, .omx, video or picture"),
+            ribbon_picker("Table", "table", PICK_TABLE, ".csv,.tsv,.txt,.parquet", "Add a CSV or Parquet file as a Data tab", tag="insert-table"),
+            ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet", tag="open-bags-tool"),
+            ribbon_tool("Video", "video", INSERT_VIDEO, "Insert a linked video"),
+        ]
+        if not self.public:
+            files.append(ribbon_picker("Docs", "file", PICK_DOCS, "folder,.pdf", "Insert a folder of PDFs (OCR)", tag="insert-documents"))
+        var explore: List[RibbonTool] = [
+            ribbon_tool("Sort", "sort", SORT, "Sort by the selected column; again to flip", on=self.grid.sort_col >= 0),
+            ribbon_tool("Formula", "formula", NEW_FORMULA, "Add a formula column", on=self.formula_open),
+            ribbon_tool("Chart", "chart-bar", INSERT_CHART, "Add a chart of the selected column (Ctrl+Shift+C)"),
+            ribbon_tool("Pivot", "pivot", INSERT_PIVOT, "Add a pivot table (Ctrl+Shift+P)"),
+        ]
+        var mark_label = "Marked ★" if self.is_row_marked(self.grid.cur_row) else "Mark ★"
+        var links_tip = "Links on this workbook (" + String(len(self.links)) + "): inspect, unlink, set time offset"
+        var triage: List[RibbonTool] = [
+            ribbon_tool(mark_label, "sparkles", MARK_ROW, "Mark/unmark current row for triage without changing filters", on=self.is_row_marked(self.grid.cur_row), tag="mark-row"),
+            ribbon_tool("Next ★", "arrow-right", NEXT_MARKED, "Jump to the next marked row and sync video/signals", tag="next-marked-tool"),
+            ribbon_tool("Links", "share", LINKS_TOGGLE, links_tip, on=self.links_open),
+            ribbon_tool("Sidecar", "layout-grid", SIDECAR_TOGGLE, "Show or hide the docked linked sidecar", on=self.sidecar.is_open(), tag="sidecar-toggle"),
+        ]
         var plain = self.inspector_open and not self.links_open and not self.story.inspector_open and not self.learn.open
-        fmt.append(ribbon_group("Inspector", [ribbon_tool("Format inspector", "format", TOGGLE_INSPECTOR, "Show or hide the inspector (Ctrl+Shift+I)", on=plain)]))
-        var panels: List[RibbonTool] = [ribbon_tool("Inspector", "sliders-horizontal", TOGGLE_INSPECTOR, "Show or hide the inspector (Ctrl+Shift+I)", on=plain),
-                                        ribbon_tool("Links", "share", LINKS_TOGGLE, links_tip, on=self.links_open)]
-        if self.story.phase > 0:
-            panels.append(ribbon_tool("Story", "book-open", STORY_TOGGLE, "The story's questions, each with its SQL: Run one", on=self.story.inspector_open))
-        var view: List[RibbonGroup] = [ribbon_group("Panels", panels^),
-                                       ribbon_group("Tabs", [ribbon_tool("Sheet", "sheet", SHOW_SHEET, "The sheet", on=on_sheet), ribbon_tool("Report", "chart-bar", SHOW_REPORT, "The Report", on=not on_sheet),
-                                                             ribbon_tool("Rename tab", "rename", RENAME_TAB, "Rename the tab you're on")]),
-                                       ribbon_group("Canvas", self.canvas_tools()),
-                                       ribbon_group("App", [ribbon_tool("Settings", "gear", SETTINGS, "Settings (Ctrl+,)"), ribbon_tool("About", "file", ABOUT, "About omxplorer")])]
-        var tabs: List[RibbonTab] = [ribbon_tab("Home", home^), ribbon_tab("Insert", insert^), ribbon_tab("Data", data^), ribbon_tab("Format", fmt^), ribbon_tab("View", view^)]
-        if self.dest == DEST_QUERIES:
-            var qtools: List[RibbonTool] = [
-                ribbon_tool("New query", "plus", QB_MSG + QB_NEW, "Add a new saved SQL query"),
-                ribbon_tool("Run", "play", QB_MSG + QB_RUN, "Run the active SQL query"),
-                ribbon_tool("Open as Tab", "table", QB_MSG + QB_PROMOTE, "Promote result to a full-bleed Data tab"),
-                ribbon_tool("Snapshot", "copy", QB_MSG + QB_SNAPSHOT, "Freeze an editable copy as a Data tab"),
-                ribbon_tool("To Report", "chart-bar", QB_MSG + QB_TO_REPORT, "Send this query result to Report as a data source"),
-            ]
-            tabs.append(ribbon_tab("Queries", [ribbon_group("SQL Workbook", qtools^)], contextual=True))
-        elif self.dest == DEST_REPORT:  # (the Report's own tools: tiles of a column, the filter every tile reads)
-            var tiles = List[RibbonTool]()
-            for t in self.report_tools():
-                tiles.append(ribbon_tool(t.title, t.icon, t.message, t.tip))
-            tabs.append(ribbon_tab("Report", [ribbon_group("Tiles", tiles^, self.report_controls()), ribbon_group("Filter", [], self.filter_controls())], contextual=True))
-        return tabs^
+        var tools: List[RibbonTool] = [
+            ribbon_tool("Inspector", "sliders-horizontal", TOGGLE_INSPECTOR, "Format cells, columns, and chart settings (Ctrl+Shift+I)", on=plain),
+            ribbon_tool("Learn", "sparkles", LEARN_TOGGLE, "Teach a column by example", on=self.learn.open),
+            ribbon_tool("Models", "brain", ADD_MODEL_OPEN, "Run a model on rows or frames", on=self.addm.open),
+        ]
+        var data_groups: List[RibbonGroup] = [
+            ribbon_group("Import", files^),
+            ribbon_group("Explore", explore^),
+            ribbon_group("Triage", triage^),
+            ribbon_group("Inspect & AI", tools^),
+        ]
+        var qtools: List[RibbonTool] = [
+            ribbon_tool("New query", "plus", QB_MSG + QB_NEW, "Add a new saved SQL query"),
+            ribbon_tool("Run", "play", QB_MSG + QB_RUN, "Run the active SQL query"),
+            ribbon_tool("Open as Tab", "table", QB_MSG + QB_PROMOTE, "Promote result to a full-bleed Data tab"),
+            ribbon_tool("Snapshot", "copy", QB_MSG + QB_SNAPSHOT, "Freeze an independent copy as a Data tab"),
+            ribbon_tool("To Report", "chart-bar", QB_MSG + QB_TO_REPORT, "Send this query result to Report as a data source"),
+        ]
+        if not self.public:
+            qtools.append(ribbon_tool("Script", "terminal", SCRIPT_OPEN, "Multi-statement SQL/video script", on=self.script.open))
+        var query_groups: List[RibbonGroup] = [ribbon_group("SQL Workbook", qtools^)]
+        var rtiles = List[RibbonTool]()
+        for t in self.report_tools():
+            rtiles.append(ribbon_tool(t.title, t.icon, t.message, t.tip))
+        var report_groups: List[RibbonGroup] = [
+            ribbon_group("Tiles", rtiles^, self.report_controls()),
+            ribbon_group("Filter", [], self.filter_controls()),
+            ribbon_group("Inspect", [ribbon_tool("Inspector", "sliders-horizontal", TOGGLE_INSPECTOR, "Edit selected chart or report settings (Ctrl+Shift+I)", on=plain)]),
+        ]
+        return [ribbon_tab("Data", data_groups^), ribbon_tab("Queries", query_groups^), ribbon_tab("Report", report_groups^)]
 
     def canvas_tools(self) -> List[RibbonTool]:
         """View ▸ Canvas: Tidy, and the zoom where the host draws the canvas zoomed (mojoui.freeboard.HOST_ZOOMS)."""
@@ -6613,18 +6593,16 @@ struct Main(App):
         return out^
 
     def ribbon(self) -> View:
-        """The sheet's ribbon (mojoui.ribbon): mark, File menu, Data·Queries·Report switcher, tabs, pin toggle, status island."""
+        """The 3-tab destination ribbon (Data · Queries · Report): mark, File menu, 3 tabs, icon-only pin, status island."""
         var tabs = self.ribbon_tabs()
-        var at = self.ribbon_at if self.ribbon_at < len(tabs) else RIBBON_HOME
+        var at = self.dest if 0 <= self.dest < len(tabs) else 0
         var mark = HStack(Icon("app-logo", 18), Text("omxplorer", HEADLINE), spacing=6).align(CENTER).tag("app-mark")
-        var dests: List[String] = ["Data", "Queries", "Report"]
-        var dest_switch = Segmented(dests^, self.dest, DEST_TAB).tag("dest-switcher")
         var trailing = List[View]()
         if self.frame.streamed():  # (from disk, editable: D-213)
             trailing.append(Text("Streamed from disk", CAPTION).tone(TONE_ACCENT).tooltip("This file is bigger than memory: its rows are read from disk as they're shown, and your edits are kept beside it until you save").tag("streamed"))
         for v in self.island_views():
             trailing.append(v.copy())
-        return Ribbon(tabs, at, RIBBON_TAB, leading=[mark^, self.menus(True), dest_switch^], trailing=trailing, compact=self.win_w < COMPACT_W, pinned=self.ribbon_pinned, on_pin=RIBBON_PIN)
+        return Ribbon(tabs, at, RIBBON_TAB, leading=[mark^, self.menus(True)], trailing=trailing, compact=self.win_w < COMPACT_W, pinned=self.ribbon_pinned, on_pin=RIBBON_PIN)
 
     def format_groups(self, full: Bool) -> List[RibbonGroup]:
         """The format toggles (format_tools) as captioned ribbon groups; `full` (the Format tab) adds automatic alignment."""
@@ -6937,7 +6915,7 @@ struct Main(App):
         if self.inspector_open and not self.tour_focused() and self.dest != DEST_QUERIES:
             right_w = INSPECTOR_W + 1
         elif self.sidecar_right_active():
-            right_w = SIDECAR_W + 1
+            right_w = self.sidecar.width + 1
         return max(320, self.win_w - 2 * BOARD_PAD - right_w)
 
     def sidecar_view(self) -> View:
@@ -6966,19 +6944,19 @@ struct Main(App):
             for k in range(len(self.media)):
                 var mv = self.media.view(k).fill()
                 if horizontal:
-                    items.append(mv^.width(340).height(SIDECAR_BOTTOM_H - 56))
+                    items.append(mv^.width(340).height(max(120, self.sidecar.height - 60)))
                 else:
                     items.append(mv^.height(240))
             for k in range(len(self.tracks)):
                 var tv = self.tracks.view(k, self.version * 100003 + self.track_frame(k)).fill()
                 if horizontal:
-                    items.append(tv^.width(420).height(SIDECAR_BOTTOM_H - 56))
+                    items.append(tv^.width(420).height(max(120, self.sidecar.height - 60)))
                 else:
                     items.append(tv^.height(210))
         elif active_id == SC_DOCS:
             for k in range(len(self.docs)):
                 var dv = self.docs[k].view().fill()
-                items.append(dv^.height(SIDECAR_BOTTOM_H - 56 if horizontal else 360))
+                items.append(dv^.height(max(120, self.sidecar.height - 60) if horizontal else 360))
         elif active_id == SC_CHARTS:
             for k in range(len(self.objects)):
                 ref o = self.objects[k]
@@ -6990,12 +6968,14 @@ struct Main(App):
                 else:
                     card = object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
                                        self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
-                items.append(card^.fill().height(SIDECAR_BOTTOM_H - 56 if horizontal else 300))
+                items.append(card^.fill().height(max(120, self.sidecar.height - 60) if horizontal else 300))
         var content = HStack(items^, spacing=10).fill().align(STRETCH) if horizontal else VStack(items^, spacing=10).fill().align(STRETCH)
-        var scrolled = Scroll(content^, height=SIDECAR_BOTTOM_H - 44 if horizontal else max(240, self.board_h() + FX_H - 44)).fill().grow()
+        var scrolled = Scroll(content^, height=max(110, self.sidecar.height - 48) if horizontal else max(240, self.board_h() + FX_H - 48)).fill().grow()
         var title = "Linked Sidecar"
         var sub = (String(len(self.links)) + " link" + ("s" if len(self.links) != 1 else "")) if len(self.links) > 0 else String("")
-        return Sidecar(title, sub, tab_names, active_idx, scrolled^, SIDECAR_TAB, SIDECAR_FLIP, SIDECAR_CLOSE, dock=self.sidecar.dock, width=SIDECAR_W, height=SIDECAR_BOTTOM_H)
+        return Sidecar(title, sub, tab_names, active_idx, scrolled^, SIDECAR_TAB, SIDECAR_FLIP, SIDECAR_CLOSE,
+                       dock=self.sidecar.dock, width=self.sidecar.width, height=self.sidecar.height,
+                       handle_canvas=SIDECAR_HANDLE_CANVAS, on_resize=SIDECAR_RESIZE)
 
     def queries_view(self) -> View:
         """Dedicated Queries workspace: left query index + schema, right large SQL editor + inline results."""
