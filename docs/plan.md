@@ -167,7 +167,7 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - 20-byte binary header includes `(msg_type, shape, node, seq, w, h, flags, cid_hash)` so stale shapes/canvases can never paint onto the wrong element.
   - Pre-encode frame drop (never drop encoded H.264 deltas); even dimensions enforced; exact length-prefixed AVCC + `avcC` framing via `ffmpeg` FLV pipe (`-probesize 32 -analyzeduration 0`) with zero extra frame latency.
   - **Codec selection:**
-    - Secure context (`VideoDecoder` present): H.264 AVCC (`h264_nvenc` wired with cached fallback, unverified while GPU 0 is busy; `libx264` ultrafast zerolatency verified) for live animating opaque canvases, with global `MAX_ENCODERS=16` cap.
+    - Secure context (`VideoDecoder` present): H.264 AVCC (`h264_nvenc` verified on Colab Tesla T4 with `-zerolatency 1 -delay 0 -rc-lookahead 0`; `libx264` ultrafast zerolatency verified locally) for live animating opaque canvases, with global `MAX_ENCODERS=16` cap.
     - Plain HTTP LAN (no `VideoDecoder`): binary WebP over the same WebSocket (zero per-frame HTTP overhead).
     - Still / transparent (`clear`) canvases: lossless PNG for crisp text & charts.
   - Guaranteed encoder process cleanup on disconnect, `/bye`, eviction, or session close (zero orphan `ffmpeg`).

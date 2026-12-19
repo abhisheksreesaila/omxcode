@@ -232,8 +232,10 @@ class H264Encoder:
             "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{ew}x{eh}", "-r", str(self.fps), "-i", "pipe:0",
         ]
         if use_nvenc:
+            # -zerolatency 1 -delay 0 -rc-lookahead 0 are required on NVENC so frame 0 flushes immediately without lookahead stall
             enc = [
                 "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull",
+                "-zerolatency", "1", "-delay", "0", "-rc-lookahead", "0",
                 "-profile:v", "baseline", "-pix_fmt", "yuv420p",
                 "-bf", "0", "-g", str(self.gop), "-rc", "vbr", "-cq", "26",
             ]
