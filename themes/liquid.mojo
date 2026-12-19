@@ -98,7 +98,7 @@ def liquid_look(p: Palette) -> Look:
     var value = words("kpi-value", 34, 600, 0, -0.8)  # (a Report tile's figure: GTK's and the web's title-1 in a tile)
     value.line_height = 40
     surfaces.append(value^)
-    return Look(TypeScale("Inter", "", 13, 12, 15, 22, 11, True, 0), Controls(62, 52, 12, 11, 34, 10, 10, 12, 34, 10, 16, 999, 10, 30, 14, 8, 0, 0, 0, 0, 32), surfaces^,
+    return Look(TypeScale("Inter", "", 13, 12, 15, 22, 11, True, 0), Controls(56, 40, 12, 11, 34, 10, 10, 12, 34, 10, 16, 999, 10, 30, 14, 8, 0, 0, 0, 0, 32), surfaces^,
                 Segments(rgba(15, 23, 42, 15) if not p.dark else rgba(255, 255, 255, 15), 999, 3, 0, 24, 12, 999, 12, 500, p.ink3,
                          rgba(255, 255, 255) if not p.dark else p.raised, p.ink, 500, True)).with_focus(p.accent)  # (the sheet's toggle-group rules say the same: D-300; omxqua's focus ring, goal 56)
 
@@ -243,12 +243,12 @@ def liquid_css(p: Palette) -> String:
         + w + ".mui-tag-inspector separator { background: " + strong + "; min-height: 1px; margin: 2px 0; }\n"
         + w + "menubutton.mui-menu > button { font-size: 13px; padding: 3px 10px; border-radius: 8px; color: " + body + "; transition: background 150ms " + spring + "; }\n"
         + w + "menubutton.mui-menu > button:hover, " + w + "menubutton.mui-menu > button:checked { background: " + hover + "; color: " + ink + "; }\n"
-        # the toolbar: one floating glass island; tools icon over label, a soft fill on hover, press scales
-        + w + "button.mui-tool { font-weight: 500; color: " + body + "; background: transparent; box-shadow: none;"
+        # compact, symmetrically padded ribbon tools
+        + w + "button.mui-tool { font-weight: 500; color: " + body + "; background: transparent; box-shadow: none; min-height: 38px; padding: 3px 8px; border-radius: 6px;"
         + " transition: background 150ms " + spring + ", transform 150ms " + spring + "; }\n"
         + w + "button.mui-tool:hover { background: " + hover + "; } " + w + "button.mui-tool:active { transform: scale(0.97); }\n"
         + w + "button.mui-tool-on, " + w + "button.mui-tool-on:hover { background: " + hex_of(p.accent_wash) + "; color: " + accent + "; }\n"
-        + w + ".mui-tag-toolbar separator { margin: 10px 8px; background: " + strong + "; min-width: 1px; }\n"
+        + w + ".mui-tag-toolbar separator { margin: 6px 6px; background: " + strong + "; min-width: 1px; }\n"
         # the ribbon tabs: subtle underline only (no U-shaped box or heavy pill)
         + w + ".mui-tag-ribbon-tabs { background: transparent; border-radius: 0; padding: 0; }\n"
         + w + ".mui-tag-ribbon-tabs button { border-radius: 0; border: 0; background: transparent; min-height: 28px; padding: 0 10px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
@@ -280,10 +280,11 @@ def liquid_css(p: Palette) -> String:
         # the bottom strip: subtle underline on active tab, zero heavy box
         + w + ".mui-tag-sheet-tabs button { border-radius: 0; border: 0; background: transparent; padding: 2px 12px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
         + w + ".mui-tag-sheet-tabs button:not(.flat) { background: transparent; color: " + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
-        # segmented controls: crisp elevated thumb with high-contrast text (never white-on-yellow)
-        + w + "toggle-group { background: " + track + "; border-radius: 8px; padding: 2px; }\n"
-        + w + "toggle-group > toggle { border-radius: 6px; min-height: 24px; padding: 0 12px; font-size: 12px; font-weight: 500; color: " + ink2 + "; transition: background 150ms " + spring + "; }\n"
-        + w + "toggle-group > toggle:checked { " + thumb + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
+        # segmented controls (Table|Cell, -1,234|(1,234)): consistent underline-only theme, no pill box
+        + w + "toggle-group { background: transparent; border-radius: 0; padding: 0; border-bottom: 1px solid " + line + "; }\n"
+        + w + "toggle-group > toggle { border-radius: 0; border: 0; background: transparent; min-height: 26px; padding: 0 12px; font-size: 12px; font-weight: 500; color: " + ink2 + "; box-shadow: none; transition: color 150ms " + spring + ", box-shadow 150ms " + spring + "; }\n"
+        + w + "toggle-group > toggle:hover { color: " + ink + "; background: transparent; }\n"
+        + w + "toggle-group > toggle:checked { background: transparent; color: " + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
         + w + "toggle-group > toggle:checked label { color: " + ink + "; }\n"
         # menus and popovers: one glass panel arriving on a spring; rows one height and one type; a submenu solid
         + "popover.mui-menu-popover > contents, popover.mui-popover-surface > contents { border-radius: 14px; padding: 6px; " + pop + " }\n"

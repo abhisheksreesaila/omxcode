@@ -16,9 +16,9 @@
 from mojoui.view import (View, Text, Button, FilePicker, HStack, VStack, Spacer, Divider, CAPTION, TOOL, TOOL_ON, ICON_ONLY,
                          ICON_ON, PLAIN, SUBTLE, CENTER, END, NO_MSG)
 
-comptime RIBBON_HEAD_H = 38  # the tab row's height (an app bar's)
-comptime RIBBON_BAND_H = 78  # a band's height, labelled: every tab the same, so switching tabs never moves the page
-comptime RIBBON_BAND_COMPACT_H = 44  # a band's height in compact mode (icons only, no captions)
+comptime RIBBON_HEAD_H = 36  # the tab row's height (an app bar's)
+comptime RIBBON_BAND_H = 62  # a band's height, compact & symmetrical
+comptime RIBBON_BAND_COMPACT_H = 40  # a band's height in compact mode (icons only, no captions)
 
 
 @fieldwise_init
@@ -106,7 +106,7 @@ def group_view(g: RibbonGroup, compact: Bool) -> View:
     var tools = HStack(row^, spacing=2).align(CENTER)
     if compact:
         return tools^.tag("ribbon-group")
-    return VStack(tools^, Spacer(), HStack(Text(g.caption, CAPTION).tag("ribbon-caption")), spacing=0).align(CENTER).height(RIBBON_BAND_H - 8).tag("ribbon-group")
+    return VStack(tools^, HStack(Text(g.caption, CAPTION).tag("ribbon-caption")), spacing=2).align(CENTER).height(RIBBON_BAND_H - 6).tag("ribbon-group")
 
 
 def band_view(tab: RibbonTab, shown: Bool, compact: Bool, on_pin: Int = NO_MSG) -> View:
@@ -114,14 +114,14 @@ def band_view(tab: RibbonTab, shown: Bool, compact: Bool, on_pin: Int = NO_MSG) 
     var items = List[View]()
     for k in range(len(tab.groups)):
         if k > 0:
-            items.append(Divider().height(RIBBON_BAND_COMPACT_H - 8 if compact else RIBBON_BAND_H - 20))
+            items.append(Divider().height(RIBBON_BAND_COMPACT_H - 8 if compact else RIBBON_BAND_H - 16))
         items.append(group_view(tab.groups[k], compact))
     items.append(Spacer())
     var h = RIBBON_BAND_COMPACT_H if compact else RIBBON_BAND_H
     if on_pin != NO_MSG:
         var pin_btn = Button("Unpin ribbon", on_pin, ICON_ONLY, icon="pin").tooltip("Unpin ribbon (collapse for more room)").tag("ribbon-unpin")
-        items.append(VStack(Spacer(), pin_btn^, spacing=0).height(h - 8).align(END))
-    return HStack(items^, spacing=6).fill().align(CENTER).height(h).padding(4, 10).tag("toolbar").hidden(not shown)
+        items.append(VStack(Spacer(), pin_btn^, spacing=0).height(h - 6).align(END))
+    return HStack(items^, spacing=6).fill().align(CENTER).height(h).padding(2, 10).tag("toolbar").hidden(not shown)
 
 
 def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View] = [], trailing: List[View] = [], compact: Bool = False,
