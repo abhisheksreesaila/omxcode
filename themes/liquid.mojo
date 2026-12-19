@@ -251,9 +251,9 @@ def liquid_css(p: Palette) -> String:
         + w + ".mui-tag-toolbar separator { margin: 10px 8px; background: " + strong + "; min-width: 1px; }\n"
         # the ribbon (goal 76): its tab names a quiet segmented row (a soft track, the selected tab the white thumb), each
         # group's caption small and quiet under its tools
-        + w + ".mui-tag-ribbon-tabs { background: " + track + "; border-radius: 999px; padding: 3px; }\n"
-        + w + ".mui-tag-ribbon-tabs button { border-radius: 999px; min-height: 26px; padding: 0 14px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
-        + w + ".mui-tag-ribbon-tabs button:not(.flat) { " + thumb + ink + "; box-shadow: " + thumb_shadow + "; }\n"
+        + w + ".mui-tag-ribbon-tabs { background: " + track + "; border-radius: 8px; padding: 2px; }\n"
+        + w + ".mui-tag-ribbon-tabs button { border-radius: 6px; min-height: 26px; padding: 0 12px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
+        + w + ".mui-tag-ribbon-tabs button:not(.flat) { " + thumb + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
         + w + "label.mui-tag-ribbon-caption, " + w + ".mui-tag-ribbon-caption { font-size: 11px; color: " + ink2 + "; }\n"
         # every button: pills, springy hover and press
         + w + "button { font-size: 13px; transition: background 150ms " + spring + ", box-shadow 150ms " + spring + ", transform 150ms " + spring + "; }\n"

@@ -6054,7 +6054,7 @@ struct Main(App):
             self.peek.draw(surface, self.pal)
             return
         if canvas == SIDECAR_HANDLE_CANVAS:
-            draw_sidecar_handle(surface, self.pal, self.sidecar.dock == DOCK_BOTTOM)
+            draw_sidecar_handle(surface, self.pal, self.sidecar.dock == DOCK_BOTTOM, self.sidecar.handle_hot)
             return
         if canvas == 0:
             self.grid.draw(surface, self.frame, self.font, self.pal)
@@ -6959,7 +6959,8 @@ struct Main(App):
                 items.append(dv^.height(max(120, self.sidecar.height - 60) if horizontal else 360))
         elif active_id == SC_CHARTS:
             for k in range(len(self.objects)):
-                ref o = self.objects[k]
+                var o = self.objects[k].copy()
+                o.w = max(240, (self.sidecar.width - 28) if not horizontal else min(480, self.win_w - 60))
                 var asked = self.asking == k
                 var j = self.tables.named(o.source) if o.source != "" else -1
                 var card: View
@@ -6968,14 +6969,14 @@ struct Main(App):
                 else:
                     card = object_card(o, self.frame, 10 + k, self.version, OBJ_TAP + k, OBJ_CLOSE + k, OBJ_PICK + k, WORD + k * 10, k,
                                        self.lit.copy() if asked else List[Int](), self.ask_views() if asked else List[View](), ASK_H if asked else 0)
-                items.append(card^.fill().height(max(120, self.sidecar.height - 60) if horizontal else 300))
+                items.append(card^.fill().height(max(120, self.sidecar.height - 60) if horizontal else 310))
         var content = HStack(items^, spacing=10).fill().align(STRETCH) if horizontal else VStack(items^, spacing=10).fill().align(STRETCH)
         var scrolled = Scroll(content^, height=max(110, self.sidecar.height - 48) if horizontal else max(240, self.board_h() + FX_H - 48)).fill().grow()
         var title = "Linked Sidecar"
         var sub = (String(len(self.links)) + " link" + ("s" if len(self.links) != 1 else "")) if len(self.links) > 0 else String("")
         return Sidecar(title, sub, tab_names, active_idx, scrolled^, SIDECAR_TAB, SIDECAR_FLIP, SIDECAR_CLOSE,
                        dock=self.sidecar.dock, width=self.sidecar.width, height=self.sidecar.height,
-                       handle_canvas=SIDECAR_HANDLE_CANVAS, on_resize=SIDECAR_RESIZE)
+                       handle_canvas=SIDECAR_HANDLE_CANVAS, on_resize=SIDECAR_RESIZE, handle_version=self.version)
 
     def queries_view(self) -> View:
         """Dedicated Queries workspace: left query index + schema, right large SQL editor + inline results."""

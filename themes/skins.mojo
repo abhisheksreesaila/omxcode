@@ -77,12 +77,22 @@ def skin_css(p: Palette, cls: String) -> String:
         + w + ".mui-island { background-color: " + card + "; border-radius: 6px; padding: 6px 10px; min-height: 32px; box-shadow: inset 0 0 0 1px " + line + ", " + shadow + "; }\n"
         + w + ".mui-board { background-color: " + page + "; }\n"
         # the chrome band: toolbar, sheet tabs, status bar (tagged views)
-        + w + ".mui-tag-table { border-radius: 0; border: 0; box-shadow: none; background-color: " + card + "; }\n"
+        + w + ".mui-tag-table, " + w + ".mui-board > .mui-tag-table, " + w + ".mui-board > .mui-board-clip { border-radius: 0; border: 0; box-shadow: none; background-color: " + card + "; }\n"
         + w + ".mui-tag-sidecar { background-color: " + card + "; border-radius: 0; box-shadow: none; }\n"
         + w + ".mui-tag-sidecar-bottom { background-color: " + card + "; border-radius: 0; box-shadow: none; }\n"
         + w + ".mui-tag-qb-rail { border-right: 1px solid " + line + "; background-color: " + card + "; }\n"
         + w + ".mui-tag-formula-bar { border-bottom: 1px solid " + line + "; padding: 3px 10px; background-color: " + page + "; }\n"
         + w + ".mui-tag-formula-bar entry { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }\n"
+        # omxqua Liquid motion: tactile spring press/hover (140ms ease-out) + crisp amber active tab underline
+        + w + "button { transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1); }\n"
+        + w + "button:active { transform: scale(0.97); }\n"
+        + w + ".mui-tag-ribbon-tabs button { border-radius: 6px; min-height: 26px; padding: 0 12px; font-weight: 500; }\n"
+        + w + ".mui-tag-ribbon-tabs button:not(.flat) { background-color: " + raised + "; color: " + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
+        + w + ".mui-tag-sheet-tabs button { border-radius: 5px; padding: 2px 12px; font-weight: 500; }\n"
+        + w + ".mui-tag-sheet-tabs button:not(.flat) { background-color: " + raised + "; color: " + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
+        + "@keyframes omx-arrive { from { opacity: 0; transform: translateY(4px) scale(0.985); } to { opacity: 1; transform: none; } }\n"
+        + w + ".mui-tag-tile { animation: omx-arrive 200ms cubic-bezier(0.22, 1, 0.36, 1); }\n"
+        + w + "popover.mui-menu-popover > contents, " + w + "popover.mui-popover-surface > contents { animation: omx-arrive 160ms cubic-bezier(0.22, 1, 0.36, 1); }\n"
         + w + ".mui-tag-toolbar label, " + w + ".mui-tag-toolbar button { color: " + chrome_ink + "; }\n"
         # buttons: secondary with a hairline, primary filled, quiet ones flat; hover raised, pressed washed
         + w + "button { padding: 2px 14px; font-weight: 500; background: " + card + "; color: " + ink + "; box-shadow: inset 0 0 0 1px " + strong + "; }\n"
