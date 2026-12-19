@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Hugging Face GPU Docker Space entrypoint (public live mode, port 7860, GPU + NVENC enabled).
+# Unlike scripts/web-start (CPU-only Railway), this leaves CUDA_VISIBLE_DEVICES untouched so Mojo GPU
+# kernels and ffmpeg h264_nvenc run natively on NVIDIA L4 (sm_89) or T4 (sm_75) Spaces.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export MOJOUI_PUBLIC=1
+export MOJOUI_HF_SPACE=1
+export HOST="${HOST:-0.0.0.0}"
+export PORT="${PORT:-7860}"
+export MOJOUI_PUSH="${MOJOUI_PUSH:-1}"
+export MOJOUI_WS_CANVAS="${MOJOUI_WS_CANVAS:-1}"
+export MOJOUI_NVENC="${MOJOUI_NVENC:-1}"
+export MOJOUI_MAX_SESSIONS="${MOJOUI_MAX_SESSIONS:-16}"
+export MOJOUI_PER_IP="${MOJOUI_PER_IP:-3}"
+export MOJOUI_IDLE_S="${MOJOUI_IDLE_S:-300}"
+export MOJOUI_BEHIND_PROXY="${MOJOUI_BEHIND_PROXY:-1}"
+export MOJOUI_WAIT_S="${MOJOUI_WAIT_S:-240}"
+export OMX_STARTER="${OMX_STARTER:-/data/robot}"
+export OMXCODE_UPLOADS="${OMXCODE_UPLOADS:-/tmp/omxcode/uploads}"
+export OMX_DOCUMENTS="${OMX_DOCUMENTS:-/tmp/omxcode/documents}"
+export OMX_CONFIG="${OMX_CONFIG:-/tmp/omxcode/config}"
+export OMXCODE_UPLOAD_MAX="${OMXCODE_UPLOAD_MAX:-209715200}"
+export OMXCODE_VISITOR_MAX="${OMXCODE_VISITOR_MAX:-524288000}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-4}"
+export PYTHONUNBUFFERED=1
+
+exec "${MOJOUI_PYTHON:-python}" mojoui/hosts/web.py "${MOJOUI_MODULE:-build/omxplorer/web}"

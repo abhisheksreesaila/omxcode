@@ -1,0 +1,61 @@
+# omxplorer Hugging Face GPU Docker Space (NVIDIA L4 sm_89 default; override MOJO_TARGET_ACCELERATOR=nvidia:sm_75 for T4).
+# Built from the folder scripts/stage-hf makes (clean git archive + starter/ + this file as Dockerfile + HF Space README.md).
+# Runs as UID 1000 (HF Spaces convention) on port 7860 with GPU compute + h264_nvenc WebCodecs enabled.
+
+FROM ghcr.io/prefix-dev/pixi:0.80.0 AS build
+WORKDIR /app
+ARG MOJO_TARGET_CPU=x86-64-v3
+ARG MOJO_TARGET_ACCELERATOR=nvidia:sm_89
+ENV MOJO_TARGET_CPU=${MOJO_TARGET_CPU} MOJO_TARGET_ACCELERATOR=${MOJO_TARGET_ACCELERATOR}
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY pixi.toml pixi.lock ./
+RUN pixi install --locked -e default
+COPY . .
+RUN rm -rf starter && pixi run bash scripts/build.sh omxplorer web \
+    && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate
+
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 user)
+
+COPY --from=build /app/.pixi/envs/default /app/.pixi/envs/default
+RUN cd /app/.pixi/envs/default && rm -rf include share/doc share/man share/info \
+        lib/python3*/site-packages/polars* lib/python3*/site-packages/_polars* lib/python3*/site-packages/duckdb* lib/python3*/site-packages/_duckdb* \
+    && find lib -name '*.a' -delete
+COPY --from=build /app/mojoui/hosts /app/mojoui/hosts
+COPY --from=build /app/mojoui/pack_pdf.py /app/mojoui/pack_pdf.py
+COPY --from=build /app/scripts/hf-start /app/scripts/hf-start
+COPY --from=build /app/build/omxplorer/web /app/build/omxplorer/web
+COPY --from=build /app/build/codecs /app/build/codecs
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/ms-playwright
+RUN /app/.pixi/envs/default/bin/python -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY starter /data/robot
+RUN chmod -R a-w /app /data \
+    && mkdir -p /tmp/omxcode /tmp/home \
+    && chown -R 1000:1000 /tmp/omxcode /tmp/home
+
+WORKDIR /app
+USER 1000
+ENV NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
+    MOJOUI_PUBLIC=1 \
+    MOJOUI_HF_SPACE=1 \
+    OMX_STARTER=/data/robot \
+    HOST=0.0.0.0 \
+    PORT=7860 \
+    HOME=/tmp/home \
+    OMXCODE_UPLOADS=/tmp/omxcode/uploads \
+    OMX_DOCUMENTS=/tmp/omxcode/documents \
+    OMX_CONFIG=/tmp/omxcode/config \
+    MOJOUI_PYTHON=/app/.pixi/envs/default/bin/python \
+    PATH=/app/.pixi/envs/default/bin:/usr/local/bin:/usr/bin:/bin \
+    PYTHONDONTWRITEBYTECODE=1
+
+EXPOSE 7860
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s \
+    CMD ["/app/.pixi/envs/default/bin/python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '7860'), timeout=4)"]
+CMD ["/app/scripts/hf-start"]

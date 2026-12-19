@@ -1624,14 +1624,19 @@ def png(rgba, w, h):
 # app's bundles). Styles allow 'unsafe-inline' (docs/js.md): every view's layout is a style attribute (padding, sizes,
 # gaps) and the theme's palette and sheet are <style> elements swapped in live; CSS can't run script, and what it could
 # load is held to our origin by img-src and font-src. Frames: any http(s) page, always sandboxed (frame_sandbox).
+HF_SPACE = bool(os.environ.get("SPACE_ID")) or os.environ.get("MOJOUI_HF_SPACE") == "1"
+# Serialize Mojo calls on ENGINE_LOCK when a real GPU is visible (multi-visitor GPU context safety)
+SHARED_LOCK = os.environ.get("MOJOUI_SHARED_LOCK", "1" if (os.path.exists("/dev/nvidia0") and os.environ.get("CUDA_VISIBLE_DEVICES") != "") else "0") == "1"
 CSP = "; ".join([
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
     "connect-src 'self'", "frame-src 'self' http: https:", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
-    "frame-ancestors 'self'",
+    "frame-ancestors 'self' https://huggingface.co https://*.hf.space" if HF_SPACE else "frame-ancestors 'self'",
 ])
 SECURITY_HEADERS = [(k.lower().encode(), v.encode()) for k, v in (
     ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin"),
-    ("X-Frame-Options", "SAMEORIGIN"), ("Cross-Origin-Opener-Policy", "same-origin"))] + (
+    *((("X-Frame-Options", "SAMEORIGIN"),) if not HF_SPACE else ()),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+)] + (
     [(b"strict-transport-security", b"max-age=31536000")] if os.environ.get("MOJOUI_PUBLIC") == "1" else [])
 IMMUTABLE = "public, max-age=31536000, immutable"  # a file named by its content's hash never changes
 FONT_URLS = {}  # font file name → its hashed URL (theme sheets name /static/fonts/<name>; skin() rewrites them)
@@ -4251,7 +4256,7 @@ def make_app(module_dir):
                     del making[addr]
 
             try:
-                s = Session(mod, shared=bool(loads))
+                s = Session(mod, shared=bool(loads) or SHARED_LOCK)
                 s.client = addr
                 s.share_id = share_id
                 s.expires_at = float(expires_at) if expires_at is not None else None
@@ -4321,7 +4326,7 @@ def make_app(module_dir):
                 if making[addr] <= 0:
                     del making[addr]
         try:
-            s = Session(mod, shared=bool(loads))
+            s = Session(mod, shared=bool(loads) or SHARED_LOCK)
             s.client = addr
             s.auth_id = req.scope.get("omx_auth_id", "") if SERVER else ""
             s.origin = page_origin(req.url.scheme, req.url.netloc, h)

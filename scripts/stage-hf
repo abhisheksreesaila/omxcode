@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Stage a clean Hugging Face GPU Docker Space folder (default: build/deploy/hf).
+# Usage:
+#   scripts/stage-hf [folder]
+# Optional env:
+#   OMX_STARTER_SRC=build/starter/robot
+#   OMX_STARTER_URL=https://...  OMX_STARTER_SHA256=<sha256>   (download starter during build instead of copying 800MB into Space git)
+#   HF_TITLE="omxplorer GPU"
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT="${1:-build/deploy/hf}"
+STARTER="${OMX_STARTER_SRC:-build/starter/robot}"
+[ -f "$STARTER/story.json" ] || { echo "no starter in $STARTER" >&2; exit 1; }
+
+rm -rf "$OUT" && mkdir -p "$OUT"
+git archive --format=tar HEAD | tar -x -C "$OUT"
+cp Dockerfile.hf "$OUT/Dockerfile"
+printf '.git\nbuild\n.pixi\ndocs\nbench\nshowcase\nshowcase-data\n' > "$OUT/.dockerignore"
+
+# Hugging Face Spaces metadata README.md
+cat > "$OUT/README.md" <<EOF
+---
+title: ${HF_TITLE:-omxplorer GPU}
+emoji: 🤖
+colorFrom: yellow
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
+# omxplorer GPU
+
+Explore multimodal robotics data (63,344 runs, synced video, telemetry logs, SQL & charts) at GPU speed in the browser — built in Mojo (\`omxcode\`) with binary WebSocket H.264 NVENC/WebCodecs canvas streaming.
+EOF
+
+if [ -n "${OMX_STARTER_URL:-}" ]; then
+  [ -n "${OMX_STARTER_SHA256:-}" ] || { echo "OMX_STARTER_URL needs OMX_STARTER_SHA256" >&2; exit 1; }
+  pixi run python - "$OUT/Dockerfile" "$OMX_STARTER_URL" "$OMX_STARTER_SHA256" <<'PY'
+import sys
+p, url, sha = sys.argv[1:]
+s = open(p).read()
+old = "COPY starter /data/robot\n"
+assert s.count(old) == 1, "Dockerfile.hf COPY starter line not found"
+s = s.replace(old, f"""RUN /app/.pixi/envs/default/bin/python -c "import urllib.request; urllib.request.urlretrieve('{url}', '/tmp/starter.tar')" \\
+    && echo "{sha}  /tmp/starter.tar" | sha256sum -c - \\
+    && mkdir -p /data && tar -xf /tmp/starter.tar -C /data && rm /tmp/starter.tar
+COPY story.json /data/robot/story.json
+""")
+open(p, "w").write(s)
+PY
+  cp "$STARTER/story.json" "$OUT/story.json" && chmod 644 "$OUT/story.json"
+else
+  cp -rL "$STARTER" "$OUT/starter" && chmod -R u+w "$OUT/starter"
+fi
+
+echo "$OUT ($(du -sh "$OUT" | cut -f1), commit $(git rev-parse --short HEAD))"

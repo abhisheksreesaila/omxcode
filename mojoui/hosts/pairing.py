@@ -85,7 +85,11 @@ def allowed_hosts():
                 names.add(f"[{addr}]" if parts[2] == "inet6" else addr)
     except (OSError, subprocess.SubprocessError):
         pass
-    return names | {h.strip().lower() for h in os.environ.get("MOJOUI_EXTRA_HOSTS", "").split(",") if h.strip()}
+    extra = {h.strip().lower() for h in os.environ.get("MOJOUI_EXTRA_HOSTS", "").split(",") if h.strip()}
+    space_host = os.environ.get("SPACE_HOST", "").strip().lower()
+    if space_host:
+        extra.add(space_host)
+    return names | extra
 
 
 def host_name(host):

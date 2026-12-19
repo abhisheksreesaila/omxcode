@@ -51,6 +51,8 @@ USER 10001
 #   - Pass OMX_ACCESS_KEY (>= 24 chars) or mount /state so the auto-generated 0600 key persists.
 ENV OMX_SERVER=1 \
     MOJOUI_PUBLIC=0 \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
     OMX_DATA_DIR=/data \
     OMX_STATE_DIR=/state \
     OMX_INVESTIGATIONS_DIR=/state/investigations \

@@ -33,6 +33,8 @@ RUN cd /app/.pixi/envs/default && rm -rf include share/doc share/man share/info 
     && find lib -name '*.a' -delete
 COPY --from=build /app/mojoui/hosts/web.py /app/mojoui/hosts/web.py
 COPY --from=build /app/mojoui/hosts/pairing.py /app/mojoui/hosts/pairing.py
+COPY --from=build /app/mojoui/hosts/shares.py /app/mojoui/hosts/shares.py
+COPY --from=build /app/mojoui/hosts/canvas_stream.py /app/mojoui/hosts/canvas_stream.py
 COPY --from=build /app/mojoui/hosts/static /app/mojoui/hosts/static
 COPY --from=build /app/mojoui/pack_pdf.py /app/mojoui/pack_pdf.py
 COPY --from=build /app/scripts/web-start /app/scripts/web-start
