@@ -28,7 +28,7 @@ from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, SET_TO
 from omxcore import Catalog, Table, sql, PlannerOptions, JobCtl, Frame as MxFrame
-from mojoui.sqlname import sql_name  # (kept importable from here; links.mojo needs it without omxcore)
+from mojoui.sqlname import sql_name, read_only_sql_refusal  # (kept importable from here; links.mojo needs it without omxcore)
 
 comptime COMPACT_W = 560  # a card narrower than this shows its buttons as icons (goal 62)
 comptime STACK_W = 420  # … and narrower than this, on a row of their own under its title
@@ -71,6 +71,9 @@ def query_table(mut catalog: Catalog, text: String, ctl: JobCtl = JobCtl(), join
         o.threads = threads
     if sort_budget > 0:
         o.sort_budget = sort_budget
+    var refused = read_only_sql_refusal(text)
+    if refused != "":
+        raise Error(refused)
     var r = sql(catalog, text, o)
     return r.take_table()
 

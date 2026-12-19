@@ -12,6 +12,7 @@ from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Tab
 from mojoui.sheet import Sheet, placeholder_sheet, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT
 from mojoui.csvio import streams, read_table, shared_import
 from mojoui.files import file_exists, file_name
+from mojoui import libc
 from mojoui.json import Json, json_string
 from mojoui.numformat import ColumnFormat
 from mojoui.cellstyle import ALL_PARTS
@@ -903,12 +904,18 @@ def _ref_path_allowed(path: String, has_allowed: Bool, allowed_paths: List[Strin
     var p = String(path.strip())
     if p == "" or p.find("\x00") >= 0 or _has_dotdot_segment(p):
         return False
+    var canon = libc.realpath(p)
+    var check = canon if canon != "" else p
     for a in allowed_paths:
         if a.endswith("/"):
-            if p.startswith(a):
+            var base = libc.realpath(String(a.rstrip("/")))
+            var prefix = (base + "/") if base != "" else a
+            if check.startswith(prefix):
                 return True
-        elif p == a:
-            return True
+        else:
+            var ac = libc.realpath(a)
+            if check == (ac if ac != "" else a):
+                return True
     return False
 
 

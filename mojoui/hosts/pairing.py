@@ -17,20 +17,30 @@ $XDG_STATE_HOME/mojoui/pair-key); `python web.py --pair-key` prints it (scripts/
 (MOJOUI_PUBLIC=1), which has its own rules.
 """
 
+import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import secrets
 import socket
 import subprocess
+import threading
 import time
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 COOKIE = "mojoui_pair"
+SERVER_COOKIE = "omx_session"
 LOOPBACK_PEERS = {"127.0.0.1", "::1"}
 PROXY_HEADERS = (b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-forwarded-port", b"forwarded", b"x-real-ip",
                  b"x-original-host", b"tailscale-user-login", b"tailscale-user-name")
+SESSION_PREFIXES = (
+    "/e/", "/frame/", "/push/", "/wait/", "/pending/", "/save/", "/download/",
+    "/upload/", "/dropfile/", "/bye/", "/resize/", "/appearance/", "/rects/",
+    "/describe/", "/spot/", "/img/", "/rows/", "/w/", "/reply/", "/answer/",
+    "/jslog/", "/api/open/", "/canvas-ws/",
+)
 
 
 def key_file():
@@ -139,4 +149,436 @@ class Pairing:
             await send({"type": "http.response.start", "status": 303,
                         "headers": [(b"location", where.encode()), (b"set-cookie", cookie.encode()), (b"cache-control", b"no-store")]})
             return await send({"type": "http.response.body", "body": b""})
+        await self.app(scope, receive, send)
+
+
+# ------------------------------------------------ Server Mode Auth (S-003, Risk: high)
+
+
+def server_key_file():
+    override = os.environ.get("OMX_ACCESS_KEY_FILE")
+    if override:
+        return Path(override)
+    state = os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state"))
+    return Path(state) / "mojoui" / "server-access-key"
+
+
+def server_key():
+    """Return (access_key, created_now). Uses OMX_ACCESS_KEY env var if set (min 24 chars); else generates a 256-bit
+    key at mode 0600 (and refuses any existing key file readable by group/other)."""
+    env_key = os.environ.get("OMX_ACCESS_KEY", "").strip()
+    if env_key:
+        if len(env_key) < 24:
+            raise SystemExit("omxplorer server: OMX_ACCESS_KEY must be at least 24 characters long")
+        return env_key, False
+    path = server_key_file()
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_urlsafe(32)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            try:
+                os.write(fd, (key + "\n").encode())
+            finally:
+                os.close(fd)
+            return key, True
+    st = path.stat()
+    if st.st_mode & 0o077:
+        raise SystemExit(f"omxplorer server: key file {path} is readable by group/other (mode {oct(st.st_mode & 0o777)}); run chmod 600")
+    key = path.read_text().strip()
+    if len(key) < 24:
+        raise SystemExit(f"omxplorer server: key in {path} is shorter than 24 characters")
+    return key, False
+
+
+def _extract_sid(path):
+    for prefix in SESSION_PREFIXES:
+        if path.startswith(prefix):
+            rest = path[len(prefix):]
+            return rest.split("/", 1)[0]
+    return ""
+
+
+class LoginRateLimiter:
+    """Fixed-window per-IP failure counter for login and Bearer auth attempts."""
+
+    def __init__(self, max_fails=10, window_s=60.0):
+        self.max_fails = max_fails
+        self.window_s = window_s
+        self._lock = threading.Lock()
+        self._buckets = {}  # ip -> (window_start, fail_count)
+
+    def blocked(self, ip):
+        now = time.monotonic()
+        with self._lock:
+            entry = self._buckets.get(ip)
+            if not entry:
+                return 0
+            start, count = entry
+            if now - start >= self.window_s:
+                del self._buckets[ip]
+                return 0
+            if count >= self.max_fails:
+                return max(1, int(self.window_s - (now - start)) + 1)
+            return 0
+
+    def attempt(self, ip, ok):
+        """Atomic check-and-record under lock: returns retry_after (>0) if blocked, 0 if allowed (recording failure if not ok)."""
+        now = time.monotonic()
+        with self._lock:
+            entry = self._buckets.get(ip)
+            if entry:
+                start, count = entry
+                if now - start >= self.window_s:
+                    del self._buckets[ip]
+                    entry = None
+                elif count >= self.max_fails:
+                    return max(1, int(self.window_s - (now - start)) + 1)
+            if not ok:
+                if len(self._buckets) > 4096:
+                    cutoff = now - self.window_s
+                    self._buckets = {k: v for k, v in self._buckets.items() if v[0] >= cutoff}
+                if not entry:
+                    self._buckets[ip] = (now, 1)
+                else:
+                    self._buckets[ip] = (entry[0], entry[1] + 1)
+            return 0
+
+
+class SessionStore:
+    """Server-side opaque session token store for authenticated team members."""
+
+    def __init__(self, ttl_s=86400.0, max_sessions=4096):
+        self.ttl_s = ttl_s
+        self.max_sessions = max_sessions
+        self._lock = threading.Lock()
+        self._tokens = {}  # token -> (auth_id, expires_at)
+
+    def create(self):
+        now = time.monotonic()
+        token = secrets.token_urlsafe(32)
+        auth_id = hashlib.sha256(token.encode()).hexdigest()[:16]
+        with self._lock:
+            if len(self._tokens) >= self.max_sessions:
+                self._tokens = {k: v for k, v in self._tokens.items() if v[1] > now}
+            if len(self._tokens) >= self.max_sessions:
+                oldest = next(iter(self._tokens))
+                del self._tokens[oldest]
+            self._tokens[token] = (auth_id, now + self.ttl_s)
+        return token, auth_id
+
+    def validate(self, token):
+        if not token:
+            return None
+        now = time.monotonic()
+        with self._lock:
+            entry = self._tokens.get(token)
+            if not entry:
+                return None
+            auth_id, exp = entry
+            if now >= exp:
+                del self._tokens[token]
+                return None
+            return auth_id
+
+    def revoke(self, token):
+        if not token:
+            return None
+        with self._lock:
+            entry = self._tokens.pop(token, None)
+            return entry[0] if entry else None
+
+
+LOGIN_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>omxplorer Server — Sign in</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111113;color:#f4f4f5;font:14px/1.5 system-ui,-apple-system,sans-serif}
+  .card{width:min(380px,90vw);padding:28px;border-radius:14px;background:#1a1a1f;border:1px solid #2b2b33;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+  h1{margin:0 0 6px;font-size:19px;font-weight:600}
+  p{margin:0 0 18px;color:#a1a1aa;font-size:13px}
+  label{display:block;font-size:12px;color:#d4d4d8;margin-bottom:6px}
+  input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #3f3f46;background:#111113;color:#f4f4f5;font-size:14px}
+  input:focus{outline:2px solid #f59e0b;border-color:#f59e0b}
+  button{margin-top:14px;width:100%;padding:10px 14px;border:0;border-radius:8px;background:#f59e0b;color:#111113;font-weight:600;font-size:14px;cursor:pointer}
+  button:hover{filter:brightness(1.06)}
+  .err{margin:0 0 12px;padding:8px 10px;border-radius:8px;background:#3b1a1a;color:#fca5a5;font-size:13px}
+</style></head><body><div class="card">
+<h1>omxplorer Server</h1>
+<p>Enter your team access key to open investigations and data on this server.</p>
+__ERR__
+<form method="post" action="/login">
+  <label for="key">Access key</label>
+  <input id="key" name="key" type="password" autocomplete="current-password" required autofocus>
+  <button type="submit">Sign in</button>
+</form></div></body></html>"""
+
+
+def _render_login(error=""):
+    err_html = f'<div class="err">{error}</div>' if error else ""
+    return LOGIN_HTML.replace("__ERR__", err_html).encode("utf-8")
+
+
+class ServerAuth:
+    """ASGI middleware for OMX_SERVER=1 team mode:
+    - No loopback exemption (every team caller must authenticate via opaque session cookie or Bearer access key)
+    - Never accepts keys in URL query strings
+    - Fixed-window per-IP rate limiting on auth failures
+    - Host and Origin/CSRF validation on HTTP and WebSocket routes
+    - Binds every team session `sid` to its authenticated `auth_id`; `/logout` revokes & evicts live tabs
+    """
+
+    def __init__(self, app, hosts=allowed_hosts, key=None, owner_of=None, on_logout=None):
+        self.app = app
+        self.hosts = hosts
+        if key is not None:
+            self.key = key
+        else:
+            self.key, _ = server_key()
+        self.owner_of = owner_of  # callable(sid) -> auth_id or None
+        self.on_logout = on_logout  # callable(auth_id) -> None
+        self.sessions = SessionStore()
+        self.limiter = LoginRateLimiter(
+            max_fails=int(os.environ.get("OMX_LOGIN_MAX_FAILS", "10")),
+            window_s=float(os.environ.get("OMX_LOGIN_WINDOW_S", "60")),
+        )
+        self._cache = (0.0, set())
+
+    def _hosts(self):
+        t, names = self._cache
+        if time.monotonic() - t > 5:
+            names = self.hosts()
+            self._cache = (time.monotonic(), names)
+        return names
+
+    def _client_ip(self, scope, headers):
+        peer = (scope.get("client") or ("", 0))[0]
+        if os.environ.get("MOJOUI_BEHIND_PROXY") == "1":
+            rip = headers.get(b"x-real-ip", b"").decode("latin-1").strip()
+            if rip:
+                try:
+                    return str(ipaddress.ip_address(rip))
+                except ValueError:
+                    return peer
+        return peer
+
+    def _is_https(self, scope, headers):
+        if scope.get("scheme") == "https":
+            return True
+        if os.environ.get("MOJOUI_BEHIND_PROXY") == "1":
+            return headers.get(b"x-forwarded-proto", b"").decode("latin-1").lower() == "https"
+        return False
+
+    def _host_origin_ok(self, host, origin, method, sec_fetch_site, scope_type):
+        if os.environ.get("MOJOUI_ALLOW_ANY_HOST") != "1":
+            if not host or host_name(host) not in self._hosts():
+                return False
+        if origin:
+            if origin == "null" or urlsplit(origin).netloc.lower() != host.lower():
+                return False
+        if scope_type == "websocket" or method in ("POST", "PUT", "PATCH", "DELETE"):
+            if sec_fetch_site == "cross-site":
+                return False
+        return True
+
+    async def _send_html(self, send, status, body, extra_headers=()):
+        hdrs = [
+            (b"content-type", b"text/html; charset=utf-8"),
+            (b"cache-control", b"no-store"),
+            (b"content-security-policy", b"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"),
+            (b"x-content-type-options", b"nosniff"),
+            (b"x-frame-options", b"DENY"),
+        ] + list(extra_headers)
+        await send({"type": "http.response.start", "status": status, "headers": hdrs})
+        await send({"type": "http.response.body", "body": body})
+
+    async def _send_json(self, send, status, obj, extra_headers=()):
+        body = json.dumps(obj).encode("utf-8")
+        hdrs = [
+            (b"content-type", b"application/json"),
+            (b"cache-control", b"no-store"),
+            (b"x-content-type-options", b"nosniff"),
+        ] + list(extra_headers)
+        await send({"type": "http.response.start", "status": status, "headers": hdrs})
+        await send({"type": "http.response.body", "body": body})
+
+    async def _read_body(self, receive, limit=8192, timeout_s=5.0):
+        import anyio
+        buf = bytearray()
+        try:
+            with anyio.fail_after(timeout_s):
+                while True:
+                    msg = await receive()
+                    if msg["type"] == "http.request":
+                        chunk = msg.get("body", b"")
+                        if len(buf) + len(chunk) > limit:
+                            return None
+                        buf.extend(chunk)
+                        if not msg.get("more_body"):
+                            break
+                    elif msg["type"] == "http.disconnect":
+                        break
+        except TimeoutError:
+            return None
+        return bytes(buf)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        host = headers.get(b"host", b"").decode("latin-1")
+        origin = headers.get(b"origin", b"").decode("latin-1")
+        sec_fetch_site = headers.get(b"sec-fetch-site", b"").decode("latin-1").lower()
+        method = scope.get("method", "GET")
+        path = scope.get("path", "/")
+
+        if not self._host_origin_ok(host, origin, method, sec_fetch_site, scope["type"]):
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 1008})
+            return await self._send_json(send, 403, {"error": "forbidden host or origin"})
+
+        # Static assets & favicon are public; /health passes through with omx_authenticated flag
+        sid = _extract_sid(path)
+        if path == "/favicon.ico" or path.startswith("/static/"):
+            return await self.app(scope, receive, send)
+
+        ip = self._client_ip(scope, headers)
+        https = self._is_https(scope, headers)
+        cookies = _cookies(headers.get(b"cookie", b"").decode("latin-1"))
+        cookie_tok = cookies.get(SERVER_COOKIE, "")
+
+        if path == "/health":
+            authed = bool(self.sessions.validate(cookie_tok))
+            if not authed:
+                auth_hdr = headers.get(b"authorization", b"").decode("latin-1").strip()
+                if auth_hdr.lower().startswith("bearer "):
+                    bval = auth_hdr[7:].strip()
+                    authed = bool(bval) and hmac.compare_digest(bval.encode("utf-8", "replace"), self.key.encode("utf-8"))
+            scope["omx_authenticated"] = authed
+            return await self.app(scope, receive, send)
+
+        # Handle /login (atomic post-read rate limit prevents concurrent brute-force bypass)
+        if scope["type"] == "http" and path == "/login":
+            if method == "GET":
+                return await self._send_html(send, 200, _render_login())
+            if method == "POST":
+                retry = self.limiter.blocked(ip)
+                if retry:
+                    return await self._send_html(
+                        send, 429, _render_login(f"Too many attempts. Try again in {retry} s."),
+                        [(b"retry-after", str(retry).encode())],
+                    )
+                raw = await self._read_body(receive)
+                if raw is None:
+                    return await self._send_json(send, 413, {"error": "request too large or timed out"})
+                ctype = headers.get(b"content-type", b"").decode("latin-1").lower()
+                wants_json = "application/json" in ctype or "application/json" in headers.get(b"accept", b"").decode("latin-1").lower()
+                given = ""
+                if "application/json" in ctype:
+                    try:
+                        parsed = json.loads(raw.decode("utf-8"))
+                        if not isinstance(parsed, dict):
+                            return await self._send_json(send, 400, {"error": "expected json object"})
+                        val = parsed.get("key", "")
+                        if not isinstance(val, str):
+                            return await self._send_json(send, 400, {"error": "invalid key"})
+                        given = val.strip()
+                    except Exception:
+                        return await self._send_json(send, 400, {"error": "invalid json"})
+                else:
+                    given = dict(parse_qsl(raw.decode("latin-1"))).get("key", "").strip()
+                try:
+                    given_bytes = given.encode("utf-8")
+                except UnicodeEncodeError:
+                    return await self._send_json(send, 400, {"error": "invalid encoding"})
+                ok = bool(given) and hmac.compare_digest(given_bytes, self.key.encode("utf-8"))
+                retry = self.limiter.attempt(ip, ok)
+                if retry:
+                    if wants_json:
+                        return await self._send_json(send, 429, {"error": "too many failed attempts"}, [(b"retry-after", str(retry).encode())])
+                    return await self._send_html(
+                        send, 429, _render_login(f"Too many attempts. Try again in {retry} s."),
+                        [(b"retry-after", str(retry).encode())],
+                    )
+                if not ok:
+                    if wants_json:
+                        return await self._send_json(send, 401, {"error": "invalid access key"})
+                    return await self._send_html(send, 401, _render_login("Invalid access key."))
+                tok, auth_id = self.sessions.create()
+                cookie = f"{SERVER_COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400" + ("; Secure" if https else "")
+                if wants_json:
+                    return await self._send_json(send, 200, {"ok": True, "auth_id": auth_id}, [(b"set-cookie", cookie.encode())])
+                await send({"type": "http.response.start", "status": 303, "headers": [
+                    (b"location", b"/"),
+                    (b"set-cookie", cookie.encode()),
+                    (b"cache-control", b"no-store"),
+                ]})
+                return await send({"type": "http.response.body", "body": b""})
+            return await self._send_json(send, 405, {"error": "method not allowed"})
+
+        # Authenticate via cookie or Authorization: Bearer
+        auth_id = self.sessions.validate(cookie_tok)
+        via_bearer = False
+        if not auth_id:
+            auth_hdr = headers.get(b"authorization", b"").decode("latin-1").strip()
+            if auth_hdr.lower().startswith("bearer "):
+                bearer = auth_hdr[7:].strip()
+                try:
+                    b_bytes = bearer.encode("utf-8")
+                except UnicodeEncodeError:
+                    return await self._send_json(send, 400, {"error": "invalid encoding"})
+                ok = bool(bearer) and hmac.compare_digest(b_bytes, self.key.encode("utf-8"))
+                retry = self.limiter.attempt(ip, ok)
+                if retry:
+                    return await self._send_json(send, 429, {"error": "too many failed attempts"}, [(b"retry-after", str(retry).encode())])
+                if ok:
+                    auth_id = "bearer:" + hashlib.sha256(self.key.encode("utf-8")).hexdigest()[:12]
+                    via_bearer = True
+                else:
+                    return await self._send_json(send, 401, {"error": "invalid access key"})
+
+        if not auth_id:
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 1008})
+            accept = headers.get(b"accept", b"").decode("latin-1").lower()
+            is_nav = method == "GET" and path == "/" and ("text/html" in accept or headers.get(b"sec-fetch-mode", b"").decode("latin-1") == "navigate")
+            if is_nav:
+                await send({"type": "http.response.start", "status": 303, "headers": [(b"location", b"/login"), (b"cache-control", b"no-store")]})
+                return await send({"type": "http.response.body", "body": b""})
+            return await self._send_json(send, 401, {"error": "authentication required"})
+
+        # CSRF defense for cookie-authenticated mutating requests: require matching Origin OR Sec-Fetch-Site: same-origin
+        if not via_bearer and scope["type"] == "http" and method in ("POST", "PUT", "PATCH", "DELETE"):
+            if not origin and sec_fetch_site != "same-origin":
+                return await self._send_json(send, 403, {"error": "missing origin header"})
+
+        # Handle /logout (cookie sessions revoke & evict their own tabs; stateless Bearer logout is a no-op)
+        if scope["type"] == "http" and path == "/logout" and method == "POST":
+            if not via_bearer:
+                revoked_id = self.sessions.revoke(cookie_tok) or auth_id
+                if self.on_logout and revoked_id:
+                    self.on_logout(revoked_id)
+            clear_cookie = f"{SERVER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" + ("; Secure" if https else "")
+            if "application/json" in headers.get(b"accept", b"").decode("latin-1").lower():
+                return await self._send_json(send, 200, {"ok": True}, [(b"set-cookie", clear_cookie.encode())])
+            await send({"type": "http.response.start", "status": 303, "headers": [
+                (b"location", b"/login"),
+                (b"set-cookie", clear_cookie.encode()),
+                (b"cache-control", b"no-store"),
+            ]})
+            return await send({"type": "http.response.body", "body": b""})
+
+        # Enforce sid ownership (fail closed: an existing session with empty or mismatched auth_id is refused)
+        if sid and self.owner_of is not None:
+            owner = self.owner_of(sid)
+            if owner is not None and (not owner or not hmac.compare_digest(owner.encode("utf-8"), auth_id.encode("utf-8"))):
+                if scope["type"] == "websocket":
+                    return await send({"type": "websocket.close", "code": 1008})
+                return await self._send_json(send, 403, {"error": "session belongs to another login"})
+
+        scope["omx_auth_id"] = auth_id
+        scope["omx_authenticated"] = True
         await self.app(scope, receive, send)

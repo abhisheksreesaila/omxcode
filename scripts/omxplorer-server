@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# omxplorer Server: run omxplorer next to the team's data (with GPU when available) and team access-key auth.
+#   scripts/omxplorer-server --data /path/to/data [--investigations /path/to/inv] [--port 8080] [--host 0.0.0.0] [--cpu]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+DATA_DIR="${OMX_DATA_DIR:-}"
+INV_DIR="${OMX_INVESTIGATIONS_DIR:-}"
+STATE_DIR="${OMX_STATE_DIR:-}"
+PORT="${PORT:-8080}"
+HOST="${HOST:-0.0.0.0}"
+CPU_ONLY=0
+MODULE="${MOJOUI_MODULE:-build/omxplorer/web}"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --data) DATA_DIR="$2"; shift 2 ;;
+    --investigations) INV_DIR="$2"; shift 2 ;;
+    --state) STATE_DIR="$2"; shift 2 ;;
+    --port) PORT="$2"; shift 2 ;;
+    --host) HOST="$2"; shift 2 ;;
+    --module) MODULE="$2"; shift 2 ;;
+    --cpu) CPU_ONLY=1; shift ;;
+    -h|--help)
+      echo "Usage: scripts/omxplorer-server --data DIR [--investigations DIR] [--state DIR] [--host 0.0.0.0] [--port 8080] [--cpu]"
+      exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [[ -z "$DATA_DIR" ]]; then
+  echo "omxplorer-server: --data DIR (or OMX_DATA_DIR) is required" >&2
+  exit 2
+fi
+if [[ ! -d "$DATA_DIR" ]]; then
+  echo "omxplorer-server: data directory does not exist: $DATA_DIR" >&2
+  exit 2
+fi
+
+DATA_DIR="$(realpath "$DATA_DIR")"
+STATE_DIR="${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/omxplorer-server}"
+INV_DIR="${INV_DIR:-$STATE_DIR/investigations}"
+mkdir -p "$STATE_DIR" "$INV_DIR"
+
+export OMX_SERVER=1
+export MOJOUI_PUBLIC=0
+export OMX_DATA_DIR="$DATA_DIR"
+export OMX_INVESTIGATIONS_DIR="$(realpath "$INV_DIR")"
+export OMX_DOCUMENTS="$OMX_INVESTIGATIONS_DIR"
+export OMX_STATE_DIR="$(realpath "$STATE_DIR")"
+export HOST
+export PORT
+export MOJOUI_PUSH="${MOJOUI_PUSH:-1}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-4}"
+export PYTHONUNBUFFERED=1
+if [[ "$CPU_ONLY" == "1" ]]; then
+  export CUDA_VISIBLE_DEVICES=""
+fi
+
+if [[ ! -f "$MODULE/mojoui_app.so" ]]; then
+  echo "omxplorer-server: missing $MODULE/mojoui_app.so — build first with: scripts/build.sh omxplorer web" >&2
+  exit 2
+fi
+
+if [[ -n "${MOJOUI_PYTHON:-}" ]]; then
+  exec "$MOJOUI_PYTHON" mojoui/hosts/web.py "$MODULE" "$PORT"
+else
+  exec pixi run python mojoui/hosts/web.py "$MODULE" "$PORT"
+fi

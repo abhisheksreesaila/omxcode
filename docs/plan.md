@@ -137,18 +137,18 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - [x] Claude Sonnet ticket review PASS (round 4)
 
 ### S-003 · Server Mode, Team Access Key & Data Folder (`mojoui/hosts/pairing.py`, `mojoui/hosts/web.py`, `scripts/omxplorer-server`, `Dockerfile.server`)
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Run omxplorer on a team's data/GPU machine with one command (`scripts/omxplorer-server --data /path/to/data`):
-  - Extend `mojoui/hosts/pairing.py` (no duplicate auth module): `0600` auto-generated or `OMX_ACCESS_KEY`, constant-time compare, NO loopback exemption in `OMX_SERVER=1` mode, `/login` + `/logout` form/API, fixed-window per-IP rate limit, server-side opaque session cookies (`HttpOnly`, `SameSite=Lax`, `Secure` when behind proxy/HTTPS), every team `sid` bound to its login session (logout closes live tabs).
-  - `OMX_DATA_DIR` browser API (`/api/data`, `/api/open`) + lightweight web-host Data Folder drawer so teammates open big files in place (strict `realpath` containment inside `OMX_DATA_DIR` & `OMX_INVESTIGATIONS_DIR`) and save investigations on the server.
-  - `Dockerfile.server` (GPU-capable + `OMX_SERVER=1`, read-only `/data` mount ready).
+  - Extend `mojoui/hosts/pairing.py` (no duplicate auth module): `0600` auto-generated or `OMX_ACCESS_KEY` (≥ 24 chars), constant-time compare, NO loopback exemption in `OMX_SERVER=1` mode, `/login` + `/logout` form/API, atomic fixed-window per-IP rate limit, server-side opaque session cookies (`HttpOnly`, `SameSite=Lax`, `Secure` when behind proxy/HTTPS), CSRF/Origin enforcement, every team `sid` bound to its login session (logout closes live tabs).
+  - `OMX_DATA_DIR` browser API (`/api/data`, `/api/open/{sid}`) + lightweight web-host Data Folder drawer + POSIX `realpath` containment inside Mojo (`mojoui/libc.mojo`, `mojoui/omxfile.mojo`, `examples/omxplorer/app.mojo`), per-session isolated `recent.txt`/`settings.txt`, and engine-boundary read-only SQL guard (`mojoui/sqlname.mojo` enforced in `tablecard.mojo` and `script.mojo`).
+  - `Dockerfile.server` + `.dockerignore` (GPU-capable + `OMX_SERVER=1`, read-only `/data` mount ready; Docker image build itself unverified in this session).
 - **Checks:**
-  - [ ] `tests/test_server_mode.py` proves unauth refusal, wrong-key rate limit, cookie flags, `sid`-to-login binding & logout eviction, two concurrent team users over plain HTTP LAN address, `realpath` traversal/symlink refusal, opening a data-folder file, and saving to `OMX_INVESTIGATIONS_DIR`
-  - [ ] Claude Sonnet ticket review PASS
-  - [ ] **Claude Opus Security Audit of S-003 (`Risk: high`) PASS** before building S-004
+  - [x] `tests/test_server_mode.py` proves unauth refusal, concurrent rate limit, min-24-char key, cookie flags, CSRF, `sid`-to-login binding & logout eviction, two concurrent team users over plain HTTP LAN IP, `realpath` traversal/symlink refusal, H1–H4 + COPY-TO regressions, opening a data-folder file, real Save to `OMX_INVESTIGATIONS_DIR`, Data Folder drawer, and `scripts/omxplorer-server` launcher
+  - [x] Claude Sonnet ticket review PASS (round 2)
+  - [x] **Claude Opus Security Audit of S-003 (`Risk: high`) PASS (round 4)**
 
 ### S-004 · Two-Process Share & Publish Links (`/s/{token}`, Revoke, Expiry, Save Copy — `Risk: high`)
-- **Status:** `todo`
+- **Status:** `in_progress`
 - **Goal:** Share any saved investigation with an unguessable live link, and publish from desktop/CLI to the server:
   - **Two-process isolation:** Team server (`MOJOUI_PUBLIC=0`, `OMX_SERVER=1`) spawns and proxies an internal isolated Share worker (`MOJOUI_PUBLIC=1`, `OMX_SHARE_WORKER=1`, `127.0.0.1` only, `sh_*` session IDs) — reusing all reviewed Mojo public-mode limits unchanged and preventing any visitor crash from affecting team sessions.
   - `mojoui/hosts/shares.py`: SQLite registry storing `SHA-256(token)` (256-bit `secrets.token_urlsafe(32)` shown only on creation), immutable snapshot `shares/<id>.omx` (so later saves never mutate published links!), per-share `allowed_paths` manifest, `title`, `created_at`, `expires_at`, `revoked_at`, `open_count`.

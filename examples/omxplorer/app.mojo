@@ -12,6 +12,7 @@ from mojoui.view import (View, Text, Button, FilePicker, TextField, Canvas, Boar
                          BOARD_PLAIN, BOARD_DIM, BOARD_LIFT, BOARD_FOCUS)
 from mojoui.app import App, Event
 from mojoui.json import Json
+from mojoui import libc
 from mojoui.scene import Scene
 from mojoui.canvas import Surface
 from mojoui.text import Font
@@ -949,7 +950,7 @@ struct Main(App):
                 var data_dir = environment("OMX_DATA_DIR")
                 var frame = open_investigation(
                     path, inv, objects, tiles, filter, tab_names, canvas, data_dir, True,
-                    not self.public, self.has_allowed_paths, self.allowed_paths,
+                    (not self.public and not self.has_allowed_paths), self.has_allowed_paths, self.allowed_paths,
                 )
                 self.use_table(frame^)
                 self.doc_path = path
@@ -1185,28 +1186,37 @@ struct Main(App):
         self.public = public
 
     def path_allowed(self, path: String) -> Bool:
-        """When a per-share allowlist is active (`has_allowed_paths`), only canonical paths explicitly listed (or inside a
-        listed folder ending in `/` or inside this visitor's own documents/uploads folders) may be opened."""
+        """When a per-session allowlist is active (`has_allowed_paths`), only canonical realpaths inside the listed paths
+        or folders (or this session's own documents/uploads folders) may be opened; blocks traversal and symlink escapes."""
         if not self.has_allowed_paths:
             return True
         var p = String(path.strip())
         if p == "" or p.find("\x00") >= 0:
             return False
-        # Reject any '..' path segment (allows filenames like a..b.mp4 while blocking traversal)
         if p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0:
             return False
+        var canon = libc.realpath(p)
+        # If the file exists on disk, realpath resolves all symlinks; if missing (e.g. not yet created), fail closed unless under lexical check without symlinks
+        var check = canon if canon != "" else p
         var own = List[String]()
         own.append(self.documents())
         own.append(self.documents().replace("/documents/", "/uploads/"))
         for f in own:
-            if f != "" and p.startswith(String(f.rstrip("/")) + "/"):
-                return True
+            if f != "":
+                var fc = libc.realpath(String(f.rstrip("/")))
+                var fp = (fc + "/") if fc != "" else (String(f.rstrip("/")) + "/")
+                if check.startswith(fp):
+                    return True
         for a in self.allowed_paths:
             if a.endswith("/"):
-                if p.startswith(a):
+                var ac = libc.realpath(String(a.rstrip("/")))
+                var ap = (ac + "/") if ac != "" else a
+                if check.startswith(ap):
                     return True
-            elif p == a:
-                return True
+            else:
+                var ac = libc.realpath(a)
+                if check == (ac if ac != "" else a):
+                    return True
         return False
 
     def open_document(mut self, path: String):
@@ -3518,7 +3528,7 @@ struct Main(App):
 
     def open_recipe(mut self):
         """Open recipe: a saved script, here; its questions (${…}) asked anew, Run runs it on this sheet."""
-        if not visitor_path_ok(self.script.recipe_path, self.documents()):
+        if not visitor_path_ok(self.script.recipe_path, self.documents()) or not self.path_allowed(self.script.recipe_path):
             self.script.said = "On the web copy a recipe opens from your own files only"
             self.version += 1
             return

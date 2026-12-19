@@ -62,7 +62,8 @@ CHECKED, DISABLED, DANGER = 1, 2, 4  # menu item flags (mojoui/menus.mojo)
 # uploaded, no answer carries a server path, sessions are made only for a page load, held to a cap and ended when idle.
 PUBLIC_SETTING = os.environ.get("MOJOUI_PUBLIC", "")  # (1 or 0: anything else stops the server, which won't guess)
 PUBLIC = PUBLIC_SETTING == "1"
-SERVER = os.environ.get("OMX_SERVER") == "1" and not PUBLIC  # team server mode: authenticated multi-user, full limits, GPU enabled
+SERVER_SETTING = os.environ.get("OMX_SERVER", "")  # (1 or 0: anything else stops the server)
+SERVER = SERVER_SETTING == "1" and not PUBLIC  # team server mode: authenticated multi-user, full limits, GPU enabled
 SHARE_WORKER = os.environ.get("OMX_SHARE_WORKER") == "1" and PUBLIC  # isolated public-mode worker behind a team server for /s/{token}
 # A note shown before the app on every new page (a hosted copy says what it is: a sample, on a CPU), from a JSON file:
 # {"title", "body": [paragraphs], "links": [{"label", "href"}], "button"}. Unset: no note. The page shows it once a tab
@@ -73,7 +74,7 @@ AGENT_SOCKET = "" if (PUBLIC or SERVER) else os.environ.get("MOJOUI_AGENT_SOCKET
 # scripts/dev.sh's server (goal 34b M1c): widgets reload when their sources change, source maps are served; only
 # 127.0.0.1 may ask, /dev/reload only with the token. Refused unless the app's build is a debug build (D-678), and never
 # to be set on a deployed host (docs/js.md).
-DEV = os.environ.get("MOJOUI_DEV") == "1" and not PUBLIC
+DEV = os.environ.get("MOJOUI_DEV") == "1" and not PUBLIC and not SERVER
 DEV_TOKEN = os.environ.get("MOJOUI_DEV_TOKEN", "")
 AUDIO_CHUNK = 1920  # bytes of speaker samples (16-bit, 24 kHz: 40 ms) the host hands the page at a time
 AUDIO = not PUBLIC and not SERVER  # the page's microphone and speaker for the app's Microphone and Speaker (goal 72 M5); never in public or multi-user server mode
@@ -1686,6 +1687,64 @@ class Scrub:
         await self.app(scope, receive, buffered)
 
 
+SERVER_BAR_JS = r"""
+// omxplorer Server bar + Data Folder drawer (active only when #mojoui-server-bar is rendered in OMX_SERVER=1 mode)
+(() => {
+  const init = () => {
+    const bar = document.getElementById('mojoui-server-bar');
+    if (!bar || bar.dataset.wired) return;
+    bar.dataset.wired = '1';
+    const drawer = document.getElementById('mojoui-server-drawer');
+    const listEl = document.getElementById('mojoui-server-list');
+    const toggleBtn = document.getElementById('mojoui-server-toggle');
+    const closeBtn = document.getElementById('mojoui-server-close');
+    const getSid = () => (document.getElementById('mojoui-root') || {}).dataset?.sid || '';
+    async function loadFiles() {
+      if (!listEl) return;
+      listEl.textContent = 'Loading…';
+      try {
+        const r = await fetch('/api/data', { credentials: 'same-origin' });
+        if (!r.ok) { listEl.textContent = 'Could not load server files.'; return; }
+        const d = await r.json();
+        listEl.replaceChildren();
+        const addSection = (title, items, scope) => {
+          const h = document.createElement('div');
+          h.className = 'mojoui-srv-head';
+          h.textContent = title;
+          listEl.appendChild(h);
+          if (!items || !items.length) {
+            const e = document.createElement('div'); e.className = 'mojoui-srv-empty'; e.textContent = 'None yet'; listEl.appendChild(e);
+            return;
+          }
+          for (const it of items) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'mojoui-srv-item';
+            b.textContent = it.path;
+            b.addEventListener('click', async () => {
+              const s = getSid(); if (!s) return;
+              const resp = await fetch(`/api/open/${encodeURIComponent(s)}`, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ scope, path: it.path }),
+              });
+              if (resp.ok && drawer) drawer.hidden = true;
+            });
+            listEl.appendChild(b);
+          }
+        };
+        addSection('Investigations (.omx)', d.investigations, 'investigations');
+        addSection('Data Folder', d.data, 'data');
+      } catch { listEl.textContent = 'Could not load server files.'; }
+    }
+    if (toggleBtn && drawer) toggleBtn.addEventListener('click', () => { drawer.hidden = !drawer.hidden; if (!drawer.hidden) loadFiles(); });
+    if (closeBtn && drawer) closeBtn.addEventListener('click', () => { drawer.hidden = true; });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+"""
+
+
 def content_name(name, data):
     """name.js → name.<sha256[:16]>.js: the file's URL changes whenever its bytes do."""
     stem, ext = name.rsplit(".", 1)
@@ -1695,7 +1754,7 @@ def content_name(name, data):
 def host_files():
     """The host's own files, by content hash: {name: (hashed name, bytes, media type)}. mojoui.js is every adapter
     (canvas, board, menus, effects, the page's listeners, widgets) in one script."""
-    js = "\n".join([CANVAS_JS, BOARD_JS, MENU_JS, EFFECTS_JS, PAGE_JS, (STATIC / "mojoui-audio.js").read_text(), (STATIC / "mojoui-notice.js").read_text(), (STATIC / "mojoui-spotlight.js").read_text(),
+    js = "\n".join([CANVAS_JS, BOARD_JS, MENU_JS, EFFECTS_JS, PAGE_JS, SERVER_BAR_JS, (STATIC / "mojoui-audio.js").read_text(), (STATIC / "mojoui-notice.js").read_text(), (STATIC / "mojoui-spotlight.js").read_text(),
                     (STATIC / "mojoui-widgets.js").read_text()]).encode()
     out = {}
     for name, data, media in (("htmx.min.js", (STATIC / "htmx.min.js").read_bytes(), "text/javascript"),
@@ -2649,9 +2708,71 @@ def loopback(host):
         return False
 
 
+def safe_resolve_under(base_dir, rel):
+    """Resolve `rel` strictly inside `base_dir` via os.path.realpath (blocks traversal and symlink escapes)."""
+    if not base_dir or not rel or "\x00" in rel or "\\" in rel:
+        return None
+    rel = rel.strip()
+    if rel.startswith("/") or rel in (".", "..") or "/../" in rel or rel.startswith("../") or rel.endswith("/.."):
+        return None
+    real_base = os.path.realpath(str(base_dir))
+    real_target = os.path.realpath(os.path.join(real_base, rel))
+    try:
+        if os.path.commonpath([real_base, real_target]) != real_base or real_target == real_base:
+            return None
+    except ValueError:
+        return None
+    return Path(real_target)
+
+
+def list_safe_files(base_dir, max_depth=4, max_items=500, only_ext=None):
+    """List files strictly contained under `base_dir` (skipping symlinks that escape realpath). Returns relative paths only."""
+    if not base_dir:
+        return []
+    real_base = os.path.realpath(str(base_dir))
+    if not os.path.isdir(real_base):
+        return []
+    out = []
+    def _kind(name):
+        low = name.lower()
+        if low.endswith(".omx"):
+            return "omx"
+        if low.endswith((".parquet", ".csv", ".tsv", ".jsonl", ".ndjson")):
+            return "table"
+        if low.endswith((".mp4", ".mov", ".mkv", ".webm", ".avi", ".png", ".jpg", ".jpeg", ".webp")):
+            return "media"
+        if low.endswith(".pdf"):
+            return "document"
+        return "file"
+    for root_dir, dirs, files in os.walk(real_base):
+        rel_root = os.path.relpath(root_dir, real_base)
+        depth = 0 if rel_root == "." else rel_root.count(os.sep) + 1
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and depth < max_depth and not os.path.islink(os.path.join(root_dir, d)))
+        for fn in sorted(files):
+            if fn.startswith("."):
+                continue
+            if only_ext and not fn.lower().endswith(only_ext):
+                continue
+            full = os.path.join(root_dir, fn)
+            real_f = os.path.realpath(full)
+            try:
+                if os.path.commonpath([real_base, real_f]) != real_base:
+                    continue
+                st = os.stat(real_f)
+            except (OSError, ValueError):
+                continue
+            rel = fn if rel_root == "." else os.path.join(rel_root, fn).replace(os.sep, "/")
+            out.append({"path": rel, "size": st.st_size, "mtime": int(st.st_mtime), "kind": _kind(fn)})
+            if len(out) >= max_items:
+                return out
+    return out
+
+
 def make_app(module_dir):
     if PUBLIC_SETTING not in ("", "0", "1"):  # (a public copy whose switch reads "true" would otherwise start wide open)
         raise SystemExit(f"mojoui web: MOJOUI_PUBLIC is 1 (the public copy) or 0, not {PUBLIC_SETTING!r}: set one")
+    if SERVER_SETTING not in ("", "0", "1"):
+        raise SystemExit(f"mojoui web: OMX_SERVER is 1 (server mode) or 0, not {SERVER_SETTING!r}: set one")
     if PUBLIC:
         import shutil as _sh
         if not _sh.which("prlimit"):  # (each upload is read in a process held by prlimit: without it, no limits at all)
@@ -2699,9 +2820,39 @@ def make_app(module_dir):
         Meta(name="htmx-config", content='{"disableInheritance": true, "allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false, "defaultSettleDelay": 0}'),
         Script(src=f"/static/{files['htmx.min.js'][0]}"), Script(src=f"/static/{files['mojoui.js'][0]}"),
         Link(rel="stylesheet", href=f"/static/{files['mojoui.css'][0]}"), *head_tags))
+    sessions = OrderedDict()  # sid → Session, oldest first
+    sessions_lock = threading.Lock()
+    making = {}  # public mode: address → sessions being made now (their places are taken already)
+    ended = OrderedDict()  # sid → why the server ended it (a page whose /wait comes back after that is told; the newest 1,000)
+    flights = {}  # public mode: sid → (uploads in flight, the bytes they reserved)
+    limiter = []  # the upload checks' anyio.CapacityLimiter (two at once), made in the event loop on first use
+
+    def _sid_owner(sid):
+        with sessions_lock:
+            s = sessions.get(sid)
+            return getattr(s, "auth_id", "") if s is not None else None
+
+    def _evict_auth(auth_id):
+        if not auth_id:
+            return
+        with sessions_lock:
+            victims = [(k, v) for k, v in sessions.items() if getattr(v, "auth_id", "") == auth_id]
+        for old_sid, old in victims:
+            end_session(old_sid, old, "You signed out. Sign in again to continue.")
+
+    data_dir = Path(os.environ["OMX_DATA_DIR"]).resolve() if os.environ.get("OMX_DATA_DIR") else None
+    inv_dir = None
+    if SERVER:
+        inv_raw = os.environ.get("OMX_INVESTIGATIONS_DIR") or os.environ.get("OMX_DOCUMENTS")
+        if inv_raw:
+            inv_dir = Path(inv_raw).resolve()
+            inv_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
+            inv_dir = (state_root / "omxplorer-server" / "investigations").resolve()
+            inv_dir.mkdir(parents=True, exist_ok=True)
+
     app.add_middleware(SecurityHeaders)
-    if not PUBLIC:  # (another device only with the pairing key, and only under an allowed host name: mojoui/hosts/pairing.py)
-        app.add_middleware(pairing.Pairing)
     if PUBLIC or SERVER:
         app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length) if PUBLIC else (None, lambda: None, length),
                            alive=lambda sid: sid in sessions)
@@ -2715,12 +2866,14 @@ def make_app(module_dir):
         print(f"mojoui web: public mode: no agent link, no dev routes, {MAX_SESSIONS} sessions at most"
               + (f", idle ones end after {IDLE_S / 60:g} min" if IDLE_S else "") + f"; uploads {size_words(upload_limit())} a file, "
               + f"{size_words(visitor_limit())} a visitor", flush=True)
-    sessions = OrderedDict()  # sid → Session, oldest first
-    sessions_lock = threading.Lock()
-    making = {}  # public mode: address → sessions being made now (their places are taken already)
-    ended = OrderedDict()  # sid → why the server ended it (a page whose /wait comes back after that is told; the newest 1,000)
-    flights = {}  # public mode: sid → (uploads in flight, the bytes they reserved)
-    limiter = []  # the upload checks' anyio.CapacityLimiter (two at once), made in the event loop on first use
+    elif SERVER:
+        skey, created_key = pairing.server_key()
+        app.add_middleware(pairing.ServerAuth, key=skey, owner_of=_sid_owner, on_logout=_evict_auth)
+        if created_key:
+            print(f"omxplorer server: generated access key at {pairing.server_key_file()} (mode 0600)", flush=True)
+        print(f"mojoui web: server mode: access-key auth active, {MAX_SESSIONS} sessions max, data={data_dir or 'none'}, investigations={inv_dir}", flush=True)
+    else:  # (local dev: another device only with the pairing key, and only under an allowed host name: mojoui/hosts/pairing.py)
+        app.add_middleware(pairing.Pairing)
 
     def upload_gate(path, length):
         """BodyLimit's gate for /upload and /dropfile (public mode), before a byte is read: a visitor's uploads in flight
@@ -2870,12 +3023,80 @@ def make_app(module_dir):
         return Response(status_code=204)
 
     @app.get("/health")
-    async def health():  # (async: no worker thread, so a flood of blocking requests can't hold it up, round 4)
+    async def health(req):  # (async: no worker thread, so a flood of blocking requests can't hold it up, round 4)
         """Is the server up, and how full (a platform's health check; no page, no session, no paths)."""
         from starlette.responses import JSONResponse
+        if SERVER and not req.scope.get("omx_authenticated"):
+            return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
         with sessions_lock:
             n = len(sessions)
-        return JSONResponse({"ok": True, "sessions": n, "max": MAX_SESSIONS}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({"ok": True, "sessions": n, "max": MAX_SESSIONS, "mode": "server" if SERVER else ("public" if PUBLIC else "local")},
+                            headers={"Cache-Control": "no-store"})
+
+    OPEN_ALLOWED_EXTS = (".omx", ".parquet", ".csv", ".tsv", ".jsonl", ".ndjson", ".mp4", ".mov", ".mkv", ".webm", ".avi", ".png", ".jpg", ".jpeg", ".webp", ".pdf")
+
+    if SERVER:
+        from starlette.routing import Route
+
+        async def api_data(req):
+            from starlette.responses import JSONResponse
+            return JSONResponse({
+                "data": list_safe_files(data_dir) if data_dir else [],
+                "investigations": list_safe_files(inv_dir, only_ext=".omx") if inv_dir else [],
+            }, headers={"Cache-Control": "no-store"})
+
+        async def api_open(req):
+            import anyio
+            from starlette.responses import JSONResponse
+            sid = req.path_params.get("sid", "")
+            try:
+                raw = await req.body()
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                return JSONResponse({"error": "invalid json"}, status_code=400)
+            if not isinstance(body, dict):
+                return JSONResponse({"error": "expected json object"}, status_code=400)
+            scope_kind = body.get("scope", "data")
+            rel = body.get("path", "")
+            if not isinstance(scope_kind, str) or not isinstance(rel, str) or len(rel) > 1024:
+                return JSONResponse({"error": "invalid request"}, status_code=400)
+            try:
+                rel.encode("utf-8")
+            except UnicodeEncodeError:
+                return JSONResponse({"error": "invalid encoding"}, status_code=400)
+            rel = rel.strip()
+            parts = [p for p in rel.split("/") if p]
+            if not parts or any(p.startswith(".") for p in parts):
+                return JSONResponse({"error": "path not allowed"}, status_code=404)
+            base = inv_dir if scope_kind == "investigations" else data_dir
+            resolved = safe_resolve_under(base, rel)
+            if resolved is None or not resolved.is_file():
+                return JSONResponse({"error": "path not allowed or not found"}, status_code=404)
+            if not resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
+                return JSONResponse({"error": "file type not allowed"}, status_code=400)
+            if not hasattr(mod, "open_path"):
+                return JSONResponse({"error": "app does not support open_path"}, status_code=501)
+
+            def _do_open():
+                s = sessions.get(sid)
+                if s is None:
+                    return False
+                with s.lock:
+                    if s.closed:
+                        return False
+                    mod.open_path(s.handle, str(resolved))
+                    s.nodes = json.loads(mod.view(s.handle))
+                    s.pending = merge(s.pending, {"rebuild": True})
+                    note(sid, s)
+                    return True
+
+            ok = await anyio.to_thread.run_sync(_do_open)
+            if not ok:
+                return JSONResponse({"error": "session not found"}, status_code=404)
+            return JSONResponse({"ok": True, "scope": scope_kind, "path": rel}, headers={"Cache-Control": "no-store"})
+
+        app.router.routes.insert(0, Route("/api/open/{sid}", api_open, methods=["POST"]))
+        app.router.routes.insert(0, Route("/api/data", api_data, methods=["GET"]))
 
     clock = threading.Condition()
     due = {}  # sid → (monotonic time its effects are due, its Session)
@@ -3287,10 +3508,29 @@ def make_app(module_dir):
         try:
             s = Session(mod, shared=bool(loads))
             s.client = addr
+            s.auth_id = req.scope.get("omx_auth_id", "") if SERVER else ""
             s.origin = page_origin(req.url.scheme, req.url.netloc, h)
-            if hasattr(mod, "hosted"):  # (where this tab's documents go: its own folder in public mode, as the app likes else)
+            if hasattr(mod, "hosted"):  # (where this tab's documents go: its own folder in public mode, inv_dir in server mode, as the app likes else)
+                docs_folder = str(file_folder(sid, "documents")) if PUBLIC else (str(inv_dir) if (SERVER and inv_dir) else "")
                 with s.lock:
-                    mod.hosted(s.handle, str(file_folder(sid, "documents")) if PUBLIC else "", PUBLIC)
+                    mod.hosted(s.handle, docs_folder, PUBLIC)
+                    if SERVER and hasattr(mod, "set_allowed_paths"):
+                        # Confine team sessions strictly to OMX_DATA_DIR, OMX_INVESTIGATIONS_DIR, and this tab's own uploads
+                        roots_allow = []
+                        if data_dir:
+                            roots_allow.append(os.path.realpath(str(data_dir)).rstrip("/") + "/")
+                        if inv_dir:
+                            roots_allow.append(os.path.realpath(str(inv_dir)).rstrip("/") + "/")
+                        roots_allow.append(os.path.realpath(str(file_folder(sid, "uploads"))).rstrip("/") + "/")
+                        mod.set_allowed_paths(s.handle, json.dumps(roots_allow))
+                    if SERVER and hasattr(mod, "open_path"):
+                        req_open = req.query_params.get("open", "").strip()
+                        req_scope = req.query_params.get("scope", "data").strip()
+                        if req_open and len(req_open) <= 1024 and not any(p.startswith(".") for p in req_open.split("/") if p):
+                            base = inv_dir if req_scope == "investigations" else data_dir
+                            resolved = safe_resolve_under(base, req_open)
+                            if resolved is not None and resolved.is_file() and resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
+                                mod.open_path(s.handle, str(resolved))
                     s.nodes = json.loads(mod.view(s.handle))  # (the first screen as the app has it now: a public Start screen differs)
         except BaseException:
             with sessions_lock:
@@ -3324,7 +3564,35 @@ def make_app(module_dir):
             if "app-logo" in ICONS:  # (the app's mark as the tab's icon)
                 from urllib.parse import quote
                 icon = (Link(rel="icon", type="image/svg+xml", href="data:image/svg+xml," + quote(ICONS["app-logo"])),)
-            return (Title(mod.title(s.handle)), *icon, *root(s, sid), cmds_mark(s), *skin(s), *notice_tags(),
+            srv_bar = ()
+            if SERVER:
+                srv_css = Style(
+                    "#mojoui-server-bar{position:fixed;right:12px;bottom:10px;z-index:9900;display:flex;gap:6px;align-items:center;"
+                    "background:rgba(24,24,28,.92);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:4px 8px;font:12px/1.3 system-ui,sans-serif;color:#f4f4f5}"
+                    "#mojoui-server-bar button{background:#27272c;color:#f4f4f5;border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px}"
+                    "#mojoui-server-bar button:hover{background:#34343b}"
+                    "#mojoui-server-drawer{position:fixed;right:12px;bottom:48px;z-index:9901;width:min(360px,90vw);max-height:65vh;overflow:auto;"
+                    "background:#18181c;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px;color:#f4f4f5;box-shadow:0 12px 32px rgba(0,0,0,.45);font:13px/1.4 system-ui,sans-serif}"
+                    ".mojoui-srv-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}"
+                    ".mojoui-srv-head{margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#a1a1aa}"
+                    ".mojoui-srv-item{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e4e4e7;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px}"
+                    ".mojoui-srv-item:hover{background:rgba(245,158,11,.16);color:#fef3c7}"
+                    ".mojoui-srv-empty{color:#71717a;font-size:12px;padding:3px 7px}"
+                )
+                srv_bar = (
+                    srv_css,
+                    Div(
+                        Button("Data Folder", type="button", id="mojoui-server-toggle"),
+                        Form(Button("Sign out", type="submit"), method="post", action="/logout", style="display:inline;margin:0"),
+                        id="mojoui-server-bar",
+                    ),
+                    Div(
+                        Div(Span("Server Data"), Button("×", type="button", id="mojoui-server-close"), cls="mojoui-srv-top"),
+                        Div(id="mojoui-server-list"),
+                        id="mojoui-server-drawer", hidden=True,
+                    ),
+                )
+            return (Title(mod.title(s.handle)), *icon, *root(s, sid), cmds_mark(s), *skin(s), *notice_tags(), *srv_bar,
                     *(dev_state["tags"] if DEV else ()))
 
     def skin(s, oob=False):
@@ -3655,7 +3923,7 @@ def make_app(module_dir):
             source = s.nodes[n]
             s.last_active = time.monotonic()
             s.touched = True
-            if PUBLIC and second != 0 and takes_path(source):  # (a picker's, saver's or drop's path: only the host makes it; any second
+            if (PUBLIC or SERVER) and second != 0 and takes_path(source):  # (a picker's, saver's or drop's path: only the host makes it; any second
                 # but 0 reaches its second message: 2, Escape for a field, is a picker's pick too)
                 print("REFUSED: a path for a file control sent as text", flush=True)
                 return ""
@@ -4483,6 +4751,8 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "127.0.0.1")  # (a container listens on 0.0.0.0: HOST)
     if PUBLIC_SETTING not in ("", "0", "1"):
         raise SystemExit(f"mojoui web: MOJOUI_PUBLIC is 1 (the public copy) or 0, not {PUBLIC_SETTING!r}: set one")
+    if SERVER_SETTING not in ("", "0", "1"):
+        raise SystemExit(f"mojoui web: OMX_SERVER is 1 (server mode) or 0, not {SERVER_SETTING!r}: set one")
     if not PUBLIC and not SERVER and not loopback(host):  # (beyond this machine only with the public copy's or server's rules: goal 62 round 3)
         raise SystemExit(f"mojoui web: HOST={host} would serve this app beyond this machine without the public copy's rules: "
                          "set MOJOUI_PUBLIC=1 (scripts/web-start does), OMX_SERVER=1, or HOST=127.0.0.1")

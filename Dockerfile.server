@@ -1,0 +1,70 @@
+# omxplorer Server container (S-003): runs omxplorer next to a team's data folder (/data, mounted read-only)
+# with optional NVIDIA GPU acceleration (nvidia:sm_80 by default; override MOJO_TARGET_ACCELERATOR for T4=sm_75, L4=sm_89, 3090=sm_86).
+# State (access key, saved investigations, shares SQLite DB) lives in /state (writable volume).
+#
+# Build:
+#   docker build -f Dockerfile.server -t omxplorer-server .
+# Run (CPU or --gpus all):
+#   docker run --rm -p 8080:8080 -v /path/to/data:/data:ro -v omx-state:/state omxplorer-server
+
+FROM ghcr.io/prefix-dev/pixi:0.80.0 AS build
+WORKDIR /app
+ARG MOJO_TARGET_CPU=x86-64-v3
+ARG MOJO_TARGET_ACCELERATOR=nvidia:sm_80
+ENV MOJO_TARGET_CPU=${MOJO_TARGET_CPU} MOJO_TARGET_ACCELERATOR=${MOJO_TARGET_ACCELERATOR}
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY pixi.toml pixi.lock ./
+RUN pixi install --locked -e default
+COPY . .
+RUN pixi run bash scripts/build.sh omxplorer web \
+    && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate
+
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin omx
+
+COPY --from=build /app/.pixi/envs/default /app/.pixi/envs/default
+RUN cd /app/.pixi/envs/default && rm -rf include share/doc share/man share/info \
+        lib/python3*/site-packages/polars* lib/python3*/site-packages/_polars* lib/python3*/site-packages/duckdb* lib/python3*/site-packages/_duckdb* \
+    && find lib -name '*.a' -delete
+COPY --from=build /app/mojoui/hosts /app/mojoui/hosts
+COPY --from=build /app/mojoui/pack_pdf.py /app/mojoui/pack_pdf.py
+COPY --from=build /app/scripts/omxplorer-server /app/scripts/omxplorer-server
+COPY --from=build /app/build/omxplorer/web /app/build/omxplorer/web
+COPY --from=build /app/build/codecs /app/build/codecs
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/ms-playwright
+RUN /app/.pixi/envs/default/bin/python -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /data /state /tmp/omxcode /tmp/home \
+    && chown -R omx /state /tmp/omxcode /tmp/home \
+    && chmod -R a-w /app
+
+WORKDIR /app
+USER 10001
+# Deployment notes:
+#   - Set MOJOUI_EXTRA_HOSTS=server.example.com for your public/LAN hostname (Host header allowlist is enforced).
+#   - Behind a TLS reverse proxy (nginx/Caddy/HF Spaces), set MOJOUI_BEHIND_PROXY=1 so cookies get Secure and
+#     rate-limiting uses X-Real-IP. NEVER set MOJOUI_BEHIND_PROXY=1 on a directly reachable port!
+#   - Pass OMX_ACCESS_KEY (>= 24 chars) or mount /state so the auto-generated 0600 key persists.
+ENV OMX_SERVER=1 \
+    MOJOUI_PUBLIC=0 \
+    OMX_DATA_DIR=/data \
+    OMX_STATE_DIR=/state \
+    OMX_INVESTIGATIONS_DIR=/state/investigations \
+    OMX_DOCUMENTS=/state/investigations \
+    HOST=0.0.0.0 \
+    PORT=8080 \
+    HOME=/tmp/home \
+    OMXCODE_UPLOADS=/tmp/omxcode/uploads \
+    OMX_CONFIG=/tmp/omxcode/config \
+    MOJOUI_PYTHON=/app/.pixi/envs/default/bin/python \
+    PATH=/app/.pixi/envs/default/bin:/usr/local/bin:/usr/bin:/bin \
+    PYTHONDONTWRITEBYTECODE=1
+
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+    CMD ["/app/.pixi/envs/default/bin/python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '8080'), timeout=4)"]
+CMD ["/app/scripts/omxplorer-server", "--data", "/data", "--state", "/state", "--port", "8080"]

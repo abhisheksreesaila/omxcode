@@ -96,7 +96,7 @@ def read_recent(app: String) -> List[String]:
     """The files opened last (newest first). On the public web copy (MOJOUI_PUBLIC=1) none: each visitor's own list lives
     only in its session (goal 62: a second visitor saw the first's files, with their server paths)."""
     var out = List[String]()
-    if environment("MOJOUI_PUBLIC") == "1":
+    if environment("MOJOUI_PUBLIC") == "1" or environment("OMX_SERVER") == "1":
         return out^
     try:
         with open(config_dir(app) + "/recent.txt", "r") as f:
@@ -117,7 +117,7 @@ def remember(app: String, path: String, mut recent: List[String]):
         if p != path and len(out) < 10:
             out.append(p)
     recent = out^
-    if environment("MOJOUI_PUBLIC") == "1":  # (the public copy: the list stays in this session, never on disk)
+    if environment("MOJOUI_PUBLIC") == "1" or environment("OMX_SERVER") == "1":  # (public & server: list stays in this session, never shared on disk)
         return
     try:
         make_dir(config_dir(app))
@@ -131,7 +131,7 @@ def remember(app: String, path: String, mut recent: List[String]):
 def read_setting(app: String, key: String, fallback: String = "") -> String:
     """One value from <config>/settings.txt ("skin=dark"), or the fallback. The public web copy keeps none on disk (a
     visitor's choices stay in its session: one visitor's Light opened the next one's Start screen, goal 62's review)."""
-    if environment("MOJOUI_PUBLIC") == "1":
+    if environment("MOJOUI_PUBLIC") == "1" or environment("OMX_SERVER") == "1":
         return fallback
     try:
         with open(config_dir(app) + "/settings.txt", "r") as f:
@@ -145,8 +145,8 @@ def read_setting(app: String, key: String, fallback: String = "") -> String:
 
 
 def write_setting(app: String, key: String, value: String):
-    """Sets one value in <config>/settings.txt, keeping the others (never on the public web copy)."""
-    if environment("MOJOUI_PUBLIC") == "1":
+    """Sets one value in <config>/settings.txt, keeping the others (never on the public copy or multi-user server)."""
+    if environment("MOJOUI_PUBLIC") == "1" or environment("OMX_SERVER") == "1":
         return
     var lines = List[String]()
     var found = False

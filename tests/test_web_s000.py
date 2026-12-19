@@ -86,7 +86,9 @@ def test_server_mode_keeps_two_concurrent_sessions():
     """In OMX_SERVER=1 mode, opening a second tab must NOT evict the first tab."""
     mod_dir = ROOT / "build" / "hello" / "web"
     assert (mod_dir / "mojoui_app.so").exists(), f"missing {mod_dir / 'mojoui_app.so'}"
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", MOJOUI_PUBLIC="0", OMX_SERVER="1", HOST="127.0.0.1")
+    access_key = "test-server-key-s000-0123456789"
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", MOJOUI_PUBLIC="0", OMX_SERVER="1",
+               OMX_ACCESS_KEY=access_key, HOST="127.0.0.1")
     import socket
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -96,8 +98,7 @@ def test_server_mode_keeps_two_concurrent_sessions():
         env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     try:
-        # Wait for /health
-        import time
+        import time, http.cookiejar, urllib.parse
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             try:
@@ -109,13 +110,24 @@ def test_server_mode_keeps_two_concurrent_sessions():
         else:
             raise AssertionError("server did not become healthy")
 
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        login_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/login",
+            data=urllib.parse.urlencode({"key": access_key}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Origin": f"http://127.0.0.1:{port}"},
+            method="POST",
+        )
+        with opener.open(login_req, timeout=5) as resp:
+            assert resp.status == 200
+
         import re
         def open_tab():
             req = urllib.request.Request(
                 f"http://127.0.0.1:{port}/",
                 headers={"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"},
             )
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with opener.open(req, timeout=5) as resp:
                 body = resp.read().decode("utf-8", "replace")
             m = re.search(r'data-sid="([0-9a-f]+)"', body)
             assert m, f"no data-sid in response: {body[:400]}"
@@ -124,13 +136,16 @@ def test_server_mode_keeps_two_concurrent_sessions():
         sid1 = open_tab()
         sid2 = open_tab()
         assert sid1 != sid2
-        # Check /health shows 2 active sessions (first was NOT evicted!)
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
+        with opener.open(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
             health = json.loads(resp.read().decode())
         assert health["sessions"] == 2, f"expected 2 concurrent sessions, got {health}"
-        # Verify sid1 is still alive via /pending/{sid1}
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/pending/{sid1}", data=b"", method="POST")
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/pending/{sid1}",
+            data=b"",
+            headers={"Origin": f"http://127.0.0.1:{port}"},
+            method="POST",
+        )
+        with opener.open(req, timeout=5) as resp:
             txt = resp.read().decode()
         assert "gone" not in txt.lower(), f"sid1 was evicted: {txt}"
     finally:

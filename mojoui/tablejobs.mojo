@@ -33,6 +33,7 @@ from mojoui.theme import Palette
 from mojoui.timeseries import TimeSeries
 from mojoui.trackcard import is_track, series_from_sheet
 from mojoui.script import run_script, strip_comments
+from mojoui.sqlname import read_only_sql_refusal
 from mojoui.videoscript import VideoFunctions, VIDEO_FUNCTIONS, applied_marks
 from mojoui.models import ModelFunctions, box_models
 from mojoui.player import Mark
@@ -605,14 +606,16 @@ def capped_sql(text: String, cap: Int) -> String:
     return "SELECT * FROM (\n" + t + "\n) AS answer LIMIT " + String(cap + 1)
 
 
+def server_sql_refusal(text: String) -> String:
+    """In OMX_SERVER=1 mode, require read-only SELECT / WITH at the statement boundary."""
+    return read_only_sql_refusal(text)
+
+
 def public_refusal(text: String) -> String:
-    """Why the public copy won't run this question ("" when it will): one SELECT at a time, so every answer is capped
-    while it's built and every part of it is held to the engine's budgets. No WITH, anywhere (it builds its whole answer
-    first); no UNION, INTERSECT or EXCEPT (the engine builds each side whole, with no stop between: goal 62's round-3
-    review); no script statements (they run outside the question's budgets). Words in quotes or comments don't count,
-    and parentheses in front don't hide what follows ("(WITH …)" is a WITH)."""
+    """Why the public copy (or server mode) won't run this question ("" when it will): one SELECT at a time on the
+    public copy; read-only SELECT/WITH (no COPY/file-write statements) in OMX_SERVER=1 mode."""
     if environment("MOJOUI_PUBLIC") != "1":
-        return ""
+        return server_sql_refusal(text)
     var words = sql_words(text)
     for w in words:
         if w == "WITH":

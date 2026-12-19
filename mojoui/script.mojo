@@ -20,6 +20,7 @@
 
 from std.time import perf_counter_ns
 from omxcore import Catalog, Table, SharedTable, sql
+from mojoui.sqlname import read_only_sql_refusal
 
 comptime STMT_SQL = 0
 comptime STMT_FN = 1
@@ -297,6 +298,9 @@ def run_script[F: ScriptFunctions](text: String, mut catalog: Catalog, mut funct
                     raise Error("no function " + st.fn_name)
                 t = functions.call(st.fn_name, st.args, catalog)
             else:
+                var refused = read_only_sql_refusal(st.text)
+                if refused != "":
+                    raise Error(refused)
                 var answer = sql(catalog, st.text)
                 t = answer.take_table()
             var rows = t.rows()

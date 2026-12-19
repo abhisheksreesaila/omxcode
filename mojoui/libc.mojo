@@ -545,3 +545,25 @@ def exe_dir() -> String:
     var p = exe_path()
     var cut = p.rfind("/")
     return String(p[byte=:cut]) if cut > 0 else String(".")
+
+
+def realpath(path: String) -> String:
+    """Canonical path via POSIX realpath(path, buf); returns "" if missing or unresolvable."""
+    var f = _sym("realpath")
+    if f == 0 or path == "":
+        return ""
+    var buf = List[UInt8](length=4096, fill=0)
+    var p = path
+    var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=f)
+    var res = Pointer(to=raw).unsafe_bitcast[def(Int, Int) thin abi("C") -> Int]()[](
+        Int(p.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())
+    )
+    _ = p.byte_length()
+    if res == 0:
+        _ = len(buf)
+        return ""
+    var n = 0
+    while n < 4096 and buf[n] != 0:
+        n += 1
+    buf.resize(n, 0)
+    return String(unsafe_from_utf8=buf)
