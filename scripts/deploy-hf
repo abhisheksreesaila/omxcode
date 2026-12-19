@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Deploy omxplorer GPU to a Hugging Face Docker Space (NVIDIA L4 by default, sleep-on-idle enabled).
+# Requires HF_TOKEN (with write access) in the environment — never pass tokens on the CLI or store them in git.
+#
+# Usage:
+#   HF_TOKEN=... scripts/deploy-hf <hf-owner>/<space-name> [--hardware l4x1|t4-small] [--sleep 300] [--private]
+#
+# Note: The 818 MB robot starter is uploaded cleanly via Hugging Face's Xet/LFS chunked uploader
+# (huggingface_hub.upload_folder), so no raw git push size limits are hit.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ $# -lt 1 ]; then
+  echo "Usage: HF_TOKEN=... scripts/deploy-hf <owner>/<space-name> [--hardware l4x1|t4-small] [--sleep 300] [--private]" >&2
+  exit 2
+fi
+
+REPO_ID="$1"
+shift
+HARDWARE="l4x1"
+SLEEP_S="300"
+PRIVATE="0"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hardware) HARDWARE="$2"; shift 2 ;;
+    --sleep) SLEEP_S="$2"; shift 2 ;;
+    --private) PRIVATE="1"; shift ;;
+    *) echo "Unknown flag: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [ -z "${HF_TOKEN:-}" ]; then
+  echo "deploy-hf: HF_TOKEN environment variable is required" >&2
+  exit 2
+fi
+
+STAGE_DIR="build/deploy/hf"
+scripts/stage-hf "$STAGE_DIR"
+
+# If deploying to T4, patch MOJO_TARGET_ACCELERATOR to nvidia:sm_75 in the staged Dockerfile
+if [[ "$HARDWARE" == t4* ]]; then
+  sed -i 's/MOJO_TARGET_ACCELERATOR=nvidia:sm_89/MOJO_TARGET_ACCELERATOR=nvidia:sm_75/' "$STAGE_DIR/Dockerfile"
+fi
+
+exec uvx --from "huggingface_hub>=0.28" python - "$REPO_ID" "$STAGE_DIR" "$HARDWARE" "$SLEEP_S" "$PRIVATE" <<'PY'
+import os, sys
+from huggingface_hub import HfApi
+
+repo_id, stage_dir, hardware, sleep_s, private_flag = sys.argv[1:6]
+api = HfApi(token=os.environ["HF_TOKEN"])
+who = api.whoami()
+print(f"Authenticated as: {who.get('name', 'unknown')}", flush=True)
+
+api.create_repo(
+    repo_id=repo_id,
+    repo_type="space",
+    space_sdk="docker",
+    space_hardware=hardware,
+    space_sleep_time=int(sleep_s),
+    private=(private_flag == "1"),
+    exist_ok=True,
+)
+# Ensure hardware + sleep-on-idle are configured even if the Space already existed
+api.request_space_hardware(repo_id=repo_id, hardware=hardware, sleep_time=int(sleep_s))
+
+print(f"Uploading {stage_dir} to https://huggingface.co/spaces/{repo_id} (hardware={hardware}, sleep={sleep_s}s)...", flush=True)
+api.upload_folder(
+    folder_path=stage_dir,
+    repo_id=repo_id,
+    repo_type="space",
+    commit_message="Deploy omxplorer GPU Space (Mojo + WebSocket H.264 NVENC/WebCodecs)",
+)
+print(f"Done! Live Space: https://huggingface.co/spaces/{repo_id}", flush=True)
+PY
