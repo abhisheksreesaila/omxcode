@@ -8,7 +8,7 @@ from app import Main
 from mojoui.shared import shared_loads
 from mojoui import webaudio
 from mojoui import webcamera
-from mojoui.hosts.web import web_init_shared, web_new, web_title, web_view, web_event, web_image, web_rows, web_close, web_draw, web_gesture, web_frame, web_theme, web_theme_key, web_key, web_cancel, web_describe, web_resize, web_appearance, web_logo, web_poll, web_wake_in, web_jobs, web_wake_fd, web_widget_event, web_reply, web_commands, web_assets, web_set_widget, web_spot, web_rects, web_hosted, web_take_download, web_asks, web_answer
+from mojoui.hosts.web import web_init_shared, web_new, web_title, web_view, web_event, web_image, web_rows, web_close, web_draw, web_gesture, web_frame, web_theme, web_theme_key, web_key, web_cancel, web_describe, web_resize, web_appearance, web_logo, web_poll, web_wake_in, web_jobs, web_wake_fd, web_widget_event, web_reply, web_commands, web_assets, web_set_widget, web_spot, web_rects, web_hosted, web_open_document, web_set_allowed_paths, web_take_download, web_asks, web_answer
 
 
 @export
@@ -46,6 +46,8 @@ def PyInit_mojoui_app() abi("C") -> PythonObject:
         m.def_function[assets]("web_assets", docstring="App.web_assets(): the bundles the page loads, as a JSON list.")
         m.def_function[wake_in]("wake_in", docstring="Microseconds until poll() has something to do (-1: nothing until the next event).")
         m.def_function[hosted]("hosted", docstring="App.hosted (handle, documents folder, public): where this tab's documents go, and whether the app is on the public internet.")
+        m.def_function[open_path]("open_path", docstring="App.open_document (handle, path): open a document or data file in this session before the first view.")
+        m.def_function[set_allowed_paths]("set_allowed_paths", docstring="App.set_allowed_paths (handle, paths_json): restrict external paths this session may open.")
         m.def_function[asks]("asks", docstring="(goal 84) The system asks the app made since the last call, as JSON [{kind, title, path}].")
         m.def_function[answer]("answer", docstring="(goal 89) A system ask answered by the page (msg, text, number): a locate's fix; returns what changed as JSON.")
         m.def_function[take_download]("take_download", docstring="App.take_download: a file or folder the app made for the person to keep ('' for none).")
@@ -196,6 +198,16 @@ def assets() raises -> PythonObject:
 
 def hosted(handle: PythonObject, documents: PythonObject, public: PythonObject) raises -> PythonObject:
     web_hosted[Main](Int(py=handle), String(py=documents), Int(py=public) != 0)
+    return PythonObject(None)
+
+
+def open_path(handle: PythonObject, path: PythonObject) raises -> PythonObject:
+    web_open_document[Main](Int(py=handle), String(py=path))
+    return PythonObject(None)
+
+
+def set_allowed_paths(handle: PythonObject, paths_json: PythonObject) raises -> PythonObject:
+    web_set_allowed_paths[Main](Int(py=handle), String(py=paths_json))
     return PythonObject(None)
 
 

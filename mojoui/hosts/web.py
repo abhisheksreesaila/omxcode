@@ -62,22 +62,24 @@ CHECKED, DISABLED, DANGER = 1, 2, 4  # menu item flags (mojoui/menus.mojo)
 # uploaded, no answer carries a server path, sessions are made only for a page load, held to a cap and ended when idle.
 PUBLIC_SETTING = os.environ.get("MOJOUI_PUBLIC", "")  # (1 or 0: anything else stops the server, which won't guess)
 PUBLIC = PUBLIC_SETTING == "1"
+SERVER = os.environ.get("OMX_SERVER") == "1" and not PUBLIC  # team server mode: authenticated multi-user, full limits, GPU enabled
+SHARE_WORKER = os.environ.get("OMX_SHARE_WORKER") == "1" and PUBLIC  # isolated public-mode worker behind a team server for /s/{token}
 # A note shown before the app on every new page (a hosted copy says what it is: a sample, on a CPU), from a JSON file:
 # {"title", "body": [paragraphs], "links": [{"label", "href"}], "button"}. Unset: no note. The page shows it once a tab
 # session (sessionStorage), as a modal dialog over the app; the app runs behind it meanwhile.
 NOTICE_FILE = os.environ.get("MOJOUI_NOTICE", "")
 NOTICE = json.loads(Path(NOTICE_FILE).read_text()) if NOTICE_FILE else None
-AGENT_SOCKET = "" if PUBLIC else os.environ.get("MOJOUI_AGENT_SOCKET", "")  # an agent host may attach here (docs/agent.md: the agent link)
+AGENT_SOCKET = "" if (PUBLIC or SERVER) else os.environ.get("MOJOUI_AGENT_SOCKET", "")  # an agent host may attach here (docs/agent.md: the agent link)
 # scripts/dev.sh's server (goal 34b M1c): widgets reload when their sources change, source maps are served; only
 # 127.0.0.1 may ask, /dev/reload only with the token. Refused unless the app's build is a debug build (D-678), and never
 # to be set on a deployed host (docs/js.md).
 DEV = os.environ.get("MOJOUI_DEV") == "1" and not PUBLIC
 DEV_TOKEN = os.environ.get("MOJOUI_DEV_TOKEN", "")
 AUDIO_CHUNK = 1920  # bytes of speaker samples (16-bit, 24 kHz: 40 ms) the host hands the page at a time
-AUDIO = not PUBLIC # the page's microphone and speaker for the app's Microphone and Speaker (goal 72 M5); never in the public copy
+AUDIO = not PUBLIC and not SERVER  # the page's microphone and speaker for the app's Microphone and Speaker (goal 72 M5); never in public or multi-user server mode
 EVENT_DELAY = float(os.environ.get("MOJOUI_EVENT_DELAY_MS", "0")) / 1000  # checks only: answers events this much later
 WAIT_S = float(os.environ.get("MOJOUI_WAIT_S", "0"))  # how long /wait holds with nothing to say (0: as long as the tab lives)
-PUSH = os.environ.get("MOJOUI_PUSH", "1" if PUBLIC else "0") == "1"  # (local apps keep pulling at the display's rate)
+PUSH = os.environ.get("MOJOUI_PUSH", "1" if (PUBLIC or SERVER) else "0") == "1"  # (local apps keep pulling at the display's rate; public/server push)
 PUSH_HZ = float(os.environ.get("MOJOUI_PUSH_HZ", "30"))  # how often /push paints its playing canvases (new pictures only are sent)
 PUSH_MAX_S = float(os.environ.get("MOJOUI_PUSH_MAX_S", "240"))  # a push stream's longest life (a platform's request limit)
 JPEG_QUALITY = 85
@@ -715,8 +717,9 @@ PAGE_JS = r"""
   // A page loaded that way drops ?boot=1 from its address.
   document.addEventListener('DOMContentLoaded', () => {
     const root = document.getElementById('mojoui-root');
-    if (root && root.dataset.boot === '1') location.replace('/?boot=1' + location.hash);
-    else if (/[?&]boot=1/.test(location.search)) history.replaceState(null, '', '/' + location.hash);
+    const base = location.pathname || '/';
+    if (root && root.dataset.boot === '1') location.replace(base + '?boot=1' + location.hash);
+    else if (/[?&]boot=1/.test(location.search)) history.replaceState(null, '', base + location.hash);
   });
   // A page that goes away (closed, reloaded, left) ends its session at once, so a reload doesn't hold two (public mode
   // counts them against its cap). A page brought back from the back-forward cache then finds it gone and says so.
@@ -2699,15 +2702,16 @@ def make_app(module_dir):
     app.add_middleware(SecurityHeaders)
     if not PUBLIC:  # (another device only with the pairing key, and only under an allowed host name: mojoui/hosts/pairing.py)
         app.add_middleware(pairing.Pairing)
+    if PUBLIC or SERVER:
+        app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length) if PUBLIC else (None, lambda: None, length),
+                           alive=lambda sid: sid in sessions)
+        app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions)
     if PUBLIC:
         roots = [Path(module_dir).resolve(), Path(__file__).resolve().parents[2], Path.home(), uploads_base().parent]
         for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG"):
             if os.environ.get(name):
                 roots += [Path(os.environ[name]), Path(os.environ[name]).resolve()]
         app.add_middleware(Scrub, roots=roots)
-        app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length),
-                           alive=lambda sid: sid in sessions)
-        app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions)
         print(f"mojoui web: public mode: no agent link, no dev routes, {MAX_SESSIONS} sessions at most"
               + (f", idle ones end after {IDLE_S / 60:g} min" if IDLE_S else "") + f"; uploads {size_words(upload_limit())} a file, "
               + f"{size_words(visitor_limit())} a visitor", flush=True)
@@ -2786,9 +2790,9 @@ def make_app(module_dir):
                        Form(Button(NOTICE.get("button", "Continue"), type="submit", cls="mojoui-notice-go", autofocus=True), method="dialog"),
                        id="mojoui-notice", cls="mojoui-notice", aria_labelledby="mojoui-notice-title"),)
 
-    def busy_page(words):
+    def busy_page(words, retry_href="/"):
         return (Title("Busy"), Main(Div(H2("Busy right now", cls="text headline"), P(words, cls="text"),
-                                        A("Try again", href="/", cls="button prominent"), cls="mojoui-busy-page"), id="mojoui-root"))
+                                        A("Try again", href=retry_href, cls="button prominent"), cls="mojoui-busy-page"), id="mojoui-root"))
 
     def admit(addr):
         """Public mode, under sessions_lock: why a new session from `addr` can't be made now ("": it can, its place is
@@ -3299,11 +3303,11 @@ def make_app(module_dir):
             made()
             sessions[sid] = s
             if not PUBLIC:
-                keep = 1 if audio else MAX_SESSIONS  # (D-7277: an app with sound has one microphone, one speaker and one model per process)
+                keep = 1 if (audio and not SERVER) else MAX_SESSIONS  # (D-7277: an app with sound has one microphone, one speaker and one model per process; SERVER is multi-user)
                 gone += list(sessions.items())[:max(0, len(sessions) - keep)]  # (local: the oldest tab gives way)
         for old_sid, old in gone:
             end_session(old_sid, old, "Another page opened this app, so this one stopped: the microphone, the speaker and the model "
-                        "belong to one page at a time. Reload this page to take them back." if audio and not PUBLIC
+                        "belong to one page at a time. Reload this page to take them back." if (audio and not PUBLIC and not SERVER)
                         else "This page was closed to make room. Reload it to start again.")
         # The whole first page under the session's lock: once note() hands the tab to the clock thread, its effects'
         # replies can change the screen at any moment, and a page rendered meanwhile was torn (a deep link's Route
@@ -4479,9 +4483,9 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "127.0.0.1")  # (a container listens on 0.0.0.0: HOST)
     if PUBLIC_SETTING not in ("", "0", "1"):
         raise SystemExit(f"mojoui web: MOJOUI_PUBLIC is 1 (the public copy) or 0, not {PUBLIC_SETTING!r}: set one")
-    if not PUBLIC and not loopback(host):  # (beyond this machine only with the public copy's rules: goal 62 round 3)
+    if not PUBLIC and not SERVER and not loopback(host):  # (beyond this machine only with the public copy's or server's rules: goal 62 round 3)
         raise SystemExit(f"mojoui web: HOST={host} would serve this app beyond this machine without the public copy's rules: "
-                         "set MOJOUI_PUBLIC=1 (scripts/web-start does), or HOST=127.0.0.1")
+                         "set MOJOUI_PUBLIC=1 (scripts/web-start does), OMX_SERVER=1, or HOST=127.0.0.1")
     import uvicorn
 
     print(f"mojoui web: http://{host}:{port}/", flush=True)

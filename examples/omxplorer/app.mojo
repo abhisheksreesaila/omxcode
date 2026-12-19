@@ -11,6 +11,7 @@ from mojoui.view import (View, Text, Button, FilePicker, TextField, Canvas, Boar
                          BETWEEN, STRETCH, CARD, CARD_WARN, CARD_GOOD, TONE_ACCENT, TONE_GOOD, TONE_WARN, TONE_STRONG, NO_MSG, TOOL, TOOL_INLINE, ICON_ONLY,
                          BOARD_PLAIN, BOARD_DIM, BOARD_LIFT, BOARD_FOCUS)
 from mojoui.app import App, Event
+from mojoui.json import Json
 from mojoui.scene import Scene
 from mojoui.canvas import Surface
 from mojoui.text import Font
@@ -559,6 +560,8 @@ struct Main(App):
     var docs_dir: String  # where documents go ("": OMX_DOCUMENTS or ~/Documents/omxplorer); the web host's per-visitor folder (App.hosted)
     var public: Bool  # on the public internet (App.hosted): files the person keeps are handed over as downloads
     var handover: String  # a file or folder made for the person to keep, until the host takes it (App.take_download)
+    var has_allowed_paths: Bool  # per-session path allowlist active (e.g. a share link visitor)
+    var allowed_paths: List[String]  # canonical paths (or trailing-'/' folders) this shared session may open
     var docs: List[DocumentSet]  # folders of documents on the sheet (Board children after the logs)
     var doc_feeds: List[FolderFeed]  # their page pictures and reads (jobs), one per set
     var query_ask: String  # the Query dialog's question in words
@@ -745,6 +748,8 @@ struct Main(App):
         self.docs_dir = ""
         self.public = False
         self.handover = ""
+        self.has_allowed_paths = False
+        self.allowed_paths = List[String]()
         self.docs = List[DocumentSet]()
         self.doc_feeds = List[FolderFeed]()
         self.query_ask = ""
@@ -889,6 +894,10 @@ struct Main(App):
             if file_exists(docs):
                 self.open_path(docs)
                 return
+        if not self.path_allowed(path):
+            self.message = "That file isn't part of this shared investigation"
+            self.version += 1
+            return
         if is_media_file(path):
             self.open_media(path)
             return
@@ -985,6 +994,10 @@ struct Main(App):
     def open_media(mut self, path: String, card_w: Int = 0):
         """A video or picture as a card on the sheet: beside the table on a sheet of its own (a blank one, made now), below
         what is there on a sheet already open (as a new chart goes); `card_w` > 0: at most that wide there."""
+        if not self.path_allowed(path):
+            self.message = "That file isn't part of this shared investigation"
+            self.version += 1
+            return
         var fresh = self.screen != SHEET or not self.has_table
         if fresh:
             self.open_blank()
@@ -1108,6 +1121,52 @@ struct Main(App):
         self.docs_dir = documents
         self.public = public
 
+    def path_allowed(self, path: String) -> Bool:
+        """When a per-share allowlist is active (`has_allowed_paths`), only canonical paths explicitly listed (or inside a
+        listed folder ending in `/` or inside this visitor's own documents/uploads folders) may be opened."""
+        if not self.has_allowed_paths:
+            return True
+        var p = String(path.strip())
+        if p == "" or p.find("\x00") >= 0:
+            return False
+        # Reject any '..' path segment (allows filenames like a..b.mp4 while blocking traversal)
+        if p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0:
+            return False
+        var own = List[String]()
+        own.append(self.documents())
+        own.append(self.documents().replace("/documents/", "/uploads/"))
+        for f in own:
+            if f != "" and p.startswith(String(f.rstrip("/")) + "/"):
+                return True
+        for a in self.allowed_paths:
+            if a.endswith("/"):
+                if p.startswith(a):
+                    return True
+            elif p == a:
+                return True
+        return False
+
+    def open_document(mut self, path: String):
+        """App.open_document: open a .omx investigation or data file directly in this session."""
+        if path != "" and self.path_allowed(path):
+            self.open_path(path)
+
+    def set_allowed_paths(mut self, paths_json: String):
+        """App.set_allowed_paths: restrict external file reads in this session to a JSON list of canonical paths."""
+        self.allowed_paths = List[String]()
+        if paths_json == "":
+            self.has_allowed_paths = False
+            return
+        self.has_allowed_paths = True
+        try:
+            var j = Json.parse(paths_json)
+            for k in range(j.size(0)):
+                var p = String(j.text(j.at(0, k)).strip())
+                if p != "" and p.find("\x00") < 0 and not (p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0):
+                    self.allowed_paths.append(p^)
+        except:
+            pass
+
     def hand_over(mut self, path: String):
         """A file or folder made for the person to keep: on the public copy the host sends it as a download (App.take_download)."""
         if self.public:
@@ -1130,6 +1189,10 @@ struct Main(App):
     def add_table_file(mut self, path: String):
         """Insert > Table…: a CSV or Parquet file as a table card beside what's on the sheet (the sheet's own table stays).
         Read, parsed and its grid measured in a job (mojoui.tablejobs): table_landed places it when it ends."""
+        if not self.path_allowed(path):
+            self.message = "That file isn't part of this shared investigation"
+            self.version += 1
+            return
         if self.work.insert(path, self.pal):
             self.message = "Reading " + file_name(path) + "…"
             self.say(Activity.running("Reading " + file_name(path), 0.0, "in the background"))
@@ -1559,6 +1622,10 @@ struct Main(App):
 
     def open_documents(mut self, path: String):
         """Insert > Documents…: a folder of PDFs (or one) as a card on the sheet; its first page drawn by a job."""
+        if not self.path_allowed(path):
+            self.message = "That folder isn't part of this shared investigation"
+            self.version += 1
+            return
         if self.screen != SHEET:
             self.open_blank()
             if self.screen != SHEET:
@@ -2273,7 +2340,10 @@ struct Main(App):
 
     def confined(self, path: String) -> String:
         """A path read from a cell, or "" on the public copy when it's outside the starter and this visitor's own folders
-        (its documents and its uploads: round 6)."""
+        (its documents and its uploads: round 6). When a per-share allowlist is set (`has_allowed_paths`), only files
+        explicitly listed for this share (plus this visitor's own folders) are allowed."""
+        if self.has_allowed_paths:
+            return String(path.strip()) if self.path_allowed(path) else String("")
         var own = List[String]()
         own.append(self.documents())
         own.append(self.documents().replace("/documents/", "/uploads/"))

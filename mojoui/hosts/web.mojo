@@ -411,6 +411,20 @@ def web_hosted[A: App](handle: Int, documents: String, public: Bool):
     _ = session_at[A](handle)[].refresh()  # (the screen shown is the public one from the first page, goal 62's review)
 
 
+def web_open_document[A: App](handle: Int, path: String):
+    """App.open_document: open a document or data file in this session (without holding Python's lock)."""
+    var rt = session_at[A](handle)
+    var ts = gil_release()
+    rt[].app.open_document(path)
+    _ = rt[].refresh()
+    gil_restore(ts)
+
+
+def web_set_allowed_paths[A: App](handle: Int, paths_json: String):
+    """App.set_allowed_paths: set a per-session allowlist of external file paths (e.g. for a share link)."""
+    session_at[A](handle)[].app.set_allowed_paths(paths_json)
+
+
 def web_take_download[A: App](handle: Int) -> String:
     """App.take_download: a file or folder the app made for the person to keep ("" for none); web.py sends it."""
     return session_at[A](handle)[].app.take_download()

@@ -237,6 +237,17 @@ trait App(Movable, Deinitable):
         The default ignores it."""
         pass
 
+    def open_document(mut self, path: String):
+        """Open a document or data file in this session (e.g. a server's shared `.omx` or a data-folder file), called by
+        the web host after hosted() and before the first view(). The default ignores it."""
+        pass
+
+    def set_allowed_paths(mut self, paths_json: String):
+        """Restrict which external file paths this session may open (a JSON array of canonical paths, trailing `/` for an
+        allowed folder, or `""` for no per-session allowlist). Used by share links so a visitor session can reach only
+        the files referenced by that share. The default ignores it."""
+        pass
+
     def take_download(mut self) -> String:
         """A file (or folder) the app just made for the person to keep, handed over once ("" for none): the web host sends
         it to the browser as a download (a folder as one zip) and removes it from the server. Desktop hosts don't ask:

@@ -91,3 +91,99 @@ Glossary: `GLOSSARY.md`
   - [x] `docs/goals/62/story.py` passes at 1440×900, 1280×800, 1920×1080 and 390×844 (tour only); `docs/goals/62/story_gtk.py` walks it in the Linux app
   - [x] Neon review PASS (round 3, 75c1c2e4; rounds 1–2 found 7 issues, all fixed with tests)
   - [x] Deployed and played live (owner's go): story.py passes on app.omxlabs.tech at 1440×900 and 390×844
+
+---
+
+# Plan: omxplorer Server & Fast Web Canvas Transport
+
+Brief: `docs/briefs/omxplorer-server.md` (`Status: approved`, 2026-12-18)
+Second opinion: Claude Opus 5.5 (`2026-12-18`, incorporated below — two-process team/share isolation, immutable share snapshots, `App.open_document` + `allowed_paths` hooks, extending `pairing.py`, `shape`/`cid` WS framing + plain-HTTP WebP fallback)
+Risk: `high` (serves real customer data over a live query engine; team access key + anonymous share links)
+Ship: `direct` (commit after each passing reviewed slice; never push without owner go)
+
+## Components first (`docs/components.md` lookup)
+
+| Component / Capability | Where | Linux (GTK) | Web | Mac | Status & Action |
+|---|---|---|---|---|---|
+| `App.open_document` + `App.set_allowed_paths` host hooks | `mojoui/app.mojo`, `mojoui/hosts/web.mojo`, `hosts/web_main.mojo` | ✅ | ❌ → ✅ | ✅ | **S-000**: per-session document open & per-share allowed-path allowlist before first `view()`; boot preserves `location.pathname` |
+| `omxfile` (`.omx` investigation format 3) | `mojoui/omxfile.mojo` | ✅ | ✅ | 🔨 | **S-001**: full investigation save/restore (tables, inline query answers, big-table ref save, media + playhead, docs, tracks, links, QueryBook, card-sourced charts/pivots/tiles, relative `OMX_DATA_DIR` refs, path-traversal guard, graceful missing refs) |
+| Server Mode & Team Auth (extending `pairing.py`) | `mojoui/hosts/pairing.py`, `mojoui/hosts/web.py`, `scripts/omxplorer-server`, `Dockerfile.server` | — | ❌ → ✅ | — | **S-003**: `OMX_SERVER=1` multi-user team mode, login form + fixed-window rate limit + opaque `HttpOnly`/`SameSite=Lax` cookie tied to `sid`, no loopback exemption, `OMX_DATA_DIR` browser panel + API, GPU enabled when available |
+| Two-Process Share & Publish Registry | `mojoui/hosts/shares.py`, `mojoui/hosts/web.py`, `scripts/omx-publish`, `hosts/validate_main.mojo` | — | ❌ → ✅ | — | **S-004**: SQLite SHA-256 hashed tokens + immutable `shares/<id>.omx` snapshots + per-share `allowed_paths`; isolated `MOJOUI_PUBLIC=1` share worker proxied on `/s/{token}` & `sh_*` sessions; pre-publish missing-file check + out-of-process `.omx` validation |
+| Fast Compressed Web Canvas Transport | `mojoui/hosts/canvas_stream.py`, `mojoui/hosts/web.py` | — | ❌ → ✅ | — | **S-002**: binary WS `/canvas-ws/{sid}` with `(shape, cid, node, seq)` framing, pre-encode frame drop, H.264 Annex-B (`h264_nvenc` / `libx264`) → `WebCodecs` `VideoDecoder` on secure contexts, binary WebP on plain HTTP LAN, lossless PNG/WebP stills, WS Origin/auth/cap enforcement |
+
+## Tickets
+
+### S-000 · Web host per-session open hook, boot path preservation & multi-user server switch
+- **Status:** `done`
+- **Goal:** Lay the Mojo/web-host hooks that S-003 and S-004 require:
+  1. Add default no-op `App.open_document(mut self, path: String)` and `App.set_allowed_paths(mut self, paths_json: String)` to `mojoui/app.mojo`, wire through `mojoui/hosts/web.mojo` and `hosts/web_main.mojo` (`open_path`, `set_allowed_paths`).
+  2. Fix `mojoui/hosts/web.py` boot script (`BOOT_JS`) and busy page so `location.pathname` is preserved (`/s/{token}` never redirects to `/`).
+  3. Enable multi-user sessions (`keep = MAX_SESSIONS`, ignoring single-user `audio` eviction), `/push` canvas streaming, `BodyLimit`, `SessionRequests`, and non-loopback `HOST` when `OMX_SERVER=1`.
+- **Checks:**
+  - [x] `examples/omxplorer` + `examples/hello` build cleanly for `linux` and `web`
+  - [x] Unit test proves `mod.open_path` opens a `.omx` before first `view()`, `BOOT_JS` preserves `/s/<token>`, and two concurrent sessions survive in `OMX_SERVER=1` mode (`tests/test_web_s000.py`)
+  - [x] `scripts/ptr_lifetime.py`, `tests/test_shared_slots.py` pass
+  - [x] Claude Sonnet ticket review PASS (round 2)
+
+### S-001 · Save Everything (`.omx` format 3 in `mojoui/omxfile.mojo` + `examples/omxplorer/app.mojo`)
+- **Status:** `in_progress`
+- **Goal:** Upgrade `.omx` from format 2 to format 3 (100% backward-compatible with format 2; clear error on future format > 3):
+  - Separate `self.data_source` (original data file, keeping `near_file` working!) from `self.doc_path` (saved `.omx`).
+  - Save & restore full investigation: `source_ref` (relative to `OMX_DATA_DIR`), big-table ref+edits mode (avoiding duplicating multi-GB tables), secondary `TableCards` (ref, SQL, and capped inline query results ≤ 2,000 rows / 2 MB so visitors see complex SQL results without re-running refused queries), `MediaCards` (ref + playhead `time`), `DocumentSet` (ref + file/page), `TrackCards` (ref + video + metric), `Links`, `QueryBook`, card-sourced charts/pivots/report tiles, view destination + sidecar state.
+  - Explicit restore queue in `omxplorer` (cards → links → playhead → ready), path-traversal guard (`relativize_path`, `resolve_data_path`), graceful `missing_refs` list, and per-session `allowed_paths` enforcement in `omxplorer` (`media_path_ok` / table / doc opens).
+- **Checks:**
+  - [ ] `tests/test_omx_investigation.mojo` proves format 2 compatibility, format 3 full round-trip, relative `data_dir` portability, big-table ref save, path-traversal refusal, and missing-ref handling
+  - [ ] Live headless web/GTK check saves & reopens a multi-card investigation (tables, query card, media + playhead, links, QueryBook, card pivot/chart) cleanly
+  - [ ] Claude Sonnet ticket review PASS
+
+### S-003 · Server Mode, Team Access Key & Data Folder (`mojoui/hosts/pairing.py`, `mojoui/hosts/web.py`, `scripts/omxplorer-server`, `Dockerfile.server`)
+- **Status:** `todo`
+- **Goal:** Run omxplorer on a team's data/GPU machine with one command (`scripts/omxplorer-server --data /path/to/data`):
+  - Extend `mojoui/hosts/pairing.py` (no duplicate auth module): `0600` auto-generated or `OMX_ACCESS_KEY`, constant-time compare, NO loopback exemption in `OMX_SERVER=1` mode, `/login` + `/logout` form/API, fixed-window per-IP rate limit, server-side opaque session cookies (`HttpOnly`, `SameSite=Lax`, `Secure` when behind proxy/HTTPS), every team `sid` bound to its login session (logout closes live tabs).
+  - `OMX_DATA_DIR` browser API (`/api/data`, `/api/open`) + lightweight web-host Data Folder drawer so teammates open big files in place (strict `realpath` containment inside `OMX_DATA_DIR` & `OMX_INVESTIGATIONS_DIR`) and save investigations on the server.
+  - `Dockerfile.server` (GPU-capable + `OMX_SERVER=1`, read-only `/data` mount ready).
+- **Checks:**
+  - [ ] `tests/test_server_mode.py` proves unauth refusal, wrong-key rate limit, cookie flags, `sid`-to-login binding & logout eviction, two concurrent team users over plain HTTP LAN address, `realpath` traversal/symlink refusal, opening a data-folder file, and saving to `OMX_INVESTIGATIONS_DIR`
+  - [ ] Claude Sonnet ticket review PASS
+  - [ ] **Claude Opus Security Audit of S-003 (`Risk: high`) PASS** before building S-004
+
+### S-004 · Two-Process Share & Publish Links (`/s/{token}`, Revoke, Expiry, Save Copy — `Risk: high`)
+- **Status:** `todo`
+- **Goal:** Share any saved investigation with an unguessable live link, and publish from desktop/CLI to the server:
+  - **Two-process isolation:** Team server (`MOJOUI_PUBLIC=0`, `OMX_SERVER=1`) spawns and proxies an internal isolated Share worker (`MOJOUI_PUBLIC=1`, `OMX_SHARE_WORKER=1`, `127.0.0.1` only, `sh_*` session IDs) — reusing all reviewed Mojo public-mode limits unchanged and preventing any visitor crash from affecting team sessions.
+  - `mojoui/hosts/shares.py`: SQLite registry storing `SHA-256(token)` (256-bit `secrets.token_urlsafe(32)` shown only on creation), immutable snapshot `shares/<id>.omx` (so later saves never mutate published links!), per-share `allowed_paths` manifest, `title`, `created_at`, `expires_at`, `revoked_at`, `open_count`.
+  - Authenticated APIs: `POST /api/shares`, `GET /api/shares`, `POST /api/shares/{id}/revoke` (immediately kills link + evicts live `sh_` sessions for that share), `POST /api/publish/check` (lists matched & missing refs BEFORE publish!), `POST /api/publish` (size-capped upload + out-of-process `.omx` validation via extended `hosts/validate_main.mojo`, writes immutable snapshot, returns share link).
+  - Anonymous `GET /s/{token}`: opens immutable `shares/<id>.omx` in the isolated `MOJOUI_PUBLIC=1` worker with per-share `allowed_paths`, read-only original, visitor explores/asks/downloads Save Copy.
+  - `scripts/omx-publish` CLI for publishing desktop `.omx` investigations (pre-flight missing-ref check + confirm/flag + link output).
+- **Checks:**
+  - [ ] `tests/test_shares.py` proves create → anonymous open in incognito context → explore + ask + Save Copy (original untouched) → expiry → revoke kills link & live sessions → `omx-publish` pre-check & publish → hostile visitor tests (absolute cell path, crafted picker path, team `sid` without cookie, symlink escape)
+  - [ ] Claude Sonnet ticket review PASS
+  - [ ] **Claude Opus Security Audit of S-004 (`Risk: high`) PASS**
+
+### S-002 · Fast Compressed Canvas Transport (`mojoui/hosts/canvas_stream.py` + `mojoui/hosts/web.py`)
+- **Status:** `todo`
+- **Goal:** Framework-first fast compressed canvas streaming for ALL omxcode web apps:
+  - Binary WebSocket `/canvas-ws/{sid}` enforcing Origin, auth/session ownership, and per-session connection cap.
+  - Wire header includes `(msg_type, shape, node, seq, w, h, flags, cid_hash)` so stale shapes/canvases can never paint onto the wrong element.
+  - Pre-encode frame drop (never drop encoded H.264 deltas); even dimensions enforced; clean Annex-B frame delimiting with zero extra frame latency.
+  - **Codec selection:**
+    - Secure context (`VideoDecoder` present): H.264 Annex-B (`h264_nvenc` when GPU available & `MOJOUI_NVENC != 0`, `libx264` ultrafast zerolatency fallback) for live animating opaque canvases.
+    - Plain HTTP LAN (no `VideoDecoder`): binary WebP over the same WebSocket (zero per-frame HTTP overhead, ~30–50% smaller than MJPEG).
+    - Still / transparent (`clear`) canvases: lossless PNG/WebP for crisp text & charts.
+  - Guaranteed encoder process cleanup on disconnect/session close (zero orphan `ffmpeg`).
+- **Checks:**
+  - [ ] `tests/test_canvas_stream.py` proves framing, `shape`/`cid` guard, resize keyframe reset, WS Origin/auth checks, zero orphan `ffmpeg`, and measures real byte-rate + encode-ms improvement (HTTP MJPEG vs WS WebP vs WS H.264 WebCodecs)
+  - [ ] Headless Chromium Playwright verifies live decoded pixels on BOTH `examples/omxplorer` AND a second non-omxplorer app (`examples/gpu` or `examples/lens`), over localhost (WebCodecs H.264) and fallback mode (WS WebP)
+  - [ ] Claude Sonnet ticket review PASS
+
+### S-005 · Framework Proof Prototype & Full Verification
+- **Status:** `todo`
+- **Goal:** Prove the full stack end-to-end without overfitting to omxplorer:
+  - Full omxplorer Server workflow (2 team users + 1 anonymous visitor simultaneously, plain HTTP LAN address + localhost, desktop + phone viewports).
+  - Non-omxplorer animated app (`examples/gpu` or `examples/lens`) over the new WebSocket + H.264 WebCodecs canvas streamer with real measured numbers.
+  - All repo guardrails: `scripts/ptr_lifetime.py`, `tests/test_shared_slots.py`, `tests/test_web_mid_rebuild_click.py`, `tests/test_web_spotlight.py`, `scripts/components.py --check`.
+  - Respect `scripts/gpu-free`: run GPU/NVENC check ONLY if `scripts/gpu-free` exits 0; otherwise verify CPU + `libx264` cleanly and record the exact GPU verification command for the owner.
+- **Checks:**
+  - [ ] All unit, Playwright, security, and regression checks pass
+  - [ ] Decisions logged in `docs/decisions.md` and concise morning summary prepared
+

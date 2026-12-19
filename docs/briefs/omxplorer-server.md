@@ -1,7 +1,7 @@
 # omxplorer Server: publish an investigation, run it next to the data
 
-Status: draft
-<!-- Asked 2026-12-18, two rounds. Lines marked (assumed) are Claude's recommendation, not the owner's words. -->
+Status: approved
+<!-- Approved 2026-12-18 by owner (autopilot authorization). Framework additions from owner: fast compressed canvas transport (WebCodecs H.264/NVENC + libx264 fallback, no MJPEG bottleneck) and a small non-omxplorer framework proof prototype so foundations stay general. -->
 
 ## Why
 - **In one sentence:** the free desktop app is where one person investigates; a server the team hosts itself is where the data is, where the work runs, and where others open the result. (Power BI Desktop and its service; Alteryx Designer and Server.)
