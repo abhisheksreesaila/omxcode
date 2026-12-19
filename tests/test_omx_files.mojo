@@ -115,8 +115,8 @@ def main() raises:
     refused(folder + "/no-metadata.omx", "isn't an omxplorer document")
     write_parquet(folder + "/not-json.omx", small_table(), "{not json")
     refused(folder + "/not-json.omx", "not JSON")
-    write_parquet(folder + "/future.omx", small_table(), '{"omx": 3, "columns": []}')
-    refused(folder + "/future.omx", "isn't an omxplorer document")
+    write_parquet(folder + "/future.omx", small_table(), '{"omx": 4, "columns": []}')
+    refused(folder + "/future.omx", "newer omxplorer")
     write_parquet(folder + "/described-not-stored.omx", small_table(),
                   '{"omx": 2, "columns": [{"name": "name"}, {"name": "amount"}, {"name": "extra"}], "formulas": []}')
     refused(folder + "/described-not-stored.omx", "describes 3 columns but stores 2")

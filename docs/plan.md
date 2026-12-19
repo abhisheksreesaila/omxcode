@@ -126,18 +126,18 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - [x] Claude Sonnet ticket review PASS (round 2)
 
 ### S-001 · Save Everything (`.omx` format 3 in `mojoui/omxfile.mojo` + `examples/omxplorer/app.mojo`)
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Upgrade `.omx` from format 2 to format 3 (100% backward-compatible with format 2; clear error on future format > 3):
   - Separate `self.data_source` (original data file, keeping `near_file` working!) from `self.doc_path` (saved `.omx`).
   - Save & restore full investigation: `source_ref` (relative to `OMX_DATA_DIR`), big-table ref+edits mode (avoiding duplicating multi-GB tables), secondary `TableCards` (ref, SQL, and capped inline query results ≤ 2,000 rows / 2 MB so visitors see complex SQL results without re-running refused queries), `MediaCards` (ref + playhead `time`), `DocumentSet` (ref + file/page), `TrackCards` (ref + video + metric), `Links`, `QueryBook`, card-sourced charts/pivots/report tiles, view destination + sidecar state.
   - Explicit restore queue in `omxplorer` (cards → links → playhead → ready), path-traversal guard (`relativize_path`, `resolve_data_path`), graceful `missing_refs` list, and per-session `allowed_paths` enforcement in `omxplorer` (`media_path_ok` / table / doc opens).
 - **Checks:**
-  - [ ] `tests/test_omx_investigation.mojo` proves format 2 compatibility, format 3 full round-trip, relative `data_dir` portability, big-table ref save, path-traversal refusal, and missing-ref handling
-  - [ ] Live headless web/GTK check saves & reopens a multi-card investigation (tables, query card, media + playhead, links, QueryBook, card pivot/chart) cleanly
-  - [ ] Claude Sonnet ticket review PASS
+  - [x] `tests/test_omx_investigation.mojo` & `tests/test_omx_files.mojo` prove format 2 compatibility, format 3 full round-trip, relative `data_dir` portability, big-table ref save + allowlist guard, path-traversal refusal, and missing-ref handling
+  - [x] `tests/test_s001_roundtrip.py` proves live `omxplorer` open & re-save preserving inline query tables, links, QueryBook, card charts, and `source_ref`
+  - [x] Claude Sonnet ticket review PASS (round 4)
 
 ### S-003 · Server Mode, Team Access Key & Data Folder (`mojoui/hosts/pairing.py`, `mojoui/hosts/web.py`, `scripts/omxplorer-server`, `Dockerfile.server`)
-- **Status:** `todo`
+- **Status:** `in_progress`
 - **Goal:** Run omxplorer on a team's data/GPU machine with one command (`scripts/omxplorer-server --data /path/to/data`):
   - Extend `mojoui/hosts/pairing.py` (no duplicate auth module): `0600` auto-generated or `OMX_ACCESS_KEY`, constant-time compare, NO loopback exemption in `OMX_SERVER=1` mode, `/login` + `/logout` form/API, fixed-window per-IP rate limit, server-side opaque session cookies (`HttpOnly`, `SameSite=Lax`, `Secure` when behind proxy/HTTPS), every team `sid` bound to its login session (logout closes live tabs).
   - `OMX_DATA_DIR` browser API (`/api/data`, `/api/open`) + lightweight web-host Data Folder drawer so teammates open big files in place (strict `realpath` containment inside `OMX_DATA_DIR` & `OMX_INVESTIGATIONS_DIR`) and save investigations on the server.

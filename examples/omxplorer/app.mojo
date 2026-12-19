@@ -78,7 +78,12 @@ from omxcore import Table
 from mojoui.shared import environment, make_dir
 from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
 from mojoui.csvio import read_table, shared_import, empty_import, CsvImport, CsvColumn, kind_name
-from mojoui.omxfile import save_omx, open_document
+from mojoui.omxfile import (
+    save_omx, open_document, save_investigation, open_investigation,
+    Investigation, SavedTableRef, SavedMediaRef, SavedDocRef, SavedTrackRef, SavedLink, SavedQueryItem,
+    SavedCardObject, SavedCardTile, relativize_path, resolve_data_path, serialize_inline_table,
+    deserialize_inline_table, INLINE_MAX_ROWS, REF_TABLE_THRESHOLD, FORMAT_INV,
+)
 from mojoui.numformat import (ColumnFormat, format_number, AUTO, NUMBER, CURRENCY, PERCENT, COMPACT, DATE_LONG, DATE_MONTH, DATE_ISO,
                               NUMBER_STYLES, DATE_STYLES)
 from mojoui.inspector import Inspector, Section, Row, Stepper, StatCards, NavRow, InspectorPage
@@ -414,6 +419,22 @@ struct Main(App):
     var ran_gpu: Bool  # the last totals ran on the GPU
     var imp: CsvImport
     var source: String  # what the table came from (a path, "sample", "blank")
+    var data_source: String  # original CSV/Parquet path (kept across .omx Save so near_file keeps finding sibling media)
+    var doc_path: String  # saved/opened .omx document path ("": unsaved)
+    var ref_only_source: String  # preserved source_ref when opened from a ref_only .omx (so Save doesn't wipe it if data was missing)
+    var restore_tables: List[SavedTableRef]  # format-3 restore queue: external table files to open one at a time
+    var restore_table_active: Optional[SavedTableRef]
+    var restore_docs: List[SavedDocRef]  # format-3 restore queue: document folders to open one at a time
+    var restore_doc_active: Optional[SavedDocRef]
+    var restore_tracks: List[SavedTrackRef]  # applied once tables & media land
+    var restore_links: List[SavedLink]  # applied once queued cards land
+    var restore_card_objects: List[SavedCardObject]
+    var restore_card_tiles: List[SavedCardTile]
+    var restore_seeks: List[Tuple[Int, Float64]]  # (media card index, playhead seconds) applied once probe lands
+    var restore_sidecar_dock: Int  # -1 = none pending; else 0..2 applied after restore finishes
+    var restore_sidecar_tab: Int
+    var restore_data_dir: String
+    var restore_missing: List[String]  # missing referenced files recorded during open
     var followed_row: Int  # the sheet's row last followed through the links (-1 none)
     var followed_links: Int  # links.changed when it was followed (a link made or removed: the row is followed again)
     var log_index: Optional[KeyIndex]  # a long log's key index (mojoui.logindex), built in a job the first time it's sliced
@@ -586,6 +607,22 @@ struct Main(App):
         self.ran_gpu = False
         self.imp = empty_import()
         self.source = ""
+        self.data_source = ""
+        self.doc_path = ""
+        self.ref_only_source = ""
+        self.restore_tables = List[SavedTableRef]()
+        self.restore_table_active = None
+        self.restore_docs = List[SavedDocRef]()
+        self.restore_doc_active = None
+        self.restore_tracks = List[SavedTrackRef]()
+        self.restore_links = List[SavedLink]()
+        self.restore_card_objects = List[SavedCardObject]()
+        self.restore_card_tiles = List[SavedCardTile]()
+        self.restore_seeks = List[Tuple[Int, Float64]]()
+        self.restore_sidecar_dock = -1
+        self.restore_sidecar_tab = 0
+        self.restore_data_dir = ""
+        self.restore_missing = List[String]()
         self.followed_row = -1
         self.followed_links = 0
         self.log_index = None
@@ -908,12 +945,32 @@ struct Main(App):
                 var filter = ReportFilter(-1, 0)
                 var tab_names = List[String]()
                 var canvas = List[Int]()
-                var frame = open_document(path, objects, tiles, filter, tab_names, canvas)
+                var inv = Investigation()
+                var data_dir = environment("OMX_DATA_DIR")
+                var frame = open_investigation(
+                    path, inv, objects, tiles, filter, tab_names, canvas, data_dir, True,
+                    not self.public, self.has_allowed_paths, self.allowed_paths,
+                )
                 self.use_table(frame^)
+                self.doc_path = path
+                self.ref_only_source = inv.source_ref if inv.ref_only else String("")
+                var orig = resolve_data_path(inv.source_ref, data_dir) if (data_dir != "" and inv.source_ref != "") else String("")
+                if orig == "" and not self.public and inv.source_abs != "":
+                    orig = inv.source_abs
+                if orig != "" and self.path_allowed(orig) and file_exists(orig):
+                    self.data_source = orig
+                else:
+                    self.data_source = path
                 self.source = path
                 self.name = file_stem(path)
                 remember(APP, path, self.recent)
                 self.to_sheet()
+                # Clear stale docs and links from any prior open so re-opening never duplicates them
+                self.docs = List[DocumentSet]()
+                self.doc_feeds = List[FolderFeed]()
+                self.doc_opening = None
+                self.doc_opening_path = ""
+                self.links = Links(LINKS_MSG)
                 if len(tab_names) > 0 and tab_names[0] != "":  # (the tabs' names as saved)
                     self.sheet_name = tab_names[0]
                 if len(tab_names) > 1 and tab_names[1] != "":
@@ -932,8 +989,12 @@ struct Main(App):
                     self.table_touched = canvas[5] != 0
                     self.fb.seen = self.card_tags()
                 self.filter = filter^
+                self.begin_restore(inv^, data_dir)
                 self.refresh()
-                self.message = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
+                var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
+                if len(self.restore_missing) > 0:
+                    msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
+                self.message = msg
             except e:
                 self.message = String(e)
             self.version += 1
@@ -1049,6 +1110,8 @@ struct Main(App):
                     self.message = "Opened " + name + " · " + self.media.cards[k].facts()
                 changed = True
         if self.apply_pending_tour_seek():
+            changed = True
+        if self.apply_restore_seeks():
             changed = True
         if self.sync_time_tables():
             changed = True
@@ -1213,6 +1276,17 @@ struct Main(App):
                 self.add_track(file_stem(path), f.log.take())
             var spot = self.free_place(w, h)
             var k = self.tables.adopt(f^.take_card(), spot[0], spot[1], w, h)
+            if self.restore_table_active:
+                var ref_t = self.restore_table_active.take()
+                self.tables.cards[k].name = ref_t.name if ref_t.name != "" else self.tables.cards[k].name
+                self.tables.cards[k].x = ref_t.x
+                self.tables.cards[k].y = ref_t.y
+                self.tables.cards[k].w = ref_t.w
+                self.tables.cards[k].h = ref_t.h
+                self.tables.cards[k].source = path
+                if ref_t.note != "":
+                    self.tables.cards[k].note = ref_t.note
+                self.advance_restore()
             if not is_log:
                 self.reveal_table(k)
             self.message = "Added " + file_name(path) + " · " + self.tables.cards[k].facts()
@@ -1220,6 +1294,10 @@ struct Main(App):
         except e:
             self.message = "Couldn't add " + file_name(path) + ": " + String(e)
             self.say(Activity.error("Couldn't add " + file_name(path), String(e)))
+            if self.restore_table_active:
+                var ref_t = self.restore_table_active.take()
+                self.restore_missing.append(ref_t.source_ref if ref_t.source_ref != "" else ref_t.name)
+                self.advance_restore()
         self.version += 1
         if self.story.phase == STORY_TABLES:
             for t in self.starter.tables:
@@ -1260,6 +1338,11 @@ struct Main(App):
         var f = self.work.take_file()
         if f:
             self.table_landed(f.take())
+        elif self.restore_table_active and not Bool(self.work.file):
+            # Active restore file job finished without returning a file (failed/cancelled): clear and continue
+            var ref_t = self.restore_table_active.take()
+            self.restore_missing.append(ref_t.source_ref if ref_t.source_ref != "" else ref_t.name)
+            self.advance_restore()
         var asked = self.work.running_query()
         var a = self.work.take_answer()
         if a:
@@ -1289,6 +1372,8 @@ struct Main(App):
             self.say(Activity.error("Couldn't finish", self.work.problem))
             self.work.problem = ""
             self.version += 1
+        if not self.restore_table_active and not Bool(self.work.file) and (len(self.restore_tables) > 0 or len(self.restore_docs) > 0):
+            self.advance_restore()
 
     def free_place(self, w: Int, h: Int, but: Int = -1) -> Tuple[Int, Int]:
         """Where a new w × h card goes: the first spot nothing on the sheet covers, below the table (`but`: an object
@@ -1654,6 +1739,7 @@ struct Main(App):
         var job = self.doc_opening.take()
         python_reclaim()
         var path = self.doc_opening_path
+        var added_doc = False
         try:
             var k = len(self.docs)
             var d = job.result()
@@ -1664,6 +1750,7 @@ struct Main(App):
             d.card.x = spot[0]
             d.card.y = spot[1]
             self.docs.append(d^)
+            added_doc = True
             self.sidecar_auto_open(SC_DOCS)
             self.doc_feeds.append(FolderFeed())
             self.doc_feeds[k].poll(self.docs[k])
@@ -1677,8 +1764,268 @@ struct Main(App):
             self.message = "Couldn't open " + file_name(path) + ": " + String(e)
             self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
         self.version += 1
+        if self.restore_doc_active:
+            var ref_d = self.restore_doc_active.take()
+            if added_doc and len(self.docs) > 0:
+                ref doc = self.docs[len(self.docs) - 1]
+                doc.card.x = ref_d.x
+                doc.card.y = ref_d.y
+                doc.card.w = ref_d.w
+                doc.card.h = ref_d.h
+                if 0 <= ref_d.file_idx < len(doc.files):
+                    doc.at = ref_d.file_idx
+                if ref_d.page >= 0:
+                    doc.card.page = ref_d.page
+            else:
+                self.restore_missing.append(ref_d.source_ref if ref_d.source_ref != "" else ref_d.name)
+            self.advance_restore()
         if self.story.phase == STORY_DOCS:
             self.story_ready()
+
+    def _resolve_ref_path(self, ref_path: String, abs_path: String, data_dir: String) -> String:
+        var p = resolve_data_path(ref_path, data_dir) if (data_dir != "" and ref_path != "") else String("")
+        if p == "" and not self.public and abs_path != "":
+            p = abs_path
+        if p != "" and self.path_allowed(p) and file_exists(p):
+            return p^
+        return String("")
+
+    def begin_restore(mut self, var inv: Investigation, data_dir: String):
+        """Restore format-3 investigation state: synchronous items immediately, async table/doc files queued in order."""
+        self.restore_tables = List[SavedTableRef]()
+        self.restore_table_active = None
+        self.restore_docs = List[SavedDocRef]()
+        self.restore_doc_active = None
+        self.restore_tracks = List[SavedTrackRef]()
+        self.restore_links = List[SavedLink]()
+        self.restore_card_objects = List[SavedCardObject]()
+        self.restore_card_tiles = List[SavedCardTile]()
+        self.restore_seeks = List[Tuple[Int, Float64]]()
+        self.restore_sidecar_dock = -1
+        self.restore_sidecar_tab = 0
+        self.restore_data_dir = data_dir
+        self.restore_missing = List[String]()
+        for m in inv.missing_refs:
+            self.restore_missing.append(m)
+        if inv.format_version < FORMAT_INV:
+            return
+        # Restore QueryBook
+        if len(inv.queries) > 0:
+            self.qb = QueryBook()
+            for q in inv.queries:
+                var sq = SavedQuery(q.name, q.sql)
+                sq.ask = q.ask
+                sq.result_table = q.result_table
+                self.qb.queries.append(sq^)
+            self.qb.active = max(0, min(inv.qb_active, len(self.qb.queries) - 1))
+            self.qb.next_num = len(self.qb.queries) + 1
+        # Restore destination; defer sidecar dock/tab until after media & docs finish opening
+        if inv.dest == DEST_DATA or inv.dest == DEST_QUERIES or inv.dest == DEST_REPORT:
+            self.dest = inv.dest
+        if inv.sidecar_mode == DOCK_OFF or inv.sidecar_mode == DOCK_RIGHT or inv.sidecar_mode == DOCK_BOTTOM:
+            self.restore_sidecar_dock = inv.sidecar_mode
+        if inv.sidecar_tab == SC_VIDEO or inv.sidecar_tab == SC_SIGNALS or inv.sidecar_tab == SC_DOCS or inv.sidecar_tab == SC_CHARTS:
+            self.restore_sidecar_tab = inv.sidecar_tab
+        # Restore secondary tables: inline immediately, external queued
+        for t in inv.tables:
+            if t.inline_json != "":
+                try:
+                    var sh = deserialize_inline_table(Json.parse(t.inline_json), 0, False)
+                    var k = self.tables.add(t.name, sh^, t.x, t.y, t.w, t.h, self.font, self.pal)
+                    self.tables.cards[k].note = t.note if t.note != "" else t.sql
+                    var resolved_src = self._resolve_ref_path(t.source_ref, t.abs_path, data_dir)
+                    if resolved_src != "":
+                        self.tables.cards[k].source = resolved_src
+                except:
+                    self.restore_missing.append(t.name)
+            else:
+                var p = self._resolve_ref_path(t.source_ref, t.abs_path, data_dir)
+                if p != "":
+                    var item = t.copy()
+                    item.abs_path = p
+                    self.restore_tables.append(item^)
+                else:
+                    self.restore_missing.append(t.source_ref if t.source_ref != "" else t.name)
+        # Restore media cards + queue playhead seeks by card index
+        for m in inv.media:
+            var p = self._resolve_ref_path(m.source_ref, m.abs_path, data_dir)
+            if p != "":
+                var before = len(self.media)
+                self.open_media(p, card_w=m.w)
+                if len(self.media) > before:
+                    var k = len(self.media) - 1
+                    self.media.cards[k].name = m.name
+                    self.media.cards[k].x = m.x
+                    self.media.cards[k].y = m.y
+                    self.media.cards[k].w = m.w
+                    self.media.cards[k].h = m.h
+                    if m.time > 0.0:
+                        self.restore_seeks.append((k, m.time))
+            else:
+                self.restore_missing.append(m.source_ref if m.source_ref != "" else m.name)
+        # Queue document folders
+        for d in inv.docs:
+            var p = self._resolve_ref_path(d.source_ref, d.abs_path, data_dir)
+            if p != "":
+                var item = d.copy()
+                item.abs_path = p
+                self.restore_docs.append(item^)
+            else:
+                self.restore_missing.append(d.source_ref if d.source_ref != "" else d.name)
+        # Queue tracks, links, card objects, and card tiles for after cards finish landing
+        for tr in inv.tracks:
+            self.restore_tracks.append(tr.copy())
+        for l in inv.links:
+            self.restore_links.append(l.copy())
+        for co in inv.card_objects:
+            self.restore_card_objects.append(co.copy())
+        for ct in inv.card_tiles:
+            self.restore_card_tiles.append(ct.copy())
+        self.advance_restore()
+
+    def advance_restore(mut self):
+        """Drive the format-3 restore queue: start next async table or doc job; once empty, wire tracks, links, card charts/tiles & sidecar."""
+        while not self.restore_table_active and len(self.restore_tables) > 0:
+            if Bool(self.work.file):
+                return
+            var next_t = self.restore_tables.pop(0)
+            var p = next_t.abs_path
+            if self.work.insert(p, self.pal):
+                self.restore_table_active = next_t^
+                return
+            self.restore_missing.append(next_t.source_ref if next_t.source_ref != "" else next_t.name)
+        if self.restore_table_active:
+            return
+        while not self.restore_doc_active and len(self.restore_docs) > 0:
+            if self.doc_opening:
+                return
+            var next_d = self.restore_docs.pop(0)
+            var p = next_d.abs_path
+            self.restore_doc_active = next_d^
+            self.open_documents(p)
+            if self.doc_opening:
+                return
+            # open_documents returned early (e.g. MAX_DOCS or path_allowed): clear active and keep draining
+            var failed = self.restore_doc_active.take()
+            self.restore_missing.append(failed.source_ref if failed.source_ref != "" else failed.name)
+        if self.restore_doc_active:
+            return
+        # Restore track cards from matching restored tables (including inline logs <= 2,000 rows)
+        if len(self.restore_tracks) > 0:
+            for tr in self.restore_tracks:
+                var existing = -1
+                for k in range(len(self.tracks)):
+                    if self.tracks.cards[k].name == tr.name:
+                        existing = k
+                        break
+                if existing >= 0:
+                    self.tracks.cards[existing].x = tr.x
+                    self.tracks.cards[existing].y = tr.y
+                    self.tracks.cards[existing].w = tr.w
+                    self.tracks.cards[existing].h = tr.h
+                    if 0 <= tr.metric < len(self.tracks.cards[existing].metrics):
+                        self.tracks.cards[existing].metric = tr.metric
+                    continue
+                var ti = self.tables.named(tr.name)
+                if ti >= 0:
+                    try:
+                        var ts = series_from_sheet(self.tables.cards[ti].sheet)
+                        var vid = self._resolve_ref_path(tr.video_ref, "", self.restore_data_dir)
+                        if vid == "":
+                            vid = self.tracks.video_for_log(tr.name, self.media.video_paths())
+                        var k = self.tracks.add(tr.name, ts^, vid, tr.x, tr.y, tr.w, tr.h)
+                        if 0 <= tr.metric < len(self.tracks.cards[k].metrics):
+                            self.tracks.cards[k].metric = tr.metric
+                    except:
+                        pass
+            self.restore_tracks = List[SavedTrackRef]()
+        # All cards landed: apply saved links
+        if len(self.restore_links) > 0:
+            for l in self.restore_links:
+                try:
+                    _ = self.links.add(Link(l.kind, End(l.a_card, l.a_col, l.a_table), End(l.b_card, l.b_col, l.b_table),
+                                            l.by, l.scale, l.offset, l.scale_y, l.offset_y))
+                except:
+                    pass
+            self.restore_links = List[SavedLink]()
+        # Restore card-sourced charts & pivots
+        if len(self.restore_card_objects) > 0:
+            for co in self.restore_card_objects:
+                var ti = self.tables.named(co.source)
+                if ti < 0:
+                    continue
+                ref sh = self.tables.cards[ti].sheet
+                var vc = sh.index(co.value_col)
+                var gc = sh.index(co.group_col)
+                var ac = sh.index(co.across_col) if co.across_col != "" else -1
+                if vc < 0 or gc < 0:
+                    continue
+                var obj = SheetObject.chart(vc, gc, co.x, co.y, co.w, co.h)
+                obj.kind = co.kind
+                obj.across = ac
+                obj.style = co.style
+                obj.combine = co.combine
+                obj.order = co.order
+                obj.top = co.top
+                obj.part = co.part
+                obj.source = co.source
+                obj.source_names = [co.value_col, co.group_col, co.across_col]
+                try:
+                    compute(obj, sh)
+                except:
+                    pass
+                self.objects.append(obj^)
+            self.restore_card_objects = List[SavedCardObject]()
+        # Restore card-sourced report tiles
+        if len(self.restore_card_tiles) > 0:
+            for ct in self.restore_card_tiles:
+                var ti = self.tables.named(ct.source)
+                if ti < 0:
+                    continue
+                ref sh = self.tables.cards[ti].sheet
+                var cc = sh.index(ct.col_name)
+                var gc = sh.index(ct.group_name) if ct.group_name != "" else -1
+                if cc < 0:
+                    continue
+                var tile = new_tile(ct.kind, cc, gc)
+                tile.source = ct.source
+                tile.chart.combine = ct.combine
+                tile.chart.order = ct.order
+                tile.chart.top = ct.top
+                tile.chart.part = ct.part
+                try:
+                    compute_tile(tile, sh, ReportFilter(-1, 0))
+                except:
+                    pass
+                self.tiles.append(tile^)
+            self.restore_card_tiles = List[SavedCardTile]()
+        # Restore sidecar dock/tab last so sidecar_auto_open during card restores cannot clobber it
+        if self.restore_sidecar_dock >= 0:
+            self.sidecar.dock = self.restore_sidecar_dock
+            self.sidecar.tab = self.restore_sidecar_tab
+            self.restore_sidecar_dock = -1
+        self.know_tables()
+
+    def apply_restore_seeks(mut self) -> Bool:
+        """Apply queued video playheads from a format-3 .omx by card index once each video card's probe lands."""
+        if len(self.restore_seeks) == 0:
+            return False
+        var remaining = List[Tuple[Int, Float64]]()
+        var changed = False
+        for item in self.restore_seeks:
+            var idx = item[0]
+            if idx < 0 or idx >= len(self.media):
+                continue  # card was removed: drop stale entry
+            if self.media.cards[idx].problem() != "" or not self.media.cards[idx].player:
+                continue  # failed or non-video card: drop entry
+            if self.media.cards[idx].player.value().ready():
+                self.media.cards[idx].player.value().seek(item[1])
+                self.media.cards[idx].player.value().state.pause()
+                changed = True
+            else:
+                remaining.append(item)
+        self.restore_seeks = remaining^
+        return changed
 
     # ---------- the starter's story & walkthrough (mojoui.starterpanel) ----------
 
@@ -2331,7 +2678,7 @@ struct Main(App):
         source, or a table card's)."""
         if path.startswith("/") or path == "":
             return self.confined(path)
-        var src = self.source
+        var src = self.data_source if self.data_source != "" else self.source
         var t = self.tables.find(table)
         if t >= 0 and self.tables.cards[t].source != "":
             src = self.tables.cards[t].source
@@ -2848,6 +3195,9 @@ struct Main(App):
             if blank:
                 self.adopt_table(a.take_sheet())
                 self.source = path
+                self.data_source = ""
+                self.doc_path = ""
+                self.ref_only_source = ""
                 self.name = rows_name
                 if a.analyzer == INSPECTION:
                     self.mark_track(path, place_marks(self.frame))
@@ -3282,6 +3632,9 @@ struct Main(App):
         self.use_table(sheet^)
         self.imp = imp^
         self.source = path
+        self.data_source = path
+        self.doc_path = ""
+        self.ref_only_source = ""
         self.name = file_stem(path)
         self.preview = DataGrid()
         self.preview.browse = True
@@ -3318,6 +3671,9 @@ struct Main(App):
             self.version += 1
             return
         self.source = "sample"
+        self.data_source = ""
+        self.doc_path = ""
+        self.ref_only_source = ""
         self.name = "orders"
         self.to_sheet()
 
@@ -3331,6 +3687,9 @@ struct Main(App):
             self.version += 1
             return
         self.source = "blank"
+        self.data_source = ""
+        self.doc_path = ""
+        self.ref_only_source = ""
         self.name = "Table 1"
         self.to_sheet()
 
@@ -4384,6 +4743,10 @@ struct Main(App):
     # ---------- a fleet of robot bags (mojoui.fleet, goal 68 M4) ----------
 
     def open_fleet(mut self, path: String):
+        if not self.path_allowed(path):
+            self.message = "That folder isn't part of this shared investigation"
+            self.version += 1
+            return
         if self.fleet_job:
             self.message = "Still reading " + self.fleet_path
             return
@@ -5540,20 +5903,99 @@ struct Main(App):
                 var canvas = List[Int]()
                 if self.free:  # (goal 78: the canvas's zoom and the table's place; each chart and pivot keeps its own)
                     canvas = [self.fb.zoom, self.table_x, self.table_y, self.table_w if self.table_w > 0 else self.sheet_width(), self.table_h(), 1 if self.table_touched else 0]
-                var kept = List[SheetObject]()  # (a table card's pivot stays out: the document holds only the sheet's table)
+                var kept = List[SheetObject]()
+                var kept_tiles = List[ReportTile]()
+                var inv = Investigation()
+                var data_dir = environment("OMX_DATA_DIR")
+                var orig = self.data_source if self.data_source != "" else self.source
+                if orig != "sample" and orig != "blank" and not orig.endswith(".omx"):
+                    inv.source_ref = relativize_path(orig, data_dir)
+                    inv.source_abs = "" if self.public else orig
+                if self.ref_only_source != "" and self.frame.rows() == 0 and self.frame.edits() == 0:
+                    inv.source_ref = self.ref_only_source
+                    inv.ref_only = True
+                else:
+                    inv.ref_only = (inv.source_ref != "" and (self.frame.streamed() or self.frame.rows() > REF_TABLE_THRESHOLD) and self.frame.edits() == 0)
+                inv.dest = self.dest
+                inv.sidecar_mode = self.sidecar.dock
+                inv.sidecar_tab = self.sidecar.tab
+                inv.qb_active = self.qb.active
+                var omitted = 0
+                # Secondary tables (inline snapshot for small/query tables; data_dir ref for external files)
+                for k in range(len(self.tables)):
+                    ref c = self.tables.cards[k]
+                    var sref = relativize_path(c.source, data_dir) if c.source != "" else String("")
+                    var sabs = "" if self.public else c.source
+                    var sql_txt = String("")
+                    for q in self.qb.queries:
+                        if q.result_table == c.name:
+                            sql_txt = q.sql
+                            break
+                    var inl = serialize_inline_table(c.sheet) if c.sheet.rows() <= INLINE_MAX_ROWS else String("")
+                    if inl == "" and sref == "" and sabs == "":
+                        omitted += 1
+                    inv.tables.append(SavedTableRef(c.name, sref, sabs, sql_txt, c.note, c.x, c.y, c.w, c.h, inl))
+                # Media cards + live playhead
+                for k in range(len(self.media)):
+                    ref c = self.media.cards[k]
+                    var sref = relativize_path(c.path, data_dir)
+                    var sabs = "" if self.public else c.path
+                    if sref == "" and sabs == "":
+                        omitted += 1
+                    var play_t = c.player.value().state.t() if c.player else 0.0
+                    inv.media.append(SavedMediaRef(c.name, sref, sabs, c.kind, c.x, c.y, c.w, c.h, play_t))
+                # Document folders
+                for k in range(len(self.docs)):
+                    ref d = self.docs[k]
+                    var sref = relativize_path(d.folder, data_dir)
+                    var sabs = "" if self.public else d.folder
+                    if sref == "" and sabs == "":
+                        omitted += 1
+                    inv.docs.append(SavedDocRef(d.name, sref, sabs, d.card.x, d.card.y, d.card.w, d.card.h, d.at, d.card.page))
+                # Track cards
+                for k in range(len(self.tracks)):
+                    ref tr = self.tracks.cards[k]
+                    var vref = relativize_path(tr.video, data_dir)
+                    var tref = String("")
+                    var ti = self.tables.named(tr.name)
+                    if ti >= 0 and self.tables.cards[ti].source != "":
+                        tref = relativize_path(self.tables.cards[ti].source, data_dir)
+                    inv.tracks.append(SavedTrackRef(tr.name, tref, vref, tr.metric, tr.x, tr.y, tr.w, tr.h))
+                # Links
+                for l in self.links.items:
+                    inv.links.append(SavedLink(l.kind, l.a.card, l.a.column, l.a.table, l.b.card, l.b.column, l.b.table,
+                                               l.scale, l.offset, l.scale_y, l.offset_y, l.by))
+                # QueryBook
+                for q in self.qb.queries:
+                    inv.queries.append(SavedQueryItem(q.name, q.sql, q.ask, q.result_table))
+                # Primary vs card-sourced objects & report tiles
                 for o in self.objects:
                     if o.source == "":
                         kept.append(o.copy())
-                var kept_tiles = List[ReportTile]()  # (query-sourced tiles stay out of .omx, same as table-card pivots)
+                    else:
+                        var ti = self.tables.named(o.source)
+                        if ti >= 0:
+                            ref sh = self.tables.cards[ti].sheet
+                            var vn = o.source_names[0] if len(o.source_names) > 0 and o.source_names[0] != "" else (sh.name(o.value) if 0 <= o.value < sh.columns() else String(""))
+                            var gn = o.source_names[1] if len(o.source_names) > 1 and o.source_names[1] != "" else (sh.name(o.group) if 0 <= o.group < sh.columns() else String(""))
+                            var an = o.source_names[2] if len(o.source_names) > 2 else (sh.name(o.across) if 0 <= o.across < sh.columns() else String(""))
+                            inv.card_objects.append(SavedCardObject(o.source, o.kind, o.x, o.y, o.w, o.h, vn, gn, an, o.style, o.combine, o.order, o.top, o.part))
                 for t in self.tiles:
                     if t.source == "":
                         kept_tiles.append(t.copy())
-                save_omx(path, self.frame, kept, kept_tiles, self.filter, tabs, canvas)
-                self.source = path
+                    else:
+                        var ti = self.tables.named(t.source)
+                        if ti >= 0:
+                            ref sh = self.tables.cards[ti].sheet
+                            var cn = sh.name(t.col) if 0 <= t.col < sh.columns() else String("")
+                            var gn = sh.name(t.group) if 0 <= t.group < sh.columns() else String("")
+                            inv.card_tiles.append(SavedCardTile(t.source, t.kind, cn, gn, t.chart.combine, t.chart.order, t.chart.top, t.chart.part))
+                save_investigation(path, self.frame, inv, kept, kept_tiles, self.filter, tabs, canvas)
+                self.doc_path = path
                 remember(APP, path, self.recent)
                 self.message = "Saved " + file_name(path) if self.public else "Saved " + path
-                if len(kept) < len(self.objects):
-                    self.message += " (without the pivots of table cards: those tables aren't part of the document)"
+                if omitted > 0:
+                    self.message += " (" + String(omitted) + " large or local card" + ("s" if omitted != 1 else "") + " not embedded)"
                 self.hand_over(path)
             except e:
                 self.message = "Couldn't save: " + String(e)
@@ -6327,6 +6769,10 @@ struct Main(App):
 
     def open_robots(mut self, path: String):
         """Robot search over the pool at `path` (an omxcore moments index, e.g. omxcore's build/robotics/index.parquet)."""
+        if not self.path_allowed(path):
+            self.message = "That pool isn't part of this shared investigation"
+            self.version += 1
+            return
         self.robot.open(path)
         self.screen = ROBOT_SCREEN
         self.version += 1

@@ -7,9 +7,11 @@
 #
 # Format 1 (the pyarrow shim's files) is refused with a message that says so.
 
-from omxcore import write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED
-from mojoui.sheet import Sheet, placeholder_sheet, INT, DECIMAL, TEXT, BOOL, DATE
-from mojoui.csvio import streams
+from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED,
+                     INT as MX_INT, DECIMAL as MX_DECIMAL, TEXT as MX_TEXT, DATE as MX_DATE, BOOL as MX_BOOL, FLOAT as MX_FLOAT)
+from mojoui.sheet import Sheet, placeholder_sheet, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT
+from mojoui.csvio import streams, read_table, shared_import
+from mojoui.files import file_exists, file_name
 from mojoui.json import Json, json_string
 from mojoui.numformat import ColumnFormat
 from mojoui.cellstyle import ALL_PARTS
@@ -17,6 +19,385 @@ from mojoui.sheetpage import SheetObject, OBJ_CHART, OBJ_PIVOT, COMBINE_SUM, COM
 from mojoui.reportpage import ReportTile, ReportFilter, new_tile, TILE_SUM, TILE_COUNT, TILE_CHART, TILE_DISTINCT, TILE_LAST
 
 comptime FORMAT = 2
+comptime FORMAT_INV = 3  # full investigation (format 2 superset: tables, media, docs, tracks, links, queries, card charts/tiles, data_dir refs)
+comptime INLINE_MAX_ROWS = 2000  # cap for inline secondary/query tables stored inside .omx
+comptime INLINE_MAX_BYTES = 2 * 1024 * 1024  # 2 MB cap per inline table JSON
+comptime REF_TABLE_THRESHOLD = 500_000  # primary tables larger than this (or streamed) inside data_dir save as reference + edits
+
+
+def _has_dotdot_segment(p: String) -> Bool:
+    return p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0
+
+
+def relativize_path(path: String, data_dir: String) -> String:
+    """Path relative to `data_dir` (e.g. "robot/F00118.mp4"), or "" if outside `data_dir` or unsafe."""
+    var base = String(data_dir.strip().rstrip("/"))
+    var p = String(path.strip())
+    if base == "" or p == "" or p.find("\x00") >= 0 or p.find("\\") >= 0 or _has_dotdot_segment(p):
+        return String("")
+    var prefix = base + "/"
+    if not p.startswith(prefix):
+        return String("")
+    var rel = String(p[byte = prefix.byte_length():])
+    if rel == "" or rel.startswith("/") or _has_dotdot_segment(rel):
+        return String("")
+    return rel^
+
+
+def resolve_data_path(ref_path: String, data_dir: String) -> String:
+    """Resolve a relative `ref_path` inside `data_dir`, refusing absolute paths, backslashes, NUL bytes, or `..` segments."""
+    var base = String(data_dir.strip().rstrip("/"))
+    var r = String(ref_path.strip())
+    if base == "" or r == "" or r.startswith("/") or r.find("\x00") >= 0 or r.find("\\") >= 0 or _has_dotdot_segment(r):
+        return String("")
+    return base + "/" + r
+
+
+def _mx_kind(kind: Int) -> Int:
+    if kind == INT:
+        return MX_INT
+    if kind == DECIMAL:
+        return MX_DECIMAL
+    if kind == DATE:
+        return MX_DATE
+    if kind == BOOL:
+        return MX_BOOL
+    if kind == FLOAT:
+        return MX_FLOAT
+    return MX_TEXT
+
+
+def _schema_stub_table(sheet: Sheet) raises -> Table:
+    """0-row Table preserving the primary sheet's stored columns, kinds, and scales (for big-table ref_only saves)."""
+    var t = Table.empty()
+    for c in range(sheet.stored()):
+        var k = sheet.kind(c)
+        if k == DECIMAL:
+            _ = t.add_column(sheet.name(c), MX_DECIMAL, sheet.scale(c))
+        elif k == INT:
+            _ = t.add_column(sheet.name(c), MX_INT)
+        elif k == DATE:
+            _ = t.add_column(sheet.name(c), MX_DATE)
+        elif k == BOOL:
+            _ = t.add_column(sheet.name(c), MX_BOOL)
+        elif k == FLOAT:
+            _ = t.add_column(sheet.name(c), MX_FLOAT, sheet.scale(c))
+        else:
+            _ = t.add_column(sheet.name(c), MX_TEXT)
+    return t^
+
+
+def serialize_inline_table(sheet: Sheet, max_rows: Int = INLINE_MAX_ROWS, max_bytes: Int = INLINE_MAX_BYTES) -> String:
+    """Compact JSON encoding of a small secondary/query sheet (exact column types, scales, nulls, float64 bits).
+    Returns "" if the sheet exceeds max_rows or max_bytes."""
+    var rows = sheet.rows()
+    var cols = sheet.stored()
+    if cols <= 0 or rows > max_rows:
+        return String("")
+    var out = String('{"cols":[')
+    for c in range(cols):
+        if c > 0:
+            out += ","
+        out += '{"n":' + json_string(sheet.name(c)) + ',"k":' + String(sheet.kind(c)) + ',"s":' + String(sheet.scale(c)) + "}"
+    out += '],"data":['
+    for c in range(cols):
+        if c > 0:
+            out += ","
+        var k = sheet.kind(c)
+        if k == TEXT:
+            var words = List[String]()
+            var idx_map = Dict[String, Int]()
+            var col_idx = String("[")
+            var first = True
+            for r in range(rows):
+                if not sheet.alive(r):
+                    continue
+                if not first:
+                    col_idx += ","
+                first = False
+                if sheet.is_null(c, r):
+                    col_idx += "-1"
+                else:
+                    var w = sheet.plain_text(c, r)
+                    var pos = idx_map.get(w, -1)
+                    if pos < 0:
+                        pos = len(words)
+                        words.append(w)
+                        idx_map[w] = pos
+                    col_idx += String(pos)
+            col_idx += "]"
+            out += '{"w":['
+            for wi in range(len(words)):
+                if wi > 0:
+                    out += ","
+                out += json_string(words[wi])
+            out += '],"i":' + col_idx + "}"
+        else:
+            out += "["
+            var first = True
+            for r in range(rows):
+                if not sheet.alive(r):
+                    continue
+                if not first:
+                    out += ","
+                first = False
+                if sheet.is_null(c, r):
+                    out += "null"
+                elif k == FLOAT:
+                    out += json_string(String(sheet.value(c, r)))  # bit-exact int64 string for float64
+                else:
+                    out += String(sheet.value(c, r))
+            out += "]"
+        if out.byte_length() > max_bytes:
+            return String("")
+    out += "]}"
+    return out^ if out.byte_length() <= max_bytes else String("")
+
+
+def deserialize_inline_table(j: Json, node: Int, use_gpu: Bool = False) raises -> Sheet:
+    """Rebuilds a Sheet from JSON written by serialize_inline_table, validating equal column lengths."""
+    var cols = j.get(node, "cols")
+    var data = j.get(node, "data")
+    var ncols = j.size(cols)
+    if ncols <= 0 or j.size(data) != ncols:
+        raise Error("invalid inline table")
+    var t = Table.empty()
+    var kinds = List[Int]()
+    for c in range(ncols):
+        var spec = j.at(cols, c)
+        var name = j.text(j.get(spec, "n"))
+        var k = j.number(j.get(spec, "k"), TEXT)
+        var s = j.number(j.get(spec, "s"), 0)
+        kinds.append(k)
+        if k == DECIMAL:
+            _ = t.add_column(name, MX_DECIMAL, s)
+        elif k == INT:
+            _ = t.add_column(name, MX_INT)
+        elif k == DATE:
+            _ = t.add_column(name, MX_DATE)
+        elif k == BOOL:
+            _ = t.add_column(name, MX_BOOL)
+        elif k == FLOAT:
+            _ = t.add_column(name, MX_FLOAT, s)
+        else:
+            _ = t.add_column(name, MX_TEXT)
+    var expected_rows = -1
+    for c in range(ncols):
+        var k = kinds[c]
+        var col_node = j.at(data, c)
+        var n = j.size(j.get(col_node, "i")) if k == TEXT else j.size(col_node)
+        if expected_rows < 0:
+            expected_rows = n
+        elif n != expected_rows:
+            raise Error("inline table column lengths do not match")
+    for c in range(ncols):
+        var k = kinds[c]
+        var col_node = j.at(data, c)
+        if k == TEXT:
+            var wnode = j.get(col_node, "w")
+            var inode = j.get(col_node, "i")
+            var nwords = j.size(wnode)
+            for wi in range(nwords):
+                _ = t.add_word(c, j.text(j.at(wnode, wi)))
+            for ri in range(j.size(inode)):
+                var code = j.number(j.at(inode, ri), -1)
+                if code < 0 or code >= nwords:
+                    t.append_null(c)
+                else:
+                    t.append(c, Int64(code))
+        else:
+            for ri in range(j.size(col_node)):
+                var cell = j.at(col_node, ri)
+                if k == FLOAT:
+                    var s = j.text(cell)
+                    if s == "":
+                        t.append_null(c)
+                    else:
+                        t.append(c, Int64(Int(s)))
+                else:
+                    if not j.is_whole(cell):
+                        t.append_null(c)
+                    else:
+                        t.append(c, Int64(j.number(cell)))
+    return Sheet(t^.share(), use_gpu)
+
+
+@fieldwise_init
+struct SavedTableRef(Copyable, Movable):
+    var name: String
+    var source_ref: String  # relative path inside OMX_DATA_DIR ("" if not inside data_dir)
+    var abs_path: String  # desktop fallback ("" when public)
+    var sql: String  # SQL query that produced this card ("" for file tables)
+    var note: String
+    var x: Int
+    var y: Int
+    var w: Int
+    var h: Int
+    var inline_json: String  # JSON from serialize_inline_table ("" when external-only)
+
+
+@fieldwise_init
+struct SavedMediaRef(Copyable, Movable):
+    var name: String
+    var source_ref: String
+    var abs_path: String
+    var kind: Int
+    var x: Int
+    var y: Int
+    var w: Int
+    var h: Int
+    var time: Float64  # playhead seconds for videos
+
+
+@fieldwise_init
+struct SavedDocRef(Copyable, Movable):
+    var name: String
+    var source_ref: String
+    var abs_path: String
+    var x: Int
+    var y: Int
+    var w: Int
+    var h: Int
+    var file_idx: Int
+    var page: Int
+
+
+@fieldwise_init
+struct SavedTrackRef(Copyable, Movable):
+    var name: String
+    var source_ref: String
+    var video_ref: String
+    var metric: Int
+    var x: Int
+    var y: Int
+    var w: Int
+    var h: Int
+
+
+@fieldwise_init
+struct SavedLink(Copyable, Movable):
+    var kind: Int
+    var a_card: String
+    var a_col: String
+    var a_table: String
+    var b_card: String
+    var b_col: String
+    var b_table: String
+    var scale: Float64
+    var offset: Float64
+    var scale_y: Float64
+    var offset_y: Float64
+    var by: Int
+
+
+@fieldwise_init
+struct SavedQueryItem(Copyable, Movable):
+    var name: String
+    var sql: String
+    var ask: String
+    var result_table: String
+
+
+@fieldwise_init
+struct SavedCardObject(Copyable, Movable):
+    var source: String  # TableCard name
+    var kind: Int
+    var x: Int
+    var y: Int
+    var w: Int
+    var h: Int
+    var value_col: String
+    var group_col: String
+    var across_col: String
+    var style: Int
+    var combine: Int
+    var order: Int
+    var top: Int
+    var part: Int
+
+
+@fieldwise_init
+struct SavedCardTile(Copyable, Movable):
+    var source: String
+    var kind: Int
+    var col_name: String
+    var group_name: String
+    var combine: Int
+    var order: Int
+    var top: Int
+    var part: Int
+
+
+struct Investigation(Movable):
+    """Full omxplorer investigation state (format 3): references into OMX_DATA_DIR, inline query results, media + playhead,
+    documents, tracks, links, QueryBook, card-sourced charts/pivots/tiles, and view layout."""
+
+    var format_version: Int
+    var source_ref: String  # primary table relative path inside OMX_DATA_DIR
+    var source_abs: String  # desktop fallback for primary table
+    var ref_only: Bool  # primary table rows live in source_ref (Parquet holds 0-row schema stub)
+    var tables: List[SavedTableRef]
+    var media: List[SavedMediaRef]
+    var docs: List[SavedDocRef]
+    var tracks: List[SavedTrackRef]
+    var links: List[SavedLink]
+    var queries: List[SavedQueryItem]
+    var qb_active: Int
+    var card_objects: List[SavedCardObject]
+    var card_tiles: List[SavedCardTile]
+    var dest: Int
+    var sidecar_mode: Int
+    var sidecar_tab: Int
+    var missing_refs: List[String]
+
+    def __init__(out self):
+        self.format_version = FORMAT_INV
+        self.source_ref = ""
+        self.source_abs = ""
+        self.ref_only = False
+        self.tables = List[SavedTableRef]()
+        self.media = List[SavedMediaRef]()
+        self.docs = List[SavedDocRef]()
+        self.tracks = List[SavedTrackRef]()
+        self.links = List[SavedLink]()
+        self.queries = List[SavedQueryItem]()
+        self.qb_active = 0
+        self.card_objects = List[SavedCardObject]()
+        self.card_tiles = List[SavedCardTile]()
+        self.dest = 0
+        self.sidecar_mode = 0
+        self.sidecar_tab = 0
+        self.missing_refs = List[String]()
+
+    def all_refs(self) -> List[String]:
+        """Every unique safe relative data-folder ref referenced by this investigation (filtering unsafe paths)."""
+        var seen = Dict[String, Bool]()
+        var out = List[String]()
+        var raw = List[String]()
+        if self.source_ref != "":
+            raw.append(self.source_ref)
+        for t in self.tables:
+            if t.source_ref != "":
+                raw.append(t.source_ref)
+        for m in self.media:
+            if m.source_ref != "":
+                raw.append(m.source_ref)
+        for d in self.docs:
+            if d.source_ref != "":
+                raw.append(d.source_ref)
+        for tr in self.tracks:
+            if tr.source_ref != "":
+                raw.append(tr.source_ref)
+            if tr.video_ref != "":
+                raw.append(tr.video_ref)
+        for r in raw:
+            var clean = String(r.strip())
+            if clean == "" or clean.startswith("/") or clean.find("\x00") >= 0 or clean.find("\\") >= 0 or _has_dotdot_segment(clean):
+                continue
+            if not seen.get(clean, False):
+                seen[clean] = True
+                out.append(clean^)
+        return out^
 
 
 def format_json(f: ColumnFormat) -> String:
@@ -154,14 +535,16 @@ def read_meta(path: String, mut table: Table) raises -> Json:
 
 
 def parse_meta(text: String) raises -> Json:
-    """A document's "omx" metadata, refused unless it is format 2."""
+    """A document's "omx" metadata, accepting format 2 (single sheet) and format 3 (full investigation)."""
     if text == "":
         raise Error("it isn't an omxplorer document")
     var j = Json.parse(text)
     var version = j.number(j.get(0, "omx"))
     if version == 1:
         raise Error("it was saved by an older omxplorer (format 1); open the original CSV and save it again")
-    if version != FORMAT:
+    if version > FORMAT_INV:
+        raise Error("it was saved by a newer omxplorer (format " + String(version) + "); upgrade omxplorer to open it")
+    if version != FORMAT and version != FORMAT_INV:
         raise Error("it isn't an omxplorer document")
     return j^
 
@@ -303,3 +686,324 @@ def open_document(path: String, mut objects: List[SheetObject], mut tiles: List[
         if code >= 0:
             filter = ReportFilter(fcol, code)
     return sheet^
+
+
+def _investigation_json(inv: Investigation) -> String:
+    var out = String('{"source_ref":') + json_string(inv.source_ref) + ',"source_abs":' + json_string(inv.source_abs)
+    out += ',"ref_only":' + ("true" if inv.ref_only else "false")
+    out += ',"dest":' + String(inv.dest) + ',"sidecar_mode":' + String(inv.sidecar_mode) + ',"sidecar_tab":' + String(inv.sidecar_tab)
+    out += ',"qb_active":' + String(inv.qb_active) + ',"tables":['
+    for k in range(len(inv.tables)):
+        ref t = inv.tables[k]
+        if k > 0:
+            out += ","
+        out += ('{"name":' + json_string(t.name) + ',"source_ref":' + json_string(t.source_ref)
+                + ',"abs_path":' + json_string(t.abs_path) + ',"sql":' + json_string(t.sql)
+                + ',"note":' + json_string(t.note) + ',"x":' + String(t.x) + ',"y":' + String(t.y)
+                + ',"w":' + String(t.w) + ',"h":' + String(t.h))
+        if t.inline_json != "":
+            out += ',"inline":' + t.inline_json
+        out += "}"
+    out += '],"media":['
+    for k in range(len(inv.media)):
+        ref m = inv.media[k]
+        if k > 0:
+            out += ","
+        out += ('{"name":' + json_string(m.name) + ',"source_ref":' + json_string(m.source_ref)
+                + ',"abs_path":' + json_string(m.abs_path) + ',"kind":' + String(m.kind)
+                + ',"x":' + String(m.x) + ',"y":' + String(m.y) + ',"w":' + String(m.w) + ',"h":' + String(m.h)
+                + ',"time":' + String(m.time) + "}")
+    out += '],"docs":['
+    for k in range(len(inv.docs)):
+        ref d = inv.docs[k]
+        if k > 0:
+            out += ","
+        out += ('{"name":' + json_string(d.name) + ',"source_ref":' + json_string(d.source_ref)
+                + ',"abs_path":' + json_string(d.abs_path) + ',"x":' + String(d.x) + ',"y":' + String(d.y)
+                + ',"w":' + String(d.w) + ',"h":' + String(d.h) + ',"file_idx":' + String(d.file_idx) + ',"page":' + String(d.page) + "}")
+    out += '],"tracks":['
+    for k in range(len(inv.tracks)):
+        ref tr = inv.tracks[k]
+        if k > 0:
+            out += ","
+        out += ('{"name":' + json_string(tr.name) + ',"source_ref":' + json_string(tr.source_ref)
+                + ',"video_ref":' + json_string(tr.video_ref) + ',"metric":' + String(tr.metric)
+                + ',"x":' + String(tr.x) + ',"y":' + String(tr.y) + ',"w":' + String(tr.w) + ',"h":' + String(tr.h) + "}")
+    out += '],"links":['
+    for k in range(len(inv.links)):
+        ref l = inv.links[k]
+        if k > 0:
+            out += ","
+        out += ('{"kind":' + String(l.kind) + ',"a_card":' + json_string(l.a_card) + ',"a_col":' + json_string(l.a_col)
+                + ',"a_table":' + json_string(l.a_table) + ',"b_card":' + json_string(l.b_card)
+                + ',"b_col":' + json_string(l.b_col) + ',"b_table":' + json_string(l.b_table)
+                + ',"scale":' + String(l.scale) + ',"offset":' + String(l.offset)
+                + ',"scale_y":' + String(l.scale_y) + ',"offset_y":' + String(l.offset_y) + ',"by":' + String(l.by) + "}")
+    out += '],"queries":['
+    for k in range(len(inv.queries)):
+        ref q = inv.queries[k]
+        if k > 0:
+            out += ","
+        out += ('{"name":' + json_string(q.name) + ',"sql":' + json_string(q.sql)
+                + ',"ask":' + json_string(q.ask) + ',"result_table":' + json_string(q.result_table) + "}")
+    out += '],"card_objects":['
+    for k in range(len(inv.card_objects)):
+        ref o = inv.card_objects[k]
+        if k > 0:
+            out += ","
+        out += ('{"source":' + json_string(o.source) + ',"kind":' + String(o.kind)
+                + ',"x":' + String(o.x) + ',"y":' + String(o.y) + ',"w":' + String(o.w) + ',"h":' + String(o.h)
+                + ',"value_col":' + json_string(o.value_col) + ',"group_col":' + json_string(o.group_col)
+                + ',"across_col":' + json_string(o.across_col) + ',"style":' + String(o.style)
+                + ',"combine":' + String(o.combine) + ',"order":' + String(o.order) + ',"top":' + String(o.top) + ',"part":' + String(o.part) + "}")
+    out += '],"card_tiles":['
+    for k in range(len(inv.card_tiles)):
+        ref t = inv.card_tiles[k]
+        if k > 0:
+            out += ","
+        out += ('{"source":' + json_string(t.source) + ',"kind":' + String(t.kind)
+                + ',"col_name":' + json_string(t.col_name) + ',"group_name":' + json_string(t.group_name)
+                + ',"combine":' + String(t.combine) + ',"order":' + String(t.order) + ',"top":' + String(t.top) + ',"part":' + String(t.part) + "}")
+    out += "]}"
+    return out^
+
+
+def _parse_investigation(j: Json, mut inv: Investigation):
+    inv = Investigation()
+    inv.format_version = j.number(j.get(0, "omx"), FORMAT)
+    var node = j.get(0, "investigation")
+    if node < 0:
+        return
+    inv.source_ref = j.text(j.get(node, "source_ref"))
+    inv.source_abs = j.text(j.get(node, "source_abs"))
+    inv.ref_only = j.flag(j.get(node, "ref_only"), False)
+    inv.dest = j.number(j.get(node, "dest"), 0)
+    inv.sidecar_mode = j.number(j.get(node, "sidecar_mode"), 0)
+    inv.sidecar_tab = j.number(j.get(node, "sidecar_tab"), 0)
+    inv.qb_active = j.number(j.get(node, "qb_active"), 0)
+    var ts = j.get(node, "tables")
+    for k in range(j.size(ts)):
+        var o = j.at(ts, k)
+        var inl = j.get(o, "inline")
+        inv.tables.append(SavedTableRef(
+            j.text(j.get(o, "name")), j.text(j.get(o, "source_ref")), j.text(j.get(o, "abs_path")),
+            j.text(j.get(o, "sql")), j.text(j.get(o, "note")),
+            j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 320),
+            j.dump(inl) if inl >= 0 else String(""),
+        ))
+    var ms = j.get(node, "media")
+    for k in range(j.size(ms)):
+        var o = j.at(ms, k)
+        inv.media.append(SavedMediaRef(
+            j.text(j.get(o, "name")), j.text(j.get(o, "source_ref")), j.text(j.get(o, "abs_path")),
+            j.number(j.get(o, "kind")), j.number(j.get(o, "x")), j.number(j.get(o, "y")),
+            j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340), j.real(j.get(o, "time"), 0.0),
+        ))
+    var ds = j.get(node, "docs")
+    for k in range(j.size(ds)):
+        var o = j.at(ds, k)
+        inv.docs.append(SavedDocRef(
+            j.text(j.get(o, "name")), j.text(j.get(o, "source_ref")), j.text(j.get(o, "abs_path")),
+            j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 620),
+            j.number(j.get(o, "file_idx"), 0), j.number(j.get(o, "page"), 0),
+        ))
+    var trs = j.get(node, "tracks")
+    for k in range(j.size(trs)):
+        var o = j.at(trs, k)
+        inv.tracks.append(SavedTrackRef(
+            j.text(j.get(o, "name")), j.text(j.get(o, "source_ref")), j.text(j.get(o, "video_ref")),
+            j.number(j.get(o, "metric"), 0), j.number(j.get(o, "x")), j.number(j.get(o, "y")),
+            j.number(j.get(o, "w"), 720), j.number(j.get(o, "h"), 240),
+        ))
+    var ls = j.get(node, "links")
+    for k in range(j.size(ls)):
+        var o = j.at(ls, k)
+        inv.links.append(SavedLink(
+            j.number(j.get(o, "kind")), j.text(j.get(o, "a_card")), j.text(j.get(o, "a_col")), j.text(j.get(o, "a_table")),
+            j.text(j.get(o, "b_card")), j.text(j.get(o, "b_col")), j.text(j.get(o, "b_table")),
+            j.real(j.get(o, "scale"), 1.0), j.real(j.get(o, "offset"), 0.0),
+            j.real(j.get(o, "scale_y"), 1.0), j.real(j.get(o, "offset_y"), 0.0), j.number(j.get(o, "by"), 0),
+        ))
+    var qs = j.get(node, "queries")
+    for k in range(j.size(qs)):
+        var o = j.at(qs, k)
+        inv.queries.append(SavedQueryItem(
+            j.text(j.get(o, "name")), j.text(j.get(o, "sql")), j.text(j.get(o, "ask")), j.text(j.get(o, "result_table")),
+        ))
+    var cos = j.get(node, "card_objects")
+    for k in range(j.size(cos)):
+        var o = j.at(cos, k)
+        inv.card_objects.append(SavedCardObject(
+            j.text(j.get(o, "source")), j.number(j.get(o, "kind")),
+            j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340),
+            j.text(j.get(o, "value_col")), j.text(j.get(o, "group_col")), j.text(j.get(o, "across_col")),
+            j.number(j.get(o, "style")), j.number(j.get(o, "combine"), COMBINE_SUM),
+            j.number(j.get(o, "order"), ORDER_TABLE), j.number(j.get(o, "top"), 0), j.number(j.get(o, "part"), 0),
+        ))
+    var cts = j.get(node, "card_tiles")
+    for k in range(j.size(cts)):
+        var o = j.at(cts, k)
+        inv.card_tiles.append(SavedCardTile(
+            j.text(j.get(o, "source")), j.number(j.get(o, "kind"), -1),
+            j.text(j.get(o, "col_name")), j.text(j.get(o, "group_name")),
+            j.number(j.get(o, "combine"), COMBINE_SUM), j.number(j.get(o, "order"), ORDER_TABLE),
+            j.number(j.get(o, "top"), 0), j.number(j.get(o, "part"), 0),
+        ))
+
+
+def save_investigation(path: String, sheet: Sheet, inv: Investigation, objects: List[SheetObject] = [],
+                       tiles: List[ReportTile] = [], filter: ReportFilter = ReportFilter(-1, 0),
+                       tab_names: List[String] = [], canvas: List[Int] = []) raises:
+    """Writes a format-3 full investigation `.omx` (Parquet primary table or 0-row schema stub when `inv.ref_only`,
+    plus all format-2 metadata and the `investigation` payload)."""
+    var base = metadata(sheet, objects, tiles, filter, tab_names, canvas)
+    # Upgrade "omx": 2 → "omx": 3 and splice "investigation": {...} before the closing brace
+    var meta = String('{"omx": ' + String(FORMAT_INV)) + String(base[byte = String('{"omx": ' + String(FORMAT)).byte_length() : base.byte_length() - 1])
+    meta += ', "investigation": ' + _investigation_json(inv) + "}"
+    if inv.ref_only:
+        var stub = _schema_stub_table(sheet)
+        write_parquet(path, stub, meta, UNCOMPRESSED)
+    elif sheet.streamed():
+        sheet.frame.save(path, meta, UNCOMPRESSED)
+    else:
+        write_parquet(path, sheet.frame.bake(), meta, UNCOMPRESSED)
+
+
+def _apply_meta_to_sheet(mut sheet: Sheet, j: Json, path: String) raises:
+    var specs = j.get(0, "columns")
+    if j.size(specs) != sheet.stored():
+        raise Error("can't open " + path + ": it describes " + String(j.size(specs)) + " columns but stores " + String(sheet.stored()))
+    for c in range(sheet.stored()):
+        if j.text(j.get(j.at(specs, c), "name")) != sheet.name(c):
+            raise Error("can't open " + path + ": column " + String(c + 1) + " is described as another name than it is stored under")
+    for c in range(sheet.stored()):
+        sheet.set_format(c, format_from(j, j.get(j.at(specs, c), "format")))
+        sheet.set_column_style(c, style_from(j, j.get(j.at(specs, c), "style")))
+    var formulas = j.get(0, "formulas")
+    for k in range(j.size(formulas)):
+        var c: Int
+        try:
+            c = sheet.formula(j.text(j.get(j.at(formulas, k), "text")))
+        except e:
+            raise Error("can't open " + path + ": a formula column can't be rebuilt: " + String(e))
+        sheet.set_format(c, format_from(j, j.get(j.at(formulas, k), "format")))
+        sheet.set_column_style(c, style_from(j, j.get(j.at(formulas, k), "style")))
+    var cells = j.get(0, "cells")
+    for k in range(j.size(cells)):
+        var spec = j.at(cells, k)
+        var c = j.number(j.at(spec, 0), -1)
+        var row = j.number(j.at(spec, 1), -1)
+        if 0 <= c < sheet.columns() and 0 <= row < sheet.rows():
+            sheet.set_cell_style(c, row, style_from(j, j.at(spec, 2)))
+
+
+def _ref_path_allowed(path: String, has_allowed: Bool, allowed_paths: List[String]) -> Bool:
+    if not has_allowed:
+        return True
+    var p = String(path.strip())
+    if p == "" or p.find("\x00") >= 0 or _has_dotdot_segment(p):
+        return False
+    for a in allowed_paths:
+        if a.endswith("/"):
+            if p.startswith(a):
+                return True
+        elif p == a:
+            return True
+    return False
+
+
+def open_investigation(path: String, mut inv: Investigation, mut objects: List[SheetObject], mut tiles: List[ReportTile],
+                       mut filter: ReportFilter, mut tab_names: List[String], mut canvas: List[Int],
+                       data_dir: String = "", use_gpu: Bool = True, allow_abs: Bool = True,
+                       has_allowed: Bool = False, allowed_paths: List[String] = []) raises -> Sheet:
+    """Opens a format-2 or format-3 `.omx` file, populating `inv` (empty for format 2). For a `ref_only` format-3 file,
+    loads rows from `resolve_data_path(inv.source_ref, data_dir)` (or `inv.source_abs` when `data_dir == ""` and
+    `allow_abs`), enforcing `allowed_paths` when `has_allowed` is True, and records any missing/denied external file
+    in `inv.missing_refs` rather than crashing."""
+    var j = Json()
+    var sheet = read_document(path, j, use_gpu)
+    _parse_investigation(j, inv)
+    if inv.ref_only:
+        var resolved = resolve_data_path(inv.source_ref, data_dir) if data_dir != "" else String("")
+        if resolved == "" and data_dir == "" and allow_abs and inv.source_abs != "":
+            resolved = inv.source_abs
+        if resolved != "" and _ref_path_allowed(resolved, has_allowed, allowed_paths) and file_exists(resolved):
+            try:
+                var sh = shared_import(resolved)
+                if sh:
+                    var imp = sh.take()
+                    sheet = Sheet(imp.scan.value(), use_gpu) if imp.streamed() else Sheet(imp.table, use_gpu)
+                    imp.let_go()
+                else:
+                    var imp = read_table(resolved)
+                    sheet = Sheet(imp.scan.value(), use_gpu) if imp.streamed() else Sheet(imp.table, use_gpu)
+                    imp.let_go()
+                _apply_meta_to_sheet(sheet, j, path)
+            except:
+                inv.missing_refs.append(inv.source_ref if inv.source_ref != "" else file_name(resolved))
+        else:
+            inv.missing_refs.append(inv.source_ref if inv.source_ref != "" else (file_name(inv.source_abs) if inv.source_abs != "" else String("primary table")))
+    # Reuse format-2 parsing for canvas, tabs, objects, report tiles & filter
+    tab_names = List[String]()
+    canvas = List[Int]()
+    var cv = j.get(0, "canvas")
+    if cv >= 0 and j.number(j.get(cv, "free")) == 1:
+        var t = j.get(cv, "table")
+        if j.size(t) == 4:
+            canvas.append(max(25, min(j.number(j.get(cv, "zoom"), 100), 200)))
+            for k in range(4):
+                canvas.append(max(j.number(j.at(t, k)), 0))
+            canvas.append(j.number(j.get(cv, "touched"), 1))
+    var tabs = j.get(0, "tabs")
+    for k in range(min(j.size(tabs), 2)):
+        var name = j.text(j.at(tabs, k))
+        tab_names.append(name if name.byte_length() <= 64 else "")
+    objects = List[SheetObject]()
+    var specs = j.get(0, "objects")
+    for k in range(j.size(specs)):
+        var o = j.at(specs, k)
+        var kind = j.number(j.get(o, "kind"))
+        var value = j.number(j.get(o, "value"), -1)
+        var group = j.number(j.get(o, "group"), -1)
+        var across = j.number(j.get(o, "across"), -1)
+        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and sheet.kind(group) == DATE and 1 <= j.number(j.get(o, "part"), 0) <= 3
+        if (kind != OBJ_CHART and kind != OBJ_PIVOT) or not is_number(sheet, value) or not (is_text(sheet, group) or dated) or not (across == -1 or is_text(sheet, across)):
+            continue
+        var obj = SheetObject.chart(value, group, j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340))
+        obj.kind = kind
+        obj.across = across
+        obj.style = j.number(j.get(o, "style"))
+        read_spec(j, o, obj, sheet)
+        objects.append(obj^)
+    tiles = List[ReportTile]()
+    var report = j.get(0, "report")
+    var tile_specs = j.get(report, "tiles")
+    for k in range(j.size(tile_specs)):
+        var t = j.at(tile_specs, k)
+        var kind = j.number(j.get(t, "kind"), -1)
+        var col = j.number(j.get(t, "col"), -1)
+        var group = j.number(j.get(t, "group"), -1)
+        var column_ok = (0 <= col < sheet.columns()) if (kind == TILE_DISTINCT or kind == TILE_COUNT) else is_number(sheet, col)
+        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and sheet.kind(group) == DATE and 1 <= j.number(j.get(t, "part"), 0) <= 3
+        if not (TILE_SUM <= kind <= TILE_LAST) or not column_ok or (kind == TILE_CHART and not (is_text(sheet, group) or dated)):
+            continue
+        var tile = new_tile(kind, col, group)
+        read_spec(j, t, tile.chart, sheet)
+        tiles.append(tile^)
+    var f = j.get(report, "filter")
+    var fcol = j.number(j.get(f, "col"), -1)
+    filter = ReportFilter(-1, 0)
+    if is_text(sheet, fcol):
+        var code = sheet.code_of(fcol, j.text(j.get(f, "word")))
+        if code >= 0:
+            filter = ReportFilter(fcol, code)
+    return sheet^
+
+
+def inspect_omx_refs(path: String) raises -> List[String]:
+    """Reads only the Parquet footer of `path` (.omx) and returns every relative data-folder ref it names."""
+    var scan = scan_parquet(path)
+    var j = parse_meta(scan.metadata())
+    var inv = Investigation()
+    _parse_investigation(j, inv)
+    return inv.all_refs()
