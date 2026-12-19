@@ -33,13 +33,14 @@ from collections import OrderedDict
 from pathlib import Path
 
 from fasthtml.common import (
-    A, to_xml, Button, Canvas, Dialog, Div, FastHTML, Form, H1, H2, H3, H4, Header, Hr, I, Img, Input, Label, Link, Main, Meta, NotStr,
+    A, to_xml, Button, Canvas, Dialog, Div, FastHTML, Form, H1, H2, H3, H4, Header, Hr, HttpHeader, I, Img, Input, Label, Link, Main, Meta, NotStr,
     Iframe, Option, P, Progress, Response, Script, Select, Span, Style, Table, Tbody, Td, Textarea, Th, Thead, Title, Tr, UploadFile,
 )
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # (the host's own modules, also when a test loads this file by path)
 import pairing
+import shares
 
 os.environ["MOJOUI_PY_HOSTED"] = "1"  # the app's Python work (mojoui.speech, voice) shares this interpreter's lock: speech.mojo, D-7246
 
@@ -1491,31 +1492,46 @@ class BodyLimit:
     (goal 62's review). Uploads may carry their cap (and a little form), every other route 1 MB. An upload must say its
     length, and `gate(path, length)` may refuse it before a byte is read: (words for the page or None, release)."""
 
-    def __init__(self, app, big, gate=None, alive=None):
+    def __init__(self, app, big, gate=None, alive=None, publish_big=None, share_big=None, share_gate=None):
         self.app, self.big, self.gate, self.alive = app, big, gate, alive
+        self.publish_big, self.share_big, self.share_gate = publish_big, share_big, share_gate
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
-        upload = path.startswith(("/upload/", "/dropfile/"))
-        limit = self.big if upload else 1 << 20
+        is_publish = path.startswith("/api/publish")
+        is_share_upload = path.startswith(("/upload/sh_", "/dropfile/sh_"))
+        upload = is_publish or path.startswith(("/upload/", "/dropfile/"))
+        if is_publish:
+            limit = self.publish_big or self.big
+        elif is_share_upload:
+            limit = self.share_big or self.big
+        elif upload:
+            limit = self.big
+        else:
+            limit = 1 << 20
         length = dict(scope.get("headers", [])).get(b"content-length")
         if length is not None and (not length.isdigit() or int(length) > limit):
             return await _too_large(send)
         release = None
-        if upload and self.gate is not None:
+        active_gate = self.share_gate if (is_share_upload and self.share_gate is not None) else (self.gate if (upload and not is_publish) else None)
+        if active_gate is not None:
             if length is None:  # (a browser's upload says its length; one that doesn't can't reserve it)
                 return await _answer(send, 411, b"text/plain", b"an upload says its length")
-            refused, release, drain = self.gate(path, int(length))
+            refused, release, drain = active_gate(path, int(length))
             if refused:  # (read and dropped first, up to `drain` bytes: a browser shows an answer, not a reset connection)
                 await _drain(receive, drain)
                 return await _answer(send, 200, b"text/html; charset=utf-8", to_xml(notice(refused)).encode())
-        seen, over, started, t0 = [0], [False], [False], time.monotonic()
+        seen, over, started, body_done, t0 = [0], [False], [False], [False], time.monotonic()
         sid = (path.split("/") + ["", "", ""])[2]
 
         async def counted():
             import anyio
+            # Once the request body is completely received (`more_body` False), forward plain `receive()` with no
+            # idle timeout so disconnect watchers on slow POST responses (> BODY_IDLE_S) never trigger BodyTooLarge.
+            if body_done[0]:
+                return await receive()
             # (round 5: a body arrives at BODY_RATE at least after BODY_GRACE_S, with no gap past BODY_IDLE_S, and an upload
             # stops when its session ends: slow ones held the server's upload budget and its connections)
             try:
@@ -1528,9 +1544,11 @@ class BodyLimit:
                 seen[0] += len(message.get("body", b""))
                 took = time.monotonic() - t0
                 if seen[0] > limit or (took > BODY_GRACE_S and seen[0] < BODY_RATE * (took - BODY_GRACE_S)) \
-                        or (upload and self.alive is not None and message.get("more_body") and not self.alive(sid)):
+                        or (upload and not is_publish and self.alive is not None and message.get("more_body") and not self.alive(sid)):
                     over[0] = True
                     raise BodyTooLarge()
+                if not message.get("more_body"):
+                    body_done[0] = True
             return message
 
         async def watched(message):
@@ -1596,7 +1614,9 @@ class SessionRequests:
         route, sid = parts[1] if len(parts) > 1 else "", parts[2] if len(parts) > 2 else ""
         h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         addr = address_key(h["x-real-ip"]) if BEHIND_PROXY and "x-real-ip" in h else address_key((scope.get("client") or ("", 0))[0])
-        keys = ["a:" + addr]
+        # Separate address buckets for share visitors vs authenticated team users so visitor traffic never 429s team users
+        is_share_req = bool(scope.get("omx_share") or scope.get("omx_share_sid"))
+        keys = [("sh_a:" if is_share_req else "a:") + addr]
         if route in self.ROUTES and len(parts) > 2:
             if not self.alive(sid):
                 if time.monotonic() - self.said[0] > 10:  # (said at most every 10 s: a flood can't fill the log)
@@ -1649,7 +1669,7 @@ class Scrub:
         # (an upload's folder names its session: the session and the file's own folder go too; a root counts only as a
         # whole path segment: the image's /app must not cut "/appearance", goal 62's review)
         end = r"(?=/|[^A-Za-z0-9._~-]|$)"
-        self.rx = re.compile(("(?:" + uploads + r")(?:/[a-z]+)?(?:/[0-9a-f]{32})?(?:/[0-9a-f]{12})?" + end + "/?|(?:" + "|".join(alts) + ")" + end + "/?").encode())
+        self.rx = re.compile(("(?:" + uploads + r")(?:/[a-z]+)?(?:/(?:sh_)?[0-9a-f]{32})?(?:/[0-9a-f]{12})?" + end + "/?|(?:" + "|".join(alts) + ")" + end + "/?").encode())
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -2842,33 +2862,128 @@ def make_app(module_dir):
 
     data_dir = Path(os.environ["OMX_DATA_DIR"]).resolve() if os.environ.get("OMX_DATA_DIR") else None
     inv_dir = None
+    share_store = None
+    share_worker = None
+    share_sids = OrderedDict()  # sh_sid -> share_id (active proxied share sessions in SERVER mode)
+    share_sids_lock = threading.Lock()
+
+    def _register_share_sid(sh_sid, share_id):
+        with share_sids_lock:
+            share_sids[sh_sid] = share_id
+            while len(share_sids) > 10000:
+                share_sids.popitem(last=False)
+        if share_store is not None:
+            share_store.increment_open(share_id)
+
+    def _forget_share_sid(sh_sid):
+        with share_sids_lock:
+            share_sids.pop(sh_sid, None)
+
+    def _purge_share_sids(share_id):
+        with share_sids_lock:
+            dead = [k for k, v in share_sids.items() if v == share_id]
+            for k in dead:
+                share_sids.pop(k, None)
+
+    def _valid_share_sid(sh_sid):
+        if not sh_sid or not sh_sid.startswith("sh_") or share_store is None:
+            return None
+        with share_sids_lock:
+            share_id = share_sids.get(sh_sid)
+        if not share_id:
+            return None
+        ok, exp = share_store.active_info(share_id)
+        if not ok:
+            with share_sids_lock:
+                share_sids.pop(sh_sid, None)
+            return None
+        return (share_id, exp)
+
+    share_flights = {}  # SERVER mode: sh_sid -> (in-flight count, reserved bytes)
+
+    def share_upload_gate(path, length):
+        """Team-process in-flight upload gate for proxied share sessions (`sh_*`) before reading a byte."""
+        parts = path.split("/")
+        sid = parts[2] if len(parts) > 2 else ""
+        if not _valid_share_sid(sid):
+            return "This share session has ended.", None, 0
+        with sessions_lock:
+            n, held = share_flights.get(sid, (0, 0))
+            everyone = sum(b for _, b in share_flights.values())
+            if n >= UPLOADS_AT_ONCE:
+                return "Wait for your other uploads to finish first.", None, min(length, 1 << 20)
+            if everyone + length > UPLOADS_IN_FLIGHT:
+                return "The server is taking other visitors' uploads right now: try again in a minute.", None, min(length, 1 << 20)
+            share_flights[sid] = (n + 1, held + length)
+
+        def release():
+            with sessions_lock:
+                n2, h2 = share_flights.pop(sid, (1, length))
+                if n2 > 1:
+                    share_flights[sid] = (n2 - 1, max(0, h2 - length))
+        return None, release, 0
+
     if SERVER:
+        state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
+        share_state_dir = state_root.resolve() if os.environ.get("OMX_STATE_DIR") else (state_root / "omxplorer-server").resolve()
         inv_raw = os.environ.get("OMX_INVESTIGATIONS_DIR") or os.environ.get("OMX_DOCUMENTS")
         if inv_raw:
             inv_dir = Path(inv_raw).resolve()
             inv_dir.mkdir(parents=True, exist_ok=True)
         else:
-            state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
-            inv_dir = (state_root / "omxplorer-server" / "investigations").resolve()
+            inv_dir = (share_state_dir / "investigations").resolve()
             inv_dir.mkdir(parents=True, exist_ok=True)
+        share_store = shares.ShareStore(share_state_dir)
+        share_worker = shares.ShareWorkerManager(__file__, module_dir, share_state_dir, share_store.shares_dir, data_dir)
 
     app.add_middleware(SecurityHeaders)
-    if PUBLIC or SERVER:
-        app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length) if PUBLIC else (None, lambda: None, length),
-                           alive=lambda sid: sid in sessions)
-        app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions)
     if PUBLIC:
+        app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length), alive=lambda sid: sid in sessions)
+        app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions)
         roots = [Path(module_dir).resolve(), Path(__file__).resolve().parents[2], Path.home(), uploads_base().parent]
-        for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG"):
+        for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG", "OMX_DATA_DIR", "OMX_STATE_DIR", "OMX_SHARES_DIR"):
             if os.environ.get(name):
                 roots += [Path(os.environ[name]), Path(os.environ[name]).resolve()]
         app.add_middleware(Scrub, roots=roots)
-        print(f"mojoui web: public mode: no agent link, no dev routes, {MAX_SESSIONS} sessions at most"
-              + (f", idle ones end after {IDLE_S / 60:g} min" if IDLE_S else "") + f"; uploads {size_words(upload_limit())} a file, "
-              + f"{size_words(visitor_limit())} a visitor", flush=True)
+        if SHARE_WORKER:
+            def _worker_share_owner(sid):
+                s = sessions.get(sid)
+                if s is None:
+                    return None
+                return (getattr(s, "share_id", ""), getattr(s, "expires_at", None))
+            app.add_middleware(shares.ShareWorkerAuth, share_owner_of=_worker_share_owner)
+            print(f"mojoui web: isolated share worker (MOJOUI_PUBLIC=1, {MAX_SESSIONS} sessions max)", flush=True)
+        else:
+            print(f"mojoui web: public mode: no agent link, no dev routes, {MAX_SESSIONS} sessions at most"
+                  + (f", idle ones end after {IDLE_S / 60:g} min" if IDLE_S else "") + f"; uploads {size_words(upload_limit())} a file, "
+                  + f"{size_words(visitor_limit())} a visitor", flush=True)
     elif SERVER:
+        # Stack (innermost → outermost): SecurityHeaders → ShareProxy → BodyLimit → SessionRequests → ServerAuth
+        app.add_middleware(
+            shares.ShareProxyMiddleware,
+            worker=share_worker,
+            on_share_sid=_register_share_sid,
+            on_share_bye=_forget_share_sid,
+        )
+        app.add_middleware(
+            BodyLimit,
+            big=upload_limit() + (1 << 20),
+            publish_big=shares.DEFAULT_MAX_OMX_BYTES + (1 << 20),
+            share_big=shares.SHARE_UPLOAD_LIMIT_BYTES + (1 << 20),
+            gate=lambda path, length: (None, lambda: None, length),
+            share_gate=share_upload_gate,
+            alive=lambda sid: sid in sessions or bool(_valid_share_sid(sid)),
+        )
+        app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions or bool(_valid_share_sid(sid)))
         skey, created_key = pairing.server_key()
-        app.add_middleware(pairing.ServerAuth, key=skey, owner_of=_sid_owner, on_logout=_evict_auth)
+        app.add_middleware(
+            pairing.ServerAuth,
+            key=skey,
+            owner_of=_sid_owner,
+            on_logout=_evict_auth,
+            valid_share_token=share_store.lookup_token,
+            valid_share_sid=_valid_share_sid,
+        )
         if created_key:
             print(f"omxplorer server: generated access key at {pairing.server_key_file()} (mode 0600)", flush=True)
         print(f"mojoui web: server mode: access-key auth active, {MAX_SESSIONS} sessions max, data={data_dir or 'none'}, investigations={inv_dir}", flush=True)
@@ -2989,14 +3104,19 @@ def make_app(module_dir):
 
     def reap():
         """IDLE_S: tabs with no input for that long end (their page says so); SESSION_MAX_S: a visit ends at that age;
-        public mode: a session no page came back to ends after UNTOUCHED_S. Checked a few times a minute."""
+        public mode: a session no page came back to ends after UNTOUCHED_S; share worker: ends expired shares promptly."""
         while True:
-            time.sleep(max(0.25, min([5.0] + [t / 4 for t in (IDLE_S, SESSION_MAX_S, UNTOUCHED_S if PUBLIC else 0) if t > 0])))
+            step = 0.25 if SHARE_WORKER else max(0.25, min([5.0] + [t / 4 for t in (IDLE_S, SESSION_MAX_S, UNTOUCHED_S if PUBLIC else 0) if t > 0]))
+            time.sleep(step)
             now = time.monotonic()
+            now_wall = time.time()
             gone = []
             with sessions_lock:
                 for sid, s in sessions.items():
-                    if SESSION_MAX_S > 0 and now - s.made > SESSION_MAX_S:
+                    exp = getattr(s, "expires_at", None)
+                    if exp is not None and now_wall >= exp:
+                        gone.append((sid, s, "This share link has expired."))
+                    elif SESSION_MAX_S > 0 and now - s.made > SESSION_MAX_S:
                         mins = SESSION_MAX_S / 60
                         said = f"{mins:g} minutes" if mins >= 1 else f"{SESSION_MAX_S:g} seconds"
                         gone.append((sid, s, f"This visit reached its longest, {said}, and its files are gone. Reload the page to start a new one."))
@@ -3009,7 +3129,7 @@ def make_app(module_dir):
                         gone.append((sid, s, f"This session ended after {said} without use, and its files are gone. Reload the page to start a new one."))
             for sid, s, why in gone:
                 end_session(sid, s, why)
-                print(f"SESSION: ended {'a visit at its longest' if 'longest' in why else 'an idle tab'} ({len(sessions)} open)", flush=True)
+                print(f"SESSION: ended {'an expired share' if 'expired' in why else ('a visit at its longest' if 'longest' in why else 'an idle tab')} ({len(sessions)} open)", flush=True)
 
     if IDLE_S > 0 or SESSION_MAX_S > 0 or PUBLIC:
         threading.Thread(target=reap, daemon=True, name="mojoui-idle").start()
@@ -3095,8 +3215,185 @@ def make_app(module_dir):
                 return JSONResponse({"error": "session not found"}, status_code=404)
             return JSONResponse({"ok": True, "scope": scope_kind, "path": rel}, headers={"Cache-Control": "no-store"})
 
+        async def api_shares_list(req):
+            from starlette.responses import JSONResponse
+            return JSONResponse({"shares": share_store.list_shares()}, headers={"Cache-Control": "no-store"})
+
+        async def api_shares_create(req):
+            import anyio
+            from starlette.responses import JSONResponse
+            try:
+                raw = await req.body()
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                return JSONResponse({"error": "invalid json"}, status_code=400)
+            if not isinstance(body, dict):
+                return JSONResponse({"error": "expected json object"}, status_code=400)
+            rel = body.get("path", "")
+            title = body.get("title", "")
+            expires_hours = body.get("expires_hours", None)
+            if not isinstance(rel, str) or len(rel) > 1024 or not isinstance(title, str):
+                return JSONResponse({"error": "invalid request"}, status_code=400)
+            try:
+                rel.encode("utf-8")
+                title.encode("utf-8")
+            except UnicodeEncodeError:
+                return JSONResponse({"error": "invalid encoding"}, status_code=400)
+            rel = rel.strip()
+            parts = [p for p in rel.split("/") if p]
+            if not parts or any(p.startswith(".") or len(p) > 255 for p in parts) or not rel.lower().endswith(".omx"):
+                return JSONResponse({"error": "path must name a .omx investigation"}, status_code=400)
+            resolved = safe_resolve_under(inv_dir, rel)
+            try:
+                is_file = resolved is not None and resolved.is_file()
+            except OSError:
+                is_file = False
+            if not is_file:
+                return JSONResponse({"error": "investigation not found"}, status_code=404)
+            try:
+                created = await anyio.to_thread.run_sync(
+                    lambda: share_store.create_from_file(resolved, data_dir=data_dir, title=title, expires_hours=expires_hours)
+                )
+            except (ValueError, OverflowError, OSError) as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            return JSONResponse(created, headers={"Cache-Control": "no-store"})
+
+        async def api_shares_revoke(req):
+            from starlette.responses import JSONResponse
+            share_id = req.path_params.get("share_id", "")
+            if not re.fullmatch(r"[0-9a-f]{16}", share_id):
+                return JSONResponse({"error": "invalid share id"}, status_code=400)
+            ok = share_store.revoke(share_id)
+            if not ok:
+                return JSONResponse({"error": "share not found"}, status_code=404)
+            _purge_share_sids(share_id)
+            revoked_n = await share_worker.revoke_share(share_id)
+            return JSONResponse({"ok": True, "id": share_id, "revoked_sessions": max(0, revoked_n)}, headers={"Cache-Control": "no-store"})
+
+        async def _save_temp_omx(req):
+            """Stream request body directly to a private 0600 temp file (zero full-body RAM buffering)."""
+            import tempfile
+            fd, tmp = tempfile.mkstemp(prefix=".pub-", suffix=".omx", dir=str(share_store.shares_dir))
+            total = 0
+            try:
+                os.chmod(tmp, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    async for chunk in req.stream():
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > shares.DEFAULT_MAX_OMX_BYTES:
+                            f.close()
+                            os.unlink(tmp)
+                            return None, "file exceeds size limit", 413
+                        f.write(chunk)
+                if total == 0:
+                    os.unlink(tmp)
+                    return None, "file is empty", 400
+                return tmp, "", 200
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+
+        async def api_publish_check(req):
+            import anyio
+            from starlette.responses import JSONResponse
+            tmp, err, err_code = await _save_temp_omx(req)
+            if err:
+                return JSONResponse({"ok": False, "error": err}, status_code=err_code)
+            try:
+                def _check():
+                    info = shares.validate_omx_file(tmp)
+                    if not info.get("ok"):
+                        return info
+                    matched, missing, _, matched_dirs = shares.check_refs_against_data_dir(info.get("refs", []), data_dir)
+                    for u in info.get("unsafe_refs", []):
+                        if u not in missing:
+                            missing.append(u)
+                    return {
+                        "ok": True,
+                        "format": info.get("format"),
+                        "rows": info.get("rows", 0),
+                        "columns": info.get("columns", 0),
+                        "title": info.get("title", ""),
+                        "ref_only": info.get("ref_only", False),
+                        "matched_refs": matched,
+                        "matched_dirs": matched_dirs,
+                        "missing_refs": missing,
+                        "warning": "Anyone with the share link can explore this snapshot and download a copy (including embedded table rows).",
+                    }
+                res = await anyio.to_thread.run_sync(_check)
+            finally:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            return JSONResponse(res, status_code=200 if res.get("ok") else 400, headers={"Cache-Control": "no-store"})
+
+        async def api_publish(req):
+            import anyio
+            from starlette.responses import JSONResponse
+            title = req.query_params.get("title", "")
+            exp_raw = req.query_params.get("expires_hours", None)
+            if len(title) > 120:
+                return JSONResponse({"error": "title too long"}, status_code=400)
+            try:
+                title.encode("utf-8")
+            except UnicodeEncodeError:
+                return JSONResponse({"error": "invalid title encoding"}, status_code=400)
+            tmp, err, err_code = await _save_temp_omx(req)
+            if err:
+                return JSONResponse({"error": err}, status_code=err_code)
+            try:
+                created = await anyio.to_thread.run_sync(
+                    lambda: share_store.create_from_file(tmp, data_dir=data_dir, title=title, expires_hours=exp_raw)
+                )
+            except (ValueError, OverflowError, OSError) as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            finally:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            return JSONResponse(created, headers={"Cache-Control": "no-store"})
+
+        app.router.routes.insert(0, Route("/api/publish/check", api_publish_check, methods=["POST"]))
+        app.router.routes.insert(0, Route("/api/publish", api_publish, methods=["POST"]))
+        app.router.routes.insert(0, Route("/api/shares/{share_id}/revoke", api_shares_revoke, methods=["POST"]))
+        app.router.routes.insert(0, Route("/api/shares", api_shares_list, methods=["GET"]))
+        app.router.routes.insert(0, Route("/api/shares", api_shares_create, methods=["POST"]))
         app.router.routes.insert(0, Route("/api/open/{sid}", api_open, methods=["POST"]))
         app.router.routes.insert(0, Route("/api/data", api_data, methods=["GET"]))
+
+    if SHARE_WORKER:
+        from starlette.routing import Route
+
+        async def internal_health(req):
+            from starlette.responses import JSONResponse
+            with sessions_lock:
+                n = len(sessions)
+            return JSONResponse({"ok": True, "worker": True, "sessions": n}, headers={"Cache-Control": "no-store"})
+
+        async def internal_revoke(req):
+            import anyio
+            from starlette.responses import JSONResponse
+            share_id = req.path_params.get("share_id", "")
+            with sessions_lock:
+                victims = [(k, v) for k, v in sessions.items() if getattr(v, "share_id", "") == share_id]
+
+            def _evict():
+                for old_sid, old in victims:
+                    end_session(old_sid, old, "This share link was revoked.")
+
+            if victims:
+                await anyio.to_thread.run_sync(_evict)
+            return JSONResponse({"ok": True, "revoked_sessions": len(victims)}, headers={"Cache-Control": "no-store"})
+
+        app.router.routes.insert(0, Route("/_internal/revoke/{share_id}", internal_revoke, methods=["POST"]))
+        app.router.routes.insert(0, Route("/_internal/health", internal_health, methods=["GET"]))
 
     clock = threading.Condition()
     due = {}  # sid → (monotonic time its effects are due, its Session)
@@ -3463,6 +3760,8 @@ def make_app(module_dir):
 
     def close_all():
         """The server is stopping: every live session's App.closing (a pending save), then its handle goes."""
+        if share_worker is not None:
+            share_worker.stop()
         with sessions_lock:
             while sessions:
                 old_sid, old = sessions.popitem(last=False)
@@ -3474,8 +3773,88 @@ def make_app(module_dir):
     import atexit
     atexit.register(close_all)
 
+    if SHARE_WORKER:
+        worker_shares_dir = Path(os.environ.get("OMX_SHARES_DIR", "")).resolve() if os.environ.get("OMX_SHARES_DIR") else None
+
+        @app.get("/s/{token}")
+        def share_index(req, token: str, boot: str = ""):
+            h = {k.lower(): v for k, v in req.headers.items()}
+            share_id = h.get("x-omx-share-id", "").strip()
+            if not worker_shares_dir or not re.fullmatch(r"[0-9a-f]{16}", share_id):
+                return Response(status_code=400)
+            meta_file = (worker_shares_dir / f"{share_id}.meta.json").resolve()
+            expected_snap = os.path.realpath(str(worker_shares_dir / f"{share_id}.omx"))
+            if meta_file.parent != worker_shares_dir or not meta_file.is_file() or not os.path.isfile(expected_snap):
+                return Response(status_code=404)
+            try:
+                meta = json.loads(meta_file.read_text("utf-8"))
+                share_file = os.path.realpath(str(meta.get("snapshot_path", "")))
+                allowed_list = meta.get("allowed_paths", [])
+                expires_at = meta.get("expires_at", None)
+            except Exception:
+                return Response(status_code=500)
+            if share_file != expected_snap or not isinstance(allowed_list, list):
+                return Response(status_code=403)
+            if expires_at is not None and time.time() >= float(expires_at):
+                return Response(status_code=404)
+            allowed_raw = json.dumps(allowed_list)
+            load = boot == "1" or (h.get("sec-fetch-dest") == "document" and h.get("sec-fetch-mode") == "navigate" and "prefetch" not in h.get("sec-purpose", ""))
+            if not load:
+                app_name = "omxplorer" if not hasattr(mod, "title") else "omxcode"
+                return Title(app_name), Main(P("Opening shared investigation…", cls="text caption"), id="mojoui-root", data_boot="1")
+            addr = client_address(req, h)
+            with sessions_lock:
+                why = admit(addr)
+            if why:
+                return busy_page(why, retry_href=f"/s/{token}")
+            sid = "sh_" + uuid.uuid4().hex
+
+            def made():
+                making[addr] -= 1
+                if making[addr] <= 0:
+                    del making[addr]
+
+            try:
+                s = Session(mod, shared=bool(loads))
+                s.client = addr
+                s.share_id = share_id
+                s.expires_at = float(expires_at) if expires_at is not None else None
+                s.origin = page_origin(req.url.scheme, req.url.netloc, h)
+                docs_folder = str(file_folder(sid, "documents"))
+                with s.lock:
+                    if hasattr(mod, "hosted"):
+                        mod.hosted(s.handle, docs_folder, True)
+                    if hasattr(mod, "set_allowed_paths"):
+                        mod.set_allowed_paths(s.handle, allowed_raw)
+                    if hasattr(mod, "open_path"):
+                        mod.open_path(s.handle, share_file)
+                    s.nodes = json.loads(mod.view(s.handle))
+            except BaseException:
+                with sessions_lock:
+                    made()
+                raise
+            with sessions_lock:
+                made()
+                sessions[sid] = s
+            with s.lock:
+                note(sid, s)
+                s.theme_key = mod.theme_key(s.handle)
+                s.theme_id = None
+                if hasattr(mod, "logo") and "app-logo" not in ICONS:
+                    mark = mod.logo(s.handle)
+                    if mark:
+                        ICONS["app-logo"] = mark
+                icon = ()
+                if "app-logo" in ICONS:
+                    from urllib.parse import quote
+                    icon = (Link(rel="icon", type="image/svg+xml", href="data:image/svg+xml," + quote(ICONS["app-logo"])),)
+                return (Title(mod.title(s.handle)), *icon, *root(s, sid), cmds_mark(s), *skin(s),
+                        HttpHeader("X-Omx-Share-Sid", sid))
+
     @app.get("/")
     def index(req, boot: str = ""):
+        if SHARE_WORKER:
+            return Response(status_code=404)
         """A page load: a new app session, its first screen. Only a browser loading the page makes one (Sec-Fetch-Dest:
         document, Sec-Fetch-Mode: navigate, not a prefetch), or the page itself (?boot=1, from a browser that sends no
         Sec-Fetch headers): a link preview, a crawler or a script's plain GET gets the shell, which makes nothing (goal
@@ -4590,7 +4969,8 @@ def make_app(module_dir):
             have, live = {}, {sub[0] for sub in subs}
             t_end = time.monotonic() + PUSH_MAX_S
             while live and time.monotonic() < t_end:
-                if await req.is_disconnected() or getattr(s, "push_gen", gen) != gen or s.closed:
+                exp = getattr(s, "expires_at", None)
+                if await req.is_disconnected() or getattr(s, "push_gen", gen) != gen or s.closed or (exp is not None and time.time() >= exp):
                     return
                 t0 = time.monotonic()
                 out, end = await anyio.to_thread.run_sync(lambda: one_round(have, live))

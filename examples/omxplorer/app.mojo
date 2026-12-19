@@ -1209,13 +1209,10 @@ struct Main(App):
                     return True
         for a in self.allowed_paths:
             if a.endswith("/"):
-                var ac = libc.realpath(String(a.rstrip("/")))
-                var ap = (ac + "/") if ac != "" else a
-                if check.startswith(ap):
+                if check.startswith(a):
                     return True
             else:
-                var ac = libc.realpath(a)
-                if check == (ac if ac != "" else a):
+                if check == a:
                     return True
         return False
 

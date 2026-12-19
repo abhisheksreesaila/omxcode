@@ -908,13 +908,10 @@ def _ref_path_allowed(path: String, has_allowed: Bool, allowed_paths: List[Strin
     var check = canon if canon != "" else p
     for a in allowed_paths:
         if a.endswith("/"):
-            var base = libc.realpath(String(a.rstrip("/")))
-            var prefix = (base + "/") if base != "" else a
-            if check.startswith(prefix):
+            if check.startswith(a):
                 return True
         else:
-            var ac = libc.realpath(a)
-            if check == (ac if ac != "" else a):
+            if check == a:
                 return True
     return False
 

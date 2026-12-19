@@ -41,6 +41,14 @@ SESSION_PREFIXES = (
     "/describe/", "/spot/", "/img/", "/rows/", "/w/", "/reply/", "/answer/",
     "/jslog/", "/api/open/", "/canvas-ws/",
 )
+# Routes reachable by an active, validated anonymous share session (`sh_*`) proxied to the isolated MOJOUI_PUBLIC=1 worker.
+# Explicitly excludes all `/api/*` routes.
+SHARE_SESSION_PREFIXES = (
+    "/e/", "/frame/", "/push/", "/wait/", "/pending/", "/save/", "/download/",
+    "/upload/", "/dropfile/", "/bye/", "/resize/", "/appearance/", "/rects/",
+    "/describe/", "/spot/", "/img/", "/rows/", "/w/", "/reply/", "/answer/",
+    "/jslog/", "/canvas-ws/",
+)
 
 
 def key_file():
@@ -202,6 +210,14 @@ def _extract_sid(path):
     return ""
 
 
+def _extract_share_sid(path):
+    for prefix in SHARE_SESSION_PREFIXES:
+        if path.startswith(prefix):
+            rest = path[len(prefix):]
+            return rest.split("/", 1)[0]
+    return ""
+
+
 class LoginRateLimiter:
     """Fixed-window per-IP failure counter for login and Bearer auth attempts."""
 
@@ -331,7 +347,8 @@ class ServerAuth:
     - Binds every team session `sid` to its authenticated `auth_id`; `/logout` revokes & evicts live tabs
     """
 
-    def __init__(self, app, hosts=allowed_hosts, key=None, owner_of=None, on_logout=None):
+    def __init__(self, app, hosts=allowed_hosts, key=None, owner_of=None, on_logout=None,
+                 valid_share_token=None, valid_share_sid=None):
         self.app = app
         self.hosts = hosts
         if key is not None:
@@ -340,10 +357,16 @@ class ServerAuth:
             self.key, _ = server_key()
         self.owner_of = owner_of  # callable(sid) -> auth_id or None
         self.on_logout = on_logout  # callable(auth_id) -> None
+        self.valid_share_token = valid_share_token  # callable(token) -> share dict or None
+        self.valid_share_sid = valid_share_sid  # callable(sid) -> bool
         self.sessions = SessionStore()
         self.limiter = LoginRateLimiter(
             max_fails=int(os.environ.get("OMX_LOGIN_MAX_FAILS", "10")),
             window_s=float(os.environ.get("OMX_LOGIN_WINDOW_S", "60")),
+        )
+        self.share_limiter = LoginRateLimiter(
+            max_fails=int(os.environ.get("OMX_SHARE_MAX_FAILS", "30")),
+            window_s=float(os.environ.get("OMX_SHARE_WINDOW_S", "60")),
         )
         self._cache = (0.0, set())
 
@@ -459,6 +482,54 @@ class ServerAuth:
                     authed = bool(bval) and hmac.compare_digest(bval.encode("utf-8", "replace"), self.key.encode("utf-8"))
             scope["omx_authenticated"] = authed
             return await self.app(scope, receive, send)
+
+        # Anonymous share routes (/s/{token} and active sh_* sessions): strictly parsed before reaching app or worker
+        if self.valid_share_token is not None or self.valid_share_sid is not None:
+            import shares as _shares
+            skind, sident, _ = _shares.parse_share_route(scope)
+            if skind == "invalid":
+                if scope["type"] == "websocket":
+                    return await send({"type": "websocket.close", "code": 1008})
+                if path.startswith("/s/"):
+                    retry = self.share_limiter.attempt(ip, False)
+                    if retry:
+                        return await self._send_json(send, 429, {"error": "too many requests"}, [(b"retry-after", str(retry).encode())])
+                if sident == "method_not_allowed":
+                    return await self._send_json(send, 405, {"error": "method not allowed"})
+                return await self._send_json(send, 404, {"error": "not found"})
+            if skind == "token" and self.valid_share_token is not None:
+                retry = self.share_limiter.blocked(ip)
+                if retry:
+                    return await self._send_json(send, 429, {"error": "too many requests"}, [(b"retry-after", str(retry).encode())])
+                share = self.valid_share_token(sident)
+                if share is None:
+                    retry = self.share_limiter.attempt(ip, False)
+                    if retry:
+                        return await self._send_json(send, 429, {"error": "too many requests"}, [(b"retry-after", str(retry).encode())])
+                    return await self._send_json(send, 404, {"error": "share not found"})
+                self.share_limiter.attempt(ip, True)
+                scope["omx_share"] = share
+                scope["omx_share_id"] = share["id"]
+                scope["omx_share_expires"] = share.get("expires_at")
+                scope["omx_client_ip"] = ip
+                return await self.app(scope, receive, send)
+            if skind == "session" and self.valid_share_sid is not None:
+                info = self.valid_share_sid(sident)
+                if not info:
+                    if scope["type"] == "websocket":
+                        return await send({"type": "websocket.close", "code": 1008})
+                    if path.startswith("/wait/"):
+                        await send({"type": "http.response.start", "status": 404, "headers": [
+                            (b"content-type", b"text/plain"), (b"cache-control", b"no-store"), (b"x-mojoui-wait", b"gone"),
+                        ]})
+                        return await send({"type": "http.response.body", "body": b"gone This share link has ended or was revoked."})
+                    return await self._send_json(send, 404, {"error": "share session not found"}, [(b"x-mojoui-gone", b"1")])
+                share_id, exp = info if isinstance(info, tuple) else (str(info), None)
+                scope["omx_share_sid"] = sident
+                scope["omx_share_id"] = share_id
+                scope["omx_share_expires"] = exp
+                scope["omx_client_ip"] = ip
+                return await self.app(scope, receive, send)
 
         # Handle /login (atomic post-read rate limit prevents concurrent brute-force bypass)
         if scope["type"] == "http" and path == "/login":

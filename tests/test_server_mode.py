@@ -133,13 +133,13 @@ def test_server_mode_end_to_end():
             except urllib.error.HTTPError as e:
                 assert e.code == 303 and e.headers.get("Location") == "/login"
 
-            # H4: /s/foo and /api/open/sh_x must be rejected with 401 (no anonymous passthrough!)
-            for anon_path in ("/api/data", "/s/foo", "/api/open/sh_x", "/e/sh_x"):
+            # H4: /api/* must always 401 anonymously; unknown /s/* and /e/sh_* are rejected 404 before reaching app/worker
+            for anon_path, expected in (("/api/data", 401), ("/api/open/sh_x", 401), ("/s/foo", 404), ("/e/sh_x", 404)):
                 try:
                     urllib.request.urlopen(f"{base}{anon_path}")
-                    raise AssertionError(f"anonymous {anon_path} should 401")
+                    raise AssertionError(f"anonymous {anon_path} should {expected}")
                 except urllib.error.HTTPError as e:
-                    assert e.code == 401, f"{anon_path} expected 401, got {e.code}"
+                    assert e.code == expected, f"{anon_path} expected {expected}, got {e.code}"
 
             # ?k= must never authenticate in server mode
             try:

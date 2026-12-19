@@ -108,7 +108,7 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
 | `App.open_document` + `App.set_allowed_paths` host hooks | `mojoui/app.mojo`, `mojoui/hosts/web.mojo`, `hosts/web_main.mojo` | ✅ | ❌ → ✅ | ✅ | **S-000**: per-session document open & per-share allowed-path allowlist before first `view()`; boot preserves `location.pathname` |
 | `omxfile` (`.omx` investigation format 3) | `mojoui/omxfile.mojo` | ✅ | ✅ | 🔨 | **S-001**: full investigation save/restore (tables, inline query answers, big-table ref save, media + playhead, docs, tracks, links, QueryBook, card-sourced charts/pivots/tiles, relative `OMX_DATA_DIR` refs, path-traversal guard, graceful missing refs) |
 | Server Mode & Team Auth (extending `pairing.py`) | `mojoui/hosts/pairing.py`, `mojoui/hosts/web.py`, `scripts/omxplorer-server`, `Dockerfile.server` | — | ❌ → ✅ | — | **S-003**: `OMX_SERVER=1` multi-user team mode, login form + fixed-window rate limit + opaque `HttpOnly`/`SameSite=Lax` cookie tied to `sid`, no loopback exemption, `OMX_DATA_DIR` browser panel + API, GPU enabled when available |
-| Two-Process Share & Publish Registry | `mojoui/hosts/shares.py`, `mojoui/hosts/web.py`, `scripts/omx-publish`, `hosts/validate_main.mojo` | — | ❌ → ✅ | — | **S-004**: SQLite SHA-256 hashed tokens + immutable `shares/<id>.omx` snapshots + per-share `allowed_paths`; isolated `MOJOUI_PUBLIC=1` share worker proxied on `/s/{token}` & `sh_*` sessions; pre-publish missing-file check + out-of-process `.omx` validation |
+| Two-Process Share & Publish Registry | `mojoui/hosts/shares.py`, `mojoui/hosts/web.py`, `scripts/omx-publish` | — | ❌ → ✅ | — | **S-004**: SQLite SHA-256 hashed tokens + immutable `shares/<id>.omx` snapshots + per-share `allowed_paths` manifests; isolated `MOJOUI_PUBLIC=1` share worker proxied on `/s/{token}` & `sh_*` sessions (dual secrets, streaming body, env allowlist); pre-publish missing-file check + out-of-process `prlimit`-capped `pyarrow.parquet` footer validation |
 | Fast Compressed Web Canvas Transport | `mojoui/hosts/canvas_stream.py`, `mojoui/hosts/web.py` | — | ❌ → ✅ | — | **S-002**: binary WS `/canvas-ws/{sid}` with `(shape, cid, node, seq)` framing, pre-encode frame drop, H.264 Annex-B (`h264_nvenc` / `libx264`) → `WebCodecs` `VideoDecoder` on secure contexts, binary WebP on plain HTTP LAN, lossless PNG/WebP stills, WS Origin/auth/cap enforcement |
 
 ## Tickets
@@ -148,20 +148,20 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - [x] **Claude Opus Security Audit of S-003 (`Risk: high`) PASS (round 4)**
 
 ### S-004 · Two-Process Share & Publish Links (`/s/{token}`, Revoke, Expiry, Save Copy — `Risk: high`)
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Share any saved investigation with an unguessable live link, and publish from desktop/CLI to the server:
   - **Two-process isolation:** Team server (`MOJOUI_PUBLIC=0`, `OMX_SERVER=1`) spawns and proxies an internal isolated Share worker (`MOJOUI_PUBLIC=1`, `OMX_SHARE_WORKER=1`, `127.0.0.1` only, `sh_*` session IDs) — reusing all reviewed Mojo public-mode limits unchanged and preventing any visitor crash from affecting team sessions.
-  - `mojoui/hosts/shares.py`: SQLite registry storing `SHA-256(token)` (256-bit `secrets.token_urlsafe(32)` shown only on creation), immutable snapshot `shares/<id>.omx` (so later saves never mutate published links!), per-share `allowed_paths` manifest, `title`, `created_at`, `expires_at`, `revoked_at`, `open_count`.
-  - Authenticated APIs: `POST /api/shares`, `GET /api/shares`, `POST /api/shares/{id}/revoke` (immediately kills link + evicts live `sh_` sessions for that share), `POST /api/publish/check` (lists matched & missing refs BEFORE publish!), `POST /api/publish` (size-capped upload + out-of-process `.omx` validation via extended `hosts/validate_main.mojo`, writes immutable snapshot, returns share link).
+  - `mojoui/hosts/shares.py`: SQLite registry storing `SHA-256(token)` (256-bit `secrets.token_urlsafe(32)` shown only on creation), copy-before-validate immutable `0444` snapshot `shares/<id>.omx` + `0444` manifest `shares/<id>.meta.json` inside `0700` `shares/`, per-share `allowed_paths` (canonical single-realpath, blocks post-publish symlink swaps), strict `parse_share_route` + dual 256-bit secrets (`proxy_secret` vs `admin_secret`), streaming body proxy, strict worker env allowlist.
+  - Authenticated APIs: `POST /api/shares`, `GET /api/shares`, `POST /api/shares/{id}/revoke` (immediately kills link + evicts live `sh_` sessions for that share), `POST /api/publish/check` (lists matched & missing refs BEFORE publish!), `POST /api/publish` (size-capped streaming upload + out-of-process `prlimit`-capped `pyarrow.parquet` footer validation, writes immutable 0444 snapshot & manifest, returns share link).
   - Anonymous `GET /s/{token}`: opens immutable `shares/<id>.omx` in the isolated `MOJOUI_PUBLIC=1` worker with per-share `allowed_paths`, read-only original, visitor explores/asks/downloads Save Copy.
   - `scripts/omx-publish` CLI for publishing desktop `.omx` investigations (pre-flight missing-ref check + confirm/flag + link output).
 - **Checks:**
-  - [ ] `tests/test_shares.py` proves create → anonymous open in incognito context → explore + ask + Save Copy (original untouched) → expiry → revoke kills link & live sessions → `omx-publish` pre-check & publish → hostile visitor tests (absolute cell path, crafted picker path, team `sid` without cookie, symlink escape)
-  - [ ] Claude Sonnet ticket review PASS
-  - [ ] **Claude Opus Security Audit of S-004 (`Risk: high`) PASS**
+  - [x] `tests/test_shares.py` proves create → anonymous open in incognito Chromium → explore + real SQL SELECT + Save Copy (original untouched) → expiry killing parked `/wait` → revoke killing link & live worker sessions → `omx-publish` pre-check & publish → hostile visitor tests (raw-socket `../`/`%2f` traversal, post-publish symlink swap with positive control, `source_abs`, file-picker injection, team `sid` without cookie, over-limit 413, 16 s slow-POST survival, worker kill/restart)
+  - [x] Claude Sonnet ticket review PASS (round 2)
+  - [x] **Claude Opus Security Audit of S-004 (`Risk: high`) PASS (round 3)**
 
 ### S-002 · Fast Compressed Canvas Transport (`mojoui/hosts/canvas_stream.py` + `mojoui/hosts/web.py`)
-- **Status:** `todo`
+- **Status:** `in_progress`
 - **Goal:** Framework-first fast compressed canvas streaming for ALL omxcode web apps:
   - Binary WebSocket `/canvas-ws/{sid}` enforcing Origin, auth/session ownership, and per-session connection cap.
   - Wire header includes `(msg_type, shape, node, seq, w, h, flags, cid_hash)` so stale shapes/canvases can never paint onto the wrong element.
