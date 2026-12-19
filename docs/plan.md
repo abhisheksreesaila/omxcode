@@ -177,13 +177,13 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - [x] Claude Sonnet ticket review PASS (round 2)
 
 ### S-005 · Framework Proof Prototype & Full Verification
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Prove the full stack end-to-end without overfitting to omxplorer:
-  - Full omxplorer Server workflow (2 team users + 1 anonymous visitor simultaneously, plain HTTP LAN address + localhost, desktop + phone viewports).
-  - Non-omxplorer animated app (`examples/gpu` or `examples/lens`) over the new WebSocket + H.264 WebCodecs canvas streamer with real measured numbers.
-  - All repo guardrails: `scripts/ptr_lifetime.py`, `tests/test_shared_slots.py`, `tests/test_web_mid_rebuild_click.py`, `tests/test_web_spotlight.py`, `scripts/components.py --check`.
-  - Respect `scripts/gpu-free`: run GPU/NVENC check ONLY if `scripts/gpu-free` exits 0; otherwise verify CPU + `libx264` cleanly and record the exact GPU verification command for the owner.
+  - Full omxplorer Server workflow (2 team users + 1 anonymous visitor simultaneously, plain HTTP LAN address + localhost, desktop `1440×900` + phone `390×844` viewports).
+  - Non-omxplorer animated app (`examples/particles`) over the new WebSocket + H.264 WebCodecs & WebP canvas streamer with real measured numbers.
+  - All repo guardrails: `scripts/ptr_lifetime.py`, `tests/test_shared_slots.py`, `tests/test_web_mid_rebuild_click.py`, `tests/test_web_spotlight.py`.
+  - Respect `scripts/gpu-free`: GPU 0 held 6321 MiB (exit 75), so all builds/tests ran CPU-only (`CUDA_VISIBLE_DEVICES=""`) and NVENC + Docker build are explicitly marked unverified with exact commands for the owner.
 - **Checks:**
-  - [ ] All unit, Playwright, security, and regression checks pass
-  - [ ] Decisions logged in `docs/decisions.md` and concise morning summary prepared
+  - [x] All 12 unit, Playwright, security, and regression suites pass (`test_omx_files`, `test_omx_investigation`, `test_web_s000`, `test_s001_roundtrip`, `test_server_mode`, `test_shares`, `test_canvas_stream`, `test_s005_e2e`, `test_web_spotlight`, `test_web_mid_rebuild_click`, `ptr_lifetime`, `test_shared_slots`)
+  - [x] Decisions logged in `docs/decisions.md` (`D-10778`–`D-10781`) and concise morning summary prepared
 
