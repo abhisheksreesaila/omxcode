@@ -41,6 +41,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # (the host's own modules, also when a test loads this file by path)
 import pairing
 import shares
+import canvas_stream
 
 os.environ["MOJOUI_PY_HOSTED"] = "1"  # the app's Python work (mojoui.speech, voice) shares this interpreter's lock: speech.mojo, D-7246
 
@@ -82,6 +83,7 @@ AUDIO = not PUBLIC and not SERVER  # the page's microphone and speaker for the a
 EVENT_DELAY = float(os.environ.get("MOJOUI_EVENT_DELAY_MS", "0")) / 1000  # checks only: answers events this much later
 WAIT_S = float(os.environ.get("MOJOUI_WAIT_S", "0"))  # how long /wait holds with nothing to say (0: as long as the tab lives)
 PUSH = os.environ.get("MOJOUI_PUSH", "1" if (PUBLIC or SERVER) else "0") == "1"  # (local apps keep pulling at the display's rate; public/server push)
+WS_CANVAS = os.environ.get("MOJOUI_WS_CANVAS", "1") == "1"  # binary WS /canvas-ws/{sid} (H.264 WebCodecs / WebP / PNG) with automatic /push fallback
 PUSH_HZ = float(os.environ.get("MOJOUI_PUSH_HZ", "30"))  # how often /push paints its playing canvases (new pictures only are sent)
 PUSH_MAX_S = float(os.environ.get("MOJOUI_PUSH_MAX_S", "240"))  # a push stream's longest life (a platform's request limit)
 JPEG_QUALITY = 85
@@ -1051,24 +1053,176 @@ CANVAS_JS = r"""
       }
     }
   };
-  // Pictures pushed to playing canvases (/push): one streamed answer a page carries every playing canvas's new pictures,
-  // painted on the server's clock, so a slow link pays no round trip a picture (goal 62 M4: a pull a picture held one
-  // visitor's video near 10 a second at 100 ms). Canvases join when they start playing; the stream opens again when the
-  // set or a size changes, or the screen changed under it; if it can't open, each canvas pulls as before.
+  // Pictures pushed to playing canvases: prefers binary WebSocket /canvas-ws/{sid} (H.264 WebCodecs on secure
+  // contexts, binary WebP on plain HTTP LAN, lossless PNG for stills/transparent canvases) with automatic fallback
+  // to HTTP /push/{sid} MJPEG and /frame/{sid}/{n} pulls.
+  const crc32Table = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); t[i] = c >>> 0; }
+    return t;
+  })();
+  const crc32Str = s => {
+    let c = 0xffffffff;
+    for (let i = 0; i < s.length; i++) c = crc32Table[(c ^ s.charCodeAt(i)) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const qParams = new URLSearchParams(location.search);
+  const forceHttpPush = qParams.get('transport') === 'http';
+  const forceWebpCodec = qParams.get('codec') === 'webp';
+  const canWebCodecs = () => !!(window.isSecureContext && typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function');
+  const wsPush = { sock: null, sid: '', codec: '', failed: forceHttpPush || typeof WebSocket !== 'function', got: 0, timer: 0, lastKey: '', forceWebp: forceWebpCodec };
+  const wsOn = () => { const r = document.getElementById('mojoui-root'); return !!(r && r.dataset.push === '1' && r.dataset.ws === '1') && !wsPush.failed; };
+  const streamStats = () => (window.mojouiStreamStats = window.mojouiStreamStats || { transport: '', codec: '', frames: 0, bytes: 0, h264Frames: 0, webpFrames: 0, pngFrames: 0, droppedStale: 0 });
   const push = { members: new Map(), ctrl: null, key: '', failed: !window.ReadableStream, timer: 0 };
-  const pushOn = () => { const r = document.getElementById('mojoui-root'); return !!(r && r.dataset.push === '1') && !push.failed; };
+  const pushOn = () => { const r = document.getElementById('mojoui-root'); return !!(r && r.dataset.push === '1') && (!wsPush.failed || !push.failed); };
   document.addEventListener('visibilitychange', () => pushChanged());  // (a hidden tab's stream closes; it opens again when shown)
   const pushSize = div => { const r = div.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     return `${Math.max(1, Math.round(r.width * dpr))}:${Math.max(1, Math.round(r.height * dpr))}:${dpr}`; };
+  function closeCanvasDecoder(m) {
+    if (!m) return;
+    if (m.dec) { try { m.dec.close(); } catch {} m.dec = null; }
+    m.gotKey = false; m.shownSeq = 0; m.got = 0; m.shown = 0;
+  }
+  function wsSendSub() {
+    if (!wsPush.sock || wsPush.sock.readyState !== WebSocket.OPEN) return;
+    const live = document.hidden ? [] : [...push.members].filter(([div]) => div.isConnected).slice(0, 8);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
+    const c = live.map(([div, m]) => {
+      const [w, h, sc] = m.size.split(':');
+      return { n: Number(div.dataset.node), w: Number(w), h: Number(h), scale: Number(sc), cid: m.st.cid };
+    });
+    const key = JSON.stringify([Number(shape()), still, c]);
+    if (key === wsPush.lastKey) return;
+    wsPush.lastKey = key;
+    wsPush.sock.send(JSON.stringify({ t: 'sub', v: Number(shape()), still, c }));
+  }
+  function wsClose(markFailed) {
+    if (wsPush.sock) { try { wsPush.sock.close(); } catch {} wsPush.sock = null; }
+    wsPush.lastKey = '';
+    for (const m of push.members.values()) closeCanvasDecoder(m);
+    if (markFailed) wsPush.failed = true;
+  }
+  function wsFallbackWebp() {
+    if (wsPush.forceWebp) { wsClose(true); pushChanged(); return; }
+    wsPush.forceWebp = true;
+    wsClose(false);
+    setTimeout(pushOpen, 30);
+  }
+  function wsOpen(live) {
+    const sid = live[0][0].dataset.sid;
+    const wantCodec = (!wsPush.forceWebp && canWebCodecs()) ? 'h264' : 'webp';
+    if (wsPush.sock && wsPush.sid === sid && wsPush.codec === wantCodec && (wsPush.sock.readyState === WebSocket.OPEN || wsPush.sock.readyState === WebSocket.CONNECTING)) {
+      if (wsPush.sock.readyState === WebSocket.OPEN) wsSendSub();
+      return;
+    }
+    wsClose(false);
+    for (const m of push.members.values()) closeCanvasDecoder(m);
+    wsPush.sid = sid; wsPush.codec = wantCodec; wsPush.got = 0; wsPush.lastKey = ''; wsPush.gone = false;
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const sock = wsPush.sock = new WebSocket(`${proto}//${location.host}/canvas-ws/${encodeURIComponent(sid)}?codec=${wantCodec}`);
+    sock.binaryType = 'arraybuffer';
+    sock.onopen = () => {
+      if (wsPush.sock !== sock) return;
+      const ss = streamStats(); ss.transport = 'ws'; ss.codec = wantCodec;
+      wsSendSub();
+    };
+    sock.onmessage = ev => {
+      if (wsPush.sock !== sock || !(ev.data instanceof ArrayBuffer) || ev.data.byteLength < 20) return;
+      const dv = new DataView(ev.data);
+      const msgType = dv.getUint8(0), msgShape = dv.getUint32(1), node = dv.getUint16(5), seq = dv.getUint32(7);
+      const w = dv.getUint16(11), h = dv.getUint16(13), flags = dv.getUint8(15), cidH = dv.getUint32(16);
+      const payload = new Uint8Array(ev.data, 20);
+      const ss = streamStats(); ss.bytes += ev.data.byteLength;
+      if (msgType === 4) {  // CTRL JSON
+        try {
+          const ctrl = JSON.parse(new TextDecoder().decode(payload));
+          if (ctrl.gone) { wsPush.gone = true; wsClose(false); return; }
+          if (ctrl.pending) window.mojouiPending();
+          if (ctrl.codec) ss.codec = ctrl.codec;
+          if (ctrl.retry) { wsPush.lastKey = ''; setTimeout(wsSendSub, 60); }
+        } catch {}
+        return;
+      }
+      if (msgShape !== Number(shape())) { ss.droppedStale++; return; }
+      const entry = [...push.members].find(([div, m]) => Number(div.dataset.node) === node && m.cidHash === cidH);
+      if (!entry) { ss.droppedStale++; return; }
+      const [div, m] = entry;
+      wsPush.got++;
+      if (msgType === 1) {  // H264_CONFIG (avcC)
+        if (!canWebCodecs() || payload.byteLength < 4) { wsFallbackWebp(); return; }
+        const codecStr = 'avc1.' + Array.from(payload.slice(1, 4), b => b.toString(16).padStart(2, '0')).join('');
+        closeCanvasDecoder(m);
+        try {
+          m.dec = new VideoDecoder({
+            output: frame => {
+              try {
+                if (!div.isConnected || Number(shape()) !== msgShape) return;
+                const ow = m.wantW || frame.displayWidth, oh = m.wantH || frame.displayHeight;
+                m.paintFrame(frame, ow, oh);
+              } finally { frame.close(); }
+            },
+            error: () => { wsFallbackWebp(); },
+          });
+          m.dec.configure({ codec: codecStr, description: payload, optimizeForLatency: true });
+          m.gotKey = false;
+        } catch { wsFallbackWebp(); }
+        return;
+      }
+      if (msgType === 2) {  // H264_FRAME (AVCC NALU)
+        const isKey = (flags & 1) !== 0;
+        if (!m.dec || m.dec.state !== 'configured') return;
+        if (m.dec.decodeQueueSize > 16) { wsFallbackWebp(); return; }
+        if (!m.gotKey && !isKey) return;
+        if (seq < m.shownSeq) { ss.droppedStale++; return; }
+        m.gotKey = true; m.shownSeq = seq; m.wantW = w; m.wantH = h;
+        ss.frames++; ss.h264Frames++;
+        const fs = window.mojouiFrameStats = window.mojouiFrameStats || {}, k = fs[node] = fs[node] || { answers: 0, bytes: 0, pictures: 0, pictureBytes: 0 };
+        k.answers++; k.bytes += ev.data.byteLength; k.pictures++; k.pictureBytes += payload.byteLength;
+        try {
+          m.dec.decode(new EncodedVideoChunk({ type: isKey ? 'key' : 'delta', timestamp: seq * 33333, data: payload }));
+        } catch { wsFallbackWebp(); }
+        return;
+      }
+      if (msgType === 3) {  // IMAGE (WebP or PNG)
+        if (seq < m.shownSeq) { ss.droppedStale++; return; }
+        m.shownSeq = seq;
+        const isPng = (flags & 1) !== 0;
+        ss.frames++; if (isPng) ss.pngFrames++; else ss.webpFrames++;
+        const fs = window.mojouiFrameStats = window.mojouiFrameStats || {}, k = fs[node] = fs[node] || { answers: 0, bytes: 0, pictures: 0, pictureBytes: 0 };
+        k.answers++; k.bytes += ev.data.byteLength; k.pictures++; k.pictureBytes += payload.byteLength;
+        m.picture({ 'x-mojoui-pic': '' }, payload, isPng ? 'image/png' : 'image/webp');
+      }
+    };
+    sock.onerror = () => { if (wsPush.sock === sock && !wsPush.got && !wsPush.gone) { wsClose(true); pushChanged(); } };
+    sock.onclose = () => {
+      if (wsPush.sock !== sock) return;
+      wsPush.sock = null; wsPush.lastKey = '';
+      for (const m of push.members.values()) closeCanvasDecoder(m);
+      if (wsPush.gone) return;
+      if (!wsPush.got) { wsPush.failed = true; pushChanged(); }
+      else if ([...push.members.keys()].some(d => d.isConnected)) setTimeout(pushOpen, 150);
+    };
+  }
   function pushChanged() { if (!push.timer) push.timer = setTimeout(() => { push.timer = 0; pushOpen(); }, 30); }
   async function pushOpen() {
     const live = document.hidden ? [] : [...push.members].filter(([div]) => div.isConnected).slice(0, 8);
+    if (!live.length) {
+      if (wsPush.sock) wsClose(false);
+      if (push.ctrl) { push.ctrl.abort(); push.ctrl = null; push.key = ''; }
+      return;
+    }
+    if (wsOn()) {
+      if (push.ctrl) { push.ctrl.abort(); push.ctrl = null; push.key = ''; }
+      wsOpen(live);
+      return;
+    }
     const c = live.map(([div, m]) => `${div.dataset.node}:${m.size}:${m.st.cid}`).join(','), key = c + '|' + shape();
     if (push.ctrl && key === push.key) return;
     if (push.ctrl) push.ctrl.abort();
     push.ctrl = null; push.key = '';
-    if (!live.length || push.failed) return;
+    if (push.failed) return;
     const ctrl = push.ctrl = new AbortController(); push.key = key;
+    const ss = streamStats(); ss.transport = 'http'; ss.codec = 'jpeg';
     let got = 0;
     try {
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
@@ -1089,7 +1243,7 @@ CANVAS_JS = r"""
           const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hl))), body = buf.slice(8 + hl, 8 + hl + bl);
           buf = buf.slice(8 + hl + bl); got++;
           const fs = window.mojouiFrameStats = window.mojouiFrameStats || {}, k = fs[head.n] = fs[head.n] || { answers: 0, bytes: 0, pictures: 0, pictureBytes: 0 };
-          k.answers++; k.bytes += 8 + hl + bl; if (head.status === 200) { k.pictures++; k.pictureBytes += bl; }  // (for checks: each canvas's share)
+          k.answers++; k.bytes += 8 + hl + bl; if (head.status === 200) { k.pictures++; k.pictureBytes += bl; ss.frames++; ss.bytes += 8 + hl + bl; }  // (for checks: each canvas's share)
           if (head['x-mojoui-pending'] === '1') window.mojouiPending();
           const m = [...push.members].find(([div]) => Number(div.dataset.node) === head.n);
           if (m && head.status === 200) m[1].picture(head, body);
@@ -1190,26 +1344,49 @@ CANVAS_JS = r"""
     // the display, at most three out at once.
     async function play() {
       if (pushOn() && push.members.size < 8) {  // (more than eight playing canvases: the rest pull)
-        const member = { st, size: pushSize(div), got: 0, shown: 0, picture: async (head, body) => {
-          const mine = ++member.got;  // (its own order: an older picture decoded after a newer one isn't drawn over it)
-          const img = await createImageBitmap(new Blob([body]));
-          if (mine < member.shown) return;
-          member.shown = mine;
-          const m = meta(); st.pic = head['x-mojoui-pic'] || ''; st.drawn = m ? m.dataset.version : st.drawn; st.skin = skinNow();
-          if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
-          if (div.dataset.clear === '1') g.clearRect(0, 0, cv.width, cv.height);
-          g.drawImage(img, 0, 0);
-          if (div.dataset.tag) { shownPics.delete(div.dataset.tag); shownPics.set(div.dataset.tag, { pic: st.pic, bmp: img, w: img.width, h: img.height }); }
-          st.count++; st.times.push(performance.now()); if (st.times.length > 1200) st.times.splice(0, 600);
-          window.mojouiWords(div);
-        } };
+        const member = {
+          st, size: pushSize(div), cidHash: crc32Str(st.cid), got: 0, shown: 0, shownSeq: 0, dec: null, gotKey: false, wantW: 0, wantH: 0,
+          paintFrame: (frame, ow, oh) => {
+            const m = meta(); st.drawn = m ? m.dataset.version : st.drawn; st.skin = skinNow();
+            if (cv.width !== ow || cv.height !== oh) { cv.width = ow; cv.height = oh; }
+            if (div.dataset.clear === '1') g.clearRect(0, 0, cv.width, cv.height);
+            g.drawImage(frame, 0, 0, ow, oh, 0, 0, ow, oh);
+            st.count++; st.times.push(performance.now()); if (st.times.length > 1200) st.times.splice(0, 600);
+            const r = div.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+            div.dataset.frame = `${st.count} ${cv.width}x${cv.height} ${r.width.toFixed(0)}x${r.height.toFixed(0)} ${dpr}`;
+            window.mojouiWords(div);
+          },
+          picture: async (head, body, mime) => {
+            const mine = ++member.got;  // (its own order: an older picture decoded after a newer one isn't drawn over it)
+            let img;
+            try { img = await createImageBitmap(mime ? new Blob([body], { type: mime }) : new Blob([body])); }
+            catch { return; }
+            if (mine < member.shown) { img.close(); return; }
+            member.shown = mine;
+            const m = meta(); st.pic = head['x-mojoui-pic'] || ''; st.drawn = m ? m.dataset.version : st.drawn; st.skin = skinNow();
+            if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
+            if (div.dataset.clear === '1') g.clearRect(0, 0, cv.width, cv.height);
+            g.drawImage(img, 0, 0);
+            if (div.dataset.tag) {
+              const prev = shownPics.get(div.dataset.tag);
+              if (prev && prev.bmp) { try { prev.bmp.close(); } catch {} }
+              shownPics.delete(div.dataset.tag);
+              shownPics.set(div.dataset.tag, { pic: st.pic, bmp: img, w: img.width, h: img.height });
+            } else { img.close(); }
+            st.count++; st.times.push(performance.now()); if (st.times.length > 1200) st.times.splice(0, 600);
+            const r = div.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+            div.dataset.frame = `${st.count} ${cv.width}x${cv.height} ${r.width.toFixed(0)}x${r.height.toFixed(0)} ${dpr}`;
+            window.mojouiWords(div);
+          },
+        };
         push.members.set(div, member); pushChanged();
         while (div.isConnected && playing() && pushOn()) {
           await new Promise(ok => setTimeout(ok, 100));
           const size = pushSize(div);
           if (size !== member.size) { member.size = size; pushChanged(); }
-          if (!push.ctrl && !push.timer) pushChanged();
+          if (!wsPush.sock && !push.ctrl && !push.timer) pushChanged();
         }
+        closeCanvasDecoder(member);
         push.members.delete(div); pushChanged();
         if (pushOn()) return false;
       }
@@ -3586,6 +3763,7 @@ def make_app(module_dir):
         page = Main(version, Div(id="mojoui-sizes", hidden=True), I(id="mojoui-part", hidden=True), busy_mark(s), render(s, 0, sid), id="mojoui-root", cls="full" if full else None, inert=bool(alerts), data_sid=sid, data_win=s.win if hasattr(mod, "resize") else None,
                     data_audio="1" if AUDIO else None,  # (the page opens its audio socket: docs/web-audio.md)
                     data_push="1" if PUSH else None,  # (playing canvases' pictures pushed: the public copy, or MOJOUI_PUSH=1)
+                    data_ws="1" if (PUSH and WS_CANVAS) else None,  # (binary WS /canvas-ws/{sid}: H.264 WebCodecs / WebP / PNG)
                     data_agent="1" if AGENT_SOCKET else None, data_dev="1" if DEV else None)  # (widgets tell the host what they show only while an agent may read it)
         layer = Div(*[render_alert(s, i, sid) for i in alerts], id="mojoui-overlay")
         if oob:
@@ -3746,9 +3924,267 @@ def make_app(module_dir):
                 hub["active"] = None
                 mod.audio_client(-1)
 
+    from starlette.routing import WebSocketRoute
     if audio:
-        from starlette.routing import WebSocketRoute
         app.router.routes.insert(0, WebSocketRoute("/audio", audio_socket))  # (plain Starlette: FastHTML's own websocket wrapper accepts for you)
+
+    MAX_WS_PER_SESSION = 2
+    ws_count_lock = threading.Lock()  # dedicated tiny lock: never stalls the event loop on s.lock / ENGINE_LOCK
+
+    async def canvas_ws_socket(ws):
+        """Binary WebSocket canvas transport (/canvas-ws/{sid}, S-002):
+        - Enforces Origin/Host/Sec-Fetch-Site and per-session WS cap (<= 2) before accept.
+        - Streams 20-byte framed H.264 (AVCC + avcC for WebCodecs) or WebP/PNG with (shape, cid_hash, node, seq).
+        - Drops frames pre-encode (never drops encoded H.264 deltas), resets & emits IDR on resize, and guarantees
+          zero orphan ffmpeg processes on disconnect OR session close (/bye, eviction, expiry)."""
+        import anyio
+        import asyncio
+        from starlette.websockets import WebSocketDisconnect
+
+        sid = ws.path_params.get("sid", "")
+        hdrs = {k.lower(): v for k, v in ws.headers.items()}
+        host = hdrs.get("host", "")
+        origin = hdrs.get("origin", "")
+        sec_fetch = hdrs.get("sec-fetch-site", "").lower()
+        if sec_fetch == "cross-site":
+            await ws.close(code=1008)
+            return
+        if PUBLIC and not origin:
+            await ws.close(code=1008)
+            return
+        if origin and (origin == "null" or urlsplit(origin).netloc.lower() != host.lower()):
+            await ws.close(code=1008)
+            return
+        s = sessions.get(sid)
+        if s is None or s.closed:
+            await ws.close(code=1008)
+            return
+
+        with ws_count_lock:
+            cur_ws = getattr(s, "ws_count", 0)
+            over_cap = s.closed or cur_ws >= MAX_WS_PER_SESSION
+            if not over_cap:
+                s.ws_count = cur_ws + 1
+        if over_cap:
+            await ws.close(code=1008)
+            return
+
+        req_codec = ws.query_params.get("codec", "webp").lower()
+        use_h264 = req_codec == "h264" and canvas_stream.h264_available()
+        state = {"v": -1, "still": 0, "subs": []}
+        state_lock = threading.Lock()
+        encoders = {}  # node -> H264Encoder
+        enc_lock = threading.Lock()
+        enc_closed = [False]
+        seqs = {}  # node -> int
+        have = {}  # (node, cid) -> pic digest
+        stopped_nodes = set()
+
+        def close_encoders(keep_nodes=None, final=False):
+            with enc_lock:
+                if final:
+                    enc_closed[0] = True
+                drop = [n for n in list(encoders) if final or keep_nodes is None or n not in keep_nodes]
+                victims = [encoders.pop(n) for n in drop]
+            for enc in victims:
+                enc.close()
+
+        stop_ev = asyncio.Event()
+
+        def paint_and_encode():
+            nonlocal use_h264
+            if s.closed or stop_ev.is_set() or enc_closed[0]:
+                close_encoders(final=True)
+                return [canvas_stream.pack_ctrl(state["v"], 0, "", {"gone": 1})], True
+            with state_lock:
+                v = state["v"]
+                still = state["still"]
+                subs = list(state["subs"])
+            if not subs:
+                close_encoders(set())
+                return [], False
+            out_frames = []
+            keep_nodes = {sub[0] for sub in subs}
+            close_encoders(keep_nodes)
+            for n_, w_, h_, sc_, cid_ in subs:
+                exp = getattr(s, "expires_at", None)
+                if s.closed or (exp is not None and time.time() >= exp):
+                    out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"gone": 1}))
+                    return out_frames, True
+                if not s.lock.acquire(timeout=0.2):
+                    continue
+                try:
+                    if s.closed:
+                        out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"gone": 1}))
+                        return out_frames, True
+                    if v != s.shape or not 0 <= n_ < len(s.nodes) or s.nodes[n_]["kind"] != CANVAS:
+                        out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"retry": 1}))
+                        continue
+                    if s.pending and s.pending.get("rebuild"):
+                        out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"pending": 1}))
+                        continue
+                    node = s.nodes[n_]
+                    if not node["msg2"]:
+                        if n_ not in stopped_nodes:
+                            stopped_nodes.add(n_)
+                            out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"stop": 1}))
+                        with enc_lock:
+                            enc = encoders.pop(n_, None)
+                        if enc is not None:
+                            enc.close()
+                        continue
+                    stopped_nodes.discard(n_)
+                    now = time.perf_counter()
+                    last = s.frame_time.get(n_)
+                    us = int((now - last) * 1e6) if last else 16667
+                    s.frame_time[n_] = now
+                    fd = json.loads(mod.frame(s.handle, n_, us))
+                    s.pending = merge(s.pending, fd)
+                    if fd.get("rebuild") or fd.get("patches"):
+                        s.invalidate_nodes()
+                    note(sid, s)
+                    if s.pending.get("rebuild") or s.nodes[n_]["kind"] != CANVAS:
+                        out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"pending": 1, "retry": 1}))
+                        continue
+                    clear = s.nodes[n_]["size"] in (2, 3)
+                    r = json.loads(mod.draw(s.handle, n_, w_, h_, sc_, 1 if still else 0))
+                    s.pending = merge(s.pending, r["diff"])
+                    if r["diff"].get("rebuild") or r["diff"].get("patches"):
+                        s.invalidate_nodes()
+                    rw, rh = int(r["width"]), int(r["height"])
+                    rgba = ctypes.string_at(r["address"], rw * rh * 4)
+                    pending = bool(s.pending and (s.pending.get("rebuild") or s.pending.get("patches"))) or bool(s.commands)
+                    s.touched = True
+                finally:
+                    s.lock.release()
+
+                pic = f"{zlib.crc32(rgba):08x}{rw:x}{rh:x}"
+                hkey = (n_, cid_)
+                if have.get(hkey) == pic:
+                    if pending:
+                        out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"pending": 1}))
+                    continue
+                have[hkey] = pic
+                seq = seqs.get(n_, 0) + 1
+                seqs[n_] = seq
+                if clear or still or rw < 2 or rh < 2:
+                    with enc_lock:
+                        old_enc = encoders.pop(n_, None)
+                    if old_enc is not None:
+                        old_enc.close()
+                    png_bytes = canvas_stream.encode_png(rgba, rw, rh, clear=clear)
+                    out_frames.append(canvas_stream.pack_frame(canvas_stream.MSG_IMAGE, v, n_, seq, rw, rh, canvas_stream.FLAG_PNG, cid_, png_bytes))
+                elif use_h264:
+                    with enc_lock:
+                        if enc_closed[0] or stop_ev.is_set():
+                            return out_frames, True
+                        enc = encoders.get(n_)
+                        if enc is None:
+                            enc = encoders[n_] = canvas_stream.H264Encoder(fps=int(PUSH_HZ))
+                    try:
+                        avcc, nalu, is_key, ew, eh = enc.encode(rgba, rw, rh)
+                        if enc_closed[0]:
+                            enc.close()
+                            return out_frames, True
+                        if avcc:
+                            out_frames.append(canvas_stream.pack_frame(canvas_stream.MSG_H264_CONFIG, v, n_, seq, ew, eh, 0, cid_, avcc))
+                        out_frames.append(canvas_stream.pack_frame(
+                            canvas_stream.MSG_H264_FRAME, v, n_, seq, rw, rh,
+                            canvas_stream.FLAG_KEYFRAME if is_key else 0, cid_, nalu,
+                        ))
+                    except Exception:
+                        with enc_lock:
+                            encoders.pop(n_, None)
+                        enc.close()
+                        if enc_closed[0] or stop_ev.is_set():
+                            return out_frames, True
+                        use_h264 = False
+                        out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"codec": "webp"}))
+                        webp_bytes = canvas_stream.encode_webp(rgba, rw, rh)
+                        out_frames.append(canvas_stream.pack_frame(canvas_stream.MSG_IMAGE, v, n_, seq, rw, rh, canvas_stream.FLAG_WEBP, cid_, webp_bytes))
+                else:
+                    webp_bytes = canvas_stream.encode_webp(rgba, rw, rh)
+                    out_frames.append(canvas_stream.pack_frame(canvas_stream.MSG_IMAGE, v, n_, seq, rw, rh, canvas_stream.FLAG_WEBP, cid_, webp_bytes))
+                if pending:
+                    out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"pending": 1}))
+            return out_frames, False
+
+        pump_task = None
+        try:
+            await ws.accept()
+
+            async def pump():
+                try:
+                    while not stop_ev.is_set():
+                        t0 = time.monotonic()
+                        frames, done = await anyio.to_thread.run_sync(paint_and_encode)
+                        for pkt in frames:
+                            await ws.send_bytes(pkt)
+                        if done or s.closed:
+                            break
+                        await asyncio.sleep(max(0.0, 1.0 / PUSH_HZ - (time.monotonic() - t0)))
+                except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
+                    pass
+                except Exception:
+                    pass
+                finally:
+                    stop_ev.set()
+                    await anyio.to_thread.run_sync(lambda: close_encoders(final=True))
+                    try:
+                        await ws.close()
+                    except Exception:
+                        pass
+
+            pump_task = asyncio.create_task(pump())
+            while not stop_ev.is_set():
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    break
+                txt = msg.get("text")
+                if not txt or len(txt) > 8192:
+                    continue
+                try:
+                    cmd = json.loads(txt)
+                except ValueError:
+                    continue
+                if isinstance(cmd, dict) and cmd.get("t") == "sub":
+                    parsed = []
+                    for item in (cmd.get("c") or [])[:8]:
+                        if not isinstance(item, dict):
+                            continue
+                        try:
+                            n_ = int(item["n"])
+                            w_ = min(max(int(item["w"]), 1), canvas_stream.MAX_W)
+                            h_ = min(max(int(item["h"]), 1), canvas_stream.MAX_H)
+                            sc_ = float(item.get("scale", 1.0))
+                            cid_ = str(item.get("cid", ""))[:16]
+                            parsed.append((n_, w_, h_, sc_, cid_))
+                        except (KeyError, TypeError, ValueError):
+                            continue
+                    with state_lock:
+                        new_v = int(cmd.get("v", -1))
+                        if new_v != state["v"]:
+                            have.clear()
+                            stopped_nodes.clear()
+                        state["v"] = new_v
+                        state["still"] = 1 if cmd.get("still") else 0
+                        state["subs"] = parsed
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            stop_ev.set()
+            with ws_count_lock:
+                s.ws_count = max(0, getattr(s, "ws_count", 1) - 1)
+            if pump_task is not None:
+                pump_task.cancel()
+                try:
+                    await pump_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            await anyio.to_thread.run_sync(lambda: close_encoders(final=True))
+
+    if WS_CANVAS:
+        app.router.routes.insert(0, WebSocketRoute("/canvas-ws/{sid}", canvas_ws_socket))
 
     @app.get("/assets/{name}")
     def asset(name: str):

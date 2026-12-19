@@ -109,7 +109,7 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
 | `omxfile` (`.omx` investigation format 3) | `mojoui/omxfile.mojo` | ✅ | ✅ | 🔨 | **S-001**: full investigation save/restore (tables, inline query answers, big-table ref save, media + playhead, docs, tracks, links, QueryBook, card-sourced charts/pivots/tiles, relative `OMX_DATA_DIR` refs, path-traversal guard, graceful missing refs) |
 | Server Mode & Team Auth (extending `pairing.py`) | `mojoui/hosts/pairing.py`, `mojoui/hosts/web.py`, `scripts/omxplorer-server`, `Dockerfile.server` | — | ❌ → ✅ | — | **S-003**: `OMX_SERVER=1` multi-user team mode, login form + fixed-window rate limit + opaque `HttpOnly`/`SameSite=Lax` cookie tied to `sid`, no loopback exemption, `OMX_DATA_DIR` browser panel + API, GPU enabled when available |
 | Two-Process Share & Publish Registry | `mojoui/hosts/shares.py`, `mojoui/hosts/web.py`, `scripts/omx-publish` | — | ❌ → ✅ | — | **S-004**: SQLite SHA-256 hashed tokens + immutable `shares/<id>.omx` snapshots + per-share `allowed_paths` manifests; isolated `MOJOUI_PUBLIC=1` share worker proxied on `/s/{token}` & `sh_*` sessions (dual secrets, streaming body, env allowlist); pre-publish missing-file check + out-of-process `prlimit`-capped `pyarrow.parquet` footer validation |
-| Fast Compressed Web Canvas Transport | `mojoui/hosts/canvas_stream.py`, `mojoui/hosts/web.py` | — | ❌ → ✅ | — | **S-002**: binary WS `/canvas-ws/{sid}` with `(shape, cid, node, seq)` framing, pre-encode frame drop, H.264 Annex-B (`h264_nvenc` / `libx264`) → `WebCodecs` `VideoDecoder` on secure contexts, binary WebP on plain HTTP LAN, lossless PNG/WebP stills, WS Origin/auth/cap enforcement |
+| Fast Compressed Web Canvas Transport | `mojoui/hosts/canvas_stream.py`, `mojoui/hosts/web.py` | — | ❌ → ✅ | — | **S-002**: binary WS `/canvas-ws/{sid}` with 20-byte `(shape, cid_hash, node, seq)` framing, pre-encode frame drop, zero-latency H.264 AVCC + `avcC` (`h264_nvenc` unverified / `libx264` verified) → `WebCodecs` `VideoDecoder` on secure contexts, binary WebP on plain HTTP LAN, lossless PNG stills/transparent, global encoder cap, WS Origin/auth/cap enforcement |
 
 ## Tickets
 
@@ -161,23 +161,23 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - [x] **Claude Opus Security Audit of S-004 (`Risk: high`) PASS (round 3)**
 
 ### S-002 · Fast Compressed Canvas Transport (`mojoui/hosts/canvas_stream.py` + `mojoui/hosts/web.py`)
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Goal:** Framework-first fast compressed canvas streaming for ALL omxcode web apps:
-  - Binary WebSocket `/canvas-ws/{sid}` enforcing Origin, auth/session ownership, and per-session connection cap.
-  - Wire header includes `(msg_type, shape, node, seq, w, h, flags, cid_hash)` so stale shapes/canvases can never paint onto the wrong element.
-  - Pre-encode frame drop (never drop encoded H.264 deltas); even dimensions enforced; clean Annex-B frame delimiting with zero extra frame latency.
+  - Binary WebSocket `/canvas-ws/{sid}` enforcing Origin, auth/session ownership, and per-session connection cap (`<= 2`); share visitors via `ShareProxy` gracefully fall back to HTTP `/push`.
+  - 20-byte binary header includes `(msg_type, shape, node, seq, w, h, flags, cid_hash)` so stale shapes/canvases can never paint onto the wrong element.
+  - Pre-encode frame drop (never drop encoded H.264 deltas); even dimensions enforced; exact length-prefixed AVCC + `avcC` framing via `ffmpeg` FLV pipe (`-probesize 32 -analyzeduration 0`) with zero extra frame latency.
   - **Codec selection:**
-    - Secure context (`VideoDecoder` present): H.264 Annex-B (`h264_nvenc` when GPU available & `MOJOUI_NVENC != 0`, `libx264` ultrafast zerolatency fallback) for live animating opaque canvases.
-    - Plain HTTP LAN (no `VideoDecoder`): binary WebP over the same WebSocket (zero per-frame HTTP overhead, ~30–50% smaller than MJPEG).
-    - Still / transparent (`clear`) canvases: lossless PNG/WebP for crisp text & charts.
-  - Guaranteed encoder process cleanup on disconnect/session close (zero orphan `ffmpeg`).
+    - Secure context (`VideoDecoder` present): H.264 AVCC (`h264_nvenc` wired with cached fallback, unverified while GPU 0 is busy; `libx264` ultrafast zerolatency verified) for live animating opaque canvases, with global `MAX_ENCODERS=16` cap.
+    - Plain HTTP LAN (no `VideoDecoder`): binary WebP over the same WebSocket (zero per-frame HTTP overhead).
+    - Still / transparent (`clear`) canvases: lossless PNG for crisp text & charts.
+  - Guaranteed encoder process cleanup on disconnect, `/bye`, eviction, or session close (zero orphan `ffmpeg`).
 - **Checks:**
-  - [ ] `tests/test_canvas_stream.py` proves framing, `shape`/`cid` guard, resize keyframe reset, WS Origin/auth checks, zero orphan `ffmpeg`, and measures real byte-rate + encode-ms improvement (HTTP MJPEG vs WS WebP vs WS H.264 WebCodecs)
-  - [ ] Headless Chromium Playwright verifies live decoded pixels on BOTH `examples/omxplorer` AND a second non-omxplorer app (`examples/gpu` or `examples/lens`), over localhost (WebCodecs H.264) and fallback mode (WS WebP)
-  - [ ] Claude Sonnet ticket review PASS
+  - [x] `tests/test_canvas_stream.py` proves framing, `shape`/`cid` guard, odd dims, resize keyframe reset, global encoder cap, WS Origin/auth/cap checks (SERVER + PUBLIC), mid-stream reconnect, `/bye` cleanup (zero orphan `ffmpeg`), and real byte-rate measurements (UI/chart synthetic: 13.6× smaller; dense `examples/particles`: 1.8× smaller; `omxplorer` video: ~680 B/frame)
+  - [x] Headless Chromium Playwright verifies live decoded pixels on BOTH `examples/omxplorer` AND `examples/particles`, over localhost (WebCodecs H.264) and WebP fallback (`?codec=webp`)
+  - [x] Claude Sonnet ticket review PASS (round 2)
 
 ### S-005 · Framework Proof Prototype & Full Verification
-- **Status:** `todo`
+- **Status:** `in_progress`
 - **Goal:** Prove the full stack end-to-end without overfitting to omxplorer:
   - Full omxplorer Server workflow (2 team users + 1 anonymous visitor simultaneously, plain HTTP LAN address + localhost, desktop + phone viewports).
   - Non-omxplorer animated app (`examples/gpu` or `examples/lens`) over the new WebSocket + H.264 WebCodecs canvas streamer with real measured numbers.
