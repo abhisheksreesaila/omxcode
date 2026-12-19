@@ -360,6 +360,8 @@ comptime QB_SPLIT_CANVAS = 187
 comptime MARK_ROW = 8260
 comptime NEXT_MARKED = 8261
 comptime REPORT_SOURCE = 8262
+comptime PREV_MARKED = 8263
+comptime TOGGLE_PLAY = 8264
 comptime QB_MSG = 8270  # + 0..47 (QueryBook: QB_MESSAGES = 48)
 comptime SIDECAR_W = 390
 comptime SIDECAR_BOTTOM_H = 260
@@ -754,7 +756,7 @@ struct Main(App):
         self.doc_opening_path = ""
         self.dest = DEST_DATA
         self.active_table = 0
-        self.ribbon_pinned = read_setting(APP, "ribbon", "pinned") != "unpinned"
+        self.ribbon_pinned = read_setting(APP, "ribbon", "unpinned") == "pinned"
         self.sidecar = SidecarState()
         self.qb = QueryBook()
         self.marked = List[Int]()
@@ -3732,6 +3734,52 @@ struct Main(App):
         self.message = "★ Marked row " + grouped(target + 1) + " (" + String(len(self.marked)) + " total)"
         self.version += 1
 
+    def jump_prev_marked(mut self):
+        """Jump selection to the previous marked row (wrapping around) and follow linked video/signals."""
+        var valid = List[Int]()
+        for r in self.marked:
+            if 0 <= r < self.frame.rows():
+                valid.append(r)
+        self.marked = valid^
+        if len(self.marked) == 0:
+            self.message = "No marked rows yet (Ctrl+M to mark any row)"
+            self.version += 1
+            return
+        var cur = self.grid.cur_row
+        var target = self.marked[len(self.marked) - 1]
+        for i in range(len(self.marked) - 1, -1, -1):
+            if self.marked[i] < cur:
+                target = self.marked[i]
+                break
+        self.dest = DEST_DATA
+        self.active_table = 0
+        self.follow_tab()
+        var col = max(self.grid.cur_col, 0)
+        self.grid.select(target, col)
+        self.grid.reveal_cell(target, col, self.frame)
+        self.select_cell(target, col)
+        if (target != self.followed_row or self.links.changed != self.followed_links) and len(self.links.for_card(self.name)) > 0:
+            self.followed_row = target
+            self.followed_links = self.links.changed
+            self.follow_selection(self.sheet_selection(), -1)
+        self.message = "★ Marked row " + grouped(target + 1) + " (" + String(len(self.marked)) + " total)"
+        self.version += 1
+
+    def toggle_sidecar_playback(mut self) -> Bool:
+        """Play or pause the first loaded video in the sidecar (Space on the grid)."""
+        for v in range(len(self.media.cards)):
+            if self.media.cards[v].player:
+                if self.media.cards[v].player.value().state.playing:
+                    self.media.cards[v].player.value().state.pause()
+                    self.message = "Paused video"
+                else:
+                    self.media.cards[v].player.value().state.play()
+                    self.message = "Playing video"
+                _ = self.sync_time_tables(force=False, reveal=True)
+                self.version += 1
+                return True
+        return False
+
     def tile_sheet_index(self, source: String) -> Int:
         """-1 for the primary sheet, k >= 0 for self.tables.cards[k], or -2 when a named source is missing/closed."""
         if source == "" or source == self.sheet_name:
@@ -4949,6 +4997,12 @@ struct Main(App):
         if m == NEXT_MARKED:
             self.jump_next_marked()
             return
+        if m == PREV_MARKED:
+            self.jump_prev_marked()
+            return
+        if m == TOGGLE_PLAY:
+            _ = self.toggle_sidecar_playback()
+            return
         if m == REPORT_SOURCE:
             if 0 <= event.number <= len(self.tables):
                 self.report_source = event.number
@@ -5248,6 +5302,9 @@ struct Main(App):
                 pass
             self.version += 1
         elif m == GRID:
+            if event.number == KEY and event.text == " " and not self.grid.editing and len(self.media) > 0:
+                if self.toggle_sidecar_playback():
+                    return
             var action = self.grid.handle(event, self.frame, self.font, self.pal)
             if self.free and (event.number == PRESS or event.number == TAP) and self.fb.focus != 0:  # (a click in the table: it takes the canvas's focus ring)
                 self.fb.focus = 0
@@ -6289,9 +6346,17 @@ struct Main(App):
             Menu("Edit", [Item("Undo", UNDO, icon="undo", shortcut="Ctrl+Z", disabled=not on_sheet), Separator(),
                           Item("Copy", COPY, icon="copy", shortcut="Ctrl+C", disabled=not on_sheet or self.sheet_tab != 0), Separator(),  # (a streamed file's formats can be undone)
                           Item("Add row", ADD_ROW, icon="row-plus", shortcut="Ctrl+Shift+R", disabled=not edits)]),
-            Menu("View", [Item("Inspector", TOGGLE_INSPECTOR, checked=self.inspector_open, shortcut="Ctrl+Shift+I", disabled=not on_sheet), Separator(),
-                          Item("Sheet", SHOW_SHEET, icon="sheet", checked=on_sheet and self.sheet_tab == 0, disabled=not on_sheet),
-                          Item("Report", SHOW_REPORT, icon="chart-bar", checked=on_sheet and self.sheet_tab == 1, disabled=not on_sheet), Separator(),
+            Menu("View", [Item("Inspector", TOGGLE_INSPECTOR, checked=self.inspector_open, shortcut="Ctrl+Shift+I", disabled=not on_sheet),
+                          Item("Pin ribbon", RIBBON_PIN, checked=self.ribbon_pinned, shortcut="Ctrl+F1", disabled=not on_sheet),
+                          Item("Sidecar", SIDECAR_TOGGLE, checked=self.sidecar.is_open(), shortcut="Ctrl+Shift+S", disabled=not on_sheet),
+                          Item("Dock sidecar right / bottom", SIDECAR_FLIP, shortcut="Ctrl+Shift+D", disabled=not on_sheet or not self.sidecar.is_open()), Separator(),
+                          Item("Data", RIBBON_TAB + DEST_DATA, icon="sheet", checked=on_sheet and self.dest == DEST_DATA, shortcut="Ctrl+1", disabled=not on_sheet),
+                          Item("Queries", RIBBON_TAB + DEST_QUERIES, icon="database", checked=on_sheet and self.dest == DEST_QUERIES, shortcut="Ctrl+2", disabled=not on_sheet),
+                          Item("Report", RIBBON_TAB + DEST_REPORT, icon="chart-bar", checked=on_sheet and self.dest == DEST_REPORT, shortcut="Ctrl+3", disabled=not on_sheet), Separator(),
+                          Item("Mark row ★", MARK_ROW, icon="sparkles", shortcut="Ctrl+M", disabled=not on_sheet),
+                          Item("Next marked ★", NEXT_MARKED, icon="arrow-right", shortcut="Ctrl+Shift+M", disabled=not on_sheet),
+                          Item("Previous marked ★", PREV_MARKED, icon="arrow-left", shortcut="Ctrl+Alt+M", disabled=not on_sheet),
+                          Item("Run query", QB_MSG + QB_RUN, icon="play", shortcut="Ctrl+Enter", disabled=not on_sheet or self.dest != DEST_QUERIES), Separator(),
                           Item("Rename tab…", RENAME_TAB, icon="rename", disabled=not on_sheet), Separator(),
                           Item("Close panel", DOCK_CLOSE, icon="x", shortcut="Escape", disabled=not on_sheet or not self.inspector_open or self.grid.editing)]),
             Menu("Insert", [Item("Chart", INSERT_CHART, icon="chart-bar", shortcut="Ctrl+Shift+C", disabled=not on_sheet),
@@ -6558,10 +6623,10 @@ struct Main(App):
         var mark_label = "Marked ★" if self.is_row_marked(self.grid.cur_row) else "Mark ★"
         var links_tip = "Links on this workbook (" + String(len(self.links)) + "): inspect, unlink, set time offset"
         var triage: List[RibbonTool] = [
-            ribbon_tool(mark_label, "sparkles", MARK_ROW, "Mark/unmark current row for triage without changing filters", on=self.is_row_marked(self.grid.cur_row), tag="mark-row"),
-            ribbon_tool("Next ★", "arrow-right", NEXT_MARKED, "Jump to the next marked row and sync video/signals", tag="next-marked-tool"),
+            ribbon_tool(mark_label, "sparkles", MARK_ROW, "Mark/unmark current row for triage (Ctrl+M)", on=self.is_row_marked(self.grid.cur_row), tag="mark-row"),
+            ribbon_tool("Next ★", "arrow-right", NEXT_MARKED, "Jump to the next marked row and sync video/signals (Ctrl+Shift+M · Prev: Ctrl+Alt+M)", tag="next-marked-tool"),
             ribbon_tool("Links", "share", LINKS_TOGGLE, links_tip, on=self.links_open),
-            ribbon_tool("Sidecar", "layout-grid", SIDECAR_TOGGLE, "Show or hide the docked linked sidecar", on=self.sidecar.is_open(), tag="sidecar-toggle"),
+            ribbon_tool("Sidecar", "layout-grid", SIDECAR_TOGGLE, "Show or hide the docked linked sidecar (Ctrl+Shift+S)", on=self.sidecar.is_open(), tag="sidecar-toggle"),
         ]
         var plain = self.inspector_open and not self.links_open and not self.story.inspector_open and not self.learn.open
         var tools: List[RibbonTool] = [
@@ -6577,7 +6642,7 @@ struct Main(App):
         ]
         var qtools: List[RibbonTool] = [
             ribbon_tool("New query", "plus", QB_MSG + QB_NEW, "Add a new saved SQL query"),
-            ribbon_tool("Run", "play", QB_MSG + QB_RUN, "Run the active SQL query"),
+            ribbon_tool("Run", "play", QB_MSG + QB_RUN, "Run the active SQL query (Ctrl+Enter)"),
             ribbon_tool("Open as Tab", "table", QB_MSG + QB_PROMOTE, "Promote result to a full-bleed Data tab"),
             ribbon_tool("Snapshot", "copy", QB_MSG + QB_SNAPSHOT, "Freeze an independent copy as a Data tab"),
             ribbon_tool("To Report", "chart-bar", QB_MSG + QB_TO_REPORT, "Send this query result to Report as a data source"),

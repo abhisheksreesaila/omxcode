@@ -119,7 +119,7 @@ def band_view(tab: RibbonTab, shown: Bool, compact: Bool, on_pin: Int = NO_MSG) 
     items.append(Spacer())
     var h = RIBBON_BAND_COMPACT_H if compact else RIBBON_BAND_H
     if on_pin != NO_MSG:
-        var pin_btn = Button("Unpin ribbon", on_pin, ICON_ONLY, icon="pin").tooltip("Unpin ribbon (collapse for more room)").tag("ribbon-unpin")
+        var pin_btn = Button("Unpin ribbon", on_pin, ICON_ONLY, icon="pin").tooltip("Unpin ribbon (Ctrl+F1)").tag("ribbon-unpin")
         items.append(VStack(Spacer(), pin_btn^, spacing=0).height(h - 6).align(END))
     return HStack(items^, spacing=6).fill().align(CENTER).height(h).padding(2, 10).tag("toolbar").hidden(not shown)
 
@@ -141,7 +141,7 @@ def Ribbon(tabs: List[RibbonTab], selected: Int, on_tab: Int, leading: List[View
     row.append(HStack(names^, spacing=2).align(CENTER).tag("ribbon-tabs"))
     row.append(Spacer())
     if on_pin != NO_MSG:
-        row.append(Button("Pin ribbon", on_pin, ICON_ONLY, icon="pin-off").tooltip("Pin ribbon open").tag("ribbon-pin").hidden(pinned))
+        row.append(Button("Pin ribbon", on_pin, ICON_ONLY, icon="pin-off").tooltip("Pin ribbon open (Ctrl+F1)").tag("ribbon-pin").hidden(pinned))
     for v in trailing:
         row.append(v.copy())
     var parts = List[View]()
