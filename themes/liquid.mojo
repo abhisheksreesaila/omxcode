@@ -222,8 +222,8 @@ def liquid_css(p: Palette) -> String:
         "@keyframes liquid-arrive { from { opacity: 0; transform: scale(0.98) translateY(-4px); } to { opacity: 1; transform: none; } }\n"
         + "@keyframes liquid-rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }\n"
         + "@keyframes liquid-land { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }\n"
-        # the backdrop, and type: Inter, one scale
-        + w + "{ " + backdrop + " color: " + body + "; font-size: 13px; }\n"
+        # the backdrop, and type: Inter, one scale; --accent-fg-color ensures dark ink on Tungsten Amber controls
+        + w + "{ " + backdrop + " color: " + body + "; font-size: 13px; --accent-fg-color: " + on_accent + "; }\n"
         + w + "label.title-1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; color: " + ink + "; }\n"
         + w + "label.title-4 { font-size: 15px; font-weight: 600; color: " + ink + "; }\n"
         + w + "label.caption { font-size: 12px; color: " + ink2 + "; }\n"
@@ -249,19 +249,21 @@ def liquid_css(p: Palette) -> String:
         + w + "button.mui-tool:hover { background: " + hover + "; } " + w + "button.mui-tool:active { transform: scale(0.97); }\n"
         + w + "button.mui-tool-on, " + w + "button.mui-tool-on:hover { background: " + hex_of(p.accent_wash) + "; color: " + accent + "; }\n"
         + w + ".mui-tag-toolbar separator { margin: 10px 8px; background: " + strong + "; min-width: 1px; }\n"
-        # the ribbon (goal 76): its tab names a quiet segmented row (a soft track, the selected tab the white thumb), each
-        # group's caption small and quiet under its tools
-        + w + ".mui-tag-ribbon-tabs { background: " + track + "; border-radius: 8px; padding: 2px; }\n"
-        + w + ".mui-tag-ribbon-tabs button { border-radius: 6px; min-height: 26px; padding: 0 12px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
-        + w + ".mui-tag-ribbon-tabs button:not(.flat) { " + thumb + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
+        # the ribbon tabs: subtle underline only (no U-shaped box or heavy pill)
+        + w + ".mui-tag-ribbon-tabs { background: transparent; border-radius: 0; padding: 0; }\n"
+        + w + ".mui-tag-ribbon-tabs button { border-radius: 0; border: 0; background: transparent; min-height: 28px; padding: 0 10px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
+        + w + ".mui-tag-ribbon-tabs button:hover { color: " + ink + "; background: transparent; }\n"
+        + w + ".mui-tag-ribbon-tabs button:not(.flat) { background: transparent; color: " + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
         + w + "label.mui-tag-ribbon-caption, " + w + ".mui-tag-ribbon-caption { font-size: 11px; color: " + ink2 + "; }\n"
-        # every button: pills, springy hover and press
+        # every button: springy hover and press; dark ink on amber-filled primary buttons & checkboxes
         + w + "button { font-size: 13px; transition: background 150ms " + spring + ", box-shadow 150ms " + spring + ", transform 150ms " + spring + "; }\n"
         + w + "button:active { transform: scale(0.97); }\n"
-        + w + "button.image-button, " + w + "button.flat.image-button { border-radius: 10px; }\n"
-        + w + "button.suggested-action { box-shadow: 0 1px 2px " + hex_of(p.accent_tint) + ", inset 0 1px " + highlight + "; }\n"
+        + w + "button.image-button, " + w + "button.flat.image-button { border-radius: 8px; }\n"
+        + w + "button.suggested-action { background: " + accent + "; color: " + on_accent + "; font-weight: 600; box-shadow: 0 1px 2px " + hex_of(p.accent_tint) + "; }\n"
+        + w + "button.suggested-action label, " + w + "button.suggested-action image { color: " + on_accent + "; }\n"
+        + w + "checkbutton:checked check, " + w + "checkbutton:checked > check { color: " + on_accent + "; }\n"
         # flat edge-to-edge docked surfaces: no nested rounded card borders around the main grid or formula bar
-        + w + ".mui-tag-table { border-radius: 0; border: 0; box-shadow: none; background: " + hex_of(p.card) + "; }\n"
+        + w + ".mui-tag-table, " + w + ".mui-board > .mui-tag-table, " + w + ".mui-board > .mui-board-clip { border-radius: 0; border: 0; box-shadow: none; background: " + hex_of(p.card) + "; }\n"
         + w + ".mui-tag-formula-bar { border-bottom: 1px solid " + line + "; padding: 3px 10px; background: " + hex_of(p.page) + "; }\n"
         + w + ".mui-tag-formula-bar entry { font-size: 13px; border-radius: 6px; }\n"
         + w + "entry, " + w + "dropdown > button { font-size: 13px; }\n"
@@ -275,13 +277,14 @@ def liquid_css(p: Palette) -> String:
         + w + ".mui-tag-tile:focus-within button, " + w + ".mui-tag-chart-tile:focus-within button.image-button, " + w + ".mui-tag-tile button:focus-visible, " + w + ".mui-tag-chart-tile button:focus-visible, " + w + ".mui-board .mui-card button:focus-visible { opacity: 1; }\n"
         + w + ".mui-board .mui-card .mui-tag-player-controls button.image-button { opacity: 1; }\n"  # (a video card's play button is its main control: always shown, goal 39 M6)
         + w + "label.title-1.mui-tone-accent, " + w + "label.title-4.mui-tone-accent { color: " + accent + "; }\n"
-        # the bottom strip: tabs as rectangles (the selected one tinted), live figures
-        + w + ".mui-tag-sheet-tabs button { border-radius: 6px; padding: 2px 14px; font-weight: 500; }\n"
-        + w + ".mui-tag-sheet-tabs button:not(.flat) { " + tab_on + " }\n"
-        # segmented controls: a soft track and a white thumb
-        + w + "toggle-group { background: " + track + "; border-radius: 999px; padding: 3px; }\n"
-        + w + "toggle-group > toggle { border-radius: 999px; min-height: 24px; padding: 0 12px; font-size: 12px; font-weight: 500; color: " + ink2 + "; transition: background 150ms " + spring + "; }\n"
-        + w + "toggle-group > toggle:checked { " + thumb + ink + "; font-weight: 500; box-shadow: " + thumb_shadow + "; }\n"
+        # the bottom strip: subtle underline on active tab, zero heavy box
+        + w + ".mui-tag-sheet-tabs button { border-radius: 0; border: 0; background: transparent; padding: 2px 12px; font-weight: 500; color: " + ink2 + "; box-shadow: none; }\n"
+        + w + ".mui-tag-sheet-tabs button:not(.flat) { background: transparent; color: " + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
+        # segmented controls: crisp elevated thumb with high-contrast text (never white-on-yellow)
+        + w + "toggle-group { background: " + track + "; border-radius: 8px; padding: 2px; }\n"
+        + w + "toggle-group > toggle { border-radius: 6px; min-height: 24px; padding: 0 12px; font-size: 12px; font-weight: 500; color: " + ink2 + "; transition: background 150ms " + spring + "; }\n"
+        + w + "toggle-group > toggle:checked { " + thumb + ink + "; font-weight: 600; box-shadow: inset 0 -2px 0 " + accent + "; }\n"
+        + w + "toggle-group > toggle:checked label { color: " + ink + "; }\n"
         # menus and popovers: one glass panel arriving on a spring; rows one height and one type; a submenu solid
         + "popover.mui-menu-popover > contents, popover.mui-popover-surface > contents { border-radius: 14px; padding: 6px; " + pop + " }\n"
         + "window.liquid popover.mui-menu-popover > contents, window.liquid popover.mui-popover-surface > contents { animation: liquid-arrive 200ms cubic-bezier(0.22, 1, 0.36, 1); }\n"

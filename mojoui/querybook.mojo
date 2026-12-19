@@ -5,9 +5,10 @@
 #   qb.ensure_default("fleet")
 #   var v = qb.view(schema_lines, result_view, msg_base=QB_MSG)
 
-from mojoui.view import (View, Text, Button, TextField, TextArea, HStack, VStack, Spacer, Divider, Scroll,
+from mojoui.view import (View, Text, Button, TextField, TextArea, Canvas, HStack, VStack, Spacer, Divider, Scroll,
                          HEADLINE, CAPTION, PLAIN, SUBTLE, PROMINENT, CENTER, START, STRETCH,
-                         TONE_ACCENT, TONE_WARN, TONE_GOOD, NO_MSG)
+                         TONE_ACCENT, TONE_WARN, TONE_GOOD, NO_MSG, PRESS, PAN, DOUBLE, HOVER, RELEASE)
+from mojoui.app import Event
 from mojoui.charts import grouped, fixed
 
 comptime QB_SELECT = 0      # + k (0..31): select saved query k
@@ -20,8 +21,17 @@ comptime QB_PROMOTE = 37    # open active query result as a Data tab
 comptime QB_SNAPSHOT = 38   # freeze active query result as an independent editable copy
 comptime QB_TO_REPORT = 39  # jump to Report with active query selected as source
 comptime QB_DELETE = 40     # delete active query (when > 1)
+comptime QB_RESIZE_SIDE = 41   # drag vertical splitter between left sidebar and SQL/results
+comptime QB_RESIZE_SPLIT = 42  # drag horizontal splitter between SQL editor and inline results
 comptime QB_MESSAGES = 48
 comptime QB_MAX = 32
+comptime QB_DEFAULT_SIDE_W = 240
+comptime QB_MIN_SIDE_W = 160
+comptime QB_MAX_SIDE_W = 480
+comptime QB_DEFAULT_EDITOR_H = 190
+comptime QB_MIN_EDITOR_H = 85
+comptime QB_MAX_EDITOR_H = 520
+comptime QB_HANDLE = 8
 
 
 @fieldwise_init
@@ -61,11 +71,79 @@ struct QueryBook(Movable):
     var queries: List[SavedQuery]
     var active: Int
     var next_num: Int
+    var sidebar_w: Int
+    var editor_h: Int
+    var side_anchor: Float64
+    var split_anchor: Float64
+    var side_hot: Bool
+    var split_hot: Bool
 
     def __init__(out self):
         self.queries = List[SavedQuery]()
         self.active = 0
         self.next_num = 1
+        self.sidebar_w = QB_DEFAULT_SIDE_W
+        self.editor_h = QB_DEFAULT_EDITOR_H
+        self.side_anchor = Float64(QB_HANDLE) * 0.5
+        self.split_anchor = Float64(QB_HANDLE) * 0.5
+        self.side_hot = False
+        self.split_hot = False
+
+    def handle_side_resize(mut self, event: Event, win_w: Int) -> Bool:
+        """Drag vertical splitter to widen/narrow the left Queries/Schema sidebar; double-click resets."""
+        if event.number == HOVER:
+            var hot = event.x >= 0 and event.y >= 0
+            if hot != self.side_hot:
+                self.side_hot = hot
+                return True
+            return False
+        if event.number == PRESS:
+            self.side_anchor = event.x
+            self.side_hot = True
+            return True
+        if event.number == RELEASE:
+            self.side_hot = False
+            return True
+        var max_w = max(QB_MIN_SIDE_W, min(QB_MAX_SIDE_W, win_w - 420))
+        if event.number == DOUBLE:
+            self.sidebar_w = min(QB_DEFAULT_SIDE_W, max_w)
+            return True
+        if event.number == PAN:
+            var delta = Int(event.x - self.side_anchor)
+            if delta == 0:
+                return False
+            var old = self.sidebar_w
+            self.sidebar_w = max(QB_MIN_SIDE_W, min(self.sidebar_w + delta, max_w))
+            return self.sidebar_w != old
+        return False
+
+    def handle_split_resize(mut self, event: Event, body_h: Int) -> Bool:
+        """Drag horizontal splitter between SQL editor and inline result grid; double-click resets."""
+        if event.number == HOVER:
+            var hot = event.x >= 0 and event.y >= 0
+            if hot != self.split_hot:
+                self.split_hot = hot
+                return True
+            return False
+        if event.number == PRESS:
+            self.split_anchor = event.y
+            self.split_hot = True
+            return True
+        if event.number == RELEASE:
+            self.split_hot = False
+            return True
+        var max_h = max(QB_MIN_EDITOR_H, min(QB_MAX_EDITOR_H, body_h - 180))
+        if event.number == DOUBLE:
+            self.editor_h = min(QB_DEFAULT_EDITOR_H, max_h)
+            return True
+        if event.number == PAN:
+            var delta = Int(event.y - self.split_anchor)
+            if delta == 0:
+                return False
+            var old = self.editor_h
+            self.editor_h = max(QB_MIN_EDITOR_H, min(self.editor_h + delta, max_h))
+            return self.editor_h != old
+        return False
 
     def ensure_default(mut self, default_table: String):
         if len(self.queries) == 0:
@@ -139,8 +217,9 @@ struct QueryBook(Movable):
         return -1
 
     def view(self, schema_lines: List[String], var result_view: View, msg_base: Int,
-             editor_h: Int = 190, body_h: Int = 560) -> View:
-        """Left saved-query index + schema reference; right large SQL editor over the inline result view."""
+             editor_h: Int = 0, body_h: Int = 560, side_canvas: Int = -1, split_canvas: Int = -1, handle_version: Int = 0) -> View:
+        """Left resizable saved-query index + schema reference; right resizable SQL editor over the inline result view."""
+        var eh = editor_h if editor_h > 0 else self.editor_h
         # Left index column
         var left_items = List[View]()
         left_items.append(HStack(Text("Queries", HEADLINE), Spacer(),
@@ -159,7 +238,7 @@ struct QueryBook(Movable):
         for line in schema_lines:
             s_rows.append(Text(line, CAPTION))
         left_items.append(Scroll(VStack(s_rows, spacing=4).fill().align(START), height=max(140, body_h - 280)).fill().grow())
-        var sidebar = VStack(left_items, spacing=8).width(240).padding(8, 10).align(STRETCH).tag("qb-rail")
+        var sidebar = VStack(left_items, spacing=8).width(self.sidebar_w).padding(8, 10).align(STRETCH).tag("qb-rail")
 
         # Right editor + result column
         var q = self.queries[self.active].copy() if 0 <= self.active < len(self.queries) else SavedQuery("Query 1", "")
@@ -182,11 +261,19 @@ struct QueryBook(Movable):
         right_items.append(editor_head^)
         right_items.append(TextField(q.ask, "Ask in words (optional): taught with the SQL below, asked again it runs it",
                                      on_change=msg_base + QB_ASK, on_submit=msg_base + QB_RUN).fill().tag("ask"))
-        right_items.append(TextArea(q.sql, "SELECT … FROM … JOIN LINKED …", msg_base + QB_SQL, height=editor_h).fill().tag("sql"))
+        right_items.append(TextArea(q.sql, "SELECT … FROM … JOIN LINKED …", msg_base + QB_SQL, height=eh).fill().tag("sql"))
         if q.error != "":
             var warn_msg = q.error + (" (showing last successful result)" if has_res else "")
             right_items.append(Text(warn_msg, CAPTION).tone(TONE_WARN).tag("query-said"))
-        right_items.append(Divider().fill())
+        if split_canvas >= 0:
+            right_items.append(Canvas(split_canvas, handle_version, on_gesture=msg_base + QB_RESIZE_SPLIT, hover=True)
+                               .fill().height(QB_HANDLE).cursor("ns-resize").tag("qb-split-handle")
+                               .tooltip("Drag to resize SQL editor vs results · Double-click to reset"))
+        else:
+            right_items.append(Divider().fill())
         right_items.append(result_view^)
-        var main = VStack(right_items, spacing=8).padding(8, 10).grow().align(STRETCH).tag("qb-main")
+        var main = VStack(right_items, spacing=6).padding(8, 10).grow().align(STRETCH).tag("qb-main")
+        if side_canvas >= 0:
+            var side_handle = Canvas(side_canvas, handle_version, on_gesture=msg_base + QB_RESIZE_SIDE, hover=True).width(QB_HANDLE).grow().cursor("ew-resize").tag("qb-side-handle").tooltip("Drag to resize sidebar · Double-click to reset")
+            return HStack(sidebar^, side_handle^, main^, spacing=0).fill().grow().align(STRETCH).tag("querybook")
         return HStack(sidebar^, Divider().fill(), main^, spacing=0).fill().grow().align(STRETCH).tag("querybook")

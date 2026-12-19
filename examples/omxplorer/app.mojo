@@ -47,10 +47,9 @@ def skin_palette(design: Int, accent: UInt32 = 0, dark: Bool = False) -> Palette
     """The skin's colours with the brand's tint over them. `dark`: Liquid dark, the tint lifted to read on its surfaces
     (the other skins have one look)."""
     var liq = liquid_palette(dark)
-    var p = (ledger_palette() if design == LEDGER else (graphite_palette() if design == GRAPHITE else (blueprint_palette() if design == BLUEPRINT else liq^))).with_accent(
-        dark_tint(accent) if dark and design == LIQUID and accent != 0 else accent)
+    var p = (ledger_palette() if design == LEDGER else (graphite_palette() if design == GRAPHITE else (blueprint_palette() if design == BLUEPRINT else liq^))).with_accent(accent)
     if design == LIQUID and accent != 0 and len(p.series) > 0:
-        p.series[0] = p.accent  # (a chart's first series and a sentence's words wear the brand's green too, D-4733)
+        p.series[0] = p.accent  # (a chart's first series and a sentence's words wear Tungsten Amber)
     return p^
 
 
@@ -85,7 +84,7 @@ from mojoui.inspector import Inspector, Section, Row, Stepper, StatCards, NavRow
 from mojoui.sheetchrome import Tool, FormulaBar, StatusBar, Tab, BottomTabs, AppBar
 from mojoui.ribbon import Ribbon, RibbonTab, RibbonGroup, RibbonTool, ribbon_tab, ribbon_group, ribbon_tool, ribbon_picker, ribbon_toggle, RIBBON_HEAD_H, RIBBON_BAND_H, RIBBON_BAND_COMPACT_H
 from mojoui.sidecar import Sidecar, SidecarState, draw_sidecar_handle, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM, SC_VIDEO, SC_SIGNALS, SC_DOCS, SC_CHARTS
-from mojoui.querybook import QueryBook, SavedQuery, QB_SELECT, QB_NEW, QB_NAME, QB_SQL, QB_ASK, QB_RUN, QB_PROMOTE, QB_SNAPSHOT, QB_TO_REPORT, QB_DELETE, QB_MESSAGES
+from mojoui.querybook import QueryBook, SavedQuery, QB_SELECT, QB_NEW, QB_NAME, QB_SQL, QB_ASK, QB_RUN, QB_PROMOTE, QB_SNAPSHOT, QB_TO_REPORT, QB_DELETE, QB_RESIZE_SIDE, QB_RESIZE_SPLIT, QB_MESSAGES
 from mojoui.cellstyle import (CellStyle, BOLD, ITALIC, UNDERLINE, STRIKE, INK_MASK, FILL_MASK, ALIGN_MASK, ink_bits, fill_bits, align_bits,
                               AUTO_ALIGN, ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT, SWATCH_NAMES, swatch_name)
 from mojoui.swatches import SwatchPicker, draw_swatches, swatch_at
@@ -356,6 +355,8 @@ comptime SIDECAR_CLOSE = 8252
 comptime SIDECAR_RESIZE = 8253
 comptime SIDECAR_TAB = 8255  # + 0..3: Video&Signals / Docs / Charts
 comptime SIDECAR_HANDLE_CANVAS = 185
+comptime QB_SIDE_CANVAS = 186
+comptime QB_SPLIT_CANVAS = 187
 comptime MARK_ROW = 8260
 comptime NEXT_MARKED = 8261
 comptime REPORT_SOURCE = 8262
@@ -593,8 +594,8 @@ struct Main(App):
         self.font = Font()
         self.looks = List[Theme]()
         adopt_config(APP, "omxapp")
-        # Liquid by default, a saved skin honoured (D-1241: D-1176's skin_version rule is gone), in Liquid dark unless light is saved
-        self.skin = skin_of(read_setting(APP, "skin", "liquid"))
+        # Single unified Liquid theme, Dark by default
+        self.skin = LIQUID
         self.appearance_mode = appearance_of(read_setting(APP, "appearance", "dark"))
         self.system_dark = False
         self.win_w = W
@@ -5022,6 +5023,14 @@ struct Main(App):
                     self.message = "Run the query first to send it to Report"
             elif qm == QB_DELETE:
                 self.qb.remove_active()
+            elif qm == QB_RESIZE_SIDE:
+                if self.qb.handle_side_resize(event, self.win_w):
+                    self.version += 1
+                return
+            elif qm == QB_RESIZE_SPLIT:
+                if self.qb.handle_split_resize(event, self.board_h() + FX_H):
+                    self.version += 1
+                return
             self.version += 1
             return
         if event.number == KEY and event.text == "Escape" and self.inspector_open and not self.editing_at(m):
@@ -6056,6 +6065,12 @@ struct Main(App):
         if canvas == SIDECAR_HANDLE_CANVAS:
             draw_sidecar_handle(surface, self.pal, self.sidecar.dock == DOCK_BOTTOM, self.sidecar.handle_hot)
             return
+        if canvas == QB_SIDE_CANVAS:
+            draw_sidecar_handle(surface, self.pal, False, self.qb.side_hot)
+            return
+        if canvas == QB_SPLIT_CANVAS:
+            draw_sidecar_handle(surface, self.pal, True, self.qb.split_hot)
+            return
         if canvas == 0:
             self.grid.draw(surface, self.frame, self.font, self.pal)
         elif canvas == 1:
@@ -6416,16 +6431,12 @@ struct Main(App):
             out.append(Dialog("Add a model", VStack(self.addm.view(find_plugins(), self.frame.rows(), 0), spacing=12).fill().align(START),
                               on_close=ADD_MODEL_MSG + 7, width=640))
         if self.settings_open:
-            var at = 0 if self.skin == LIQUID else (1 if self.skin == LEDGER else (2 if self.skin == GRAPHITE else 3))
             out.append(Dialog("Settings", VStack(
-                Text("Appearance", HEADLINE), Text("The same on every computer, whatever the system theme.", CAPTION),
-                Radio(materialize[SKINS](), at, SKIN),
-                Text("Liquid's light or dark (the other skins have one look each).", CAPTION),
+                Text("Appearance", HEADLINE), Text("Liquid theme — Dark by default.", CAPTION),
                 Segmented(materialize[APPEARANCES](), self.appearance_mode, APPEARANCE).tag("appearance"),
                 Divider().fill(),
                 Checkbox("Show GPU timings in the status bar", self.show_timings, TIMINGS),
                 Checkbox("Open the inspector with a sheet", self.keep_panels, KEEP_INSPECTOR),
-                Checkbox("Tile the cards (instead of the free canvas)", not self.free, CANVAS_MODE),
                 HStack(Text("Kept in settings.txt in your config folder, so every launch looks the same.", CAPTION), Spacer(), Button("Done", SETTINGS_CLOSE, PROMINENT), spacing=10).fill().align(CENTER),
                 spacing=12).align(START), on_close=SETTINGS_CLOSE))
         if self.inserting == OBJ_TABLE and self.screen == SHEET:
@@ -6990,7 +7001,8 @@ struct Main(App):
                 result_view = Card(Text("Press Run to execute SQL. Results appear here and can be opened as a Data tab, frozen as a Snapshot, or sent to Report.", CAPTION), spacing=8).fill()
         else:
             result_view = Card(Text("Click + New to create a SQL query.", CAPTION), spacing=8).fill()
-        return self.qb.view(self.schema_lines(), result_view^, QB_MSG, editor_h=185, body_h=self.board_h() + FX_H)
+        return self.qb.view(self.schema_lines(), result_view^, QB_MSG, body_h=self.board_h() + FX_H,
+                            side_canvas=QB_SIDE_CANVAS, split_canvas=QB_SPLIT_CANVAS, handle_version=self.version)
 
     def report_view(self) -> View:
         """The Report tab: multi-source KPI and tappable Sentence chart tiles with jitter-free column widths."""
