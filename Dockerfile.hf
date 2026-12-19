@@ -13,16 +13,19 @@ RUN pixi install --locked -e default
 COPY . .
 RUN rm -rf starter && pixi run bash scripts/build.sh omxplorer web \
     && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate
+RUN cd /app/.pixi/envs/default && rm -rf include share/doc share/man share/info \
+        lib/python3*/site-packages/polars* lib/python3*/site-packages/_polars* lib/python3*/site-packages/duckdb* lib/python3*/site-packages/_duckdb* \
+    && find lib -name '*.a' -delete
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates util-linux \
     && rm -rf /var/lib/apt/lists/* \
-    && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 user)
+    && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 user) \
+    && mkdir -p /tmp/omxcode /tmp/home \
+    && chown -R 1000:1000 /tmp/omxcode /tmp/home
 
+# All files under /app and /data stay root-owned (read-only to USER 1000) without a duplicate chmod copy-up layer
 COPY --from=build /app/.pixi/envs/default /app/.pixi/envs/default
-RUN cd /app/.pixi/envs/default && rm -rf include share/doc share/man share/info \
-        lib/python3*/site-packages/polars* lib/python3*/site-packages/_polars* lib/python3*/site-packages/duckdb* lib/python3*/site-packages/_duckdb* \
-    && find lib -name '*.a' -delete
 COPY --from=build /app/mojoui/hosts /app/mojoui/hosts
 COPY --from=build /app/mojoui/pack_pdf.py /app/mojoui/pack_pdf.py
 COPY --from=build /app/scripts/hf-start /app/scripts/hf-start
@@ -34,9 +37,6 @@ RUN /app/.pixi/envs/default/bin/python -m playwright install --with-deps chromiu
     && rm -rf /var/lib/apt/lists/*
 
 COPY starter /data/robot
-RUN chmod -R a-w /app /data \
-    && mkdir -p /tmp/omxcode /tmp/home \
-    && chown -R 1000:1000 /tmp/omxcode /tmp/home
 
 WORKDIR /app
 USER 1000
