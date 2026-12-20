@@ -21,6 +21,7 @@ printf '.git\nbuild\n.pixi\ndocs\nbench\nshowcase\nshowcase-data\n' > "$OUT/.doc
 cat > "$OUT/README.md" <<EOF
 ---
 title: ${HF_TITLE:-omxplorer GPU}
+short_description: Your data, your video, and your question — in one window.
 emoji: 🤖
 colorFrom: yellow
 colorTo: gray
@@ -31,7 +32,9 @@ pinned: false
 
 # omxplorer GPU
 
-Explore multimodal robotics data (63,344 runs, synced video, telemetry logs, SQL & charts) at GPU speed in the browser — built in Mojo (\`omxcode\`) with binary WebSocket H.264 NVENC/WebCodecs canvas streaming.
+**Your data, your video, and your question — in one window.**
+
+Explore 63,344 real DROID robot runs with video synced frame-by-frame to 15 Hz sensor logs, live SQL & charts, and agent-native UI controls — built from scratch in Mojo (\`omxcode\`) with binary WebSocket H.264 NVENC/WebCodecs streaming.
 EOF
 
 if [ -n "${OMX_STARTER_URL:-}" ]; then
