@@ -1,0 +1,2 @@
+SUPP: PASS on a private Xvfb display (CPU drawing; another project holds the GPU), median of 15 alternated: stress: p95 676.7 → 675.6, max 682.1 → 677.7, lat_p95 678.4 → 676.6, lat_max 689.0 → 687.9 | stress not warmed: p95 678.6 → 676.2, max 682.9 → 678.2, lat_p95 679.7 → 677.0, lat_max 691.8 → 686.1; no row worse than 3 %
+SUPP-DONE

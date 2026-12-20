@@ -1,0 +1,72 @@
+GUI runs on a private Xvfb display (CPU drawing; another project holds the GPU)
+  linux before 0 600: 54.6/66.8
+  linux before 0 600 not warmed: 54.9/66.8
+  linux before 0 stress: 689.2/1107.5
+  linux before 0 stress not warmed: 681.3/696.7
+  linux before 0 page 20,000 chars: 82.1/106.9
+  linux after 0 600: 55.4/66.1
+  linux after 0 600 not warmed: 54.9/66.6
+  linux after 0 stress: 688.9/702.4
+  linux after 0 stress not warmed: 864.0/944.5
+  linux after 0 page 20,000 chars: 79.3/106.0
+  linux before 1 600: 55.1/66.8
+  linux before 1 600 not warmed: 55.9/66.7
+  linux before 1 stress: 1200.4/1289.5
+  linux before 1 stress not warmed: 685.1/700.4
+  linux before 1 page 20,000 chars: 79.1/106.3
+  linux after 1 600: 54.6/66.7
+  linux after 1 600 not warmed: 90.7/116.7
+  linux after 1 stress: 783.1/812.4
+  linux after 1 stress not warmed: 758.0/784.1
+  linux after 1 page 20,000 chars: 109.1/154.4
+  linux before 2 600: 56.3/65.9
+  linux before 2 600 not warmed: 81.3/133.7
+  linux before 2 stress: 770.8/903.4
+  linux before 2 stress not warmed: 685.7/700.6
+  linux before 2 page 20,000 chars: 80.9/106.1
+  linux after 2 600: 55.2/67.3
+  linux after 2 600 not warmed: 56.7/67.0
+  linux after 2 stress: 678.1/693.4
+  linux after 2 stress not warmed: 677.2/683.4
+  linux after 2 page 20,000 chars: 79.6/107.0
+  linux before 3 600: 54.8/66.9
+  linux before 3 600 not warmed: 55.2/67.3
+  linux before 3 stress: 679.0/694.5
+  linux before 3 stress not warmed: 678.4/757.7
+  linux before 3 page 20,000 chars: 79.7/105.9
+  linux after 3 600: 55.4/66.8
+  linux after 3 600 not warmed: 54.9/66.1
+  linux after 3 stress: 678.1/681.5
+  linux after 3 stress not warmed: 677.7/686.7
+  linux after 3 page 20,000 chars: 79.0/105.5
+  linux before 4 600: 55.3/66.5
+  linux before 4 600 not warmed: 54.6/66.0
+  linux before 4 stress: 678.7/687.7
+  linux before 4 stress not warmed: 737.6/813.7
+  linux before 4 page 20,000 chars: 99.6/106.6
+  linux after 4 600: 79.7/87.5
+  linux after 4 600 not warmed: 55.2/66.8
+  linux after 4 stress: 858.3/954.6
+  linux after 4 stress not warmed: 1248.7/1301.0
+  linux after 4 page 20,000 chars: 85.1/105.3
+  linux before 5 600: 82.7/102.6
+  linux before 5 600 not warmed: 55.1/66.5
+  linux before 5 stress: 688.9/691.4
+  linux before 5 stress not warmed: 689.2/699.3
+  linux before 5 page 20,000 chars: 80.8/106.5
+  linux after 5 600: 84.0/108.5
+  linux after 5 600 not warmed: 56.3/67.0
+  linux after 5 stress: 802.1/819.4
+  linux after 5 stress not warmed: 710.5/752.2
+  linux after 5 page 20,000 chars: 78.7/104.4
+  linux before 6 600: 55.0/67.3
+  linux before 6 600 not warmed: 55.5/67.0
+  linux before 6 stress: 782.1/922.4
+  linux before 6 stress not warmed: 782.6/818.2
+  linux before 6 page 20,000 chars: 80.0/105.8
+  linux after 6 600: 56.0/66.3
+  linux after 6 600 not warmed: 54.9/66.3
+  linux after 6 stress: 697.3/707.5
+  linux after 6 stress not warmed: 733.4/776.9
+  linux after 6 page 20,000 chars: 105.4/107.5
+GUARD: FAIL  on a private Xvfb display (CPU drawing; another project holds the GPU), median of 7 alternated: 600: p95 54.8 → 55.2, max 55.5 → 56.7, lat_p95 55.1 → 55.4, lat_max 66.8 → 66.8 | 600 not warmed: p95 55.1 → 54.9, max 55.6 → 56.6, lat_p95 55.2 → 55.2, lat_max 66.8 → 66.8 | stress: p95 689.0 → 694.7, max 903.2 → 699.9, lat_p95 689.2 → 697.3, lat_max 903.4 → 707.5 | stress not warmed: p95 685.5 → 733.2, max 694.9 → 776.7, lat_p95 685.7 → 733.4, lat_max 700.6 → 776.9 | page 20,000 chars: p95 80.6 → 79.4, max 84.3 → 84.7, lat_p95 80.8 → 79.6, lat_max 106.3 → 106.0; WORSE: stress not warmed p95 685.50 → 733.20 (+7.0 %); stress not warmed max 694.90 → 776.70 (+11.8 %); stress not warmed lat_p95 685.70 → 733.40 (+7.0 %); stress not warmed lat_max 700.60 → 776.90 (+10.9 %)

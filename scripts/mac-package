@@ -15,9 +15,12 @@ key=${MAC_SSH_KEY:-$HOME/.ssh/edx_mac}
 remote=${MAC_SSH_DIR:-omxcode-g54}
 ssh_=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=10 "$host")
 mkdir -p build/mac-ssh dist
+if [ -f "examples/$app/gen_apple.mojo" ]; then  # (goal 101, D-8958: never package Apple files that don't match the app's actions; the Mac's build checks again)
+    bash scripts/gen_apple.sh "$app" --check || { echo "mac-package: examples/$app's Apple files are stale: run scripts/gen_apple.sh $app"; exit 1; }
+fi
 src=build/mac-ssh/package-src.tar.gz
 tar -czf "$src" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/web_assets.py scripts/package.sh \
-    LICENSE mojoui themes hosts "examples/$app" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh
+    LICENSE mojoui themes hosts "examples/$app" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh scripts/gen_apple.sh
 "${ssh_[@]}" "mkdir -p $remote/data"
 scp -q -i "$key" "$src" "$host:$remote/data/"
 "${ssh_[@]}" bash -s -- "$app" "$remote" <<'REMOTE'

@@ -1,0 +1,13 @@
+(shooting the web app at 1.6×: about a minute)
+(shooting the web app on the Mac in its own Chrome at 2.0: about two minutes)
+(opening a pnote window on the Mac: fontcheck, about a minute)
+  MACLOAD: 2:58  up 5 days,  1:23, 1 user, load averages: 2.97 3.25 3.15 | top: 4.6 /System/Library/PrivateFrameworks/TCC.framework/Support/tccd; 1.6 /usr/libexec/trustd; 1.4 /System/Library/Frameworks/
+M1: PASS  Linux: 19 lines, worst 0.00 device px, no .notdef, crisp 1.00; Mac worst 0.03 px, crisp 1.00
+(opening a pnote window on the Mac: realkeys, about a minute)
+  MACLOAD: 3:11  up 5 days,  1:36, 1 user, load averages: 2.85 2.44 2.64 | top: 1.0 /Applications/Google; 0.3 /usr/sbin/bluetoothd; 0.1 /Applications/Google; 
+(opening a pnote window on the Mac: prompt-1, about a minute)
+  MACLOAD: 3:12  up 5 days,  1:37, 1 user, load averages: 2.82 2.58 2.68 | top: 52.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.qeUd4h/Library/Deve
+(opening a pnote window on the Mac: prompt-0, about a minute)
+  MACLOAD: 3:13  up 5 days,  1:39, 1 user, load averages: 2.89 2.72 2.73 | top: 5.8 /Applications/Tailscale.app/Contents/MacOS/Tailscale; 2.5 /usr/libexec/airportd; 2.1 /usr/libexec/networkserviceproxy;
+  prompt tick: wait p95 0.9 ms with the rule, 14.4 without
+KEYS: PASS  Linux: real keys and a pointer in kit, workbook, sketch, the player, omxplorer, pnote; Mac: the system's key events in kit and pnote; a key drawn at once while the clock runs (D-8099)

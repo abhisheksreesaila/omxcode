@@ -8,6 +8,7 @@
 # (type/submit/enter/holdtext find a field by its hint, else by its tag: type:link=fleet.episode = telemetry.episode.)
 # (tap:X finds the button titled X, else the one tagged X: the name an agent calls it by; else an Image(on_tap) tagged X.)
 
+from mojoui.shared import arguments, exit_with
 from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.look import look_gtk_css
 from mojoui.procstat import proc_age_ms, rss_mb
@@ -47,6 +48,7 @@ from mojoui.theme import Palette, Theme, Look, hex_of, mix
 from mojoui.embed import is_web_url
 from mojoui.webcomponent import is_widget_tag
 from mojoui.json import json_string
+from mojoui.actions import post_action, action_reply
 from mojoui.view import NO_MSG, HOLD_MS, is_file_saver
 from mojoui.view import FIELD_SECRET, CANVAS_TAPS
 from mojoui.view import PASTE_FILE
@@ -1259,7 +1261,8 @@ struct GtkHost[A: App](Movable):
         """Arms one GLib timeout for when the runtime next has something to hand over (a reply, a timer's tick):
         Runtime.wake_in. An earlier need replaces a later timeout; nothing to wait for arms nothing."""
         var now = Int(external_call["g_get_monotonic_time", Int64]())
-        var w = self.rt.wake_in(now)
+        var both = self.rt.wake_and_timer_in(now)  # (one reading of the clock for both: review 5)
+        var w = both[0]
         if w < 0:
             return
         var due = now + w
@@ -1270,7 +1273,7 @@ struct GtkHost[A: App](Movable):
         self.fx_due = due
         # A timer's tick at the default priority (they're far apart, and late ticks are wrong ticks); the few-ms polls
         # for replies below GTK's redraw (120), so they never starve the frames (D-323)
-        var prio = G_PRIORITY_DEFAULT if self.rt.timer_wake_in(now) == w else G_PRIORITY_DEFAULT_IDLE
+        var prio = G_PRIORITY_DEFAULT if both[1] == w else G_PRIORITY_DEFAULT_IDLE
         self.fx_source = Int(external_call["g_timeout_add_full", c_uint](c_int(prio), c_uint((w + 999) // 1000), on_effects[Self.A], self_addr, Int(0)))
 
     def padding_class(mut self, v: Int, h: Int) -> String:
@@ -5326,7 +5329,11 @@ struct GtkHost[A: App](Movable):
 
     def canvases_drawn(self) -> Bool:
         """Whether every canvas shows its current version at its current size."""
+        if self.has_pending or self.full_waits:
+            return False  # (a partial or full rebuild waiting: self.canvases may still hold the old screen's node numbers; review 9 of goal 101)
         for ref c in self.canvases:
+            if c.node < 0 or c.node >= len(self.rt.shown.nodes):
+                return False
             var w = Int(external_call["gtk_widget_get_width", c_int](c.widget))
             var h = Int(external_call["gtk_widget_get_height", c_int](c.widget))
             if c.drawn != self.rt.shown.nodes[c.node].value or c.wpx == 0 or c.wpx != Int(Float64(w) * c.scale + 0.5) or c.hpx != Int(Float64(h) * c.scale + 0.5):
@@ -8817,6 +8824,13 @@ def run_step[A: App](host_addr: Int, step: String):
             return
         var s = String("clicked")
         external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].widgets[i], s.as_c_string_span())
+    elif verb == "act":  # act:name {json}: an action call posted as a host's own ways in post one (goal 101, mojoui.actions), then App.jobs_message
+        var nr = split_at(rest, " ")
+        var id = post_action(nr[0], nr[1], "Test")
+        if host[].rt.app.jobs_message() != 0:
+            _ = host[].jobs_now(host_addr)
+        var r = action_reply(id)
+        print("ACT: " + nr[0] + " -> " + (r.value().wire() if r else String("(answered later)")), flush=True)
     elif verb == "pick":  # pick:Title=/path: a FilePicker's dialog returning that file (a native dialog can't be driven)
         var kv = split_at(rest, "=")
         var i = find(host[], BUTTON, kv[0], 0)
@@ -9647,6 +9661,41 @@ def run_step[A: App](host_addr: Int, step: String):
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].drag, pressed.as_c_string_span(), at[0], at[1])
             host[].canvases[ci].moved = False
             external_call["g_signal_emit_by_name", NoneType, num_fixed_args=2](host[].canvases[ci].click, released.as_c_string_span(), c_int(1), at[0], at[1])
+    elif verb == "tapbox":  # tapbox:K=Name: the app's named box (App.bench_step(canvas, "box:Name") → its centre, px), clicked as tapat: (goal 101 review 5)
+        var bkv = split_at(rest, "=")
+        var bnode = canvas_node(host[], bkv[0])
+        var bci = -1
+        for k in range(len(host[].canvases)):
+            if host[].canvases[k].node == bnode:
+                bci = k
+        if bci < 0:
+            print("TEST: no canvas", bkv[0])
+            return
+        wait_allocated(host[].canvases[bci].widget)  # (review 6: laid out and drawn once before the box is read, as tapat: waits)
+        var bdrawn_by = perf_counter_ns() + 3_000_000_000  # (a tapbox: run shows its window (shoots), so the canvas will draw: wait for it, as framebench does)
+        while (host[].has_pending or busy() or not host[].canvases_drawn()) and perf_counter_ns() < bdrawn_by:  # (review 8: pending work first: a rebuild in flight renumbers nodes)
+            pump()
+        if host[].has_pending or busy():  # (review 9: the screen is still being rebuilt after 3 s: don't pair new node numbers with old canvases)
+            print("TEST: tapbox", bkv[1], "gave up: the screen was still being rebuilt")
+            return
+        bnode = canvas_node(host[], bkv[0])  # (review 8: looked up again: the wait may have rebuilt the screen)
+        bci = -1
+        for k in range(len(host[].canvases)):
+            if host[].canvases[k].node == bnode:
+                bci = k
+        if bci < 0:
+            print("TEST: no canvas", bkv[0])
+            return
+        var pt = host[].rt.app.bench_step(host[].rt.shown.nodes[bnode].style, "box:" + bkv[1])
+        if pt[0] < 0:
+            print("TEST: no box", bkv[1])
+            return
+        var bw = Float64(Int(external_call["gtk_widget_get_width", c_int](host[].canvases[bci].widget)))
+        var bh = Float64(Int(external_call["gtk_widget_get_height", c_int](host[].canvases[bci].widget)))
+        if bw <= 0 or bh <= 0:
+            print("TEST: canvas", bkv[0], "has no size yet")
+            return
+        run_step[A](host_addr, "tapat:" + bkv[0] + "=" + String(Int(pt[0] / bw * 1000.0 + 0.5)) + "," + String(Int(pt[1] / bh * 1000.0 + 0.5)))
     elif verb == "drag" or verb == "dragat" or verb == "doubletap" or verb == "zoom" or verb == "wheel" or verb == "frames" or verb == "tapat" or verb == "holdat" or verb == "pressat" or verb == "liftat" or verb == "stroke" or verb == "render":
         var kv = split_at(rest, "=")
         var node = canvas_node(host[], kv[0])
@@ -10732,7 +10781,7 @@ def on_activate[A: App](gapp: Int, host_addr: Int) abi("C"):
         external_call["gtk_window_set_resizable", NoneType](host[].window, c_int(0))
         var title = String("mojoui test window (closes by itself)")
         external_call["gtk_window_set_title", NoneType](host[].window, title.as_c_string_span())
-    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0 or getenv("MOJOUI_TEST").find("tags:") >= 0  # (tags: bounds exist only on a shown window, goal 84) (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
+    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0 or getenv("MOJOUI_TEST").find("tags:") >= 0 or getenv("MOJOUI_TEST").find("tapbox:") >= 0  # (tags: bounds exist only on a shown window, goal 84) (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
     if not testing or shoots:
         startup_mark("present")
         external_call["gtk_window_present", NoneType](host[].window)
@@ -11097,6 +11146,10 @@ def on_exit_stats[A: App]() abi("C"):
 
 def run[A: App]() -> Int:
     """Opens the app in a native GTK window and runs until it's closed."""
+    var command = A.command_line(arguments())  # (goal 102: `pnote --mcp`, `pnote do …`: no display, no window)
+    if command >= 0:
+        exit_with(command)  # (the entry points drop run's result; a command's exit code is its answer to a script)
+        return command
     # One instance (App.one_instance, D-1706): register on the session bus first; if the app is already running, hand
     # over (activate opens its window) and exit before anything is built: no App, no shared data, no GPU probe.
     var id = String("dev.mojoui.App")
