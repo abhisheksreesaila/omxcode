@@ -16,6 +16,21 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 git archive --format=tar HEAD | tar -x -C "$OUT"
 # Prune directories excluded by .dockerignore so the HF Space repo stays well under HF's 1 GB limit
 rm -rf "$OUT/docs" "$OUT/bench" "$OUT/showcase" "$OUT/showcase-data" "$OUT/tests" "$OUT/apple" "$OUT/ios-xtool"
+# If a local prebuilt L4 image exists (default: omxplorer-hf-l4:latest), extract its compiled sm_89 binaries
+# so Hugging Face's RAM-capped Docker builder skips `mojo build` (avoids exit 137 OOMKilled).
+PREBUILT_IMG="${PREBUILT_DOCKER_IMAGE:-omxplorer-hf-l4:latest}"
+if [ "${HF_FORCE_REMOTE_BUILD:-0}" != "1" ] && command -v docker >/dev/null 2>&1 && docker image inspect "$PREBUILT_IMG" >/dev/null 2>&1; then
+  mkdir -p "$OUT/prebuilt/omxplorer/web"
+  cid=$(docker create "$PREBUILT_IMG")
+  trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+  docker cp "$cid:/app/build/omxplorer/web/mojoui_app.so" "$OUT/prebuilt/omxplorer/web/"
+  docker cp "$cid:/app/build/omxplorer/web/validate" "$OUT/prebuilt/omxplorer/web/"
+  docker cp "$cid:/app/build/omxplorer/web/app.sha256" "$OUT/prebuilt/omxplorer/web/"
+  docker rm -f "$cid" >/dev/null 2>&1 || true
+  trap - EXIT
+  # With prebuilt binaries, remote build doesn't need vendored C/Mojo sources
+  rm -rf "$OUT/vendor" "$OUT/examples" "$OUT/fonts"
+fi
 cp Dockerfile.hf "$OUT/Dockerfile"
 printf '.git\nbuild\n.pixi\ndocs\nbench\nshowcase\nshowcase-data\n' > "$OUT/.dockerignore"
 
