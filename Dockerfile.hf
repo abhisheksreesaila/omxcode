@@ -67,4 +67,4 @@ ENV NVIDIA_VISIBLE_DEVICES=all \
 EXPOSE 7860
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s \
     CMD ["/app/.pixi/envs/default/bin/python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '7860'), timeout=4)"]
-CMD ["/app/scripts/hf-start"]
+CMD ["bash", "/app/scripts/hf-start"]
