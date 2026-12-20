@@ -14,6 +14,8 @@ STARTER="${OMX_STARTER_SRC:-build/starter/robot}"
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 git archive --format=tar HEAD | tar -x -C "$OUT"
+# Prune directories excluded by .dockerignore so the HF Space repo stays well under HF's 1 GB limit
+rm -rf "$OUT/docs" "$OUT/bench" "$OUT/showcase" "$OUT/showcase-data" "$OUT/tests" "$OUT/apple" "$OUT/ios-xtool"
 cp Dockerfile.hf "$OUT/Dockerfile"
 printf '.git\nbuild\n.pixi\ndocs\nbench\nshowcase\nshowcase-data\n' > "$OUT/.dockerignore"
 
