@@ -29,11 +29,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "${HF_TOKEN:-}" ]; then
-  echo "deploy-hf: HF_TOKEN environment variable is required" >&2
-  exit 2
-fi
-
 STAGE_DIR="build/deploy/hf"
 scripts/stage-hf "$STAGE_DIR"
 
@@ -47,7 +42,7 @@ import os, sys
 from huggingface_hub import HfApi
 
 repo_id, stage_dir, hardware, sleep_s, private_flag = sys.argv[1:6]
-api = HfApi(token=os.environ["HF_TOKEN"])
+api = HfApi(token=os.environ.get("HF_TOKEN") or None)
 who = api.whoami()
 print(f"Authenticated as: {who.get('name', 'unknown')}", flush=True)
 
