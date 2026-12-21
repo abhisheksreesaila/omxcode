@@ -46,6 +46,35 @@ RUN /app/.pixi/envs/default/bin/python -m playwright install --with-deps chromiu
     && rm -rf /var/lib/apt/lists/*
 
 COPY starter /data/robot
+ARG HF_SPACE_REPO=asreesaila/omxlabs
+RUN /app/.pixi/envs/default/bin/python - "${HF_SPACE_REPO}" <<'PY'
+import os, pathlib, sys, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+repo = sys.argv[1]
+root = pathlib.Path("/data/robot")
+ptrs = []
+for p in root.rglob("*"):
+    if not p.is_file() or p.stat().st_size > 1024:
+        continue
+    if p.read_bytes().startswith(b"version https://git-lfs.github.com/spec/v1"):
+        ptrs.append(p)
+
+if ptrs:
+    print(f"Resolving {len(ptrs)} Git LFS starter files from HF Hub ({repo})...", flush=True)
+    def fetch(p):
+        rel = p.relative_to(root).as_posix()
+        url = f"https://huggingface.co/spaces/{repo}/resolve/main/starter/{urllib.parse.quote(rel)}"
+        tmp = p.with_suffix(p.suffix + ".dl")
+        urllib.request.urlretrieve(url, tmp)
+        os.replace(tmp, p)
+        return rel, p.stat().st_size
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        total = 0
+        for rel, sz in ex.map(fetch, ptrs):
+            total += sz
+    print(f"Resolved {len(ptrs)} LFS files ({total / 1048576:.1f} MB)", flush=True)
+PY
 
 WORKDIR /app
 USER 1000
