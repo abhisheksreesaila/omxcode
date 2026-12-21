@@ -72,6 +72,15 @@ PY
   cp "$STARTER/story.json" "$OUT/story.json" && chmod 644 "$OUT/story.json"
 else
   cp -rL "$STARTER" "$OUT/starter" && chmod -R u+w "$OUT/starter"
+  # Use the newer 8-stop walkthrough story.json (from robot-lean) if present, labeled for L4 GPU
+  if [ -f "build/starter/robot-lean/story.json" ]; then
+    pixi run python - "build/starter/robot-lean/story.json" "$OUT/starter/story.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+s["public_note"] = "{rows} runs, 16.8M rows \u00b7 NVIDIA L4 GPU"
+json.dump(s, open(sys.argv[2], "w"), indent=1)
+PY
+  fi
 fi
 
 echo "$OUT ($(du -sh "$OUT" | cut -f1), commit $(git rev-parse --short HEAD))"
