@@ -1,0 +1,3 @@
+/* Editorial paper, dark: warm brown rather than black, for a page about something you see in the evening or on a lit screen (omxome).
+   Link it after paper.css. Same type, spacing and parts; only the colours change. */
+:root{color-scheme:dark;--bg:#171310;--surface:#1f1915;--fg:#f6ece0;--muted:#c5b6a6;--rule:#3b322a;--accent:#f0b184;--night:#0d0a08;--on-night:#f6ece0;--ring:#9a8a7b}
