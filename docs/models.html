@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="oq-root oq-night oq-family-dev no-js">
+<html lang="en" class="oq-root oq-light oq-paper px-code oq-family-dev no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,54 +8,54 @@
 <meta property="og:title" content="Add your own model to omxcode: a PyTorch network as a script function">
 <meta property="og:description" content="Convert, check against PyTorch, drop the pack in a folder. omxplorer's Script window and its agent can call it at once.">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/models-scene.png">
-<meta name="theme-color" content="#000000">
+<meta name="author" content="Abhishek Sreesaila">
+<meta name="theme-color" content="#faf9f4">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="omxqua/src/fonts.css">
 <link rel="stylesheet" href="omxqua/src/tokens.css">
 <link rel="stylesheet" href="omxqua/src/components.css">
+<link rel="stylesheet" href="paper-skin.css">
 <link rel="stylesheet" href="site.css">
 <style>
 section .head { max-width: 860px; }
-.code { margin: 0; font: 13px/1.7 var(--mono); color: var(--ink2); white-space: pre; overflow-x: auto; }
-.code .k { color: var(--ink); font-weight: 600; } .code .c { opacity: .62; } .code .s { color: var(--oq-ok); } .code .o { color: var(--ink); }
-.pane { border-radius: 20px; background: var(--oq-surface-1); box-shadow: var(--oq-shadow-2), 0 0 0 1px var(--line); padding: 18px 20px; min-width: 0; }
+.code { margin: 0; font: 14px/1.7 var(--mono); color: var(--ink2); white-space: pre; overflow-x: auto; }
+.code .k { color: var(--ink); font-weight: 600; } .code .c {  } .code .s { color: var(--oq-ok); } .code .o { color: var(--ink); }
+.pane { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--oq-line-2); padding: 18px 20px; min-width: 0; }
 .pane + .pane { margin-top: 14px; }
-.file { font: 600 11.5px var(--mono); letter-spacing: .06em; color: var(--ink2); display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-.file b { color: var(--ink); letter-spacing: 0; } .file button { margin-left: auto; font: 600 11px var(--mono); color: var(--ink2); background: none; border: 0; cursor: pointer; }
+.file { font: 600 14px var(--mono); letter-spacing: .01em; color: var(--ink2); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.file b { color: var(--ink); letter-spacing: 0; } .file button { margin-left: auto; font: 600 14px var(--mono); color: var(--ink2); background: none; border: 0; min-height: 44px; padding: 0 4px; cursor: pointer; }
 .step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 28px; margin-top: 36px; align-items: start; }
 .step .say p { margin: 0 0 14px; color: var(--ink2); font-size: 16px; line-height: 1.6; } .step .say p b { color: var(--ink); font-weight: 600; }
-.step .say code, .facts3 code, .next code { font: 13.5px var(--mono); color: var(--ink); }
-.step .say ul { margin: 0 0 14px; padding-left: 20px; color: var(--ink2); font-size: 15.5px; line-height: 1.6; } .step .say li b { color: var(--ink); font-weight: 600; }
-.note2 { font-size: 13.5px; color: var(--ink2); line-height: 1.5; margin-top: 12px; }
-.shot { margin: 36px 0 0; } .shot img { width: 100%; display: block; border-radius: 16px; box-shadow: var(--oq-shadow-2), 0 0 0 1px var(--line); }
-.shot figcaption { font: 12.5px var(--mono); color: var(--ink2); margin-top: 10px; text-align: center; }
+.step .say code, .facts3 code, .next code { font: 14px var(--mono); color: var(--ink); }
+.step .say ul { margin: 0 0 14px; padding-left: 20px; color: var(--ink2); font-size: 16.5px; line-height: 1.55; } .step .say li b { color: var(--ink); font-weight: 600; }
+.note2 { font-size: 15px; color: var(--ink2); line-height: 1.5; margin-top: 12px; }
+.shot { margin: 36px 0 0; } .shot :is(img, video) { width: 100%; height: auto; display: block; border-radius: 12px; box-shadow: 0 0 0 1px var(--oq-line-2); }
+.shot figcaption { font: 14px var(--mono); color: var(--ink2); margin-top: 10px; text-align: center; }
 .facts3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 36px; }
-.facts3 > div { border-radius: 20px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 20px; }
-.facts3 .t { font: 600 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--word); }
-.facts3 h3 { font-size: 19px; margin: 8px 0 6px; } .facts3 p { margin: 0; color: var(--ink2); font-size: 15px; line-height: 1.5; }
+.facts3 > div { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 20px; }
+.facts3 .t { font: 600 14px var(--mono); letter-spacing: .01em; color: var(--word); }
+.facts3 h3 { font-size: 23px; margin: 8px 0 6px; } .facts3 p { margin: 0; color: var(--ink2); font-size: 16.5px; line-height: 1.55; }
 .next { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 36px; }
-.next a { border-radius: 20px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 20px; text-decoration: none; color: inherit; transition: box-shadow .2s, transform .2s; }
+.next a { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 20px; text-decoration: none; color: inherit; transition: box-shadow .2s, transform .2s; }
 .next a:hover { box-shadow: 0 0 0 1px var(--word); transform: translateY(-1px); }
-.next h3 { font-size: 18px; margin: 0 0 6px; } .next p { margin: 0; color: var(--ink2); font-size: 14.5px; line-height: 1.5; }
+.next h3 { font-size: 23px; margin: 0 0 6px; } .next p { margin: 0; color: var(--ink2); font-size: 16.5px; line-height: 1.55; }
 @media (max-width: 960px) { .step { grid-template-columns: minmax(0, 1fr); } .facts3 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 
-<nav class="lnav">
-  <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode <span class="sub">· your own model</span></a>
-  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#setup">Set up</a><a href="#convert">Convert</a><a href="#describe">Describe</a><a href="#call">Call</a><a href="#limits">Limits</a></div>
-  <div class="right"><a class="cta" href="#setup">Start</a></div>
-</nav>
+<a class="pskip" href="#top">Skip to content</a>
+<header class="pmast"><a class="pbrand" href="https://omxlabs.tech/">omxlabs</a><nav aria-label="omxcode"><a href="index.html">omxcode</a><a href="start.html">Tutorial</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></nav><a class="pcta" href="#setup">Start</a></header>
+<nav class="ppages" aria-label="On this page"><a href="#setup">Set up</a><a href="#convert">Convert</a><a href="#describe">Describe</a><a href="#call">Call</a><a href="#limits">Limits</a></nav>
 
 <main id="top">
 
-<section class="hero center" style="padding-bottom:40px">
-  <div class="wrap" style="display:block">
-    <div class="eyebrow rise"><span>Add your own model</span></div>
-    <h1 class="rise" data-words data-step="70" data-d0="120" style="font-size:clamp(48px,7vw,100px)">Your model, as a function.</h1>
-    <p class="lede rise" style="margin-left:auto;margin-right:auto"><span data-words data-step="26" data-d0="700">A PyTorch network becomes a function an omxcode script calls. It runs inside the app, on the GPU, with no server beside it.</span> <span class="two" data-words data-step="26" data-d0="1100">One command converts it and checks it against PyTorch. You write no Mojo.</span></p>
-    <div class="ctas rise"><span style="animation-delay:1500ms"><a class="cta" href="#setup">Start</a></span><span style="animation-delay:1580ms"><a class="more" href="#limits">What it can't do yet</a></span></div>
+<section class="hero">
+  <div class="wrap">
+    <div class="eyebrow"><span>Add your own model</span></div>
+    <h1>Your model, as a function.</h1>
+    <p class="lede"><span>A PyTorch network becomes a function an omxcode script calls. It runs inside the app, on the GPU, with no server beside it.</span> <span class="two">One command converts it and checks it against PyTorch. You write no Mojo.</span></p>
+    <div class="ctas"><a class="cta" href="#setup">Start</a><a class="more" href="#limits">What it can't do yet</a></div>
   </div>
 </section>
 
@@ -63,11 +63,11 @@ section .head { max-width: 860px; }
 <section id="setup" style="padding-top:40px">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Step 0</div>
-      <h2 class="rv">Set up. <span class="two">One command after the clone.</span></h2>
+      <div class="eyebrow">Step 0</div>
+      <h2>Set up. <span class="two">One command after the clone.</span></h2>
     </div>
     <div class="step">
-      <div class="say rv">
+      <div class="say">
         <p><code>scripts/setup</code> does everything a newcomer used to do by hand:</p>
         <ul>
           <li><b>env:</b> Mojo, MAX and the tools, through <a href="https://pixi.sh">pixi</a>. A half-installed environment is cleaned and installed again on its own.</li>
@@ -77,7 +77,7 @@ section .head { max-width: 860px; }
         </ul>
         <p>Run it again any time: a step that's done is skipped, so a second run takes seconds.</p>
       </div>
-      <div class="pane rv"><div class="file">a terminal<button type="button" data-copy="#c-setup">copy</button></div>
+      <div class="pane"><div class="file">a terminal<button type="button" data-copy="#c-setup">copy</button></div>
 <pre class="code" id="c-setup">git clone https://github.com/abhisheksreesaila/omxcode
 cd omxcode
 scripts/setup                <span class="c"># env, build, data, packs</span>
@@ -91,23 +91,23 @@ scripts/setup --no-models    <span class="c"># everything but the packs</span></
 <section id="convert">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Step 1</div>
-      <h2 class="rv">Convert it. <span class="two">Checked against PyTorch before it's written.</span></h2>
-      <p class="lede rv"><code>scripts/packs/from_torch.py</code> reads your network's layers, rebuilds them as a <a href="https://docs.modular.com/max/">MAX</a> graph, compiles it for your GPU, and runs both on the test pictures. If MAX's answers differ from PyTorch's, nothing is written.</p>
+      <div class="eyebrow">Step 1</div>
+      <h2>Convert it. <span class="two">Checked against PyTorch before it's written.</span></h2>
+      <p class="lede"><code>scripts/packs/from_torch.py</code> reads your network's layers, rebuilds them as a <a href="https://docs.modular.com/max/">MAX</a> graph, compiles it for your GPU, and runs both on the test pictures. If MAX's answers differ from PyTorch's, nothing is written.</p>
     </div>
     <div class="step">
-      <div class="say rv">
+      <div class="say">
         <p><b>A torchvision model</b> is one word: <code>torchvision:resnet18</code> takes ResNet-18 with its default weights. ResNet-18 is how <code>scene()</code>, the third model that comes with omxcode, was made.</p>
         <p><b>Your own network</b> is a Python file and a function that returns it: <code>my_net.py:build</code>. The converter traces it with <code>torch.fx</code>, so ordinary <code>forward</code> code works: residual adds, joined channels, activations as modules or as calls.</p>
         <p><b>--function</b> is what scripts will call it. The labels come from torchvision, from a <code>LABELS</code> list in your file, or from <code>--labels file.txt</code>.</p>
       </div>
       <div>
-      <div class="pane rv"><div class="file">a terminal<button type="button" data-copy="#c-convert">copy</button></div>
+      <div class="pane"><div class="file">a terminal<button type="button" data-copy="#c-convert">copy</button></div>
 <pre class="code" id="c-convert">pixi run python scripts/packs/from_torch.py \
     torchvision:resnet18 build/packs/scene --function scene
 <span class="o">traced torchvision:resnet18: 51 steps, 42 weight arrays, 5 reference pictures</span>
 <span class="o">   scene: MAX matches torch on 5/5 pictures (top label), logits within 0.0351; 1000 labels</span></pre></div>
-      <div class="pane rv"><div class="file"><b>tests/fixtures/models/tiny_cnn.py</b> · a network written from scratch</div>
+      <div class="pane"><div class="file"><b>tests/fixtures/models/tiny_cnn.py</b> · a network written from scratch</div>
 <pre class="code" data-file="tests/fixtures/models/tiny_cnn.py">def forward(self, x):
     x = self.pool(self.stem(x))
     x = x + self.a(x)                                    # a residual add
@@ -125,17 +125,17 @@ scripts/setup --no-models    <span class="c"># everything but the packs</span></
 <section id="describe">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Step 2</div>
-      <h2 class="rv">The pack describes itself. <span class="two">That is the whole registration.</span></h2>
+      <div class="eyebrow">Step 2</div>
+      <h2>The pack describes itself. <span class="two">That is the whole registration.</span></h2>
     </div>
     <div class="step">
-      <div class="say rv">
+      <div class="say">
         <p>A pack is a folder: the compiled graph (<code>scene.mef</code>), its weights (<code>scene.safetensors</code>), <code>labels.txt</code>, and <code>plugin.json</code> (with the older <code>model.json</code> beside it), which the converter writes.</p>
         <p>The framework reads every <code>plugin.json</code> in the plugins folders (<code>$OMX_PLUGINS</code>, else <code>~/.local/share/omxcode/plugins</code>) and the packs folder (<code>build/packs</code>, or <code>$OMX_PACKS</code>): <code>mojoui/plugins.mojo</code>. A folder there is a function. Take the folder away and the function is gone. No list to edit, no Mojo to rebuild.</p>
         <p>For an <code>image-labels</code> pack, the framework itself crops each frame to its centre square, resizes it to the pack's size, and reads back the best label, the same way the converter's check did. Mojo and PyTorch pick the same label on every test picture.</p>
       </div>
       <div>
-      <div class="pane rv"><div class="file"><b>build/packs/scene/model.json</b> · written by from_torch.py</div>
+      <div class="pane"><div class="file"><b>build/packs/scene/model.json</b> · written by from_torch.py</div>
 <pre class="code" data-file="build/packs/scene/model.json">{
  "function": "scene",
  "kind": "image-labels",
@@ -148,7 +148,7 @@ scripts/setup --no-models    <span class="c"># everything but the packs</span></
  "labels": "labels.txt",
  "model": "torchvision:resnet18"
 }</pre></div>
-      <div class="pane rv"><div class="file"><b>mojoui/imagemodel.mojo</b> · the same pack from your own app</div>
+      <div class="pane"><div class="file"><b>mojoui/imagemodel.mojo</b> · the same pack from your own app</div>
 <pre class="code" data-file="mojoui/imagemodel.mojo">#   var m = ImageModel("build/packs/scene")        # (loaded once per process: mojoui.maxrt.shared_model)
 #   var top = m.top_rgba(frame, w, h)              # a video frame (one UInt32 a pixel, RGBA in memory) → Guess
 #   m.labels[top.label], top.score                 # its best label and how sure (softmax, 0–1)
@@ -162,22 +162,22 @@ scripts/setup --no-models    <span class="c"># everything but the packs</span></
 <section id="call">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Step 3</div>
-      <h2 class="rv">Call it. <span class="two">From a script, a button or an agent.</span></h2>
+      <div class="eyebrow">Step 3</div>
+      <h2>Call it. <span class="two">From a script, a button or an agent.</span></h2>
     </div>
     <div class="step">
-      <div class="say rv">
+      <div class="say">
         <p>In omxplorer, open a video and the Script window. The new model is already in the <b>Apply</b> row, beside <code>detect</code>. Apply it to a few seconds, or write the call yourself (a video is a table named after its file, <code>f00118_mp4</code>):</p>
         <p>Each frame becomes a row: <b>label</b>, <b>score</b> (how sure, 0 to 1), <b>frame</b> and <b>t</b> (seconds). The result lands as a table card, so the next line of the script can query it, join it to the telemetry or chart it.</p>
         <p><b>Agents</b> get it too: omxplorer's agent host offers an <code>apply-scene</code> tool as soon as the pack is there.</p>
       </div>
-      <div class="pane rv"><div class="file">omxplorer · the Script window</div>
+      <div class="pane"><div class="file">omxplorer · the Script window</div>
 <pre class="code">labels = scene(f00118_mp4, 3, 8);
 per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
         <p class="note2">The robot's camera isn't what ImageNet was trained on, so ResNet-18's labels for it are guesses: it calls these frames "projectile". That's fine: this page is about plugging a model in, and your own model will know your own footage.</p></div>
     </div>
-    <figure class="shot rv"><video src="img/clip-models.mp4" poster="img/clip-models.jpg" muted loop playsinline autoplay preload="metadata" aria-label="Your model as a function: a robot's camera in omxplorer, the Script window offering detect and scene beside regions, Apply scene on seconds 3 to 8, and a card with a label and a score for every frame"></video><figcaption>The whole flow in 22 seconds, recorded from the app (silent)</figcaption></figure>
-    <figure class="shot rv"><img src="img/models-scene.png" alt="omxplorer in dark mode: the robot fleet table, the featured episode's video, and a new table card from scene() with a label and score for every frame between 3 and 8 seconds" loading="lazy"><figcaption>omxplorer on Linux: scene() applied to seconds 3–8 of episode F00118, shot by the app's test mode</figcaption></figure>
+    <figure class="shot"><video src="img/clip-models.mp4" poster="img/clip-models.jpg" muted controls playsinline preload="metadata" aria-label="Your model as a function: a robot's camera in omxplorer, the Script window offering detect and scene beside regions, Apply scene on seconds 3 to 8, and a card with a label and a score for every frame"></video><figcaption>The whole flow in 22 seconds, recorded from the app (silent)</figcaption></figure>
+    <figure class="shot"><img src="img/models-scene.png" alt="omxplorer in dark mode: the robot fleet table, the featured episode's video, and a new table card from scene() with a label and score for every frame between 3 and 8 seconds" loading="lazy"><figcaption>omxplorer on Linux: scene() applied to seconds 3–8 of episode F00118, shot by the app's test mode</figcaption></figure>
   </div>
 </section>
 
@@ -185,16 +185,16 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
 <section id="add">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Or</div>
-      <h2 class="rv">Add a model from the app. <span class="two">Paste a name, drop a file, or ask the agent.</span></h2>
+      <div class="eyebrow">Or</div>
+      <h2>Add a model from the app. <span class="two">Paste a name, drop a file, or ask the agent.</span></h2>
     </div>
     <div class="step">
-      <div class="say rv">
+      <div class="say">
         <p>omxplorer's <b>Add a model</b> takes a Hugging Face name, a model file (XGBoost JSON, LightGBM text, ONNX, skops) or a folder. Before anything downloads it says, in one line, what the model does, whether it fits the GPU, and its licence; a model it can't run says why, and nothing downloads.</p>
         <p>It answers on the row or the video frame you were looking at as soon as it lands, then <b>Run it on all</b> fills a column or a table. A table's columns are matched to the model's inputs by name and type, never guessed. A model that runs its own Python code asks first. Pickles are refused. The agent's <code>add-model</code> tool does the same (<code>mojoui/addmodel.mojo</code>).</p>
         <p><b>Learn from labels</b> is the other way in: label about twenty rows of any table and a decision tree, written in Mojo, fills the rest and says its rule in words (<code>mojoui/tree.mojo</code>, <code>mojoui/learn.mojo</code>).</p>
       </div>
-      <div class="pane rv"><div class="file"><b>a plugin.json</b> · what Add a model writes for a Hub detector</div>
+      <div class="pane"><div class="file"><b>a plugin.json</b> · what Add a model writes for a Hub detector</div>
 <pre class="code">{
   "format": "omx-plugin/1",
   "name": "yolos_tiny",
@@ -215,13 +215,13 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
 <section id="limits">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Limits</div>
-      <h2 class="rv">What it can't do yet.</h2>
+      <div class="eyebrow">Limits</div>
+      <h2>What it can't do yet.</h2>
     </div>
     <div class="facts3">
-      <div class="rv"><div class="t">Layers</div><h3>Convolutional networks</h3><p>It converts Conv2d (groups 1), BatchNorm2d, Linear, the common activations, max and average pooling, add, mul, cat and flatten. Anything else stops it with the layer's name, for example an <code>Upsample</code>. Then that part's MAX graph is written by hand, as <code>scripts/packs/yolox.py</code> does.</p></div>
-      <div class="rv"><div class="t">Kinds</div><h3>Five kinds, by plugin.json</h3><p>A plugin says its kind: <code>tabular</code>, <code>detect</code>, <code>segment</code>, <code>classify-image</code> or <code>embed-text</code>, and its runner: a MAX pack, a decision tree file read in Mojo, or PyTorch, ONNX or skops in the app's process (<code>mojoui/models.mojo</code> names no model). Segmenters from the Hub don't run yet; a MAX detector decodes YOLOX's outputs only.</p></div>
-      <div class="rv"><div class="t">Where</div><h3>Linux with an NVIDIA GPU</h3><p>Packs are compiled by MAX for the GPU in the machine, on Linux. The converter checks every pack on that GPU before writing it. Macs run omxplorer and its video, but not packs yet.</p></div>
+      <div><div class="t">Layers</div><h3>Convolutional networks</h3><p>It converts Conv2d (groups 1), BatchNorm2d, Linear, the common activations, max and average pooling, add, mul, cat and flatten. Anything else stops it with the layer's name, for example an <code>Upsample</code>. Then that part's MAX graph is written by hand, as <code>scripts/packs/yolox.py</code> does.</p></div>
+      <div><div class="t">Kinds</div><h3>Five kinds, by plugin.json</h3><p>A plugin says its kind: <code>tabular</code>, <code>detect</code>, <code>segment</code>, <code>classify-image</code> or <code>embed-text</code>, and its runner: a MAX pack, a decision tree file read in Mojo, or PyTorch, ONNX or skops in the app's process (<code>mojoui/models.mojo</code> names no model). Segmenters from the Hub don't run yet; a MAX detector decodes YOLOX's outputs only.</p></div>
+      <div><div class="t">Where</div><h3>Linux with an NVIDIA GPU</h3><p>Packs are compiled by MAX for the GPU in the machine, on Linux. The converter checks every pack on that GPU before writing it. Macs run omxplorer and its video, but not packs yet.</p></div>
     </div>
   </div>
 </section>
@@ -229,10 +229,10 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
 <section id="next">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Next</div>
-      <h2 class="rv">Where to go from here.</h2>
+      <div class="eyebrow">Next</div>
+      <h2>Where to go from here.</h2>
     </div>
-    <div class="next rv">
+    <div class="next">
       <a href="omxplorer.html"><h3>omxplorer</h3><p>The app these functions live in: tables, video, charts and one Script window over all of them.</p></a>
       <a href="start.html"><h3>Your first app</h3><p>One Mojo file that becomes a native Linux app and a web app.</p></a>
       <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/scripts/packs/from_torch.py"><h3>The converter</h3><p><code>from_torch.py</code>: about 350 lines, every layer it knows in one place.</p></a>
@@ -241,14 +241,10 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
   </div>
 </section>
 
+<section class="srcs"><div class="wrap"><p>Every command and script on this page was run on one Linux machine with an RTX 3090, by <code>docs/goals/59-check.py</code>: setup from a fresh clone with empty download caches (with and without <code>--no-models</code>), the conversions, both script lines, Apply in the window and the agent's <code>apply-scene</code>. The picture is omxplorer's real window, shot by its test mode.</p></div></section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <p class="note">Every command and script on this page was run on one Linux machine with an RTX 3090, by <code>docs/goals/59-check.py</code>: setup from a fresh clone with empty download caches (with and without <code>--no-models</code>), the conversions, both script lines, Apply in the window and the agent's <code>apply-scene</code>. The picture is omxplorer's real window, shot by its test mode.</p>
-    <div class="fine"><span>omxcode · public alpha · MIT licence · built in Mojo, 2026 · styled with <a href="https://omxlabs.tech/omxqua/">omxqua</a></span><a href="index.html">← Back to omxcode</a></div>
-  </div>
-</footer>
+<footer class="pfoot"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="index.html">omxcode</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>
 
 <script src="site.js"></script>
 <script>document.documentElement.classList.remove("no-js");</script>

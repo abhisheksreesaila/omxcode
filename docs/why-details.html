@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="oq-root oq-night oq-family-dev no-js">
+<html lang="en" class="oq-root oq-light oq-paper px-code oq-family-dev no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,12 +8,14 @@
 <meta property="og:title" content="Why omxcode: one particle field, four ways, measured">
 <meta property="og:description" content="Frame times, lines of code, languages and build steps for plain JS, JS + WebGPU, JS + Rust and omxcode, with every caveat.">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/why/omxcode-1m.jpg">
-<meta name="theme-color" content="#000000">
+<meta name="author" content="Abhishek Sreesaila">
+<meta name="theme-color" content="#faf9f4">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <!-- omxqua (docs/omxqua/VERSION): fonts, tokens, parts; site.css is the landing layer the pages share. -->
 <link rel="stylesheet" href="omxqua/src/fonts.css">
 <link rel="stylesheet" href="omxqua/src/tokens.css">
 <link rel="stylesheet" href="omxqua/src/components.css">
+<link rel="stylesheet" href="paper-skin.css">
 <link rel="stylesheet" href="site.css">
 <style>
 /* ---- why.html: four chapters. Numbers and code come from scripts/why_tables.py (between the why: markers). ---- */
@@ -23,15 +25,15 @@
 .hero.why .lede { max-width: 820px; }
 .whynums { margin-top: 56px; }
 .whynums > div > span { font-size: 16px; display: block; margin-top: 8px; }
-.chap { font: 600 13px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--word); }
+.chap { font: 600 14px var(--mono); letter-spacing: .01em; color: var(--word); }
 section.ch { padding-top: 110px; padding-bottom: 110px; border-top: 1px solid var(--oq-line-2); }
-.sub { font: 700 clamp(26px, 3vw, 36px)/1.1 var(--display); letter-spacing: -.03em; margin: 84px 0 0; }
+.sub { font: 430 clamp(26px, 3vw, 36px)/1.1 var(--display); letter-spacing: -.03em; margin: 84px 0 0; }
 .sub + .body { margin-top: 14px; }
 
 /* 1 · the problem, the usual fixes, omxcode: three cards */
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 52px; }
-.tcard { border-radius: 24px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 22px 22px 24px; }
-.tcard .tag { font: 600 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.tcard { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 22px 22px 24px; }
+.tcard .tag { font: 600 14px var(--mono); letter-spacing: .01em; }
 .tcard.pain .tag { color: var(--oq-bad); } .tcard.fix .tag { color: var(--oq-warn); } .tcard.ours .tag { color: var(--oq-ok); }
 .tcard h3 { margin-top: 10px; }
 .tcard p { margin: 10px 0 0; font-size: 16px; color: var(--ink2); }
@@ -41,17 +43,17 @@ section.ch { padding-top: 110px; padding-bottom: 110px; border-top: 1px solid va
 
 /* shots: four builds at the same N */
 .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 44px; }
-.bframe { margin: 0; border-radius: 18px; overflow: hidden; background: var(--oq-surface-1); box-shadow: var(--oq-shadow-2), 0 0 0 1px var(--line); }
-.bframe .bar { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-bottom: 1px solid var(--oq-line-2); font: 12px var(--mono); color: var(--ink2); }
+.bframe { margin: 0; border-radius: 12px; overflow: hidden; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--oq-line-2); }
+.bframe .bar { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-bottom: 1px solid var(--oq-line-2); font: 14px var(--mono); color: var(--ink2); }
 .bframe .bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--oq-surface-3); flex: none; }
-.bframe .bar b { color: var(--ink); font: 600 13px var(--sans); margin-left: 6px; }
+.bframe .bar b { color: var(--ink); font: 600 14px var(--sans); margin-left: 6px; }
 .bframe .bar .sp { flex: 1; }
 .bframe img { display: block; width: 100%; height: auto; background: #000; }
 .bframe.me { box-shadow: var(--oq-shadow-2), 0 0 0 1.5px var(--word); }
-.shotcap { font: 13px/1.6 var(--mono); color: var(--ink2); margin-top: 16px; max-width: 900px; }
+.shotcap { font: 14px/1.6 var(--mono); color: var(--ink2); margin-top: 16px; max-width: 900px; }
 
 /* the verdict: generated sentences, losses first */
-.verdictbox { margin-top: 48px; border-radius: 24px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 26px 28px; font-size: 17px; }
+.verdictbox { margin-top: 48px; border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 26px 28px; font-size: 17px; }
 .verdictbox p { margin: 0 0 10px; color: var(--ink); }
 .verdict { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
 .verdict li { color: var(--ink2); padding-left: 22px; position: relative; }
@@ -59,76 +61,76 @@ section.ch { padding-top: 110px; padding-bottom: 110px; border-top: 1px solid va
 .verdict li b { color: var(--ink); font-weight: 600; }
 
 /* measured tables */
-.tscroll { overflow-x: auto; margin-top: 40px; border-radius: 20px; box-shadow: 0 0 0 1px var(--line); background: var(--oq-surface-1); -webkit-overflow-scrolling: touch; }
+.tscroll { overflow-x: auto; margin-top: 40px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); background: var(--oq-surface-1); -webkit-overflow-scrolling: touch; }
 .mtable { border-collapse: collapse; width: 100%; font: 14px/1.35 var(--sans); min-width: 880px; }
 .mtable th, .mtable td { padding: 12px 14px; text-align: right; vertical-align: top; border-bottom: 1px solid var(--oq-line-2); }
-.mtable thead th { font: 500 11.5px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink2); background: var(--oq-surface-2); }
+.mtable thead th { font: 500 14px/1.3 var(--mono); letter-spacing: .01em; color: var(--ink2); background: var(--oq-surface-2); }
 .mtable th:first-child, .mtable td.tc { text-align: left; }
 .mtable tbody th { font-weight: 600; white-space: nowrap; }
 .mtable.feat { min-width: 620px; } .mtable.feat tbody th { white-space: normal; font-weight: 500; } .mtable.feat th small.is { display: block; margin-top: 3px; }
 .mtable tbody tr:last-child > * { border-bottom: 0; }
 .mtable td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.mtable td small { display: block; font-size: 11px; color: var(--ink2); }
-.mtable td small.is { font: 11px/1.35 var(--sans); max-width: 210px; margin-left: auto; margin-top: 3px; }
-.mtable td.tc { font: 13px/1.45 var(--sans); color: var(--ink2); min-width: 260px; }
+.mtable td small { display: block; font-size: 15px; color: var(--ink2); }
+.mtable td small.is { font: 14px/1.35 var(--sans); max-width: 210px; margin-left: auto; margin-top: 3px; }
+.mtable td.tc { font: 14px/1.45 var(--sans); color: var(--ink2); min-width: 260px; }
 .mtable td.best { color: var(--oq-ok); font-weight: 600; }
 .mtable td.miss { color: var(--ink2); }
 .mtable .x { color: var(--oq-bad); }
 .mtable tr.r-C > * { background: color-mix(in srgb, var(--word) 8%, transparent); }
-.tnote { font: 13px/1.6 var(--mono); color: var(--ink2); margin: 14px 0 0; max-width: 980px; }
-.hownote, .caveats { margin: 14px 0 0; padding-left: 18px; font: 13px/1.6 var(--sans); color: var(--ink2); max-width: 980px; }
+.tnote { font: 14px/1.6 var(--mono); color: var(--ink2); margin: 14px 0 0; max-width: 980px; }
+.hownote, .caveats { margin: 14px 0 0; padding-left: 18px; font: 14px/1.6 var(--sans); color: var(--ink2); max-width: 980px; }
 .hownote b { color: var(--ink); font-weight: 600; }
 .caveats { columns: 2; column-gap: 36px; } .caveats li { break-inside: avoid; margin-bottom: 8px; }
 details.more { margin-top: 26px; display: block; } details.more > ul { display: block; } details.more summary { display: list-item; cursor: pointer; font: 600 15px var(--sans); color: var(--ink); min-height: 0; padding: 10px 0; }
 details.more summary::marker { color: var(--ink2); }
 details.more::after, details.more summary::after { content: none !important; }
-.legend { font: 13px/1.6 var(--mono); color: var(--ink2); margin: 4px 0 0; }
+.legend { font: 14px/1.6 var(--mono); color: var(--ink2); margin: 4px 0 0; }
 
 /* 2 · the code */
 .codehead { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 44px; }
-.codehead .hint { font: 13px var(--mono); color: var(--ink2); }
+.codehead .hint { font: 14px var(--mono); color: var(--ink2); }
 .feature { margin-top: 22px; }
 .fname { display: none; }
 .no-js .fname { display: block; margin-top: 36px; }
 .cgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.ccard { border-radius: 22px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 16px 16px 6px; min-width: 0; }
+.ccard { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 16px 16px 6px; min-width: 0; }
 .ccard.me { box-shadow: 0 0 0 1.5px var(--word); }
 .chead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 2px 4px 10px; }
-.chead b { font: 650 17px var(--sans); } .chead span { font: 12px var(--mono); color: var(--ink2); }
+.chead b { font: 650 17px var(--sans); } .chead span { font: 14px var(--mono); color: var(--ink2); }
 .blk { margin: 0 0 12px; }
-.blk figcaption { font: 13px/1.45 var(--sans); color: var(--ink2); padding: 0 4px 6px; }
-.blk figcaption a { font: 12px var(--mono); color: var(--ink); text-decoration: none; margin-right: 8px; }
+.blk figcaption { font: 14px/1.45 var(--sans); color: var(--ink2); padding: 0 4px 6px; }
+.blk figcaption a { font: 14px var(--mono); color: var(--ink); text-decoration: none; margin-right: 8px; }
 .blk figcaption a span { color: var(--ink2); }
 .blk figcaption a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.blk pre { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); overflow-x: auto; font: 12.5px/1.55 var(--mono); color: var(--ink); tab-size: 4; }
+.blk pre { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); overflow-x: auto; font: 14px/1.55 var(--mono); color: var(--ink); tab-size: 4; }
 .blk .k { color: var(--oq-data-1); } .blk .s { color: var(--oq-data-3); } .blk .c { color: var(--ink2); font-style: italic; }
 .blk .n { color: var(--oq-data-4); } .blk .t { color: var(--oq-data-2); } .blk .a { color: var(--oq-data-6); } .blk .f { color: var(--ink); font-weight: 500; }
 .js .feature:not(.on) { display: none; }
 .stepsrow { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 22px; }
-.steps { border-radius: 20px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 16px 18px; min-width: 0; }
+.steps { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 16px 18px; min-width: 0; }
 .steps b { font: 650 15px var(--sans); }
-.steps ol { margin: 10px 0 0; padding-left: 22px; font-size: 13px; color: var(--ink2); }
-.steps li { margin-bottom: 6px; } .steps code { font: 12px/1.5 var(--mono); color: var(--ink); word-break: break-all; }
+.steps ol { margin: 10px 0 0; padding-left: 22px; font-size: 15px; color: var(--ink2); }
+.steps li { margin-bottom: 6px; } .steps code { font: 14px/1.5 var(--mono); color: var(--ink); word-break: break-all; }
 
 /* 3 · the agent's view */
 .wgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 36px; }
-.wcard { border-radius: 22px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 18px 18px 20px; min-width: 0; }
+.wcard { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 18px 18px 20px; min-width: 0; }
 .wcard.me { box-shadow: 0 0 0 1.5px var(--word); }
-.wcard h3 { font-size: 17px; }
-.wnum { font: 12.5px var(--mono); color: var(--ink2); margin-top: 8px; } .wnum b { color: var(--ink); font-weight: 600; }
+.wcard h3 { font-size: 23px; }
+.wnum { font: 14px var(--mono); color: var(--ink2); margin-top: 8px; } .wnum b { color: var(--ink); font-weight: 600; }
 .langs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.langs i { font: 500 11.5px var(--mono); font-style: normal; padding: 4px 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
-.wcard.me .langs i { background: var(--word); color: #000; box-shadow: none; }
-.wcard p { margin: 12px 0 0; font-size: 14.5px; line-height: 1.5; color: var(--ink2); }
-.wcard code, .tcard code, .body code, .ftable code { font: 12.5px var(--mono); color: var(--ink); }
+.langs i { font: 500 14px var(--mono); font-style: normal; padding: 4px 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.wcard.me .langs i { background: var(--word); color: var(--oq-on-accent); box-shadow: none; }
+.wcard p { margin: 12px 0 0; font-size: 16.5px; line-height: 1.55; color: var(--ink2); }
+.wcard code, .tcard code, .body code, .ftable code { font: 14px var(--mono); color: var(--ink); }
 .uses { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; margin-top: 36px; align-items: start; }
-.ucard { border-radius: 24px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 22px; min-width: 0; }
+.ucard { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 22px; min-width: 0; }
 .ucard.me { box-shadow: 0 0 0 1.5px var(--word); }
-.ucard h3 { font-size: 19px; } .ucard p { font-size: 15.5px; color: var(--ink2); margin: 10px 0 0; }
+.ucard h3 { font-size: 23px; } .ucard p { font-size: 15.5px; color: var(--ink2); margin: 10px 0 0; }
 .ucard ul { font-size: 15px; color: var(--ink2); padding-left: 18px; margin: 10px 0 0; } .ucard li + li { margin-top: 6px; }
 .call { margin-top: 14px; display: grid; gap: 8px; }
-.call .who { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); margin-top: 6px; }
-.call pre { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); overflow-x: auto; font: 12px/1.55 var(--mono); color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.call .who { font: 600 14px var(--mono); letter-spacing: .01em; color: var(--ink2); margin-top: 6px; }
+.call pre { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); overflow-x: auto; font: 14px/1.55 var(--mono); color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 .call pre.res { color: var(--ink2); }
 .agui { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 16px; margin-top: 36px; align-items: start; }
 .agui .bframe .bar { height: 30px; }
@@ -136,9 +138,9 @@ details.more::after, details.more summary::after { content: none !important; }
 /* 4 · the feature table */
 .ftable { min-width: 920px; }
 .ftable th, .ftable td { text-align: left; vertical-align: top; }
-.ftable td { font: 13.5px/1.45 var(--sans); color: var(--ink2); width: 20%; }
+.ftable td { font: 14px/1.45 var(--sans); color: var(--ink2); width: 20%; }
 .ftable tbody th { font: 600 15px/1.35 var(--sans); white-space: normal; width: 20%; }
-.ftable .m { display: inline-flex; align-items: center; gap: 6px; font: 700 17px/1 var(--mono); margin-bottom: 6px; } .ftable .m.part { font-size: 13px; }
+.ftable .m { display: inline-flex; align-items: center; gap: 6px; font: 700 17px/1 var(--mono); margin-bottom: 6px; } .ftable .m.part { font-size: 15px; }
 .ftable .yes { color: var(--oq-ok); } .ftable .no { color: var(--oq-bad); } .ftable .part { color: var(--oq-warn); }
 .ftable td a { color: var(--ink); text-underline-offset: 3px; }
 .ftable td > span.note { display: block; }
@@ -151,29 +153,26 @@ details.more::after, details.more summary::after { content: none !important; }
   .wgrid { grid-template-columns: 1fr 1fr; }
   .caveats { columns: 1; }
   .verdictbox { padding: 20px 18px; font-size: 16px; }
-  .blk pre { font-size: 11.5px; }
+  .blk pre { font-size: 15px; }
   section.ch { padding-top: 84px; padding-bottom: 84px; }
   .sub { margin-top: 64px; }
 }
 @media (max-width: 520px) { .wgrid { grid-template-columns: 1fr; } }
 </style>
-<noscript><style>.rv { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
 
-<nav class="lnav">
-  <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode</a>
-  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#performance">Performance</a><a href="#code">The code</a><a href="#agents">Agents</a><a href="#features">Features</a></div>
-  <div class="right"><a class="more" href="why.html">The short read</a></div>
-</nav>
+<a class="pskip" href="#top">Skip to content</a>
+<header class="pmast"><a class="pbrand" href="https://omxlabs.tech/">omxlabs</a><nav aria-label="omxcode"><a href="index.html">omxcode</a><a href="start.html">Tutorial</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></nav><a class="pcta" href="start.html">Build an app</a></header>
+<nav class="ppages" aria-label="On this page"><a href="#performance">Performance</a><a href="#code">The code</a><a href="#agents">Agents</a><a href="#features">Features</a></nav>
 
 <main id="top">
 
 <section class="hero why">
   <div class="wrap">
-    <div class="eyebrow rise"><span>How we measured · the full details behind <a href="why.html">why omxcode</a></span></div>
-    <h1 class="rise" data-words data-step="45" data-d0="120">One particle field, four ways.</h1>
-    <p class="lede rise"><span data-words data-step="22" data-d0="420">The same app, up to twenty million particles pulled by your pointer, built in plain JavaScript, JavaScript + WebGPU, JavaScript + Rust, and omxcode.</span> <span class="two" data-words data-step="22" data-d0="800">Then measured on one machine, counted line by line, and handed to an agent. Where omxcode loses, this page says so.</span></p>
+    <div class="eyebrow"><span>How we measured · the full details behind <a href="why.html">why omxcode</a></span></div>
+    <h1>One particle field, four ways.</h1>
+    <p class="lede"><span>The same app, up to twenty million particles pulled by your pointer, built in plain JavaScript, JavaScript + WebGPU, JavaScript + Rust, and omxcode.</span> <span class="two">Then measured on one machine, counted line by line, and handed to an agent. Where omxcode loses, this page says so.</span></p>
 <!-- why:headline -->
 <div class="nums whynums">
   <div><b>20M</b><span>particles, the largest size tested, with omxcode's frames averaging under 16.7 ms (60 fps) and the slowest one in twenty under 20 ms. Measured with vsync off on a real desktop (Hyprland on Wayland, GPU-composited), every field 1280 × 720 pixels. JS + WebGPU and Rust + wgpu (native, offscreen) do it too.</span></div>
@@ -188,13 +187,13 @@ details.more::after, details.more summary::after { content: none !important; }
 <section id="performance" class="ch">
   <div class="wrap">
     <div class="head">
-      <div class="chap rv">1 · Performance</div>
-      <h2 class="rv">JavaScript runs out of frames. <span class="two">The usual fixes add languages.</span></h2>
-      <p class="lede rv">Every build follows one spec (<a href="https://github.com/abhisheksreesaila/omxcode/blob/main/showcase/SPEC.md">showcase/SPEC.md</a>) and matches the same NumPy reference within 1e-3 after 120 steps.</p>
-      <p class="body rv" style="font-size:16px">How they were written: each by its own agent from its stack's official docs, under a contract that said not to read the other builds. Git can't show what an agent read; it shows that JS + WebGPU, omxcode and JS + Rust were committed at 22:57, 22:58 and 23:24 on 27 October, each commit touching only its own folders (omxcode's also the framework and one test), all before any measurement. A reviewer then looked for performance mistakes in each, and every build got fixes: JS + WebGPU stopped waiting on the GPU every frame; omxcode's skip of saturated pixels was modelled on JS + WebGPU's, and JS + WebGPU later got omxcode's load-first form of it; JS + Rust got its own thread-count probe and a cold start counted from the browser's launch.</p>
+      <div class="chap">1 · Performance</div>
+      <h2>JavaScript runs out of frames. <span class="two">The usual fixes add languages.</span></h2>
+      <p class="lede">Every build follows one spec (<a href="https://github.com/abhisheksreesaila/omxcode/blob/main/showcase/SPEC.md">showcase/SPEC.md</a>) and matches the same NumPy reference within 1e-3 after 120 steps.</p>
+      <p class="body" style="font-size:16px">How they were written: each by its own agent from its stack's official docs, under a contract that said not to read the other builds. Git can't show what an agent read; it shows that JS + WebGPU, omxcode and JS + Rust were committed at 22:57, 22:58 and 23:24 on 27 October, each commit touching only its own folders (omxcode's also the framework and one test), all before any measurement. A reviewer then looked for performance mistakes in each, and every build got fixes: JS + WebGPU stopped waiting on the GPU every frame; omxcode's skip of saturated pixels was modelled on JS + WebGPU's, and JS + WebGPU later got omxcode's load-first form of it; JS + Rust got its own thread-count probe and a cold start counted from the browser's launch.</p>
     </div>
 
-    <div class="three rv">
+    <div class="three">
       <div class="tcard pain"><div class="tag">The problem</div><h3>Plain JS drops frames as N grows</h3>
 <!-- why:problem -->
 <p>One thread steps every particle and paints every pixel. At 100k particles it keeps up (2.96 ms a frame). At 1M its average frame still fits (13.99 ms), but it stutters: the slowest frame in twenty takes 22.5 ms. At 2M a frame takes 25.23 ms on average: it can't keep 60 fps, and it only gets worse from there. It is single-threaded on purpose: it is the "JavaScript alone" baseline.</p>
@@ -208,8 +207,8 @@ details.more::after, details.more summary::after { content: none !important; }
         <p>The step is a Mojo function that runs as a GPU kernel; the slider and the readout are native widgets in the same file. One language, one build, a native window on Linux.</p></div>
     </div>
 
-    <h3 class="sub rv">The four builds at one million particles</h3>
-    <div class="shots rv">
+    <h3 class="sub">The four builds at one million particles</h3>
+    <div class="shots">
       <figure class="bframe"><div class="bar"><i></i><i></i><i></i><b>Plain JS</b><span class="sp"></span>Chromium · Canvas 2D</div><img src="img/why/plain-js-1m.jpg" alt="The plain JavaScript build at one million particles: an indigo and white swirl on black, a pill with the count, a slider, fps and step time." width="960" height="558" loading="lazy"></figure>
       <figure class="bframe"><div class="bar"><i></i><i></i><i></i><b>JS + WebGPU</b><span class="sp"></span>Chromium · WebGPU</div><img src="img/why/webgpu-1m.jpg" alt="The JavaScript + WebGPU build at one million particles, the same swirl with the same pill readout." width="960" height="558" loading="lazy"></figure>
       <figure class="bframe"><div class="bar"><i></i><i></i><i></i><b>JS + Rust/wasm</b><span class="sp"></span>Chromium · WebGL2</div><img src="img/why/rust-wasm-1m.jpg" alt="The JavaScript + Rust/wasm build at one million particles: the swirl, brighter, with a select box and a text readout in monospace." width="960" height="540" loading="lazy"></figure>
@@ -217,8 +216,8 @@ details.more::after, details.more summary::after { content: none !important; }
     </div>
     <p class="shotcap">Each build's own screenshot from its correctness check, at 1M particles; the frames are not the same moment, and each draws its glow its own way (below). The readouts in the shots come from those checks, not from the measurement. The native Rust build draws the same field, its readout in a 3×5 bitmap font (<a href="img/why/rust-native-1m.jpg">its shot</a>).</p>
 
-    <h3 class="sub rv">What the measurement says</h3>
-    <div class="verdictbox rv">
+    <h3 class="sub">What the measurement says</h3>
+    <div class="verdictbox">
 <!-- why:verdict -->
 <p>JS + WebGPU, Rust + wgpu (native, offscreen) and omxcode (Mojo) hold 60 fps up to 20M (the largest size tested); Plain JS (CPU) holds 60 fps up to 100k.</p>
 <p>Rust + wgpu in a window is capped by the compositor at one frame a refresh (16.65 ms at every size), so the speed comparisons use its offscreen row.</p>
@@ -236,7 +235,7 @@ details.more::after, details.more summary::after { content: none !important; }
 <!-- /why:verdict -->
     </div>
 
-<p class="tnote rv">One fix cost JS + WebGPU time. For even-handedness the reviewer asked that it skip saturated pixels the way omxcode does (look first, then add). Measured through the same gate on goal 36's virtual display, that form is slower for it at large N: 1.70 and 3.26 ms at 10M and 20M, against 1.51 and 2.67 ms with its own add-first form in the gated run before it (commits 7680e98 and 349eb23). The tables show the code as it is now; the ranking was the same either way.</p>
+<p class="tnote">One fix cost JS + WebGPU time. For even-handedness the reviewer asked that it skip saturated pixels the way omxcode does (look first, then add). Measured through the same gate on goal 36's virtual display, that form is slower for it at large N: 1.70 and 3.26 ms at 10M and 20M, against 1.51 and 2.67 ms with its own add-first form in the gated run before it (commits 7680e98 and 349eb23). The tables show the code as it is now; the ranking was the same either way.</p>
 <!-- why:setup -->
 <p class='tnote'><b>Where:</b> the owner's desktop, measured while they were away: Hyprland 0.56.2 (Wayland, GPU-composited), LG Electronics LG HDR WQHD 0x00079097 at 59.97 Hz, scale 1.6, VRR off; GTK 4.22.4; Chromium 152.0.7977.82. <b>Vsync:</b> off for every row: C GDK_DEBUG=no-vsync (GTK&#x27;s frame clock uncapped); A, A-cpu, B-wasm Chromium --disable-gpu-vsync --disable-frame-rate-limit; B-native wgpu present mode Immediate (in a window the compositor still paces it) or offscreen. <b>Pixels:</b> 1280×720 for every row (C: MOJOUI_CANVAS_SCALE=1; the browsers&#x27; and wgpu&#x27;s canvases are 1280×720 pixels and the compositor or browser scales them to the 1.6× monitor); C-hidpi: 2048×1152. Each row's window opened tiled beside the windows already on the workspace and closed after its run; the quiet gate held every run (1-minute load under 2.0, no other GPU compute).</p>
 <!-- /why:setup -->
@@ -255,7 +254,7 @@ details.more::after, details.more summary::after { content: none !important; }
 <ul class="hownote"><li><b>Plain JS (CPU):</b> mean rAF interval, vsync/limiter off.</li><li><b>JS + WebGPU:</b> window wall time to the last frame&#x27;s GPU completion / 600 (&amp;await=0, vsync/limiter off).</li><li><b>JS + Rust/wasm:</b> mean rAF interval, vsync/limiter off.</li><li><b>Rust + wgpu (native, in a window):</b> mean loop interval (a Wayland window, present mode Immediate).</li><li><b>Rust + wgpu (native, offscreen):</b> mean loop interval (offscreen, two frames in flight).</li><li><b>omxcode (Mojo):</b> mean canvas frame interval, GDK_DEBUG=no-vsync (GTK&#x27;s frame clock uncapped).</li></ul>
 <!-- /why:perf -->
 
-    <h3 class="sub rv">What each change did to omxcode's frame</h3>
+    <h3 class="sub">What each change did to omxcode's frame</h3>
 <!-- why:features -->
 <div class="tscroll"><table class="mtable feat">
 <thead><tr><th>omxcode with</th><th>Frame ms · 1M</th><th>Frame ms · 5M</th><th>Frame ms · 20M</th></tr></thead>
@@ -300,11 +299,11 @@ native Rust offscreen), re-measured at commit 06bc74a on 2026-10-29 11:49: docs/
 <section id="code" class="ch">
   <div class="wrap">
     <div class="head">
-      <div class="chap rv">2 · The code</div>
-      <h2 class="rv">The same feature, <span class="two">from each build's real files.</span></h2>
-      <p class="lede rv">The step, the count control and the readout, cut by line number from each build's sources. Each card counts what it shows; the table under them counts everything.</p>
+      <div class="chap">2 · The code</div>
+      <h2>The same feature, <span class="two">from each build's real files.</span></h2>
+      <p class="lede">The step, the count control and the readout, cut by line number from each build's sources. Each card counts what it shows; the table under them counts everything.</p>
     </div>
-    <div class="codehead rv">
+    <div class="codehead">
       <div class="seg2" id="fseg"><span class="knob"></span><button class="on" aria-pressed="true">The step</button><button aria-pressed="false">The count</button><button aria-pressed="false">The readout</button></div>
       <span class="hint">file names link to the line on GitHub</span>
     </div>
@@ -467,7 +466,7 @@ _ =&gt; {}</code></pre></figure></div><div class='ccard me'><div class='chead'><
         <span class='k'>self</span>.shown_step = <span class='k'>self</span>.step_ms</code></pre></figure></div></div></div>
 <!-- /why:code -->
 
-    <h3 class="sub rv">Counted</h3>
+    <h3 class="sub">Counted</h3>
 <!-- why:effort -->
 <div class="tscroll"><table class="mtable effort">
 <thead><tr><th>Build</th><th>Lines of code</th><th>Files</th><th>Languages</th><th>Build steps</th><th>Toolchains to install</th></tr></thead>
@@ -493,18 +492,18 @@ GPU-to-screen hand-over and GPU blending (goal 36b), which any app can now use. 
 <section id="agents" class="ch">
   <div class="wrap">
     <div class="head">
-      <div class="chap rv">3 · The agent's view</div>
-      <h2 class="rv">What the agent has to write, <span class="two">and how it uses what it built.</span></h2>
-      <p class="lede rv">Agents write most new code now. Every language, binding and build step is something an agent has to get right, and something you have to review.</p>
+      <div class="chap">3 · The agent's view</div>
+      <h2>What the agent has to write, <span class="two">and how it uses what it built.</span></h2>
+      <p class="lede">Agents write most new code now. Every language, binding and build step is something an agent has to get right, and something you have to review.</p>
     </div>
 
-    <h3 class="sub rv">What it writes</h3>
+    <h3 class="sub">What it writes</h3>
 <!-- why:writes -->
 <div class='wgrid'><div class='wcard'><h3>Plain JS (CPU)</h3><div class='wnum'><b>4</b> languages · <b>3</b> files · <b>2</b> build steps</div><div class='langs'><i>CSS</i><i>HTML</i><i>JavaScript</i><i>Python</i></div><p>No seam, and no GPU: one thread steps and draws every particle. Simple, and it runs out of frames first.</p></div><div class='wcard'><h3>JS + WebGPU</h3><div class='wnum'><b>5</b> languages · <b>8</b> files · <b>2</b> build steps</div><div class='langs'><i>CSS</i><i>HTML</i><i>JavaScript</i><i>Python</i><i>WGSL</i></div><p>Two languages meet by hand. A <code>Params</code> struct in WGSL must match a 32-byte buffer that JavaScript packs field by field (main.js 177); every buffer, pipeline and bind group is made in JavaScript, and remade when the count changes.</p></div><div class='wcard'><h3>JS + Rust (wasm and native)</h3><div class='wnum'><b>9</b> languages · <b>13</b> files · <b>10</b> build steps</div><div class='langs'><i>Bash</i><i>CSS</i><i>GLSL</i><i>HTML</i><i>JavaScript</i><i>Python</i><i>Rust</i><i>TOML</i><i>WGSL</i></div><p>Rust in three crates, JavaScript around it, GLSL for the browser's draw and WGSL for the native one. wasm-bindgen writes the glue; JavaScript reads wasm memory through raw pointers and must re-take its view when memory grows. Threads need COOP/COEP headers, a worker (rayon blocks its caller), <code>-Z build-std</code> unlocked on a stable compiler, and a <code>sed</code> patch to a generated file. The native build repeats the step in WGSL and pads its structs by hand.</p></div><div class='wcard me'><h3>omxcode</h3><div class='wnum'><b>1</b> language · <b>1</b> file · <b>3</b> build steps</div><div class='langs'><i>Mojo</i></div><p>One Mojo file. The step is a Mojo function (<code>advance</code>) handed to the GPU as a parameter; the slider and the readout are widgets in the same <code>view()</code>. No glue, no second language, one build. It leans on the framework's PointCloud, which this goal extended (counted in chapter 2).</p></div></div>
 <!-- /why:writes -->
 
-    <h3 class="sub rv">How it uses the running app</h3>
-    <div class="uses rv">
+    <h3 class="sub">How it uses the running app</h3>
+    <div class="uses">
       <div class="ucard">
         <h3>The browser builds, and native Rust</h3>
         <ul>
@@ -551,9 +550,9 @@ Count
       </div>
     </div>
 
-    <h3 class="sub rv">AG-UI: the agent sends data, the runtime builds the screen</h3>
-    <p class="body rv">Over <a href="https://docs.ag-ui.com">AG-UI</a>, an open event protocol, an agent calls one frontend tool, <code>render_ui</code>, with components from a catalog. omxcode checks it against the catalog's JSON Schema, refuses anything else (and tells the agent why), and draws native widgets. No component the agent can name runs code or loads a page.</p>
-    <div class="agui rv">
+    <h3 class="sub">AG-UI: the agent sends data, the runtime builds the screen</h3>
+    <p class="body">Over <a href="https://docs.ag-ui.com">AG-UI</a>, an open event protocol, an agent calls one frontend tool, <code>render_ui</code>, with components from a catalog. omxcode checks it against the catalog's JSON Schema, refuses anything else (and tells the agent why), and draws native widgets. No component the agent can name runs code or loads a page.</p>
+    <div class="agui">
       <div class="call">
         <div class="who">The agent's render_ui call (scripts/agui_agent.py, the scripted agent the checks use)</div>
 <pre>{"ui": {"component": "Card", "title": "Signup", "children": [
@@ -574,11 +573,11 @@ Count
 <section id="features" class="ch">
   <div class="wrap">
     <div class="head">
-      <div class="chap rv">4 · Features</div>
-      <h2 class="rv">What each stack gives you <span class="two">without writing it.</span></h2>
-      <p class="lede rv">Each ✓ links to its proof. Each ✗ says what is missing, including where omxcode is the one missing it.</p>
+      <div class="chap">4 · Features</div>
+      <h2>What each stack gives you <span class="two">without writing it.</span></h2>
+      <p class="lede">Each ✓ links to its proof. Each ✗ says what is missing, including where omxcode is the one missing it.</p>
     </div>
-    <div class="tscroll rv"><table class="mtable ftable">
+    <div class="tscroll"><table class="mtable ftable">
       <thead><tr><th>&nbsp;</th><th>Plain JS</th><th>JS + WebGPU</th><th>JS + Rust</th><th class="me">omxcode</th></tr></thead>
       <tbody>
         <tr><th scope="row">AG-UI built in</th>
@@ -628,20 +627,16 @@ Count
           <td class="me"><span class="m no">✗</span><span class="note">Young: a public alpha, and npm's ecosystem dwarfs ours. npm and TypeScript widgets do run inside omxcode apps as <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/js.md">first-class JavaScript widgets</a>.</span></td></tr>
       </tbody>
     </table></div>
-    <div class="pagelinks rv"><a class="more" href="why.html">The short read</a><a class="more" href="index.html">The omxcode home page</a><a class="more" href="how.html">How it works</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode">The code on GitHub</a></div>
+    <div class="pagelinks"><a class="more" href="why.html">The short read</a><a class="more" href="index.html">The omxcode home page</a><a class="more" href="how.html">How it works</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode">The code on GitHub</a></div>
   </div>
 </section>
 
+<section class="srcs"><div class="wrap"><p><!-- why:provenance -->
+Chapter 1's tables were measured on the real desktop by scripts/particles_bench.py --desktop at commit c6fe557 on 2026-10-29 12:59 (sources sha256 ea4c9d7044aa; docs/goals/36/results-desktop.json); goal 36's virtual-display run: at commit 06bc74a on 2026-10-29 11:49 (24 cores, NVIDIA GeForce RTX 3090; Chromium for the browser rows, Mojo 1.1); sources sha256 ea4c9d7044aa; the raw numbers are in docs/goals/36/results.json.
+<!-- /why:provenance --></p></div></section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <p class="note"><!-- why:provenance -->
-Chapter 1's tables were measured on the real desktop by scripts/particles_bench.py --desktop at commit c6fe557 on 2026-10-29 12:59 (sources sha256 ea4c9d7044aa; docs/goals/36/results-desktop.json); goal 36's virtual-display run: at commit 06bc74a on 2026-10-29 11:49 (24 cores, NVIDIA GeForce RTX 3090; Chromium for the browser rows, Mojo 1.1); sources sha256 ea4c9d7044aa; the raw numbers are in docs/goals/36/results.json.
-<!-- /why:provenance --></p>
-    <div class="fine"><span>omxcode · public alpha · MIT licence · styled with <a href="https://omxlabs.tech/omxqua/">omxqua</a></span><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div>
-  </div>
-</footer>
+<footer class="pfoot"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="index.html">omxcode</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>
 
 <script>document.documentElement.classList.remove("no-js"); document.documentElement.classList.add("js")</script>
 <script src="site.js"></script>

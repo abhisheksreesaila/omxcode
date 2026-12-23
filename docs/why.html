@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="oq-root oq-night oq-family-dev no-js">
+<html lang="en" class="oq-root oq-light oq-paper px-code oq-family-dev no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,11 +7,13 @@
 <meta name="description" content="One particle field built in plain JavaScript, JavaScript + WebGPU, JavaScript + Rust and omxcode, measured on one RTX 3090. omxcode ties WebGPU on screen at 1M and 2M, is 1.9× faster than native Rust at 20M, and has MCP and AG-UI built in. Every loss stated.">
 <meta property="og:title" content="omxcode, measured: WebGPU speed, 2× native Rust at 20M">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/why/omxcode-1m.jpg">
-<meta name="theme-color" content="#000000">
+<meta name="author" content="Abhishek Sreesaila">
+<meta name="theme-color" content="#faf9f4">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="omxqua/src/fonts.css">
 <link rel="stylesheet" href="omxqua/src/tokens.css">
 <link rel="stylesheet" href="omxqua/src/components.css">
+<link rel="stylesheet" href="paper-skin.css">
 <link rel="stylesheet" href="site.css">
 <style>
 /* ---- why.html, in the cover's language: eyebrow, two-tone headline, one support line, then a visual. No paragraphs. ---- */
@@ -20,79 +22,72 @@
 .hero.why h1 { font-size: clamp(52px, 7.4vw, 104px); max-width: 980px; }
 /* the race at a glance: four real frames, each with its frame time */
 .race { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 52px; }
-.race figure { margin: 0; border-radius: 18px; overflow: hidden; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); position: relative; }
+.race figure { margin: 0; border-radius: 12px; overflow: hidden; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); position: relative; }
 .race figure.me { box-shadow: 0 0 0 1.5px var(--word), var(--oq-shadow-2); }
 .race img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #000; }
 .race figcaption { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; font: 600 14.5px var(--sans); }
-.race figcaption small { display: block; font: 12px var(--mono); color: var(--ink2); font-weight: 400; margin-top: 2px; }
+.race figcaption small { display: block; font: 14px var(--mono); color: var(--ink2); font-weight: 400; margin-top: 2px; }
 .race .ms { font: 700 15px var(--mono); padding: 5px 10px; border-radius: 999px; background: var(--oq-surface-2); white-space: nowrap; }
-.race .me .ms { background: var(--word); color: #000; } .race .slow .ms { color: var(--oq-bad); }
-.racecap { margin-top: 14px; font: 13px var(--mono); color: var(--ink2); }
+.race .me .ms { background: var(--word); color: var(--oq-on-accent); } .race .slow .ms { color: var(--oq-bad); }
+.racecap { margin-top: 14px; font: 14px var(--mono); color: var(--ink2); }
 /* the bento: one language, as an agent sees it */
 #t-one .stack { display: grid; gap: 8px; margin-top: 4px; }
-#t-one .stack > div { display: grid; grid-template-columns: 110px 64px 1fr; padding: 10px 12px; border-radius: 14px; background: var(--oq-surface-2); gap: 10px; align-items: center; }
-#t-one .stack b { font: 600 13.5px var(--sans); } #t-one .langs { display: flex; flex-wrap: wrap; gap: 5px; }
-#t-one .langs i { font: 500 11.5px var(--mono); font-style: normal; padding: 4px 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); }
-#t-one .stack em { font: 12px var(--mono); font-style: normal; color: var(--ink2); } #t-one .me { box-shadow: inset 0 0 0 1.5px var(--word); } #t-one .me b, #t-one .me em { color: var(--word); }
+#t-one .stack > div { display: grid; grid-template-columns: 110px 64px 1fr; padding: 10px 12px; border-radius: 12px; background: var(--oq-surface-2); gap: 10px; align-items: center; }
+#t-one .stack b { font: 600 14px var(--sans); } #t-one .langs { display: flex; flex-wrap: wrap; gap: 5px; }
+#t-one .langs i { font: 500 14px var(--mono); font-style: normal; padding: 4px 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); }
+#t-one .stack em { font: 14px var(--mono); font-style: normal; color: var(--ink2); } #t-one .me { box-shadow: inset 0 0 0 1.5px var(--word); } #t-one .me b, #t-one .me em { color: var(--word); }
 #t-test .thumbs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-#t-test .thumbs img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 10px; background: var(--oq-surface-2); box-shadow: 0 0 0 1px var(--line); opacity: 0; transform: scale(.85); transition: opacity .35s var(--ease), transform var(--oq-spring-dur) var(--oq-island-spring); }
-#t-test.in .thumbs img { opacity: 1; transform: none; }
-#t-test .thumbs img:nth-child(1) { transition-delay: 0.20s; } #t-test .thumbs img:nth-child(2) { transition-delay: 0.25s; } #t-test .thumbs img:nth-child(3) { transition-delay: 0.30s; } #t-test .thumbs img:nth-child(4) { transition-delay: 0.35s; } #t-test .thumbs img:nth-child(5) { transition-delay: 0.40s; } #t-test .thumbs img:nth-child(6) { transition-delay: 0.45s; } #t-test .thumbs img:nth-child(7) { transition-delay: 0.50s; } #t-test .thumbs img:nth-child(8) { transition-delay: 0.55s; } #t-test .thumbs img:nth-child(9) { transition-delay: 0.60s; } #t-test .thumbs img:nth-child(10) { transition-delay: 0.65s; } #t-test .thumbs img:nth-child(11) { transition-delay: 0.70s; } #t-test .thumbs img:nth-child(12) { transition-delay: 0.75s; } 
- #t-one .me .langs i { background: var(--word); color: #000; box-shadow: none; }
+#t-test .thumbs img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 10px; background: var(--oq-surface-2); box-shadow: 0 0 0 1px var(--line); }
+ #t-one .me .langs i { background: var(--word); color: var(--oq-on-accent); box-shadow: none; }
 .bt .call { display: grid; gap: 6px; }
-.bt .call pre { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); font: 12px/1.55 var(--mono); color: var(--ink); white-space: pre-wrap; }
+.bt .call pre { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); font: 14px/1.55 var(--mono); color: var(--ink); white-space: pre-wrap; }
 .bt .call pre.res { color: var(--ink2); } .bt .call pre.res b { color: var(--oq-ok); font-weight: 600; } .bt .call .s { color: var(--oq-data-3); }
-.bt .call pre { opacity: 0; transform: translateX(-12px); transition: opacity .4s var(--ease), transform var(--oq-spring-dur) var(--oq-island-spring); }
-.bt.in .call pre { opacity: 1; transform: none; } .bt.in .call pre:nth-child(2) { transition-delay: .5s; }
 .bt .frame2 { margin: 0; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: #eeeef1; }
 .bt .frame2 img { display: block; width: 100%; aspect-ratio: 16 / 9.6; object-fit: cover; object-position: 0 0; }
-#t-test .big { font: 800 64px/1 var(--display); letter-spacing: -.05em; } #t-test .big small { font: 500 13px var(--mono); letter-spacing: 0; color: var(--ink2); margin-left: 8px; }
-#t-test .checks { display: grid; gap: 6px; font: 12.5px var(--mono); color: var(--ink2); }
+#t-test .big { font: 430 64px/1 var(--display); letter-spacing: -.05em; } #t-test .big small { font: 500 14px var(--mono); letter-spacing: 0; color: var(--ink2); margin-left: 8px; }
+#t-test .checks { display: grid; gap: 6px; font: 14px var(--mono); color: var(--ink2); }
 #t-test .checks span::before { content: "✓ "; color: var(--oq-ok); }
 /* the code: three cards, one feature each */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 44px; }
-.card { border-radius: 22px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 18px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.card { border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 18px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .card.me { box-shadow: 0 0 0 1.5px var(--word); }
-.card h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 17px; } .card h3 small { font: 12px var(--mono); color: var(--ink2); font-weight: 400; }
+.card h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 23px; } .card h3 small { font: 14px var(--mono); color: var(--ink2); font-weight: 400; }
 .card.me h3 small { color: var(--word); }
-.card pre { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); overflow-x: auto; font: 12px/1.6 var(--mono); color: var(--ink); }
+.card pre { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); overflow-x: auto; font: 14px/1.6 var(--mono); color: var(--ink); }
 .card .k { color: var(--oq-data-2); } .card .f { font-weight: 600; }
 .vs { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.vs span { padding: 10px 12px; border-radius: 14px; background: var(--oq-surface-2); font: 13px/1.4 var(--sans); color: var(--ink2); }
-.vs b { display: block; font: 600 12px var(--mono); color: var(--ink); margin-bottom: 2px; }
+.vs span { padding: 10px 12px; border-radius: 12px; background: var(--oq-surface-2); font: 14px/1.4 var(--sans); color: var(--ink2); }
+.vs b { display: block; font: 600 14px var(--mono); color: var(--ink); margin-bottom: 2px; }
 .vs .us { box-shadow: inset 0 0 0 1.5px var(--oq-ok); } .vs .us b { color: var(--oq-ok); }
 .go2 { display: flex; gap: 22px; flex-wrap: wrap; align-items: center; margin-top: 40px; }
 @media (max-width: 860px) {
   .race { grid-template-columns: 1fr 1fr; gap: 10px; } .cards { grid-template-columns: 1fr; }
-  .race figcaption { flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; font-size: 13.5px; } .race .ms { font-size: 13px; }
+  .race figcaption { flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; font-size: 15px; } .race .ms { font-size: 15px; }
   #t-one .stack > div { grid-template-columns: 1fr auto; } #t-one .langs { grid-column: 1 / -1; } #t-test .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 </style>
-<noscript><style>.rv, .bt { opacity: 1; transform: none; } .srow { opacity: 1; transform: none; } .bt .call pre { opacity: 1; transform: none; }</style></noscript>
 </head>
 <body>
 
-<nav class="lnav">
-  <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode</a>
-  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#race">The race</a><a href="#score">Scoreboard</a><a href="#agents">Agents</a><a href="#code">The code</a></div>
-  <div class="right"><a class="cta" href="gallery/">Try the apps</a></div>
-</nav>
+<a class="pskip" href="#top">Skip to content</a>
+<header class="pmast"><a class="pbrand" href="https://omxlabs.tech/">omxlabs</a><nav aria-label="omxcode"><a href="index.html">omxcode</a><a href="start.html">Tutorial</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></nav><a class="pcta" href="start.html">Build an app</a></header>
+<nav class="ppages" aria-label="On this page"><a href="#race">The race</a><a href="#score">Scoreboard</a><a href="#agents">Agents</a><a href="#code">The code</a></nav>
 
 <main id="top">
 
 <!-- 1 · The race at a glance -->
 <section class="hero why" id="race">
   <div class="wrap">
-    <div class="eyebrow rise"><span>Measured · one RTX 3090</span></div>
-    <h1 class="rise" data-words data-step="45" data-d0="120">One particle field, four ways.</h1>
-    <p class="lede rise"><span data-words data-step="22" data-d0="420">A million particles, pulled by your pointer.</span> <span class="two" data-words data-step="22" data-d0="700">Same app, same machine.</span></p>
+    <div class="eyebrow"><span>Measured · one RTX 3090</span></div>
+    <h1>One particle field, four ways.</h1>
+    <p class="lede"><span>A million particles, pulled by your pointer.</span> <span class="two">Same app, same machine.</span></p>
     <div class="race">
-      <figure class="slow rv"><img src="img/why/plain-js-1m.jpg" alt="The plain JavaScript build at one million particles" loading="lazy"><figcaption><span>Plain JS<small>Canvas 2D</small></span><span class="ms">13.88 ms</span></figcaption></figure>
-      <figure class="rv"><img src="img/why/webgpu-1m.jpg" alt="The JavaScript + WebGPU build at one million particles" loading="lazy"><figcaption><span>JS + WebGPU<small>browser</small></span><span class="ms">1.21 ms</span></figcaption></figure>
-      <figure class="rv"><img src="img/why/rust-wasm-1m.jpg" alt="The JavaScript + Rust/wasm build at one million particles" loading="lazy"><figcaption><span>JS + Rust/wasm<small>browser</small></span><span class="ms">1.86 ms</span></figcaption></figure>
-      <figure class="me rv"><img src="img/why/omxcode-1m.jpg" alt="The omxcode build at one million particles in a native GTK window" loading="lazy"><figcaption><span>omxcode<small>native</small></span><span class="ms">1.23 ms</span></figcaption></figure>
+      <figure class="slow"><img src="img/why/plain-js-1m.jpg" alt="The plain JavaScript build at one million particles" loading="lazy"><figcaption><span>Plain JS<small>Canvas 2D</small></span><span class="ms">13.88 ms</span></figcaption></figure>
+      <figure><img src="img/why/webgpu-1m.jpg" alt="The JavaScript + WebGPU build at one million particles" loading="lazy"><figcaption><span>JS + WebGPU<small>browser</small></span><span class="ms">1.21 ms</span></figcaption></figure>
+      <figure><img src="img/why/rust-wasm-1m.jpg" alt="The JavaScript + Rust/wasm build at one million particles" loading="lazy"><figcaption><span>JS + Rust/wasm<small>browser</small></span><span class="ms">1.86 ms</span></figcaption></figure>
+      <figure class="me"><img src="img/why/omxcode-1m.jpg" alt="The omxcode build at one million particles in a native GTK window" loading="lazy"><figcaption><span>omxcode<small>native</small></span><span class="ms">1.23 ms</span></figcaption></figure>
     </div>
-    <p class="racecap rv">A frame at 1M particles, on screen, vsync off. Lower is better.</p>
+    <p class="racecap">A frame at 1M particles, on screen, vsync off. Lower is better.</p>
   </div>
 </section>
 
@@ -100,17 +95,17 @@
 <section id="score">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Scoreboard <span class="badge ok big"><i></i>on screen</span></div>
-      <h2 class="rv">WebGPU speed. <span class="two">2× native Rust.</span></h2>
-      <p class="lede rv">Ranked where you see it. <b>Native Rust ran offscreen, so it's shown, not ranked.</b></p>
+      <div class="eyebrow">Scoreboard <span class="badge ok big"><i></i>on screen</span></div>
+      <h2>WebGPU speed. <span class="two">2× native Rust.</span></h2>
+      <p class="lede">Ranked where you see it. <b>Native Rust ran offscreen, so it's shown, not ranked.</b></p>
     </div>
-    <div class="wins rv" aria-label="Where omxcode wins"><i class="wl">omxcode wins</i>
+    <div class="wins" aria-label="Where omxcode wins"><i class="wl">omxcode wins</i>
       <span><b>=</b> JS + WebGPU at 1M and 2M</span>
       <span><b>1.9×</b> faster than native Rust at 20M</span>
       <span><b>60 fps</b> to 20M particles</span>
       <span><b>MCP + AG-UI</b> built in</span>
     </div>
-    <div class="score rv" role="table" aria-label="Scoreboard; lower is better; the winner is picked among the four builds that draw on screen; native Rust, measured offscreen, is shown for reference">
+    <div class="score" role="table" aria-label="Scoreboard; lower is better; the winner is picked among the four builds that draw on screen; native Rust, measured offscreen, is shown for reference">
       <div class="srow sh" aria-hidden="true"><span>Test</span><span>Plain JS</span><span>JS + WebGPU</span><span>JS + Rust/wasm</span><span class="me">omxcode</span><span class="off">Rust native<small>offscreen · not ranked</small></span><span>Winner</span></div>
       <div class="srow"><b>Frame, 1M<small>ms</small></b><span data-l="Plain JS">13.88</span><span data-l="WebGPU" class="tie">1.21</span><span data-l="Rust wasm">1.86</span><span data-l="omxcode" class="tie c">1.23</span><span data-l="Rust off" class="off">0.34</span><em class="eq">omxcode ties</em></div>
       <div class="srow"><b>Frame, 2M<small>ms</small></b><span data-l="Plain JS">25.06</span><span data-l="WebGPU" class="tie">1.24</span><span data-l="Rust wasm">3.51</span><span data-l="omxcode" class="tie c">1.31</span><span data-l="Rust off" class="off">0.64</span><em class="eq">omxcode ties</em></div>
@@ -119,13 +114,13 @@
       <div class="srow"><b>GPU step, 20M<small>ms · JS and wasm on the CPU</small></b><span data-l="Plain JS">71.2</span><span data-l="WebGPU" class="tie">0.774</span><span data-l="Rust wasm">34.3</span><span data-l="omxcode" class="tie c">0.762</span><span data-l="Rust off" class="off">0.771</span><em class="eq">Tie</em></div>
       <div class="srow"><b>Agent tools<small>MCP · AG-UI</small></b><span data-l="Plain JS">no</span><span data-l="WebGPU">no</span><span data-l="Rust wasm">no</span><span data-l="omxcode" class="win c">yes</span><span data-l="Rust off" class="off">no</span><em class="us">omxcode</em></div>
     </div>
-    <div class="wins rust rv" aria-label="Where Rust wins"><i class="wl">Rust wins</i>
+    <div class="wins rust" aria-label="Where Rust wins"><i class="wl">Rust wins</i>
       <span><b>211 ms</b> cold start</span>
       <span><b>146 MB</b> memory</span>
       <span><b>0.34 ms</b> frame at 1M, offscreen</span>
       <span class="wg"><b>WebGPU</b> a little faster at 5M–20M</span>
     </div>
-    <div class="scorefoot rv">
+    <div class="scorefoot">
       <span>Why offscreen: on this NVIDIA + Wayland desktop, Rust's window is capped at 16.7 ms a frame.</span>
       <a class="more" href="index.html#data">100M-row data benchmark: omxcode fastest to the screen</a>
     </div>
@@ -136,8 +131,8 @@
 <section id="agents">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">Agent-native <span class="badge ok big"><i></i>works today</span></div>
-      <h2 class="rv">One language. <span class="two">Fewer ways to break.</span></h2>
+      <div class="eyebrow">Agent-native <span class="badge ok big"><i></i>works today</span></div>
+      <h2>One language. <span class="two">Fewer ways to break.</span></h2>
     </div>
     <div class="bento">
       <div class="bt w7" id="t-one">
@@ -182,46 +177,33 @@ Now: <b>5M particles · 195 fps</b></pre>
 <section id="code">
   <div class="wrap">
     <div class="head">
-      <div class="eyebrow rv">The code</div>
-      <h2 class="rv">Same step. <span class="two">Three stacks.</span></h2>
+      <div class="eyebrow">The code</div>
+      <h2>Same step. <span class="two">Three stacks.</span></h2>
     </div>
     <div class="cards">
-      <div class="card rv"><h3>JS + WebGPU <small>WGSL beside JS</small></h3>
+      <div class="card"><h3>JS + WebGPU <small>WGSL beside JS</small></h3>
 <pre aria-label="step.wgsl"><span class="k">@compute</span> @workgroup_size(WG)
 <span class="k">fn</span> <span class="f">main</span>(@builtin(global_invocation_id) g: vec3u) {
   <span class="k">let</span> i = g.x + g.y * P.rowStride;</pre></div>
-      <div class="card rv"><h3>JS + Rust <small>Rust, then wasm glue</small></h3>
+      <div class="card"><h3>JS + Rust <small>Rust, then wasm glue</small></h3>
 <pre aria-label="sim/src/lib.rs"><span class="k">pub fn</span> <span class="f">step_scalar</span>(p: &amp;<span class="k">mut</span> [f32], v: &amp;<span class="k">mut</span> [f32], cx: f32, cy: f32) {
     <span class="k">for</span> (p, v) <span class="k">in</span> p.chunks_exact_mut(2).zip(v.chunks_exact_mut(2)) {
         <span class="k">let</span> dx = cx - p[0];</pre></div>
-      <div class="card me rv"><h3>omxcode <small>runs on the GPU</small></h3>
+      <div class="card me"><h3>omxcode <small>runs on the GPU</small></h3>
 <pre aria-label="app.mojo"><span class="k">def</span> <span class="f">advance</span>(p: Point, k: Knobs) -&gt; Point:
     <span class="k">var</span> dx = k[0] - p[0]
     <span class="k">var</span> dy = k[1] - p[1]</pre></div>
     </div>
-    <div class="go2 rv"><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/benchmarks.md">Every number and how we measured</a><a class="more" href="index.html">Back to omxcode</a></div>
+    <div class="go2"><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/benchmarks.md">Every number and how we measured</a><a class="more" href="index.html">Back to omxcode</a></div>
   </div>
 </section>
 
 </main>
 
-<footer>
-  <div class="wrap">
-    <div class="fine"><span>omxcode · public alpha · MIT licence · styled with <a href="https://omxlabs.tech/omxqua/">omxqua</a></span><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></div>
-  </div>
-</footer>
+<footer class="pfoot"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="index.html">omxcode</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>
 
 <script>document.documentElement.classList.remove("no-js")</script>
 <script src="site.js"></script>
-<script>
-(() => {
-  const { $, $$, reduce } = window.omx;
-  // the bento's tiles rise as they enter, like the cover's
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .15 });
-  $$(".bento .bt").forEach(t => reduce ? t.classList.add("in") : io.observe(t));
-  fetch("components.json").then(r => r.json()).then(list => { $("#ncomp").textContent = list.length; }).catch(() => {});
-})();
-</script>
 <script src="omxqua/src/omxqua.js" defer></script>
 </body>
 </html>
