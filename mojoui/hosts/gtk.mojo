@@ -14,7 +14,7 @@ from mojoui.look import look_gtk_css
 from mojoui.procstat import proc_age_ms, rss_mb
 from mojoui.shared import ensure_shared
 from std.ffi import external_call, c_int, c_char, c_uint
-from std.memory import Pointer
+from std.memory import Pointer, stack_allocation
 from std.os import setenv as os_setenv
 from std.memory.alloc import alloc, Layout
 
@@ -1006,10 +1006,14 @@ struct GtkHost[A: App](Movable):
     var fonts: Bool  # the app's own fonts (Inter, JetBrains Mono) were handed to fontconfig
     var css: Int  # one GtkCssProvider for padding classes
     var css_rules: String
-    var one_line: List[String]  # the look's roles whose words stay on one line, cut with an ellipsis
-    var breaks_words: List[String]  # the look's roles whose long words break anywhere (PANGO_WRAP_WORD_CHAR)
+    var css_names: Set[String]  # O(1) membership for layout_class
+    var css_dirty: Bool  # flush_layout_css() reloads self.css once after build()/update_part()
+    var one_line: Set[String]  # the look's roles whose words stay on one line, cut with an ellipsis
+    var breaks_words: Set[String]  # the look's roles whose long words break anywhere (PANGO_WRAP_WORD_CHAR)
     var look: Look  # the theme's look (a Paragraph's runs take their roles' type from it, as Pango markup)
     var look_roles: Dict[String, Int]  # O(1) role→surface index for self.look
+    var fit_nodes: List[Int]  # nodes needing fit_measures() (GRID shares, flowing VSTACK, measured roles)
+    var ch_cache: Dict[Int, Float64]  # cached "0" width (px) per GTK widget pointer (cleared on show/update_part/theme change)
     var gap_roles: List[String]  # the look's roles with a column gap of their own (a grid's: Surface.column_gap), and
     var gap_cols: List[Int]  # that gap
     var focus: Int  # text field to keep focused across the next rebuild (-1: none)
@@ -1222,10 +1226,14 @@ struct GtkHost[A: App](Movable):
         self.fonts = False
         self.css = 0
         self.css_rules = ""
-        self.one_line = List[String]()
+        self.css_names = Set[String]()
+        self.css_dirty = False
+        self.one_line = Set[String]()
         self.look = Look.none()
         self.look_roles = Dict[String, Int]()
-        self.breaks_words = List[String]()
+        self.fit_nodes = List[Int]()
+        self.ch_cache = Dict[Int, Float64]()
+        self.breaks_words = Set[String]()
         self.gap_roles = List[String]()
         self.gap_cols = List[Int]()
         self.focus = -1
@@ -1288,24 +1296,34 @@ struct GtkHost[A: App](Movable):
         return self.layout_class("mui-p-" + String(v) + "-" + String(h), "padding: " + String(v) + "px " + String(h) + "px;")
 
     def layout_class(mut self, name: String, body: String) -> String:
-        """A CSS class with layout-only rules (sizes, padding: never colours, which are the theme's), loaded once."""
-        if ("." + name + " ") not in self.css_rules:
-            if self.css == 0:
-                self.css = external_call["gtk_css_provider_new", Int]()
-                var display = external_call["gdk_display_get_default", Int]()
-                external_call["gtk_style_context_add_provider_for_display", NoneType](display, self.css, c_uint(800))
+        """A CSS class with layout-only rules (sizes, padding: never colours, which are the theme's), queued and loaded once per build."""
+        if name not in self.css_names:
+            self.css_names.add(name)
             self.css_rules += "." + name + " { " + body + " }\n"
-            var rules = self.css_rules
-            external_call["gtk_css_provider_load_from_string", NoneType](self.css, rules.as_c_string_span())
+            self.css_dirty = True
         return name
+
+    def flush_layout_css(mut self):
+        """Loads all newly added layout_class rules into GTK in one stylesheet pass instead of re-cascading per widget."""
+        if not self.css_dirty:
+            return
+        if self.css == 0:
+            self.css = external_call["gtk_css_provider_new", Int]()
+            var display = external_call["gdk_display_get_default", Int]()
+            external_call["gtk_style_context_add_provider_for_display", NoneType](display, self.css, c_uint(800))
+        var rules = self.css_rules
+        external_call["gtk_css_provider_load_from_string", NoneType](self.css, rules.as_c_string_span())
+        self.css_dirty = False
 
     def apply_layout(mut self, i: Int, w: Int) -> Int:
         """Maps node i's own layout settings onto its GTK widget; returns what goes into the parent."""
-        var node = self.rt.shown.nodes[i].copy()
+        var pad_v = self.rt.shown.nodes[i].pad_v
+        var pad_h = self.rt.shown.nodes[i].pad_h
+        if pad_v != 0 or pad_h != 0:
+            add_class(w, self.padding_class(pad_v, pad_h))
+        ref node = self.rt.shown.nodes[i]
         if node.hidden:  # (.hidden(): in the tree, not drawn; its signals still fire for test steps, D-7601)
             external_call["gtk_widget_set_visible", NoneType](w, c_int(0))
-        if node.pad_v != 0 or node.pad_h != 0:
-            add_class(w, self.padding_class(node.pad_v, node.pad_h))
         if node.name != "":  # a tagged view can be styled by the design's CSS (.mui-tag-toolbar)
             add_class(w, "mui-tag-" + node.name)
             if node.kind == TEXT and node.name in self.one_line:  # (the look's one-line words: cut with an ellipsis, never wrapped)
@@ -1598,19 +1616,34 @@ struct GtkHost[A: App](Movable):
             if external_call["gtk_widget_get_margin_end", c_int](label) != margin:
                 external_call["gtk_widget_set_margin_end", NoneType](label, margin)
 
-    def fit_measures(self):
+    def refresh_fit_nodes(mut self):
+        """Records only nodes that need post-layout sizing (GRID shares, flowing VSTACK, measured roles) so fit_measures() skips everything else."""
+        self.fit_nodes = List[Int]()
+        var lim = min(len(self.kinds), min(len(self.widgets), len(self.rt.shown.nodes)))
+        for k in range(lim):
+            if self.widgets[k] == 0:
+                continue
+            ref n = self.rt.shown.nodes[k]
+            if (self.kinds[k] == GRID and len(n.options) > 0) or (self.kinds[k] == VSTACK and self.flows(n.name)) or self.measured(n):
+                self.fit_nodes.append(k)
+
+    def fit_measures(mut self):
         """A paragraph whose role has a measure (Surface.max_chars) is at most that many "0"s of its font wide (measured
         in the label's own font, CSS's ch), from its leading edge, as the web's max-width in ch: a trailing margin takes
         what's left of its room (D-472; GTK's max-width-chars counts an average character and its natural width for
         wrapped words balances the lines, so the layout never settled). Runs after each layout; a change asks for another."""
-        for k in range(min(len(self.kinds), len(self.widgets), len(self.rt.shown.nodes))):
-            if self.kinds[k] == GRID and self.widgets[k] != 0 and len(self.rt.shown.nodes[k].options) > 0:
+        var lim = min(len(self.kinds), min(len(self.widgets), len(self.rt.shown.nodes)))
+        for idx in range(len(self.fit_nodes)):
+            var k = self.fit_nodes[idx]
+            if k < 0 or k >= lim or self.widgets[k] == 0:
+                continue
+            if self.kinds[k] == GRID and len(self.rt.shown.nodes[k].options) > 0:
                 self.fit_shares(k)
                 continue
             if self.kinds[k] == VSTACK and self.flows(self.rt.shown.nodes[k].name):
                 self.fit_blocks(k)
                 continue
-            if self.widgets[k] == 0 or not self.measured(self.rt.shown.nodes[k]):
+            if not self.measured(self.rt.shown.nodes[k]):
                 continue
             var boxed = self.kinds[k] != PARAGRAPH and self.kinds[k] != TEXT
             var clamped = k < len(self.outers) and self.outers[k] != 0 and Int(external_call["g_type_check_instance_is_a", c_int](self.outers[k], external_call["adw_clamp_get_type", Int]())) != 0
@@ -1620,25 +1653,35 @@ struct GtkHost[A: App](Movable):
             var width = Int(external_call["gtk_widget_get_width", c_int](label))
             if width <= 0:
                 continue
-            var zero = String("0")
-            var layout = external_call["gtk_widget_create_pango_layout", Int](label, zero.as_c_string_span())  # ("0" in the label's own font: CSS's ch)
-            if boxed:  # (a box's own font isn't its role's, which its words wear: the role's family and size, as CSS's ch)
-                ref sf = self.look.surfaces[self.surface_at(self.rt.shown.nodes[k].name)]
-                var spec = (sf.font if sf.font != "" else self.look.type.family) + " " + String(sf.font_size if sf.font_size > 0 else self.look.type.body) + "px"
-                var desc = external_call["pango_font_description_from_string", Int](spec.as_c_string_span())
-                external_call["pango_layout_set_font_description", NoneType](layout, desc)
-                external_call["pango_font_description_free", NoneType](desc)
-            var size = List[c_int](length=2, fill=0)
-            external_call["pango_layout_get_pixel_size", NoneType](layout, Int(size.unsafe_ptr()), Int(size.unsafe_ptr()) + 4)
-            var ch = Float64(Int(size[0]))
-            var extents = List[c_int](length=8, fill=0)  # (sub-pixel: the ink and logical rects in Pango units)
-            external_call["pango_layout_get_extents", NoneType](layout, Int(0), Int(extents.unsafe_ptr()))
-            if Int(extents[2]) > 0:
-                ch = Float64(Int(extents[2])) / 1024.0
-            external_call["g_object_unref", NoneType](layout)
-            if ch <= 0:
+            var ch = self.ch_cache.get(label, 0.0)
+            if ch <= 0.0:
+                var zero = String("0")
+                var layout = external_call["gtk_widget_create_pango_layout", Int](label, zero.as_c_string_span())  # ("0" in the label's own font: CSS's ch)
+                if boxed:  # (a box's own font isn't its role's, which its words wear: the role's family and size, as CSS's ch)
+                    var sf_idx = self.surface_at(self.rt.shown.nodes[k].name)
+                    if sf_idx < 0:
+                        external_call["g_object_unref", NoneType](layout)
+                        continue
+                    ref sf = self.look.surfaces[sf_idx]
+                    var spec = (sf.font if sf.font != "" else self.look.type.family) + " " + String(sf.font_size if sf.font_size > 0 else self.look.type.body) + "px"
+                    var desc = external_call["pango_font_description_from_string", Int](spec.as_c_string_span())
+                    external_call["pango_layout_set_font_description", NoneType](layout, desc)
+                    external_call["pango_font_description_free", NoneType](desc)
+                var size = stack_allocation[2, c_int]()
+                external_call["pango_layout_get_pixel_size", NoneType](layout, Int(size), Int(size.unsafe_offset(1)))
+                ch = Float64(Int(size.unsafe_offset(0)[]))
+                var extents = stack_allocation[8, c_int]()  # (sub-pixel: the ink and logical rects in Pango units)
+                external_call["pango_layout_get_extents", NoneType](layout, Int(0), Int(extents))
+                if Int(extents.unsafe_offset(2)[]) > 0:
+                    ch = Float64(Int(extents.unsafe_offset(2)[])) / 1024.0
+                external_call["g_object_unref", NoneType](layout)
+                if ch <= 0.0:
+                    continue
+                self.ch_cache[label] = ch
+            var sf_k = self.surface_at(self.rt.shown.nodes[k].name)
+            if sf_k < 0:
                 continue
-            var chars = self.look.surfaces[self.surface_at(self.rt.shown.nodes[k].name)].max_chars
+            var chars = self.look.surfaces[sf_k].max_chars
             if boxed:  # (a box: its clamp at the measure; it hugs at most that, from its leading edge)
                 var most_box = c_int(Int(ch * Float64(chars) + 0.5))
                 if external_call["adw_clamp_get_maximum_size", c_int](self.outers[k]) != most_box:
@@ -1775,30 +1818,30 @@ struct GtkHost[A: App](Movable):
     def build_child(mut self, parent: Int, c: Int, self_addr: Int) -> Int:
         """Builds child c of stack `parent` and aligns it in the stack."""
         var child = self.build(c, self_addr)
-        var node = self.rt.shown.nodes[parent].copy()
-        self.place_child(node, self.rt.shown.nodes[c], child)
-        if node.kind == HSTACK and self.rt.shown.nodes[c].kind == DIVIDER and not self.rt.shown.nodes[c].sized_width():
+        ref node = self.rt.shown.nodes[parent]
+        ref dn = self.rt.shown.nodes[c]
+        self.place_child(node, dn, child)
+        if node.kind == HSTACK and dn.kind == DIVIDER and not dn.sized_width():
             # a Divider between a row's parts stands up: 1 px wide, a control high, 6 px each side (the web's .hstack > hr)
             # (its room is the look's Controls.divider_side: GTK's own is none, as before D-440)
             var sep = self.widgets[c]
-            var dn = self.rt.shown.nodes[c].copy()
             external_call["gtk_orientable_set_orientation", NoneType](sep, c_int(VERTICAL))
             external_call["gtk_widget_set_size_request", NoneType](sep, c_int(-1), c_int(dn.h if dn.h != 0 else (-1 if dn.height_from_parent else 28)))
             external_call["gtk_widget_set_valign", NoneType](sep, c_int(ALIGN_CENTER))
             var plain = String("mui-divider")
             external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
             add_class(sep, "mui-divider-up")
-        elif self.rt.shown.nodes[c].kind == DIVIDER and self.rt.shown.nodes[c].value == DIVIDER_VERTICAL:
+        elif dn.kind == DIVIDER and dn.value == DIVIDER_VERTICAL:
             # Divider(vertical=True) outside a row stands up too: 1 px wide, a control high unless the app gave it a
             # height (goal 106 C7, A2UI's axis "vertical"; a sized one stands up too: review S2)
             var sep = self.widgets[c]
             external_call["gtk_orientable_set_orientation", NoneType](sep, c_int(VERTICAL))
-            if not self.rt.shown.nodes[c].sized_height():
+            if not dn.sized_height():
                 external_call["gtk_widget_set_size_request", NoneType](sep, c_int(-1), c_int(28))
             var plain = String("mui-divider")
             external_call["gtk_widget_remove_css_class", NoneType](sep, plain.as_c_string_span())
             add_class(sep, "mui-divider-up")
-        elif node.kind == VSTACK and self.rt.shown.nodes[c].kind == DIVIDER and not self.rt.shown.nodes[c].sized_width():
+        elif node.kind == VSTACK and dn.kind == DIVIDER and not dn.sized_width():
             # a Divider in a column spans it, as the web's hr does (goal 106 C7: it stopped at its 280 px when the column
             # aligned its children to the start); it keeps that 280 as its least width, so no column narrows
             external_call["gtk_widget_set_halign", NoneType](self.widgets[c], c_int(0))  # GTK_ALIGN_FILL
@@ -2786,6 +2829,9 @@ struct GtkHost[A: App](Movable):
         self.board_drags = List[Tuple[Int, Int]]()
         self.echo_node = -1
         var root = self.build(0, self_addr)
+        self.flush_layout_css()
+        self.ch_cache = Dict[Int, Float64]()
+        self.refresh_fit_nodes()
         if self.rt.shown.nodes[0].grows or self.rt.shown.nodes[0].fills:  # the screen fills the window
             external_call["gtk_widget_set_valign", NoneType](root, c_int(0))
             external_call["gtk_widget_set_halign", NoneType](root, c_int(0))
@@ -3067,6 +3113,7 @@ struct GtkHost[A: App](Movable):
                 else:
                     external_call["gtk_box_insert_child_after", NoneType](box, child, prev)
                 prev = child
+        self.flush_layout_css()
         var toast_shown = False
         for j in range(n):
             if self.kinds[j] == TOAST and self.widgets[j] == self.toast and self.toast != 0:
@@ -3098,6 +3145,8 @@ struct GtkHost[A: App](Movable):
         for j in range(n):
             fresh[j] = kept[j] < 0
         self.focus_after_build(fresh)  # (a kept field keeps its text and caret: someone may be typing in it)
+        self.ch_cache = Dict[Int, Float64]()
+        self.refresh_fit_nodes()
         self.apply_patches(patches, self_addr, fresh)
         self.flush_wakes_soon(self_addr)
         if self.rt.trace:
@@ -3235,20 +3284,22 @@ struct GtkHost[A: App](Movable):
         self.forcing_scheme = False
         if theme.id == "":  # (back to the system's: tell the app what that is now, on the next idle turn)
             _ = external_call["g_idle_add", c_uint](on_idle_appearance[Self.A], self_addr)
-        self.one_line = List[String]()
+        self.one_line = Set[String]()
         self.look = theme.look.copy()
         self.look_roles = build_surface_index(self.look)
-        self.breaks_words = List[String]()
+        self.ch_cache = Dict[Int, Float64]()
+        self.breaks_words = Set[String]()
         self.gap_roles = List[String]()
         self.gap_cols = List[Int]()
         for sf in theme.look.surfaces:
             if sf.breaks_words:
-                self.breaks_words.append(sf.role)
+                self.breaks_words.add(sf.role)
             if sf.one_line:
-                self.one_line.append(sf.role)
+                self.one_line.add(sf.role)
             if sf.column_gap >= 0:
                 self.gap_roles.append(sf.role)
                 self.gap_cols.append(sf.column_gap)
+        self.refresh_fit_nodes()
         var sheet = theme.gtk_css + (look_gtk_css(theme.look, "window." + theme.id + " ") if theme.id != "" else String(""))  # (the look's rules after the theme's own)
         sheet += board_gtk_css(theme.palette, "window." + theme.id + " " if theme.id != "" else "", theme.look.motion.ease)  # (a Board's tones and the link UI's pieces, from any palette)
         if sheet != "":
@@ -3579,6 +3630,7 @@ struct GtkHost[A: App](Movable):
                     j += 1
             elif p.op == SET_VALUE and kind == TEXT:  # a label's tone changed
                 set_tone(w, self.rt.shown.nodes[p.node].value)
+                _ = self.ch_cache.pop(w, 0.0)
             elif p.op == SET_VALUE and kind == BOARD:
                 var token = self.rt.shown.nodes[p.node].value
                 if token != 0 and token != self.revealed:

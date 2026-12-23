@@ -4,6 +4,16 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-23: Foundational speed pass M5 — Linux GTK4 batched layout CSS, O(1) role sets, zero-copy layout/child build, and `fit_measures` Pango cache (main, from 69f51d22)
+- **Setup.** Benchmarked real headless Linux GTK 4.24 (`omxqua` theme, 206–218 real GTK4 widgets with varied padding/widths and `prose` measured paragraphs) via `MOJOUI_TRACE=1`. Found `layout_class()` substring-scanned `self.css_rules` and called `gtk_css_provider_load_from_string` on every new padding class during `show()`, `apply_layout()` and `build_child()` deep-copied 376-byte `Node` structs per widget, `one_line`/`breaks_words` linearly scanned `List[String]`, and `fit_measures()` scanned every widget on every layout tick while creating/freeing PangoLayouts and heap `List[c_int]` buffers per measured widget.
+- **Worked (before → after on real headless GTK 4.24, 3 runs).**
+  - `mojoui/hosts/gtk.mojo`: queued `layout_class()` additions in `css_names: Set[String]` + `css_dirty` and flushed once per `show()` / `update_part()` via `flush_layout_css()`; switched `one_line`/`breaks_words` to `Set[String]`; eliminated 2 per-widget `Node.copy()` calls (plus 1 for row dividers) in `apply_layout()` and `build_child()`; precomputed `fit_nodes: List[Int]` and cached per-widget Pango `"0"` character width in `ch_cache: Dict[Int, Float64]` (cleared on `show()`, `update_part()`, theme switch, and label tone patches, using `stack_allocation` on cache miss).
+  - Full `show()` rebuild (206 real GTK4 widgets): **`3.51 ms → 2.43–2.49 ms` (`1.43× faster`, -30%)**.
+  - Partial rebuild (`update_part`, +1 row in 210–218 widgets): **`0.18–0.20 ms → 0.08–0.11 ms` (`~2.0× faster`)**.
+  - Patch click (`event 1`, 206–218 widgets): **`0.07–0.09 ms`**.
+  - Verification: `ptr_lifetime.py` (0 new), `tests/test_gtk_lists.py` (`280 rows, 0 stale, 0 moved, 5 runs: ok`), `tests/test_gtk_input.py` (`300 bursts, 1,215 sent, 0 lost/twice/disorder/echoes: ok`).
+- **Not done / next small step.** M6: `AgentChat` finalized-message `View` caching + `markdown.mojo` hot-loop speedups (all 5 platforms).
+
 ## 2026-12-23: Foundational speed pass M4 — Process-wide shared table `_Global` fast path, ObjC/JNI FFI caches, and O(1) Look role lookup across all 4 native hosts (main, from cea75896)
 - **Setup.** Audited native host FFI and theme-lookup overhead across Linux (GTK4), Mac (AppKit), iOS (UIKit), and Android (JNI). Found three systemic costs: (1) `mojoui/shared.mojo`'s `_table()` ran `getpid()` + heap string allocs + `getenv()` linear scan + decimal parse on every `get_shared()` call (**`618.2 ns`** compiled), taxing `theme.mojo`, `web_html.mojo`, `wake.mojo`, `http_socket.mojo`, `effects.mojo`, and native Mac `objc.mojo`; (2) `mojoui/hosts/objc.mojo` did 4 `msg()` + `cls()` + 3 `sel()` calls per `ns_string()`, and `mojoui/hosts/jni.mojo` linearly scanned `List[String]` on every JNI class/method lookup; (3) all 4 native hosts called `self.look.surface(role)` (O(534) linear scan over `omxqua`'s surfaces) across 48 call sites (`37` AppKit, `7` GTK4, `2` UIKit, `2` Android).
 - **Worked (before → after, compiled on Linux).**
