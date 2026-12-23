@@ -568,6 +568,32 @@ SLOW: update msg=7 80.06 ms</pre>
         </div><p class="src">WebGPU wins by 4 % · native Rust, offscreen only here: 5.99 · why.html</p></div>
     </div>
     <p class="losses rv"><b>Where others win:</b> Rust + Polars uses less memory at 100M rows (3.6 GB, no GPU; omxcode 5.6 GB plus 5.7 GB on the GPU) · native Rust starts the particle field in 211 ms · these numbers need an NVIDIA GPU (omxplorer also runs its queries on Apple's Metal).</p>
+    <div class="head" style="margin-top:44px">
+      <div class="eyebrow rv">Engine &amp; host speed <span class="badge ok big"><i></i>Linux x86-64 CPU</span></div>
+      <p class="lede rv">Before and after the M0–M6 foundational pass (commits c051880a–77fb1254), from the repo's benchmark scripts and milestone profiles with no GPU. Lower is better.</p>
+    </div>
+    <div class="cmp">
+      <div class="cm rv"><h3>Web HTML full rebuild<small>163-node screen · mean ms</small></h3>
+        <div class="rows">
+          <div class="r"><span>Python + FastHTML</span><s><i style="width:100%"></i></s><em>10.04</em></div>
+          <div class="r me best"><span>Mojo web_html.mojo</span><s><i style="width:1.0%"></i></s><em>0.074</em></div>
+        </div><p class="src">135.7× faster at 77fb1254 (101–154× across runs) · 0 mod.view() calls on hot routes · tests/test_web_html_parity.py</p></div>
+      <div class="cm rv"><h3>Background HTTP &amp; job wakes<small>event-driven pipes · median ms</small></h3>
+        <div class="rows">
+          <div class="r"><span>Web poll loop (before)</span><s><i style="width:100%"></i></s><em>10.08</em></div>
+          <div class="r"><span>HTTP → UI (before)</span><s><i style="width:40.4%"></i></s><em>4.07</em></div>
+          <div class="r me"><span>HTTP → UI pipe</span><s><i style="width:1.1%"></i></s><em>0.115</em></div>
+          <div class="r me best"><span>Web FX wake pipe</span><s><i style="width:1.0%"></i></s><em>0.015</em></div>
+        </div><p class="src">458–672× faster web wakes · 20 tabs, 1 woken (was all 20) · keep-alive pool · scripts/bench_framework.py</p></div>
+      <div class="cm rv"><h3>AgentChat streaming<small>20-msg chat, 438 nodes · µs/token</small></h3>
+        <div class="rows">
+          <div class="r"><span>Before (view + diff)</span><s><i style="width:100%"></i></s><em>249</em></div>
+          <div class="r"><span>Before (view only)</span><s><i style="width:87.7%"></i></s><em>218</em></div>
+          <div class="r me"><span>After (view + diff)</span><s><i style="width:33.8%"></i></s><em>84.2</em></div>
+          <div class="r me best"><span>After (view only)</span><s><i style="width:22.6%"></i></s><em>56.3</em></div>
+        </div><p class="src">M6 profile: 3.88× faster view() (508-node bench_framework at 77fb1254: 61.7 µs view / 97.9 µs frame) · 338-node view 49.4 µs · M5 GTK4 partial 0.08–0.11 ms · EXPERIMENTS.md</p></div>
+    </div>
+    <p class="losses rv"><b>Scope:</b> All engine &amp; host timings above are CPU-only on Linux x86-64. After-pass web HTML, wake, HTTP, 338-node view/diff and 508-node AgentChat figures come from scripts re-run at 77fb1254 (Before values from the pre-pass M0/M2/M6 baselines); the 438-node AgentChat, GTK4 and <code>get_shared</code> figures (8 ns / 470 ns) come from the M6, M5 and M4 profiles in EXPERIMENTS.md and were not re-timed. All five targets share the core View/Diff/Theme/AgentChat changes and O(1) Look role index (Mac AppKit also gets FX wakes and ObjC selector caching; Android gets O(1) JNI caches; iOS and Android do not use the FX wake, and <code>-D MXFRAME_SERIAL</code> mobile/cross-Mac builds use the 470 ns <code>get_shared</code> fallback instead of the 8 ns <code>_Global</code> path). <code>hello</code> builds cleanly for Linux, Web, Mac, iOS and Android at 77fb1254; Mac, iOS and Android were not timed on device in this pass.</p>
     <div class="ctas rv" style="justify-content:flex-start;margin-top:20px"><a class="more" href="why.html">The full scoreboard</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/data-benchmark.md">The 100M-row results</a></div>
   </div>
 </section>

@@ -4,6 +4,19 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-23: Foundational speed pass M0–M6 final sweep (main, at 77fb1254)
+- **Setup.** Re-ran `scripts/bench_framework.py`, `tests/test_web_html_parity.py`, regression checks, and 5-target `hello` builds on clean `main` (`77fb1254`) on Linux x86-64 (CPU only; Mac/iOS/Android cross-built only, not timed on device). The M3 (`omxqua()` dispatch), M4 (`get_shared` / `Look.surface`), M5 (headless GTK 4.24 traces), and M6 (438-node `AgentChat`) micro-profiles are recorded in their own entries immediately below and were not re-timed separately at `77fb1254`.
+- **Measured (`scripts/bench_framework.py --rebuild` and `tests/test_web_html_parity.py`).**
+  - Core 338-node `view + resolve_layout` (`BENCH_VIEW_338_US`): `86.3 → 49.35 µs` (`1.75×`).
+  - Core diff patch / partial (`BENCH_DIFF_PATCH_US`, `BENCH_DIFF_PARTIAL_US`): `24.6 → 14.33 µs` (`1.72×`) / `27.9 → 14.32 µs` (`1.95×`).
+  - Job wake (`BENCH_JOB_WAKE_US`): `4.67 µs`.
+  - HTTP 100 sequential GETs (`BENCH_HTTP_SEQ_US`): `194.6 → 92.94 µs` (`2.09×`).
+  - End-to-end HTTP `Runtime.dispatch → update()` (`BENCH_RT_HTTP_US`): `4,074.1 → 114.86 µs` (`35.5×`); 8-piece SSE stream `9` polls / `9` FX pipe wakes (`0` idle polls).
+  - Web wake latency (`WEB_JOB_WAKE_MEDIAN_MS`, `WEB_FX_WAKE_MEDIAN_MS`): `10.08 → 0.022 ms` (`458×`) and `10.08 → 0.015 ms` (`672×`), waking `1.0` of `20` tabs (was `20.0`).
+  - Web HTML 163-node full rebuild (`tests/test_web_html_parity.py`): `10,037.8 → 74.0 µs` (`135.7×`, across M2–M6 runs `101–154×`), `0` `mod.view()` calls on hot routes (`/e`, `/rows`, `/frame`, `/wait?inline=1`, click rescue, closed-session guard).
+  - `AgentChat` 20-message conversation streaming 60 tokens in `bench_framework.mojo` (`508` nodes, `BENCH_AGENTCHAT_VIEW_US` / `BENCH_AGENTCHAT_FRAME_US`): `61.72 µs` `view()` / `97.90 µs` `view()+diff()` (on the 438-node M6 profile below: `218.3 → 56.25 µs` `view()` and `249.0 → 84.21 µs` `view()+diff()`).
+- **Verified.** `scripts/test_m1.py`, `tests/test_m3_core.mojo`, `tests/test_m4_native_ffi.mojo` (default and `-D MXFRAME_SERIAL`), `tests/test_m6_agentchat_cache.mojo`, `tests/test_shared_slots.py` (53 slots), `scripts/ptr_lifetime.py` (0 new), `MOJOUI_SHARED_LOCK=0 tests/test_web_{mid_rebuild_click,spotlight}.py`, `tests/test_gtk_{lists,input}.py`, and `scripts/build.sh hello {linux,web,mac,ios,android}` (`llvm-nm -u build/hello/ios/app.o` confirmed only the 4 baseline `_KGEN_CompilerRT_*` symbols).
+
 ## 2026-12-23: Foundational speed pass M6 — Zero-copy move containers (`_container_take` / `_scroll_take`) and `AgentChat` finalized-message `View` cache (main, from 631a501c)
 - **Setup.** Profiled a 20-message `AgentChat` conversation (10 assistant turns with headings, bold/italic/links, bullet lists, tables, and fenced code blocks; 438 nodes) streaming 60 tokens into the active 11th turn. Baseline `chat.view()` took **`218.3 µs/token`** (`249.0 µs` including `diff()`). Caching finalized Markdown/CodeBlock views alone only dropped it to `180.1 µs` because nested `VStack` / `Scroll` calls deep-copied all 438 `Node`s (and their `String`/`List[String]` paragraph runs) 4–5× per frame.
 - **Worked (before → after, compiled).**
