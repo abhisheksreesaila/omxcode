@@ -42,7 +42,8 @@
 .frow .fchip { cursor: pointer; font-family: var(--sans); font-size: 15px; font-weight: 500; color: var(--ink2); padding: 6px 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; gap: 6px; align-items: center;
   transition: background .15s, color .15s, transform var(--oq-spring-fast-dur) var(--oq-island-spring); }
 .fchip span {  font-family: var(--mono); font-size: 15px; }
-.fchip:hover { color: var(--ink); } .fchip:active { transform: scale(.96); }
+.fchip:hover { color: var(--ink); }
+@media (max-width: 700px) { .frow .fchip { min-height: 44px; box-sizing: border-box; } }
 .fchip.on { background: var(--oq-accent); color: var(--oq-on-accent); box-shadow: none; }
 .fchip:focus-visible { outline: 2px solid var(--oq-accent); outline-offset: 2px; }
 .count { font: 14px var(--mono); color: var(--ink2); margin-left: auto; }
@@ -54,7 +55,7 @@
 .comp { all: unset; }
 .comp { cursor: pointer; display: flex; flex-direction: column; border-radius: 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); overflow: hidden; min-width: 0;
   transition: transform var(--oq-spring-fast-dur) var(--oq-island-spring), box-shadow .2s; }
-.comp:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line), var(--oq-shadow-2); } .comp:active { transform: scale(.98); }
+.comp:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line), var(--oq-shadow-2); }
 .comp:focus-visible { outline: 2px solid var(--oq-accent); outline-offset: 3px; }
 .comp[hidden] { display: none; }
 .pic { height: 120px; background: #f3f3f5; display: grid; place-items: center; overflow: hidden; }
@@ -137,7 +138,7 @@ dialog.sheet[open] { animation: rise2 .28s var(--ease); }
 <dialog class="sheet" id="sheet" aria-labelledby="sname">
   <button class="close" type="button" aria-label="Close">✕</button>
   <div class="sh"><div class="big"><img id="simg" alt=""></div>
-    <div class="info"><h2 id="sname"></h2><p id="ssolves"></p><pre id="sapi"></pre><p class="mono" id="smod" style="font-size:12.5px"></p><div class="prow" id="splats"></div><p class="mono" id="snext" style="font-size:12.5px"></p></div></div>
+    <div class="info"><h2 id="sname"></h2><p id="ssolves"></p><pre id="sapi"></pre><p class="mono" id="smod" style="font-size:14.5px"></p><div class="prow" id="splats"></div><p class="mono" id="snext" style="font-size:14.5px"></p></div></div>
 </dialog>
 
 <footer class="pfoot"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="index.html">omxcode</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>

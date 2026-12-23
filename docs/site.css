@@ -34,7 +34,7 @@ main > section.hero + section { border-top: 0; }
 /* one filled button with a specific verb, and text links */
 .ctas { display: flex; gap: 12px 26px; align-items: center; margin-top: 32px; flex-wrap: wrap; }
 .cta { display: inline-flex; align-items: center; min-height: 50px; box-sizing: border-box; padding: 0 24px; border-radius: 40px; background: var(--ink); color: var(--bg); font: 510 16px var(--sans); text-decoration: none; transition: background .2s, transform .2s; }
-.cta:hover { background: var(--word); color: var(--oq-on-accent); } .cta:active { transform: scale(.97); }
+.cta:hover { background: var(--word); color: var(--oq-on-accent); }
 .more { font: 510 16px var(--sans); display: inline-flex; align-items: center; min-height: 44px; }
 
 /* a switch between two or three views */

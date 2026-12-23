@@ -558,7 +558,7 @@ def mcp():
         text = "\n".join(c["text"] for c in r["result"]["content"] if c["type"] == "text")
         out.append(f"<pre class='res'>{E(text)}</pre>")
     out.append("</div>")
-    out.append(f"<p style='font-size:13.5px'>Recorded {E(t['date'])} by scripts/why_mcp.py: {E(t['app'])}; the agent host attached "
+    out.append(f"<p style='font-size:14.5px'>Recorded {E(t['date'])} by scripts/why_mcp.py: {E(t['app'])}; the agent host attached "
                "to it. Printed here from the committed transcript (docs/goals/36/mcp-transcript.json, every JSON-RPC line after the "
                "MCP handshake), unedited. The fps in it is the app's own smoothed readout with an agent attached, not the measurement. "
                "Nothing in <code>app.mojo</code> was written for it.</p>")
