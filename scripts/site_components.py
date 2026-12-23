@@ -1,8 +1,11 @@
 """The public component page (docs/components.html) and the cover's component summary (docs/index.html, between
 <!-- components:begin --> and <!-- components:end -->), generated from the two files the matrix scripts write:
 
-  docs/components.json   the 36 pictured components: name, group, blurb, api, pictures, status per platform (scripts/catalog.py)
-  docs/components.md     the composites (Mojo components built from those) and the JavaScript widgets (scripts/components.py)
+  docs/components.json   the 36 pictured components: name, group, blurb, api, pictures (scripts/catalog.py)
+  docs/components.md     every component and its status per platform: the basic ones, the composites (Mojo components
+                         built from those) and the JavaScript widgets (scripts/components.py)
+
+A pictured component's status is the matrix's, not the JSON's: the JSON is only rewritten when the pictures are retaken.
 
   pixi run python scripts/site_components.py           # write both
   pixi run python scripts/site_components.py --check   # exit 1 when either is stale (scripts/check runs this)
@@ -33,7 +36,7 @@ NEXT = {"linux": "Every component runs here on every check.",
         "web": "Runs today through the web host; next, GPU work in the browser with WebGPU.",
         "mac": "Apps run on GitHub's macOS runners; next, each component checked there.",
         "android": "Runs on the emulator; next, the data components and phones.",
-        "iphone": "Builds and signs; next, running on a phone.",
+        "iphone": "A few controls are checked in Apple's Simulator; next, more of them, and a real phone.",
         "agent": "Every app is an MCP tool server; next, every control a tool."}
 
 # What a composite solves, for the ones whose matrix name has no "(…)" description of its own
@@ -57,6 +60,15 @@ SOLVES = {"DataGrid": "A spreadsheet grid over millions of rows: select, edit in
           "Skeleton": "Grey placeholder rows while data loads.",
           "Markdown": "Formatted text from Markdown, drawn natively.",
           "Sparkline": "A tiny trend line inside a row or a tile."}
+
+# The basic components in the matrix that have no picture yet: (group, what it is), in their constructor's words
+UNPICTURED = {"Table": ("Data & GPU", "Rows and columns, with ticks, a selection and tight or roomy spacing."),
+              "Route": ("Basics", "Where you are in the app; on the web, a link you can open, share and go back from."),
+              "Draggable": ("Input", "Makes any view something you can drag."),
+              "DropTarget": ("Input", "A place to drop dragged views, or files from outside the app."),
+              "WebFrame": ("Data & GPU", "A web page shown inside the app."),
+              "Paragraph": ("Basics", "Wrapping text that mixes styles and links."),
+              "WebComponent": ("Data & GPU", "Puts a JavaScript widget inside a native app.")}
 
 # Families: (key, title, what it solves, module stems or json groups that belong to it)
 FAMILIES = [
@@ -103,9 +115,15 @@ def md_rows(section):
 
 def load():
     items = []
-    for c in json.loads(JSON.read_text()):
+    matrix = {r[0].strip("`"): {k: STATE.get(v, "missing") for k, v in zip(MD_COLS, r[1:7])} for r in md_rows("Components")}
+    pictured = json.loads(JSON.read_text())
+    unknown = set(matrix) - {c["name"] for c in pictured} - set(UNPICTURED)
+    if unknown:
+        raise SystemExit(f"components in the matrix the site can't describe: {', '.join(sorted(unknown))} (add them to UNPICTURED)")
+    pictured += [{"name": n, "group": g, "blurb": b} for n, (g, b) in UNPICTURED.items() if n in matrix]
+    for c in pictured:
         fam = next((f for f in FAMILIES if c["group"] in f[3]), FAMILIES[7])
-        items.append({"name": c["name"], "solves": c["blurb"], "family": fam[0], "status": c["status"], "api": c.get("api", ""),
+        items.append({"name": c["name"], "solves": c["blurb"], "family": fam[0], "status": matrix[c["name"]], "api": c.get("api", ""),
                       "image": c.get("image", ""), "image_web": c.get("image_web", ""), "module": "mojoui/view.mojo"})
     seen = {i["name"] for i in items}
     for row in md_rows("Composite components"):
@@ -156,7 +174,7 @@ def cover_block(items):
     both = sum(1 for i in items if i["status"]["linux"] == "tested" and i["status"]["web"] == "tested")
     rows = "".join(f'<tr><td>{n}</td><td>{c[k]["tested"]}</td><td>{c[k]["builds"]}</td></tr>\n' for k, n in PLATS if k != "agent")
     return (f'{BEGIN}\n<div class="prose"><p>omxcode has {total} components, the parts apps are made of. A script tests <strong>{both} of them on '
-            f'both Linux and the web</strong>. Phones and the Mac are further behind.</p>\n'
+            f'both Linux and the web</strong>. Phones and the Mac are further behind. Android is tested on an emulator and iPhone in Apple’s Simulator.</p>\n'
             f'<table class="plain"><thead><tr><th>Platform</th><th>Tested</th><th>Builds, not tested</th></tr></thead><tbody>\n{rows}</tbody></table>\n'
             f'<p class="note">Whole apps already run on GitHub’s Macs. Checking each component there comes next. <a href="components.html">Browse all {total}</a></p></div>\n{END}')
 
@@ -351,7 +369,7 @@ dialog.sheet[open] { animation: rise2 .28s var(--ease); }
 
 <footer>
   <div class="wrap">
-    <p class="note">Generated by scripts/site_components.py from docs/components.json (pictures and statuses, scripts/catalog.py) and docs/components.md (the composites and JS widgets, scripts/components.py). "Tested" means a check runs it on that platform; Mac apps also run on GitHub's macOS runners (scripts/mac-ci).</p>
+    <p class="note">Generated by scripts/site_components.py from docs/components.json (pictures, scripts/catalog.py) and docs/components.md (statuses, the composites and JS widgets, scripts/components.py). "Tested" means a check runs it on that platform; Mac apps also run on GitHub's macOS runners (scripts/mac-ci).</p>
     <div class="fine"><span>omxcode · components · MIT licence</span><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/components.md">The full matrix on GitHub</a></div>
   </div>
 </footer>

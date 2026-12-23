@@ -43,7 +43,7 @@ def update(mut self, e: Event):
 
 <section class="tint" id="data"><div class="wrap essay"><div><p class="label">The hard part</p><h2>Can the window stay responsive <em>while the GPU is busy?</em></h2></div>
 <div class="prose"><p>I asked for a median over 100 million rows, then kept using the app while it worked.</p>
-<figure><video src="img/clip-island-100m.mp4#t=7.8" poster="img/clip-island-100m.jpg" width="1920" height="1080" muted controls playsinline preload="metadata" aria-label="An app built with omxcode computes medians over 100 million rows while its window keeps responding"></video><figcaption>Recorded live on Linux with one RTX 3090.</figcaption></figure>
+<figure><video src="img/clip-island-100m.mp4" poster="img/clip-island-100m.jpg" width="1920" height="1080" muted controls playsinline preload="metadata" aria-label="An app built with omxcode computes medians over 100 million rows while its window keeps responding"></video><figcaption>Recorded live on Linux with one RTX 3090.</figcaption></figure>
 <p>In this recording, the first median took 1.9 seconds and a second one took 4.9. The window answered throughout. Without the screen recorder running, the first takes 0.77 seconds.</p>
 <p>It works because the screen never does the heavy lifting. Queries, video and document reading run beside it and report back when they’re done. In a separate test with a 1.5-second job, the longest pause between frames was 17 milliseconds.</p></div></div></section>
 
@@ -65,20 +65,20 @@ def update(mut self, e: Event):
 
 <section id="roadmap"><div class="wrap essay"><div><p class="label">Where it stands</p><h2>One app, <em>and where it really runs.</em></h2></div>
 <!-- components:begin -->
-<div class="prose"><p>omxcode has 185 components, the parts apps are made of. A script tests <strong>136 of them on both Linux and the web</strong>. Phones and the Mac are further behind.</p>
+<div class="prose"><p>omxcode has 192 components, the parts apps are made of. A script tests <strong>141 of them on both Linux and the web</strong>. Phones and the Mac are further behind. Android is tested on an emulator and iPhone in Apple’s Simulator.</p>
 <table class="plain"><thead><tr><th>Platform</th><th>Tested</th><th>Builds, not tested</th></tr></thead><tbody>
-<tr><td>Linux</td><td>176</td><td>9</td></tr>
-<tr><td>Web</td><td>138</td><td>46</td></tr>
-<tr><td>Mac</td><td>4</td><td>171</td></tr>
-<tr><td>Android</td><td>18</td><td>117</td></tr>
-<tr><td>iPhone</td><td>0</td><td>153</td></tr>
+<tr><td>Linux</td><td>181</td><td>11</td></tr>
+<tr><td>Web</td><td>145</td><td>46</td></tr>
+<tr><td>Mac</td><td>4</td><td>178</td></tr>
+<tr><td>Android</td><td>18</td><td>118</td></tr>
+<tr><td>iPhone</td><td>6</td><td>148</td></tr>
 </tbody></table>
-<p class="note">Whole apps already run on GitHub’s Macs. Checking each component there comes next. <a href="components.html">Browse all 185</a></p></div>
+<p class="note">Whole apps already run on GitHub’s Macs. Checking each component there comes next. <a href="components.html">Browse all 192</a></p></div>
 <!-- components:end -->
 </div></section>
 
 <section class="tint" id="try"><div class="wrap essay"><div><p class="label">Try it</p><h2>Start with <em>one file.</em></h2></div>
-<div class="prose"><p>omxcode is free and open source, and still an alpha. For now you need Linux and an NVIDIA GPU. This builds the smallest app there is:</p>
+<div class="prose"><p>omxcode is free and open source, and still an alpha. The easiest place to start is Linux, with GTK 4, libadwaita 1.7 or newer, and <a href="https://pixi.sh">pixi</a>. An NVIDIA GPU is optional: without one, the same code runs on the CPU. This builds the smallest app there is:</p>
 <pre>git clone https://github.com/abhisheksreesaila/omxcode
 cd omxcode &amp;&amp; pixi install
 scripts/build.sh hello linux
@@ -89,7 +89,7 @@ build/hello/linux/hello</pre>
 <a href="how.html"><h3>How it works</h3><p>What happens between a tap and the next frame.</p><span class="arrow">→</span></a>
 <a href="components.html"><h3>Components</h3><p>Every part you can build with, and where each one is tested.</p><span class="arrow">→</span></a>
 <a href="why.html"><h3>The scoreboard</h3><p>Every comparison, including the ones it lost.</p><span class="arrow">→</span></a>
-<a href="https://omxlabs.tech/omxcode/deck.html"><h3>Slides</h3><p>The same story in a few minutes.</p><span class="arrow">→</span></a></div></div></section>
+<a href="learn/"><h3>Learn it in slides</h3><p>From one button to code that runs on the GPU.</p><span class="arrow">→</span></a></div></div></section>
 </main>
 <footer class="wrap"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="https://omxlabs.tech/">omxplorer</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>
 </body></html>

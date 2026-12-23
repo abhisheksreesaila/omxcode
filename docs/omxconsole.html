@@ -57,7 +57,7 @@ print(r.choices[0].message.content)</pre>
 <tr><td>StableLM 2 1.6B</td><td>Passed after I corrected the text check. <a href="https://github.com/modular/skills/issues/15">The report</a></td></tr>
 <tr><td>BLOOMZ 560M</td><td>Blocked: its output never matched in three attempts</td></tr>
 <tr><td>EXAONE 3.5 2.4B</td><td>Blocked: it needs to run code that comes with the model</td></tr></tbody></table>
-<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. This feature is a beta.</p></div></div></section>
+<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. These runs used an earlier, command-line version. With the version built into today’s app I’ve ported one model so far, GPT-2, which passed on its second attempt. This feature is a beta.</p></div></div></section>
 
 <section id="more"><div class="wrap"><h2>And once <em>it’s running</em></h2>
 <ol class="three"><li id="notebook"><h3>Open it in a notebook</h3><p>Every model comes with a Jupyter notebook that explains how it’s built and calls it for you. Your edits are never overwritten.</p></li>
@@ -70,7 +70,11 @@ print(r.choices[0].message.content)</pre>
 <p>You can share your models with other computers on your network over HTTPS, but that’s a beta, and you install the web server, Caddy, yourself.</p></div></div></section>
 
 <section id="run"><div class="wrap essay"><div><p class="label">Get it</p><h2>Try it <em>on your GPU.</em></h2></div>
-<div class="prose"><p>Install MAX first. On Linux, unpack the download and run <code>./omxconsole</code>. The Mac app is for Apple Silicon and isn’t notarised by Apple, so it needs one extra command:</p>
+<div class="prose"><p>Install MAX first. On Linux, unpack the download and start it:</p>
+<pre>tar xzf omxconsole-linux-x86_64.tar.gz
+cd omxconsole-linux-x86_64
+./omxconsole</pre>
+<p>The Mac app is for Apple Silicon and isn’t notarised by Apple, so it needs one extra command:</p>
 <pre>xattr -dr com.apple.quarantine omxconsole.app</pre>
 <div class="links"><a class="solid" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz">Download for Linux</a><a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip">Download for Mac</a></div>
 <div class="index small"><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/goals/55-report.md"><h3>How it was built</h3><p>The report, check by check.</p><span class="arrow">→</span></a>
