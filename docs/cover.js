@@ -3,6 +3,7 @@
   const box = document.querySelector("#replay"), tabs = [...box.querySelectorAll(".seg button")], shots = [...box.querySelectorAll(".screen img")];
   const title = box.querySelector(".read b"), names = box.querySelector(".names");
   fetch("img/host/trace.json").then(r => { if (!r.ok) throw Error("no trace"); return r.json(); }).then(({ screens, stale_call }) => {
+    box.classList.add("ready");
     const start = new Set(screens[0].tools);
     const show = i => {
       tabs.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
