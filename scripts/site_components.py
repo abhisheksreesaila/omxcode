@@ -61,14 +61,14 @@ SOLVES = {"DataGrid": "A spreadsheet grid over millions of rows: select, edit in
           "Markdown": "Formatted text from Markdown, drawn natively.",
           "Sparkline": "A tiny trend line inside a row or a tile."}
 
-# The basic components in the matrix that have no picture yet: (group, what it is), in their constructor's words
-UNPICTURED = {"Table": ("Data & GPU", "Rows and columns, with ticks, a selection and tight or roomy spacing."),
-              "Route": ("Basics", "Where you are in the app; on the web, a link you can open, share and go back from."),
-              "Draggable": ("Input", "Makes any view something you can drag."),
-              "DropTarget": ("Input", "A place to drop dragged views, or files from outside the app."),
-              "WebFrame": ("Data & GPU", "A web page shown inside the app."),
-              "Paragraph": ("Basics", "Wrapping text that mixes styles and links."),
-              "WebComponent": ("Data & GPU", "Puts a JavaScript widget inside a native app.")}
+# The basic components in the matrix that have no picture yet: (group, module, what it is), in their constructor's words
+UNPICTURED = {"Table": ("Data & GPU", "table", "Rows and columns, with ticks, a selection and tight or roomy spacing."),
+              "Route": ("Basics", "route", "Where you are in the app; on the web, a link you can open, share and go back from."),
+              "Draggable": ("Input", "dragdrop", "Makes any view something you can drag."),
+              "DropTarget": ("Input", "dragdrop", "A place to drop dragged views, or files from outside the app."),
+              "WebFrame": ("Data & GPU", "embed", "Another web page, framed inside yours on the web; on the desktop it opens in the browser."),
+              "Paragraph": ("Basics", "paragraph", "Wrapping text that mixes styles and links."),
+              "WebComponent": ("Data & GPU", "webcomponent", "Puts a JavaScript widget inside a native app.")}
 
 # Families: (key, title, what it solves, module stems or json groups that belong to it)
 FAMILIES = [
@@ -120,11 +120,12 @@ def load():
     unknown = set(matrix) - {c["name"] for c in pictured} - set(UNPICTURED)
     if unknown:
         raise SystemExit(f"components in the matrix the site can't describe: {', '.join(sorted(unknown))} (add them to UNPICTURED)")
-    pictured += [{"name": n, "group": g, "blurb": b} for n, (g, b) in UNPICTURED.items() if n in matrix]
+    have = {c["name"] for c in pictured}
+    pictured += [{"name": n, "group": g, "blurb": b, "module": f"mojoui/{m}.mojo"} for n, (g, m, b) in UNPICTURED.items() if n in matrix and n not in have]
     for c in pictured:
         fam = next((f for f in FAMILIES if c["group"] in f[3]), FAMILIES[7])
         items.append({"name": c["name"], "solves": c["blurb"], "family": fam[0], "status": matrix[c["name"]], "api": c.get("api", ""),
-                      "image": c.get("image", ""), "image_web": c.get("image_web", ""), "module": "mojoui/view.mojo"})
+                      "image": c.get("image", ""), "image_web": c.get("image_web", ""), "module": c.get("module", "mojoui/view.mojo")})
     seen = {i["name"] for i in items}
     for row in md_rows("Composite components"):
         full, module, parts = row[0].strip("`"), row[1].strip("`"), row[2]
