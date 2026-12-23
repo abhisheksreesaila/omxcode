@@ -19,6 +19,15 @@ import os
 import importlib
 import io
 import json
+try:
+    import orjson as _orjson
+    _json_loads = _orjson.loads
+
+    def _json_dumps(obj):
+        return _orjson.dumps(obj).decode()
+except ImportError:
+    _json_loads = json.loads
+    _json_dumps = json.dumps
 import itertools
 import re
 import time
@@ -33,7 +42,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from fasthtml.common import (
-    A, to_xml, Button, Canvas, Dialog, Div, FastHTML, Form, H1, H2, H3, H4, Header, Hr, HttpHeader, I, Img, Input, Label, Link, Main, Meta, NotStr,
+    A, to_xml, Button, Canvas, Dialog, Div, FastHTML, Form, H1, H2, H3, H4, Header, Hr, HttpHeader, I, Img, Input, Label, Link, Main, Meta, NotStr, Safe,
     Iframe, Option, P, Progress, Response, Script, Select, Span, Style, Table, Tbody, Td, Textarea, Th, Thead, Title, Tr, UploadFile,
 )
 from PIL import Image
@@ -2010,10 +2019,15 @@ class Session:
 
     def __init__(self, mod, shared=False):
         self.mod = mod
+        self.mojo_html = hasattr(mod, "render_root") and hasattr(mod, "render_patches") and hasattr(mod, "render_partial")
         with ENGINE_LOCK:  # (a new session computes on the shared GPU data)
             self.handle = mod.new_session()
-            self._nodes = json.loads(mod.view(self.handle))
-        self._nodes_stale = False
+            if self.mojo_html:
+                self._nodes = None
+                self._nodes_stale = True
+            else:
+                self._nodes = _json_loads(mod.view(self.handle))
+                self._nodes_stale = False
         SESSIONS_MADE[0] += 1
         if shared:
             print(f"SHARED: {mod.init_shared()} load, {SESSIONS_MADE[0]} sessions", flush=True)
@@ -2043,6 +2057,8 @@ class Session:
         self.sent_shape = 0  # shape of the last screen sent to the browser
         self.sent_nodes = []  # node list at sent_shape (so a tagged Button click survives background rebuilds)
         self.bg_snaps = {}  # consecutive background-rebuilt shape -> sent_nodes (cleared on any user rebuild or remap)
+        self.sent_buttons = []  # compact [[idx, name, msg, text], ...] at sent_shape when mojo_html is active
+        self.bg_btn_snaps = {}  # consecutive background-rebuilt shape -> sent_buttons (cleared on user rebuild or remap)
         self.had_alerts = False
         self.root_full = False
         self.win = ""  # the window's size the app was last told ("1280x800"): each whole screen says which it was built for
@@ -2051,8 +2067,8 @@ class Session:
 
     @property
     def nodes(self):
-        if self._nodes_stale:
-            self._nodes = json.loads(self.mod.view(self.handle))
+        if self._nodes_stale or self._nodes is None:
+            self._nodes = _json_loads(self.mod.view(self.handle))
             self._nodes_stale = False
         return self._nodes
 
@@ -2989,6 +3005,9 @@ def make_app(module_dir):
     sys.path.insert(0, str(Path(module_dir).resolve()))
     sys.mojoui_python_host = True  # (mojoui.pygil: Python, not the app, manages its lock here, D-1260)
     mod = importlib.import_module("mojoui_app")
+    mojo_html = hasattr(mod, "render_root") and hasattr(mod, "render_patches") and hasattr(mod, "render_partial")
+    if mojo_html and hasattr(mod, "set_icons"):
+        mod.set_icons(_json_dumps(ICONS))
     loads = mod.init_shared() if hasattr(mod, "init_shared") else 0  # the app's shared data, once per process
     if loads:
         print(f"SHARED: {loads} load, 0 sessions", flush=True)
@@ -3711,7 +3730,7 @@ def make_app(module_dir):
             if s.closed:
                 return
             try:
-                d = json.loads(fn(s.handle))
+                d = _json_loads(fn(s.handle))
                 if d.get("rebuild") or d.get("patches"):
                     s.pending = merge(s.pending, d)
                     s.invalidate_nodes()
@@ -3807,7 +3826,47 @@ def make_app(module_dir):
             mark.attrs["hx-swap-oob"] = "true"
         return mark
 
+    def _img_json(s):
+        return _json_dumps({str(k): v for k, v in s.images.items()}) if s.images else "{}"
+
+    def _tops_json(s):
+        return _json_dumps({str(k): v for k, v in s.list_top.items()}) if s.list_top else "{}"
+
+    def _node_meta(s, idx):
+        if s.closed:
+            return None
+        if mojo_html:
+            m = _json_loads(mod.node_meta(s.handle, idx))
+            return m if m.get("ok") else None
+        return s.nodes[idx] if 0 <= idx < len(s.nodes) else None
+
     def root(s, sid, oob=False):
+        if mojo_html:
+            focus = -1 if s.focus is None else s.focus
+            raw = mod.render_root(s.handle, sid, s.shape, focus, s.origin, _img_json(s), _tops_json(s))
+            hdr, rest = raw.split("\n", 1)
+            full_s, alerts_s, lb_s, lr_s = hdr.split(" ")
+            lb, lr = int(lb_s), int(lr_s)
+            btns_s = rest[:lb]
+            root_html = rest[lb : lb + lr]
+            overlay_html = rest[lb + lr :]
+            full = full_s == "1"
+            has_alerts = alerts_s == "1"
+            s.sent_buttons = _json_loads(btns_s)
+            s.sent_shape = s.shape
+            s.had_alerts = has_alerts
+            s.root_full = full
+            version = Input(type="hidden", id="mojoui-v", name="v", value=str(s.shape))
+            page = Main(version, Div(id="mojoui-sizes", hidden=True), I(id="mojoui-part", hidden=True), busy_mark(s), Safe(root_html), id="mojoui-root", cls="full" if full else None, inert=has_alerts, data_sid=sid, data_win=s.win if hasattr(mod, "resize") else None,
+                        data_audio="1" if AUDIO else None,
+                        data_push="1" if PUSH else None,
+                        data_ws="1" if (PUSH and WS_CANVAS) else None,
+                        data_agent="1" if AGENT_SOCKET else None, data_dev="1" if DEV else None)
+            layer = Div(Safe(overlay_html), id="mojoui-overlay")
+            if oob:
+                page.attrs["hx-swap-oob"] = "true"
+                layer.attrs["hx-swap-oob"] = "true"
+            return page, layer
         s.sent_nodes = list(s.nodes)
         s.sent_shape = s.shape
         version = Input(type="hidden", id="mojoui-v", name="v", value=str(s.shape))
@@ -4074,13 +4133,13 @@ def make_app(module_dir):
                     if s.closed:
                         out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"gone": 1}))
                         return out_frames, True
-                    if v != s.shape or not 0 <= n_ < len(s.nodes) or s.nodes[n_]["kind"] != CANVAS:
+                    node = _node_meta(s, n_) if v == s.shape else None
+                    if node is None or node["kind"] != CANVAS:
                         out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"retry": 1}))
                         continue
                     if s.pending and s.pending.get("rebuild"):
                         out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"pending": 1}))
                         continue
-                    node = s.nodes[n_]
                     if not node["msg2"]:
                         if n_ not in stopped_nodes:
                             stopped_nodes.add(n_)
@@ -4095,16 +4154,17 @@ def make_app(module_dir):
                     last = s.frame_time.get(n_)
                     us = int((now - last) * 1e6) if last else 16667
                     s.frame_time[n_] = now
-                    fd = json.loads(mod.frame(s.handle, n_, us))
+                    fd = _json_loads(mod.frame(s.handle, n_, us))
                     s.pending = merge(s.pending, fd)
                     if fd.get("rebuild") or fd.get("patches"):
                         s.invalidate_nodes()
                     note(sid, s)
-                    if s.pending.get("rebuild") or s.nodes[n_]["kind"] != CANVAS:
+                    node = _node_meta(s, n_)
+                    if s.pending.get("rebuild") or node is None or node["kind"] != CANVAS:
                         out_frames.append(canvas_stream.pack_ctrl(v, n_, cid_, {"pending": 1, "retry": 1}))
                         continue
-                    clear = s.nodes[n_]["size"] in (2, 3)
-                    r = json.loads(mod.draw(s.handle, n_, w_, h_, sc_, 1 if still else 0))
+                    clear = node["size"] in (2, 3)
+                    r = _json_loads(mod.draw(s.handle, n_, w_, h_, sc_, 1 if still else 0))
                     s.pending = merge(s.pending, r["diff"])
                     if r["diff"].get("rebuild") or r["diff"].get("patches"):
                         s.invalidate_nodes()
@@ -4321,7 +4381,10 @@ def make_app(module_dir):
                         mod.set_allowed_paths(s.handle, allowed_raw)
                     if hasattr(mod, "open_path"):
                         mod.open_path(s.handle, share_file)
-                    s.nodes = json.loads(mod.view(s.handle))
+                    if mojo_html:
+                        s.invalidate_nodes()
+                    else:
+                        s.nodes = _json_loads(mod.view(s.handle))
             except BaseException:
                 with sessions_lock:
                     made()
@@ -4339,6 +4402,8 @@ def make_app(module_dir):
                     mark = mod.logo(s.handle)
                     if mark:
                         ICONS["app-logo"] = mark
+                        if mojo_html and hasattr(mod, "set_icons"):
+                            mod.set_icons(_json_dumps({"app-logo": mark}))
                 icon = ()
                 if "app-logo" in ICONS:
                     from urllib.parse import quote
@@ -4405,7 +4470,10 @@ def make_app(module_dir):
                             resolved = safe_resolve_under(base, req_open)
                             if resolved is not None and resolved.is_file() and resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
                                 mod.open_path(s.handle, str(resolved))
-                    s.nodes = json.loads(mod.view(s.handle))  # (the first screen as the app has it now: a public Start screen differs)
+                    if mojo_html:
+                        s.invalidate_nodes()
+                    else:
+                        s.nodes = _json_loads(mod.view(s.handle))  # (the first screen as the app has it now: a public Start screen differs)
         except BaseException:
             with sessions_lock:
                 made()
@@ -4436,6 +4504,8 @@ def make_app(module_dir):
                 mark = mod.logo(s.handle)
                 if mark:
                     ICONS["app-logo"] = mark
+                    if mojo_html and hasattr(mod, "set_icons"):
+                        mod.set_icons(_json_dumps({"app-logo": mark}))
             icon = ()
             if "app-logo" in ICONS:  # (the app's mark as the tab's icon)
                 from urllib.parse import quote
@@ -4506,9 +4576,14 @@ def make_app(module_dir):
         if s is None:
             return ""
         with s.lock:
-            if s.closed or v != s.shape or not 0 <= n < len(s.nodes) or s.nodes[n]["kind"] != LAZYLIST:
+            if s.closed or v != s.shape:
+                return Response(status_code=204)
+            m = _node_meta(s, n)
+            if m is None or m["kind"] != LAZYLIST:
                 return Response(status_code=204)  # htmx leaves the list alone on 204
             s.list_top[n] = max(top, 0)
+            if mojo_html:
+                return Safe(mod.render_rows(s.handle, n, sid, s.list_top[n], 0))
             return rows_div(s, n, sid, s.list_top[n])
 
     def restyle(s, out):
@@ -4528,7 +4603,14 @@ def make_app(module_dir):
         if not d.get("partial") or d.get("morph") or v != s.shape:
             return False
         kept = d.get("kept") or []
-        if len(kept) != len(s.nodes) or not kept or kept[0] != 0:
+        if not kept or kept[0] != 0:
+            return False
+        if mojo_html:
+            return mod.can_partial(
+                s.handle, 1 if s.had_alerts else 0, 1 if s.root_full else 0,
+                _json_dumps(kept), _json_dumps(d.get("resync") or []), _json_dumps(d.get("patches") or []),
+            ) == "1"
+        if len(kept) != len(s.nodes):
             return False
         if s.had_alerts or any(node["kind"] in NO_PARTIAL_KINDS for node in s.nodes):
             return False
@@ -4559,15 +4641,37 @@ def make_app(module_dir):
     def build_partial(s, sid, d, n=-1, text="", number=0):
         """Build a compact partial-DOM update dict (caller verified can_partial under s.lock)."""
         prev_v = s.shape
+        next_v = s.shape + 1
+        kept = d["kept"]
+        new_images = {k: s.images[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.images}
+        new_list_top = {k: s.list_top[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.list_top}
+        new_frame_time = {k: s.frame_time[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.frame_time}
+        ren = [[old_k, k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k != k]
+        if mojo_html:
+            imgs_j = _json_dumps({str(k): v for k, v in new_images.items()}) if new_images else "{}"
+            tops_j = _json_dumps({str(k): v for k, v in new_list_top.items()}) if new_list_top else "{}"
+            res = _json_loads(mod.render_partial(
+                s.handle, sid, next_v, s.origin,
+                _json_dumps(kept), _json_dumps(d.get("resync") or []), _json_dumps(d.get("patches") or []),
+                imgs_j, tops_j, n, text, number,
+            ))
+            s.pending = None
+            s.shape = next_v
+            s.images = new_images
+            s.list_top = new_list_top
+            s.frame_time = new_frame_time
+            for idx in res.get("set_images") or ():
+                s.images[idx] = s.images.get(idx, 0) + 1
+            s.sent_buttons = res.get("btns") or []
+            s.sent_shape = s.shape
+            return {"prev": prev_v, "v": s.shape, "ren": ren, "sync": res["sync"], "upd": res["upd"]}
         s.pending = None
-        s.shape += 1
+        s.shape = next_v
+        s.images = new_images
+        s.list_top = new_list_top
+        s.frame_time = new_frame_time
         s.sent_nodes = list(s.nodes)
         s.sent_shape = s.shape
-        kept = d["kept"]
-        s.images = {k: s.images[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.images}
-        s.list_top = {k: s.list_top[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.list_top}
-        s.frame_time = {k: s.frame_time[old_k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k in s.frame_time}
-        ren = [[old_k, k] for k, old_k in enumerate(kept) if old_k >= 0 and old_k != k]
         sync = []
         for j in d.get("resync") or ():
             specs = []
@@ -4625,25 +4729,46 @@ def make_app(module_dir):
         if d["rebuild"]:
             if can_partial(s, d, v):
                 part = build_partial(s, sid, d, n, text, number)
-                mark = I(id="mojoui-part", hidden=True, data_part=json.dumps(part))
+                mark = I(id="mojoui-part", hidden=True, data_part=_json_dumps(part))
                 mark.attrs["hx-swap-oob"] = "true"
                 return restyle(s, mark)
             s.pending = None  # the whole screen goes out: older pending patches name old nodes
             if bg_rebuild:
-                s.bg_snaps[s.sent_shape] = s.sent_nodes
-                while len(s.bg_snaps) > 4:
-                    s.bg_snaps.pop(next(iter(s.bg_snaps)))
+                if mojo_html:
+                    s.bg_btn_snaps[s.sent_shape] = s.sent_buttons
+                    while len(s.bg_btn_snaps) > 4:
+                        s.bg_btn_snaps.pop(next(iter(s.bg_btn_snaps)))
+                else:
+                    s.bg_snaps[s.sent_shape] = s.sent_nodes
+                    while len(s.bg_snaps) > 4:
+                        s.bg_snaps.pop(next(iter(s.bg_snaps)))
             else:
                 s.bg_snaps.clear()
+                s.bg_btn_snaps.clear()
             s.shape += 1
             s.images.clear()
             s.list_top.clear()
-            source = s.nodes[n] if 0 <= n < len(s.nodes) else None
             typing = (FIELD, TEXTAREA)
-            s.focus = n if source and source["kind"] in typing and s.nodes[n]["kind"] == source["kind"] else None
+            source = _node_meta(s, n) if n >= 0 else None
+            s.focus = n if source and source["kind"] in typing else None
             out = root(s, sid, oob=True)
             s.focus = None
             return restyle(s, out)
+        if mojo_html:
+            raw = mod.render_patches(
+                s.handle, sid, s.shape, s.origin,
+                _json_dumps(d["patches"]), _img_json(s), _tops_json(s), n, text, number,
+            )
+            hdr, rest = raw.split("\n", 1)
+            li_s, lb_s = hdr.split(" ")
+            li, lb = int(li_s), int(lb_s)
+            imgs_s = rest[:li]
+            btns_s = rest[li : li + lb]
+            oob_html = rest[li + lb :]
+            for idx in _json_loads(imgs_s):
+                s.images[idx] = s.images.get(idx, 0) + 1
+            s.sent_buttons = _json_loads(btns_s)
+            return restyle(s, Safe(oob_html) if oob_html else "")
         changed = []
         moved = []  # SET_PLACE: the object's div is moved in place (re-rendering it would restart its canvases)
         for p in d["patches"]:
@@ -4745,14 +4870,31 @@ def make_app(module_dir):
             if s.closed:
                 return Main(P("This page expired: reload it.", cls="text caption"), id="mojoui-root", hx_swap_oob="true")
             if route:  # a new hash (a link, Back): it names no control, so it goes to whichever Route the screen has now (an app whose
-                found = [i for i, node in enumerate(json.loads(mod.view(s.handle))) if node["kind"] == ROUTE]  # replies rebuilt the screen meanwhile still hears it)
+                if mojo_html:
+                    r_idx = mod.find_route(s.handle)
+                    if r_idx < 0:
+                        return ""
+                    d = _json_loads(mod.event(s.handle, r_idx, 0, text, 0))
+                    if d.get("ignored"):
+                        return ""
+                    s.invalidate_nodes()
+                    return changes(s, sid, {"rebuild": True} if s.pending else d, r_idx, text, 0)
+                found = [i for i, node in enumerate(_json_loads(mod.view(s.handle))) if node["kind"] == ROUTE]  # replies rebuilt the screen meanwhile still hears it)
                 if not found:
                     return ""
-                d = json.loads(mod.event(s.handle, found[0], 0, text, 0))
+                d = _json_loads(mod.event(s.handle, found[0], 0, text, 0))
                 if d.get("ignored"):
                     return ""
-                s.nodes = json.loads(mod.view(s.handle))
+                s.nodes = _json_loads(mod.view(s.handle))
                 return changes(s, sid, {"rebuild": True} if s.pending else d, found[0], text, 0)
+            def match_rebuilt_button_mojo(old_btns, idx):
+                if old_btns is None:
+                    return -1
+                for entry in old_btns:
+                    if entry[0] == idx:
+                        return mod.find_button(s.handle, entry[1], entry[2], entry[3])
+                return -1
+
             def match_rebuilt_button(old_nodes, idx, cur_nodes):
                 if not 0 <= idx < len(old_nodes) or any(node["kind"] == ALERT for node in cur_nodes):
                     return -1
@@ -4779,24 +4921,40 @@ def make_app(module_dir):
             force_rebuild = False
             had_pending_rebuild = False
             if s.pending and s.pending.get("rebuild"):  # a frame/job changed the screen; this event names old nodes
-                old_nodes = s.sent_nodes if v == s.sent_shape else s.bg_snaps.get(v)
-                n2 = match_rebuilt_button(old_nodes, n, s.nodes) if old_nodes is not None and second == 0 else -1
+                if mojo_html:
+                    old_btns = s.sent_buttons if v == s.sent_shape else s.bg_btn_snaps.get(v)
+                    n2 = match_rebuilt_button_mojo(old_btns, n) if second == 0 else -1
+                else:
+                    old_nodes = s.sent_nodes if v == s.sent_shape else s.bg_snaps.get(v)
+                    n2 = match_rebuilt_button(old_nodes, n, s.nodes) if old_nodes is not None and second == 0 else -1
                 if n2 < 0:
                     return changes(s, sid, s.pending, bg_rebuild=True)  # send the new screen instead of acting on the wrong control
                 n = n2
                 s.bg_snaps.clear()  # single-use even if mod.event ignores this click
+                s.bg_btn_snaps.clear()
                 # Keep s.pending intact until changes_of() runs so an exception in mod.event/mod.view cannot drop the rebuild
                 force_rebuild = True
                 had_pending_rebuild = True
-            elif v != s.shape or not 0 <= n < len(s.nodes):
-                old_nodes = s.bg_snaps.get(v)
-                n2 = match_rebuilt_button(old_nodes, n, s.nodes) if old_nodes is not None and second == 0 else -1
-                if n2 < 0:
-                    return ""  # from an older screen (e.g. a double click on a row that's gone): ignore
-                n = n2
-                s.bg_snaps.clear()  # single-use even if mod.event ignores this click
-                force_rebuild = True
-            source = s.nodes[n]
+                source = _node_meta(s, n)
+                if source is None:
+                    return ""
+            else:
+                source = _node_meta(s, n) if v == s.shape else None
+                if source is None:
+                    if mojo_html:
+                        n2 = match_rebuilt_button_mojo(s.bg_btn_snaps.get(v), n) if second == 0 else -1
+                    else:
+                        old_nodes = s.bg_snaps.get(v)
+                        n2 = match_rebuilt_button(old_nodes, n, s.nodes) if old_nodes is not None and second == 0 else -1
+                    if n2 < 0:
+                        return ""  # from an older screen (e.g. a double click on a row that's gone): ignore
+                    n = n2
+                    s.bg_snaps.clear()  # single-use even if mod.event ignores this click
+                    s.bg_btn_snaps.clear()
+                    force_rebuild = True
+                    source = _node_meta(s, n)
+                    if source is None:
+                        return ""
             s.last_active = time.monotonic()
             s.touched = True
             if (PUBLIC or SERVER) and second != 0 and takes_path(source):  # (a picker's, saver's or drop's path: only the host makes it; any second
@@ -4806,18 +4964,21 @@ def make_app(module_dir):
             if source["kind"] == TOGGLE:
                 number = 1 if on else 0
             if source["kind"] == CANVAS and number == KEY:
-                d = json.loads(mod.key(s.handle, n, text, int(dx)))
+                d = _json_loads(mod.key(s.handle, n, text, int(dx)))
             elif source["kind"] == FIELD and second == 2:  # Escape (on_cancel)
-                d = json.loads(mod.cancel(s.handle, n, text))
+                d = _json_loads(mod.cancel(s.handle, n, text))
             elif source["kind"] in (CANVAS, BOARD):
-                d = json.loads(mod.gesture(s.handle, n, number, x, y, dx, dy, zoom, pressure))
+                d = _json_loads(mod.gesture(s.handle, n, number, x, y, dx, dy, zoom, pressure))
             else:
-                d = json.loads(mod.event(s.handle, n, second, text, number))
+                d = _json_loads(mod.event(s.handle, n, second, text, number))
             if d.get("ignored"):
                 if had_pending_rebuild:
                     return changes(s, sid, {"rebuild": True}, bg_rebuild=False)
                 return ""
-            s.nodes = json.loads(mod.view(s.handle))  # the screen as Mojo now has it
+            if mojo_html:
+                s.invalidate_nodes()
+            else:
+                s.nodes = _json_loads(mod.view(s.handle))  # the screen as Mojo now has it
             if force_rebuild:
                 d = {"rebuild": True}
                 return changes(s, sid, d, n, text, number, v=-1)
@@ -4844,12 +5005,15 @@ def make_app(module_dir):
             found = [i for i, node in enumerate(s.nodes) if node["kind"] == WEBCOMP and node["hint"] == tag and node["value"] == id]
             if not found:
                 return ""
-            d = json.loads(mod.widget_event(s.handle, found[0], name, data))
+            d = _json_loads(mod.widget_event(s.handle, found[0], name, data))
             if d.get("ignored"):
                 return ""
             if s.pending:  # (changes waiting from frames or effects go with it)
                 d, s.pending = merge(s.pending, d), None
-            s.nodes = json.loads(mod.view(s.handle))
+            if mojo_html:
+                s.invalidate_nodes()
+            else:
+                s.nodes = _json_loads(mod.view(s.handle))
             return changes(s, sid, d, found[0])
 
     @app.post("/reply/{sid}")
@@ -4863,12 +5027,15 @@ def make_app(module_dir):
         with s.lock:
             if s.closed:
                 return ""
-            d = json.loads(mod.reply(s.handle, seq, data, error[:500]))
+            d = _json_loads(mod.reply(s.handle, seq, data, error[:500]))
             if d.get("ignored"):
                 return ""
             if s.pending:
                 d, s.pending = merge(s.pending, d), None
-            s.nodes = json.loads(mod.view(s.handle))
+            if mojo_html:
+                s.invalidate_nodes()
+            else:
+                s.nodes = _json_loads(mod.view(s.handle))
             return changes(s, sid, d)
 
     @app.post("/answer/{sid}")
@@ -4890,10 +5057,13 @@ def make_app(module_dir):
                 print(f"LOCATE: {'fix' if number == 1 else 'failed'} {text[:200]}", flush=True)
             else:
                 print(f"{kind.upper()}: {text[:200]}", flush=True)
-            d = json.loads(mod.answer(s.handle, msg, text[:500], 1 if number == 1 else 0))
+            d = _json_loads(mod.answer(s.handle, msg, text[:500], 1 if number == 1 else 0))
             if s.pending:
                 d, s.pending = merge(s.pending, d), None
-            s.nodes = json.loads(mod.view(s.handle))
+            if mojo_html:
+                s.invalidate_nodes()
+            else:
+                s.nodes = _json_loads(mod.view(s.handle))
             return changes(s, sid, d)
 
     @app.post("/jslog/{sid}")
@@ -5100,8 +5270,11 @@ def make_app(module_dir):
             if s.closed:
                 return ""
             s.win = f"{w}x{h}"
-            d = json.loads(mod.resize(s.handle, w, h))  # (not input: a page that resizes itself doesn't keep an idle tab alive)
-            s.nodes = json.loads(mod.view(s.handle))
+            d = _json_loads(mod.resize(s.handle, w, h))  # (not input: a page that resizes itself doesn't keep an idle tab alive)
+            if mojo_html:
+                s.invalidate_nodes()
+            else:
+                s.nodes = _json_loads(mod.view(s.handle))
             return changes(s, sid, d)
 
     @app.post("/appearance/{sid}")
@@ -5112,8 +5285,11 @@ def make_app(module_dir):
         with s.lock:
             if s.closed:
                 return ""
-            d = json.loads(mod.appearance(s.handle, dark))
-            s.nodes = json.loads(mod.view(s.handle))
+            d = _json_loads(mod.appearance(s.handle, dark))
+            if mojo_html:
+                s.invalidate_nodes()
+            else:
+                s.nodes = _json_loads(mod.view(s.handle))
             return changes(s, sid, d)
 
     def file_folder(sid, kind="uploads"):
@@ -5345,26 +5521,28 @@ def make_app(module_dir):
         with sess.lock:
             if sess.closed:
                 return Response(status_code=204, headers={"X-Mojoui-Gone": "1"})
-            if v != sess.shape or not 0 <= n < len(sess.nodes) or sess.nodes[n]["kind"] != CANVAS:
+            cm = _node_meta(sess, n) if v == sess.shape else None
+            if cm is None or cm["kind"] != CANVAS:
                 return Response(status_code=204, headers={"X-Mojoui-Retry": "1"})  # the screen changed under it: the page will catch up
             now = time.perf_counter()
             if sess.pending and sess.pending.get("rebuild"):  # the page must catch up first; don't run the app on
                 return Response(status_code=204, headers={"X-Mojoui-Retry": "1", "X-Mojoui-Pending": "1"})
-            if tick and sess.nodes[n]["msg2"]:
+            if tick and cm["msg2"]:
                 last = sess.frame_time.get(n)
                 us = int((now - last) * 1e6) if last else 16667
                 sess.frame_time[n] = now
-                fd = json.loads(mod.frame(sess.handle, n, us))
+                fd = _json_loads(mod.frame(sess.handle, n, us))
                 sess.pending = merge(sess.pending, fd)
                 if fd.get("rebuild") or fd.get("patches"):  # (the screen's JSON again only when it changed: twice a picture
                     sess.invalidate_nodes()  # was most of a picture's time under Python's lock)
                 note(sid, sess)
-                if sess.pending.get("rebuild") or sess.nodes[n]["kind"] != CANVAS:
+                cm = _node_meta(sess, n)
+                if sess.pending.get("rebuild") or cm is None or cm["kind"] != CANVAS:
                     return Response(status_code=204, headers={"X-Mojoui-Retry": "1", "X-Mojoui-Pending": "1"})
             else:
                 sess.frame_time.pop(n, None)
-            clear = 0 <= n < len(sess.nodes) and sess.nodes[n]["kind"] == CANVAS and sess.nodes[n]["size"] in (2, 3)
-            r = json.loads(mod.draw(sess.handle, n, w, h, scale, still))
+            clear = cm is not None and cm["kind"] == CANVAS and cm["size"] in (2, 3)
+            r = _json_loads(mod.draw(sess.handle, n, w, h, scale, still))
             sess.pending = merge(sess.pending, r["diff"])
             if r["diff"].get("rebuild") or r["diff"].get("patches"):
                 sess.invalidate_nodes()
@@ -5442,7 +5620,9 @@ def make_app(module_dir):
                 if not s.lock.acquire(timeout=0.2):  # (the tab is busy: this canvas waits for the next round, no worker held)
                     continue
                 try:
-                    node = s.nodes[n_] if 0 <= n_ < len(s.nodes) else None
+                    if s.closed:
+                        return out, True
+                    node = _node_meta(s, n_)
                 finally:
                     s.lock.release()
                 if node is None or node["kind"] != CANVAS or not node["msg2"]:  # (it stopped playing: the page pulls its last picture)

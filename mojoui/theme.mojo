@@ -5,8 +5,25 @@
 # platform's own look (Theme.native()).
 
 from std.math import pow
+from std.memory.alloc import alloc, Layout
 from mojoui.canvas import rgba
 from mojoui.text import REGULAR, MEDIUM
+from mojoui.shared import get_shared, cas_shared, at
+
+
+comptime SLOT_THEME_OMXQUA_LIGHT = 265   # mojoui.shared slot: cached default omxqua(False) Theme
+comptime SLOT_THEME_OMXQUA_DARK = 266    # mojoui.shared slot: cached default omxqua(True) Theme
+comptime SLOT_THEME_COUNTER_LIGHT = 267  # mojoui.shared slot: cached default omxqua_counter(False, 0) Theme
+comptime SLOT_THEME_COUNTER_DARK = 268   # mojoui.shared slot: cached default omxqua_counter(True, 0) Theme
+comptime SLOT_THEME_LIQUID_LIGHT = 269   # mojoui.shared slot: cached default liquid(False) Theme
+comptime SLOT_THEME_LIQUID_DARK = 270    # mojoui.shared slot: cached default liquid(True) Theme
+
+comptime THEME_OMXQUA_LIGHT = 0
+comptime THEME_OMXQUA_DARK = 1
+comptime THEME_COUNTER_LIGHT = 2
+comptime THEME_COUNTER_DARK = 3
+comptime THEME_LIQUID_LIGHT = 4
+comptime THEME_LIQUID_DARK = 5
 
 
 def hex_rgba(text: String, fallback: UInt32) -> UInt32:
@@ -445,6 +462,16 @@ struct Look(Copyable, Movable):
         return -1
 
 
+def build_surface_index(look: Look) -> Dict[String, Int]:
+    """O(1) role→first-index lookup table matching Look.surface(role) semantics for native hosts."""
+    var out = Dict[String, Int]()
+    for k in range(len(look.surfaces)):
+        ref r = look.surfaces[k].role
+        if r not in out:
+            out[r] = k
+    return out^
+
+
 def glass(role: String, radius_top: Int, radius_bottom: Int, margin_top: Int, margin_x: Int, margin_bottom: Int, pad: Int) -> Surface:
     """A translucent white panel with a rim, a top highlight and a soft shadow (floating islands)."""
     var shadows: List[Shadow] = [Shadow(1, 0, 0, rgba(255, 255, 255, 230), True), Shadow(0, 0, 1, rgba(255, 255, 255, 191), False),
@@ -550,6 +577,58 @@ struct ThemeCache(Movable):
             if self.keys[i] == key:
                 return self.themes[i].copy()
         return self.themes[0].copy() if len(self.themes) > 0 else Theme.native()
+
+
+def theme_cache_get(which: Int) -> Int:
+    """Address of a process-wide cached default Theme (0 if not built yet)."""
+    if which == THEME_OMXQUA_LIGHT:
+        return get_shared(SLOT_THEME_OMXQUA_LIGHT)
+    if which == THEME_OMXQUA_DARK:
+        return get_shared(SLOT_THEME_OMXQUA_DARK)
+    if which == THEME_COUNTER_LIGHT:
+        return get_shared(SLOT_THEME_COUNTER_LIGHT)
+    if which == THEME_COUNTER_DARK:
+        return get_shared(SLOT_THEME_COUNTER_DARK)
+    if which == THEME_LIQUID_LIGHT:
+        return get_shared(SLOT_THEME_LIQUID_LIGHT)
+    if which == THEME_LIQUID_DARK:
+        return get_shared(SLOT_THEME_LIQUID_DARK)
+    return 0
+
+
+def theme_cache_copy(addr: Int) -> Theme:
+    """Returns a copy of the cached Theme at `addr` (from theme_cache_get)."""
+    return at[Theme](addr)[].copy()
+
+
+def theme_cache_put(which: Int, var theme: Theme) -> Theme:
+    """Publishes `theme` into its process-wide slot via CAS (freeing the loser on race) and returns a copy."""
+    if which < 0 or which > THEME_LIQUID_DARK:
+        return theme^
+    var p = alloc(Layout[Theme].single()).unsafe_leak()
+    p.unsafe_write(theme^)
+    var addr = Int(p)
+    var won = False
+    if which == THEME_OMXQUA_LIGHT:
+        won = cas_shared(SLOT_THEME_OMXQUA_LIGHT, 0, addr)
+    elif which == THEME_OMXQUA_DARK:
+        won = cas_shared(SLOT_THEME_OMXQUA_DARK, 0, addr)
+    elif which == THEME_COUNTER_LIGHT:
+        won = cas_shared(SLOT_THEME_COUNTER_LIGHT, 0, addr)
+    elif which == THEME_COUNTER_DARK:
+        won = cas_shared(SLOT_THEME_COUNTER_DARK, 0, addr)
+    elif which == THEME_LIQUID_LIGHT:
+        won = cas_shared(SLOT_THEME_LIQUID_LIGHT, 0, addr)
+    elif which == THEME_LIQUID_DARK:
+        won = cas_shared(SLOT_THEME_LIQUID_DARK, 0, addr)
+    if won:
+        return at[Theme](addr)[].copy()
+    var mine = p.unsafe_take_pointee()
+    p.unsafe_free()
+    var existing = theme_cache_get(which)
+    if existing != 0:
+        return at[Theme](existing)[].copy()
+    return mine^
 
 
 def palette_css(p: Palette) -> String:

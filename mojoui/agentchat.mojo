@@ -25,9 +25,10 @@
 # sends and when a run ends; new_thread(), open_thread(id), delete_thread(id), rename_thread(id, title) for the app.
 
 from mojoui.view import (
-    View, Text, Button, TextField, VStack, HStack, Card, Spacer, Scroll, Divider, Icon, Overlay,
-    CAPTION, HEADLINE, TITLE, BODY, PLAIN, PROMINENT, SUBTLE, ICON_ONLY, ICON_ON, START, END, CENTER, STRETCH,
+    View, Node, Text, Button, TextField, VStack, HStack, Card, Spacer, Scroll, Divider, Icon, Overlay,
+    VSTACK, CAPTION, HEADLINE, TITLE, BODY, PLAIN, PROMINENT, SUBTLE, ICON_ONLY, ICON_ON, START, END, CENTER, STRETCH,
     SPACE_XS, SPACE_S, SPACE_M, SPACE_L, TONE_NONE, TONE_GOOD, TONE_WARN, TONE_ACCENT, TONE_STRONG, CARD_WARN, NO_MSG,
+    _container_take, _scroll_take,
 )
 from mojoui.overlays import Clipboard
 from mojoui.markdown import Markdown
@@ -166,6 +167,29 @@ def status_of(call: ToolCall, answered: Bool) -> String:
     return "complete" if answered else "executing"
 
 
+def _content_hash(s: String) -> UInt64:
+    """FNV-1a 64-bit digest of message text so cached Markdown/CodeBlock Views never go stale."""
+    var h: UInt64 = 14695981039346656037
+    var b = s.as_bytes()
+    for i in range(len(b)):
+        h = (h ^ UInt64(b[i])) * 1099511628211
+    return h
+
+
+@fieldwise_init
+struct _CachedMsg(Copyable, Movable):
+    """Rendered Markdown/CodeBlock views cached per finalized message index."""
+    var id: String
+    var role: String
+    var nbytes: Int
+    var digest: UInt64
+    var views: List[View]
+
+    @staticmethod
+    def empty() -> _CachedMsg:
+        return _CachedMsg("", "", -1, 0, List[View]())
+
+
 struct AgentChat[H: Hub = NoData](Movable):
     var http: Http
     var agent: Agent
@@ -209,6 +233,7 @@ struct AgentChat[H: Hub = NoData](Movable):
     var store_error: String  # what went wrong last with the threads file ("" nothing)
     var stamp: Int  # unix ms of this chat's last save
     var renamed: Dict[String, String]  # names rename_thread gave in this run (id → name): every later save carries it
+    var _msg_cache: List[_CachedMsg]  # cached Markdown/CodeBlock views for finalized messages (skips Markdown re-parsing while streaming)
 
     def __init__(out self, url: String, base: Int = 20_000, canvas_base: Int = 2000, layout: Int = CHAT_PANEL,
                  title: String = "Assistant", welcome: String = "Ask me anything.", show_url: Bool = False, offer_ui: Bool = True):
@@ -254,6 +279,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.store_error = ""
         self.stamp = 0
         self.renamed = Dict[String, String]()
+        self._msg_cache = List[_CachedMsg]()
         if offer_ui:  # (an app that describes the tool its own way offers it itself: RENDER_UI_ABOUT, mojoui.genui.schema())
             self.agent.offer(Tool("render_ui", RENDER_UI_ABOUT, schema()))
 
@@ -393,6 +419,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.screens.reset()
         self.action = event_json
         self.run()
+        self.sync_msg_cache()
         self.save()  # (as send(): the person's action is kept even if the app closes mid-run, review round 1)
 
     # ---- threads (goal 106 M4) ----
@@ -442,6 +469,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.again = False
         self.action = ""
         self.threads_open = False
+        self._msg_cache = List[_CachedMsg]()
         self.version += 1
         self.screen_version += 1
 
@@ -464,6 +492,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.seq = t.seq
         _ = self.screens.restore(self.agent)
         _ = self.a2ui.restore(t.surfaces)
+        self.sync_msg_cache()
         return True
 
     def new_thread(mut self) -> Bool:
@@ -716,6 +745,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         self.agent_suggestions = List[String]()
         self.draft = ""
         self.run()
+        self.sync_msg_cache()
         self.save()  # (what was said is kept even if the app closes mid-run)
 
     def ask(mut self, value_json: String):
@@ -766,6 +796,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             _ = self.agent.messages.pop()
         self.screens.reset()
         self.run()
+        self.sync_msg_cache()
         self.save()  # (the shortened thread is kept even if the app closes mid-run, as send(): review round 2)
 
     def retry(mut self):
@@ -794,6 +825,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             if self.agent.running:
                 self.agent.stop(self.http)
                 self.stopped = True
+                self.sync_msg_cache()
         elif k == C_RETRY:
             self.retry()
         elif k == C_REGENERATE:
@@ -896,6 +928,7 @@ struct AgentChat[H: Hub = NoData](Movable):
                     self.again = False
                     self.run()
                 self.save()
+            self.sync_msg_cache()
         elif self.screens.owns(e.message):
             self.version += 1
             self.screen_version += 1
@@ -918,12 +951,10 @@ struct AgentChat[H: Hub = NoData](Movable):
     def errored(self) -> Bool:
         return not self.agent.running and self.agent.ended.startswith("error") and not self.stopped
 
-    def reply_view(self, i: Int, last: Bool) -> View:
-        """An assistant message: its words (Markdown, code with Copy), its tool calls, its screens, its actions."""
-        ref m = self.agent.messages[i]
+    def _build_reply_parts(self, i: Int, content: String) -> List[View]:
         var parts = List[View]()
         var block = 0
-        for ref s in segments(m.content):
+        for ref s in segments(content):
             if s.code:
                 var head = List[View]()
                 if s.language.byte_length() > 0:
@@ -933,6 +964,51 @@ struct AgentChat[H: Hub = NoData](Movable):
                 block += 1
             else:
                 parts.append(Markdown(s.text, tag="markdown", tables=True))
+        return parts^
+
+    def sync_msg_cache(mut self):
+        """Caches rendered Markdown/CodeBlock views for finalized assistant and reasoning messages so streaming only parses the active turn."""
+        var n = len(self.agent.messages)
+        while len(self._msg_cache) > n:
+            _ = self._msg_cache.pop()
+        while len(self._msg_cache) < n:
+            self._msg_cache.append(_CachedMsg.empty())
+        for i in range(n):
+            ref m = self.agent.messages[i]
+            if m.content.byte_length() == 0:
+                continue
+            if m.role == "assistant":
+                if self.agent.running and i == n - 1:
+                    continue
+                var nbytes = m.content.byte_length()
+                var h = _content_hash(m.content)
+                ref cur = self._msg_cache[i]
+                if cur.role == "assistant" and cur.id == m.id and cur.nbytes == nbytes and cur.digest == h:
+                    continue
+                self._msg_cache[i] = _CachedMsg(m.id, "assistant", nbytes, h, self._build_reply_parts(i, m.content))
+            elif m.role == "reasoning":
+                if self.agent.running and self.agent.reasoning_open == m.id:
+                    continue
+                var nbytes = m.content.byte_length()
+                var h = _content_hash(m.content)
+                ref cur = self._msg_cache[i]
+                if cur.role == "reasoning" and cur.id == m.id and cur.nbytes == nbytes and cur.digest == h:
+                    continue
+                var body: List[View] = [Markdown(m.content, tag="markdown")]
+                self._msg_cache[i] = _CachedMsg(m.id, "reasoning", nbytes, h, body^)
+
+    def reply_view(self, i: Int, last: Bool) -> View:
+        """An assistant message: its words (Markdown, code with Copy), its tool calls, its screens, its actions."""
+        ref m = self.agent.messages[i]
+        var parts: List[View]
+        if i < len(self._msg_cache):
+            ref c = self._msg_cache[i]
+            if c.role == "assistant" and c.id == m.id and c.nbytes == m.content.byte_length() and c.digest == _content_hash(m.content):
+                parts = c.views.copy()
+            else:
+                parts = self._build_reply_parts(i, m.content)
+        else:
+            parts = self._build_reply_parts(i, m.content)
         var tools = List[View]()
         var plain = List[ToolCall]()  # (the agent's own tools: three or more fold into one card)
         for ref c in m.calls:
@@ -962,7 +1038,7 @@ struct AgentChat[H: Hub = NoData](Movable):
             if last:
                 acts.append(Button("Regenerate", self.base + C_REGENERATE, style=SUBTLE, icon="refresh-cw"))
             parts.append(HStack(acts^, spacing=SPACE_XS).align(CENTER))
-        return VStack(parts^, spacing=SPACE_S).align(START).fill().tag("chat-reply")
+        return _container_take(Node(VSTACK, spacing=SPACE_S), parts^).align(START).fill().tag("chat-reply")
 
     def result_of(self, call_id: String) -> String:
         for ref m in self.agent.messages:
@@ -1071,7 +1147,15 @@ struct AgentChat[H: Hub = NoData](Movable):
         for ref id in self.unfolded:
             if id == m.id:
                 open = True
-        var body: List[View] = [Markdown(m.content, tag="markdown")]
+        var body: List[View]
+        if i < len(self._msg_cache):
+            ref c = self._msg_cache[i]
+            if c.role == "reasoning" and c.id == m.id and c.nbytes == m.content.byte_length() and c.digest == _content_hash(m.content):
+                body = c.views.copy()
+            else:
+                body = [Markdown(m.content, tag="markdown")]
+        else:
+            body = [Markdown(m.content, tag="markdown")]
         return Disclosure("Thought", open, self.base + C_THOUGHT + i if i < 1000 else NO_MSG, body^)
 
     def user_view(self, text: String) -> View:
@@ -1186,13 +1270,13 @@ struct AgentChat[H: Hub = NoData](Movable):
             var items = self.conversation()
             if not self.agent.running and not self.errored():
                 items.append(self.chips())
-            parts.append(Scroll(VStack(items^, spacing=SPACE_L).align(START).fill().tag("chat-transcript"), height=0, pinned=True).fill().grow())
+            parts.append(_scroll_take(_container_take(Node(VSTACK, spacing=SPACE_L), items^).align(START).fill().tag("chat-transcript"), height=0, pinned=True).fill().grow())
         parts.append(self.composer())
         if self.show_url:  # (a developer's chat: how the stream is going)
             var status = ("thinking… " + self.agent.step) if self.agent.running else ("ready" if self.agent.ended == "open" or self.agent.ended == "finished" else self.agent.ended)
             parts.append(Text("streamed: " + String(self.pieces) + " pieces · " + status, style=CAPTION).tag("chat-status"))
         parts.append(Clipboard(self.copy_text, self.copies))
-        return VStack(parts^, spacing=SPACE_M).align(STRETCH).fill().grow().tag("chat")
+        return _container_take(Node(VSTACK, spacing=SPACE_M), parts^).align(STRETCH).fill().grow().tag("chat")
 
     def view(self) -> View:
         """The chat as its layout says: a panel that fills, a sidebar column, or a popup over `content` (see over())."""

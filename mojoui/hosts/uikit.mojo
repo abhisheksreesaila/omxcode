@@ -22,7 +22,7 @@ from mojoui.view import (
 )
 from mojoui.menus import CHECKED, DISABLED, DANGER
 from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
-from mojoui.theme import Palette, Theme, mix, Look
+from mojoui.theme import Palette, Theme, mix, Look, build_surface_index
 from mojoui.a11y import explicit_name
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_PLACE
 from mojoui.png import encode_png
@@ -191,6 +191,7 @@ struct UIKitHost[A: App](Movable):
     var later_texts: List[String]
     var later_numbers: List[Int]
     var look: Look  # (goal 90) the theme's type scale and surfaces: a tagged view paints its role, as GTK, the web and the Mac do
+    var look_roles: Dict[String, Int]
     var parents: List[Int]  # each node's parent (-1: the root): the type a label inherits from a role around it
     var rounds: List[Tuple[Int, Int]]  # (view, its role's corner radius): clamped to half the laid-out size (a pill's 999)
     var made: Int  # (goal 92) an NSMutableArray holding the views this screen's build made (+1 each, from new/alloc): it lets them go on
@@ -252,6 +253,7 @@ struct UIKitHost[A: App](Movable):
         self.later_texts = List[String]()
         self.later_numbers = List[Int]()
         self.look = theme.look.copy()
+        self.look_roles = build_surface_index(self.look)
         self.parents = List[Int]()
         self.rounds = List[Tuple[Int, Int]]()
         self.made = 0
@@ -430,7 +432,7 @@ struct UIKitHost[A: App](Movable):
         if not self.skinned or i < 0 or i >= len(self.rt.shown.nodes):
             return -1
         ref n = self.rt.shown.nodes[i]
-        return self.look.surface(n.name) if n.name != "" else -1
+        return self.look_roles.get(n.name, -1) if n.name != "" else -1
 
     def boxed(self, k: Int) -> Bool:
         """A role that draws a box (a fill, corners, a ring or a shadow, padding, a hairline), not only words."""
@@ -1047,7 +1049,7 @@ struct UIKitHost[A: App](Movable):
                 _ = msg(w, "setLayoutMargins:", Float64(node.pad_v), Float64(node.pad_h), Float64(node.pad_v), Float64(node.pad_h))
                 _ = msg(w, "setLayoutMarginsRelativeArrangement:", 1)
             var own = self.role(i)
-            var card_role = self.look.surface("card") if self.skinned and vertical and node.style == CARD else -1
+            var card_role = self.look_roles.get("card", -1) if self.skinned and vertical and node.style == CARD else -1
             if own >= 0 and self.boxed(own):  # (goal 90: a tagged stack paints its role: a card, a pass, a pill's box)
                 self.paint_role(w, own, node.pad_v == 0 and node.pad_h == 0)
             elif card_role >= 0:  # a Card() as the theme's card (Card pads itself)
@@ -1202,6 +1204,7 @@ struct UIKitHost[A: App](Movable):
             self.pal = theme.palette.copy()
             self.skinned = theme.paint_native
             self.look = theme.look.copy()
+            self.look_roles = build_surface_index(self.look)
         self.parents = List[Int](length=len(self.rt.shown.nodes), fill=-1)
         for k in range(len(self.rt.shown.nodes)):
             for c in self.rt.shown.nodes[k].children:

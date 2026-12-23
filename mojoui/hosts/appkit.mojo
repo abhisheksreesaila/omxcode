@@ -33,7 +33,7 @@ from mojoui.view import (
 from mojoui.menus import CHECKED, DISABLED, DANGER
 from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
 from mojoui.theme import BUTTON_ICON, Palette, Theme, mix
-from mojoui.theme import Look
+from mojoui.theme import Look, build_surface_index
 from mojoui.look import text_only
 from mojoui.linebreak import css_breaks, label_words, plain_words, WJ
 from mojoui.paragraph import Run, runs_of, link_href
@@ -407,6 +407,7 @@ struct AppKitHost[A: App](Movable):
     var pal: Palette
     var skinned: Bool
     var look: Look  # the theme's type, control sizes and surfaces (mojoui/look.mojo): what GTK and the web write their rules from
+    var look_roles: Dict[String, Int]  # O(1) role→surface index for self.look
     var popover: Int  # the NSPopover showing (a Popover node, or a context menu's items), and its node
     var popover_node: Int
     var sheet: Int  # the sheet window showing (a Dialog node), and its node
@@ -543,6 +544,7 @@ struct AppKitHost[A: App](Movable):
         self.pal = theme.palette.copy()
         self.skinned = theme.paint_native
         self.look = theme.look.copy()
+        self.look_roles = build_surface_index(self.look)
         self.popover = 0
         self.popover_node = -1
         self.sheet = 0
@@ -608,6 +610,9 @@ struct AppKitHost[A: App](Movable):
         self.rebuilds = 0
         self.resized_in_place = 0
         self.sized = List[Tuple[Int, Int, Int, Int]]()
+
+    def surface_at(self, role: String) -> Int:
+        return self.look_roles.get(role, -1) if role != "" else -1
 
     def tag(self, self_addr: Int, i: Int) -> Int:
         """Node i's views' tag: the host and the node's id (node_of turns it back into the node it is now)."""
@@ -826,7 +831,7 @@ struct AppKitHost[A: App](Movable):
             w = msg(cls("NSTextField"), "wrappingLabelWithString:", ns_string(""))
             _ = msg(w, "setAttributedStringValue:", self.paragraph_string(i))
             _ = msg(w, "setTag:", self.tag(self_addr, i))
-            var role = self.look.surface(node.name) if node.name != "" else -1
+            var role = self.surface_at(node.name) if node.name != "" else -1
             if role >= 0 and self.look.surfaces[role].max_chars > 0:  # the role's measure: that many "0"s of its font (CSS's ch)
                 var most = self.measure_of(role)  # (the paragraph's own font, as CSS's ch: its first run's could be inline code, D-522)
                 _ = msg(msg(msg(w, "widthAnchor"), "constraintLessThanOrEqualToConstant:", most), "setActive:", 1)
@@ -925,7 +930,7 @@ struct AppKitHost[A: App](Movable):
             var p = self.parents[i] if i < len(self.parents) else -1
             if node.w > 0 or (p >= 0 and self.rt.shown.nodes[p].kind == VSTACK and self.rt.shown.nodes[p].align_items == START):
                 _ = msg(w, "setAlignment:", 0)  # a leading column's lines (or a table's cell) read from the leading edge, as on GTK
-            var own = self.look.surface(node.name) if node.name != "" else -1
+            var own = self.surface_at(node.name) if node.name != "" else -1
             if own >= 0 and self.look.surfaces[own].one_line:  # the look's one-line words: cut with an ellipsis where they don't fit
                 cut_with_ellipsis(w)
                 _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(490), 0)
@@ -972,7 +977,7 @@ struct AppKitHost[A: App](Movable):
                 self.draw_button(w, node.style, node.text, i)
             elif token:  # a sentence's word: the chart's colour, underlined, the sentence's type (its line's look), no fill
                 _ = msg(w, "setBordered:", 0)
-                var k = self.look.surface("sentence-line")
+                var k = self.surface_at("sentence-line")
                 var size = self.look.surfaces[k].font_size if k >= 0 and self.look.surfaces[k].font_size > 0 else self.look.type.headline
                 var weight = self.look.surfaces[k].font_weight if k >= 0 else 600
                 var attrs = new("NSMutableDictionary")
@@ -1026,7 +1031,7 @@ struct AppKitHost[A: App](Movable):
             # a button keeps its title whole: at the default 750 a row of them lost to a column's width at the same
             # priority, squeezing one to 11 pt (maccheck's Controls page, GitHub's Mac and the owner's, 2026-10-23)
             _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(760), 0)
-            if drawn and node.name != "" and self.look.surface(node.name) >= 0:  # (a role's button is its words and padding wide,
+            if drawn and node.name != "" and self.surface_at(node.name) >= 0:  # (a role's button is its words and padding wide,
                 # as CSS measures it: draw_button's required minimum keeps its title whole, and NSButton's own title inset
                 # no longer widens it past the width it prefers: a name link 88 for 83, a link 80 for 75, D-536)
                 _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(470), 0)
@@ -1057,8 +1062,8 @@ struct AppKitHost[A: App](Movable):
             if self.skinned:  # (ticked in the theme's accent, as GTK's check:checked)
                 _ = msg(w, "setBezelColor:", self.accent())
                 _ = msg(w, "setContentTintColor:", self.accent())
-            if self.skinned and node.text == "" and self.look.surface("tick-box") >= 0:  # a tick box with no words: the look's (D-510)
-                self.draw_tick(w, self.look.surface("tick-box"), node.value != 0)
+            if self.skinned and node.text == "" and self.surface_at("tick-box") >= 0:  # a tick box with no words: the look's (D-510)
+                self.draw_tick(w, self.surface_at("tick-box"), node.value != 0)
         elif node.kind == DROPDOWN:
             w = msg(
                 msg(cls("NSPopUpButton"), "alloc"),
@@ -1252,7 +1257,7 @@ struct AppKitHost[A: App](Movable):
             for k in range(len(node.children)):
                 var c = node.children[k]
                 var cn = self.rt.shown.nodes[c].copy()  # (copy: building the child mutates self)
-                var look_at = self.look.surface(cn.name) if cn.name != "" else -1
+                var look_at = self.surface_at(cn.name) if cn.name != "" else -1
                 var boxed = look_at >= 0 and self.look.surfaces[look_at].pad_top >= 0
                 self.boxed = c if boxed else -1
                 var child = self.build(c, self_addr)
@@ -1401,7 +1406,7 @@ struct AppKitHost[A: App](Movable):
                 var num = col < node.hint.byte_length() and String(node.hint[byte=col]) == "R"
                 var ck = self.rt.shown.nodes[c].kind
                 if ck == TOGGLE and self.rt.shown.nodes[c].text == "" and self.skinned:  # (a table's tick box: the table's size, D-510)
-                    var tk = self.look.surface("tick-box-table-compact" if node.style == 2 else "tick-box-table")
+                    var tk = self.surface_at("tick-box-table-compact" if node.style == 2 else "tick-box-table")
                     if tk >= 0 and self.widgets[c] != 0:
                         self.draw_tick(self.widgets[c], tk, self.rt.shown.nodes[c].value != 0)
                 var cell = new("NSStackView")
@@ -1420,9 +1425,9 @@ struct AppKitHost[A: App](Movable):
                 if not keeps:
                     hug(child, Float32(1), False)
                 var role = String("table-head") if r == 0 else String("table-cell")
-                var sk = self.look.surface(role)
-                if r > 0 and r - 1 < node.text.byte_length() and String(node.text[byte = r - 1]) == "1" and self.look.surface("table-selected") >= 0:
-                    sk = self.look.surface("table-selected")
+                var sk = self.surface_at(role)
+                if r > 0 and r - 1 < node.text.byte_length() and String(node.text[byte = r - 1]) == "1" and self.surface_at("table-selected") >= 0:
+                    sk = self.surface_at("table-selected")
                 # a dense table's cells wear the dense roles over it, as the web's: their padding and rules (on a phone the
                 # compact ones; a snug column's cells table-dense-snug); their words on one line, cut, but in a column that
                 # wraps ("W") (D-493)
@@ -1433,9 +1438,9 @@ struct AppKitHost[A: App](Movable):
                     var compact = node.style == 2
                     var snug = r > 0 and not lim.startswith("T") and lim.endswith("S")
                     var name = ("table-dense-compact-" if compact else "table-dense-") + ("head" if r == 0 else ("snug" if snug else "cell"))
-                    over = self.look.surface(name)
+                    over = self.surface_at(name)
                     if over < 0:
-                        over = self.look.surface("table-dense-head" if r == 0 else ("table-dense-snug" if snug else "table-dense-cell"))
+                        over = self.surface_at("table-dense-head" if r == 0 else ("table-dense-snug" if snug else "table-dense-cell"))
                     if lim != "W":
                         self.one_line_words(c)
                 if sk >= 0:
@@ -1444,7 +1449,7 @@ struct AppKitHost[A: App](Movable):
                     _ = msg(cell, "setEdgeInsets:", Float64(9), Float64(16), Float64(9), Float64(16))
                 if ck == TEXT and (msg(child, "isKindOfClass:", cls("NSTextField")) & 0xFF) != 0:
                     if self.rt.shown.nodes[c].name == "":  # (its words in the role's type: the head's caps, a figure's mono)
-                        var tk = self.look.surface("table-num") if num and r > 0 and self.look.surface("table-num") >= 0 else self.look.surface(role)
+                        var tk = self.surface_at("table-num") if num and r > 0 and self.surface_at("table-num") >= 0 else self.surface_at(role)
                         if tk >= 0:
                             self.restyle_label(child, self.label_text(c, self.rt.shown.nodes[c].text), tk)
                     _ = msg(child, "setAlignment:", 2 if num else 0)  # NSTextAlignmentRight / Left
@@ -1480,7 +1485,7 @@ struct AppKitHost[A: App](Movable):
                 var full = msg(msg(content, "widthAnchor"), "constraintEqualToAnchor:", msg(doc, "widthAnchor"))
                 _ = msg(full, "setPriority:", Float32(494))  # (up to its widest: its own max-width is required)
                 _ = msg(full, "setActive:", 1)
-            var own = self.look.surface(node.name) if node.name != "" else -1
+            var own = self.surface_at(node.name) if node.name != "" else -1
             if doc == content and own >= 0 and self.look.surfaces[own].pad_top >= 0:  # its role's padding inside what scrolls,
                 ref sf = self.look.surfaces[own]  # as the web's padding on a scrolling element (the notebook's aside, D-528)
                 doc = new("NSView")
@@ -1536,7 +1541,7 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(msg(w, "layer"), "setCornerRadius:", Float64(6 if self.skinned else 10))
                 # (a Card pads 16 unless the app says otherwise: Card.padding(0) has no insets, as GTK's .card, and its stretched
                 # views span it; its old 12 | 14 here left them 28 pt wider than its inside, D-10705, D-10730)
-            var look_at = self.look.surface(node.name) if node.name != "" and i != self.boxed else -1  # (a boxed Board child: its box wears it)
+            var look_at = self.surface_at(node.name) if node.name != "" and i != self.boxed else -1  # (a boxed Board child: its box wears it)
             var insets = self.stack_insets(i, look_at)
             if look_at >= 0:  # a framework role the theme's look shapes (the toolbar's island, the inspector's panel)
                 var own_pad = node.pad_v == 0 and node.pad_h == 0
@@ -1564,7 +1569,7 @@ struct AppKitHost[A: App](Movable):
         var row = 0
         var fitted = node.style == 1
         var col_gap = node.spacing
-        var gk = self.look.surface(node.name) if node.name != "" else -1
+        var gk = self.surface_at(node.name) if node.name != "" else -1
         if gk >= 0 and self.look.surfaces[gk].column_gap >= 0:  # (a role's column gap, the web's column-gap: D-495)
             col_gap = self.look.surfaces[gk].column_gap
         var firsts = List[Int]()  # (fitted: the first row's holders, one per column)
@@ -1719,7 +1724,7 @@ struct AppKitHost[A: App](Movable):
             var child = self.outers[c] if again else self.build(c, self_addr)
             again_at.append(again)
             built.append(child if self.rt.shown.nodes[c].kind != SPACER else 0)
-            var end_role = self.look.surface(self.rt.shown.nodes[c].name) if self.rt.shown.nodes[c].name != "" else -1
+            var end_role = self.surface_at(self.rt.shown.nodes[c].name) if self.rt.shown.nodes[c].name != "" else -1
             if not vertical and not grows and not spacers and end_role >= 0 and self.look.surfaces[end_role].ends_row:
                 # (the room before it: the web's margin-left auto, GTK's hexpand + END, D-529)
                 ended = True
@@ -1893,7 +1898,7 @@ struct AppKitHost[A: App](Movable):
             grows = grows or cn.grows or (not vertical and cn.kind == TABLE)
             spacers = spacers or cn.kind == SPACER
             all_grow = all_grow and cn.grows and cn.w == 0
-            var end_role = self.look.surface(cn.name) if cn.name != "" else -1
+            var end_role = self.surface_at(cn.name) if cn.name != "" else -1
             ended = ended or (not vertical and end_role >= 0 and self.look.surfaces[end_role].ends_row)
             centred = centred or cn.max_w != 0
         return (grows, spacers, all_grow, ended, centred and node.align_items == STRETCH)
@@ -2117,7 +2122,7 @@ struct AppKitHost[A: App](Movable):
         var high = c.control_h
         var size = c.button_font if c.button_font > 0 else self.look.type.body
         var family = self.look.type.family
-        var k = self.look.surface(self.rt.shown.nodes[i].name) if i >= 0 and self.rt.shown.nodes[i].name != "" else -1
+        var k = self.surface_at(self.rt.shown.nodes[i].name) if i >= 0 and self.rt.shown.nodes[i].name != "" else -1
         if k < 0 and i >= 0 and style != SUBTLE and style != PROMINENT and style != DESTRUCTIVE:
             k = self.on_role(i)  # (a strip's highlighted button: its "<strip>-button-on" role, as GTK's `.mui-tag-<strip> button:not(.flat)`)
         if k >= 0:
@@ -2211,7 +2216,7 @@ struct AppKitHost[A: App](Movable):
 
     def box_inset(self, i: Int, name: String) -> Tuple[Int, Int]:
         """What a Board object's role box takes from its content's size: the role's padding, across and down."""
-        var k = self.look.surface(name)
+        var k = self.surface_at(name)
         if k < 0 or self.look.surfaces[k].pad_top < 0:
             return (0, 0)
         return (2 * self.look.surfaces[k].pad_x, self.look.surfaces[k].pad_top + self.look.surfaces[k].pad_bottom)
@@ -2296,7 +2301,7 @@ struct AppKitHost[A: App](Movable):
         while p >= 0:
             ref n = self.rt.shown.nodes[p]
             if n.name != "":
-                var k = self.look.surface(n.name)
+                var k = self.surface_at(n.name)
                 if k >= 0:
                     ref sf = self.look.surfaces[k]
                     if (field == 0 and sf.font_size > 0) or (field == 1 and sf.line_height != 0) or (field == 2 and sf.font != "") or (field == 3 and sf.ink != 0):
@@ -2311,7 +2316,7 @@ struct AppKitHost[A: App](Movable):
         var p = self.parents[i] if i < len(self.parents) else -1
         while p >= 0:
             if self.rt.shown.nodes[p].name != "":
-                return self.look.surface(self.rt.shown.nodes[p].name + "-button-on")  # (not "-on": list-row-on, tab-on… are rows' own roles)
+                return self.surface_at(self.rt.shown.nodes[p].name + "-button-on")  # (not "-on": list-row-on, tab-on… are rows' own roles)
             p = self.parents[p] if p < len(self.parents) else -1
         return -1
 
@@ -2320,7 +2325,7 @@ struct AppKitHost[A: App](Movable):
         with a size, a table's cells their head's or cell's (a label tagged mono in a table cell was the body's 14 pt for
         the cell's 12.88, 2 pt taller and wider; a name link 90 wide for 83, D-516). 0: none."""
         if self.rt.shown.nodes[i].name != "":
-            var own = self.look.surface(self.rt.shown.nodes[i].name)
+            var own = self.surface_at(self.rt.shown.nodes[i].name)
             if own >= 0 and self.look.surfaces[own].font_size > 0:
                 return self.look.surfaces[own].font_size
         var c = i
@@ -2332,11 +2337,11 @@ struct AppKitHost[A: App](Movable):
                 for q in range(len(n.children)):
                     if n.children[q] == c:
                         row = q // max(n.value, 1)
-                var k = self.look.surface("table-head" if row == 0 else "table-cell")
+                var k = self.surface_at("table-head" if row == 0 else "table-cell")
                 if k >= 0 and self.look.surfaces[k].font_size > 0:
                     return self.look.surfaces[k].font_size
             elif n.name != "":
-                var k = self.look.surface(n.name)
+                var k = self.surface_at(n.name)
                 if k >= 0 and self.look.surfaces[k].font_size > 0:
                     return self.look.surfaces[k].font_size
             c = p
@@ -2347,7 +2352,7 @@ struct AppKitHost[A: App](Movable):
         """The surface whose text a label at node i wears (its own role, else the nearest tagged stack above it with a font,
         size or ink), -1 if none."""
         if self.rt.shown.nodes[i].name != "":
-            var own = self.look.surface(self.rt.shown.nodes[i].name)
+            var own = self.surface_at(self.rt.shown.nodes[i].name)
             if own >= 0 and (self.look.surfaces[own].font != "" or self.look.surfaces[own].font_size > 0 or self.look.surfaces[own].ink != 0
                              or self.look.surfaces[own].font_weight > 0):
                 return own
@@ -2355,7 +2360,7 @@ struct AppKitHost[A: App](Movable):
         while p >= 0:
             ref n = self.rt.shown.nodes[p]
             if n.name != "":
-                var k = self.look.surface(n.name)
+                var k = self.surface_at(n.name)
                 if k >= 0 and (self.look.surfaces[k].font != "" or self.look.surfaces[k].font_size > 0 or self.look.surfaces[k].ink != 0
                                or self.look.surfaces[k].font_weight > 0):
                     return k
@@ -2378,7 +2383,7 @@ struct AppKitHost[A: App](Movable):
             outer = new("NSStackView")
             _ = msg(outer, "setEdgeInsets:", Float64(node.pad_v), Float64(node.pad_h), Float64(node.pad_v), Float64(node.pad_h))
             _ = msg(outer, "addArrangedSubview:", w)
-        var chip_at = self.look.surface(node.name) if node.name != "" and not is_stack and node.kind == TEXT else -1
+        var chip_at = self.surface_at(node.name) if node.name != "" and not is_stack and node.kind == TEXT else -1
         if chip_at >= 0 and (self.look.surfaces[chip_at].fill != 0 or len(self.look.surfaces[chip_at].shadows) > 0
                              or self.look.surfaces[chip_at].pad_top > 0 or self.look.surfaces[chip_at].pad_x > 0 or self.look.surfaces[chip_at].pad_bottom > 0
                              or self.look.surfaces[chip_at].line_bottom != 0 or self.look.surfaces[chip_at].line_top != 0):  # (or its padding, its rules: a group head's)
@@ -2426,10 +2431,10 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(w, "setMaximumNumberOfLines:", 0)
                 _ = msg(w, "setLineBreakMode:", 0)  # word wrapping
                 _ = msg(w, "setPreferredMaxLayoutWidth:", Float64(node.max_w - 2 * node.pad_h))
-        var look_at = self.look.surface(node.name) if node.name != "" and is_stack else -1
+        var look_at = self.surface_at(node.name) if node.name != "" and is_stack else -1
         if look_at >= 0 and self.look.surfaces[look_at].max_chars > 0:  # a measured box (md-ul): at most its measure, as the web's max-width in ch (D-526)
             _ = msg(msg(msg(outer, "widthAnchor"), "constraintLessThanOrEqualToConstant:", self.measure_of(look_at)), "setActive:", 1)
-        var words_at = self.look.surface(node.name) if node.name != "" and (node.kind == TEXT or node.kind == PARAGRAPH) else -1
+        var words_at = self.surface_at(node.name) if node.name != "" and (node.kind == TEXT or node.kind == PARAGRAPH) else -1
         if words_at >= 0 and self.look.surfaces[words_at].margin_top >= 0:  # (words with a margin of their own, a note's 10 above it in a flowing body, D-534)
             look_at = words_at
         if look_at >= 0 and self.look.surfaces[look_at].margin_top >= 0:  # the look's margin: the surface floats inside a holder
@@ -2506,6 +2511,7 @@ struct AppKitHost[A: App](Movable):
             self.pal = theme.palette.copy()
             self.skinned = theme.paint_native
             self.look = theme.look.copy()
+            self.look_roles = build_surface_index(self.look)
         if self.skinned and self.window != 0:
             _ = msg(self.window, "setBackgroundColor:", ns_color(self.pal.page))
             _ = msg(self.window, "setAppearance:", msg(cls("NSAppearance"), "appearanceNamed:", ns_string("NSAppearanceNameDarkAqua" if self.pal.dark else "NSAppearanceNameAqua")))
@@ -2774,7 +2780,7 @@ struct AppKitHost[A: App](Movable):
                 self.grid_items(j, self.widgets[j], start, self_addr)
                 continue
             var name = self.rt.shown.nodes[j].name
-            var look_at = self.look.surface(name) if name != "" and self.objects[j] == 0 else -1  # (a boxed Board child: its box wears it)
+            var look_at = self.surface_at(name) if name != "" and self.objects[j] == 0 else -1  # (a boxed Board child: its box wears it)
             var insets = self.stack_insets(j, look_at)
             if not self.relay_in_place(j, d.kept[j], self.widgets[j], gone_views[r], look_at, insets[0], insets[1], self_addr):
                 whole_stacks += 1  # (what it decides from all its children changed: all of them out and back)
@@ -3125,7 +3131,7 @@ struct AppKitHost[A: App](Movable):
                     var had = msg(w, "attributedTitle") if kind == BUTTON else 0
                     if had != 0 and msg(had, "length") > 0:
                         var attrs = msg(had, "attributesAtIndex:effectiveRange:", msg(had, "length") - 1, 0)  # (its words' own, not an icon gap's joiner, D-561)
-                        var role = self.look.surface(self.rt.shown.nodes[p.node].name) if self.rt.shown.nodes[p.node].name != "" and from_ns(msg(had, "string")).startswith(ICON_GAP_MARK) else -1
+                        var role = self.surface_at(self.rt.shown.nodes[p.node].name) if self.rt.shown.nodes[p.node].name != "" and from_ns(msg(had, "string")).startswith(ICON_GAP_MARK) else -1
                         _ = msg(w, "setAttributedTitle:", self.icon_spaced(w, msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(p.text), attrs), role))
                     elif w != 0 and msg[Int8](w, "respondsToSelector:", sel("setTitle:")) != 0:  # (a view with no title: an exception here ended the turn, D-10733)
                         _ = msg(w, "setTitle:", ns_string(p.text))
@@ -3210,7 +3216,7 @@ struct AppKitHost[A: App](Movable):
         var ink = self.pal.ink2 if self.skinned else UInt32(0)
         var lh = size * self.look.type.line if self.skinned else Float64(0)
         var tracking = Float64(0)
-        var own = self.look.surface(node.name) if node.name != "" else -1
+        var own = self.surface_at(node.name) if node.name != "" else -1
         # (what its role doesn't set it inherits from the roles around it, as CSS's font and line-height: a card foot's
         # words wear the foot's 11.5 mono and its font-own line, D-531)
         var up_size, up_line, up_font, up_ink = self.ancestor_role(i, 0), self.ancestor_role(i, 1), self.ancestor_role(i, 2), self.ancestor_role(i, 3)
@@ -3243,7 +3249,7 @@ struct AppKitHost[A: App](Movable):
             var kern = tracking
             var mono = r.code
             if r.role != "" and r.role != node.name:
-                var k = self.look.surface(r.role)
+                var k = self.surface_at(r.role)
                 if k >= 0:
                     ref sf = self.look.surfaces[k]
                     if sf.font != "":

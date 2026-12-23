@@ -101,20 +101,16 @@ def jcall[T: RegisterPassable = Int, *A: AnyType](env: Int, index: Int, *args: *
 
 
 struct Jni(Movable):
-    """One thread's JNIEnv plus caches of classes (global references) and method IDs."""
+    """One thread's JNIEnv plus O(1) Dict caches of classes (global references) and method IDs."""
 
     var env: Int
-    var class_names: List[String]
-    var classes: List[Int]
-    var method_keys: List[String]
-    var methods: List[Int]
+    var classes: Dict[String, Int]
+    var methods: Dict[String, Int]
 
     def __init__(out self, env: Int):
         self.env = env
-        self.class_names = List[String]()
-        self.classes = List[Int]()
-        self.method_keys = List[String]()
-        self.methods = List[Int]()
+        self.classes = Dict[String, Int]()
+        self.methods = Dict[String, Int]()
 
     def check(self) -> Bool:
         """True if the last call threw; the exception goes to the log and is cleared."""
@@ -127,31 +123,29 @@ struct Jni(Movable):
 
     def cls(mut self, name: String) -> Int:
         """A class by its JNI name, e.g. "android/widget/TextView" (cached)."""
-        for k in range(len(self.class_names)):
-            if self.class_names[k] == name:
-                return self.classes[k]
+        var cached = self.classes.get(name, -1)
+        if cached != -1:
+            return cached
         var n = name
         var local = jcall(self.env, FIND_CLASS, n.as_c_string_span())
         _ = self.check()
         var g = jcall(self.env, NEW_GLOBAL_REF, local)
         jcall[NoneType](self.env, DELETE_LOCAL_REF, local)
-        self.class_names.append(name)
-        self.classes.append(g)
+        self.classes[name] = g
         return g
 
     def method(mut self, class_name: String, name: String, sig: String, static: Bool = False) -> Int:
         var key = class_name + "." + name + sig + ("!" if static else "")
-        for k in range(len(self.method_keys)):
-            if self.method_keys[k] == key:
-                return self.methods[k]
+        var cached = self.methods.get(key, -1)
+        if cached != -1:
+            return cached
         var c = self.cls(class_name)
         var n = name
         var s = sig
         var id = jcall(self.env, GET_STATIC_METHOD_ID if static else GET_METHOD_ID, c, n.as_c_string_span(), s.as_c_string_span())
         if self.check():
             log("no method " + key)
-        self.method_keys.append(key)
-        self.methods.append(id)
+        self.methods[key] = id
         return id
 
     def new(mut self, class_name: String, sig: String, args: List[Int]) -> Int:

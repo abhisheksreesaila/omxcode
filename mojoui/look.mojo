@@ -334,13 +334,37 @@ def look_web_css(look: Look, scope: String) -> String:
 
 # ---- the layout a look gives views (D-412, D-416): every host gets plain points ----
 
+def _roles_hash(look: Look) -> UInt64:
+    """FNV-1a fingerprint over every surface's role name so a cached role→index map stays exact across theme switches."""
+    var h: UInt64 = 14695981039346656037
+    for k in range(len(look.surfaces)):
+        var b = look.surfaces[k].role.as_bytes()
+        for j in range(len(b)):
+            h = (h ^ UInt64(b[j])) * 1099511628211
+        h = (h ^ 0xFF) * 1099511628211
+    return h
+
+
+def _build_roles(look: Look, mut roles: Dict[String, Int]):
+    roles = Dict[String, Int]()
+    for k in range(len(look.surfaces)):
+        roles[look.surfaces[k].role] = k
+
+
 def resolve_layout(mut view: View, look: Look):
     """In place, before any host sees the screen: spacing and padding tokens (SPACE_…) become the look's points, and a
     view wearing a role whose surface sets a gap, a width or a height takes them (so GTK, the Mac and the web lay it
     out alike; the look's CSS paints the rest)."""
     var roles = Dict[String, Int]()
-    for k in range(len(look.surfaces)):
-        roles[look.surfaces[k].role] = k
+    var roles_len = -1
+    var roles_hash: UInt64 = 0
+    resolve_layout(view, look, roles, roles_len, roles_hash)
+
+
+def resolve_layout(mut view: View, look: Look, mut roles: Dict[String, Int], mut roles_len: Int, mut roles_hash: UInt64):
+    """resolve_layout reusing a caller-held role→index map across frames; always reads live Surface dimensions."""
+    var n_surfaces = len(look.surfaces)
+    var checked_roles = False
     for i in range(len(view.nodes)):
         ref n = view.nodes[i]
         var stack = n.kind == VSTACK or n.kind == HSTACK or n.kind == GRID
@@ -361,9 +385,16 @@ def resolve_layout(mut view: View, look: Look):
                     n.options[j] = String(look.surfaces[cut].width) if cut >= 0 else String("")
                 elif n.options[j] == "N":
                     n.options[j] = (String(look.surfaces[name].width) if name >= 0 else String("")) + "S"
-        if n.name != "" and n.name in roles:
+        if n.name != "" and n_surfaces > 0:
+            if not checked_roles:
+                checked_roles = True
+                var h = _roles_hash(look)
+                if roles_len != n_surfaces or roles_hash != h:
+                    _build_roles(look, roles)
+                    roles_len = n_surfaces
+                    roles_hash = h
             var k = roles.get(n.name, -1)
-            if k < 0:
+            if k < 0 or k >= n_surfaces or look.surfaces[k].role != n.name:
                 continue
             ref sf = look.surfaces[k]
             if sf.gap >= 0 and stack:

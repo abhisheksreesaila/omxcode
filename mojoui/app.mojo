@@ -392,10 +392,16 @@ struct Runtime[A: App](Movable):
     # frame ahead of time shows it only if this hasn't moved since (D-7560)
     var morph_ms: Int  # a view transition the app asked for (App.transition), until the host takes it (take_transition)
     var session_id: Int  # optional web session id for per-session wake routing (0: desktop / broadcast)
+    var _role_index: Dict[String, Int]  # cached Look surface role → index map reused by resolve_layout
+    var _role_surfaces: Int
+    var _role_hash: UInt64
 
     def __init__(out self, var app: Self.A, session_id: Int = 0):
+        self._role_index = Dict[String, Int]()
+        self._role_surfaces = -1
+        self._role_hash = 0
         self.shown = app.view()
-        resolve_layout(self.shown, app.theme().look)
+        resolve_layout(self.shown, app.theme().look, self._role_index, self._role_surfaces, self._role_hash)
         self.before = View([])
         self.app = app^
         self.trace = False  # (hosts that can read the environment turn it on: GTK reads MOJOUI_TRACE; iOS has no getenv)
@@ -829,7 +835,8 @@ struct Runtime[A: App](Movable):
         """view() and its diff against the screen shown, timed by the watchdog (named by its cause)."""
         var t0 = self._t0()
         begin(self.marks, MARK_VIEW)
-        var next = self.view()
+        var next = self.app.view()
+        resolve_layout(next, self.app.theme().look, self._role_index, self._role_surfaces, self._role_hash)
         var d = diff(self.shown, next)
         end(self.marks)
         swap(self.shown, next)

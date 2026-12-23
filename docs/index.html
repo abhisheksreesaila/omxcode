@@ -55,7 +55,14 @@ def update(mut self, e: Event):
 <tr><td>JavaScript and Python Polars</td><td>44 ms</td><td>138 ms</td></tr>
 <tr><td>JavaScript and DuckDB</td><td>105 ms</td><td>286 ms</td></tr></tbody></table>
 <p>It doesn’t win everything. The Rust version needs only 3.6 GB of memory and no graphics card; omxcode used 5.6 GB, plus 5.7 GB on the GPU. When drawing 20 million particles, a browser using WebGPU was slightly faster: 3.01 ms a frame against 3.13.</p>
-<p class="note">One Linux machine with an RTX 3090, before the release build, which I re-checked only at 10 million rows. <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/data-benchmark.md">The full results</a></p></div></div></section>
+<p class="note">One Linux machine with an RTX 3090, before the release build, which I re-checked only at 10 million rows. <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/data-benchmark.md">The full results</a></p>
+<p>In December I also went after the framework’s own overhead. These timings use only the processor:</p>
+<table class="plain"><thead><tr><th>What it does</th><th>Before</th><th>After</th></tr></thead><tbody>
+<tr><td>Rebuild a whole web page</td><td>10.04 ms</td><td>0.074 ms</td></tr>
+<tr><td>Take a web request into the app</td><td>4.07 ms</td><td>0.115 ms</td></tr>
+<tr><td>Wake a waiting browser tab</td><td>10.08 ms</td><td>0.015 ms</td></tr>
+<tr><td>Show the next word of a chat reply</td><td>0.249 ms</td><td>0.084 ms</td></tr></tbody></table>
+<p class="note">Measured on Linux; not timed on Mac, iPhone or Android. The first row compares a Python version with the Mojo one that replaced it. <a href="https://github.com/abhisheksreesaila/omxcode#engine--host-speed-cpu-linux-x86-64">Every number and how it was measured</a></p></div></div></section>
 
 <section class="tint" id="agents"><div class="wrap essay"><div><p class="label">The other direction</p><h2>Ask for a map. <em>Get a map.</em></h2></div>
 <div class="prose"><p>An agent can also answer with a screen. It sends a description, the app checks it against the parts it knows, and then draws it with its own controls. Nothing the agent sends runs as code.</p>

@@ -12,7 +12,7 @@
 # Every paragraph, heading and list item is one mojoui.paragraph.Paragraph: its runs wear roles (md-strong, md-code…)
 # and the HOST wraps them, as the browser wraps the original's <p> (D-471). The look comes from roles (markdown_roles()).
 
-from mojoui.view import View, Text, VStack, HStack, Card, BODY, HEADLINE, TONE_STRONG, START, CENTER, END
+from mojoui.view import View, Node, Text, VStack, HStack, Card, VSTACK, BODY, HEADLINE, TONE_STRONG, START, CENTER, END, _container_take
 from mojoui.theme import Palette, Surface, Shadow
 from mojoui.canvas import rgba
 from mojoui.codeblock import CodeText
@@ -556,7 +556,7 @@ def markdown_view(blocks: List[Block], tag: String = "markdown", on_link: Int = 
                 var mark = VStack(VStack(List[View](), spacing=0).tag("md-disc"), spacing=0).align(START).width(BULLET_W).tag("md-marker") if b.kind == MD_UL else Text(String(k + 1) + ".").width(BULLET_W).tag("md-bullet")
                 rows.append(HStack(mark^,
                                    _runs_view(b.items[k], BODY, "md-li", on_link).grow(), spacing=0).align(START).tag("md-item"))
-            items.append(VStack(rows^, spacing=GAP_ITEM).align(START).tag("md-ul" if b.kind == MD_UL else "md-ol"))
+            items.append(_container_take(Node(VSTACK, spacing=GAP_ITEM), rows^).align(START).tag("md-ul" if b.kind == MD_UL else "md-ol"))
             items.append(_gap(GAP_BLOCK))
         elif b.kind == MD_TABLE:
             var cols = List[String]()
@@ -573,7 +573,7 @@ def markdown_view(blocks: List[Block], tag: String = "markdown", on_link: Int = 
         else:
             items.append(code_block(b.code, b.lang))
             items.append(_gap(GAP_BLOCK))
-    return VStack(items^, spacing=0).align(START).tag(tag)
+    return _container_take(Node(VSTACK, spacing=0), items^).align(START).tag(tag)
 
 
 def Markdown(text: String, tag: String = "markdown", on_link: Int = 0, tables: Bool = False) -> View:

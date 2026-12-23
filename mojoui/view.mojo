@@ -481,7 +481,7 @@ struct View(Copyable, Movable):
 
 
 def _one(var node: Node) -> View:
-    var nodes = List[Node]()
+    var nodes = List[Node](capacity=1)
     nodes.append(node^)
     return View(nodes^)
 
@@ -643,30 +643,117 @@ def Spacer() -> View:
 
 # ---------- containers ----------
 
-def _container(var root: Node, items: List[View]) -> View:
-    var vertical = root.kind != HSTACK  # VStack, Scroll (and Grid cells) stack downwards
-    var nodes = List[Node]()
+def _append_child(mut nodes: List[Node], item: View, vertical: Bool, size_from_parent: Bool):
+    if len(item.nodes) == 0:
+        return
+    var base = len(nodes)
+    nodes[0].children.append(base)
+    for k in range(len(item.nodes)):
+        var copy = item.nodes[k].copy()
+        if k == 0 and size_from_parent:  # the child itself: which size does this stack decide?
+            copy.width_from_parent = (copy.fills and vertical) or (copy.grows and not vertical)
+            copy.height_from_parent = (copy.grows and vertical) or (copy.fills and not vertical)
+        for i in range(len(copy.children)):
+            copy.children[i] += base
+        nodes.append(copy^)
+
+
+def _append_child_move(mut nodes: List[Node], var item: View, vertical: Bool, size_from_parent: Bool):
+    """Moves every Node out of `item` into `nodes` without deep-copying strings or child lists."""
+    if len(item.nodes) == 0:
+        return
+    var base = len(nodes)
+    nodes[0].children.append(base)
+    item.nodes.reverse()
+    var k = 0
+    while len(item.nodes) > 0:
+        var node = item.nodes.pop()
+        if k == 0 and size_from_parent:
+            node.width_from_parent = (node.fills and vertical) or (node.grows and not vertical)
+            node.height_from_parent = (node.grows and vertical) or (node.fills and not vertical)
+        for i in range(len(node.children)):
+            node.children[i] += base
+        nodes.append(node^)
+        k += 1
+
+
+def _container_take(var root: Node, var items: List[View]) -> View:
+    """Zero-copy container assembly taking ownership of `items` (moves Nodes instead of deep-copying)."""
+    var vertical = root.kind != HSTACK
+    var positional = root.kind == GRID or root.kind == TABLE or root.kind == BOARD
+    var size_from_parent = root.kind != GRID and root.kind != TABLE
+    var total = 1
+    var n_children = 0
+    for idx in range(len(items)):
+        var k = len(items[idx].nodes)
+        if k == 0:
+            if positional:
+                total += 1
+                n_children += 1
+        else:
+            total += k
+            n_children += 1
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
     nodes.append(root^)
-    # An empty View among the items (counted as is, it took the next sibling's first node as its own, D-7859): a stack
-    # (VStack, HStack, Card, Scroll, Overlay) skips it; where a child's place means something (a Grid's or Table's cell,
-    # a Board child's index in its messages and tones) it stays, as an empty VStack holding that place.
-    var positional = nodes[0].kind == GRID or nodes[0].kind == TABLE or nodes[0].kind == BOARD
-    for item in items:
+    items.reverse()
+    while len(items) > 0:
+        var item = items.pop()
         if len(item.nodes) == 0:
             if positional:
                 nodes[0].children.append(len(nodes))
                 nodes.append(Node(VSTACK, spacing=0))
             continue
-        var base = len(nodes)
-        nodes[0].children.append(base)
-        for k in range(len(item.nodes)):
-            var copy = item.nodes[k].copy()
-            if k == 0 and nodes[0].kind != GRID and nodes[0].kind != TABLE:  # the child itself: which size does this stack decide?
-                copy.width_from_parent = (copy.fills and vertical) or (copy.grows and not vertical)
-                copy.height_from_parent = (copy.grows and vertical) or (copy.fills and not vertical)
-            for i in range(len(copy.children)):
-                copy.children[i] += base
-            nodes.append(copy^)
+        _append_child_move(nodes, item^, vertical, size_from_parent)
+    return View(nodes^)
+
+
+def _scroll_take(var content: View, height: Int = 320, pinned: Bool = False, keep: String = "") -> View:
+    """Zero-copy Scroll taking ownership of `content` (inserts root in place without deep-copying Nodes)."""
+    var root = Node(SCROLL, size=height, value=1 if pinned else 0, hint=keep)
+    var n = len(content.nodes)
+    if n == 0:
+        return _one(root^)
+    root.children = List[Int](capacity=1)
+    root.children.append(1)
+    content.nodes[0].width_from_parent = content.nodes[0].fills
+    content.nodes[0].height_from_parent = content.nodes[0].grows
+    for k in range(n):
+        for i in range(len(content.nodes[k].children)):
+            content.nodes[k].children[i] += 1
+    content.nodes.insert(0, root^)
+    return content^
+
+
+def _container(var root: Node, items: List[View]) -> View:
+    var vertical = root.kind != HSTACK  # VStack, Scroll (and Grid cells) stack downwards
+    # An empty View among the items (counted as is, it took the next sibling's first node as its own, D-7859): a stack
+    # (VStack, HStack, Card, Scroll, Overlay) skips it; where a child's place means something (a Grid's or Table's cell,
+    # a Board child's index in its messages and tones) it stays, as an empty VStack holding that place.
+    var positional = root.kind == GRID or root.kind == TABLE or root.kind == BOARD
+    var size_from_parent = root.kind != GRID and root.kind != TABLE
+    var total = 1
+    var n_children = 0
+    for idx in range(len(items)):
+        var k = len(items[idx].nodes)
+        if k == 0:
+            if positional:
+                total += 1
+                n_children += 1
+        else:
+            total += k
+            n_children += 1
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
+    nodes.append(root^)
+    for idx in range(len(items)):
+        ref item = items[idx]
+        if len(item.nodes) == 0:
+            if positional:
+                nodes[0].children.append(len(nodes))
+                nodes.append(Node(VSTACK, spacing=0))
+            continue
+        _append_child(nodes, item, vertical, size_from_parent)
     return View(nodes^)
 
 
@@ -674,12 +761,21 @@ def Overlay(base: View, *islands: View) -> View:
     """`base` fills the overlay; each island floats over it where its .pin(h, v) says
     (h: START, CENTER or END; v: START or END), a small margin in from the edge. For canvas apps:
     the page scrolls underneath, the chrome stays put."""
-    var items = List[View]()
-    items.append(base.copy())
-    for item in islands:
-        items.append(item.copy())
-    var v = _container(Node(OVERLAY), items)
-    return v^
+    var total = 1 + len(base.nodes)
+    var n_children = 1 if len(base.nodes) > 0 else 0
+    for i in range(len(islands)):
+        var k = len(islands[i].nodes)
+        if k > 0:
+            total += k
+            n_children += 1
+    var root = Node(OVERLAY)
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
+    nodes.append(root^)
+    _append_child(nodes, base, True, True)
+    for i in range(len(islands)):
+        _append_child(nodes, islands[i], True, True)
+    return View(nodes^)
 
 
 def Board(items: List[View], width: Int, height: Int, on_move: Int = NO_MSG, on_resize: Int = NO_MSG,
@@ -726,10 +822,20 @@ comptime HOLD_MS = 350  # how long a press on a Board child must stay still to b
 
 def VStack(*items: View, spacing: Int = 16) -> View:
     """Children top to bottom."""
-    var list = List[View]()
-    for item in items:
-        list.append(item.copy())
-    return _container(Node(VSTACK, spacing=spacing), list)
+    var total = 1
+    var n_children = 0
+    for i in range(len(items)):
+        var k = len(items[i].nodes)
+        if k > 0:
+            total += k
+            n_children += 1
+    var root = Node(VSTACK, spacing=spacing)
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
+    nodes.append(root^)
+    for i in range(len(items)):
+        _append_child(nodes, items[i], True, True)
+    return View(nodes^)
 
 
 def VStack(items: List[View], spacing: Int = 16) -> View:
@@ -740,11 +846,20 @@ def VStack(items: List[View], spacing: Int = 16) -> View:
 def Card(*items: View, spacing: Int = 12, tone: Int = CARD) -> View:
     """A raised panel holding its children top to bottom, left-aligned (padded 16). Hosts draw their own card look;
     hosts that don't know cards show it as a plain VStack. tone: CARD, CARD_WARN (a finding) or CARD_GOOD."""
-    var list = List[View]()
-    for item in items:
-        list.append(item.copy())
-    var v = _container(Node(VSTACK, spacing=spacing, style=tone), list)
-    return v^.padding(16).align(START)
+    var total = 1
+    var n_children = 0
+    for i in range(len(items)):
+        var k = len(items[i].nodes)
+        if k > 0:
+            total += k
+            n_children += 1
+    var root = Node(VSTACK, spacing=spacing, style=tone)
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
+    nodes.append(root^)
+    for i in range(len(items)):
+        _append_child(nodes, items[i], True, True)
+    return View(nodes^).padding(16).align(START)
 
 
 def Card(items: List[View], spacing: Int = 12, tone: Int = CARD) -> View:
@@ -755,10 +870,20 @@ def Card(items: List[View], spacing: Int = 12, tone: Int = CARD) -> View:
 
 def HStack(*items: View, spacing: Int = 8) -> View:
     """Children left to right."""
-    var list = List[View]()
-    for item in items:
-        list.append(item.copy())
-    return _container(Node(HSTACK, spacing=spacing), list)
+    var total = 1
+    var n_children = 0
+    for i in range(len(items)):
+        var k = len(items[i].nodes)
+        if k > 0:
+            total += k
+            n_children += 1
+    var root = Node(HSTACK, spacing=spacing)
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
+    nodes.append(root^)
+    for i in range(len(items)):
+        _append_child(nodes, items[i], False, True)
+    return View(nodes^)
 
 
 def HStack(items: List[View], spacing: Int = 8) -> View:
@@ -770,7 +895,7 @@ def Grid(items: List[View], columns: Int, spacing: Int = 12, fit: Bool = False, 
     last the rest (a definition list's keys and values; style 1); `end`: the last column's items at its trailing edge
     (hint "E": figures and values read from the right, D-474); `shares`: each column's share of the width (52, 48: a
     key column 52 % wide; options), over `fit`."""
-    var opts = List[String]()
+    var opts = List[String](capacity=len(shares))
     for s in shares:
         opts.append(String(s))
     return _container(Node(GRID, style=1 if fit else 0, spacing=spacing, value=max(columns, 1), options=opts^, hint="E" if end else ""), items)
@@ -781,9 +906,14 @@ def Scroll(content: View, height: Int = 320, pinned: Bool = False, keep: String 
     grows (a log), unless the person scrolls up; back at the end, it follows again. `keep` (goal 92): a name for what it shows (a tab's): while the
     next screen's Scroll has the same name, hosts that build the screen again (UIKit, Android) keep where it was scrolled to, so a tap far down
     the page doesn't throw the person back to the top; another name starts at the top (a new tab), as a new page does."""
-    var list = List[View]()
-    list.append(content.copy())
-    return _container(Node(SCROLL, size=height, value=1 if pinned else 0, hint=keep), list)
+    var n = len(content.nodes)
+    var root = Node(SCROLL, size=height, value=1 if pinned else 0, hint=keep)
+    if n > 0:
+        root.children = List[Int](capacity=1)
+    var nodes = List[Node](capacity=1 + n)
+    nodes.append(root^)
+    _append_child(nodes, content, True, True)
+    return View(nodes^)
 
 
 def TableGrid(var cells: List[View], columns: Int, align: String = "", selected: String = "", dense: Bool = False,
@@ -797,4 +927,4 @@ def TableGrid(var cells: List[View], columns: Int, align: String = "", selected:
     var a = String("")
     for k in range(cols):
         a += String(align[byte=k]) if k < align.byte_length() and String(align[byte=k]) == "R" else String("L")
-    return _container(Node(TABLE, selected, style=(2 if compact else 1) if dense else 0, value=cols, options=limits^, hint=a), cells)
+    return _container_take(Node(TABLE, selected, style=(2 if compact else 1) if dense else 0, value=cols, options=limits^, hint=a), cells^)

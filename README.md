@@ -184,6 +184,21 @@ All on one Linux machine with an RTX 3090, and all from the checks or their benc
 > [!NOTE]
 > **The honest edge:** at 100M rows in memory a median chart takes about 0.7 s, and today the window waits for it. Moving that work off the UI thread is next.
 
+#### Engine & host speed (CPU, Linux x86-64)
+
+After-pass `scripts/bench_framework.py` and `tests/test_web_html_parity.py` rows were re-measured at commit `77fb1254` (against the pre-pass M0/M2 baselines); the inline-theme, `get_shared`/`Look`, headless GTK 4.24, and 438-node `AgentChat` micro-profile rows come from their respective M3–M6 milestone passes (`cea75896`, `69f51d22`, `631a501c`, `77fb1254`; full log in [EXPERIMENTS.md](EXPERIMENTS.md)). All five targets share the core View/Diff/Theme/AgentChat changes and O(1) Look role index; Mac AppKit also gets FX wakes and ObjC selector caching, and Android gets O(1) JNI caches. iOS and Android do not use the FX wake, and `-D MXFRAME_SERIAL` builds (iOS, Android, cross-built Mac) use the `470 ns` stack-buffer `get_shared()` fallback rather than the `8 ns` `_Global` path. `hello` cross-builds cleanly for Linux, Web, Mac, iOS and Android at `77fb1254`; Mac, iOS and Android were not timed on device in this pass.
+
+| What | Before | After | Gain |
+|---|---|---|---|
+| Web HTML full rebuild (163-node screen, FastHTML vs `web_html.mojo`, `77fb1254`) | 10.04 ms | **0.074 ms** | **135.7×** (`101–154×` across runs; `0` `mod.view()` calls on hot routes) |
+| Web FX / job wake latency (median, 20 tabs, `77fb1254`) | 10.08 ms (all 20 woken) | **0.015–0.022 ms** (**1 woken**) | **458–672×** |
+| End-to-end HTTP `Runtime.dispatch → update()` (keep-alive + wake pipe, `77fb1254`) | 4.07 ms | **0.115 ms** | **35.5×** (100 sequential GETs: `92.9 µs/req`) |
+| Core 338-node `view + resolve_layout` / partial `diff` (`77fb1254`) | 86.3 µs / 27.9 µs | **49.4 µs / 14.3 µs** | **1.75× / 1.95×** |
+| Inline `omxqua()` `Runtime.dispatch()` (281-node screen, 169 tagged; M3) | 319 µs | **53.4 µs** | **6.0×** |
+| 20-message `AgentChat` streaming `view()` / `view()+diff()` (60 tokens; M6 / `77fb1254`) | 218.3 / 249.0 µs/tok (438 nodes) | **56.3 / 84.2 µs/tok** (`61.7 / 97.9 µs` at 508 nodes) | **3.88× / 2.96×** |
+| Shared slot lookup (`get_shared`, default `_Global`) / native `Look.surface` (534 roles; M4) | 618 ns / 596 ns | **8.0 ns / 4.2 ns** | **77.5× / 143×** |
+| Linux GTK4 `show()` rebuild (206 widgets) / `update_part()` partial (210–218 widgets; M5) | 3.51 ms / 0.18–0.20 ms | **2.43–2.49 ms / 0.08–0.11 ms** | **1.43× / ~2×** |
+
 ## Where it stands
 
 **Proven** means a check runs it on that platform. **Built** means it compiles there but no check runs it yet. Counts are the 190 entries of the matrix generated from the code ([docs/components.md](docs/components.md)); what's next is in the [roadmap](ROADMAP.md).

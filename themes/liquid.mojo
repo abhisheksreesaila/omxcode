@@ -9,7 +9,11 @@
 
 from mojoui.canvas import rgba
 from mojoui.text import REGULAR, MEDIUM
-from mojoui.theme import Palette, Theme, hx, mix, hex_of
+from mojoui.theme import (
+    Palette, Theme, hx, mix, hex_of,
+    theme_cache_get, theme_cache_copy, theme_cache_put,
+    THEME_LIQUID_LIGHT, THEME_LIQUID_DARK,
+)
 from mojoui.look import css_color
 from mojoui.theme import Look, Surface, Shadow, TypeScale, Controls, Segments, glass, solid, words, chip, slot
 from themes.skins import skin_css, SKIN_WEB
@@ -428,12 +432,16 @@ def liquid_light_web() -> String:
 
 
 def liquid() -> Theme:
-    return liquid(liquid_palette())
+    return liquid(False)
 
 
 def liquid(dark: Bool) -> Theme:
     """Liquid light or Liquid dark (an app's App.appearance(dark) hands it the system's)."""
-    return liquid(liquid_palette(dark))
+    var which = THEME_LIQUID_DARK if dark else THEME_LIQUID_LIGHT
+    var cached = theme_cache_get(which)
+    if cached != 0:
+        return theme_cache_copy(cached)
+    return theme_cache_put(which, liquid(liquid_palette(dark)))
 
 
 def liquid(pal: Palette) -> Theme:

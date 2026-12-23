@@ -13,8 +13,8 @@
 from std.math import floor
 from std.os import getenv, setenv
 from std.sys import argv, exit, is_defined
-from std.ffi import external_call, c_int
-from std.memory import Pointer
+from std.ffi import external_call, c_int, _Global
+from std.memory import Pointer, stack_allocation
 from std.memory.alloc import alloc, unsafe_alloc, Layout
 from std.atomic import Atomic
 from mojoui import libc
@@ -30,16 +30,41 @@ def _word(base: Int, k: Int) -> _P:
     return _P(unsafe_from_address=base + 8 * k)
 
 
-def _table() -> Int:
-    """The process's shared slot table (2 * _SLOTS Int64 words: values then counts), published in the environment once
-    per pid so later get_shared/put_shared/count_add never call setenv beside another thread's getenv or popen."""
-    var k = "MOJOUI_SHARED_" + String(libc.getpid())
-    var text = getenv(k, "")
-    if text != "":
-        try:
-            return Int(text)
-        except:
-            pass
+def _table_env() -> Int:
+    """Finds or creates the process's shared slot table via MOJOUI_SHARED_<pid> (zero heap alloc on hit)."""
+    var pid = libc.getpid()
+    var buf = stack_allocation[32, UInt8]()
+    var pref = "MOJOUI_SHARED_".as_bytes()
+    for i in range(14):
+        buf.unsafe_offset(i)[] = pref[i]
+    var tmp = stack_allocation[16, UInt8]()
+    var n = 0
+    var x = pid
+    if x == 0:
+        tmp.unsafe_offset(0)[] = 48
+        n = 1
+    else:
+        while x > 0:
+            tmp.unsafe_offset(n)[] = UInt8(48 + (x % 10))
+            x //= 10
+            n += 1
+    for i in range(n):
+        buf.unsafe_offset(14 + i)[] = tmp.unsafe_offset(n - 1 - i)[]
+    buf.unsafe_offset(14 + n)[] = 0
+    var got_ptr = external_call["getenv", Int](buf)
+    if got_ptr != 0:
+        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=got_ptr)
+        var val = 0
+        var k = 0
+        while True:
+            var ch = Int(p.unsafe_offset(k)[])
+            if ch < 48 or ch > 57:
+                break
+            val = val * 10 + (ch - 48)
+            k += 1
+        if k > 0 and val != 0:
+            return val
+    var k = "MOJOUI_SHARED_" + String(pid)
     var words = unsafe_alloc[Int64](2 * _SLOTS)
     var base = Int(words)
     for i in range(2 * _SLOTS):
@@ -54,6 +79,25 @@ def _table() -> Int:
     if addr != base:
         words.unsafe_free()
     return addr
+
+
+comptime _TABLE_GLOBAL = _Global["mojoui_shared_table_ptr", _table_env]
+
+
+def _table() -> Int:
+    """The process's shared slot table (2 * _SLOTS Int64 words: values then counts), published in the environment once
+    per pid so later get_shared/put_shared/count_add never call setenv beside another thread's getenv or popen.
+    Uses Modular's process-wide _Global (~8 ns vs ~618 ns getenv) when the full runtime is linked (exec-based child
+    processes get a fresh address space; bare fork() without exec() is not used here), falling back to zero-alloc
+    stack-buffer getenv on -D MXFRAME_SERIAL mobile builds (no extra KGEN_CompilerRT_* symbols)."""
+    comptime if not is_defined["MXFRAME_SERIAL"]():
+        try:
+            var p = _TABLE_GLOBAL.get_or_create_ptr()
+            if p[] != 0:
+                return p[]
+        except:
+            pass
+    return _table_env()
 
 
 def ensure_shared():

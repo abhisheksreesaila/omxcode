@@ -13,11 +13,61 @@
 
 from std.ffi import external_call
 from std.memory import Pointer
-from std.memory.alloc import unsafe_alloc
-from mojoui.shared import get_shared, put_shared
+from std.memory.alloc import alloc, unsafe_alloc, Layout
+from mojoui.shared import get_shared, cas_shared, at
 
 comptime RTLD_DEFAULT = -2  # Apple's "search every loaded library" handle
-comptime SLOT_OBJC_SEND = 251  # mojoui.shared slot: objc_msgSend's address (0: not looked up yet; 250 is the AppKit host's fonts)
+comptime SLOT_OBJC_FAST = 271  # mojoui.shared slot: immutable _ObjcFast cache (objc_msgSend + hot NSString/NSData/AutoLayout selectors)
+
+
+struct _ObjcFast(Movable):
+    var send_addr: Int
+    var cls_nsstring: Int
+    var cls_nsdata: Int
+    var sel_alloc: Int
+    var sel_init_utf8: Int
+    var sel_autorelease: Int
+    var sel_utf8: Int
+    var sel_data_bytes: Int
+    var sel_constraint_eq: Int
+    var sel_set_active: Int
+
+    def __init__(out self):
+        var fn_name = String("objc_msgSend")
+        self.send_addr = external_call["dlsym", Int](RTLD_DEFAULT, fn_name.as_c_string_span())
+        self.cls_nsstring = cls("NSString")
+        self.cls_nsdata = cls("NSData")
+        self.sel_alloc = sel("alloc")
+        self.sel_init_utf8 = sel("initWithBytes:length:encoding:")
+        self.sel_autorelease = sel("autorelease")
+        self.sel_utf8 = sel("UTF8String")
+        self.sel_data_bytes = sel("dataWithBytes:length:")
+        self.sel_constraint_eq = sel("constraintEqualToConstant:")
+        self.sel_set_active = sel("setActive:")
+
+
+def _objc_fast() -> Pointer[_ObjcFast, MutUntrackedOrigin]:
+    """Process-wide immutable Objective-C hot-selector cache (published once via CAS; race-free from any thread)."""
+    var addr = get_shared(SLOT_OBJC_FAST)
+    if addr != 0:
+        return at[_ObjcFast](addr)
+    var p = alloc(Layout[_ObjcFast].single()).unsafe_leak()
+    p.unsafe_write(_ObjcFast())
+    var cand = Int(p)
+    if cas_shared(SLOT_OBJC_FAST, 0, cand):
+        return at[_ObjcFast](cand)
+    _ = p.unsafe_take_pointee()
+    p.unsafe_free()
+    return at[_ObjcFast](get_shared(SLOT_OBJC_FAST))
+
+
+@always_inline
+def _send[T: RegisterPassable = Int, *A: AnyType](send_addr: Int, obj: Int, selector: Int, *args: *A) -> T:
+    var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=send_addr)
+    var send = Pointer(to=raw).unsafe_bitcast[
+        def(o: Int, s: Int, *a: *A) thin abi("C") -> T
+    ]()[]
+    return send(obj, selector, *args)
 
 
 def cls(name: String) -> Int:
@@ -40,22 +90,12 @@ def protocol(name: String) -> Int:
 def msg_send_addr() -> Int:
     """objc_msgSend's address, looked up once per process (D-10718): dlsym(RTLD_DEFAULT) walks every loaded image
     (4.7 us on the M4 in a bare AppKit program, more in an app), and every msg paid it: a label took 0.2-0.6 ms."""
-    var addr = get_shared(SLOT_OBJC_SEND)
-    if addr == 0:
-        var fn_name = String("objc_msgSend")
-        addr = external_call["dlsym", Int](RTLD_DEFAULT, fn_name.as_c_string_span())
-        put_shared(SLOT_OBJC_SEND, addr)
-    return addr
+    return _objc_fast()[].send_addr
 
 
 def msg[T: RegisterPassable = Int, *A: AnyType](obj: Int, name: String, *args: *A) -> T:
     """Sends a message: [obj name:args...]. T is the C return type (default: an object/Int)."""
-    var addr = msg_send_addr()
-    var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=addr)
-    var send = Pointer(to=raw).unsafe_bitcast[
-        def(o: Int, s: Int, *a: *A) thin abi("C") -> T
-    ]()[]
-    return send(obj, sel(name), *args)
+    return _send[T](msg_send_addr(), obj, sel(name), *args)
 
 
 def new(class_name: String) -> Int:
@@ -66,9 +106,12 @@ def new(class_name: String) -> Int:
 def ns_string(text: String) -> Int:
     """Makes an NSString from a Mojo String (UTF-8; no terminator needed)."""
     comptime UTF8 = 4  # NSUTF8StringEncoding
-    var s = msg(cls("NSString"), "alloc")
-    s = msg(s, "initWithBytes:length:encoding:", Int(text.unsafe_ptr()), text.byte_length(), UTF8)
-    return msg(s, "autorelease")
+    var fc = _objc_fast()
+    var send_addr = fc[].send_addr
+    var s = _send(send_addr, fc[].cls_nsstring, fc[].sel_alloc)
+    s = _send(send_addr, s, fc[].sel_init_utf8, Int(text.unsafe_ptr()), text.byte_length(), UTF8)
+    _ = text
+    return _send(send_addr, s, fc[].sel_autorelease)
 
 
 def new_class(name: String, superclass: String) -> Int:
@@ -106,7 +149,8 @@ def from_ns(ns: Int) -> String:
     """Copies an NSString into a Mojo String (via its UTF-8 bytes)."""
     if ns == 0:
         return ""
-    var utf8 = msg(ns, "UTF8String")
+    var fc = _objc_fast()
+    var utf8 = _send(fc[].send_addr, ns, fc[].sel_utf8)
     if utf8 == 0:
         return ""
     return String(unsafe_from_utf8_ptr=Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=utf8))  # (UInt8 or c_char since Mojo 1.2)
@@ -114,13 +158,19 @@ def from_ns(ns: Int) -> String:
 
 def ns_data(bytes: List[UInt8]) -> Int:
     """An NSData copy of some bytes."""
-    return msg(cls("NSData"), "dataWithBytes:length:", Int(bytes.unsafe_ptr()), len(bytes))
+    var fc = _objc_fast()
+    var out = _send(fc[].send_addr, fc[].cls_nsdata, fc[].sel_data_bytes, Int(bytes.unsafe_ptr()), len(bytes))
+    _ = len(bytes)
+    return out
 
 
 def constrain(view: Int, anchor: String, points: Float64):
     """Auto Layout: fix a view's width or height (anchor = "widthAnchor"/"heightAnchor")."""
-    var c = msg(msg(view, anchor), "constraintEqualToConstant:", points)
-    _ = msg(c, "setActive:", 1)
+    var fc = _objc_fast()
+    var send_addr = fc[].send_addr
+    var a = _send(send_addr, view, sel(anchor))
+    var c = _send(send_addr, a, fc[].sel_constraint_eq, points)
+    _ = _send(send_addr, c, fc[].sel_set_active, 1)
 
 
 def fn_address[F: ImplicitlyCopyable & Deinitable](f: F) -> Int:

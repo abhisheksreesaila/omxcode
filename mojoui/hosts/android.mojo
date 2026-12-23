@@ -20,7 +20,7 @@ from mojoui.view import (
     TONE_WARN, TONE_GOOD, TONE_ACCENT, TONE_STRONG, CARD, CARD_WARN, CARD_GOOD,
 )
 from mojoui.view import DIVIDER_VERTICAL, BUTTON_DISABLED
-from mojoui.theme import Look, Palette, mix
+from mojoui.theme import Look, Palette, mix, build_surface_index
 from mojoui.strokeicon import icon_rgba
 from mojoui.diff import Diff, SET_TEXT, SET_VALUE, SET_IMAGE, SET_FRAMES
 from mojoui.app import App, Event, Runtime, budget_from_env
@@ -98,6 +98,7 @@ struct AndroidHost[A: App](Movable):
     var ticking: Bool  # a frame callback is posted
     var skinned: Bool  # (goal 91) the theme paints native views (Theme.paint_native): its palette, look and fonts
     var look: Look  # the theme's type scale and surfaces: a tagged view paints its role, as UIKit (D-9306) and GTK do
+    var look_roles: Dict[String, Int]
     var pal: Palette
     var parents: List[Int]  # each node's parent (-1: the root): the type and ink a label inherits from a role around it
     var keep_scroll: Int  # (goal 92) a global reference to the Scroll(keep=…)'s ScrollView on screen (0: none), and its name
@@ -122,6 +123,7 @@ struct AndroidHost[A: App](Movable):
         self.jni.drop(res)
         self.skinned = False
         self.look = Look.none()
+        self.look_roles = Dict[String, Int]()
         self.pal = Palette.plain()
         self.parents = List[Int]()
         self.keep_scroll = 0
@@ -134,6 +136,7 @@ struct AndroidHost[A: App](Movable):
         var theme = self.rt.app.theme()
         self.pal = theme.palette.copy()
         self.look = theme.look.copy()
+        self.look_roles = build_surface_index(self.look)
         self.skinned = theme.paint_native
 
     def dp(self, points: Int) -> Int:
@@ -175,7 +178,7 @@ struct AndroidHost[A: App](Movable):
         if not self.skinned or i < 0 or i >= len(self.rt.shown.nodes):
             return -1
         ref n = self.rt.shown.nodes[i]
-        return self.look.surface(n.name) if n.name != "" else -1
+        return self.look_roles.get(n.name, -1) if n.name != "" else -1
 
     def boxed(self, k: Int) -> Bool:
         ref sf = self.look.surfaces[k]
@@ -597,7 +600,7 @@ struct AndroidHost[A: App](Movable):
                 self.jni.drop(params)
                 self.jni.drop(child)
             var own = self.role(i)
-            var card_role = self.look.surface("card") if self.skinned and vertical and node.style == CARD else -1
+            var card_role = self.look_roles.get("card", -1) if self.skinned and vertical and node.style == CARD else -1
             if own >= 0 and self.boxed(own):  # (goal 91: a tagged stack paints its role: a card, a pass, the tab bar)
                 self.paint_role(v, own, node.pad_v == 0 and node.pad_h == 0)
             elif card_role >= 0:
@@ -1183,7 +1186,7 @@ def android_destroy[A: App](env: Int, addr: Int):
         host[].jni.forget(c.view)
         host[].jni.forget(c.bitmap)
     host[].jni.forget(host[].activity)
-    for c in host[].jni.classes:
+    for c in host[].jni.classes.values():
         host[].jni.forget(c)
     host.unsafe_deinit_pointee()
     host.unsafe_free()

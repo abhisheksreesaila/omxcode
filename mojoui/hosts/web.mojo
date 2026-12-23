@@ -21,6 +21,11 @@ from mojoui.theme import Palette, hex_of, palette_css, tokens_css, theme_tokens
 from mojoui.clock import now_ns
 from mojoui.uijobs import wake_pipe
 from mojoui.wake import fx_wake_pipe, fx_wake_take_json
+from mojoui.hosts.web_html import (
+    web_set_icons, render_root_bundle, render_node_html, render_rows_div_html,
+    render_partial_bundle, render_patches_bundle, check_partial_json,
+    node_meta_json, find_rebuilt_button, find_route_node,
+)
 from mojoui.pygil import python_hosted, gil_release, gil_restore
 from mojoui.geometry import register_rects, SLOT_RECT_HOST
 from mojoui.json import Json, J_ARRAY, J_OBJECT, json_string
@@ -533,3 +538,65 @@ def web_close[A: App](handle: Int):
     tab[].rt.closing()
     tab.unsafe_deinit_pointee()
     tab.unsafe_free()
+
+
+def web_render_root[A: App](
+    handle: Int, sid: String, shape: Int, focus: Int, origin: String,
+    img_vers_json: String, list_tops_json: String,
+) -> String:
+    return render_root_bundle(session_at[A](handle)[], sid, shape, focus, origin, img_vers_json, list_tops_json)
+
+
+def web_render_node[A: App](
+    handle: Int, node: Int, sid: String, shape: Int, focus: Int, origin: String,
+    img_vers_json: String, list_tops_json: String, oob: Bool,
+) -> String:
+    return render_node_html(session_at[A](handle)[], node, sid, shape, focus, origin, img_vers_json, list_tops_json, oob)
+
+
+def web_render_rows[A: App](handle: Int, node: Int, sid: String, top: Int, oob: Bool) -> String:
+    return render_rows_div_html(session_at[A](handle)[], node, sid, top, oob)
+
+
+def web_can_partial[A: App](
+    handle: Int, had_alerts: Bool, root_full: Bool,
+    kept_json: String, resync_json: String, patches_json: String,
+) -> String:
+    return check_partial_json(session_at[A](handle)[], had_alerts, root_full, kept_json, resync_json, patches_json)
+
+
+def web_render_partial[A: App](
+    handle: Int, sid: String, shape: Int, origin: String,
+    kept_json: String, resync_json: String, patches_json: String,
+    img_vers_json: String, list_tops_json: String,
+    ev_node: Int, ev_text: String, ev_number: Int,
+) raises -> String:
+    return render_partial_bundle(
+        session_at[A](handle)[], sid, shape, origin,
+        kept_json, resync_json, patches_json, img_vers_json, list_tops_json,
+        ev_node, ev_text, ev_number,
+    )
+
+
+def web_render_patches[A: App](
+    handle: Int, sid: String, shape: Int, origin: String,
+    patches_json: String, img_vers_json: String, list_tops_json: String,
+    ev_node: Int, ev_text: String, ev_number: Int,
+) raises -> String:
+    return render_patches_bundle(
+        session_at[A](handle)[], sid, shape, origin,
+        patches_json, img_vers_json, list_tops_json,
+        ev_node, ev_text, ev_number,
+    )
+
+
+def web_node_meta[A: App](handle: Int, node: Int) -> String:
+    return node_meta_json(session_at[A](handle)[], node)
+
+
+def web_find_button[A: App](handle: Int, name: String, msg: Int, text: String) -> Int:
+    return find_rebuilt_button(session_at[A](handle)[], name, msg, text)
+
+
+def web_find_route[A: App](handle: Int) -> Int:
+    return find_route_node(session_at[A](handle)[])
