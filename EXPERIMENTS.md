@@ -820,7 +820,7 @@ console on GTK on the private display at 2× (1280×720 points), every tap and k
 link says the view is (`bounds` now takes a node of `view`). All four beats are GTK; the web host wasn't needed (no
 popovers in these screens). Never the owner's :11435 or `~/.mxc` (only its MAX binary, read).
 
-**The clip** (`docs/img/clip-console.mp4` 105.9 s, 9.5 MB, crf 26; `.gif` its own tighter cut, 72.5 s, 800 px, 12 fps,
+**The clip** (removed from the repo 2026-12-23: it showed a home folder path; was `docs/img/clip-console.mp4` 105.9 s, 9.5 MB, crf 26; `.gif` its own tighter cut, 72.5 s, 800 px, 12 fps,
 7.7 MB; `.jpg` the port mid-time-lapse). Every caption number is from the run:
 1. **Pull** Qwen/Qwen2.5-0.5B-Instruct: 1,000 MB in 6.4 s, compile 18.1 s (sped up 4×), Ready with a smoke reply. The same
    pull took 10.5 s, 11.2 s and 10 min 9 s earlier today (the Hub's speed varied); `mojoui.hf` has no local cache.
