@@ -8,7 +8,8 @@ from app import Main
 from mojoui.shared import shared_loads
 from mojoui import webaudio
 from mojoui import webcamera
-from mojoui.hosts.web import web_init_shared, web_new, web_title, web_view, web_event, web_image, web_rows, web_close, web_draw, web_gesture, web_frame, web_theme, web_theme_key, web_key, web_cancel, web_describe, web_resize, web_appearance, web_logo, web_poll, web_wake_in, web_jobs, web_wake_fd, web_fx_wake_fd, web_fx_wake_take, web_session_id, web_has_jobs, web_widget_event, web_reply, web_commands, web_assets, web_set_widget, web_spot, web_rects, web_hosted, web_open_document, web_set_allowed_paths, web_take_download, web_asks, web_answer
+from mojoui.hosts.web import web_init_shared, web_new, web_title, web_view, web_event, web_image, web_rows, web_close, web_draw, web_gesture, web_frame, web_theme, web_theme_key, web_key, web_cancel, web_describe, web_resize, web_appearance, web_logo, web_poll, web_wake_in, web_jobs, web_wake_fd, web_fx_wake_fd, web_fx_wake_take, web_session_id, web_has_jobs, web_widget_event, web_reply, web_commands, web_assets, web_set_widget, web_spot, web_rects, web_hosted, web_open_document, web_set_allowed_paths, web_take_download, web_asks, web_answer, web_render_root, web_render_node, web_render_rows, web_can_partial, web_render_partial, web_render_patches, web_node_meta, web_find_button, web_find_route
+from mojoui.hosts.web_html import web_set_icons
 
 
 @export
@@ -69,6 +70,16 @@ def PyInit_mojoui_app() abi("C") -> PythonObject:
         m.def_function[camera_request]("camera_request", docstring="The id of the newest still an app asked for (the host tells the page when it grows).")
         m.def_function[camera_push]("camera_push", docstring="The page's still: (address, bytes, request id, width, height) of a JPEG.")
         m.def_function[camera_fail]("camera_fail", docstring="The page's camera failed (101 refused, 102 none, 103 not allowed here).")
+        m.def_function[set_icons]("set_icons", docstring="Load process-wide SVG icon dictionary from JSON.")
+        m.def_function[render_root]("render_root", docstring="Render full screen + alert overlays + metadata directly from Mojo View.")
+        m.def_function[render_node]("render_node", docstring="Render one node (and subtree) directly from Mojo View.")
+        m.def_function[render_rows]("render_rows", docstring="Render LazyList rows container directly from Mojo View.")
+        m.def_function[can_partial]("can_partial", docstring="Check if a partial diff can patch in place without view() JSON.")
+        m.def_function[render_partial]("render_partial", docstring="Render partial diff sync/upd payload directly from Mojo View.")
+        m.def_function[render_patches]("render_patches", docstring="Render non-rebuild OOB patch HTML directly from Mojo View.")
+        m.def_function[node_meta]("node_meta", docstring="O(1) metadata for one node index.")
+        m.def_function[find_button]("find_button", docstring="Find unique matching tagged non-hidden button index for mid-rebuild click rescue.")
+        m.def_function[find_route]("find_route", docstring="Find first ROUTE node index (-1 if none).")
         return m.finalize()
     except e:
         abort(String("mojoui: couldn't create the Python module: ", e))
@@ -304,3 +315,44 @@ def camera_push(addr: PythonObject, nbytes: PythonObject, id: PythonObject, widt
 def camera_fail(code: PythonObject) raises -> PythonObject:
     webcamera.camera_fail(Int(py=code))
     return PythonObject(0)
+
+
+def set_icons(icons_json: PythonObject) raises -> PythonObject:
+    web_set_icons(String(py=icons_json))
+    return PythonObject(None)
+
+
+def render_root(handle: PythonObject, sid: PythonObject, shape: PythonObject, focus: PythonObject, origin: PythonObject, img_vers_json: PythonObject, list_tops_json: PythonObject) raises -> PythonObject:
+    return PythonObject(web_render_root[Main](Int(py=handle), String(py=sid), Int(py=shape), Int(py=focus), String(py=origin), String(py=img_vers_json), String(py=list_tops_json)))
+
+
+def render_node(handle: PythonObject, node: PythonObject, sid: PythonObject, shape: PythonObject, focus: PythonObject, origin: PythonObject, img_vers_json: PythonObject, list_tops_json: PythonObject, oob: PythonObject) raises -> PythonObject:
+    return PythonObject(web_render_node[Main](Int(py=handle), Int(py=node), String(py=sid), Int(py=shape), Int(py=focus), String(py=origin), String(py=img_vers_json), String(py=list_tops_json), Int(py=oob) != 0))
+
+
+def render_rows(handle: PythonObject, node: PythonObject, sid: PythonObject, top: PythonObject, oob: PythonObject) raises -> PythonObject:
+    return PythonObject(web_render_rows[Main](Int(py=handle), Int(py=node), String(py=sid), Int(py=top), Int(py=oob) != 0))
+
+
+def can_partial(handle: PythonObject, had_alerts: PythonObject, root_full: PythonObject, kept_json: PythonObject, resync_json: PythonObject, patches_json: PythonObject) raises -> PythonObject:
+    return PythonObject(web_can_partial[Main](Int(py=handle), Int(py=had_alerts) != 0, Int(py=root_full) != 0, String(py=kept_json), String(py=resync_json), String(py=patches_json)))
+
+
+def render_partial(handle: PythonObject, sid: PythonObject, shape: PythonObject, origin: PythonObject, kept_json: PythonObject, resync_json: PythonObject, patches_json: PythonObject, img_vers_json: PythonObject, list_tops_json: PythonObject, ev_node: PythonObject, ev_text: PythonObject, ev_number: PythonObject) raises -> PythonObject:
+    return PythonObject(web_render_partial[Main](Int(py=handle), String(py=sid), Int(py=shape), String(py=origin), String(py=kept_json), String(py=resync_json), String(py=patches_json), String(py=img_vers_json), String(py=list_tops_json), Int(py=ev_node), String(py=ev_text), Int(py=ev_number)))
+
+
+def render_patches(handle: PythonObject, sid: PythonObject, shape: PythonObject, origin: PythonObject, patches_json: PythonObject, img_vers_json: PythonObject, list_tops_json: PythonObject, ev_node: PythonObject, ev_text: PythonObject, ev_number: PythonObject) raises -> PythonObject:
+    return PythonObject(web_render_patches[Main](Int(py=handle), String(py=sid), Int(py=shape), String(py=origin), String(py=patches_json), String(py=img_vers_json), String(py=list_tops_json), Int(py=ev_node), String(py=ev_text), Int(py=ev_number)))
+
+
+def node_meta(handle: PythonObject, node: PythonObject) raises -> PythonObject:
+    return PythonObject(web_node_meta[Main](Int(py=handle), Int(py=node)))
+
+
+def find_button(handle: PythonObject, name: PythonObject, msg: PythonObject, text: PythonObject) raises -> PythonObject:
+    return PythonObject(web_find_button[Main](Int(py=handle), String(py=name), Int(py=msg), String(py=text)))
+
+
+def find_route(handle: PythonObject) raises -> PythonObject:
+    return PythonObject(web_find_route[Main](Int(py=handle)))
