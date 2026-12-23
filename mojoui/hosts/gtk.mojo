@@ -44,7 +44,7 @@ from mojoui.text import Font
 from mojoui.scene import Scene, OP_RECT, OP_CIRCLE, OP_LINE, OP_TEXT, OP_FILL, OP_CLIP, OP_UNCLIP, OP_IMAGE, OP_POLY, OP_STROKE, OP_SHADOW, corner_rect
 from std.collections import Dict, Set
 from mojoui.icons_data import LUCIDE_NAMES, lucide_svg
-from mojoui.theme import Palette, Theme, Look, hex_of, mix
+from mojoui.theme import Palette, Theme, Look, hex_of, mix, build_surface_index
 from mojoui.embed import is_web_url
 from mojoui.webcomponent import is_widget_tag
 from mojoui.json import json_string
@@ -1009,6 +1009,7 @@ struct GtkHost[A: App](Movable):
     var one_line: List[String]  # the look's roles whose words stay on one line, cut with an ellipsis
     var breaks_words: List[String]  # the look's roles whose long words break anywhere (PANGO_WRAP_WORD_CHAR)
     var look: Look  # the theme's look (a Paragraph's runs take their roles' type from it, as Pango markup)
+    var look_roles: Dict[String, Int]  # O(1) role→surface index for self.look
     var gap_roles: List[String]  # the look's roles with a column gap of their own (a grid's: Surface.column_gap), and
     var gap_cols: List[Int]  # that gap
     var focus: Int  # text field to keep focused across the next rebuild (-1: none)
@@ -1223,6 +1224,7 @@ struct GtkHost[A: App](Movable):
         self.css_rules = ""
         self.one_line = List[String]()
         self.look = Look.none()
+        self.look_roles = Dict[String, Int]()
         self.breaks_words = List[String]()
         self.gap_roles = List[String]()
         self.gap_cols = List[Int]()
@@ -1531,13 +1533,16 @@ struct GtkHost[A: App](Movable):
         if self.page != 0:
             external_call["gtk_scrolled_window_set_policy", NoneType](self.page, c_int(2), c_int(2))  # NEVER, NEVER
 
+    def surface_at(self, role: String) -> Int:
+        return self.look_roles.get(role, -1) if role != "" else -1
+
     def light_icons(self, role: String) -> Bool:
         """A view whose own role asks for the theme's ink on the accent as its icons' ink (Surface.icon_ink: a mic button
         filled in the ink, a kind's glyph on a coloured square) shows the "-light" icons written in it: GTK's icons are
         files in two inks, not CSS colours (D-7786; the web takes any icon_ink from CSS)."""
         if role == "" or self.on_accent == 0:
             return False
-        var k = self.look.surface(role)
+        var k = self.surface_at(role)
         return k >= 0 and self.look.surfaces[k].icon_ink == self.on_accent
 
     def fit_shares(self, k: Int):
@@ -1618,7 +1623,7 @@ struct GtkHost[A: App](Movable):
             var zero = String("0")
             var layout = external_call["gtk_widget_create_pango_layout", Int](label, zero.as_c_string_span())  # ("0" in the label's own font: CSS's ch)
             if boxed:  # (a box's own font isn't its role's, which its words wear: the role's family and size, as CSS's ch)
-                ref sf = self.look.surfaces[self.look.surface(self.rt.shown.nodes[k].name)]
+                ref sf = self.look.surfaces[self.surface_at(self.rt.shown.nodes[k].name)]
                 var spec = (sf.font if sf.font != "" else self.look.type.family) + " " + String(sf.font_size if sf.font_size > 0 else self.look.type.body) + "px"
                 var desc = external_call["pango_font_description_from_string", Int](spec.as_c_string_span())
                 external_call["pango_layout_set_font_description", NoneType](layout, desc)
@@ -1633,7 +1638,7 @@ struct GtkHost[A: App](Movable):
             external_call["g_object_unref", NoneType](layout)
             if ch <= 0:
                 continue
-            var chars = self.look.surfaces[self.look.surface(self.rt.shown.nodes[k].name)].max_chars
+            var chars = self.look.surfaces[self.surface_at(self.rt.shown.nodes[k].name)].max_chars
             if boxed:  # (a box: its clamp at the measure; it hugs at most that, from its leading edge)
                 var most_box = c_int(Int(ch * Float64(chars) + 0.5))
                 if external_call["adw_clamp_get_maximum_size", c_int](self.outers[k]) != most_box:
@@ -1804,12 +1809,12 @@ struct GtkHost[A: App](Movable):
         return child
 
     def ends_row(self, role: String) -> Bool:
-        var k = self.look.surface(role) if role != "" else -1
+        var k = self.surface_at(role) if role != "" else -1
         return k >= 0 and self.look.surfaces[k].ends_row
 
     def flows(self, role: String) -> Bool:
         """Whether a role lays its children as block flow (Surface.block_flow)."""
-        var k = self.look.surface(role) if role != "" else -1
+        var k = self.surface_at(role) if role != "" else -1
         return k >= 0 and self.look.surfaces[k].block_flow
 
     def block_words(self, parent: Node, child: Node) -> Bool:
@@ -1819,7 +1824,7 @@ struct GtkHost[A: App](Movable):
 
     def measured(self, node: Node) -> Bool:
         """Whether the role a view wears gives it a measure (Surface.max_chars)."""
-        var k = self.look.surface(node.name) if node.name != "" else -1
+        var k = self.surface_at(node.name) if node.name != "" else -1
         return k >= 0 and self.look.surfaces[k].max_chars > 0
 
     def place_child(self, parent: Node, child_node: Node, child: Int):
@@ -1896,7 +1901,7 @@ struct GtkHost[A: App](Movable):
             external_call["gtk_label_set_justify", NoneType](w, c_int(0))
             external_call["gtk_label_set_xalign", NoneType](w, Float32(0))
             add_class(w, "mui-paragraph")
-            var role = self.look.surface(node.name) if node.name != "" else -1
+            var role = self.surface_at(node.name) if node.name != "" else -1
             set_node(w, i)
             connect_any(w, "activate-link", on_activate_link[Self.A], self_addr)
         elif node.kind == BUTTON:
@@ -3232,6 +3237,7 @@ struct GtkHost[A: App](Movable):
             _ = external_call["g_idle_add", c_uint](on_idle_appearance[Self.A], self_addr)
         self.one_line = List[String]()
         self.look = theme.look.copy()
+        self.look_roles = build_surface_index(self.look)
         self.breaks_words = List[String]()
         self.gap_roles = List[String]()
         self.gap_cols = List[Int]()

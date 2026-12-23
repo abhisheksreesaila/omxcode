@@ -462,6 +462,16 @@ struct Look(Copyable, Movable):
         return -1
 
 
+def build_surface_index(look: Look) -> Dict[String, Int]:
+    """O(1) role→first-index lookup table matching Look.surface(role) semantics for native hosts."""
+    var out = Dict[String, Int]()
+    for k in range(len(look.surfaces)):
+        ref r = look.surfaces[k].role
+        if r not in out:
+            out[r] = k
+    return out^
+
+
 def glass(role: String, radius_top: Int, radius_bottom: Int, margin_top: Int, margin_x: Int, margin_bottom: Int, pad: Int) -> Surface:
     """A translucent white panel with a rim, a top highlight and a soft shadow (floating islands)."""
     var shadows: List[Shadow] = [Shadow(1, 0, 0, rgba(255, 255, 255, 230), True), Shadow(0, 0, 1, rgba(255, 255, 255, 191), False),
