@@ -279,7 +279,6 @@ TEMPLATE = """<!doctype html>
   transition: background .15s, color .15s, transform var(--oq-spring-fast-dur) var(--oq-island-spring); }
 .fchip span {  font-family: var(--mono); font-size: 15px; }
 .fchip:hover { color: var(--ink); }
-@media (max-width: 700px) { .frow .fchip { min-height: 44px; box-sizing: border-box; } }
 .fchip.on { background: var(--oq-accent); color: var(--oq-on-accent); box-shadow: none; }
 .fchip:focus-visible { outline: 2px solid var(--oq-accent); outline-offset: 2px; }
 .count { font: 14px var(--mono); color: var(--ink2); margin-left: auto; }
@@ -328,6 +327,7 @@ dialog.sheet[open] { animation: rise2 .28s var(--ease); }
   .grid { grid-template-columns: 1fr 1fr; gap: 10px; } .pic { height: 96px; } .ct p { -webkit-line-clamp: 4; }
 }
 @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .nexts { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .frow .fchip, .search { min-height: 44px; box-sizing: border-box; } #sheet .close { width: 44px; height: 44px; } }
 </style>
 </head>
 <body>
