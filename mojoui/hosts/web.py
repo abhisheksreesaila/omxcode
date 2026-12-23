@@ -2046,6 +2046,8 @@ class Session:
         self.had_alerts = False
         self.root_full = False
         self.win = ""  # the window's size the app was last told ("1280x800"): each whole screen says which it was built for
+        self.session_id = mod.session_id(self.handle) if hasattr(mod, "session_id") else 0
+        self.has_jobs = bool(mod.has_jobs(self.handle)) if hasattr(mod, "has_jobs") else True
 
     @property
     def nodes(self):
@@ -3023,6 +3025,7 @@ def make_app(module_dir):
         Script(src=f"/static/{files['htmx.min.js'][0]}"), Script(src=f"/static/{files['mojoui.js'][0]}"),
         Link(rel="stylesheet", href=f"/static/{files['mojoui.css'][0]}"), *head_tags))
     sessions = OrderedDict()  # sid → Session, oldest first
+    sessions_by_id = {}  # integer session_id → (sid, Session), for O(1) targeted wake routing
     sessions_lock = threading.Lock()
     making = {}  # public mode: address → sessions being made now (their places are taken already)
     ended = OrderedDict()  # sid → why the server ended it (a page whose /wait comes back after that is told; the newest 1,000)
@@ -3267,6 +3270,8 @@ def make_app(module_dir):
         with sessions_lock:
             if sessions.get(sid) is s:
                 del sessions[sid]
+            if s.session_id and sessions_by_id.get(s.session_id, (None, None))[1] is s:
+                del sessions_by_id[s.session_id]
         with s.lock:
             if not s.closed:
                 s.closed = True
@@ -3701,44 +3706,91 @@ def make_app(module_dir):
         s.deliveries = []
         return marks
 
+    def _dispatch_tab(sid, s, fn):
+        with s.lock:
+            if s.closed:
+                return
+            try:
+                d = json.loads(fn(s.handle))
+                if d.get("rebuild") or d.get("patches"):
+                    s.pending = merge(s.pending, d)
+                    s.invalidate_nodes()
+                note(sid, s)
+            except Exception:  # (one tab's failure is printed, and the next wake still reaches every tab)
+                traceback.print_exc()
+                return
+            if has_changes(s) or s.busy != s.busy_sent:
+                s.wake()
+
+    def _drain_pipe(fd):
+        """Read once (blocking already verified ready) and drain any already-buffered bytes non-blockingly."""
+        if not os.read(fd, 4096):
+            return False
+        os.set_blocking(fd, False)
+        try:
+            while os.read(fd, 65536):
+                pass
+        except BlockingIOError:
+            pass
+        finally:
+            os.set_blocking(fd, True)
+        return True
+
     def jobs_ended(fd):
-        """mojoui.uijobs: a background job ended (its wake pipe is readable): App.jobs_message through every tab's update()
-        at once, and the page told as an effect's changes are (pending + /wait); the frame poll stays the fallback."""
+        """Job-wake pipe reader (mojoui.uijobs + raw C++ shims): 0 ms on isolated jobs; coalesces back-to-back bursts
+        within 10 ms (video frame bursts, goal 62 M5); skips tabs that don't handle jobs_message."""
+        last_wake = 0.0
         while True:
             try:
-                if not os.read(fd, 4096):
+                if not _drain_pipe(fd):
                     return
-                time.sleep(0.01)  # (a burst of wakes, every playing video's every frame, is one round: goal 62 M5)
-                os.set_blocking(fd, False)
-                try:
-                    os.read(fd, 65536)
-                except BlockingIOError:
-                    pass
-                finally:
-                    os.set_blocking(fd, True)
+                now = time.monotonic()
+                if now - last_wake < 0.01:
+                    time.sleep(0.01 - (now - last_wake))
+                    os.set_blocking(fd, False)
+                    try:
+                        while os.read(fd, 65536):
+                            pass
+                    except BlockingIOError:
+                        pass
+                    finally:
+                        os.set_blocking(fd, True)
+                last_wake = time.monotonic()
             except OSError:
                 return
             with sessions_lock:
-                live = list(sessions.items())
-            for sid, s in live:
-                with s.lock:
-                    if s.closed:
-                        continue
-                    try:
-                        d = json.loads(mod.jobs(s.handle))
-                        if d.get("rebuild") or d.get("patches"):
-                            s.pending = merge(s.pending, d)
-                            s.invalidate_nodes()
-                        note(sid, s)
-                    except Exception:  # (one tab's failure is printed, and the next wake still reaches every tab)
-                        traceback.print_exc()
-                        continue
-                    if has_changes(s) or s.busy != s.busy_sent:
-                        s.wake()
+                job_targets = [(sid, s) for sid, s in sessions.items() if s.has_jobs]
+            for sid, s in job_targets:
+                _dispatch_tab(sid, s, mod.jobs)
+
+    def fx_ended(fd):
+        """Dedicated FX-wake pipe reader (mojoui.effects): 0 ms latency, O(1) targeted per-session mod.poll."""
+        has_take = hasattr(mod, "fx_wake_take")
+        while True:
+            try:
+                if not _drain_pipe(fd):
+                    return
+            except OSError:
+                return
+            info = json.loads(mod.fx_wake_take()) if has_take else {"broadcast": 1, "fx": []}
+            with sessions_lock:
+                if info.get("broadcast"):
+                    fx_targets = [(sid, s) for sid, s in sessions.items() if s.busy]
+                else:
+                    fx_targets = []
+                    for num_id in info.get("fx") or ():
+                        pair = sessions_by_id.get(num_id)
+                        if pair is not None:
+                            fx_targets.append(pair)
+            for sid, s in fx_targets:
+                _dispatch_tab(sid, s, mod.poll)
 
     wake_fd = mod.wake_fd() if hasattr(mod, "wake_fd") else -1  # (before the first session: its jobs wake the tab too)
     if wake_fd >= 0:
         threading.Thread(target=jobs_ended, args=(wake_fd,), daemon=True, name="mojoui-jobs").start()
+    fx_fd = mod.fx_wake_fd() if (hasattr(mod, "fx_wake_fd") and hasattr(mod, "poll")) else -1
+    if fx_fd >= 0:
+        threading.Thread(target=fx_ended, args=(fx_fd,), daemon=True, name="mojoui-fx-wake").start()
 
     def cmds_mark(s, oob=False):
         """The widget commands waiting for the page (mojoui-widgets.js runs each once, by its seq), then none."""
@@ -4277,6 +4329,8 @@ def make_app(module_dir):
             with sessions_lock:
                 made()
                 sessions[sid] = s
+                if s.session_id:
+                    sessions_by_id[s.session_id] = (sid, s)
             with s.lock:
                 note(sid, s)
                 s.theme_key = mod.theme_key(s.handle)
@@ -4362,6 +4416,8 @@ def make_app(module_dir):
         with sessions_lock:
             made()
             sessions[sid] = s
+            if s.session_id:
+                sessions_by_id[s.session_id] = (sid, s)
             if not PUBLIC:
                 keep = 1 if (audio and not SERVER) else MAX_SESSIONS  # (D-7277: an app with sound has one microphone, one speaker and one model per process; SERVER is multi-user)
                 gone += list(sessions.items())[:max(0, len(sessions) - keep)]  # (local: the oldest tab gives way)

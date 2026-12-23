@@ -51,6 +51,7 @@ from mojoui.gpu2d_metal import MetalCanvas2D, metal_device_name, read_iosurface
 from mojoui.gpu2d_backend import set_backend_name
 from mojoui.hosts.apple_canvas import CGPoint, CGRect, cfunc, cg_image, io_surface, AppleCanvas, MISSES  # (RTLD_DEFAULT from objc: both sides imported it, the merge of goals 79 and 81)
 from mojoui.hosts.hangwatch import hang_watch, loop_wakes, loop_waits
+from mojoui.wake import fx_clear_pending
 from mojoui.hosts.mac_report import MacReport, MAX_SHOTS, pts
 from mojoui.hosts.appkit_webview import (
     MacWebViews, mac_at, start as webviews_start, new_view as webview_new, send as webview_send, drop as webview_drop,
@@ -7588,7 +7589,7 @@ def on_appearance_later[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 
 def on_jobs_ended[A: App](target: Int, cmd: Int, nothing: Int) abi("C"):
-    """mojoui.uijobs: a background job ended: App.jobs_message to update() on this run-loop turn, the screen patched."""
+    """mojoui.uijobs: a background job ended (or Swift bridge / Mac action posted): App.jobs_message on this turn."""
     var addr = 0
     var wins = msg(msg(cls("NSApplication"), "sharedApplication"), "windows")
     for i in range(msg(wins, "count")):  # (the host's window: its delegate is this target, its identifier the host's address)
@@ -7602,6 +7603,27 @@ def on_jobs_ended[A: App](target: Int, cmd: Int, nothing: Int) abi("C"):
     if m != 0:
         var d = host[].rt.dispatch(Event(m, String(""), 0))
         host[].apply(d, addr)
+
+
+def on_fx_ready[A: App](target: Int, cmd: Int, nothing: Int) abi("C"):
+    """Dedicated coalesced HTTP/SSE wake (mojoui.wake.FxWaker): clears pending flag then polls Runtime immediately."""
+    fx_clear_pending()
+    var addr = 0
+    var wins = msg(msg(cls("NSApplication"), "sharedApplication"), "windows")
+    for i in range(msg(wins, "count")):
+        var w = msg(wins, "objectAtIndex:", i)
+        if msg(w, "delegate") == target and msg(w, "identifier") != 0:
+            addr = msg(msg(w, "identifier"), "longLongValue")
+    if addr == 0:
+        return
+    var host = host_at[A](addr)
+    if host[].fx_due >= 0:
+        _ = msg(cls("NSObject"), "cancelPreviousPerformRequestsWithTarget:selector:object:", host[].target, sel("effectsDue:"), ns_number(addr))
+        host[].fx_due = -1
+    var polled_at = Int(now_ns())
+    var d = host[].rt.poll(now_ns() // 1000)
+    host[].prof[PROF_POLL] += Int(now_ns()) - polled_at
+    host[].apply(d, addr)
 
 
 def host_of_target(target: Int) -> Int:
@@ -8202,6 +8224,7 @@ def run[A: App]() -> c_int:
     add_method(c, "windowDidEndLiveResize:", on_live_resize_end[A], "v@:@")
     add_method(c, "windowDidChangeOcclusionState:", on_occlusion[A], "v@:@")
     add_method(c, "jobsEnded:", on_jobs_ended[A], "v@:@")  # (mojoui.uijobs: a background job ended → App.jobs_message)
+    add_method(c, "fxReady:", on_fx_ready[A], "v@:@")  # (mojoui.effects: HTTP reply or SSE chunk → Runtime.poll)
     # (goal 101) the Mac's own ways in to the app's actions (App.actions, mojoui.actions' inbox): the Dock menu, the Services
     # menu (Info.plist NSServices: NSMessage omxService, NSUserData the action), a Spotlight result or Handoff (the opener)
     add_method(c, "applicationDockMenu:", on_dock_menu[A], "@@:@")

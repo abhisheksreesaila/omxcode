@@ -67,6 +67,7 @@ from mojoui.hosts.gtk_held import (
 )
 from mojoui.hosts.gtk_webview import facts_json, inspect as webview_inspect, wk
 from mojoui.uijobs import wake_pipe, drain_wakes
+from mojoui.wake import fx_wake_pipe
 from mojoui.tray import TrayItem
 from mojoui.geometry import register_rects
 from mojoui.regions import regions, headline_in
@@ -1031,6 +1032,8 @@ struct GtkHost[A: App](Movable):
     var input_ended: Bool  # stdin closed: its last lines, then the end event, are delivered
     var input_armed: Bool  # a retry is queued (lines arrived while the screen was being rebuilt)
     var jobs_armed: Bool  # a jobs retry is queued (a job ended while the screen was being rebuilt)
+    var fx_woken: Bool  # an FX wake arrived while the screen was being rebuilt
+    var fx_retry_armed: Bool  # an idle FX retry is queued
     # GPU canvases (goal 36b, mojoui/present.mojo): the Presenter (on the heap: its address; 0 until run() probes),
     # the GDK GL context its textures live in (0: none), and what happened to each GPU-drawn picture
     var pres: Int
@@ -1246,6 +1249,8 @@ struct GtkHost[A: App](Movable):
         self.input_ended = False
         self.input_armed = False
         self.jobs_armed = False
+        self.fx_woken = False
+        self.fx_retry_armed = False
         self.morph_overlay = 0
         self.morph_live = 0
         self.morph_pic = 0
@@ -2816,6 +2821,7 @@ struct GtkHost[A: App](Movable):
         self.focus_after_build(List[Bool](length=len(self.rt.shown.nodes), fill=True))
         self.sync_webviews(self_addr)
         set_busy(False)
+        self.flush_wakes_soon(self_addr)
         if self.rt.trace:
             print("TRACE: rebuild " + ms(perf_counter_ns() - t_show) + " widgets " + String(len(self.rt.shown.nodes)))
 
@@ -3088,6 +3094,7 @@ struct GtkHost[A: App](Movable):
             fresh[j] = kept[j] < 0
         self.focus_after_build(fresh)  # (a kept field keeps its text and caret: someone may be typing in it)
         self.apply_patches(patches, self_addr, fresh)
+        self.flush_wakes_soon(self_addr)
         if self.rt.trace:
             print("TRACE: partial " + ms(perf_counter_ns() - t0) + " built " + String(built) + " of " + String(n) + " in " + String(len(resync)) + " stacks")
 
@@ -5413,6 +5420,28 @@ struct GtkHost[A: App](Movable):
         except e:
             return link_error("not a request: " + String(e))
 
+    def flush_wakes_soon(mut self, self_addr: Int):
+        """If an FX wake landed mid-rebuild, drain it at idle priority after the rebuild finishes (D-323)."""
+        if self.fx_woken and not self.fx_retry_armed:
+            self.fx_retry_armed = True
+            _ = external_call["g_idle_add_full", c_uint](c_int(G_PRIORITY_DEFAULT_IDLE), on_fx_retry[Self.A], self_addr, Int(0))
+
+    def fx_now(mut self, self_addr: Int) -> Bool:
+        """Polls due HTTP/SSE effects immediately; False while busy or rebuilding."""
+        if busy() or self.has_pending:
+            self.fx_woken = True
+            return False
+        self.fx_woken = False
+        if self.fx_source != 0:
+            _ = external_call["g_source_remove", c_int](c_uint(self.fx_source))
+            self.fx_source = 0
+        var t0 = perf_counter_ns()
+        var d = self.rt.poll(Int(external_call["g_get_monotonic_time", Int64]()))
+        if len(d.patches) > 0 or d.rebuild:
+            self.trace_diff("event effects", t0, d)
+        self.apply(d, self_addr)
+        return True
+
     def jobs_now(mut self, self_addr: Int) -> Bool:
         """App.jobs_message to update(), and the screen patched; False while a rebuild is under way."""
         if busy() or self.has_pending:
@@ -5826,7 +5855,7 @@ def on_input_read[A: App](fd: c_int, condition: c_uint, host_addr: Int) abi("C")
 
 
 def on_jobs_woken[A: App](fd: c_int, condition: c_uint, host_addr: Int) abi("C") -> c_int:
-    """App.jobs_message: a background job ended (mojoui.uijobs wrote to the pipe): update() now, unless a rebuild is
+    """App.jobs_message: a background job ended (or raw C++ shim wrote wake_pipe): update() now, unless a rebuild is
     under way (then in a millisecond)."""
     _ = drain_wakes(Int(fd))
     var host = host_at[A](host_addr)
@@ -5834,6 +5863,25 @@ def on_jobs_woken[A: App](fd: c_int, condition: c_uint, host_addr: Int) abi("C")
         host[].jobs_armed = True
         _ = external_call["g_timeout_add", c_uint](c_uint(1), on_jobs_retry[A], host_addr)
     return 1
+
+
+def on_fx_woken[A: App](fd: c_int, condition: c_uint, host_addr: Int) abi("C") -> c_int:
+    """Dedicated FX wake pipe (G_PRIORITY_DEFAULT_IDLE, D-323): HTTP replies and SSE chunks poll Runtime immediately
+    while still yielding to GTK redraws (priority 120) so flooding streams never starve frames."""
+    _ = drain_wakes(Int(fd))
+    var host = host_at[A](host_addr)
+    if not host[].fx_now(host_addr) and not host[].fx_retry_armed:
+        host[].fx_retry_armed = True
+        _ = external_call["g_idle_add_full", c_uint](c_int(G_PRIORITY_DEFAULT_IDLE), on_fx_retry[A], host_addr, Int(0))
+    return 1
+
+
+def on_fx_retry[A: App](host_addr: Int) abi("C") -> c_int:
+    var host = host_at[A](host_addr)
+    host[].fx_retry_armed = False
+    if host[].fx_woken:
+        _ = host[].fx_now(host_addr)
+    return 0
 
 
 def host_rect_of[A: App](host_addr: Int, tag_addr: Int, tag_len: Int, out_addr: Int) abi("C") -> Int:
@@ -10759,6 +10807,10 @@ def on_activate[A: App](gapp: Int, host_addr: Int) abi("C"):
     var wake_on = getenv("MOJOUI_JOB_WAKE") != "0"  # (0: frames alone pick finished jobs up, to compare)
     if host[].rt.app.jobs_message() != 0 and wake >= 0 and wake_on:  # (a background job ended: update() at once, App.jobs_message)
         _ = external_call["g_unix_fd_add_full", c_uint](c_int(G_PRIORITY_DEFAULT), c_int(wake), c_uint(1 | 8 | 16), on_jobs_woken[A], host_addr, Int(0))
+    comptime if A.HTTP:
+        var fx_fd = fx_wake_pipe()
+        if fx_fd >= 0:  # (HTTP/SSE wake at idle priority so flooding streams yield to GTK redraws, D-323)
+            _ = external_call["g_unix_fd_add_full", c_uint](c_int(G_PRIORITY_DEFAULT_IDLE), c_int(fx_fd), c_uint(1 | 8 | 16), on_fx_woken[A], host_addr, Int(0))
     if host[].rt.app.input_lines() != 0:  # (a driver steps the app through stdin: App.input_lines)
         _ = external_call["g_unix_fd_add", c_uint](c_int(0), c_uint(1 | 8 | 16), on_input_read[A], host_addr)  # G_IO_IN | ERR | HUP
     if getenv("MOJOUI_LIVE_REPORT") != "":  # (scripts/live.py: SIGUSR1 prints the widgets' state, as a test run's end does)
@@ -11183,6 +11235,8 @@ def run[A: App]() -> Int:
     startup_mark("gpu probe")
     A.init_shared()
     _ = wake_pipe()  # (before the app exists: the jobs it starts in __init__ wake the UI too; App.jobs_message)
+    comptime if A.HTTP:
+        _ = fx_wake_pipe()  # (before Runtime.__init__: requests started from the initial state capture the FX wake fd too)
     var app = A()
     startup_mark("app made")
     host.unsafe_write(GtkHost[A](app^))

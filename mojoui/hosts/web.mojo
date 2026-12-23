@@ -20,10 +20,11 @@ from mojoui.canvas import Surface
 from mojoui.theme import Palette, hex_of, palette_css, tokens_css, theme_tokens
 from mojoui.clock import now_ns
 from mojoui.uijobs import wake_pipe
+from mojoui.wake import fx_wake_pipe, fx_wake_take_json
 from mojoui.pygil import python_hosted, gil_release, gil_restore
 from mojoui.geometry import register_rects, SLOT_RECT_HOST
 from mojoui.json import Json, J_ARRAY, J_OBJECT, json_string
-from mojoui.shared import put_shared, ensure_shared
+from mojoui.shared import put_shared, ensure_shared, serial
 from std.ffi import c_int
 
 
@@ -151,11 +152,13 @@ struct WebSession[A: App](Movable):
     var pixels: List[UInt32]
     var rect_tags: List[String]  # where the page says its tagged views are (web_rects), 4 numbers each in rect_vals
     var rect_vals: List[Float64]
+    var session_id: Int
 
     def __init__(out self):
         self.rect_tags = List[String]()
         self.rect_vals = List[Float64]()
-        self.rt = Runtime(Self.A())
+        self.session_id = serial()
+        self.rt = Runtime(Self.A(), self.session_id)
         self.rt.watch(budget_from_env())  # MOJOUI_BUDGET_MS: the slow-frame watchdog (SLOW: lines in the server's log)
         self.pixels = List[UInt32]()
 
@@ -385,10 +388,30 @@ def web_assets[A: App]() -> String:
 
 def web_poll[A: App](handle: Int) -> String:
     """The tab's effects (HTTP replies, timer ticks) that are due, through update(); what changed (web.py's clock
-    thread calls it when web_wake_in said so)."""
+    or FX wake thread calls it). Keeps the GIL held so apps using Python interop in update() stay safe."""
     var rt = session_at[A](handle)
     var d = rt[].poll(now_ns() // 1000)
     return diff_to_json(d, rt[].shown, rt[].take_transition())
+
+
+def web_session_id[A: App](handle: Int) -> Int:
+    """This tab's unique integer session id (for O(1) per-session FX wake routing in web.py)."""
+    return tab_at[A](handle)[].session_id
+
+
+def web_has_jobs[A: App](handle: Int) -> Int:
+    """1 when this app handles App.jobs_message(), 0 otherwise."""
+    return 1 if session_at[A](handle)[].app.jobs_message() != 0 else 0
+
+
+def web_fx_wake_fd() -> Int:
+    """The read end of the dedicated FX-wake pipe (HTTP/SSE completions)."""
+    return fx_wake_pipe()
+
+
+def web_fx_wake_take() -> String:
+    """Pending FX wake targets as JSON {"broadcast":0|1,"fx":[...]}."""
+    return fx_wake_take_json()
 
 
 def web_jobs[A: App](handle: Int) -> String:

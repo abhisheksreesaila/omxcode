@@ -85,6 +85,14 @@ def get_shared(slot: Int) -> Int:
         return 0
 
 
+def cas_shared(slot: Int, expected: Int, desired: Int) -> Bool:
+    """Atomically stores `desired` in `slot` if it currently holds `expected` (race-free lazy singleton init)."""
+    if slot < 0 or slot >= _SLOTS:
+        return False
+    var exp = Int64(expected)
+    return _A.compare_exchange(_word(_table(), slot), exp, Int64(desired))
+
+
 def floored(x: Float64) -> Float64:
     """The largest whole number not above x (apps import this rather than std.math, so they stay platform-free)."""
     return floor(x)

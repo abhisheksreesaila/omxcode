@@ -4,6 +4,22 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-22: Foundational speed pass M0 + M1 — zero-stall FX/job wakeups, HTTP/1.1 keep-alive pool, reusable HTTP worker pool (main, from d745b9f4)
+- **Setup.** Audited the framework on Linux (`main`, `d745b9f4`) for 10× foundational bottlenecks before starting the web HTML optimization (M2). Built baseline benchmark harness (`tests/bench_framework.mojo`, `scripts/bench_framework.py`) and executed M1 across `mojoui/shared.mojo`, `wake.mojo`, `uijobs.mojo`, `http.mojo`, `http_socket.mojo`, `effects.mojo`, `app.mojo`, `hosts/gtk.mojo`, `hosts/appkit.mojo`, `hosts/web.mojo`, `hosts/web_main.mojo`, `hosts/web.py`, plus 10-check test suite (`tests/test_m1_wakeups.mojo`, `scripts/test_m1.py`, wired into `scripts/check`).
+- **Worked (before → after via `scripts/bench_framework.py`).**
+  - End-to-end HTTP `Runtime.dispatch → update()` (`BENCH_RT_HTTP_US`): `4,074.1 µs → 101.5 µs` (**40.1× faster**).
+  - 100 sequential HTTP GETs (`BENCH_HTTP_SEQ_US`): `194.6 µs → 105.9 µs` (**1.84× faster**; `conns=0` new TCP connects after warm-up).
+  - 8-token SSE stream (`BENCH_SSE_POLLS` / `BENCH_SSE_PIPE_WAKES`): `30 polls (22 idle) → 9 polls (0 idle)`, `0 → 9` direct FX pipe wakes.
+  - Web isolated job wake latency (`WEB_JOB_WAKE_MEDIAN_MS`): `10.083 ms → 0.022 ms` (**458× faster**; preserves 10 ms burst coalescing for video frames).
+  - Web HTTP/SSE wake latency (`WEB_FX_WAKE_MEDIAN_MS`): `10.078 ms → 0.016 ms` (**630× faster**).
+  - Web 20-tab wake fan-out (`WEB_JOB/FX_CALLS_PER_WAKE_20TABS`): `20.0 tabs → 1.0 tab` (**20× fewer**).
+  - Real GTK4 headless checks: `jobwake` median `0.023 ms` (`FREEZE`: 90 frames, longest gap `17 ms` during 1500 ms job: PASS); startup-init trickle stream (`GtkBootStream`) delivered at 15 ms server pace (`max_gap_ms=13`).
+  - All 5 targets built cleanly (`scripts/build.sh hello all` + `android`: Linux GTK, Web, Mac AppKit, iOS UIKit, Android JNI); `llvm-nm -u build/hello/ios/app.o` confirmed only the 4 baseline `_KGEN_CompilerRT_*` symbols (no `pipe`/`poll`/`pthread`/`AsyncRT`).
+- **Broke, then fixed.**
+  - Initial keep-alive prototype hit a **40 ms Linux TCP delayed-ACK stall** (`41,033 µs/req`) against servers sending split headers/body without `TCP_NODELAY`; setting `TCP_QUICKACK=1` on Linux while reading headers eliminated it (`41 ms → 105 µs`).
+  - Independent Claude Sonnet reviews (Round 1 NEEDS WORK → Round 2 NEEDS WORK → **Round 3 PASS**) caught: dynamic `get_shared` slot breaking `test_shared_slots.py`, HTTP worker pool starvation behind 1 idle worker, raw C++/Swift wake collisions (solved cleanly by splitting `wake_pipe`/`jobsEnded:` from `fx_wake_pipe`/`fxReady:`), `103`/`100` interim heads polluting pooled sockets, O(N²) chunked body decode (replaced with incremental O(N) `dechunk_step`: 2 MiB chunked in `1–5 ms`), and GTK startup-init requests capturing `fx_wake_pipe` `fd=-1` before `on_activate` (fixed in `gtk.mojo` + fallback lookup in `FxWaker.wake`).
+- **Not done / next small step.** M2: move web HTML + partial-patch generation into `mojoui/hosts/web_html.mojo` inside `web.py` (keeping FastHTML/Starlette/HTMX compatibility) to eliminate the measured `~2.9 ms` (`view_to_json` + `json.loads` + FastHTML `render`/`to_xml`) per-interaction overhead.
+
 ## 2026-12-13: card pivots made safe on long and many-valued tables
 - **Setup.** omxplorer on Linux, CPU only, driven through its agent link on the headless display.
 - **Broke, then fixed.** A card pivot summed any table on the UI thread (16.8M telemetry rows too), two many-valued columns asked for a grid of billions of cells, and the new 200-row limit also cut the sheet's own pivots (D-10774, D-10775, D-10776).

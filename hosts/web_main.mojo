@@ -8,7 +8,7 @@ from app import Main
 from mojoui.shared import shared_loads
 from mojoui import webaudio
 from mojoui import webcamera
-from mojoui.hosts.web import web_init_shared, web_new, web_title, web_view, web_event, web_image, web_rows, web_close, web_draw, web_gesture, web_frame, web_theme, web_theme_key, web_key, web_cancel, web_describe, web_resize, web_appearance, web_logo, web_poll, web_wake_in, web_jobs, web_wake_fd, web_widget_event, web_reply, web_commands, web_assets, web_set_widget, web_spot, web_rects, web_hosted, web_open_document, web_set_allowed_paths, web_take_download, web_asks, web_answer
+from mojoui.hosts.web import web_init_shared, web_new, web_title, web_view, web_event, web_image, web_rows, web_close, web_draw, web_gesture, web_frame, web_theme, web_theme_key, web_key, web_cancel, web_describe, web_resize, web_appearance, web_logo, web_poll, web_wake_in, web_jobs, web_wake_fd, web_fx_wake_fd, web_fx_wake_take, web_session_id, web_has_jobs, web_widget_event, web_reply, web_commands, web_assets, web_set_widget, web_spot, web_rects, web_hosted, web_open_document, web_set_allowed_paths, web_take_download, web_asks, web_answer
 
 
 @export
@@ -38,6 +38,10 @@ def PyInit_mojoui_app() abi("C") -> PythonObject:
         m.def_function[frame]("frame", docstring="A display frame for a canvas (node, microseconds); returns what changed as JSON.")
         m.def_function[jobs]("jobs", docstring="A background job ended: App.jobs_message through update(); returns what changed as JSON.")
         m.def_function[wake_fd]("wake_fd", docstring="The read end of the jobs' wake pipe (readable when a background job ends).")
+        m.def_function[fx_wake_fd]("fx_wake_fd", docstring="The read end of the dedicated HTTP/SSE FX-wake pipe.")
+        m.def_function[fx_wake_take]("fx_wake_take", docstring="Pending FX wake targets as JSON.")
+        m.def_function[session_id]("session_id", docstring="This session's unique integer id for wake routing.")
+        m.def_function[has_jobs]("has_jobs", docstring="1 if this app handles App.jobs_message(), 0 otherwise.")
         m.def_function[poll]("poll", docstring="The tab's due effects (HTTP replies, timer ticks) through update(); returns what changed as JSON.")
         m.def_function[widget_event]("widget_event", docstring="A widget's event (node, name, payload JSON); returns what changed as JSON.")
         m.def_function[reply]("reply", docstring="A widget's answer to a command (seq, text JSON, error); returns what changed as JSON.")
@@ -170,6 +174,22 @@ def jobs(handle: PythonObject) raises -> PythonObject:
 
 def wake_fd() raises -> PythonObject:
     return PythonObject(web_wake_fd())
+
+
+def fx_wake_fd() raises -> PythonObject:
+    return PythonObject(web_fx_wake_fd())
+
+
+def fx_wake_take() raises -> PythonObject:
+    return PythonObject(web_fx_wake_take())
+
+
+def session_id(handle: PythonObject) raises -> PythonObject:
+    return PythonObject(web_session_id[Main](Int(py=handle)))
+
+
+def has_jobs(handle: PythonObject) raises -> PythonObject:
+    return PythonObject(web_has_jobs[Main](Int(py=handle)))
 
 
 def wake_in(handle: PythonObject) raises -> PythonObject:

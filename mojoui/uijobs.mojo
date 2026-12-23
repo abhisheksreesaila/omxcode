@@ -17,13 +17,13 @@
 
 from std.ffi import external_call, c_int
 from std.sys import CompilationTarget
-from std.memory import Pointer
+from std.memory import Pointer, stack_allocation
 from omxcore import Job, JobBody, JobDone, start_job_then
 from mojoui.shared import put_shared, get_shared
 from mojoui import libc
 from mojoui.hosts.objc import msg, cls, sel, ns_string
 
-from mojoui.wake import SLOT_WAKE_WRITE, SLOT_WAKE_READ, libc_fn, fd_io, UIWaker
+from mojoui.wake import SLOT_WAKE_WRITE, SLOT_WAKE_READ, libc_fn, fd_io, UIWaker, ensure_wake_hub
 
 
 def _io(name: String, fd: Int, addr: Int, n: Int) -> Int:
@@ -54,14 +54,14 @@ def wake_pipe() -> Int:
     _ = libc.fcntl(r, 2, 1)
     put_shared(SLOT_WAKE_WRITE, w + 1)
     put_shared(SLOT_WAKE_READ, r + 1)
+    ensure_wake_hub()
     return r
 
 
 def drain_wakes(fd: Int) -> Int:
     """Reads what the pipe holds (call once each time it's readable: one read, which doesn't wait then); the wakes."""
-    var buf = List[UInt8](length=4096, fill=0)
-    var n = _io("read", fd, Int(buf.unsafe_ptr()), 4096)
-    _ = len(buf)
+    var buf = stack_allocation[4096, UInt8]()
+    var n = _io("read", fd, Int(buf), 4096)
     return max(n, 0)
 
 

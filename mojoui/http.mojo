@@ -22,6 +22,7 @@
 
 from std.atomic import Atomic
 from std.memory.alloc import unsafe_alloc
+from mojoui.wake import FxWaker
 
 comptime MAX_SSE_LINE = 1024 * 1024  # stream bounds (D-719): one line, one event's data
 comptime MAX_SSE_EVENT = 1024 * 1024
@@ -282,6 +283,7 @@ comptime _A = Atomic[Scalar[DType.int64]]
 comptime _P = Pointer[Int64, MutUntrackedOrigin]
 comptime S_CANCEL = 3  # the request's shared words (mojoui.effects): 1 once the app cancelled
 comptime S_HEAD = 4  # the reader's last node
+comptime S_READY = 5  # 1 when a stream piece or completion landed (cleared before drain)
 
 
 def _word(words: Int, k: Int) -> _P:
@@ -303,11 +305,17 @@ struct Sink(Movable):
     var words: Int
     var tail: Int
     var count: Int
+    var wake_fd: Int
+    var wake_target: Int
+    var session_id: Int
 
-    def __init__(out self, words: Int, tail: Int):
+    def __init__(out self, words: Int, tail: Int, wake_fd: Int = -1, wake_target: Int = 0, session_id: Int = 0):
         self.words = words
         self.tail = tail
         self.count = 0
+        self.wake_fd = wake_fd
+        self.wake_target = wake_target
+        self.session_id = session_id
 
     def push(mut self, var piece: Piece):
         var p = unsafe_alloc[Piece](1)
@@ -316,6 +324,8 @@ struct Sink(Movable):
         _A.store(_word(self.tail, 0), Int64(node))  # (after the node is written: the reader sees all of it)
         self.tail = node
         self.count += 1
+        _A.store(_word(self.words, S_READY), 1)
+        FxWaker(self.wake_fd, self.wake_target).wake(self.session_id)
 
     def cancelled(self) -> Bool:
         return _A.load(_word(self.words, S_CANCEL)) != 0

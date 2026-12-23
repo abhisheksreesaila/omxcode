@@ -8,7 +8,8 @@ from mojoui.canvas import Surface
 from mojoui.scene import Scene
 from mojoui.theme import Theme
 from mojoui.http import Request
-from mojoui.effects import Every, Timer, Wake, InFlight, start, Backend, POLL_US
+from mojoui.effects import Every, Timer, Wake, InFlight, start, Backend, POLL_US, POLL_FALLBACK_US
+from mojoui.wake import fx_wake_active
 from mojoui.webcomponent import Command, is_event_name, is_widget_tag
 from mojoui.systemask import SystemAsk, ASK_LOCATE
 from mojoui.location import Fix, test_fix
@@ -390,8 +391,9 @@ struct Runtime[A: App](Movable):
     var pan_points: List[PanPoint]
     # frame ahead of time shows it only if this hasn't moved since (D-7560)
     var morph_ms: Int  # a view transition the app asked for (App.transition), until the host takes it (take_transition)
+    var session_id: Int  # optional web session id for per-session wake routing (0: desktop / broadcast)
 
-    def __init__(out self, var app: Self.A):
+    def __init__(out self, var app: Self.A, session_id: Int = 0):
         self.shown = app.view()
         resolve_layout(self.shown, app.theme().look)
         self.before = View([])
@@ -415,6 +417,7 @@ struct Runtime[A: App](Movable):
         self.pan_msg = 0
         self.pan_points = List[PanPoint]()
         self.morph_ms = 0
+        self.session_id = session_id
         self.take_effects()  # (what the starting state asks for)
 
     def watch(mut self, budget_ms: Int):
@@ -457,7 +460,7 @@ struct Runtime[A: App](Movable):
                         self.inflight[k].cancel()
                 continue
             comptime if Self.A.HTTP:
-                self.inflight.append(start[Backend](reqs[i].copy()))
+                self.inflight.append(start[Backend](reqs[i].copy(), self.session_id))
             else:
                 self.undeliverable.append(Event(reqs[i].msg, "", 0, id=reqs[i].id, error="this app doesn't send HTTP (set comptime HTTP = True in it)"))
         var morph = self.app.transition()
@@ -641,13 +644,22 @@ struct Runtime[A: App](Movable):
         """Requests are out or timers run: the host should keep polling (wake_in)."""
         return len(self.inflight) > 0 or len(self.undeliverable) > 0 or len(self.timers) > 0 or len(self.wake_list) > 0
 
+    def has_fx_ready(self) -> Bool:
+        """True when an HTTP response, stream piece, cancellation, or undeliverable reply is ready for poll() now."""
+        if len(self.undeliverable) > 0:
+            return True
+        for i in range(len(self.inflight)):
+            if self.inflight[i].has_ready():
+                return True
+        return False
+
     def wake_in(self, now_us: Int) -> Int:
         """Microseconds until the host should poll() again; -1: nothing to wait for (until the next event)."""
         var best = -1
-        if len(self.undeliverable) > 0:
+        if self.has_fx_ready():
             return 0
         if len(self.inflight) > 0:
-            best = POLL_US
+            best = POLL_FALLBACK_US if fx_wake_active() else POLL_US
         for t in self.timers:
             if t.start_us < 0:
                 return 0
@@ -677,10 +689,10 @@ struct Runtime[A: App](Movable):
         var wk = self.wake_wait_us(t)
         var best = -1
         var timer = -1
-        if len(self.undeliverable) > 0:
+        if self.has_fx_ready():
             best = 0
         elif len(self.inflight) > 0:
-            best = POLL_US
+            best = POLL_FALLBACK_US if fx_wake_active() else POLL_US
         for tm in self.timers:
             var w = 0 if tm.start_us < 0 else max(tm.due_us() - now_us, 0)
             timer = w if timer < 0 else min(timer, w)
