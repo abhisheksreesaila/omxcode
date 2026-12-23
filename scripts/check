@@ -24,6 +24,7 @@ pixi run python tests/test_web_spotlight.py || exit 1  # (a walkthrough's lit vi
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 pixi run python scripts/test_m1.py || exit 1  # (FX/job wake isolation, keep-alive reuse, stale retry, 1xx skip, O(N) chunked, warm pool)
 pixi run python tests/test_web_html_parity.py || exit 1  # (30-kind Mojo HTML parity, security checks, partial/patch, 0 view() hot path)
+pixi run mojo run -I . -I vendor tests/test_m3_core.mojo || exit 1  # (variadic containers, resolve_layout cache freshness, diff, theme cache)
 goal=79
 case "${1:-}" in 79|81|82|83|84|88|89|90|91|100|101|102|104|106) goal=$1; shift ;; esac
 exec pixi run python "docs/goals/$goal-check.py" "$@"

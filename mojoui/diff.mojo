@@ -50,10 +50,17 @@ struct Diff(Copyable, Movable):
         self.resync = resync^
 
 
+def _has_board(v: View) -> Bool:
+    for ref n in v.nodes:
+        if n.kind == BOARD:
+            return True
+    return False
+
+
 def placed(v: View) -> List[Bool]:
     """Which nodes sit on a Board (their x, y are a patch, not a new layout)."""
     var out = List[Bool](length=len(v.nodes), fill=False)
-    for n in v.nodes:
+    for ref n in v.nodes:
         if n.kind == BOARD:
             for c in n.children:
                 out[c] = True
@@ -64,7 +71,8 @@ def same_shape(a: View, b: View) -> Bool:
     """Same nodes in the same places; only text, messages, values or Board positions may differ."""
     if len(a.nodes) != len(b.nodes):
         return False
-    var on_board = placed(b)
+    var has_b = _has_board(b)
+    var on_board = placed(b) if has_b else List[Bool]()
     for i in range(len(a.nodes)):
         ref x = a.nodes[i]
         ref y = b.nodes[i]
@@ -82,13 +90,8 @@ def same_shape(a: View, b: View) -> Bool:
             or ((x.kind == BUTTON or x.kind == DIVIDER) and x.value != y.value)  # (disabled or enabled, upright or flat: built again, goal 106 C7)
         ):
             return False
-        if on_board[i]:
-            var z = y.copy()
-            z.x = x.x
-            z.y = x.y
-            if not x.same_layout(z):
-                return False
-        elif not x.same_layout(y):  # layout settings changed: lay it out again
+        var on_b = has_b and on_board[i]
+        if not x.same_layout_but(y, False, on_b):  # layout settings changed: lay it out again
             return False
         # A Back button appearing or going, a picture becoming tappable or not, or an alert's question changing, is a new layout.
         if (x.kind == NAVBAR or x.kind == IMAGE or x.kind == PARAGRAPH) and (x.msg == 0) != (y.msg == 0):
@@ -349,6 +352,8 @@ def unkeep(new: View, n: Int, mut kept: List[Int]):
 
 
 struct Reconciler:
+    var has_old_board: Bool
+    var has_new_board: Bool
     var old_board: List[Bool]
     var new_board: List[Bool]
     var kept: List[Int]
@@ -356,32 +361,51 @@ struct Reconciler:
     var patches: List[Patch]
 
     def __init__(out self, old: View, new: View):
-        self.old_board = placed(old)
-        self.new_board = placed(new)
+        self.has_old_board = _has_board(old)
+        self.has_new_board = _has_board(new)
+        self.old_board = placed(old) if self.has_old_board else List[Bool]()
+        self.new_board = placed(new) if self.has_new_board else List[Bool]()
         self.kept = List[Int](length=len(new.nodes), fill=-1)
         self.resync = List[Int]()
         self.patches = List[Patch]()
 
     def keep(mut self, old: View, new: View, o: Int, n: Int) -> Bool:
         """Whether new node n keeps old node o's widget; records it (and everything under it) if so."""
-        if not compatible(old.nodes[o], new.nodes[n], self.old_board[o], self.new_board[n]):
+        var o_b = self.has_old_board and self.old_board[o]
+        var n_b = self.has_new_board and self.new_board[n]
+        if not compatible(old.nodes[o], new.nodes[n], o_b, n_b):
             return False
         var saved_patches = len(self.patches)
         var saved_resync = len(self.resync)
         ref oc = old.nodes[o].children
         ref nc = new.nodes[n].children
         if resyncable(new.nodes[n]):
-            var pairs = pairs_of(old, new, oc, nc)
-            var changed = len(pairs) != len(oc) or len(pairs) != len(nc)
-            ref grid = new.nodes[n]
-            var ends = grid.kind == GRID and (grid.style == 1 or grid.hint == "E")  # (its last column is placed another way: an item that comes into it or leaves it is built again)
-            for p in pairs:
-                var moved = ends and (p[0] % max(grid.value, 1) == grid.value - 1) != (p[1] % max(grid.value, 1) == grid.value - 1)
-                if moved or not self.keep(old, new, oc[p[0]], nc[p[1]]):
-                    unkeep(new, nc[p[1]], self.kept)
-                    changed = True
-            if changed:
-                self.resync.append(n)
+            var same_keys = len(oc) == len(nc)
+            if same_keys:
+                for k in range(len(nc)):
+                    if not same_key(old.nodes[oc[k]], new.nodes[nc[k]]):
+                        same_keys = False
+                        break
+            if same_keys:
+                var changed = False
+                for k in range(len(nc)):
+                    if not self.keep(old, new, oc[k], nc[k]):
+                        unkeep(new, nc[k], self.kept)
+                        changed = True
+                if changed:
+                    self.resync.append(n)
+            else:
+                var pairs = pairs_of(old, new, oc, nc)
+                var changed = len(pairs) != len(oc) or len(pairs) != len(nc)
+                ref grid = new.nodes[n]
+                var ends = grid.kind == GRID and (grid.style == 1 or grid.hint == "E")  # (its last column is placed another way: an item that comes into it or leaves it is built again)
+                for p in pairs:
+                    var moved = ends and (p[0] % max(grid.value, 1) == grid.value - 1) != (p[1] % max(grid.value, 1) == grid.value - 1)
+                    if moved or not self.keep(old, new, oc[p[0]], nc[p[1]]):
+                        unkeep(new, nc[p[1]], self.kept)
+                        changed = True
+                if changed:
+                    self.resync.append(n)
         else:
             var ok = len(oc) == len(nc)
             if ok:
@@ -395,7 +419,7 @@ struct Reconciler:
                 self.resync.resize(saved_resync, 0)
                 return False
         self.kept[n] = o
-        node_patches(old.nodes[o], new.nodes[n], n, self.new_board[n], self.patches)
+        node_patches(old.nodes[o], new.nodes[n], n, n_b, self.patches)
         return True
 
 
@@ -416,6 +440,12 @@ def diff(old: View, new: View) -> Diff:
             if r.kept[k] != k:
                 same = False
                 break
+    var patches = List[Patch]()
+    swap(patches, r.patches)
     if same:  # the same shape, node for node
-        return Diff(False, r.patches.copy())
-    return Diff(r.patches.copy(), r.kept.copy(), r.resync.copy())
+        return Diff(False, patches^)
+    var kept = List[Int]()
+    swap(kept, r.kept)
+    var resync = List[Int]()
+    swap(resync, r.resync)
+    return Diff(patches^, kept^, resync^)

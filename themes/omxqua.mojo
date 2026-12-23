@@ -8,7 +8,11 @@
 
 from mojoui.canvas import rgba
 from mojoui.text import REGULAR, MEDIUM
-from mojoui.theme import Palette, Theme, hx, mix, hex_of, contrast_ratio
+from mojoui.theme import (
+    Palette, Theme, hx, mix, hex_of, contrast_ratio,
+    theme_cache_get, theme_cache_copy, theme_cache_put,
+    THEME_OMXQUA_LIGHT, THEME_OMXQUA_DARK, THEME_COUNTER_LIGHT, THEME_COUNTER_DARK,
+)
 from mojoui.accents import accent_values, accent_colour, swatch_role, SWATCH_ROLE, SWATCH_SIDE
 from mojoui.theme import Look, Surface, Shadow, TypeScale, Controls, Segments, Motion, solid, band, words, chip, slot
 from mojoui.look import css_color, surface_rule, px, fpx, line_px
@@ -468,13 +472,20 @@ def omxqua_gtk(p: Palette, look: Look, cls: String) -> String:
 def omxqua(dark: Bool = False) -> Theme:
     """omxqua's Developer family, light or night. The id differs by mode (the web re-sends a style sheet only when its
     id or length changes); both carry the class `omxqua`."""
+    var which = THEME_OMXQUA_DARK if dark else THEME_OMXQUA_LIGHT
+    var cached = theme_cache_get(which)
+    if cached != 0:
+        return theme_cache_copy(cached)
     var pal = omxqua_palette(dark)
     var look = omxqua_look(pal)
     look.surfaces += swatch_roles(pal)  # (mojoui.personalize's accent swatches, in any omxqua app)
     var id = String("omxqua-dark") if dark else String("omxqua")
     var classes = "skin omxqua" + (" omxqua-dark" if dark else "")
-    return Theme(id, classes, pal.copy(), skin_css(pal, id) + omxqua_gtk(pal, look, id) + swatch_gtk(pal, id), String(SKIN_WEB) + omxqua_web(pal, look, id) + swatch_web(pal, id),
-                 pal.ink2, pal.accent_ink, True, look^)
+    return theme_cache_put(
+        which,
+        Theme(id, classes, pal.copy(), skin_css(pal, id) + omxqua_gtk(pal, look, id) + swatch_gtk(pal, id), String(SKIN_WEB) + omxqua_web(pal, look, id) + swatch_web(pal, id),
+              pal.ink2, pal.accent_ink, True, look^),
+    )
 
 
 # ---- the Counter family (goal 77 M7a, D-7784): a kitchen counter or a tablet, touch first, read from across the room ----
@@ -844,11 +855,19 @@ def omxqua_counter(dark: Bool = False, accent: UInt32 = 0) -> Theme:
     `accent`: one of the palette's own series colours a person picked (mojoui.personalize.accent_colour; 0: the family's ink):
     the chat bar's mic, the controls' accent, the active avatar's ring, a hint of it in the stage's ground and their chat
     bubbles (D-8419); 0 leaves every role as it was. The key changes with it, so hosts restyle."""
+    if accent == 0:
+        var which = THEME_COUNTER_DARK if dark else THEME_COUNTER_LIGHT
+        var cached = theme_cache_get(which)
+        if cached != 0:
+            return theme_cache_copy(cached)
     var pal = counter_palette(dark).with_accent(accent)
     var look = omxqua_look(pal)
     look.surfaces += counter_roles(pal, accent)
     look.type.body = COUNTER_TEXT
     var id = String("omxqua-counter-dark") if dark else String("omxqua-counter")
     var classes = "skin omxqua omxqua-counter" + (" omxqua-counter-dark" if dark else "")
-    return Theme(id, classes, pal.copy(), skin_css(pal, id) + omxqua_gtk(pal, look, id) + counter_gtk(pal, id, accent),
-                 String(SKIN_WEB) + omxqua_web(pal, look, id) + counter_web(pal, id, accent), pal.ink2, pal.accent_ink, True, look^)
+    var built = Theme(id, classes, pal.copy(), skin_css(pal, id) + omxqua_gtk(pal, look, id) + counter_gtk(pal, id, accent),
+                      String(SKIN_WEB) + omxqua_web(pal, look, id) + counter_web(pal, id, accent), pal.ink2, pal.accent_ink, True, look^)
+    if accent == 0:
+        return theme_cache_put(THEME_COUNTER_DARK if dark else THEME_COUNTER_LIGHT, built^)
+    return built^
