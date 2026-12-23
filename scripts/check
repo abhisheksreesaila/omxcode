@@ -27,6 +27,7 @@ pixi run python tests/test_web_html_parity.py || exit 1  # (30-kind Mojo HTML pa
 pixi run mojo run -I . -I vendor tests/test_m3_core.mojo || exit 1  # (variadic containers, resolve_layout cache freshness, diff, theme cache)
 pixi run mojo run -I . -I vendor tests/test_m4_native_ffi.mojo || exit 1  # (shared _Global fast path, build_surface_index O(1) parity)
 pixi run mojo run -I . -I vendor -D MXFRAME_SERIAL tests/test_m4_native_ffi.mojo || exit 1  # (stack-buffer getenv path used on mobile builds)
+pixi run mojo run -I . -I vendor tests/test_m6_agentchat_cache.mojo || exit 1  # (AgentChat finalized-message View cache parity & invalidation)
 goal=79
 case "${1:-}" in 79|81|82|83|84|88|89|90|91|100|101|102|104|106) goal=$1; shift ;; esac
 exec pixi run python "docs/goals/$goal-check.py" "$@"

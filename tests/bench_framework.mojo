@@ -14,6 +14,8 @@ from mojoui.wake import fx_wake_pipe
 from mojoui.clock import now_ns
 from mojoui import libc
 from omxcore import JobBody, JobCtl, JOB_RUNNING
+from mojoui.agentchat import AgentChat
+from mojoui.agui import Message, ToolCall
 from themes.liquid import liquid
 
 comptime GO_ONE = 1
@@ -243,5 +245,43 @@ def main() raises:
         print("BENCH_SSE_PIECES=" + String(len(rt.app.piece_ns)))
         print("BENCH_SSE_POLLS=" + String(sse_polls))
         print("BENCH_SSE_PIPE_WAKES=" + String(sse_woke_pipe))
+
+    # 4. AgentChat 20-message conversation streaming 60 tokens into turn 11
+    var chat = AgentChat("http://127.0.0.1:1/agent")
+    for k in range(10):
+        chat.agent.messages.append(Message("u" + String(k), "user", "Explain the quarterly numbers for region " + String(k), List[ToolCall](), ""))
+        var reply = (
+            "### Region " + String(k) + " summary\n\n"
+            + "Revenue grew **14.2%** to *$4.8M* across `3` active channels; see [report](https://example.com/r" + String(k) + ").\n\n"
+            + "- Direct: **+18%** YoY with `0.9%` churn\n"
+            + "- Partner: **+11%** YoY across 12 accounts\n"
+            + "- Enterprise: **+9%** YoY on annual renewals\n\n"
+            + "| Quarter | Revenue | Margin |\n| --- | --- | --- |\n| Q1 | 1.1M | 62% |\n| Q2 | 1.3M | 64% |\n| Q3 | 1.2M | 65% |\n\n"
+            + "```mojo\nvar total = rev_q1 + rev_q2 + rev_q3\nprint(total)\n```\n"
+        )
+        chat.agent.messages.append(Message("a" + String(k), "assistant", reply, List[ToolCall](), ""))
+    chat.agent.messages.append(Message("u10", "user", "Summarize all 10 regions.", List[ToolCall](), ""))
+    chat.agent.messages.append(Message("a10", "assistant", "", List[ToolCall](), ""))
+    chat.agent.running = True
+    chat.sync_msg_cache()
+
+    var prev_chat = chat.view()
+    comptime N_TOKENS = 60
+    var chat_view_ns = 0
+    var chat_diff_ns = 0
+    for tok in range(N_TOKENS):
+        chat.agent.messages[len(chat.agent.messages) - 1].content += " token" + String(tok)
+        var ct0 = now_ns()
+        var cur = chat.view()
+        var ct1 = now_ns()
+        var cd = diff(prev_chat, cur)
+        var ct2 = now_ns()
+        chat_view_ns += ct1 - ct0
+        chat_diff_ns += ct2 - ct1
+        sink += len(cur.nodes) + len(cd.patches)
+        prev_chat = cur^
+    print("BENCH_AGENTCHAT_NODES=" + String(len(prev_chat.nodes)))
+    print("BENCH_AGENTCHAT_VIEW_US=" + String(Float64(chat_view_ns) / Float64(N_TOKENS) / 1000.0))
+    print("BENCH_AGENTCHAT_FRAME_US=" + String(Float64(chat_view_ns + chat_diff_ns) / Float64(N_TOKENS) / 1000.0))
 
     print("BENCH_SINK=" + String(sink))

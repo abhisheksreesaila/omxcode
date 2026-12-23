@@ -658,6 +658,73 @@ def _append_child(mut nodes: List[Node], item: View, vertical: Bool, size_from_p
         nodes.append(copy^)
 
 
+def _append_child_move(mut nodes: List[Node], var item: View, vertical: Bool, size_from_parent: Bool):
+    """Moves every Node out of `item` into `nodes` without deep-copying strings or child lists."""
+    if len(item.nodes) == 0:
+        return
+    var base = len(nodes)
+    nodes[0].children.append(base)
+    item.nodes.reverse()
+    var k = 0
+    while len(item.nodes) > 0:
+        var node = item.nodes.pop()
+        if k == 0 and size_from_parent:
+            node.width_from_parent = (node.fills and vertical) or (node.grows and not vertical)
+            node.height_from_parent = (node.grows and vertical) or (node.fills and not vertical)
+        for i in range(len(node.children)):
+            node.children[i] += base
+        nodes.append(node^)
+        k += 1
+
+
+def _container_take(var root: Node, var items: List[View]) -> View:
+    """Zero-copy container assembly taking ownership of `items` (moves Nodes instead of deep-copying)."""
+    var vertical = root.kind != HSTACK
+    var positional = root.kind == GRID or root.kind == TABLE or root.kind == BOARD
+    var size_from_parent = root.kind != GRID and root.kind != TABLE
+    var total = 1
+    var n_children = 0
+    for idx in range(len(items)):
+        var k = len(items[idx].nodes)
+        if k == 0:
+            if positional:
+                total += 1
+                n_children += 1
+        else:
+            total += k
+            n_children += 1
+    root.children = List[Int](capacity=n_children)
+    var nodes = List[Node](capacity=total)
+    nodes.append(root^)
+    items.reverse()
+    while len(items) > 0:
+        var item = items.pop()
+        if len(item.nodes) == 0:
+            if positional:
+                nodes[0].children.append(len(nodes))
+                nodes.append(Node(VSTACK, spacing=0))
+            continue
+        _append_child_move(nodes, item^, vertical, size_from_parent)
+    return View(nodes^)
+
+
+def _scroll_take(var content: View, height: Int = 320, pinned: Bool = False, keep: String = "") -> View:
+    """Zero-copy Scroll taking ownership of `content` (inserts root in place without deep-copying Nodes)."""
+    var root = Node(SCROLL, size=height, value=1 if pinned else 0, hint=keep)
+    var n = len(content.nodes)
+    if n == 0:
+        return _one(root^)
+    root.children = List[Int](capacity=1)
+    root.children.append(1)
+    content.nodes[0].width_from_parent = content.nodes[0].fills
+    content.nodes[0].height_from_parent = content.nodes[0].grows
+    for k in range(n):
+        for i in range(len(content.nodes[k].children)):
+            content.nodes[k].children[i] += 1
+    content.nodes.insert(0, root^)
+    return content^
+
+
 def _container(var root: Node, items: List[View]) -> View:
     var vertical = root.kind != HSTACK  # VStack, Scroll (and Grid cells) stack downwards
     # An empty View among the items (counted as is, it took the next sibling's first node as its own, D-7859): a stack
@@ -860,4 +927,4 @@ def TableGrid(var cells: List[View], columns: Int, align: String = "", selected:
     var a = String("")
     for k in range(cols):
         a += String(align[byte=k]) if k < align.byte_length() and String(align[byte=k]) == "R" else String("L")
-    return _container(Node(TABLE, selected, style=(2 if compact else 1) if dense else 0, value=cols, options=limits^, hint=a), cells)
+    return _container_take(Node(TABLE, selected, style=(2 if compact else 1) if dense else 0, value=cols, options=limits^, hint=a), cells^)
