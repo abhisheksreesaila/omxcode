@@ -1,399 +1,81 @@
 <!doctype html>
-<html lang="en" class="oq-root oq-night oq-family-dev">
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>omxconsole · A desktop app for local AI with Modular MAX</title>
-<meta name="description" content="Browse AI models, check which ones fit your GPU, download them and run them locally with Modular MAX. Connect your apps and compare performance.">
-<meta property="og:title" content="omxconsole · A desktop app for local AI with Modular MAX">
-<meta property="og:image" content="https://omxlabs.tech/omxcode/gallery/img/omxconsole-find.png">
-<meta name="theme-color" content="#000000">
-<link rel="icon" href="img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="omxqua/src/fonts.css">
-<link rel="stylesheet" href="omxqua/src/tokens.css">
-<link rel="stylesheet" href="omxqua/src/components.css">
-<link rel="stylesheet" href="site.css">
-<!-- omxconsole's cover (owner, 2026-11-06: "it needs to have its own cover page… this is 2nd flagship product"): omxplorer's
-     page as the template, the headlines of the front page the owner picked for omxconsole (2026-10-24, the dark Statement),
-     only what the Mojo version does today. No speed in any picture (docs/lessons.md, D-4762). -->
-<style>
-.ohero { padding-top: 90px; padding-bottom: 40px; text-align: center; }
-.ohero h1 { font-size: clamp(60px, 10vw, 140px); }
-.ohero .lede { max-width: 820px; margin-left: auto; margin-right: auto; }
-.film { margin: 56px auto 0; width: min(1180px, 100%); border-radius: 28px; overflow: hidden; box-shadow: var(--oq-shadow-4), 0 0 0 1px var(--line); background: #111; }
-.film video, .film img { display: block; width: 100%; height: auto; }
-.film + .srcline { text-align: center; }
-.needs { font: 12.5px/1.6 var(--mono); color: var(--ink2); margin-top: 14px; } .needs a { color: var(--ink); }
-.dog { font: 600 clamp(24px, 3vw, 38px)/1.25 var(--sans); letter-spacing: -.025em; max-width: 900px; margin: 0 auto; text-align: center; }
-.dog .two { font-weight: 500; }
-.split { display: grid; grid-template-columns: 1fr 1.35fr; gap: 48px; align-items: center; }
-.split.flip { grid-template-columns: 1.35fr 1fr; }
-.split.flip > :first-child { order: 2; }
-.shot { border-radius: 22px; overflow: hidden; box-shadow: var(--oq-shadow-3), 0 0 0 1px var(--line); background: #f4f4f4; }
-.shot img { display: block; width: 100%; height: auto; }
-.facts { display: grid; gap: 10px; margin-top: 22px; }
-.facts div { display: flex; gap: 12px; align-items: baseline; color: var(--ink2); font-size: 16px; }
-.facts b { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; min-width: 92px; color: var(--ink); }
-.split .code { margin-top: 22px; font-size: 13.5px; }
-.steps5 { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.steps5 span { font: 500 13px var(--mono); color: var(--ink2); padding: 7px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
-.stack3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; text-align: left; }
-.layer { border-radius: 22px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 22px; }
-.layer .k { font: 600 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--word); }
-.layer h3 { font: 700 26px/1.1 var(--display); letter-spacing: -.03em; margin-top: 10px; }
-.layer p { color: var(--ink2); font-size: 16px; margin: 10px 0 0; }
-.reads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
-.reads a { display: block; text-decoration: none; border-radius: 16px; padding: 16px 18px; box-shadow: inset 0 0 0 1px var(--line); transition: background .2s, transform .2s; }
-.reads a:hover { background: var(--oq-surface-1); transform: translateY(-2px); }
-.reads b { display: block; font: 600 16px var(--sans); }
-.reads span { font: 12.5px var(--mono); color: var(--ink2); }
-.newbar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 22px; }
-.newbar a { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font: 600 15px var(--sans); padding: 10px 16px; border-radius: 999px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); transition: transform .2s, box-shadow .2s; }
-.newbar a:hover { transform: translateY(-2px); box-shadow: var(--oq-shadow-2), 0 0 0 1px var(--line); }
-.newbar a > span:not(.badge) { color: var(--ink2); font-weight: 500; }
-.split pre.term { font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
-.edges { max-width: 760px; margin: 40px auto 0; display: grid; gap: 10px; text-align: left; }
-.edges div { padding: 14px 18px; border-radius: 14px; box-shadow: inset 2px 0 0 var(--oq-warn), 0 0 0 1px var(--oq-line-2); color: var(--ink2); font-size: 16px; }
-.edges b { color: var(--ink); }
-@media (max-width: 860px) {
-  .split, .split.flip, .stack3, .reads { grid-template-columns: 1fr; } .split.flip > :first-child { order: 0; }
-}
-</style>
-<noscript><style>.rv { opacity: 1; transform: none; }</style></noscript>
-<style>
-.ohero{padding-top:50px}.ohero h1{font-size:clamp(32px,4.6vw,64px);line-height:1.06;margin:16px 0}.ohero .lede{font-size:clamp(17px,1.6vw,20px);line-height:1.5;max-width:660px}
-.request{background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:20px;max-width:562px;margin:24px auto 0;text-align:left;font:15px/1.5 var(--sans);color:var(--ink2)}
-.request pre{font:15px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:16px 0}
-.request strong{color:#ffb269}.request a,#study a{color:var(--ink);text-decoration:underline}.chooser{display:flex;gap:8px}
-.chooser button{font:500 14px var(--mono);background:none;color:var(--ink);padding:9px 14px;border-radius:24px;border:1px solid var(--line);cursor:pointer}.chooser [aria-pressed=true]{background:#ffb269;color:#171009}
-.ohero .needs{font:15px/1.5 var(--sans);margin-top:18px}.ohero .ctas{margin-top:16px}
-#study{max-width:830px;padding-block:42px;font-size:17px;overflow-wrap:anywhere}#study h2{font-size:clamp(30px,4vw,48px)}#study p,#study li{color:var(--ink2);margin:14px 0}#study b{color:var(--ink)}#study summary{cursor:pointer}#study ul{padding-left:22px}
-@media(max-width:560px){.request pre{font-size:13px}.request{padding:14px}}
-</style><link rel="stylesheet" href="projects.css">
-<script defer src="projects.js"></script>
-<style>
-html.oq-root.oq-night { --oq-accent: #ffb269; }
-.ohero .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 6%; text-align: left; align-items: center; max-width: 1220px; }
-.ohero h1 { font-size: clamp(36px,4.1vw,58px); text-wrap: balance; }
-.ohero .ctas { justify-content: flex-start; gap: 12px; }
-.ohero .ctas a + a { background: var(--bg2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
-.request,.console-intro { min-width: 0; }
-.request { width: 100%; box-sizing: border-box; padding: clamp(16px,2.25vw,34px); margin: 0; }
-.request-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; color: var(--ink); font-weight: 600; }
-#copy-body { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); color: var(--ink); background: transparent; font: 500 14px var(--sans); padding: 9px 14px; }
-#copy-body:hover { border-color: var(--oq-accent); }
-#copied:not(:empty) { margin-block: 10px; color: var(--oq-accent); }
-.request pre { margin-block: 26px; line-height: 1.75; }
-.ohero .film { max-width: 1020px; }
-.model-tour { min-width: 0; margin: 0; text-align: center; }
-.tour-frames { display: grid; place-items: center; aspect-ratio: 1.6; overflow: hidden; border-radius: 15px; background: white; }
-.tour-frames img { width: 100%; max-height: 100%; object-fit: contain; }
-.model-tour figcaption div { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin-top: 16px; }
-.model-tour button { background: var(--bg2); color: var(--ink2); border: 1px solid var(--line); border-radius: 24px; cursor: pointer; min-height: 42px; padding-inline: 16px; font: 550 15px var(--sans); }
-.model-tour [aria-pressed=true] { background: var(--oq-accent); color: var(--oq-on-accent); }
-.model-tour p { color: var(--ink2); font: 400 15px/1.5 var(--sans); margin: 12px 0 0; min-height: 3em; }
-.python-example { margin-top: 24px; }
-.python-example summary { cursor: pointer; padding: 12px 0; }
-@media(max-width:480px) { .model-tour button { font-size: 13px; padding-inline: 8px; } }
-@media(max-width: 960px) {
- .ohero .wrap { grid-template-columns: minmax(0,1fr); gap: 26px; max-width: 600px; }
- .ohero { padding-top: 34px; }
- .request { max-width: none; }
- .ohero .ctas .cta { font-size: 14px; padding-inline: 14px; }
-}
-</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omxconsole · Which AI models can I run on my computer?</title>
+<meta name="description" content="omxconsole is a desktop app that shows which AI models fit your graphics card, runs one on your own machine and gives your apps an address to call.">
+<meta property="og:title" content="Which AI models can I run on my computer?"><meta property="og:description" content="omxconsole is a desktop app that shows which AI models fit your graphics card, runs one on your own machine and gives your apps an address to call."><meta property="og:url" content="https://omxlabs.tech/omxcode/omxconsole.html">
+<meta name="author" content="Abhishek Sreesaila"><meta name="theme-color" content="#faf9f4">
+<link rel="canonical" href="https://omxlabs.tech/omxcode/omxconsole.html"><link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="omxqua/fonts/newsreader-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="paper.css"><script defer src="console.js"></script>
 </head>
-<body data-project="omxconsole">
+<body class="px-console">
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap mast"><a class="brand" href="https://omxlabs.tech/">omxlabs</a><nav><a href="#endpoint">Using it</a><a href="#port">The experiment</a><a href="#limits">The limits</a></nav><a class="solid" href="#run">Get it</a></header>
+<main id="main">
+<div class="wrap hero"><div>
+<p class="label">omxconsole, a local AI studio</p>
+<h1>Which AI models can I run <em>on my computer?</em></h1>
+<p class="lede">omxconsole searches Hugging Face and shows which models fit your graphics card before you download anything. Then it runs one on your own machine and gives your apps an address to call.</p>
+<div class="links"><a class="solid" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz">Download for Linux</a><a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip">Download for Mac</a></div>
+<p class="by">Designed and built by <a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a> in San Francisco.</p>
+</div>
+<figure class="tour" id="tour"><div class="seg" role="group" aria-label="Screens"><button aria-pressed="true">Find</button><button aria-pressed="false">Keep</button><button aria-pressed="false">Run</button></div>
+<div class="screen fixed" style="margin-top:14px"><img src="gallery/img/omxconsole-find.png" width="1440" height="900" alt="Search results for Qwen models. Each one is marked fits, tight fit or too big, with the GPU memory it needs"><img src="gallery/img/omxconsole-models.png" width="1440" height="660" alt="The model library, with a downloaded Qwen model and its size" hidden><img src="gallery/img/omxconsole-ready.png" width="720" height="235" alt="A model is serving, with its local address and a sample request to copy" hidden></div>
+<div class="read" aria-live="polite"><b>See what fits first</b><span>Each result shows how much graphics memory the model needs.</span></div>
+<figcaption class="cap">The real app on Linux. It needs <a href="https://docs.modular.com/max/packages">MAX</a>, Modular’s engine for running models, which you install yourself.</figcaption></figure></div>
 
-<nav class="lnav">
-  <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode <span class="sub">/ omxconsole</span></a>
-  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#endpoint">Endpoint</a><a href="#notebook">Notebooks</a><a href="#agents">Agents</a><a href="#bench">Benchmarks</a></div>
-  <div class="right"><a class="cta" href="#run">Get it</a></div>
-</nav>
+<section class="tint" id="ready"><div class="wrap essay"><div><p class="label">The first rule</p><h2>It says Ready <em>once the model has answered.</em></h2></div>
+<div class="prose"><p>A finished download doesn’t mean a model works. So omxconsole starts it and asks it a question. Only when a reply comes back does the screen say Ready.</p>
+<p>It’s careful before that, too. It checks that the model’s design is supported before fetching the large files. A broken download picks up where it stopped, and a cancelled one leaves nothing half-made.</p></div></div></section>
 
-<main>
-<section class="ohero">
-  <div class="wrap">
-    <div class="console-intro">
-    <div class="eyebrow">omxconsole · Local AI studio</div>
-    <h1>Which AI models can I run <span class="two">on my computer?</span></h1>
-    <p class="lede">Browse Hugging Face and see which models fit your GPU before you download them. Run a model locally, measure its speed and connect your apps, all from omxconsole.</p>
-    <p class="needs">Requires <a href="https://docs.modular.com/max/packages">Modular MAX</a>. Model serving tested on Linux with an RTX 3090. On Mac, we verified app and service startup only.</p>
-    <div class="ctas rise"><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz">Download for Linux</a><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip">Download for Mac</a></div>
-    </div>
-    <figure class="model-tour">
-      <div class="tour-frames">
-        <img src="gallery/img/omxconsole-find.png" alt="Search results for Qwen models with GPU memory estimates">
-        <img hidden src="gallery/img/omxconsole-models.png" alt="The model library with a downloaded Qwen model and its size">
-        <img hidden src="gallery/img/omxconsole-ready.png" alt="Qwen is serving locally, with a local address and a sample request">
-      </div>
-      <figcaption>
-        <div role="group" aria-label="Explore omxconsole screenshots">
-          <button type="button" aria-pressed="true">Find a model</button>
-          <button type="button" aria-pressed="false">My models</button>
-          <button type="button" aria-pressed="false">Run locally</button>
-        </div>
-        <p aria-live="polite">Check GPU memory estimates before downloading a model.</p>
-      </figcaption>
-    </figure>
+<section id="endpoint"><div class="wrap essay"><div><p class="label">Using it</p><h2>Your apps call <em>one address.</em></h2></div>
+<div class="prose"><p>omxconsole speaks the same language as OpenAI’s API, so most tools already know how to talk to it. Change the address, and choose a model by name.</p>
+<pre>from openai import OpenAI
 
-  </div>
-  <div class="film rv"><video src="img/clip-console.mp4" poster="img/clip-console.jpg" controls muted playsinline preload="none" aria-label="omxconsole pulls a model from Hugging Face and MAX compiles it for this GPU; Claude Code ports gpt2, an architecture MAX can't run, and it's served; models get labels; the endpoint is reached over HTTPS with an app key"></video></div>
-  <p class="srcline rv">the real app on Linux, one run on one RTX 3090 · the slow stretches are time-lapses and their captions say so</p>
-</section>
+client = OpenAI(base_url="http://127.0.0.1:11435/v1",
+                api_key="mst-…")  # a key you made in Keys
+r = client.chat.completions.create(
+    model="qwen2.5-0.5b",
+    messages=[{"role": "user",
+               "content": "Say hello in five words."}])
+print(r.choices[0].message.content)</pre>
+<p>A model starts on its first request and stops after five idle minutes, so it isn’t holding your graphics memory when nobody is using it. Each app gets its own key, and you can cancel one without touching the others.</p></div></div></section>
 
-<section id="endpoint">
-  <div class="wrap split">
-    <div>
-      <div class="eyebrow rv">The endpoint</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">Use your model <span class="two">in another app.</span></h2>
-      <p class="body rv">Try switching models in the example request. Your apps use the same local address and key. A model starts on its first request and stops after five idle minutes, so GPU memory goes only to the models in use.</p>
-      <div class="facts rv"><div><b>address</b>http://127.0.0.1:11435/v1</div><div><b>speaks</b>the OpenAI API: chat, completions, embeddings, models</div><div><b>idle</b>a model unloads after 5 minutes unused</div></div>
-    </div>
-    <div class="request">
-      <div class="request-head">Example request <button type="button" id="copy-body">Copy JSON</button></div>
-      <div class="chooser" role="group" aria-label="Compare example requests"><button aria-pressed="true">qwen2.5-0.5b</button><button aria-pressed="false">gpt2</button></div>
-      <pre>POST http://127.0.0.1:11435/v1/completions
-<span id="payload">{
-  "model": "<strong id="chosen" aria-live="polite">qwen2.5-0.5b</strong>",
-  "prompt": "The next train leaves at"
-}</span></pre>
-      <div role="status" id="copied"></div>
-      <div><a href="#port">GPT-2 requires a port</a> · <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/goals/55-report.md">Timing test ↗</a></div>
-    </div>
-  </div>
-  <details class="wrap python-example"><summary>Connect from Python</summary>
-    <pre class="code"><span class="k">from</span> openai <span class="k">import</span> OpenAI
+<section class="tint" id="port"><div class="wrap essay"><div><p class="label">The experiment</p><h2>What if a model <em>isn’t supported yet?</em></h2></div>
+<div class="prose"><p>Then an AI agent, Claude Code, tries to write the missing support. It works in a sandbox, and three checks decide whether it succeeded: every weight has a place, the output matches Hugging Face’s, and the model can write text.</p>
+<p>In October I tried this on ten models. <strong>Seven passed.</strong> An eighth passed after I corrected how the check compared text. Two are still blocked.</p>
+<table class="plain words" id="study"><thead><tr><th>Model</th><th>What happened</th></tr></thead><tbody>
+<tr><td>GPT-2</td><td>Passed first time</td></tr>
+<tr><td>Pythia 1.4B</td><td>Passed first time</td></tr>
+<tr><td>Phi-2</td><td>Passed first time</td></tr>
+<tr><td>StarCoder2 3B</td><td>Passed on the second attempt</td></tr>
+<tr><td>Granite 3.1 1B</td><td>Passed on the third attempt</td></tr>
+<tr><td>OLMoE 1B-7B</td><td>Passed on the second attempt, in a workspace I’d used before</td></tr>
+<tr><td>SmolLM3 3B</td><td>Failed three times, then passed once a missing file was added</td></tr>
+<tr><td>StableLM 2 1.6B</td><td>Passed after I corrected the text check. <a href="https://github.com/modular/skills/issues/15">The report</a></td></tr>
+<tr><td>BLOOMZ 560M</td><td>Blocked: its output never matched in three attempts</td></tr>
+<tr><td>EXAONE 3.5 2.4B</td><td>Blocked: it needs to run code that comes with the model</td></tr></tbody></table>
+<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. This feature is a beta.</p></div></div></section>
 
-client = OpenAI(base_url=<span class="s">"http://127.0.0.1:11435/v1"</span>,
-                api_key=<span class="s">"mst-…"</span>)   <span class="c"># a key you made in Keys</span>
-r = client.chat.completions.<span class="f">create</span>(
-    model=<span class="s">"qwen2.5-0.5b"</span>,
-    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Say hello in five words."</span>}])
-<span class="k">print</span>(r.choices[0].message.content)</pre>
-  </details>
-</section>
+<section id="more"><div class="wrap"><h2>And once <em>it’s running</em></h2>
+<ol class="three"><li id="notebook"><h3>Open it in a notebook</h3><p>Every model comes with a Jupyter notebook that explains how it’s built and calls it for you. Your edits are never overwritten.</p></li>
+<li id="agents"><h3>Let your agent run it</h3><p>A small command, <code>omxc</code>, does what the buttons do. A coding agent can find, download and run a model by itself while you watch.</p></li>
+<li id="bench"><h3>Measure it the same way</h3><p>One warm-up, then five timed runs through the address your apps use. You see how soon the first word arrives, and how fast the rest follow.</p></li></ol></div></section>
 
-<details class="project-fold"><summary>Downloading and verifying models</summary>
-<section id="find" class="center">
-  <div class="wrap">
-    <div class="eyebrow rv">Find and download</div>
-    <h2 class="rv">Find it. <span class="two">Download it.</span></h2>
-    <p class="lede rv">Search the MAX catalog and Hugging Face by name. Every result is checked against this machine's GPU memory. Before any weights come down, it checks that MAX supports the model's architecture. Downloads resume where they stopped, even when the connection drops, and are checked against the Hub's file sizes; a cancel leaves nothing half-made.</p>
-    <div class="steps5 rv" style="justify-content:center"><span>Resolve</span><span>Architecture</span><span>Download</span><span>Verify</span><span>Register</span></div>
-  </div>
-</section>
+<section class="tint" id="limits"><div class="wrap essay"><div><p class="label">The limits</p><h2>What it <em>doesn’t do yet.</em></h2></div>
+<div class="prose"><p>It’s an alpha. Running models is tested on Linux with one RTX 3090. On a Mac, I’ve only confirmed that the app opens and its service starts.</p>
+<p>There’s no chat window. You talk to a model through its address, from another app.</p>
+<p>You can share your models with other computers on your network over HTTPS, but that’s a beta, and you install the web server, Caddy, yourself.</p></div></div></section>
 
-<section id="ready">
-  <div class="wrap split flip">
-    <div>
-      <div class="eyebrow rv">Ready means it answered</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">It answers <span class="two">before it says Ready.</span></h2>
-      <p class="body rv">After the download, the app starts the model on MAX and asks it a first question. The Ready card, with the endpoint and a curl line to copy, comes only after the reply.</p>
-    </div>
-    <div>
-      <div class="shot rv"><img src="gallery/img/omxconsole-ready.png" alt="qwen2.5-0.5b is serving: ready on localhost, its endpoint and a curl line to copy"></div>
-      <p class="srcline rv">the Ready card from a test run on its own port; the app's own address is 127.0.0.1:11435</p>
-    </div>
-  </div>
-</section>
-</details>
-
-<details class="project-fold"><summary>Notebooks, command line and app keys</summary>
-<section id="notebook">
-  <div class="wrap split">
-    <div>
-      <div class="eyebrow rv"><span class="badge ok big"><i></i>new</span> &nbsp;📓 Notebooks</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">Pull a model. <span class="two">Open it in Jupyter.</span></h2>
-      <p class="body rv">Every model gets a notebook: its architecture read from its own <code>config.json</code> (layers, attention heads, the KV cache), its model card, and cells that call your endpoint. Run in Jupyter starts JupyterLab on this machine with the endpoint and a key already set, so the cells just run.</p>
-      <p class="body rv">No Jupyter installed? It runs one through <a href="https://pixi.sh">pixi</a> without installing anything. Jupyter stops when the app closes.</p>
-      <div class="facts rv"><div><b>listens on</b>127.0.0.1 only, with its own token</div><div><b>kernels get</b>the endpoint and a key that lasts as long as the app, never the admin key</div><div><b>your edits</b>the notebook is a file in ~/.mxc/notebooks and is never overwritten</div></div>
-    </div>
-    <div>
-      <div class="shot rv"><img src="img/console-jupyter.jpg" alt="qwen2.5-0.5b's notebook in JupyterLab: the Try it cells ran, the OpenAI client's reply and the streamed count from 1 to 10 below them"></div>
-      <p class="srcline rv">qwen2.5-0.5b's notebook, its cells run against the model on MAX on one RTX 3090</p>
-    </div>
-  </div>
-</section>
-
-<section id="agents">
-  <div class="wrap split flip">
-    <div>
-      <div class="eyebrow rv"><span class="badge ok big"><i></i>new</span> &nbsp;🤖 For agents</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">Your agent runs it too. <span class="two">omxc.</span></h2>
-      <p class="body rv"><code>omxc</code> is a small command that ships beside the app. Each command is one call to omxconsole: search, pull, serve, chat, keys, port, notebook. It prints omxconsole's JSON and exits with a code an agent can act on, so a coding agent like Claude Code can set up and run local models by itself, while you watch the same models change in the app.</p>
-      <p class="body rv">It is a thin pass-through, not another CLI on top of MAX: everything it does, a button in the app does too.</p>
-      <div class="facts rv"><div><b>exit codes</b>0 done · 1 refused or failed · 2 usage · 3 not running</div><div><b>start with</b>./omxc help</div></div>
-    </div>
-    <div>
-      <pre class="code term rv"><span class="c">$</span> omxc serve qwen2.5-0.5b
-{<span class="s">"name"</span>: <span class="s">"qwen2.5-0.5b"</span>, <span class="s">"upstream"</span>: <span class="s">"http://127.0.0.1:33745/v1"</span>, <span class="s">"state"</span>: <span class="s">"ready"</span>}
-
-<span class="c">$</span> omxc chat qwen2.5-0.5b "In one sentence, what is a GPU?"
-{… <span class="s">"content"</span>: <span class="s">"A GPU (Graphics Processing Unit) is an electronic component that processes and generates graphics data, …"</span> …}
-
-<span class="c">$</span> omxc keys create robot-arm
-{<span class="s">"app"</span>: <span class="s">"robot-arm"</span>, <span class="s">"key"</span>: <span class="s">"mst-…"</span>}
-
-<span class="c">$</span> omxc notebook qwen2.5-0.5b
-{<span class="s">"url"</span>: <span class="s">"http://127.0.0.1:39425/lab/tree/qwen2.5-0.5b.ipynb?token=…"</span>, …}</pre>
-      <p class="srcline rv">a real run against MAX on one RTX 3090, cut where it shows …; keys and tokens hidden</p>
-    </div>
-  </div>
-</section>
-
-<section id="models">
-  <div class="wrap split">
-    <div>
-      <div class="eyebrow rv">The console</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">Every model, <span class="two">one page.</span></h2>
-      <p class="body rv">Your models as one list: search it, group it by kind or by your own labels, see it as rows or cards. Open one and its Overview, Benchmark, Logs and Notebook are tabs, with Start, Stop and Remove beside them. The Notebook runs in Jupyter with one click.</p>
-    </div>
-    <div class="shot rv"><img src="gallery/img/omxconsole-models.png" alt="My models: the list with its groups by kind and your labels, and the GPU's memory in the top bar"></div>
-  </div>
-</section>
-
-<section id="keys">
-  <div class="wrap split flip">
-    <div>
-      <div class="eyebrow rv">Keys</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">Safe to share. <span class="two">One key per app.</span></h2>
-      <p class="body rv">Each app that calls the endpoint gets its own key. A key is shown once and stored only as a hash; revoke one and only that app stops.</p>
-    </div>
-    <div class="shot rv"><img src="gallery/img/omxconsole-keys.png" alt="Keys: one key per app, shown by its prefix only"></div>
-  </div>
-</section>
-</details>
-
-<section id="port">
-  <div class="wrap split">
-    <div>
-      <div class="eyebrow rv"><span class="badge warn big"><i></i>beta</span> &nbsp;Port it</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">MAX can't run it? <span class="two">Port it.</span></h2>
-      <p class="body rv">Claude Code, signed in with your own login or an API key, writes the architecture under Modular's import-model skill, by analogy with one MAX already supports. It works in a sandbox, and three gates check it: every weight maps, the outputs match Hugging Face, and it generates. Linux only for now (the sandbox is bubblewrap).</p>
-      <p class="body rv">When it fails, the screen hands you the workspace, the whole log, the gate that failed and the best attempt it kept, so you can guide it from there.</p>
-      <p class="body">The clip shows a GPT-2 retry. We also tracked ten distinct models in October. Seven passed without changing the comparison rule. StableLM 2 passed after we corrected a text comparison. Two remained blocked.</p>
-      <a class="more" href="#study">Inspect all ten outcomes ↓</a>
-    </div>
-    <div><div class="eyebrow rv"><span class="badge ok big"><i></i>real run · gpt2</span></div><div class="shot rv"><img src="img/console-port.jpg" alt="gpt2 is ready: the parity check failed on attempt 2, attempt 3 matches the Hugging Face reference, and it's served on the local endpoint"></div></div>
-  </div>
-</section>
-
-<section id="study" class="wrap">
-<div class="eyebrow">Port study · 13 October 2026</div>
-<h2>What counted as a working port?</h2>
-<p>We ran <code>mxc port --auto</code> with Claude Code and MAX 26.7.0.dev2026100905. We checked weight mapping, compared model outputs with Hugging Face, then tested local serving. Five of nine fresh workspaces passed in the initial round. OLMoE reused an existing workspace.</p>
-<details><summary>Show models, retries and verification</summary>
-<ul>
-<li><b>First round, clean workspace.</b> openai-community/gpt2, EleutherAI/pythia-1.4b-deduped and microsoft/phi-2 passed in one attempt each. bigcode/starcoder2-3b took two. ibm-granite/granite-3.1-1b-a400m-instruct took three.</li>
-<li><b>Reused workspace.</b> allenai/OLMoE-1B-7B-0924-Instruct passed after two attempts.</li>
-<li><b>Reference loader fix.</b> HuggingFaceTB/SmolLM3-3B failed three times. Downloading the missing chat template allowed a clean rerun to pass.</li>
-<li><b>Comparison fix.</b> stabilityai/stablelm-2-1_6b-chat hit a single-byte decoding mismatch. We adjusted the local text comparison, verified the port again and registered it. The server token ID was inferred. <a href="https://github.com/modular/skills/issues/15">Upstream report ↗</a></li>
-<li><b>Blocked.</b> bigscience/bloomz-560m never passed parity in three attempts. LGAI-EXAONE/EXAONE-3.5-2.4B-Instruct required remote code and stopped before parity testing.</li>
-</ul></details>
-<p>That makes eight registered models including the corrected check. This study counts each model once, even when we tried multiple ports. We retired the earlier 8-of-14 figure because we couldn’t establish a comparable denominator.</p>
-</section>
-<details class="project-fold"><summary>Networking, benchmarks and architecture</summary>
-<section id="network">
-  <div class="wrap split flip">
-    <div>
-      <div class="eyebrow rv"><span class="badge warn big"><i></i>beta</span> &nbsp;Over the network</div>
-      <h2 class="rv" style="font-size:clamp(36px,4.6vw,64px)">Your GPU, <span class="two">from any machine.</span></h2>
-      <p class="body rv">Turn on HTTPS and other machines on your network reach the same endpoint. Caddy, which you install, fronts it with a certificate it signs itself, and every request carries an app key. Your machines trust that certificate once.</p>
-    </div>
-    <div class="shot rv"><img src="img/console-https.jpg" alt="From another machine: curl to the HTTPS endpoint returns 200 with an app key and 401 without one"></div>
-  </div>
-</section>
-
-<section id="bench" class="center">
-  <div class="wrap">
-    <div class="eyebrow rv">Benchmark</div>
-    <h2 class="rv">Measure it, <span class="two">the same way every time.</span></h2>
-    <p class="lede rv">A 512-token prompt, 128 tokens back, a warm-up and then five timed runs, through the same endpoint your apps use: time to first token and tokens per second, with their spread.</p>
-    <p class="srcline rv">checked against a stopwatch around the OpenAI SDK's own streaming call on one RTX 3090: within 1% in the recorded run; the check allows 25%, since the SDK alone varies by about 10% from run to run · docs/goals/55-report.md, M4</p>
-  </div>
-</section>
-
-<section id="inside" class="center">
-  <div class="wrap">
-    <div class="eyebrow rv">Inside</div>
-    <h2 class="rv">All omxcode. <span class="two">MAX runs the models.</span></h2>
-    <div class="stack3">
-      <div class="layer rv"><div class="k">the app</div><h3>omxconsole</h3><p>Native on each platform: GTK on Linux, AppKit on the Mac. One Mojo codebase, built on omxcode.</p></div>
-      <div class="layer rv"><div class="k">the service</div><h3>consoled</h3><p>A Mojo service beside the app: Hugging Face downloads, keys, the endpoint, benchmarks, notebooks. It starts with the app and stops when the app closes; <code>omxc</code> talks to it from a terminal.</p></div>
-      <div class="layer rv"><div class="k">the engine</div><h3>MAX</h3><p>Modular's <code>max serve</code>, installed by you. It loads and runs the models; omxconsole wraps it.</p></div>
-    </div>
-    <p class="srcline rv" style="text-align:left">read more</p>
-    <div class="reads">
-      <a class="rv" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/goals/55-report.md"><b>How it was built</b><span>goal 55's report, check by check</span></a>
-      <a class="rv" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/console"><b>The app</b><span>examples/console</span></a>
-      <a class="rv" href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/consoled"><b>The service</b><span>examples/consoled</span></a>
-      <a class="rv" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/decisions.md"><b>Decisions</b><span>every call we made, with reasons</span></a>
-    </div>
-  </div>
-</section>
-</details>
-
-<section id="run" class="center">
-  <div class="wrap">
-    <div class="eyebrow rv">Available today</div>
-    <h2 class="rv">Try it <span class="two">on your GPU.</span></h2>
-    <p class="body rv"><a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz">Download for Linux</a> &nbsp;<a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip">Download for Mac</a></p>
-    <p class="rv" style="font: 12px/1.6 var(--mono); color: var(--ink2); max-width: 680px; margin: 10px auto 0">Linux: x86_64, GTK 4; unpack, then <code>./omxconsole</code> · Mac: Apple Silicon, not notarised: <code>xattr -dr com.apple.quarantine omxconsole.app</code> · both need MAX: <code>max</code> on your PATH, or <code>MXC_MAX=/path/to/max</code></p>
-    <div class="card install rv">
-<pre id="cmds">git clone https://github.com/abhisheksreesaila/omxcode
-cd omxcode &amp;&amp; pixi install
-scripts/build.sh console linux &amp;&amp; build/console/linux/console</pre>
-      <div class="src">or from the source · Linux<button class="cp" data-copy="#cmds">copy</button></div>
-    </div>
-    <div class="edges">
-      <div><b>Honest edges.</b> It's an alpha.</div>
-      <div>It needs MAX; when MAX isn't installed, the app opens and says how to get it.</div>
-      <div>On the Mac it has opened and started its service on GitHub's macOS runners. Serving a model on Apple silicon through MAX hasn't been tried yet.</div>
-      <div>The app has no chat window of its own yet: you talk to a model through the endpoint, from any OpenAI client.</div>
-      <div>Porting and HTTPS are <b>beta</b>. Check the <a href="#study">tested model list</a> before choosing an architecture.</div>
-    </div>
-    <div class="ctas rv"><a class="cta" href="https://github.com/abhisheksreesaila/omxcode">Get it on GitHub</a><a class="more" href="gallery/">Back to the gallery</a></div>
-  </div>
-</section>
+<section id="run"><div class="wrap essay"><div><p class="label">Get it</p><h2>Try it <em>on your GPU.</em></h2></div>
+<div class="prose"><p>Install MAX first. On Linux, unpack the download and run <code>./omxconsole</code>. The Mac app is for Apple Silicon and isn’t notarised by Apple, so it needs one extra command:</p>
+<pre>xattr -dr com.apple.quarantine omxconsole.app</pre>
+<div class="links"><a class="solid" href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-linux-x86_64.tar.gz">Download for Linux</a><a href="https://github.com/abhisheksreesaila/omxcode/releases/download/gallery-apps/omxconsole-mac-arm64.zip">Download for Mac</a></div>
+<div class="index small"><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/goals/55-report.md"><h3>How it was built</h3><p>The report, check by check.</p><span class="arrow">→</span></a>
+<a href="https://github.com/abhisheksreesaila/omxcode/tree/main/examples/console"><h3>The source</h3><p>One Mojo codebase, built on omxcode.</p><span class="arrow">→</span></a>
+<a href="gallery/"><h3>More apps</h3><p>Other things built with the same framework.</p><span class="arrow">→</span></a></div></div></div></section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <p class="note">Measured on one Linux machine with an NVIDIA RTX 3090, by scripts in the repository. Mac results are from GitHub's macOS runners.</p>
-    <div class="fine"><span>omxconsole · built on omxcode · MIT licence · *MAX and Mojo are trademarks of Modular Inc. omxconsole is an independent project, not affiliated with or endorsed by Modular</span><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div>
-  </div>
-</footer>
-<script src="site.js"></script>
-<script src="omxqua/src/omxqua.js" defer></script>
-<script>
-const scenes = document.querySelectorAll('.model-tour button');
-const captions = [
-  'Check GPU memory estimates before downloading a model.',
-  'See the models on your computer and how much space they use.',
-  'Copy the local address to connect an app to your running model.'
-];
-scenes.forEach((button, i) => button.addEventListener('click', () => {
-  scenes.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
-  document.querySelectorAll('.tour-frames img').forEach((img, j) => img.hidden = i !== j);
-  document.querySelector('.model-tour p').textContent = captions[i];
-}));
-const copied=document.getElementById('copied');
-document.getElementById('copy-body').onclick=async()=>{
- const payload=document.getElementById('payload');
- try {
-   await navigator.clipboard.writeText(payload.textContent);
-   copied.textContent='Copied the JSON body.';
- } catch {
-   getSelection().selectAllChildren(payload);
-   copied.textContent='JSON selected. Use your device’s copy command.';
- }
-};
-const models=document.querySelectorAll('.chooser button');
-models.forEach(b=>b.onclick=()=>{
- models.forEach(other=>other.setAttribute('aria-pressed',String(b===other)));
- copied.textContent='';
- document.getElementById('chosen').textContent=b.textContent;
-});
-</script></body>
-</html>
+<footer class="wrap"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="https://omxlabs.tech/">omxplorer</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxconsole is built on omxcode and open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>
+</body></html>

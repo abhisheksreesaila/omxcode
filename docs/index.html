@@ -1,694 +1,95 @@
 <!doctype html>
-<html lang="en" class="oq-root oq-night oq-family-dev no-js">
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<link rel="canonical" href="https://omxlabs.tech/omxcode/">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>omxcode · One interface for people and AI agents</title>
-<meta name="description" content="Build apps for people and AI agents. In omxcode, the same code that draws a button also makes its action available to an agent through MCP.">
-<meta property="og:title" content="omxcode · One interface for people and AI agents">
-<meta property="og:description" content="Build apps for people and AI agents. In omxcode, the same code that draws a button also makes its action available to an agent through MCP.">
-<meta property="og:image" content="https://omxlabs.tech/omxcode/img/host/settings-1.png">
-<meta name="theme-color" content="#000000">
-<link rel="icon" href="img/logo.svg" type="image/svg+xml">
-<!-- omxqua v0.1.2 (docs/omxqua/VERSION): fonts, tokens, parts. site.css is the landing layer the site's pages share; the cover's own sizes are below. -->
-<link rel="stylesheet" href="omxqua/src/fonts.css">
-<link rel="stylesheet" href="omxqua/src/tokens.css">
-<link rel="stylesheet" href="omxqua/src/components.css">
-<link rel="stylesheet" href="site.css">
-<style>
-/* ---- the cover's scale: calmer than the other pages (owner 2026-10-31: "smaller title and CTA") ---- */
-:root { --h2: clamp(30px, 3.6vw, 46px); --lede: clamp(17px, 1.6vw, 20px); }
-section { padding: 96px 24px; }
-.head { max-width: 780px; }
-.lede { max-width: 680px; }
-.cta { height: 44px; padding: 0 22px; font-size: 15.5px; }
-.more { font-size: 15.5px; }
-.badge.big { font-size: 11.5px; padding: 5px 9px; }
-
-/* ---- hero: the words left, the live product right; a strip of measured numbers under both ---- */
-.hero { padding: 64px 24px 40px; }
-.hero .wrap:not(.hrow) { display: block; text-align: left; }
-.hero .hrow { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 44px; align-items: center; }
-.hero .hrow > * { min-width: 0; }
-.hero h1 { font-size: clamp(32px, 3.5vw, 48px); line-height: 1.02; letter-spacing: -.045em; margin-top: 16px; }
-.hero h1 .two { display: block; }
-.hero .lede { margin-top: 18px; max-width: 520px; color: var(--ink2); }
-.hero .lede b { color: var(--ink); }
-.hero .ctas { justify-content: flex-start; margin-top: 26px; gap: 18px; }
-.plats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
-.plats span { display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--mono); color: var(--ink2); padding: 5px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); }
-.plats i { width: 7px; height: 7px; border-radius: 50%; background: var(--oq-ok); } .plats .bl i { background: var(--oq-info); } .plats .am i { background: var(--soon); }
-.plats b { color: var(--ink); font-weight: 600; font-family: var(--sans); }
-/* a browser-style frame around a real clip or screenshot */
-.bframe { margin: 0; border-radius: 18px; overflow: hidden; background: var(--oq-surface-1); box-shadow: var(--oq-shadow-3), 0 0 0 1px var(--line); }
-.bframe .bar { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-bottom: 1px solid var(--oq-line-2); }
-.bframe .bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--oq-surface-3); flex: none; }
-.bframe .bar span { flex: 1; margin: 0 28px 0 12px; height: 20px; border-radius: 999px; background: var(--oq-surface-2); font: 11px/20px var(--mono); color: var(--ink2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 10px; }
-.bframe video, .bframe img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top left; background: var(--oq-surface-2); }
-.hcap { font: 12.5px/1.5 var(--mono); color: var(--ink2); margin-top: 12px; }
-.hcap b { color: var(--ink); font: 600 14px var(--sans); margin-right: 4px; }
-/* proof strip: four numbers, each with the line it came from */
-.proofs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 48px; }
-.pf { border-radius: 20px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 6px; }
-.pf b { font: 800 34px/1 var(--display); letter-spacing: -.04em; color: var(--word); font-variant-numeric: tabular-nums; }
-.pf b small { font: 600 14px var(--sans); letter-spacing: 0; color: var(--ink2); margin-left: 4px; }
-.pf span { font-size: 14.5px; line-height: 1.4; color: var(--ink); }
-.pf em { font: 11.5px/1.45 var(--mono); font-style: normal; color: var(--ink2); margin-top: auto; padding-top: 6px; }
-
-/* ---- vision: what's true today, four tiles (the bento and code cards are site.css's) ---- */
-.bento { margin-top: 40px; }
-.bt h3 { font-size: 23px; }
-.bt.w6 { grid-column: span 6; }
-#t-two .pair { display: grid; gap: 8px; }
-#t-two .code { font-size: 12px; padding: 10px 14px; transition: box-shadow .35s var(--ease); }
-#t-two .code.lit { box-shadow: inset 0 0 0 1.5px var(--word); }
-#t-two .code em { position: absolute; top: 8px; right: 10px; font: 600 10.5px var(--mono); font-style: normal; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
-#t-two .run { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
-#t-two .tap { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 20px; border-radius: 999px; background: var(--oq-accent); color: var(--oq-on-accent); font: 600 14px var(--sans); box-shadow: var(--oq-shadow-1);
-  transition: transform var(--oq-spring-fast-dur) var(--oq-island-spring), box-shadow .2s; }
-#t-two .tap:hover { box-shadow: var(--oq-shadow-2); transform: translateY(-1px); }
-#t-two .tap.press, #t-two .tap:active { transform: scale(.96); }
-#t-two .tap:focus-visible { outline: 2px solid var(--word); outline-offset: 3px; }
-#t-two .n { display: inline-block; min-width: 1ch; font-variant-numeric: tabular-nums; }
-#t-two .n.roll { animation: roll var(--oq-spring-dur) var(--oq-island-spring); }
-@keyframes roll { from { transform: translateY(.7em); opacity: 0; } }
-#t-two .steps { font: 12px var(--mono); color: var(--ink2); display: flex; gap: 6px; flex-wrap: wrap; }
-#t-two .steps span { transition: color .3s; } #t-two .steps span.lit { color: var(--word); }
-#t-use .tools { display: grid; gap: 7px; }
-#t-use .tools > span { display: grid; grid-template-columns: 104px 22px 1fr; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 14px; background: var(--oq-surface-2);
-  opacity: 0; transform: translateX(-16px); transition: opacity .35s var(--ease), transform var(--oq-spring-dur) var(--oq-island-spring); }
-#t-use .tools > span.on { opacity: 1; transform: none; }
-#t-use .ui { font: 600 13.5px var(--sans); font-style: normal; padding: 5px 12px; border-radius: 999px; background: var(--oq-accent); color: var(--oq-on-accent); justify-self: start; white-space: nowrap; }
-#t-use .ui.fld { background: var(--oq-surface-1); color: var(--ink2); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line); border-radius: 10px; }
-#t-use .ui.off { background: var(--oq-surface-3); color: var(--ink2); opacity: .6; }
-#t-use .tools b { color: var(--ink2); text-align: center; font-weight: 400; }
-#t-use .tools code { font: 600 13.5px var(--mono); color: var(--word); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#t-use .tools .no code { color: var(--ink2); text-decoration: line-through; }
-#t-use .cost { display: grid; gap: 6px; font: 12px var(--mono); color: var(--ink2); margin-top: 4px; }
-#t-use .cost i { height: 8px; border-radius: 4px; width: 0; transition: width .9s var(--oq-island-spring); }
-#t-use .cost .a i { background: var(--oq-ok); } #t-use .cost .b i { background: var(--ink2); }
-#t-use .cost.on .a i { width: 40%; } #t-use .cost.on .b i { width: 100%; }
-#t-use .cost > span { display: grid; grid-template-columns: 92px 1fr 54px; gap: 10px; align-items: center; } #t-use .cost em { font-style: normal; } #t-use .cost em + i + em { text-align: right; color: var(--ink); }
-#t-build .stage2 { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 250px; justify-content: center; }
-#t-build .ask { align-self: flex-end; max-width: 92%; padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--oq-accent); color: var(--oq-on-accent); font: 600 14px var(--sans);
-  opacity: 0; transform: translateY(8px) scale(.96); transform-origin: 100% 100%; transition: opacity .3s, transform var(--oq-spring-dur) var(--oq-island-spring); }
-#t-build .ask.on { opacity: 1; transform: none; }
-#t-build .json { position: absolute; left: 0; right: 0; top: 50%; margin-top: -54px; font-size: 11.5px; line-height: 1.65; padding: 12px 14px;
-  opacity: 0; transform: translateY(10px); transition: opacity .3s var(--ease), transform var(--oq-spring-dur) var(--oq-island-spring); }
-#t-build .json.on { opacity: 1; transform: none; } #t-build .json.gone { opacity: 0; transform: scale(.94); }
-#t-build .json .ln { opacity: .25; transition: opacity .25s; } #t-build .json .ln.on { opacity: 1; }
-#t-build .ok { align-self: flex-start; font: 600 11.5px var(--mono); color: var(--oq-ok); padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, var(--oq-ok) 14%, var(--oq-surface-1));
-  transform: translateY(8px) scale(.8); opacity: 0; transition: opacity .3s, transform var(--oq-spring-dur) var(--oq-island-spring); z-index: 2; }
-#t-build .ok.on { opacity: 1; transform: none; }
-#t-build .shot { opacity: 0; transform: translateY(14px); transition: opacity .4s var(--ease), transform var(--oq-spring-slow-dur) var(--oq-island-spring); }
-#t-build .shot.on { opacity: 1; transform: none; }
-#t-build .crop { position: relative; aspect-ratio: 588 / 300; overflow: hidden; background: #eeeef1; }
-#t-build .crop img { position: absolute; width: 153.06%; max-width: none; left: -2.38%; top: -26.47%; aspect-ratio: auto; height: auto; }
-/* tile · never blocks: frames keep ticking while a job's bar fills */
-#t-ui .frames { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; height: 34px; align-items: end; }
-#t-ui .frames i { display: block; height: 100%; border-radius: 3px; background: color-mix(in srgb, var(--oq-ok) 30%, var(--oq-surface-2)); transition: background .2s; }
-#t-ui .frames i.on { background: var(--oq-ok); }
-#t-ui .lane2 { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: center; font: 12px var(--mono); color: var(--ink2); }
-#t-ui .job { height: 12px; border-radius: 6px; background: var(--oq-surface-2); overflow: hidden; }
-#t-ui .job i { display: block; height: 100%; width: 0; background: var(--soon); border-radius: 6px; }
-#t-ui .lanes2 { display: grid; gap: 10px; margin-top: 4px; }
-
-/* ---- why: four reasons as tiles, where to start below them, quieter ---- */
-.why4 .bt h3 { font-size: 21px; }
-.why4 .bt p a { color: var(--word); text-decoration: none; box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--word) 45%, transparent); }
-.why4 .bt.not { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
-.why4 .bt.not .kick { color: var(--ink2); }
-.why4 .bt.not > p { max-width: 900px; }
-
-/* ---- roadmap: five stops on one line; on a phone they swipe, the next one peeking ---- */
-.road { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 44px; }
-.road::before { content: ""; position: absolute; left: 10px; right: 10px; top: 9px; height: 2px; background: linear-gradient(90deg, var(--oq-ok) 0 20%, var(--line) 20%); }
-.stop { position: relative; padding-top: 30px; display: flex; flex-direction: column; min-width: 0; }
-.stop::before { content: ""; position: absolute; top: 3px; left: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--line); }
-.stop.now::before { background: var(--oq-ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--oq-ok) 25%, transparent); }
-.stop .when { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink2); }
-.stop.now .when { color: var(--oq-ok); }
-.scard { text-decoration: none; color: inherit; margin-top: 10px; flex: 1; border-radius: 20px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); overflow: hidden; display: flex; flex-direction: column;
-  transition: transform var(--oq-spring-fast-dur) var(--oq-island-spring), box-shadow .2s; }
-.scard:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line), var(--oq-shadow-2); }
-.now .scard { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--oq-ok) 55%, transparent); }
-.scard .shot { aspect-ratio: 16 / 10; background: var(--oq-surface-2); overflow: hidden; border-bottom: 1px solid var(--oq-line-2); }
-.scard .shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
-.scard .shot.phone img { object-position: 50% 30%; }
-.scard .shot.chips { display: grid; place-content: center; gap: 8px; padding: 16px; }
-.scard .shot.chips.row { grid-template-columns: 1fr 1fr; }
-.scard .shot.chips span { font: 600 13px var(--sans); padding: 7px 14px; border-radius: 999px; background: var(--oq-surface-1); box-shadow: inset 0 0 0 1px var(--line); text-align: center; color: var(--ink); }
-.scard .shot.meter { display: grid; align-content: center; gap: 8px; padding: 16px 18px; }
-.scard .shot.meter div { display: grid; grid-template-columns: 58px 1fr; gap: 8px; align-items: center; font: 11px var(--mono); color: var(--ink2); }
-.scard .shot.meter s { display: block; height: 6px; border-radius: 3px; background: var(--oq-surface-3); overflow: hidden; text-decoration: none; }
-.scard .shot.meter s i { display: block; height: 100%; background: var(--oq-ok); }
-.scard .tx { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
-.scard h3 { font-size: 17.5px; } .scard p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink2); }
-.scard .badge { align-self: flex-start; margin-top: auto; }
-/* agents build screens (AG-UI): what an agent can draw today, what's next */
-.ag { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; align-items: center; margin-top: 36px; }
-.ag .shot { border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: var(--oq-surface-1); }
-.ag .shot img { display: block; width: 100%; }
-.ag ul.facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.ag ul.facts li { font-size: 15px; line-height: 1.5; color: var(--ink2); } .ag ul.facts b { color: var(--ink); font-weight: 600; }
-.ag .set { margin-top: 20px; } .ag .set h4 { margin: 0 0 8px; font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink2); display: flex; align-items: center; gap: 10px; }
-.ag .pills { display: flex; flex-wrap: wrap; gap: 6px; } .ag .pills span { font: 500 13px var(--sans); padding: 5px 11px; border-radius: 999px; background: var(--oq-surface-1); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
-.ag .pills.next span { color: var(--ink2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--soon) 45%, transparent); }
-.ag .fine { margin-top: 18px; font-size: 13px; color: var(--ink2); line-height: 1.5; }
-@media (max-width: 860px) { .ag { grid-template-columns: 1fr; } }
-.teasers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
-.teaser { color: inherit; display: grid; grid-template-columns: 150px 1fr; gap: 16px; align-items: center; border-radius: 20px; padding: 12px 18px 12px 12px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); text-decoration: none; }
-.teaser img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: top left; border-radius: 12px; display: block; }
-.teaser .q { font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--word); }
-.teaser h3 { font-size: 17px; margin-top: 4px; } .teaser p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--ink2); }
-
-/* ---- gallery: one lead slot, then real clips and screens ---- */
-.gal { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; margin-top: 40px; }
-.gi { grid-column: span 4; margin: 0; border-radius: 18px; overflow: hidden; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; min-width: 0; }
-.gi.w6 { grid-column: span 6; } .gi.w8 { grid-column: span 8; }
-.gi .m { aspect-ratio: 16 / 10; background: var(--oq-surface-2); overflow: hidden; } .gi.w6 .m, .gi.w8 .m { aspect-ratio: 16 / 9; }
-.gi .m img, .gi .m video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
-.gi figcaption { padding: 12px 14px 14px; display: grid; gap: 4px; font-size: 14px; line-height: 1.4; color: var(--ink2); }
-.gi figcaption b { color: var(--ink); font-weight: 600; font-size: 15px; }
-.gi figcaption small { font: 11.5px var(--mono); color: var(--ink2); }
-.gi.w4 { grid-column: span 4; }
-.slot { grid-column: span 4; border-radius: 18px; border: 1.5px dashed color-mix(in srgb, var(--soon) 60%, transparent); background: color-mix(in srgb, var(--soon) 5%, transparent);
-  display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 24px; }
-.slot .badge { align-self: flex-start; }
-.slot h3 { font-size: 21px; line-height: 1.2; } .slot p { margin: 0; font-size: 14.5px; color: var(--ink2); line-height: 1.5; }
-
-/* ---- how it works: the isometric diagrams, one at a time, switched by a segmented control ---- */
-.isoframe { margin-top: 36px; border-radius: 24px; overflow: hidden; background: var(--oq-surface-1); box-shadow: var(--oq-shadow-2), 0 0 0 1px var(--line); }
-.isoframe .bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--oq-line-2); flex-wrap: wrap; }
-.isoframe .bar .sp { flex: 1; } .isoframe .bar a { font: 500 13px var(--mono); color: var(--ink2); text-decoration: none; } .isoframe .bar a:hover { color: var(--ink); }
-.isoframe iframe { display: block; width: 100%; height: 620px; border: 0; background: #151518; }
-.isocap { font: 12.5px/1.5 var(--mono); color: var(--ink2); padding: 12px 16px; border-top: 1px solid var(--oq-line-2); }
-
-/* ---- components: the generated summary (scripts/site_components.py writes the markup) ---- */
-.compsum { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 16px; margin-top: 40px; }
-.cs-left { border-radius: 22px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
-.cs-left .big { font: 800 56px/1 var(--display); letter-spacing: -.05em; } .cs-left .big small { font: 500 13px var(--mono); letter-spacing: 0; color: var(--ink2); margin-left: 8px; }
-.cs-left p { margin: 0; font-size: 14px; color: var(--ink2); line-height: 1.45; } .cs-left p b { color: var(--ink); font-weight: 600; }
-.pbars { display: grid; gap: 8px; }
-.pbar { display: grid; grid-template-columns: 62px 1fr 74px; gap: 10px; align-items: center; font-size: 13.5px; }
-.pbar b { font-weight: 600; } .pbar em { font: 600 13px var(--mono); font-style: normal; text-align: right; } .pbar em small { color: var(--ink2); font-weight: 400; }
-.track { display: flex; height: 7px; border-radius: 4px; background: var(--oq-surface-3); overflow: hidden; }
-.track .t { background: var(--oq-ok); } .track .b { background: color-mix(in srgb, var(--oq-info) 70%, transparent); }
-.cs-left .more { margin-top: auto; } .cs-left .fine { font: 11.5px/1.5 var(--mono); }
-.fams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.fam { position: relative; border-radius: 18px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 14px 16px; text-decoration: none; display: flex; flex-direction: column; gap: 4px;
-  transition: transform var(--oq-spring-fast-dur) var(--oq-island-spring), box-shadow .2s; }
-.fam:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line), var(--oq-shadow-2); } .fam:active { transform: scale(.98); }
-.fam .fn { position: absolute; top: 12px; right: 14px; font: 700 20px var(--display); color: var(--word); }
-.fam h3 { font-size: 15.5px; padding-right: 34px; } .fam p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink2); }
-.fam small { font: 11px var(--mono); color: var(--ink2); opacity: .8; } .fam .ft { font: 11px var(--mono); color: var(--oq-ok); margin-top: auto; padding-top: 4px; }
-
-/* ---- numbers: three comparisons as bars, every loss stated ---- */
-.cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 40px; }
-.cm { border-radius: 22px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
-.cm h3 { font-size: 16.5px; } .cm h3 small { display: block; font: 12px var(--mono); color: var(--ink2); font-weight: 400; margin-top: 3px; }
-.cm .rows { display: grid; gap: 7px; }
-.cm .r { display: grid; grid-template-columns: 128px 1fr 52px; gap: 8px; align-items: center; font-size: 13px; color: var(--ink2); }
-.cm .r s { display: block; height: 10px; border-radius: 5px; background: var(--oq-surface-3); text-decoration: none; overflow: hidden; }
-.cm .r s i { display: block; height: 100%; border-radius: 5px; background: var(--ink2); transform-origin: 0 50%; transform: scaleX(0); transition: transform .9s var(--oq-island-spring); }
-.cm.in .r s i, .no-js .cm .r s i { transform: none; }
-.cm .r em { font: 600 13px var(--mono); font-style: normal; text-align: right; color: var(--ink); }
-.cm .r.me { color: var(--ink); font-weight: 600; } .cm .r.me s i { background: var(--word); }
-.cm .r.best s i { background: var(--oq-ok); }
-.cm .src { font: 11.5px/1.5 var(--mono); color: var(--ink2); margin-top: auto; }
-.losses { margin: 16px 0 0; font: 13px/1.6 var(--mono); color: var(--ink2); }
-.losses b { color: var(--ink); font-weight: 500; }
-
-/* ---- downloads ---- */
-.dls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 40px; text-align: left; }
-.dl { border-radius: 20px; background: var(--oq-surface-1); box-shadow: 0 0 0 1px var(--line); padding: 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.dl h3 { display: flex; align-items: center; gap: 10px; font-size: 18px; }
-.dl p { margin: 0; color: var(--ink2); font-size: 14.5px; line-height: 1.5; }
-.dl .cta { align-self: flex-start; height: 40px; font-size: 14.5px; padding: 0 18px; }
-.dl pre { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--oq-line-2); font: 12.5px/1.7 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.dl .fine2 { font: 12px/1.6 var(--mono); color: var(--ink2); margin-top: auto; } .dl .fine2 code { color: var(--ink); overflow-wrap: anywhere; }
-.dl .cp2 { align-self: flex-start; border: 0; cursor: pointer; background: rgb(var(--oq-state) / .08); color: var(--ink2); font: 500 12px var(--mono); height: 44px; padding: 0 14px; border-radius: 999px; }
-.dl .cp2:hover { color: var(--ink); } .dl .cp2:active { transform: scale(.96); }
-#get h2 { font-size: var(--h2); }
-.dls.one { grid-template-columns: minmax(0, 640px); justify-content: center; }
-
-@media (max-width: 1000px) {
-  .road { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(250px, 72%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 10px; margin-right: -24px; padding-right: 24px; }
-  .road::before { right: 0; }
-  .stop { scroll-snap-align: start; }
-  .fams { grid-template-columns: 1fr 1fr; }
-}
-@media (max-width: 860px) {
-  section { padding: 72px 20px; }
-  .hero { padding: 36px 20px 24px; }
-  .hero .hrow { grid-template-columns: minmax(0, 1fr); gap: 28px; text-align: left; } .hero .lede { margin: 16px 0 0; } .hero .ctas { justify-content: flex-start; }
-  .proofs { grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 28px; } .pf { padding: 14px; } .pf b { font-size: 27px; } .pf span { font-size: 13.5px; }
-  .bt.w6 { grid-column: auto; }
-  #t-use .tools > span { grid-template-columns: 92px 18px 1fr; } #t-two .code, #t-build .json { font-size: 10.5px; }
-  .teasers, .compsum, .cmp, .dls { grid-template-columns: 1fr; }
-  .teaser { grid-template-columns: 96px 1fr; gap: 12px; }
-  .gal { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 82%; overflow-x: auto; scroll-snap-type: x mandatory; margin-right: -20px; padding-right: 20px; padding-bottom: 10px; }
-  .gi, .gi.w6, .gi.w8, .slot { grid-column: auto; scroll-snap-align: start; }
-  .road { margin-right: -20px; padding-right: 20px; }
-  .isoframe iframe { height: 520px; }
-  .fams { grid-template-columns: 1fr; }
-  .cm .r { grid-template-columns: 100px 1fr 48px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .bt *, .fam, .scard { transition-property: opacity, background, color, box-shadow !important; animation: none !important; }
-  .cm .r s i { transform: none; transition: none; }
-}
-</style>
-<noscript><style>.rv, .bt { opacity: 1; transform: none; } #t-use .tools > span, #t-build .ask, #t-build .shot, #t-build .ok { opacity: 1; transform: none; } #t-use .cost .a i { width: 40%; } #t-use .cost .b i { width: 100%; } #t-build .json { display: none; }</style></noscript>
-<style>
-.capture{padding:14px;border:1px solid var(--line);border-radius:19px;background:var(--bg2)}
-.snapshots img{width:100%;height:auto;display:block;border-radius:10px}.snapshots img[hidden]{display:none}
-.host-controls{display:flex;flex-wrap:wrap;gap:6px;margin:15px 0}
-.host-controls button{font:550 14px/1.35 var(--sans);cursor:pointer;border:1px solid var(--line);padding:10px 14px;border-radius:24px;color:var(--ink);background:transparent}
-.host-controls button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.capture p,.host-result,.capture-note{font:400 16px/1.5 var(--sans);color:var(--ink2)}
-.capture p{font-size:14px;margin:8px 0 0}.host-result{min-height:3em}.host-result b,.capture a,.capture-note a{color:var(--ink)}
-.capture-note{margin-top:26px;padding:17px 0;border-block:1px solid var(--line)}.capture-note summary{cursor:pointer;color:var(--ink)}.capture-note p{max-width:72ch;margin-top:14px}
-#vision .bframe{margin-top:24px}.hero .hrow{padding-top:0}
-@media(max-width:600px){.host-controls button{font-size:12px;padding:10px 8px}.capture{padding:10px}.hero .hrow{gap:22px}}
-</style><link rel="stylesheet" href="projects.css">
-<script defer src="projects.js"></script>
-<style>
-.hero .hrow { max-width: 1320px; gap: clamp(32px,5vw,78px); }
-.hero h1 { font-size: clamp(36px,4vw,58px); line-height: 1.05; text-wrap: balance; }
-.hero .lede { font-size: clamp(18px,1.6vw,21px); line-height: 1.5; font-weight: 450; }
-.shared-view { font: 400 16px/1.55 var(--sans); max-width: 44ch; color: var(--ink2); margin: 24px 0 0; }
-.capture { padding: 10px; }
-.snapshots { position: relative; }
-.hotspot { z-index: 1; position: absolute; top: 49.1%; left: 11.2%; transform: translate(-50%,-50%); width: 14%; height: 7%; min-height: 26px; cursor: pointer; border-radius: 9px; background: transparent; border: 2px solid var(--oq-accent); box-shadow: 0 0 0 4px #ff5d6c26; }
-.hotspot.done { top: 91.3%; left: 73%; width: 10%; min-width: 36px; }
-.hotspot:hover,.hotspot:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-.capture .host-controls { margin: 14px 6px 10px; }
-.capture .host-result,.capture p { margin-inline: 9px; }
-.capture .host-result b { color: var(--oq-accent); }
-.capture p { margin-bottom: 8px; }
-@media(min-width: 961px) { .hero { padding-block: 48px 38px; } .hero .hrow { grid-template-columns: minmax(0,4fr) minmax(0,6fr); } }
-@media(max-width: 960px) { .hero .hrow { grid-template-columns: minmax(0,1fr); max-width: 680px; } .shared-view { display: none; } }
-@media(max-width: 500px) { .hero h1 { font-size: clamp(32px,8.4vw,38px); } .hero .hrow { gap: 24px; } .capture .host-controls { gap: 3px; margin-inline: 0; } .capture .host-controls button { padding: 10px 7px; } .capture .host-result { font-size: 15px; } }
-</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omxcode · What if your AI agent could use the same app you do?</title>
+<meta name="description" content="omxcode is an app framework written in Mojo. You build a button once: a person can click it, and an AI agent can call it by name.">
+<meta property="og:title" content="What if your AI agent could use the same app you do?"><meta property="og:description" content="omxcode is an app framework written in Mojo. You build a button once: a person can click it, and an AI agent can call it by name."><meta property="og:url" content="https://omxlabs.tech/omxcode/">
+<meta name="author" content="Abhishek Sreesaila"><meta name="theme-color" content="#faf9f4">
+<link rel="canonical" href="https://omxlabs.tech/omxcode/"><link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="omxqua/fonts/newsreader-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="paper.css"><script defer src="cover.js"></script>
 </head>
-<body data-project="omxcode">
-
-<nav class="lnav">
-  <a class="brand" href="#top"><span class="mark" aria-hidden="true"><svg class="snap" viewBox="0 0 24 24"><path class="p1" d="m6 8-4 4 4 4"/><path class="p2" d="m14.5 4-5 16"/><path class="p3" d="m18 16 4-4-4-4"/><circle class="k" cx="8" cy="12" r="1"/><circle class="k" cx="16" cy="12" r="1"/></svg></span>omxcode</a>
-  <div class="pill"><span class="ind" aria-hidden="true"></span><a href="#vision">Performance</a><a href="#agents">Agents</a><a href="#components">Components</a><a href="#numbers">Benchmarks</a></div>
-  <div class="right"><a class="cta" href="gallery/">Try the apps</a></div>
-</nav>
-
-<main id="top">
-
-<!-- Hero: the vision in one line; the live product beside it -->
-<section class="hero">
-  <div class="wrap hrow">
-    <div class="intro">
-      <div class="eyebrow">omxcode · App framework</div>
-      <h1>What if your AI agent <span class="two">could use the same app you do?</span></h1>
-      <p class="lede">With omxcode, you build a button once. A person can click it. An AI agent can call the same action as a tool.</p>
-      <div class="ctas"><a class="cta" href="start.html">Build an app</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Read the MCP guide</a></div>
-      <p class="shared-view">Try the replay. Open Settings in omxplorer and watch the agent gain seven tools. Click Done to close the dialog.</p>
-    </div>
-    <div class="capture" id="session">
-      <div class="snapshots">
-        <button class="hotspot" aria-label="Replay opening the Settings dialog"></button>
-        <img src="img/host/settings-0.png" width="990" height="720" alt="omxplorer start screen with a Settings button">
-        <img hidden src="img/host/settings-1.png" width="990" height="720" alt="The Settings dialog with Done in its lower right corner">
-      </div>
-      <div class="host-controls" role="group" aria-label="Replay the MCP capture">
-        <button aria-pressed="true">Start</button><button aria-pressed="false">Open Settings</button><button aria-pressed="false">Click Done</button>
-      </div>
-      <div aria-live="polite" class="host-result"><b>17 tools</b> · Open Settings to see which tools the agent gains.</div>
-      <p>Interactive replay · Linux · <a href="img/host/trace.json">Raw tool lists ↗</a></p>
-    </div>
-  </div>
-  <div class="wrap">
-    <details class="capture-note"><summary>How the replay works</summary><p>We clicked the web interface with Playwright while a Model Context Protocol (MCP) client was attached to the same session. Each step shows a captured screen and tool count. After closing Settings, we tried calling <code>settings-done</code> again. The host rejected it. Other apps and sessions can have different counts.</p><p>This tests one dialog. A tool list alone cannot enforce access control. The app must still authorize each operation. <a href="agents.html">Explore a different direction, where agents generate screens ↗</a></p></details>
-    <div class="proofs rv">
-      <div class="pf"><b>30<small>ms</small></b><span>a filter change over 100M rows, from input to pixels on screen</span><em>median · p95 49 ms vs Rust + Polars 131 ms · measured at 856a7e9, before the release build · docs/data-benchmark.md</em></div>
-      <div class="pf"><b>17<small>ms</small></b><span>the longest gap between frames while a 1.5 s job ran</span><em>examples/jobwake on Linux · 90 frames during the job · docs/ui-threads.md</em></div>
-      <div class="pf"><b>60–650</b><span>estimated tokens for individual action replies in omxplorer. A full list of 104 tools took about 4,400.</span><em>22 Oct · characters ÷ 4 · <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md#what-it-costs-in-tokens">Token estimates ↗</a></em></div>
-      <div class="pf"><b>4.0<small>s</small></b><span>cold start over 100M rows, the fastest of four builds</span><em>file not cached · Rust + Polars 6.7 s · measured at 856a7e9, before the release build · docs/data-benchmark.md</em></div>
-    </div>
-  </div>
-</section>
-
-<!-- Vision: one framework; what is true about it today -->
-<section id="vision">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">The vision</div>
-      <h2 class="rv">Can the window stay responsive <span class="two">while the GPU is busy?</span></h2>
-      <p class="lede rv">This is a separate test. We asked an app built with omxcode to calculate medians while we continued using the interface.</p>
-    <!-- the framework's own claim, shown: the GPU works and the window stays live -->
-    <div class="rv">
-      <figure class="bframe"><div class="bar"><i></i><i></i><i></i><span>built with omxcode · Linux · 100 million rows</span></div>
-        <video src="img/clip-island-100m.mp4" poster="img/clip-island-100m.jpg" muted loop playsinline preload="metadata" data-play aria-label="An app built with omxcode computes medians over 100 million rows on the GPU, its progress in the top island, while the window stays live"></video></figure>
-      <p class="hcap"><b>100 million rows, the window live.</b> In this recording a median by region took 1.9 s and a median by month 4.9 s, and the window answered throughout. (Without screen recording, the same median takes 0.77 s.)<br>↳ Linux · RTX 3090 · recorded live on omxcode</p>
-    </div>
-    </div>
-    <div class="bento">
-      <div class="bt w6" id="t-two">
-        <div class="kick">One way to do each thing</div>
-        <h3>Every app is two functions.</h3>
-        <p><code>view()</code> describes the screen. <code>update()</code> reacts to a tap, a key or an agent's call. <b>Less to learn, and less for an agent to get wrong.</b></p>
-        <div class="pair">
-          <pre class="code" data-c="view"><em>view</em><span class="k">def</span> <span class="f">view</span>(self) -&gt; View:
-    <span class="k">return</span> Button(<span class="s">"Tapped "</span> + String(self.n),
-                  on_tap=TAP)</pre>
-          <pre class="code" data-c="update"><em>update</em><span class="k">def</span> <span class="f">update</span>(<span class="k">mut</span> self, e: Event):
-    <span class="k">if</span> e.message == TAP:
-        <span class="ln">self.n += 1</span></pre>
-        </div>
-        <div class="run"><button class="tap" type="button">Tapped <span class="n">3</span></button><div class="steps" aria-hidden="true"><span>tap</span>→<span>update()</span>→<span>view()</span></div></div>
-      </div>
-      <div class="bt w6" id="t-use">
-        <div class="kick">MCP, built in</div>
-        <h3>Every app is an MCP tool server.</h3>
-        <p>The host exposes enabled controls as tools. <b>Disable Save</b> and the agent loses the Save tool. Close a dialog and its tools disappear too.</p>
-        <div class="tools" aria-label="Controls and the tools they become">
-          <span><em class="ui">Save</em><b>→</b><code>file-save</code></span>
-          <span><em class="ui fld">Search…</em><b>→</b><code>search {text}</code></span>
-          <span class="no"><em class="ui off">Delete</em><b>→</b><code>no tool</code></span>
-        </div>
-        <div class="cost" aria-label="Tokens to see what changed: a call answers in 60 to 650 tokens; a screenshot costs about 1,600">
-          <span class="a"><em>a call</em><i></i><em>60–650</em></span><span class="b"><em>a screenshot</em><i></i><em>~1,600</em></span>
-        </div>
-        <p class="fine3">tokens for a call that answers in words; a full screen read is 2,800 · docs/agent.md</p>
-      </div>
-      <div class="bt w6" id="t-build">
-        <div class="kick">AG-UI, built in</div>
-        <h3>Ask an agent. It answers with a screen.</h3>
-        <p>Over <a href="https://docs.ag-ui.com/">AG-UI</a> the reply is <b>UI as data</b>: native components, checked against the catalog before anything draws.</p>
-        <div class="stage2" aria-hidden="true">
-          <div class="ask">Show me sales as a chart</div>
-          <span class="ok">✓ in the component catalog</span>
-          <pre class="code json"><span class="f">render_ui</span>({<span class="s">"ui"</span>: {
-  <span class="ln"><span class="s">"component"</span>: <span class="s">"Card"</span>, <span class="s">"title"</span>: <span class="s">"Sales"</span>,</span>
-  <span class="s">"children"</span>: [
-    <span class="ln">{<span class="s">"component"</span>: <span class="s">"Sparkline"</span>, …},</span>
-    <span class="ln">{<span class="s">"component"</span>: <span class="s">"Table"</span>, …}]}})</span></pre>
-          <figure class="bframe shot"><div class="bar"><i></i><i></i><i></i><span>Agent chat · Linux</span></div>
-            <div class="crop"><img src="gallery/img/agents-trip.png" alt="Agent chat on Linux: the agent answers with a day in Lisbon it built, a route chart, a timeline and the weather" loading="lazy"></div></figure>
-        </div>
-        <p class="fine3">Linux, Mac, Android &amp; web · CopilotKit 2.0 parity &amp; interop · 1.7×–7.5× faster · <a href="agents.html">how it works</a></p>
-      </div>
-      <div class="bt w6" id="t-ui">
-        <div class="kick">The window never waits</div>
-        <h3>Slow work runs beside the screen.</h3>
-        <p><code>update()</code> only decides. Queries, video decoding and OCR run as jobs on their own threads and come back as events. <b>A watchdog names any frame over budget.</b></p>
-        <div class="lanes2" aria-label="While a 1.5 second job runs on its own thread, the UI thread keeps drawing frames">
-          <div class="lane2"><span>UI thread</span><div class="frames"></div></div>
-          <div class="lane2"><span>job thread</span><div class="job"><i></i></div></div>
-        </div>
-        <pre class="code"><span class="c"># slow work is a job; update() hears LANDED when it ends</span>
-self.running = start_ui_job(
-    StepJob(self.orders.value(), self.filters))
-<span class="k">def</span> <span class="f">jobs_message</span>(self) -&gt; Int: <span class="k">return</span> LANDED
-
-<span class="c"># MOJOUI_BUDGET_MS=16: anything over budget is named</span>
-SLOW: update msg=7 80.06 ms</pre>
-        <p class="fine3">a 1.5 s job: 90 frames drawn meanwhile, longest gap 17 ms · examples/jobwake, Linux</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Roadmap: direction, one platform at a time -->
-<details class="project-fold"><summary>Platform support and roadmap</summary>
-<section id="roadmap">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">Roadmap</div>
-      <h2 class="rv">Where it's going. <span class="two">One step at a time.</span></h2>
-      <p class="lede rv">Data apps first, then every screen, then every kind of app. <b>Each step ships when its checks pass.</b></p>
-    </div>
-    <div class="road rv">
-      <div class="stop now"><span class="when">Now</span>
-        <a class="scard" href="https://omxlabs.tech/"><div class="shot"><img src="gallery/img/omxplorer-sheet-gtk.png" alt="omxplorer's sheet on Linux" loading="lazy"></div>
-          <div class="tx"><h3>Data apps</h3><p>GPU tables, charts, video and documents, linked by key, time and place. Linux and Mac. The UI thread never blocks.</p><span class="badge ok"><i></i>runs today</span></div></a></div>
-      <div class="stop"><span class="when">Next</span>
-        <a class="scard" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/android.md"><div class="shot phone"><img src="img/android-gallery.png" alt="The gallery example on the Android emulator, drawn with Android's own views" loading="lazy"></div>
-          <div class="tx"><h3>Android and iPhone</h3><p>The same app.mojo with each phone's own widgets. Runs on the Android emulator today; iPhone builds.</p><span class="badge info"><i></i>coming to phones</span></div></a></div>
-      <div class="stop"><span class="when">Then</span>
-        <div class="scard"><div class="shot chips" aria-hidden="true"><span>Sign in</span><span>Accounts</span><span>Payments</span></div>
-          <div class="tx"><h3>SaaS apps</h3><p>Sign-in, accounts and payments as components, so a whole product is one Mojo program.</p><span class="badge soon"><i></i>planned</span></div></div></div>
-      <div class="stop"><span class="when">By year end</span>
-        <a class="scard" href="components.html"><div class="shot chips row" aria-hidden="true"><span>Linux</span><span>Web</span><span>Mac</span><span>Android</span><span>iPhone</span><span>Agents</span></div>
-          <div class="tx"><h3>The full collection</h3><p>Every component on every platform above, each one tested by a script.</p><span class="badge soon"><i></i>2026</span></div></a></div>
-    </div>
-  </div>
-</section>
-</details>
-
-<!-- Agents build screens: AG-UI today (what's proven, what isn't), and the catalog that grows -->
-<section id="agents">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">Agents build screens · AG-UI</div>
-      <h2 class="rv">Ask for a map. Get a map. <span class="two">Drawn natively while it streams.</span></h2>
-      <p class="lede rv">An omxcode app speaks <a href="https://docs.ag-ui.com">AG-UI</a>, the open protocol between agents and apps. The agent answers with a screen as data; the app checks it against a catalog and draws it with its own widgets. <b>Standard AG-UI, or the agent in the app's own process.</b></p>
-    </div>
-    <div class="ag rv">
-      <div class="shot"><video src="img/clip-agui.mp4" poster="img/clip-agui.jpg" muted loop playsinline preload="none" data-play aria-label="agenta2ui streaming an A2UI account-balance surface, updating the bound balance in place from $12,458.32 to $11,958.32, and sending the Pay Bill click back to the agent"></video></div>
-      <div>
-        <ul class="facts">
-          <li><b>CopilotKit 2.0 parity — 1.7× to 7.5× faster.</b> Beats CopilotKit 2.0.0-rc.68 on every platform: Linux GTK <code>51 vs 379 ms</code> (7.5×), Linux web <code>98 vs 379 ms</code> (3.9×), Mac AppKit <code>115 vs 202 ms</code> (1.8×), Mac web <code>122 vs 202 ms</code> (1.7×), with 0 web frame drops and 4 MB JS heap.</li>
-          <li><b>43 built-ins + your own components (proven to 1,000).</b> Register composed (<code>Catalog.compose</code>) or custom-drawn (<code>Catalog.draw</code>) widgets. Tested with local Qwen3.8-27B on a 1,000-component catalog (20/20 valid, 16/20 right).</li>
-          <li><b>A2UI 1.0 surfaces &amp; interactive clicks.</b> Live bound data updates, button actions round-tripping back to the agent, <code>@checks</code>, image URLs and inline catalogs across 44 upstream samples.</li>
-          <li><b>Streaming text, tool stages, approvals &amp; persistent threads.</b> Markdown streams in place, tool calls show live stages and <code>confirm=True</code> approvals, and SQLite <code>ThreadStore</code> keeps history across restarts.</li>
-          <li><b>Safe by construction.</b> Nothing an agent sends runs code; anything outside the catalog is refused, and 13 lines of Mojo (<code>examples/agentstart</code>) puts an agent card on screen.</li>
-        </ul>
-        <div class="set"><h4>CopilotKit 2.0 interop, four platforms <span class="badge ok"><i></i>AG-UI + A2UI</span></h4>
-          <div class="pills"><span>@copilotkit/runtime 2.0</span><span>Qwen3.8-27B (1,000 components)</span><span>Linux · Mac · Android · Web</span><span>In-process LocalAgent</span></div></div>
-        <div class="ctas" style="justify-content:flex-start;margin-top:22px"><a class="cta" href="agents.html">How it works</a><a class="more" href="agents.html#gallery">See every screen</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/wiki/Agent-UI.md">Wiki guide</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/CHANGELOG.md">Release notes</a></div>
-        <p class="fine">Verified on Linux (GTK), Mac (AppKit), Android emulator, and web against @copilotkit/runtime 2.0.0-rc.68, local Qwen3.8-27B, LangGraph, and Pydantic AI (Goal 106, M0–M6 and C1–C8 pass). iOS builds; physical iPhone run pending.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Gallery: real screens and clips of apps built with omxcode; omxplorer, the showcase, has its own page -->
-<details class="project-fold"><summary>Explore the app gallery</summary>
-<section id="gallery">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">Gallery</div>
-      <h2 class="rv">Real screens. <span class="two">Nothing mocked up.</span></h2>
-      <p class="lede rv">Every picture here is the framework running. Clips are recorded by scripts in the repo.</p>
-    </div>
-    <div class="gal">
-      <figure class="gi w8 rv"><div class="m"><video src="img/clip-drone.mp4" poster="img/clip-drone.jpg" muted loop playsinline preload="none" data-play aria-label="omxplorer opens a drone inspection video with its telemetry chart and map, finds defects, compares two flights and plans the next one"></video></div>
-        <figcaption><b>A drone inspection, end to end.</b>Video beside its telemetry and map; defects found, two flights compared, the next flight planned.<small>Linux · generated footage · goal 39</small></figcaption></figure>
-      <figure class="gi w4 rv"><div class="m"><video src="img/clip-claims.mp4" poster="img/clip-claims.jpg" muted loop playsinline preload="none" data-play aria-label="omxplorer links a dock video, a shipments sheet and 17 bills of lading and answers which damaged pallets were disputed"></video></div>
-        <figcaption><b>A claim answered in two minutes.</b>A dock video, a sheet and 17 PDFs, linked by key and time.<small>generated data · real functionality · goal 41</small></figcaption></figure>
-      <figure class="gi w6 rv"><div class="m"><video src="img/clip-warehouse.mp4" poster="img/clip-warehouse.jpg" muted loop playsinline preload="none" data-play aria-label="omxplorer turns a warehouse video into rows, joins it with shipments and makes a reel of damaged pallets with faces blurred"></video></div>
-        <figcaption><b>A warehouse video becomes rows.</b>Detections joined with shipments, a reel of damaged pallets with faces blurred.<small>Linux · generated footage · goal 39</small></figcaption></figure>
-      <figure class="gi w6 rv"><div class="m"><a href="agents.html#gallery"><img src="img/agents/dashboard.png" alt="An AG-UI agent builds a Q3 sales dashboard: KPI cards, two charts, a product grid, meters and an alert" loading="lazy"></a></div>
-        <figcaption><b>An agent builds a dashboard.</b>Forty components, drawn natively as the agent streams them.<small>Linux · AG-UI · goal 48</small></figcaption></figure>
-      <figure class="gi w6 rv"><div class="m"><img src="gallery/img/omxplorer-sheet-mac.png" alt="omxplorer's sheet on the Mac, in AppKit" loading="lazy"></div>
-        <figcaption><b>omxplorer on the Mac.</b>The same app in AppKit.<small>Mac · GitHub macOS runner</small></figcaption></figure>
-      <figure class="gi w6 rv"><div class="m"><img src="gallery/img/lens-linux.jpg" alt="The Data Lens: 20 million points drawn on the GPU" loading="lazy"></div>
-        <figcaption><b>The Data Lens.</b>20 million points a frame, drawn by a Mojo kernel in 1.5 ms.<small>Linux · RTX 3090</small></figcaption></figure>
-    </div>
-    <div class="ctas rv" style="justify-content:flex-start"><a class="cta" href="gallery/">Open the full gallery</a><a class="more" href="https://omxlabs.tech/">Meet omxplorer</a></div>
-  </div>
-</section>
-</details>
-
-<!-- How it works: two interactive isometric diagrams (docs/launch/iso/*.json, built by docs/launch/iso/build.sh) -->
-<details class="project-fold"><summary>Architecture and component library</summary>
-<section id="how">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">How it works</div>
-      <h2 class="rv">One program. <span class="two">The window never waits.</span></h2>
-      <p class="lede rv">Press Play to follow a tap, or click any block to read what it does.</p>
-    </div>
-    <div class="isoframe rv">
-      <div class="bar"><div class="seg2" id="isoseg"><span class="knob"></span><button type="button" class="on">One app, every screen</button><button type="button">How a tap stays smooth</button></div><span class="sp"></span><a id="isoopen" href="launch/iso/one-app.html">Open full screen ›</a></div>
-      <iframe id="isof" src="launch/iso/one-app.html" title="Interactive isometric diagram: one app.mojo becomes native screens and agent tools" loading="lazy"></iframe>
-      <p class="isocap" id="isocap">One app.mojo, one process: native screens on each platform, MCP tools and AG-UI screens for agents, jobs and the GPU underneath.</p>
-    </div>
-  </div>
-</section>
-
-<!-- Components: generated from docs/components.json and docs/components.md by scripts/site_components.py -->
-<section id="components">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">Components</div>
-      <h2 class="rv">Building blocks, <span class="two">each one tested.</span></h2>
-      <p class="lede rv">What each family solves, and where a script runs it today. <b>Generated from the code and the checks.</b></p>
-    </div>
-<!-- components:begin -->
-<div class="compsum rv">
-  <div class="cs-left"><div class="big">126<small>components</small></div><p><b>122 run on Linux and the web</b> under a script on every check. The bars: tested, then builds.</p><div class="pbars"><div class="pbar"><b>Linux</b><span class="track" role="img" aria-label="Linux: 123 tested, 3 build, 0 not yet"><i class="t" style="width:97.6%"></i><i class="b" style="width:2.4%"></i></span><em>123<small> / 126</small></em></div><div class="pbar"><b>Web</b><span class="track" role="img" aria-label="Web: 122 tested, 3 build, 1 not yet"><i class="t" style="width:96.8%"></i><i class="b" style="width:2.4%"></i></span><em>122<small> / 126</small></em></div><div class="pbar"><b>Mac</b><span class="track" role="img" aria-label="Mac: 0 tested, 116 build, 10 not yet"><i class="t" style="width:0.0%"></i><i class="b" style="width:92.1%"></i></span><em>0<small> / 126</small></em></div><div class="pbar"><b>Android</b><span class="track" role="img" aria-label="Android: 16 tested, 49 build, 61 not yet"><i class="t" style="width:12.7%"></i><i class="b" style="width:38.9%"></i></span><em>16<small> / 126</small></em></div><div class="pbar"><b>iPhone</b><span class="track" role="img" aria-label="iPhone: 0 tested, 103 build, 23 not yet"><i class="t" style="width:0.0%"></i><i class="b" style="width:81.7%"></i></span><em>0<small> / 126</small></em></div><div class="pbar"><b>Agents</b><span class="track" role="img" aria-label="Agents: 55 tested, 36 build, 35 not yet"><i class="t" style="width:43.7%"></i><i class="b" style="width:28.6%"></i></span><em>55<small> / 126</small></em></div></div><p class="fine">Mac apps run on GitHub's macOS runners (scripts/mac-ci); checking each component there is next.</p><a class="more" href="components.html">Browse all 126</a></div>
-  <div class="fams"><a class="fam" href="components.html#data"><span class="fn">21</span><h3>Data and sheets</h3><p>Spreadsheets and analytics over millions of rows: grids, pivots, charts, KPIs, SQL.</p><small>DataGrid, PivotTable, ChartView…</small><span class="ft">21 tested on Linux and the web</span></a><a class="fam" href="components.html#video"><span class="fn">14</span><h3>Video and vision</h3><p>Videos as data: play, scrub, analyze into rows, cut reels, decoded off the UI thread.</p><small>VideoSource, Player, TimeSeries…</small><span class="ft">14 tested on Linux and the web</span></a><a class="fam" href="components.html#robotics"><span class="fn">5</span><h3>Maps and robotics</h3><p>Telemetry beside its video, routes and findings on a map, inspections compared.</p><small>Geo, Inspection, MapView…</small><span class="ft">4 tested on Linux and the web</span></a><a class="fam" href="components.html#docs"><span class="fn">10</span><h3>Documents</h3><p>PDFs as pages and tables: read them (OCR), find fields, pack the evidence.</p><small>PdfSource, Document card, OcrModel…</small><span class="ft">9 tested on Linux and the web</span></a><a class="fam" href="components.html#links"><span class="fn">3</span><h3>Links</h3><p>Tables, videos and documents connected by key, time or place, confirmed by you.</p><small>Links, Link drag, Peek…</small><span class="ft">2 tested on Linux and the web</span></a><a class="fam" href="components.html#agents"><span class="fn">1</span><h3>Agents</h3><p>Screens an agent builds as data, checked against the catalog, drawn natively.</p><small>GenUi…</small><span class="ft">1 tested on Linux and the web</span></a><a class="fam" href="components.html#parts"><span class="fn">33</span><h3>App parts</h3><p>The pieces every app needs: shells, lists, fields, logs, code, feedback.</p><small>Ink stroke, CodeBlock, LogView…</small><span class="ft">32 tested on Linux and the web</span></a><a class="fam" href="components.html#basics"><span class="fn">36</span><h3>Controls and layout</h3><p>The native controls: text, buttons, fields, menus, dialogs, stacks, canvases.</p><small>Text, Button, Icon…</small><span class="ft">36 tested on Linux and the web</span></a><a class="fam" href="components.html#js"><span class="fn">3</span><h3>JavaScript widgets</h3><p>Libraries from npm inside a native app: an editor, charts, your own.</p><small>mx-counter, mx-chart, mx-editor…</small><span class="ft">3 tested on Linux and the web</span></a></div>
+<body class="px-code">
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap mast"><a class="brand" href="https://omxlabs.tech/">omxlabs</a><nav><a href="#test">The test</a><a href="#numbers">The comparison</a><a href="#gallery">Read more</a></nav><a class="solid" href="start.html">Build an app</a></header>
+<main id="main">
+<div class="wrap hero"><div>
+<p class="label">omxcode, an app framework</p>
+<h1>What if your AI agent could use <em>the same app you do?</em></h1>
+<p class="lede">With omxcode you build a button once. A person can click it, and an AI agent can call it by name. When the button leaves the screen, the agent loses it too.</p>
+<div class="links"><a class="solid" href="start.html">Build an app</a><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Read the agent guide</a></div>
+<p class="by">Designed and built by <a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a> in San Francisco.</p>
 </div>
-<p class="srcline">generated by scripts/site_components.py from docs/components.json and docs/components.md</p>
+<figure class="tour" id="replay"><div class="seg" role="group" aria-label="Replay"><button aria-pressed="true">Start</button><button aria-pressed="false">Open Settings</button><button aria-pressed="false">Close it</button></div>
+<div class="screen" style="margin-top:14px"><img src="img/host/settings-0.png" width="990" height="720" alt="omxplorer's start screen, with a Settings button"><img src="img/host/settings-1.png" width="990" height="720" alt="omxplorer's Settings dialog, with Done at the bottom right" hidden></div>
+<div class="read" aria-live="polite"><b>The agent has 17 tools</b><p class="names">Open Settings to see what it gains.</p></div>
+<figcaption class="cap">Recorded from omxplorer’s web version, with an agent connected to the same session. <a href="img/host/trace.json">The full tool lists</a></figcaption></figure></div>
+
+<section class="tint" id="test"><div class="wrap essay"><div><p class="label">The test</p><h2>Open a dialog, and <em>the agent gains seven tools.</em></h2></div>
+<div class="prose"><p>omxplorer’s start screen gives an agent 17 tools. Open Settings and it has 24. Close Settings and it’s back to 17.</p>
+<p>Then the agent tried to press Done again, after the dialog had closed. The app refused, and said why: <strong>no tool “settings-done” on this screen.</strong></p>
+<p>Calling a button is also cheaper than looking at one. A call that answers in words costs an agent roughly 60 to 650 tokens. A screenshot costs about 1,600.</p>
+<p class="note">This is one dialog in one app, and the token counts are estimates. A list of tools isn’t a lock, either: the app still has to check what each person is allowed to do. <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md#what-it-costs-in-tokens">How the tokens were counted</a></p></div></div></section>
+
+<section id="code"><div class="wrap essay"><div><p class="label">The code</p><h2>An app is <em>two functions.</em></h2></div>
+<div class="prose"><p><code>view()</code> describes the screen. <code>update()</code> reacts when something happens, whether that’s a tap, a key or an agent’s call. There is one way to do each thing, so there’s less to learn and less for an agent to get wrong.</p>
+<pre>def view(self) -&gt; View:
+    return Button("Tapped " + String(self.n), on_tap=TAP)
+
+def update(mut self, e: Event):
+    if e.message == TAP:
+        self.n += 1</pre></div></div></section>
+
+<section class="tint" id="data"><div class="wrap essay"><div><p class="label">The hard part</p><h2>Can the window stay responsive <em>while the GPU is busy?</em></h2></div>
+<div class="prose"><p>I asked for a median over 100 million rows, then kept using the app while it worked.</p>
+<figure><video src="img/clip-island-100m.mp4#t=7.8" poster="img/clip-island-100m.jpg" width="1920" height="1080" muted controls playsinline preload="metadata" aria-label="An app built with omxcode computes medians over 100 million rows while its window keeps responding"></video><figcaption>Recorded live on Linux with one RTX 3090.</figcaption></figure>
+<p>In this recording, the first median took 1.9 seconds and a second one took 4.9. The window answered throughout. Without the screen recorder running, the first takes 0.77 seconds.</p>
+<p>It works because the screen never does the heavy lifting. Queries, video and document reading run beside it and report back when they’re done. In a separate test with a 1.5-second job, the longest pause between frames was 17 milliseconds.</p></div></div></section>
+
+<section id="numbers"><div class="wrap essay"><div><p class="label">The comparison</p><h2>Where it wins, <em>and where it doesn’t.</em></h2></div>
+<div class="prose"><p>I built the same dashboard four ways, each from its own project’s documentation, and ran one script against all of them. This is how long a filter change over 100 million rows takes to reach the screen.</p>
+<table class="plain"><thead><tr><th>Built with</th><th>Typical</th><th>Slowest 5%</th></tr></thead><tbody>
+<tr class="best"><td>omxcode</td><td>30 ms</td><td>49 ms</td></tr>
+<tr><td>Rust and Polars</td><td>37 ms</td><td>131 ms</td></tr>
+<tr><td>JavaScript and Python Polars</td><td>44 ms</td><td>138 ms</td></tr>
+<tr><td>JavaScript and DuckDB</td><td>105 ms</td><td>286 ms</td></tr></tbody></table>
+<p>It doesn’t win everything. The Rust version needs only 3.6 GB of memory and no graphics card; omxcode used 5.6 GB, plus 5.7 GB on the GPU. When drawing 20 million particles, a browser using WebGPU was slightly faster: 3.01 ms a frame against 3.13.</p>
+<p class="note">One Linux machine with an RTX 3090, before the release build, which I re-checked only at 10 million rows. <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/data-benchmark.md">The full results</a></p></div></div></section>
+
+<section class="tint" id="agents"><div class="wrap essay"><div><p class="label">The other direction</p><h2>Ask for a map. <em>Get a map.</em></h2></div>
+<div class="prose"><p>An agent can also answer with a screen. It sends a description, the app checks it against the parts it knows, and then draws it with its own controls. Nothing the agent sends runs as code.</p>
+<figure><img src="img/agents/trip.png" width="1100" height="1250" loading="lazy" alt="An agent's answer drawn as a screen: a route through Lisbon with six stops, the plan as a timeline, the weather, and two buttons"><figcaption>A scripted agent plans a day in Lisbon.</figcaption></figure>
+<p>I also gave a real model, Qwen3.8-27B running on my own machine, a set of 1,000 parts to choose from. On 20 tasks, all 20 of its screens were valid. It picked the part I had in mind on 16.</p>
+<p><a href="agents.html">How agents build screens</a></p></div></div></section>
+
+<section id="roadmap"><div class="wrap essay"><div><p class="label">Where it stands</p><h2>One app, <em>and where it really runs.</em></h2></div>
+<!-- components:begin -->
+<div class="prose"><p>omxcode has 185 components, the parts apps are made of. A script tests <strong>136 of them on both Linux and the web</strong>. Phones and the Mac are further behind.</p>
+<table class="plain"><thead><tr><th>Platform</th><th>Tested</th><th>Builds, not tested</th></tr></thead><tbody>
+<tr><td>Linux</td><td>176</td><td>9</td></tr>
+<tr><td>Web</td><td>138</td><td>46</td></tr>
+<tr><td>Mac</td><td>4</td><td>171</td></tr>
+<tr><td>Android</td><td>18</td><td>117</td></tr>
+<tr><td>iPhone</td><td>0</td><td>153</td></tr>
+</tbody></table>
+<p class="note">Whole apps already run on GitHub’s Macs. Checking each component there comes next. <a href="components.html">Browse all 185</a></p></div>
 <!-- components:end -->
-  </div>
-</section>
-</details>
+</div></section>
 
-<!-- Numbers: three comparisons, every loss stated -->
-<section id="numbers">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow rv">Measured <span class="badge ok big"><i></i>one RTX 3090</span></div>
-      <h2 class="rv">Numbers, <span class="two">with where they came from.</span></h2>
-      <p class="lede rv">Each build written from its own stack's docs, run by the same script on the same machine. Lower is better.</p>
-    </div>
-    <div class="cmp">
-      <div class="cm rv"><h3>A change over 100M rows<small>input to pixels · median ms</small></h3>
-        <div class="rows">
-          <div class="r"><span>JS + DuckDB-WASM</span><s><i style="width:100%"></i></s><em>104.9</em></div>
-          <div class="r"><span>JS + Python Polars</span><s><i style="width:42.1%"></i></s><em>44.2</em></div>
-          <div class="r"><span>Rust + Polars</span><s><i style="width:35.3%"></i></s><em>37.0</em></div>
-          <div class="r me best"><span>omxcode</span><s><i style="width:28.9%"></i></s><em>30.3</em></div>
-        </div><p class="src">32 filter changes × 3 runs, at commit 856a7e9; the release build re-checked only at 10M · docs/data-benchmark.md</p></div>
-      <div class="cm rv"><h3>The slowest 5 % of changes<small>input to pixels · p95 ms</small></h3>
-        <div class="rows">
-          <div class="r"><span>JS + DuckDB-WASM</span><s><i style="width:100%"></i></s><em>285.5</em></div>
-          <div class="r"><span>JS + Python Polars</span><s><i style="width:48.4%"></i></s><em>138.3</em></div>
-          <div class="r"><span>Rust + Polars</span><s><i style="width:45.8%"></i></s><em>130.7</em></div>
-          <div class="r me best"><span>omxcode</span><s><i style="width:17.2%"></i></s><em>49.1</em></div>
-        </div><p class="src">every build matched DuckDB's answers · docs/data-benchmark.md</p></div>
-      <div class="cm rv"><h3>A frame at 20M particles<small>on screen · mean ms</small></h3>
-        <div class="rows">
-          <div class="r"><span>Plain JS</span><s><i style="width:100%"></i></s><em>217.7</em></div>
-          <div class="r"><span>JS + Rust/wasm</span><s><i style="width:24.6%"></i></s><em>53.45</em></div>
-          <div class="r best"><span>JS + WebGPU</span><s><i style="width:1.4%"></i></s><em>3.01</em></div>
-          <div class="r me"><span>omxcode</span><s><i style="width:1.4%"></i></s><em>3.13</em></div>
-        </div><p class="src">WebGPU wins by 4 % · native Rust, offscreen only here: 5.99 · why.html</p></div>
-    </div>
-    <p class="losses rv"><b>Where others win:</b> Rust + Polars uses less memory at 100M rows (3.6 GB, no GPU; omxcode 5.6 GB plus 5.7 GB on the GPU) · native Rust starts the particle field in 211 ms · these numbers need an NVIDIA GPU (omxplorer also runs its queries on Apple's Metal).</p>
-    <div class="ctas rv" style="justify-content:flex-start;margin-top:20px"><a class="more" href="why.html">The full scoreboard</a><a class="more" href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/data-benchmark.md">The 100M-row results</a></div>
-  </div>
-</section>
-
-<!-- Build your own: playing lives in the gallery (owner, 2026-11-02) -->
-<section id="get" class="center">
-  <div class="wrap">
-    <div class="eyebrow rv">Build your own</div>
-    <h2 class="rv">Write your own app.</h2>
-    <p class="body rv">Free and open source, MIT. <b>Linux with an NVIDIA GPU for now.</b> Just want to play? <a href="https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app">Download omxplorer</a>.</p>
-    <div class="dls one">
-      <div class="dl rv"><h3>Start here <span class="badge ok"><i></i>Linux</span></h3>
-        <p>Clone it, install Mojo and the rest with pixi, and build the smallest app: one file, <code>examples/hello/app.mojo</code>, two functions.</p>
-<pre id="cmds">git clone https://github.com/abhisheksreesaila/omxcode
+<section class="tint" id="try"><div class="wrap essay"><div><p class="label">Try it</p><h2>Start with <em>one file.</em></h2></div>
+<div class="prose"><p>omxcode is free and open source, and still an alpha. For now you need Linux and an NVIDIA GPU. This builds the smallest app there is:</p>
+<pre>git clone https://github.com/abhisheksreesaila/omxcode
 cd omxcode &amp;&amp; pixi install
 scripts/build.sh hello linux
 build/hello/linux/hello</pre>
-        <button class="cp2" data-copy="#cmds" type="button">copy</button>
-        <p class="fine2">x86-64 Linux, GTK 4 and libadwaita 1.7+ · <a href="start.html">Get started: install, a first app, the look, agents</a> · <a href="how.html">How it works</a> · <a href="components.html">Components</a> · <a href="llms.txt">llms.txt</a> for agents</p></div>
-    </div>
-  </div>
-</section>
+<div class="links"><a class="solid" href="start.html">Follow the guide</a><a href="https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app">Just try omxplorer</a></div></div></div></section>
 
+<section id="gallery"><div class="wrap"><h2>Read more</h2><div class="index small"><a href="gallery/"><h3>The gallery</h3><p>Real apps built with omxcode, with recordings and downloads.</p><span class="arrow">→</span></a>
+<a href="how.html"><h3>How it works</h3><p>What happens between a tap and the next frame.</p><span class="arrow">→</span></a>
+<a href="components.html"><h3>Components</h3><p>Every part you can build with, and where each one is tested.</p><span class="arrow">→</span></a>
+<a href="why.html"><h3>The scoreboard</h3><p>Every comparison, including the ones it lost.</p><span class="arrow">→</span></a>
+<a href="https://omxlabs.tech/omxcode/deck.html"><h3>Slides</h3><p>The same story in a few minutes.</p><span class="arrow">→</span></a></div></div></section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <p class="note">Every number here comes from a script, on one Linux machine with an NVIDIA RTX 3090; Mac results from GitHub's macOS runners. "Runs" means a script drives the app on that platform today. <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/benchmarks.md">How we measured</a>.</p>
-    <div class="cols">
-      <div><h4>omxlabs suite</h4><ul><li><a href="https://omxlabs.tech/">omxplorer</a></li><li><a href="https://omxlabs.tech/omxcore/">omxcore · Engine</a></li><li><a href="index.html">omxcode · Framework</a></li><li><a href="https://omxlabs.tech/omxqua/">omxqua · Design</a></li><li><a href="gallery/">Gallery</a></li></ul></div>
-      <div><h4>Start</h4><ul><li><a href="start.html">Get started</a></li><li><a href="components.html">Components</a></li><li><a href="why.html">Scoreboard</a></li><li><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></li></ul></div>
-      <div><h4>Build</h4><ul><li><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/reference.md">Reference</a></li><li><a href="how.html">How it works</a></li><li><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/ui-threads.md">The UI thread</a></li><li><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Agent host</a></li><li><a href="llms.txt">For agents: llms.txt</a></li></ul></div>
-      <div><h4>Follow along</h4><ul><li><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/benchmarks.md">Benchmarks</a></li><li><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/next.md">What's next</a></li><li><a href="https://github.com/abhisheksreesaila/omxcode/issues">Issues</a></li><li><a href="https://x.com/ablearn23">X: @ablearn23</a></li></ul></div>
-    </div>
-    <div class="fine"><span>omxcode · public alpha · MIT licence · built in Mojo, 2026 · styled with <a href="https://omxlabs.tech/omxqua/">omxqua</a> · Mojo and MAX are trademarks of Modular Inc.; omxlabs is an independent project, not affiliated with or endorsed by Modular</span><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div>
-  </div>
-</footer>
-<script>document.documentElement.classList.remove("no-js")</script>
-<script src="site.js"></script>
-<script>
-(() => {
-  const { $, $$, reduce, scene, seg } = window.omx;
-
-  // clips play only while on screen (and never on their own when motion is reduced)
-  const vio = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting && !reduce) { v.preload = "auto"; v.play().catch(() => {}); } else v.pause(); }), { threshold: .4 });
-  $$("video[data-play]").forEach(v => { const seek = () => { if (v.dataset.start && v.currentTime < +v.dataset.start) v.currentTime = +v.dataset.start; }; if (v.dataset.start) { if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true }); } vio.observe(v); if (reduce) v.controls = true; });
-
-  // bento tiles rise as they enter, then each plays its own scene while on screen.
-  // Every selector is scoped to its tile's id (an earlier page lost a section's cards to a global selector).
-  const tileIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); tileIO.unobserve(e.target); } }), { threshold: .15 });
-  $$(".bento .bt").forEach(t => tileIO.observe(t));
-  const kick2 = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
-  const tile = (id, play, still) => { const t = $(id); if (!t) return; if (reduce) still(t); else scene(t, step => play(t, step)); };
-
-  // tap → update() → view(): the count rolls. The button is real: tap it yourself.
-  tile("#t-two", async (t, step) => {
-    const tap = $(".tap", t); if (!tap.dataset.wired) { tap.dataset.wired = 1; tap.addEventListener("click", () => tapOnce(t)); }
-    await step(1600); tapOnce(t); await step(1800);
-  }, t => $(".tap", t).addEventListener("click", () => { const n = $(".n", t); n.textContent = +n.textContent + 1; }));
-  function tapOnce(t) {
-    const tap = $(".tap", t), n = $(".n", t), [cv, cu] = $$(".code", t), st = $$(".steps span", t), ln = $(".ln", cu);
-    kick2(tap, "press"); setTimeout(() => tap.classList.remove("press"), 160);
-    st.forEach(s => s.classList.remove("lit")); st[0].classList.add("lit");
-    setTimeout(() => { cu.classList.add("lit"); ln.classList.add("lit"); st[1].classList.add("lit"); }, 220);
-    setTimeout(() => { cu.classList.remove("lit"); ln.classList.remove("lit"); cv.classList.add("lit"); st[2].classList.add("lit"); n.textContent = +n.textContent + 1; kick2(n, "roll"); }, 720);
-    setTimeout(() => { cv.classList.remove("lit"); st.forEach(s => s.classList.remove("lit")); }, 1300);
-  }
-
-  // each control slides in and names its tool; then the cost of seeing what changed
-  tile("#t-use", async (t, step) => {
-    const rows = $$(".tools > span", t), cost = $(".cost", t);
-    rows.forEach(r => r.classList.remove("on")); cost.classList.remove("on"); await step(500);
-    for (const r of rows) { r.classList.add("on"); await step(260); }
-    await step(300); cost.classList.add("on"); await new Promise(() => {});   // once
-  }, t => { $$(".tools > span", t).forEach(r => r.classList.add("on")); $(".cost", t).classList.add("on"); });
-
-  // you ask; the reply arrives as data, line by line; it's checked; then it becomes the native card
-  tile("#t-build", async (t, step) => {
-    const ask = $(".ask", t), json = $(".json", t), lns = $$(".json .ln", t), ok = $(".ok", t), shot = $(".shot", t);
-    [ask, json, ok, shot].forEach(e => e.classList.remove("on")); json.classList.remove("gone"); lns.forEach(l => l.classList.remove("on"));
-    await step(500); ask.classList.add("on"); await step(700); json.classList.add("on");
-    for (const l of lns) { await step(320); l.classList.add("on"); }
-    await step(300); ok.classList.add("on"); await step(900);
-    json.classList.add("gone"); shot.classList.add("on"); await new Promise(() => {});   // once: the card stays
-  }, t => { ["ask", "shot", "ok"].forEach(c => $("." + c, t).classList.add("on")); $(".json", t).style.display = "none"; });
-
-  // the window never waits: frames keep lighting one by one while the job's bar fills
-  const fr = $("#t-ui .frames"); fr.innerHTML = "<i></i>".repeat(30);
-  tile("#t-ui", async (t, step) => {
-    const fs = $$(".frames i", t), bar = $(".job i", t);
-    fs.forEach(f => f.classList.remove("on")); bar.style.transition = "none"; bar.style.width = "0"; await step(500);
-    void bar.offsetWidth; bar.style.transition = "width 3s linear"; bar.style.width = "100%";
-    for (const f of fs) { f.classList.add("on"); await step(100); }
-    await step(1600);
-  }, t => { $$(".frames i", t).forEach(f => f.classList.add("on")); $(".job i", t).style.width = "100%"; });
-
-  // number bars grow once as they enter
-  const cio = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); cio.unobserve(e.target); } }), { threshold: .3 });
-  $$(".cm").forEach(c => reduce ? c.classList.add("in") : cio.observe(c));
-
-  // the isometric diagrams: a segmented switch swaps the frame
-  const ISO = [["launch/iso/one-app.html", "One app.mojo, one process: native screens on each platform, MCP tools and AG-UI screens for agents, jobs and the GPU underneath."],
-               ["launch/iso/smooth-tap.html", "update() and view() decide on the UI thread; queries, video and documents run on job threads and come back as events. Measured: a 1.5 s job, longest frame gap 17 ms."]];
-  const pick = seg($("#isoseg"), (i, user) => { if (!user) return; $("#isof").src = ISO[i][0]; $("#isoopen").href = ISO[i][0]; $("#isocap").textContent = ISO[i][1]; });
-  requestAnimationFrame(() => pick(0, false));
-})();
-</script>
-<script src="omxqua/src/omxqua.js" defer></script>
-<script>
-(() => {
- const messages = ['Open Settings to see which tools the agent gains.', 'The agent can now change the theme or click Done.', 'Settings is closed. The app rejected a second attempt to click Done.'];
- const buttons = document.querySelectorAll('.host-controls button');
- const hotspot = document.querySelector('.hotspot');
- hotspot.onclick = () => buttons[hotspot.classList.contains('done') ? 2 : 1].click();
- buttons.forEach((b,i)=>b.addEventListener('click',()=>{
-   hotspot.classList.toggle('done', i===1);
-   hotspot.setAttribute('aria-label', i===1 ? 'Replay closing the dialog with Done' : 'Replay opening the Settings dialog');
-   buttons.forEach(other=>other.setAttribute('aria-pressed',String(other===b)));
-   document.querySelectorAll('.snapshots img').forEach((img,k)=>img.hidden=k!==Number(i===1));
-   document.querySelector('.host-result').innerHTML='<b>'+(i===1?24:17)+' tools</b> · '+messages[i];
- }));
-})();
-</script></body>
-</html>
+<footer class="wrap"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="https://omxlabs.tech/">omxplorer</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>
+</body></html>
