@@ -57,7 +57,7 @@ print(r.choices[0].message.content)</pre>
 <tr><td>StableLM 2 1.6B</td><td>Passed after I corrected the text check. <a href="https://github.com/modular/skills/issues/15">The report</a></td></tr>
 <tr><td>BLOOMZ 560M</td><td>Blocked: its output never matched in three attempts</td></tr>
 <tr><td>EXAONE 3.5 2.4B</td><td>Blocked: it needs to run code that comes with the model</td></tr></tbody></table>
-<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. These runs used an earlier, command-line version. With the version built into today’s app I’ve only ported GPT-2. In my last round, five runs finished: four passed and one failed. This feature is a beta.</p></div></div></section>
+<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. These runs used an earlier, command-line version. With the version built into today’s app I’ve only ported GPT-2. In my last round, five runs finished: four matched the original model and one didn’t. Two more stopped when the program running them crashed, and two of the four started up as a server without help. This feature is a beta.</p></div></div></section>
 
 <section id="more"><div class="wrap"><h2>And once <em>it’s running</em></h2>
 <ol class="three"><li id="notebook"><h3>Open it in a notebook</h3><p>Every model comes with a Jupyter notebook that explains how it’s built and calls it for you. Your edits are never overwritten.</p></li>
