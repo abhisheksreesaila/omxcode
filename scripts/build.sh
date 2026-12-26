@@ -11,6 +11,26 @@
 # Env: BUNDLE_PREFIX (default com.mojoui) → bundle ID <prefix>.<example>
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Machine guard (COMPUTE WINS): the PC hard-stopped ~9 times under parallel load (11-19 to 12-16), and since 11-26 every
+# build was meant to run one at a time under ~/.cache/omx-build.lock on ≤ 6 cores. Agents typed that prefix by hand
+# (~600 commands); now the script takes it itself. Skipped when a caller already holds the lock (a checker's
+# `flock ~/.cache/omx-build.lock taskset …` wrapper, or OMX_BUILD_LOCKED=1), where flock/taskset are missing (the Mac),
+# or with OMX_BUILD_GUARD=0 (a container builder that owns its machine). OMX_BUILD_CORES picks the cores (default 0-5).
+holds_build_lock() {  # does an ancestor process run `flock …omx-build.lock …`?
+  local pid=$PPID
+  while [ "${pid:-0}" -gt 1 ] && [ -r "/proc/$pid/cmdline" ]; do
+    tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q 'flock.*omx-build\.lock' && return 0
+    pid=$(awk '{print $4}' "/proc/$pid/stat" 2>/dev/null) || return 1
+  done
+  return 1
+}
+if [ "${OMX_BUILD_GUARD:-1}" != 0 ] && [ -z "${OMX_BUILD_LOCKED:-}" ] && command -v flock >/dev/null && command -v taskset >/dev/null \
+   && ! holds_build_lock; then
+  n=$(nproc); cores="${OMX_BUILD_CORES:-0-$(( n < 6 ? n - 1 : 5 ))}"
+  mkdir -p "$HOME/.cache"
+  flock -n "$HOME/.cache/omx-build.lock" true || echo "   waiting for ~/.cache/omx-build.lock (another build runs)" >&2
+  exec env OMX_BUILD_LOCKED=1 flock -w 3600 "$HOME/.cache/omx-build.lock" taskset -c "$cores" nice -n 10 "$PWD/scripts/build.sh" "$@"
+fi
 EX="${1:?usage: scripts/build.sh <example> linux|web|mac|ios|sim|android|all}"
 WHAT="${2:-all}"
 SRC="examples/$EX/app.mojo"
