@@ -38,7 +38,7 @@ if [ "${OMX_BUILD_GUARD:-1}" != 0 ] && [ -z "${OMX_BUILD_LOCKED:-}" ] && command
    && [ -r /proc/self/status ] && ! holds_build_lock; then
   cores="${OMX_BUILD_CORES:-$(guard_cores)}"
   if [ -n "$cores" ] && taskset -c "$cores" true 2>/dev/null; then
-    mkdir -p "$HOME/.cache"
+    : "${HOME:=/tmp}"; mkdir -p "$HOME/.cache"
     flock -n "$HOME/.cache/omx-build.lock" true || echo "   waiting for ~/.cache/omx-build.lock (another build runs)" >&2
     exec env OMX_BUILD_LOCKED=1 flock -w 3600 "$HOME/.cache/omx-build.lock" taskset -c "$cores" nice -n 10 bash "$PWD/scripts/build.sh" "$@"
   fi
