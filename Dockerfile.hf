@@ -19,7 +19,7 @@ RUN if [ -f prebuilt/omxplorer/web/mojoui_app.so ] && [ -f prebuilt/omxplorer/we
         ln -sf /app/.pixi/envs/default/lib/libsnappy.so.1.* build/codecs/libsnappy.so.1 && \
         ln -sf /app/.pixi/envs/default/lib/libzstd.so.1.* build/codecs/libzstd.so.1; \
     else \
-        rm -rf starter && pixi run bash scripts/build.sh omxplorer web \
+        rm -rf starter && OMX_BUILD_GUARD=0 pixi run bash scripts/build.sh omxplorer web \
         && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate; \
     fi
 RUN cd /app/.pixi/envs/default && rm -rf include share/doc share/man share/info \
