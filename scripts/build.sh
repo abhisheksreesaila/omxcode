@@ -15,26 +15,35 @@ cd "$(dirname "$0")/.."
 # build was meant to run one at a time under ~/.cache/omx-build.lock on ≤ 6 cores. Agents typed that prefix by hand
 # (~600 commands); now the script takes it itself. Skipped when a caller already holds the lock (a checker's
 # `flock ~/.cache/omx-build.lock taskset …` wrapper, or OMX_BUILD_LOCKED=1), where flock/taskset are missing (the Mac),
-# or with OMX_BUILD_GUARD=0 (a container builder that owns its machine). OMX_BUILD_CORES picks the cores (default 0-5).
-holds_build_lock() {  # does an ancestor process run `flock …omx-build.lock …`?
-  local pid=$PPID
-  while [ "${pid:-0}" -gt 1 ] && [ -r "/proc/$pid/cmdline" ]; do
-    tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q 'flock.*omx-build\.lock' && return 0
-    pid=$(awk '{print $4}' "/proc/$pid/stat" 2>/dev/null) || return 1
-  done
-  return 1
-}
-if [ "${OMX_BUILD_GUARD:-1}" != 0 ] && [ -z "${OMX_BUILD_LOCKED:-}" ] && command -v flock >/dev/null && command -v taskset >/dev/null \
-   && ! holds_build_lock; then
-  n=$(nproc); cores="${OMX_BUILD_CORES:-0-$(( n < 6 ? n - 1 : 5 ))}"
-  mkdir -p "$HOME/.cache"
-  flock -n "$HOME/.cache/omx-build.lock" true || echo "   waiting for ~/.cache/omx-build.lock (another build runs)" >&2
-  exec env OMX_BUILD_LOCKED=1 flock -w 3600 "$HOME/.cache/omx-build.lock" taskset -c "$cores" nice -n 10 "$PWD/scripts/build.sh" "$@"
-fi
+# or with OMX_BUILD_GUARD=0 (the Dockerfiles: a builder owns its machine). OMX_BUILD_CORES picks cores (default: the first 6 allowed).
 EX="${1:?usage: scripts/build.sh <example> linux|web|mac|ios|sim|android|all}"
 WHAT="${2:-all}"
 SRC="examples/$EX/app.mojo"
 test -f "$SRC" || { echo "no $SRC" >&2; exit 2; }
+holds_build_lock() {  # is an ancestor a live `flock …omx-build.lock …` (which holds the lock while its child runs)?
+  local pid=$PPID
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ -r "/proc/$pid/status" ]; do
+    if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = flock ] && grep -qa 'omx-build\.lock' "/proc/$pid/cmdline" 2>/dev/null; then return 0; fi
+    pid=$(awk '/^PPid:/ {print $2}' "/proc/$pid/status" 2>/dev/null)
+  done
+  return 1
+}
+guard_cores() {  # up to 6 of the CPUs this process may use (a container's cpuset needn't start at 0), comma-joined
+  awk '/^Cpus_allowed_list:/ {n = split($2, r, ","); k = 0; out = ""
+       for (i = 1; i <= n && k < 6; i++) { m = split(r[i], e, "-"); lo = e[1]; hi = (m > 1 ? e[2] : e[1])
+         for (c = lo; c <= hi && k < 6; c++) { out = out (k ? "," : "") c; k++ } }
+       print out}' /proc/self/status 2>/dev/null
+}
+if [ "${OMX_BUILD_GUARD:-1}" != 0 ] && [ -z "${OMX_BUILD_LOCKED:-}" ] && command -v flock >/dev/null && command -v taskset >/dev/null \
+   && [ -r /proc/self/status ] && ! holds_build_lock; then
+  cores="${OMX_BUILD_CORES:-$(guard_cores)}"
+  if [ -n "$cores" ] && taskset -c "$cores" true 2>/dev/null; then
+    mkdir -p "$HOME/.cache"
+    flock -n "$HOME/.cache/omx-build.lock" true || echo "   waiting for ~/.cache/omx-build.lock (another build runs)" >&2
+    exec env OMX_BUILD_LOCKED=1 flock -w 3600 "$HOME/.cache/omx-build.lock" taskset -c "$cores" nice -n 10 bash "$PWD/scripts/build.sh" "$@"
+  fi
+  echo "   build guard: can't pin cores '$cores' here; building without the lock" >&2
+fi
 NAME="$(tr '[:lower:]' '[:upper:]' <<< "${EX:0:1}")${EX:1}Mojo"   # hello → HelloMojo
 BUNDLE_ID="${BUNDLE_PREFIX:-com.mojoui}.$EX"
 MOJO=(pixi run mojo build -I "examples/$EX" -I . -I vendor)

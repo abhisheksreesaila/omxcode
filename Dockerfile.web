@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev &
 COPY pixi.toml pixi.lock ./
 RUN pixi install --locked -e default
 COPY . .
-RUN rm -rf starter && pixi run bash scripts/build.sh omxplorer web \
+RUN rm -rf starter && OMX_BUILD_GUARD=0 pixi run bash scripts/build.sh omxplorer web \
     && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate
 
 # ---- run
