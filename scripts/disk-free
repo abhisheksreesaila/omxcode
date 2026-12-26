@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Is there room to build and check? (COMPUTE WINS) Exit 0 when every disk that matters has at least OMX_DISK_MIN_GB free
+# (default 20): the one holding <dir> (default: this checkout) and the one holding $HOME (pixi caches, ~/.cache, T3's
+# database). Otherwise exit 75 (BLOCKED, as scripts/gpu-free) with one line saying why. OMX_DISK_MIN_GB=0 turns it off.
+# Why: /home filled up on 11-18 (5.7 MB free; `ld: final link failed: No space left on device`, goal 72's M7) and again
+# on 12-07..12-11 (2-5 GB free; goal 106's C1/C8 BLOCKED, a Neon review lost because T3's database couldn't write).
+# Each worktree's build/ grew to 19-20 GB. A build that dies half-way through linking costs more than refusing up front.
+#   scripts/disk-free [dir]     e.g. scripts/disk-free && scripts/build.sh omx linux
+set -uo pipefail
+dir="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+min="${OMX_DISK_MIN_GB:-20}"
+case "$min" in ''|*[!0-9]*) echo "disk-free: OMX_DISK_MIN_GB must be a whole number of GB, not '$min'" >&2; exit 2 ;; esac
+[ "$min" -eq 0 ] && exit 0
+for d in "$dir" "${HOME:-$dir}"; do
+  line=$(df -Pk -- "$d" 2>/dev/null | awk 'NR==2') || line=""
+  if [ -z "$line" ]; then echo "disk-free: can't read free space of '$d'" >&2; exit 2; fi
+  free_kb=$(awk '{print $4}' <<< "$line")
+  mount=$(awk '{for (i = 6; i <= NF; i++) printf "%s%s", $i, (i < NF ? " " : "")}' <<< "$line")
+  case "$free_kb" in ''|-|*[!0-9-]*|?*-*) echo "disk-free: df gave '$free_kb' for '$d'" >&2; exit 2 ;; esac
+  free_gb=$(( free_kb / 1024 / 1024 ))
+  if [ "$free_gb" -lt "$min" ]; then
+    echo "BLOCKED: $mount has ${free_gb} GB free, under OMX_DISK_MIN_GB=${min} (old worktrees' build/ folders are the usual cause)" >&2
+    exit 75
+  fi
+done

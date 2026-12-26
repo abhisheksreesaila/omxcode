@@ -20,6 +20,9 @@ EX="${1:?usage: scripts/build.sh <example> linux|web|mac|ios|sim|android|all}"
 WHAT="${2:-all}"
 SRC="examples/$EX/app.mojo"
 test -f "$SRC" || { echo "no $SRC" >&2; exit 2; }
+# (no build that dies at link time on a full disk, COMPUTE WINS: this Linux PC only; the Mac and its CI tarballs lack it).
+# (before the build lock: a full disk fails at once; after the lock wait the re-exec checks again)
+if [ "$(uname)" = Linux ] && [ -x scripts/disk-free ]; then scripts/disk-free; fi
 holds_build_lock() {  # is an ancestor a live `flock …omx-build.lock …` (which holds the lock while its child runs)?
   local pid=$PPID
   while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ -r "/proc/$pid/status" ]; do
