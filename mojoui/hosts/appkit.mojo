@@ -4202,18 +4202,22 @@ struct AppKitHost[A: App](Movable):
             return
         _ = msg(self.window, "layoutIfNeeded")  # (the canvases' real bounds)
         self.g2d_defer = True
+        var screens = self.rebuilds + self.resized_in_place
+        var whole = len(self.canvases) > 0
         var k = 0
         while k < len(self.canvases):
             self.draw_canvas(k, self_addr)
+            if self.rebuilds + self.resized_in_place != screens:  # (its draw changed the screen: new views, not laid out; the first tick draws them)
+                whole = False
+                break
+            whole = whole and self.canvases[k].wpx != 0
             k += 1
         self.g2d_defer = False
         self.finish_gpu2d(0)  # (shown now: the next tick is a launch away)
         _ = msg(self.window, "displayIfNeeded")
         _ = msg(cls("CATransaction"), "flush")
-        for ref c in self.canvases:
-            if c.wpx == 0:
-                return  # (not drawn, or its draw rebuilt the screen: the first tick draws it)
-        start_log("the first picture is with the window server")
+        if whole:
+            start_log("the first picture is with the window server")
 
     def finish_frame(mut self):
         """After a frame's draws: the window draws and commits its own views, then GPU frames are shown oldest first,
@@ -4632,6 +4636,9 @@ struct AppKitHost[A: App](Movable):
         if c.gpu_frames == 0 or (not count and c.gpu_frames == 1):
             self.report.note("canvas node " + String(c.node) + ": drawn by gpu2d on Metal into an IOSurface, shown without a copy")
         self.layer_show(k, c.surfaces[at], bounds)
+        if not self.shown_any:
+            self.shown_any = True
+            start_log("the first picture is shown")
         if count:
             self.canvases[k].next = (at + 1) % len(self.canvases[k].surfaces)
             self.canvases[k].gpu_frames += 1
@@ -4697,9 +4704,6 @@ struct AppKitHost[A: App](Movable):
             return
         if ok:
             self.gpu2d_shown(k, at, bounds, False)
-            if not self.shown_any:
-                self.shown_any = True
-                start_log("the first picture is shown")
             self.g2d_shown_ms.append(Float64(Int(now_ns()) - t_commit) / 1e6)
         elif len(self.g2d_pk) == 0:
             self.gpu2d_cpu(k, w, h, scale, bounds, True)

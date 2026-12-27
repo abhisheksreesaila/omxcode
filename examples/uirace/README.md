@@ -13,7 +13,7 @@ the race is to be run again on an unlocked screen.
 | Stress: slow frames (p99) | **7.01 ms** | 9.57 ms | 7.26 ms |
 | Stress: building a frame | **132 µs** | 272 µs | 431 µs |
 | Meters, 32 moving: CPU | **18.3 %** | 44.5 % | 37.8 % |
-| Launch to first picture | 191 ms | **163 ms** | 203 ms |
+| Launch to first picture | 191 ms (to be raced again) | **163 ms** | 203 ms |
 | Launch to answering input | to be raced again | **163 ms** | 203 ms |
 | Memory (footprint, stress) | 115 MB | **96 MB** | 101 MB |
 | CPU at rest | 0.16 % | 0.11 % | **0.05 %** |

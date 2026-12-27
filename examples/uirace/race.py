@@ -25,10 +25,10 @@ def trial(path, mode, warmup, duration, footprint=False):
             live = (time.monotonic() - t0) * 1e3
         if line.startswith(("READY", "START: the first picture is with")) and ready is None:
             ready = (time.monotonic() - t0) * 1e3
-            if footprint:  # (before the measured seconds begin: `footprint` pauses the app while it looks)
-                time.sleep(0.5)
-                m = FOOT.search(subprocess.run(["footprint", str(p.pid)], capture_output=True, text=True).stdout)
-                fp = float(m[1]) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[m[2]] if m else None
+        if footprint and fp is None and line.startswith(("READY", "START: the main loop is running")):  # (once it's live, before the measured
+            time.sleep(0.5)  # seconds begin: `footprint` pauses the app while it looks, and nothing is read meanwhile)
+            m = FOOT.search(subprocess.run(["footprint", str(p.pid)], capture_output=True, text=True).stdout)
+            fp = float(m[1]) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[m[2]] if m else None
         if line.startswith("BENCH_RESULT="):
             r = json.loads(line.split("=", 1)[1])
     p.wait()
@@ -73,8 +73,8 @@ for mode in ("idle", "grid", "meters", "stress"):
     res[mode] = rounds(3, mode, 1.5, 4.0, footprint=True)
     for n, rows in res[mode].items():
         print(f"{mode:6s} {n:8s} fps {med(rows, 'fps'):6.1f}  p50 {med(rows, 'frame_ms_p50'):6.2f}  p95 {med(rows, 'frame_ms_p95'):6.2f}  p99 {med(rows, 'frame_ms_p99'):6.2f} ms"
-              f"  build {med(rows, 'build_us_p50'):6.0f} µs  cpu {med(rows, 'cpu_pct'):5.1f} %  footprint {med(rows, 'footprint_mb'):6.1f}  rss {med(rows, 'max_rss_mb'):6.1f} MB"
-              f"  cpu runs {[round(r['cpu_pct'], 1) for r in rows]} load {max(r['load'] for r in rows):.1f}", flush=True)
+              f"  build {med(rows, 'build_us_p50'):6.0f} µs  cpu {med(rows, 'cpu_pct'):6.2f} %  footprint {med(rows, 'footprint_mb'):6.1f}  rss {med(rows, 'max_rss_mb'):6.1f} MB"
+              f"  cpu runs {[round(r['cpu_pct'], 2) for r in rows]} load {max(r['load'] for r in rows):.1f}", flush=True)
 if locked():
     sys.exit("the screen locked during the race: nothing kept")
 json.dump(res, open(out, "w"), indent=1)
