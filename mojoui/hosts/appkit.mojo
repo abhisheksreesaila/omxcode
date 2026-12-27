@@ -83,7 +83,7 @@ comptime PROF_PATCHES = 6  # how many patches
 comptime PROF_PARTIALS = 7  # how many of the rebuilds were partial (update_part: only the new views built)
 comptime PROF_N = 8
 comptime HOLD_LIVE = Float32(490)  # while the person drags an edge: under AppKit's drag (510), so the drag moves it
-comptime LINGER_NS = 1_000_000_000  # (D-8060) how long the frame clock keeps ticking with nothing to draw: the next event of a gesture meets a running one
+comptime LINGER_NS = 250_000_000  # (D-8060) how long the frame clock keeps ticking with nothing to draw: the next event of a gesture meets a running one
 comptime MASK_SHIFT = 1 << 17  # NSEventModifierFlags
 comptime MASK_OPTION = 1 << 19
 comptime MASK_COMMAND = 1 << 20
@@ -4191,6 +4191,18 @@ struct AppKitHost[A: App](Movable):
             self.stop_frames()
             self.start_frames()
 
+    def draw_first(mut self, self_addr: Int):
+        """The first picture, before the main loop: [NSApp run] first finishes launching (it loads AppKit's Writing Tools
+        library, 60 ms or more on an M4), and the window would stand empty until then."""
+        if len(self.canvases) == 0:
+            return
+        self.tick(msg[Float64](msg(cls("NSProcessInfo"), "processInfo"), "systemUptime"), self_addr)
+        self.finish_gpu2d(0)  # (shown now: the next tick is a launch away)
+        if self.window != 0:
+            _ = msg(self.window, "displayIfNeeded")
+        _ = msg(cls("CATransaction"), "flush")
+        start_log("the first picture is with the window server")
+
     def finish_frame(mut self):
         """After a frame's draws: the window draws and commits its own views, then GPU frames are shown oldest first,
         leaving g2d_keep of them in flight (the next frame shows them; tick shows the last when it stops) (D-7555)."""
@@ -4399,6 +4411,7 @@ struct AppKitHost[A: App](Movable):
         self._draw_canvas(k, self_addr)
         if self.first_draw_age_ms < 0 and k < len(self.canvases) and (self.canvases[k].drawn != drawn0 or self.g2d_frames != g0):
             self.first_draw_age_ms = process_age_ms()
+            start_log("the first picture")
 
     def _draw_canvas(mut self, k: Int, self_addr: Int):
         """Asks the app to paint canvas k at its real pixel size (if its size or version changed)."""
@@ -8156,6 +8169,14 @@ def on_window_will_close[A: App](target: Int, cmd: Int, notification: Int) abi("
             host_at[A](addr)[].keep_views(addr)
 
 
+def start_log(what: String):
+    """MOJOUI_START_LOG=1: how old the process is at each step of its start (wait: a second's pause at main)."""
+    if env("MOJOUI_START_LOG") == "1":
+        print("START: " + what + " " + one_decimal(process_age_ms()) + " ms", flush=True)
+    elif env("MOJOUI_START_LOG") == "wait" and what == "main":  # (time to attach a profiler: `sample <app> 1 1 -wait` comes 70 ms late)
+        _ = libc.usleep(1_000_000)
+
+
 def make_menu(app: Int, title: String):
     var bar = new("NSMenu")
     var app_item = new("NSMenuItem")
@@ -8182,6 +8203,7 @@ def run[A: App]() -> c_int:
     if command >= 0:
         exit_with(command)  # (the entry points drop run's result; a command's exit code is its answer to a script)
         return c_int(command)
+    start_log("main")
     _ = pool_push()
     var host = alloc(Layout[AppKitHost[A]].single()).unsafe_leak()  # lives as long as the app
     host.unsafe_write(AppKitHost[A]())
@@ -8190,6 +8212,7 @@ def run[A: App]() -> c_int:
         print("mojoui: can't pack host address into a control tag")
         return 1
 
+    start_log("the app's state")
     var app = msg(cls("NSApplication"), "sharedApplication")
     # a regular app: Dock icon and menu bar; MOJOUI_OFFSCREEN=1 (a check on someone's own Mac): an accessory app whose
     # window is never shown or focused, its pictures still drawn by cacheDisplayInRect: (D-5722)
@@ -8302,7 +8325,9 @@ def run[A: App]() -> c_int:
     var clip = new_class("MojoTopClipView", "NSClipView")  # a scroll view's clip: short content at the top
     add_method(clip, "isFlipped", is_flipped, "B@:")
     register_class(clip)
+    start_log("classes")
     register_fonts()
+    start_log("fonts")
     host[].target = msg(c, "new")
     _ = msg(app, "setDelegate:", host[].target)
     _ = msg(app, "setServicesProvider:", host[].target)  # (goal 101: the Services menu's omxService:userData:error:)
@@ -8328,7 +8353,9 @@ def run[A: App]() -> c_int:
     _ = msg(msg(cls("NSDistributedNotificationCenter"), "defaultCenter"), "addObserver:selector:name:object:", host[].target,
             sel("systemAppearance:"), ns_string("AppleInterfaceThemeChangedNotification"), 0)
     host[].rt.marks = watch_hangs()
+    start_log("the window")
     host[].show(addr)
+    start_log("the first screen")
     host[].schedule_effects(addr)  # (what the starting state asked for)
     _ = msg(host[].window, "center")
     place_on_screen(host[].window)
@@ -8339,6 +8366,7 @@ def run[A: App]() -> c_int:
     else:
         _ = msg(host[].window, "setAcceptsMouseMovedEvents:", 1)  # (the canvas's mouseMoved: → HOVER)
         _ = msg(host[].window, "makeKeyAndOrderFront:", 0)
+    start_log("the window is in front")
     if forced != "":  # (a window larger than its screen was shrunk to fit: the runner's screen is 1024 pt wide)
         _ = msg(host[].window, "setContentSize:", Float64(size[0]), Float64(size[1]))
     _ = msg(host[].window, "setDelegate:", host[].target)  # windowDidResize: → App.resize
@@ -8363,5 +8391,8 @@ def run[A: App]() -> c_int:
             elif piece != "":
                 host[].steps.append(piece)
         _ = msg(host[].target, "performSelector:withObject:afterDelay:", sel("testStep:"), ns_number(addr), Float64(2))
+    if not offscreen and steps == "" and env("MOJOUI_FIRST_PICTURE") != "late":  # (late: at the main loop's first turn, as before: A/B)
+        host[].draw_first(addr)
+    start_log("the main loop")
     _ = msg(app, "run")
     return 0
