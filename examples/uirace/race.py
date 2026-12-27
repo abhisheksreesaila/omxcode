@@ -25,7 +25,7 @@ def trial(path, mode, warmup, duration, footprint=False):
             live = (time.monotonic() - t0) * 1e3
         if line.startswith(("READY", "START: the first picture is with")) and ready is None:
             ready = (time.monotonic() - t0) * 1e3
-        if footprint and fp is None and line.startswith(("READY", "START: the main loop is running")):  # (once it's live, before the measured
+        if footprint and line.startswith("READY"):  # (once it's live, before the measured
             time.sleep(0.5)  # seconds begin: `footprint` pauses the app while it looks, and nothing is read meanwhile)
             m = FOOT.search(subprocess.run(["footprint", str(p.pid)], capture_output=True, text=True).stdout)
             fp = float(m[1]) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[m[2]] if m else None
