@@ -12,13 +12,13 @@
 </head>
 <body class="px-code">
 <a class="skip" href="#main">Skip to content</a>
-<header class="wrap mast"><a class="brand" href="https://omxlabs.tech/">omxlabs</a><nav><a href="#test">The test</a><a href="#numbers">The comparison</a><a href="#gallery">Read more</a></nav><a class="solid" href="start.html">Build an app</a></header>
+<header class="wrap mast"><a class="brand" href="https://omxlabs.tech/">omxlabs</a><nav><a href="#test">The test</a><a href="#numbers">The comparison</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></nav><a class="solid" href="start.html">Get started</a></header>
 <main id="main">
 <div class="wrap hero"><div>
 <p class="label">omxcode, an app framework</p>
 <h1>What if your AI agent could use <em>the same app you do?</em></h1>
 <p class="lede">With omxcode you build a button once. A person can click it, and an AI agent can call it by name. When the button leaves the screen, the agent loses it too.</p>
-<div class="links"><a class="solid" href="start.html">Build an app</a><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">Read the agent guide</a></div>
+<div class="links"><a class="solid" href="start.html">Get started</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></div>
 <p class="by">Designed and built by <a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a> in San Francisco.</p>
 </div>
 <figure class="tour" id="replay"><div class="seg" role="group" aria-label="Replay"><button aria-pressed="true">Start</button><button aria-pressed="false">Open Settings</button><button aria-pressed="false">Close it</button></div>
@@ -90,6 +90,13 @@ def update(mut self, e: Event):
 cd omxcode &amp;&amp; pixi install
 scripts/build.sh hello linux
 build/hello/linux/hello</pre>
+<h3>Give it to your agent</h3>
+<p>Every app you build comes with this. The command prints one line for you to run, and then Claude Code can use the app:</p>
+<pre>scripts/agent.sh hello</pre>
+<p>To have an agent write the app too, start it off with this:</p>
+<pre class="soft">Read https://omxlabs.tech/omxcode/llms.txt.
+Then build me an omxcode app that ...</pre>
+<p><a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/agent.md">How agents use an app</a> · <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/docs/wiki/Home.md">All the guides</a></p>
 <div class="links"><a class="solid" href="start.html">Follow the guide</a><a href="https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app">Just try omxplorer</a></div></div></div></section>
 
 <section id="gallery"><div class="wrap"><h2>Read more</h2><div class="index small"><a href="gallery/"><h3>The gallery</h3><p>Real apps built with omxcode, with recordings and downloads.</p><span class="arrow">→</span></a>
