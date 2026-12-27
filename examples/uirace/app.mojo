@@ -7,6 +7,7 @@
 # has no layout engine for a canvas, where the others run flexbox. Every one of the 200 cards is issued every frame, as
 # theirs are; the renderer drops what the clip hides. "build" is draw_scene: placing and issuing the whole window.
 from std.ffi import external_call, c_int
+from std.sys import CompilationTarget
 
 from mojoui import App, Event, View, Canvas, VStack, NO_MSG, TAP, WHEEL
 from mojoui.canvas import rgba, Surface
@@ -71,7 +72,7 @@ def usage() -> Tuple[Float64, Float64, Float64]:
     _ = external_call["getrusage", c_int](c_int(0), Int(ru.unsafe_ptr()))
     var us = Float64(ru[0]) + Float64(ru[1] & 0xFFFFFFFF) * 1e-6
     var sy = Float64(ru[2]) + Float64(ru[3] & 0xFFFFFFFF) * 1e-6
-    return (us, sy, Float64(ru[4]) / 1048576.0)
+    return (us, sy, Float64(ru[4]) / (1048576.0 if CompilationTarget.is_macos() else 1024.0))  # (bytes on a Mac, KB on Linux)
 
 
 def at(sorted_vals: List[Float64], p: Float64) -> Float64:

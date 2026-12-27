@@ -467,6 +467,7 @@ struct AppKitHost[A: App](Movable):
     var g2d_pb: List[CGRect]
     var g2d_pt: List[Int]  # (and when each was committed, ns)
     var g2d_shown_ms: List[Float64]  # commit → handed to Core Animation, per frame shown that way (framebench reads and clears it)
+    var shown_any: Bool  # (MOJOUI_START_LOG) a GPU frame has been handed to Core Animation
     var first_draw_age_ms: Float64  # (D-7988) the process's age when its first canvas picture was drawn (firstscreen:)
     var g2d_done: List[Float64]  # the GPU time of each completed frame, in commit order (framebench reads and clears it)
     var g2d_notify: Bool  # the renderer calls on_gpu2d_done when a committed frame completes
@@ -597,6 +598,7 @@ struct AppKitHost[A: App](Movable):
         self.g2d_pt = List[Int]()
         self.g2d_shown_ms = List[Float64]()
         self.g2d_done = List[Float64]()
+        self.shown_any = False
         self.first_draw_age_ms = -1
         self.g2d_notify = False
         self.g2d_failed = 0
@@ -4155,6 +4157,7 @@ struct AppKitHost[A: App](Movable):
         var frames0 = self.g2d_frames
         if self.ticks == 1:
             self.report.note("frames: first tick")
+            start_log("the main loop is running")
         var micro = Int((seconds - self.last_frame) * 1e6) if self.last_frame > 0 and seconds - self.last_frame < 0.25 else 16667
         self.last_frame = seconds
         self.flush_pans(self_addr)
@@ -4193,14 +4196,23 @@ struct AppKitHost[A: App](Movable):
 
     def draw_first(mut self, self_addr: Int):
         """The first picture, before the main loop: [NSApp run] first finishes launching (it loads AppKit's Writing Tools
-        library, 60 ms or more on an M4), and the window would stand empty until then."""
-        if len(self.canvases) == 0:
+        library, 60 ms or more on an M4), and the window would stand empty until then. Only the drawing: no frame event, and
+        the linger isn't counted yet; both begin with the main loop's first tick, which draws whatever this left undrawn."""
+        if len(self.canvases) == 0 or self.window == 0:
             return
-        self.tick(msg[Float64](msg(cls("NSProcessInfo"), "processInfo"), "systemUptime"), self_addr)
+        _ = msg(self.window, "layoutIfNeeded")  # (the canvases' real bounds)
+        self.g2d_defer = True
+        var k = 0
+        while k < len(self.canvases):
+            self.draw_canvas(k, self_addr)
+            k += 1
+        self.g2d_defer = False
         self.finish_gpu2d(0)  # (shown now: the next tick is a launch away)
-        if self.window != 0:
-            _ = msg(self.window, "displayIfNeeded")
+        _ = msg(self.window, "displayIfNeeded")
         _ = msg(cls("CATransaction"), "flush")
+        for ref c in self.canvases:
+            if c.wpx == 0:
+                return  # (not drawn, or its draw rebuilt the screen: the first tick draws it)
         start_log("the first picture is with the window server")
 
     def finish_frame(mut self):
@@ -4685,6 +4697,9 @@ struct AppKitHost[A: App](Movable):
             return
         if ok:
             self.gpu2d_shown(k, at, bounds, False)
+            if not self.shown_any:
+                self.shown_any = True
+                start_log("the first picture is shown")
             self.g2d_shown_ms.append(Float64(Int(now_ns()) - t_commit) / 1e6)
         elif len(self.g2d_pk) == 0:
             self.gpu2d_cpu(k, w, h, scale, bounds, True)
@@ -8392,7 +8407,9 @@ def run[A: App]() -> c_int:
                 host[].steps.append(piece)
         _ = msg(host[].target, "performSelector:withObject:afterDelay:", sel("testStep:"), ns_number(addr), Float64(2))
     if not offscreen and steps == "" and env("MOJOUI_FIRST_PICTURE") != "late":  # (late: at the main loop's first turn, as before: A/B)
-        host[].draw_first(addr)
+        var got = msg[CGRect](msg(host[].window, "contentView"), "bounds")
+        if Int(got.width + 0.5) == size[0] and Int(got.height + 0.5) == size[1]:  # (else shrunk to its screen: App.resize comes first, queued above)
+            host[].draw_first(addr)
     start_log("the main loop")
     _ = msg(app, "run")
     return 0
