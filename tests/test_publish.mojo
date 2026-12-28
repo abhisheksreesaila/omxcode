@@ -1,9 +1,10 @@
 # mojoui.publish without a server: what a typed address becomes, and that nothing publishes before its own check
 # (tests/test_publish.py: the whole way, the GTK app against an omxplorer Server).
+from std.sys import argv
 from std.time import sleep
 from std.testing import assert_equal, assert_true, assert_false
 from mojoui.app import Event
-from mojoui.publish import PublishPanel, server_address
+from mojoui.publish import PublishPanel, server_address, key_travels, is_share_path, ENCRYPTED, LOCAL_PLAIN, PUBLIC_PLAIN
 
 
 def refused(typed: String) -> Bool:
@@ -21,6 +22,16 @@ def main() raises:
     assert_true(refused(""), "nothing typed")
     assert_true(refused("http://box/api"), "a path isn't an address")
     assert_true(refused("http://someone@box"), "nor is a sign-in")
+    for a in ["https://omx.example", "http://localhost:8080", "http://127.0.0.1:8080"]:
+        assert_equal(key_travels(a), ENCRYPTED, a)
+    for a in ["http://10.0.0.5:8080", "http://192.168.1.4", "http://172.16.0.1", "http://172.31.9.9", "http://169.254.1.1", "http://100.100.1.1"]:
+        assert_equal(key_travels(a), LOCAL_PLAIN, a)
+    for a in ["http://8.8.8.8", "http://172.32.0.1", "http://192.169.0.1", "http://100.128.0.1", "http://11.0.0.1"]:
+        assert_equal(key_travels(a), PUBLIC_PLAIN, a)
+    var token = String("0123456789abcdefghijklmnopqrstuvwxyzABC-_XY")
+    assert_true(is_share_path("/s/" + token), "a share's path")
+    for bad in ["/s/", "/s/../api/data", "/s/" + token + "x", "/s/" + String(token[byte=1:]), "/s/" + String(token[byte=1:]) + "/", "/s/" + String(token[byte=1:]) + "\n", "//s/" + String(token[byte=1:]), "/x/" + token]:
+        assert_false(is_share_path(bad), bad)
     print("address: ok")
     var p = PublishPanel(100)
     assert_false(p.event(Event(99, "", 0)), "another panel's message")
@@ -38,7 +49,8 @@ def main() raises:
     _ = p.event(Event(105, "", 0))
     assert_true(not p.open and p.key == "", "closing forgets the typed key")
     # an answer that lands: about an address nobody listens at, then one about an address changed meanwhile
-    p.begin("tests/fixtures/format1.omx", "one")
+    var omx = String(argv()[2]) if len(argv()) > 2 else String("tests/fixtures/zero-columns.omx")
+    p.begin(omx, "one")
     _ = p.event(Event(100, "127.0.0.1:1", 0))
     _ = p.event(Event(101, "a-key", 0))
     _ = p.event(Event(102, "", 0))
@@ -58,4 +70,38 @@ def main() raises:
         sleep(0.01)
     assert_true(p.checked == "http://127.0.0.1:1" and p.answer.error != "", "a failed publish keeps its check, to try again")
     _ = p.view()
+    # over plain http: a public address is refused, a private one asks first (nothing is sent before: test_publish_plain.py counts)
+    p.begin(omx, "one")
+    _ = p.event(Event(100, "http://8.8.8.8", 0))
+    _ = p.event(Event(101, "a-key", 0))
+    _ = p.event(Event(102, "", 0))
+    while not p.poll():
+        sleep(0.01)
+    assert_true(p.answer.error.find("unencrypted") > 0 and p.answer.ask == "" and p.checked == "", p.answer.error)
+    _ = p.event(Event(106, "", 0))
+    assert_false(p.busy(), "nothing to agree to")
+    var near = String(argv()[1]) if len(argv()) > 1 else String("http://10.0.0.5:8080")
+    _ = p.event(Event(100, near, 0))
+    _ = p.event(Event(102, "", 0))
+    while not p.poll():
+        sleep(0.01)
+    assert_true(p.answer.ask.find("unencrypted") > 0 and p.answer.error == "" and p.checked == "", "asks: " + p.answer.error)
+    _ = p.view()
+    if len(argv()) > 1:
+        print("ASKED", flush=True)
+        sleep(0.5)
+        _ = p.event(Event(106, "", 0))
+        while not p.poll():
+            sleep(0.01)
+        assert_equal(p.checked, near, "checked once the person agreed: " + p.answer.error)
+        _ = p.event(Event(103, "", 0))
+        while not p.poll():
+            sleep(0.01)
+        assert_true(p.answer.link == "" and p.answer.error.find("sent no link") > 0, "a link that isn't a share's: " + p.answer.link)
+        p.begin(omx, "one")
+        _ = p.event(Event(101, "a-key", 0))
+        _ = p.event(Event(102, "", 0))
+        while not p.poll():
+            sleep(0.01)
+        assert_true(p.answer.ask != "", "asked again the next time")
     print("panel: ok")

@@ -33,6 +33,8 @@ from mojoui.json import json_string
 
 comptime HZ = 10  # moments a second
 comptime STILL = 0.05  # m/s: under this a robot stands still
+comptime LONGEST_S = 24 * 3600  # one run's most: a bag claiming more is refused (a wrong clock, or a file made to fill the memory)
+comptime SKIPPED_SAID = 100  # topics named in a run's "skipped" (the skipped table has every one)
 comptime STOP_ROWS = 5  # a stop row: this many moments (half a second) standing still
 
 
@@ -83,8 +85,10 @@ struct Run(Copyable, Movable):
 
     def skipped_text(self) -> String:
         var out = String("")
-        for s in self.skipped:
-            out += ("; " if out != "" else "") + s.topic + " (" + s.reason + ")"
+        for k in range(min(len(self.skipped), SKIPPED_SAID)):
+            out += ("; " if out != "" else "") + self.skipped[k].topic + " (" + self.skipped[k].reason + ")"
+        if len(self.skipped) > SKIPPED_SAID:
+            out += "; and " + String(len(self.skipped) - SKIPPED_SAID) + " more"
         return out
 
 
@@ -295,6 +299,9 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     elif base.endswith(".db3"):
         name = String(base[byte = : base.byte_length() - 4])
     var bag = Bag.open(path)
+    var length = bag.end_ns - bag.start_ns  # (both 0 or more: Bag.open)
+    if length > LONGEST_S * 1_000_000_000:
+        raise Error(path + " covers " + String(length // 3_600_000_000_000) + " hours, more than the 24 hours one run may (a message with a wrong time? else record it in parts)")
     var run = Run(name, path)
     run.start_ns = bag.start_ns
     run.end_ns = bag.end_ns
@@ -329,11 +336,10 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
         if tb.note == "":
             d.tables.append(tb^)
     var step = 1_000_000_000 // HZ
-    var t = bag.start_ns
-    while t <= bag.end_ns:
+    for k in range(length // step + 1):  # (counted, not added up: the last step can't run past what a time holds)
+        var t = bag.start_ns + k * step
         d.times.append(t)
         d.files.append(bag.file_at(t))
-        t += step
     var n = len(d.times)
     # (the motion: Odometry, else a Twist command; the place: Odometry, else telemetry JSON, else an AMCL pose)
     var have_speed = False

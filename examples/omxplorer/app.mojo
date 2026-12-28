@@ -941,16 +941,6 @@ struct Main(App):
             self.message = "That file isn't part of this shared investigation"
             self.version += 1
             return
-        if path.endswith("/story.json"):  # (a starter's folder: a fleet the server read, S2; each of its files is asked for by path again)
-            try:
-                self.starter = Starter.read(String(path[byte = : path.byte_length() - 11]))
-                self.fleet_cams = List[FleetCamera]()
-                self.fleet_hero = ""
-                self.start_story()
-            except e:
-                self.message = String(e)
-                self.version += 1
-            return
         if is_media_file(path):
             self.open_media(path)
             return
@@ -1232,9 +1222,22 @@ struct Main(App):
         return False
 
     def open_document(mut self, path: String):
-        """App.open_document: open a .omx investigation or data file directly in this session."""
-        if path != "" and self.path_allowed(path):
+        """App.open_document: open a .omx investigation or data file directly in this session, or a fleet the server read (its
+        story.json, S2). Only the host asks here, by a name it looked up: a story.json a person uploads or picks is a file
+        like any other (open_path), so nobody's file sets off a story."""
+        if path == "" or not self.path_allowed(path):
+            return
+        if not path.endswith("/story.json"):
             self.open_path(path)
+            return
+        try:
+            self.starter = Starter.read(String(path[byte = : path.byte_length() - 11]))
+            self.fleet_cams = List[FleetCamera]()
+            self.fleet_hero = ""
+            self.start_story()  # (each of its files is asked for by path again)
+        except e:
+            self.message = String(e)
+            self.version += 1
 
     def set_allowed_paths(mut self, paths_json: String):
         """App.set_allowed_paths: restrict external file reads in this session to a JSON list of canonical paths."""
@@ -6912,7 +6915,7 @@ struct Main(App):
             Menu("File", [Item("New blank sheet", BLANK, icon="grid", shortcut="Ctrl+N"), Item("Open…", BACK, icon="open", shortcut="Ctrl+O", disabled=not on_sheet),
                           Separator(), Item("Save", SAVE, icon="save", shortcut="Ctrl+S", disabled=not edits),
                           Item("Export CSV", EXPORT_CSV, icon="download", disabled=not on_sheet),
-                          Item("Publish to server…", PUBLISH_OPEN, icon="upload", disabled=not edits or not self.can_publish()), Separator(),
+                          Item("Publish to server…", PUBLISH_OPEN, icon="upload", disabled=not edits or not self.can_publish()).tag("person-only-publish"), Separator(),
                           Item("Settings…", SETTINGS, icon="gear", shortcut="Ctrl+,")]),
             Menu("Edit", [Item("Undo", UNDO, icon="undo", shortcut="Ctrl+Z", disabled=not on_sheet), Separator(),
                           Item("Copy", COPY, icon="copy", shortcut="Ctrl+C", disabled=not on_sheet or self.sheet_tab != 0), Separator(),  # (a streamed file's formats can be undone)

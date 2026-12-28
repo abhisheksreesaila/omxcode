@@ -5,13 +5,20 @@
 A thread of the server looks at each watched folder every few seconds. A bag (a subfolder holding .mcap/.db3 files, or such
 a file) is read once nothing in it has changed for STABLE_S seconds, by a process of its own (hosts/fleet_ingest_main.mojo:
 CPU only, at most 6 cores, nice 10), one bag at a time; a crash there is that bag's failure, not the server's. A bag whose
-file names, sizes and times are those of the last read (by the same reader) is skipped, a failed one too: touch it to try again. Links under a watched folder are never followed: reported as failed.
+file names, sizes and times are those of the last read (by the same reader) is skipped, a failed one too: touch it to try again.
+
+Whoever can write to the share chooses what is read, so: links under a watched folder are never followed, and nothing but
+plain files is read (both reported as failed); the reader and the join run through bagjail.py, with limits on memory,
+processor time, wall time and file size, and (where the system has Landlock) no way to any file but the bag's and its own output;
+nothing is read while the state's disk has under MIN_FREE left. Whatever goes wrong with one bag fails that bag; what goes wrong
+with a folder is said on its line in the Data Folder drawer, tried again in RETRY_S, and holds up no other folder.
 
 Nothing is ever written under OMX_DATA_DIR. Everything goes to OMX_STATE_DIR/fleets:
     <name>                  → .versions/<name>/<stamp>: runs.csv, moments.csv, stops.csv, skipped.csv, story.json, ingest_report.json.
                               A link, swapped by one rename, so a reader sees a whole old fleet or a whole new one; the
-                              version before stays for tabs that opened it.
-    <name>.ingest.jsonl     every batch's report, a line each, only ever appended
+                              version before stays for tabs that opened it. bag_dir and bag_file are relative to OMX_DATA_DIR
+                              (a shared investigation carries them): join them with it to find the file.
+    <name>.ingest.jsonl     every batch: its counts and the bags it read, a line each (.1: the 5 MB before)
     .bags/<name>/<sha256>/  one bag's own tables and result (its fingerprint decides whether it's read again)
 """
 import csv
@@ -22,19 +29,35 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import bagjail
+import bagjoin
+from bagjoin import TABLES
+
 BAG_EXTS = (".mcap", ".db3")
-TABLES = ("runs.csv", "moments.csv", "stops.csv", "skipped.csv")
 CORES = 6
 STABLE_S = 10.0  # nothing in a bag changed for this long: whole
 POLL_S = 5.0
-BAG_MAX_S = 3600.0  # one bag's longest read
+BAG_MAX_S = 900  # one bag's longest read, on the clock and of the processor
+MEMORY = 8 << 30  # a reader's most, or half the machine's when that is less
+TABLE_MAX = 2 << 30  # one bag's largest table
+MIN_FREE = 1 << 30  # what stays free on the disk that holds the state (its key and shares too)
+TOPICS_SAID = 50  # skipped topics named in a report (skipped.csv has them all)
+LOG_MAX = 5 << 20
+RETRY_S = 30.0
 KEEP_VERSIONS = 2
+
+
+class NoRoom(Exception):
+    """The disk is too full to read a bag: nobody's fault, tried again."""
 
 
 def _utc():
@@ -44,6 +67,12 @@ def _utc():
 def _unfinished(name):
     """A file still being copied: rsync's (.name.Xy12Zz), and the usual .part and .tmp."""
     return name.startswith(".") or name.lower().endswith((".part", ".tmp"))
+
+
+def shown(text):
+    """A name from the disk as text that every page and JSON can carry: what isn't UTF-8, or can't be printed, as \ufffd."""
+    text = text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    return "".join(c if c.isprintable() else "\ufffd" for c in text)
 
 
 def _write_json(path, value):
@@ -58,27 +87,12 @@ def fleet_name(rel):
     return name[:100]
 
 
-def join_tables(parts, out):
-    """Each bag's tables → one of each: the columns are the bags' together, in first-seen order, empty
-    where a bag has none (what mojoui.fleet does for a folder read whole)."""
-    for table in TABLES:
-        columns = {}
-        for p in parts:
-            with open(p / table, newline="", encoding="utf-8") as f:
-                columns.update(dict.fromkeys(next(csv.reader(f), [])))
-        with open(out / table, "w", newline="", encoding="utf-8") as g:
-            w = csv.DictWriter(g, list(columns), restval="", lineterminator="\n")
-            w.writeheader()
-            for p in parts:
-                with open(p / table, newline="", encoding="utf-8") as f:
-                    w.writerows(csv.DictReader(f))
-
-
 class Watch:
     """One watched folder: what's in it, what was read, and the fleet they make."""
 
     def __init__(self, owner, rel, folder):
         self.owner, self.rel, self.folder = owner, rel, folder
+        self.under = os.path.relpath(folder, owner.data)  # (the same, but for the data folder itself: ".")
         self.name = fleet_name(rel)
         self.bags_dir = owner.root / ".bags" / self.name
         self.versions = owner.root / ".versions" / self.name
@@ -86,41 +100,45 @@ class Watch:
         self.seen = {}  # bag → (everything in it, since when)
         self.first = True
         self.reading = ""  # the bag being read now
+        self.error = ""  # why the folder's fleet isn't kept up now ("": it is)
+        self.again = 0.0  # (not looked at before then)
+        self.said = self._said(self.report())  # the drawer's line, as of the last report (asked for on the server's own loop)
 
     # ---- what's there
 
     def _link(self, path):
-        """Why `path` isn't followed ("": it's no link). Whoever can write to the share could point one anywhere the server
+        """Why the link at `path` isn't followed. Whoever can write to the share could point one anywhere the server
         can read, so none is: not a run's folder, not a bag's file."""
-        if not os.path.islink(path):
-            return ""
         real, root = os.path.realpath(path), str(self.folder).rstrip("/") + "/"
-        return "a link: not read (what it points at is read by its own name)" if real.startswith(root) else "link outside the watched folder"
+        return "a link: not read (what it points at is read by its own name)" if real.startswith(root) else bagjail.LINK
 
-    def _entry(self, name):
-        """(every file with its size and time, the bag's own files, a problem) for one name in the folder; None: no bag."""
+    def _entry(self, here, name):
+        """(every file with its size and time, the bag's own files, a problem) for one name in the folder (open as `here`);
+        None: no bag. Asked of the open folder, never by path: a folder swapped for a link meanwhile isn't followed."""
         path = os.path.join(self.folder, name)
-        if link := self._link(path):  # (said, never opened)
-            st = os.lstat(path)
+        st = os.stat(name, dir_fd=here, follow_symlinks=False)
+        if stat.S_ISLNK(st.st_mode):  # (said, never opened)
             bag = name.lower().endswith(BAG_EXTS) or os.path.isdir(path)
-            return ([("", st.st_size, st.st_mtime_ns)], [], link) if bag else None
-        if os.path.isdir(path):
-            names = sorted(os.listdir(path))
-            if not any(n.lower().endswith(BAG_EXTS) for n in names if not _unfinished(n)):
+            return ([("", st.st_size, st.st_mtime_ns)], [], self._link(path)) if bag else None
+        if stat.S_ISDIR(st.st_mode):
+            inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=here)
+            try:
+                stats = [(n, os.stat(n, dir_fd=inner, follow_symlinks=False)) for n in sorted(os.listdir(inner))]
+            finally:
+                os.close(inner)
+            if not any(n.lower().endswith(BAG_EXTS) for n, _ in stats if not _unfinished(n)):
                 return None
         elif name.lower().endswith(BAG_EXTS):
-            names = [""]
+            stats = [("", st)]
         else:
             return None
         every, own, problem = [], [], ""
-        for n in names:
-            full = os.path.join(path, n) if n else path
-            if link := self._link(full):
-                if n.lower().endswith((*BAG_EXTS, ".db3-wal", ".db3-shm")) or n == "metadata.yaml":  # (the reader opens nothing else)
-                    problem = f"{n}: {link}"
-                continue
-            st = os.stat(full)
-            if not os.path.isfile(full):
+        for n, st in stats:
+            read = n == "" or n.lower().endswith((*BAG_EXTS, ".db3-wal", ".db3-shm")) or n == "metadata.yaml"  # (the reader opens nothing else)
+            if not stat.S_ISREG(st.st_mode):
+                if read and not _unfinished(n):
+                    problem = (n + ": " if n else "") + (self._link(os.path.join(path, n)) if stat.S_ISLNK(st.st_mode) else
+                                                         "a folder, not a file" if stat.S_ISDIR(st.st_mode) else "not a regular file (a pipe, a socket or a device)")
                 continue
             if n.endswith(".db3-wal") and st.st_size > 0:  # (SQLite would write beside it to read it, and without it messages are missing)
                 problem = f"{n}: the recording wasn't closed (its last messages are still in this file)"
@@ -130,28 +148,36 @@ class Watch:
         return every, own, problem
 
     def scan(self):
-        """{bag: (fingerprint, bytes, problem, whole)}, or None when the folder can't be read (a share that went away)."""
-        if os.path.realpath(self.folder) != str(self.folder):  # (it became a link since the server started)
-            return None
+        """{bag: (fingerprint, bytes, problem, whole)}, or None when the folder can't be read (a share that went away, a
+        link now)."""
         try:
-            names = sorted(n for n in os.listdir(self.folder) if not _unfinished(n))
+            held = bagjail.beneath(self.owner.data, self.under)
+            try:
+                here = os.open(".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=held)
+            finally:
+                os.close(held)
         except OSError:
             return None
         found, now = {}, time.monotonic()
-        for name in names:
-            try:
-                entry = self._entry(name)
-            except OSError:  # (gone or renamed while we looked: the next look sees it as it is)
-                self.seen.pop(name, None)
-                continue
-            if entry is None:
-                continue
-            every, own, problem = entry
-            if self.seen.get(name, (None, 0))[0] != every:
-                self.seen[name] = (every, now)
-            whole = now - self.seen[name][1] >= self.owner.stable_s
-            mark = hashlib.sha256(json.dumps([self.owner.reader_id, own, problem]).encode()).hexdigest()
-            found[name] = (mark, sum(size for _, size, _ in own), problem, whole)
+        try:
+            for name in sorted(n for n in os.listdir(here) if not _unfinished(n)):
+                try:
+                    entry = self._entry(here, name)
+                except OSError:  # (gone or renamed while we looked: the next look sees it as it is)
+                    self.seen.pop(name, None)
+                    continue
+                if entry is None:
+                    continue
+                every, own, problem = entry
+                if self.seen.get(name, (None, 0))[0] != every:
+                    self.seen[name] = (every, now)
+                whole = now - self.seen[name][1] >= self.owner.stable_s
+                mark = hashlib.sha256(json.dumps([self.owner.reader_id, own, problem]).encode()).hexdigest()
+                found[name] = (mark, sum(size for _, size, _ in own), problem, whole)
+        except OSError:
+            return None
+        finally:
+            os.close(here)
         self.seen = {k: v for k, v in self.seen.items() if k in found}
         return found
 
@@ -208,8 +234,15 @@ class Watch:
                 self.read(bag, *found[bag][:3])
             finally:
                 self.reading = ""
-        if self.owner.stopping.is_set():
-            return
+        while not self.owner.stopping.is_set():
+            bad = self.put_together(found, due, kept, changed, started, t0)
+            if not bad:
+                return
+            for bag, why in bad.items():  # (read, but its tables can't be the fleet's: that bag's failure, and the others' fleet)
+                self.fail(bag, why)
+
+    def put_together(self, found, due, kept, changed, started, t0):
+        """The fleet and the report from the bags' results → {bag: why it can't be in the fleet} (any: nothing was put)."""
         results = {b: self.result(b) for b in sorted(due + kept)}
         bags = [dict({k: v for k, v in r.items() if k != "fingerprint"}, unchanged=b not in changed) for b, r in results.items()]
 
@@ -224,22 +257,27 @@ class Watch:
             "made_of": self.made_of(results), "bags": bags,
         }
         here, before = self.current(), self.report().get("made_of")
-        read = [self.part(b) for b, r in results.items() if r.get("status") in ("ok", "partial")]
+        read = [b for b, r in results.items() if r.get("status") in ("ok", "partial")]
         if here and before == report["made_of"]:  # (nothing changed: the same fleet, a new report)
             report["finished_at"], report["total_ms"] = _utc(), round((time.monotonic() - t0) * 1000)
             _write_json(here / "ingest_report.json", report)
-        else:
-            self.build(read, report, t0)
+        elif bad := self.build(read, report, t0):
+            return bad
         for d in self.bags_dir.iterdir() if self.bags_dir.is_dir() else []:  # (bags that are gone)
             if d.name not in {self.part(b).name for b in found}:
                 shutil.rmtree(d, ignore_errors=True)
-        line = json.dumps(report)
-        with open(self.owner.root / f"{self.name}.ingest.jsonl", "a") as f:
-            f.write(line + "\n")
+        self.said = self._said(report)
+        log = self.owner.root / f"{self.name}.ingest.jsonl"
+        if log.exists() and log.stat().st_size > LOG_MAX:
+            os.replace(log, log.with_name(log.name + ".1"))
+        with open(log, "a") as f:
+            f.write(json.dumps({**report, "bags": [b for b in bags if not b["unchanged"]]}) + "\n")
         print(json.dumps({"event": "ingest", **{k: v for k, v in report.items() if k not in ("bags", "made_of")}}), flush=True)
+        return {}
 
     def read(self, bag, mark, size, problem):
-        """One bag → its own folder of tables and result.json, put in place whole."""
+        """One bag → its own folder of tables and result.json, put in place whole. Whatever goes wrong with it is its result
+        (but for a full disk: NoRoom)."""
         part = self.part(bag)
         tmp = part.with_name(part.name + ".tmp")
         shutil.rmtree(tmp, ignore_errors=True)
@@ -247,67 +285,106 @@ class Watch:
         t0 = time.monotonic()
         said, skipped = {}, []
         if not problem:
-            problem = self.owner.run(["read", str(self.folder), os.path.join(self.folder, bag), str(tmp)])
+            most = self.owner.room(TABLE_MAX, 4)
+            problem = self.owner.run([self.owner.reader, "read", str(self.folder), os.path.join(self.folder, bag), str(tmp)], tmp, most,
+                                     [[self.owner.data, os.path.join(self.under, bag)]])
             try:
-                said = json.loads((tmp / "bag.json").read_text())
-            except (OSError, ValueError):
-                problem = problem or "the reader left no result"
-            if not problem:
-                with open(tmp / "skipped.csv", newline="", encoding="utf-8") as f:
-                    skipped = [{"topic": r["topic"], "type": r["type"], "encoding": r["encoding"], "reason": r["reason"],
-                                "messages": int(r["messages"])} for r in csv.DictReader(f)]
-        error = self.owner.without_paths(said.get("error") or problem)
-        status = "failed" if problem else ("partial" if skipped or error else "ok")  # (read, with an error: a file of it left out)
-        _write_json(tmp / "result.json", {
-            "bag": bag, "status": status, "splits_read": said.get("splits_read", 0), "bytes": size,
-            "duration_s": round(said.get("duration_s", 0), 3), "messages_read": said.get("messages_read", 0),
-            "cameras": said.get("cameras", 0), "skipped_topics": skipped,
-            "ingest_ms": round((time.monotonic() - t0) * 1000), "error": error, "fingerprint": mark,
-        })
+                said = self._answer(tmp / "bag.json")
+                if not problem:
+                    skipped = self._skipped(tmp / "skipped.csv")
+            except Exception as e:
+                problem = problem or f"the reader left no result ({e})"
         if self.owner.stopping.is_set():  # (stopped halfway: not this bag's fault, so it's read again next time)
             shutil.rmtree(tmp, ignore_errors=True)
             return
+        error = self.owner.without_paths(said["error"] if said.get("error") else problem)
+        status = "failed" if problem else ("partial" if skipped or error else "ok")  # (read, with an error: a file of it left out)
+        _write_json(tmp / "result.json", {
+            "bag": shown(bag), "status": status, "splits_read": said.get("splits_read", 0), "bytes": size,
+            "duration_s": round(said.get("duration_s", 0), 3), "messages_read": said.get("messages_read", 0),
+            "cameras": said.get("cameras", 0), "skipped_topics": skipped[:TOPICS_SAID], "more_skipped": max(0, len(skipped) - TOPICS_SAID),
+            "ingest_ms": round((time.monotonic() - t0) * 1000), "error": error, "fingerprint": mark,
+        })
         shutil.rmtree(part, ignore_errors=True)
         os.replace(tmp, part)
 
-    def build(self, parts, report, t0):
-        """The bags' tables as one fleet in a new version, then the link swapped to it."""
+    @staticmethod
+    def _answer(path):
+        """bag.json, held to its shape."""
+        with open(path, "rb") as f:
+            said = json.loads(f.read(1 << 20).decode("utf-8", "replace"))
+        kinds = {"error": str, "splits_read": int, "duration_s": (int, float), "messages_read": int, "cameras": int}
+        if not isinstance(said, dict) or any(not isinstance(said[k], kind) for k, kind in kinds.items() if k in said):
+            raise ValueError("not its shape")
+        return said
+
+    @staticmethod
+    def _skipped(path):
+        csv.field_size_limit(bagjoin.FIELD_MAX)
+        with bagjoin.open_table(path) as f:
+            return [{**{k: shown(r[k])[:200] for k in ("topic", "type", "encoding", "reason")}, "messages": int(r["messages"])} for r in csv.DictReader(f)]
+
+    def fail(self, bag, why):
+        r = self.result(bag)
+        _write_json(self.part(bag) / "result.json", {**r, "status": "failed", "error": self.owner.without_paths(why)})
+
+    def build(self, bags, report, t0):
+        """The bags' tables as one fleet in a new version, then the link swapped to it → {bag: why it can't be in}, and
+        nothing changed."""
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%f")
         tmp, new = self.versions / f".{stamp}.tmp", self.versions / stamp
         tmp.mkdir(parents=True)
-        if parts:
-            join_tables(parts, tmp)
-            why = self.owner.run(["story", self.rel, str(tmp)])  # (its words name the folder as the team knows it, not the server's path)
-            if why:
-                raise RuntimeError(f"the fleet's story: {why}")
-        report["finished_at"], report["total_ms"] = _utc(), round((time.monotonic() - t0) * 1000)
-        _write_json(tmp / "ingest_report.json", report)
-        os.replace(tmp, new)
+        try:
+            if bags:
+                _write_json(tmp / "join.json", {"parts": [str(self.part(b)) for b in bags], "data": self.owner.data})
+                most = self.owner.room(1 << 50, 2)
+                why = self.owner.run([sys.executable, "-I", os.path.abspath(bagjoin.__file__), str(tmp)], tmp, most, [[str(self.owner.root), f".bags/{self.name}"]])
+                if why:
+                    raise RuntimeError(f"the bags' tables weren't put together: {why}")
+                bad = json.loads((tmp / "join.json").read_text())
+                (tmp / "join.json").unlink()
+                if bad:
+                    return {bags[int(k)]: why for k, why in bad.items()}
+                why = self.owner.run([self.owner.reader, "story", shown(self.rel), str(tmp)], tmp, most, [])  # (its words name the folder as the team knows it, not the server's path)
+                if why:
+                    raise RuntimeError(f"the fleet's story: {why}")
+            report["finished_at"], report["total_ms"] = _utc(), round((time.monotonic() - t0) * 1000)
+            _write_json(tmp / "ingest_report.json", report)
+            os.replace(tmp, new)
+        finally:  # (put in place, or half made: nothing is left to fill the disk)
+            shutil.rmtree(tmp, ignore_errors=True)
         link = self.owner.root / f".{self.name}.link"
         link.unlink(missing_ok=True)
         link.symlink_to(os.path.relpath(new, self.owner.root))
         os.replace(link, self.link)
         for d in sorted(self.versions.iterdir())[:-KEEP_VERSIONS]:
             shutil.rmtree(d, ignore_errors=True)
+        return {}
 
-    def line(self):
-        """The Data Folder drawer's line: counts, when, and what wasn't read (no server path in it)."""
-        r = self.report()
+    @staticmethod
+    def _said(r):
+        """The Data Folder drawer's line for a report: counts, when, and what wasn't read (no server path in it)."""
         now = r.get("fleet_now", {})
         problems = []
         for b in r.get("bags", []):
             if b.get("status") == "failed":
                 problems.append(f"{b['bag']}: {b['error']}")
             elif b.get("status") == "partial":
-                if b["skipped_topics"]:
-                    problems.append(f"{b['bag']}: not read: " + ", ".join(f"{t['topic']} ({t['reason']})" for t in b["skipped_topics"]))
+                if names := b["skipped_topics"]:
+                    more = len(names) - 10 + b.get("more_skipped", 0)
+                    problems.append(f"{b['bag']}: not read: " + ", ".join(f"{t['topic']} ({t['reason']})" for t in names[:10]) + (f" and {more} more" if more > 0 else ""))
                 if b["error"]:
                     problems.append(f"{b['bag']}: {b['error']}")
         return {
-            "name": self.name, "ok": now.get("ok", 0), "partial": now.get("partial", 0), "failed": now.get("failed", 0),
-            "finished_at": r.get("finished_at", ""), "reading": self.reading, "problems": problems[:20],
-            "more_problems": max(0, len(problems) - 20), "ready": self.story() is not None,
+            "ok": now.get("ok", 0), "partial": now.get("partial", 0), "failed": now.get("failed", 0), "finished_at": r.get("finished_at", ""),
+            "problems": [p[:600] for p in problems[:20]], "more_problems": max(0, len(problems) - 20),
         }
+
+    def line(self):
+        """What the drawer shows now (asked on the server's own loop: no report is read here)."""
+        said, error = self.said, self.error
+        return {"name": self.name, **said, "problems": ([f"Not kept up to date: {error}"] if error else []) + said["problems"],
+                "reading": shown(self.reading), "ready": self.story() is not None}
 
     def story(self):
         """The fleet's story.json, by its real path (so a tab reads one version throughout), or None."""
@@ -329,6 +406,10 @@ class BagWatcher:
             raise ValueError(f"the state folder ({state_dir}) is inside the data folder: nothing is written there")
         self.reader_id = hashlib.sha256(Path(self.reader).read_bytes()).hexdigest()  # (a new reader reads everything again)
         self.stopping, self.child, self.lock = threading.Event(), None, None
+        for d in (self.root, self.root / ".bags", self.root / ".versions"):
+            d.mkdir(parents=True, exist_ok=True)
+            os.chmod(d, 0o700)
+        self._try_out()
         self.watches = {}
         for rel in watches:
             folder = os.path.realpath(os.path.join(self.data, rel))
@@ -340,9 +421,6 @@ class BagWatcher:
             if not w.name or w.name in self.watches:
                 raise ValueError(f"--watch {rel}: another watch is called {w.name!r} already" if w.name else f"--watch {rel}: no name to call it by")
             self.watches[w.name] = w
-        for d in (self.root, self.root / ".bags", self.root / ".versions"):
-            d.mkdir(parents=True, exist_ok=True)
-            os.chmod(d, 0o700)
 
     def inside(self, path):
         real = os.path.realpath(path)
@@ -350,33 +428,71 @@ class BagWatcher:
 
     def without_paths(self, text):
         """A reader's words without the server's own folders."""
-        return text.replace(self.data.rstrip("/") + "/", "").replace(str(self.root) + "/", "")[:500]
+        return shown(text.replace(self.data.rstrip("/") + "/", "").replace(str(self.root) + "/", ""))[:500]
 
-    def run(self, args):
-        """The bag reader on `args` (a list, never a shell's words): "" when it worked, else why not."""
-        env = {k: os.environ[k] for k in ("PATH", "HOME", "LD_LIBRARY_PATH", "TMPDIR", "LANG") if k in os.environ}
-        env["CUDA_VISIBLE_DEVICES"] = ""  # (and no access key: the server's environment isn't passed on)
-        held = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []  # (the server dies, however: so does it)
-        p = subprocess.Popen([*held, self.reader, *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, errors="replace")
-        self.child = p
+    # ---- the programs it runs (bagjail.py)
+
+    def _try_out(self):
+        """The limits hold and the reader starts under them, or ValueError: nobody's bags are read without."""
         try:
-            Path(f"/proc/{p.pid}/oom_score_adj").write_text("500")  # (short of memory, the system ends the reader, not the server)
-        except OSError:
-            pass
+            limits = [int(Path("/sys/fs/cgroup/memory.max").read_text())]  # (a container's own)
+        except (OSError, ValueError):
+            limits = []
+        machine = min([os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), *limits])
+        self.memory = max(1 << 30, min(MEMORY, machine // 2))
+        self.landlock = bagjail.landlock_version() > 0
         try:
-            if self.stopping.is_set():
+            needs = subprocess.run(["ldd", self.reader], capture_output=True, text=True, timeout=20).stdout  # (our own program: safe to ask)
+        except (OSError, subprocess.TimeoutExpired):
+            needs = ""
+        libs = {os.path.dirname(x) for x in re.findall(r"=> (/\S+)", needs)} | {os.path.dirname(os.path.realpath(x)) for x in re.findall(r"=> (/\S+)", needs)}
+        self.system = ["/usr", "/lib", "/lib64", "/etc/ld.so.cache", "/dev/urandom", "/sys/devices/system", "/proc/cpuinfo", "/proc/meminfo", self.reader, os.path.abspath(bagjoin.__file__),
+                       sys.prefix, sys.base_prefix, os.path.realpath(sys.prefix), *sorted(libs),
+                       *(p for p in os.environ.get("LD_LIBRARY_PATH", "").split(":") if p)]
+        with tempfile.TemporaryDirectory(dir=self.root, prefix=".try-") as out:
+            why = self.run([self.reader], out, 1 << 20, [])
+        if "usage: fleet_ingest" not in why:
+            raise ValueError(f"--watch: the bag reader doesn't start under its limits: {why or 'no answer'}")
+        if not self.landlock:
+            print(json.dumps({"event": "ingest_warning", "warning": "this system has no Landlock: the bag reader is limited in memory, time and "
+                              "disk, but not kept from the server's other files"}), flush=True)
+
+    def room(self, most, shares):
+        """How large one file may get: `most`, or its share of what the disk can spare. NoRoom when that is nothing."""
+        spare = shutil.disk_usage(self.root).free - MIN_FREE
+        if spare < 64 << 20:
+            raise NoRoom("the server's disk is nearly full: bags are read again once there is room")
+        return min(most, spare // shares)
+
+    def run(self, args, out, most, read):
+        """A program on `args` (a list, never a shell's words), able to read only `read` ([root, path under it]) and write
+        only the folder `out`, no file over `most` bytes: "" when it worked, else why not."""
+        job = {"memory": self.memory, "cpu": BAG_MAX_S, "file": most, "read": read, "write": str(out), "system": self.system, "landlock": self.landlock}
+        env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "LANG") if k in os.environ}
+        env |= {"HOME": str(out), "TMPDIR": str(out), "CUDA_VISIBLE_DEVICES": ""}  # (and no access key: the server's environment isn't passed on)
+        with tempfile.TemporaryFile(dir=self.root) as said:  # (a file, not a pipe: what it prints has a limit too)
+            p = subprocess.Popen([sys.executable, "-I", os.path.abspath(bagjail.__file__), json.dumps(job), *map(str, args)], env=env, stdin=subprocess.DEVNULL,
+                                 stdout=said, stderr=subprocess.STDOUT)
+            self.child = p
+            try:
+                if self.stopping.is_set():
+                    p.kill()
+                p.wait(BAG_MAX_S)
+            except subprocess.TimeoutExpired:
                 p.kill()
-            out, _ = p.communicate(timeout=BAG_MAX_S)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.communicate()
-            return f"not read in {BAG_MAX_S / 60:.0f} minutes"
-        finally:
-            self.child = None
+                p.wait()
+                return f"not read in {BAG_MAX_S // 60} minutes"
+            finally:
+                self.child = None
+            said.seek(max(0, said.seek(0, 2) - 4096))
+            words = said.read().decode("utf-8", "replace").strip().splitlines()
+        if p.returncode == -signal.SIGXCPU:
+            return f"not read in {BAG_MAX_S // 60} minutes of the processor's time"
+        if p.returncode == -signal.SIGXFSZ:
+            return f"its tables are too large (one over {most >> 20:,} MB)"
         if p.returncode < 0:
-            return f"the reader crashed ({signal.Signals(-p.returncode).name})"
-        return "" if p.returncode == 0 else (out.strip().splitlines() or [f"the reader ended with {p.returncode}"])[-1]
+            return f"the reader crashed ({signal.Signals(-p.returncode).name}): a damaged bag, or one that needs more than {self.memory >> 30} GB of memory"
+        return "" if p.returncode == 0 else (words or [f"the reader ended with {p.returncode}"])[-1]
 
     def lines(self):
         return [w.line() for w in self.watches.values()]
@@ -395,6 +511,17 @@ class BagWatcher:
         self.stopping.set()
         if self.child is not None:
             self.child.kill()
+
+    def look(self, w):
+        """One look at one watched folder; what goes wrong is said on its line, and the next folder has its turn."""
+        if time.monotonic() < w.again:
+            return
+        try:
+            w.look()
+            w.error = ""
+        except Exception as e:
+            w.error, w.again = self.without_paths(str(e) or type(e).__name__), time.monotonic() + RETRY_S
+            print(json.dumps({"event": "ingest_error", "fleet": w.name, "error": w.error}), flush=True)
 
     def _loop(self):
         try:  # (this thread's cores and niceness: its children start with them)
@@ -417,11 +544,7 @@ class BagWatcher:
             shutil.rmtree(folder, ignore_errors=True)  # (what a killed server left half made)
         while not self.stopping.is_set():
             for w in self.watches.values():
-                try:
-                    w.look()
-                except Exception as e:  # (a full disk, say: said, and tried again at the next look)
-                    print(json.dumps({"event": "ingest_error", "fleet": w.name, "error": str(e)}), flush=True)
-                    self.stopping.wait(30.0)
+                self.look(w)
             self.stopping.wait(self.poll_s)
 
 

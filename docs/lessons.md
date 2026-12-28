@@ -154,3 +154,5 @@ One line per rule that prevents a mistake that happened.
 - A test's old program is deleted before its rebuild: after a failed or stopped build the old one still prints "ok" (R1, 2026-12-28).
 - An environment variable for a C call comes from `mojoui.shared.environment`, never `getenv` straight: Mojo 1.1's default has no NUL at its end, and GTK showed the memory after it (S1, 2026-12-28).
 - A GTK check's picture (MOJOUI_SHOT, `shot:`) leaves out dialogs and popovers on the test display, where they are windows of their own: grab the display (tests/test_publish.py) (S1, 2026-12-28).
+- A process that opens files someone else can write takes limits before it starts (memory, time, file size, only its own folder: `mojoui/hosts/bagjail.py`), and its test feeds it the file nobody records: a week in 500 bytes, a pipe, a 200 GB sparse file, a name of 140,000 characters (security audit, 2026-12-28).
+- A function that opens a path by its type never opens one that can name another path (a story, a playlist, a manifest) unless the host chose it: it can name itself (audit H2, 2026-12-28).

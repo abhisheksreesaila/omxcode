@@ -78,9 +78,9 @@ def shares(base, key):
         return json.load(r)["shares"]
 
 
-def desktop(td, name, data, steps, shots, server=""):
+def desktop(td, name, data, steps, shots, server="", then=None):
     env = dict(os.environ, OMX_DATA_DIR=str(data), OMX_STARTER=str(data), OMX_DOCUMENTS=str(td / "documents"), OMX_CONFIG=str(td / "config"),
-               OMX_PUBLISH_SERVER=server, MOJOUI_TEST=";".join([*steps, "pause:2000"]), MOJOUI_SHOT=str(td / "last.png"), CUDA_VISIBLE_DEVICES="")
+               OMX_PUBLISH_SERVER=server, MOJOUI_TEST=";".join([*steps, "pause:2000"]), MOJOUI_SHOT=str(td / "last.png"), MOJOUI_AGENT_SOCKET=str(td / "agent.sock"), CUDA_VISIBLE_DEVICES="")
     p = subprocess.Popen([str(APP)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     ends = threading.Timer(60, p.kill)
     ends.start()
@@ -92,6 +92,8 @@ def desktop(td, name, data, steps, shots, server=""):
             time.sleep(0.8)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1440x900", "-i", os.environ["DISPLAY"],
                             "-frames:v", "1", str(shots / f"{name}.png")], check=True)
+            if then:
+                then()
     ends.cancel()
     code = p.wait()
     (td / f"{name}.log").write_text(out)
@@ -120,6 +122,10 @@ def main():
     try:
         story = ["waitfor:Explore on my own=30000", "tap:Explore on my own", "waitfor:sensor_log=10000", "pause:500"]
         ask = ["menu:File>Publish to server…", "waitfor:Check=5000"]
+        # 0. an agent attached to the app: no tool for the dialog or what opens it, and its link refuses both by number
+        desktop(td, "agent", td / "desk", story + ask + ["pause:3000"], shots, base, lambda: agent_kept_out(td / "agent.sock"))
+        assert shares(base, key) == [] and "/api/publish" not in (td / "server.log").read_text()
+        print("agent: ok | no tool, and refused by number")
         # 1. nothing typed right: said in words, no Publish offered; then the right key: what the server has and hasn't
         out = desktop(td, "missing", td / "desk", story + ask + [
             "type:publish-server=" + base + "/", "tap:Check", "waitfor:Type the team key for " + base + "=8000",
@@ -144,6 +150,19 @@ def main():
         os.killpg(server.pid, signal.SIGTERM)
         server.wait(15)
     print("S1 PUBLISH TESTS PASSED")
+
+
+def agent_kept_out(path):
+    sys.path.insert(0, str(ROOT / "mojoui/hosts"))
+    import agent
+    host = agent.Host(attach=path)
+    assert not [a.name for a in host.actions if "publish" in a.name or "check" in a.name], [a.name for a in host.actions]
+    assert "only the person at the screen" in host.call("screen", {})
+    found = {n["name"]: i for i, n in enumerate(host.nodes)}
+    for tag in ("publish-check", "publish-server", "person-only-publish", "person-only-publish-dialog"):
+        for op in ({"op": "event"}, {"op": "event", "second": 1}, {"op": "gesture", "kind": 3}, {"op": "key", "name": "Enter"}):
+            got = host.link.call({**op, "node": found[tag], "text": "http://127.0.0.1:1"})
+            assert got == {"ok": False, "error": "only a person can do that"}, (tag, op, got)
 
 
 def look(link, shots):

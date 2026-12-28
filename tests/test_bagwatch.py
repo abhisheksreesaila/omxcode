@@ -92,6 +92,7 @@ def test_watches_stay_inside(td):
     assert "already" in refused(data, state, ["robots/bags", "robots-bags"], READER)
     assert "is inside the data folder" in refused(data, data / "state", ["bags"], READER)
     assert "fleet_ingest_main.mojo" in refused(data, state, ["bags"], td / "none")
+    assert "doesn't start under its limits" in refused(data, state, ["bags"], Path("/usr/bin/false"))
     w = bagwatch.BagWatcher(data, state, ["bags", "robots/bags"], READER)
     assert list(w.watches) == ["bags", "robots-bags"]
     for name in ("../bags", "robots/bags", ".bags", "", "bags/..", ".versions/bags"):
@@ -111,7 +112,8 @@ def test_joined_like_one_read(td):
     w.watches["bags"].look()
     fleet = w.watches["bags"].current()
     for t in bagwatch.TABLES:
-        assert rows(fleet / t) == rows(whole / t) and rows(fleet / t), t
+        want = [{k: v.removeprefix(str(td) + "/") if k in ("bag_dir", "bag_file") else v for k, v in r.items()} for r in rows(whole / t)]
+        assert rows(fleet / t) == want and want, t  # (the server's tables name each file under the data folder, never the server's path)
     assert json.loads((fleet / "story.json").read_text()) == json.loads((whole / "story.json").read_text().replace(str(folder), "bags"))
     shutil.rmtree(w.root.parent)
     print("bagwatch-joined: ok")

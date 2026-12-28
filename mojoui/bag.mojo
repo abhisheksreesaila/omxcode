@@ -39,6 +39,7 @@
 from std.ffi import external_call, c_int, c_char
 from std.memory import Pointer, bitcast
 from std.os import listdir
+from std.sys.info import CompilationTarget
 from std.os.path import isdir, exists, getsize
 from mojoui.sqlite import Database
 from mojoui.avi import MjpegAvi
@@ -930,6 +931,27 @@ def metadata_files(text: String) -> List[String]:
     return out^
 
 
+comptime METADATA_MAX = 1_000_000  # bytes of a metadata.yaml (a real one: tens of KB)
+comptime TOPICS_MAX = 2000  # in one bag
+comptime NAME_MAX = 512  # characters in a topic's name, type or encoding (ROS's own topic names: 256 at most)
+comptime _DAMAGED = "damaged, or not a robot's recording"
+
+
+def _metadata_text(path: String) raises -> String:
+    _plain(path)
+    var b = _File(path).read(0, METADATA_MAX + 1)
+    if len(b) > METADATA_MAX:
+        raise Error(path + " is over 1 MB: " + _DAMAGED)
+    return String(StringSlice(unsafe_from_utf8=Span(b)))
+
+
+def _plain(path: String) raises:
+    """path is a plain file (a pipe would be waited on for ever, a device read without end)."""
+    var mode = libc.file_mode(path)
+    if mode >= 0 and mode & 0xF000 != 0x8000:
+        raise Error(path + ": not a regular file (a folder, a pipe, a socket or a device)")
+
+
 def inside_folder(file: String, folder: String) -> Bool:
     """file, its links followed, is in folder (its links followed too)."""
     var root = libc.realpath(folder)
@@ -961,7 +983,7 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
     var metadata = base + "/metadata.yaml"
     if listed:
         _stay_inside(metadata, folder)
-        names = metadata_files(open(metadata, "r").read())
+        names = metadata_files(_metadata_text(metadata))
         if len(names) == 0:
             raise Error(metadata + " lists no files (relative_file_paths)")
         for n in names:
@@ -1026,6 +1048,7 @@ struct Bag(Movable):
         for file in files:
             if not exists(file):
                 raise Error(file + ": no such file")
+            _plain(file)
             try:
                 bag._join(_open_sqlite(file) if file.endswith(".db3") else _open_mcap(file))
             except e:
@@ -1039,6 +1062,8 @@ struct Bag(Movable):
         """One more file: its channels join the bag's topics, its times the bag's clock."""
         f.bytes = Int(getsize(f.path))
         if f.messages() > 0:  # (an empty last split has no times)
+            if f.start_ns < 0 or f.end_ns < f.start_ns:  # (an MCAP time past 2^63 reads as negative)
+                raise Error("its messages end before they begin, or have times past the year 2262: " + _DAMAGED)
             var first = True
             for g in self.files:
                 first = first and g.messages() == 0
@@ -1054,6 +1079,10 @@ struct Bag(Movable):
                     break
             if k < 0:
                 k = len(self.topics)
+                if k >= TOPICS_MAX:
+                    raise Error("more than 2,000 topics: " + _DAMAGED)
+                if max(tp.name.byte_length(), tp.type.byte_length(), tp.encoding.byte_length(), tp.schema_encoding.byte_length()) > NAME_MAX:
+                    raise Error("a topic whose name, type or encoding is over " + String(NAME_MAX) + " characters: " + _DAMAGED)
                 self.topics.append(tp.copy())
             else:
                 self.topics[k].count += tp.count
@@ -1278,7 +1307,11 @@ struct _File(Movable):
     def __init__(out self, path: String) raises:
         self.path = path
         var p = path
-        self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().unsafe_ptr()), c_int(0))
+        # (never waiting: a pipe put where the file was would hold open() until someone writes to it)
+        var flags = 0x4
+        comptime if CompilationTarget.is_linux():
+            flags = 0x800
+        self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().unsafe_ptr()), c_int(flags))
         _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if Int(self.fd) < 0:
             raise Error(path + ": can't be opened")

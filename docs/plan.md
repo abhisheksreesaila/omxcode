@@ -203,6 +203,10 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - `skipped.csv` (new, beside runs.csv): run, topic, type, encoding, reason, messages.
 - `read_fleet(folder, ctl)` + `Fleet.write(out_dir)`: out_dir is the caller's; nothing writes into the bag folder
   unless the caller asks (the desktop's Open bags may keep `<folder>/fleet`; the server never does).
+- **A server's fleet differs:** `bag_dir` and `bag_file` are relative to the server's data folder (D-12051), such as
+  `bags/walk_1/walk_1_0.mcap`. For R2's copy lines on a server fleet: join the value with `OMX_DATA_DIR` when it doesn't start
+  with "/" (`handoff.safe_path` takes only absolute paths, so until then it offers no line there), or show it as it is, since a
+  server's path is no use on the visitor's machine. On a share link never join it.
 
 ## Tickets
 
@@ -286,6 +290,11 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   loads when it's opened, it doesn't refresh itself; Dockerfile.server builds the reader but the image wasn't built.
 - **Links (coordinator, 12-28):** a run folder, bag file or metadata.yaml under a watched folder that is a link is never read: it's
   reported failed ("link outside the watched folder"; one that stays inside: "a link: not read"). `tests/test_bagwatch.py links`, `server`.
+- **Security audit (Opus, 12-28: 2 high, 5 medium, 5 low), fixed:** each attack is a test that worked on the code before:
+  `tests/test_bag_attacks.py` (spans, sizes, files, swap, names, jail, room, log, story). D-12047 to D-12052.
+  **Limits left:** without Landlock (a Linux before 5.13, some containers) the reader can read the server's other files, and the server says so
+  as it starts; UDP isn't blocked, only TCP (Linux 6.7 on); a bag with thousands of topics or a day of 10 Hz moments may hit the 2 GB a table;
+  many bad bags still take their turn, up to 15 minutes each.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)
@@ -299,6 +308,9 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   and opened in Chromium without a sign-in: the runs, the sensor log, the failed run's video. The key is in no file or output.
   `tests/test_publish.mojo`: addresses, late, stale and failed answers. `docs/img/publish-{missing,link,shared}.png`.
 - **Found on the way:** an unset environment variable reached GTK as text without an end (`environment()`, tests/test_environment.mojo).
-- **Known limits:** http:// only on Linux (https needs Flare in the build); never run on a Mac; the .omx carries the desktop's
+- **Security audit, fixed (12-28):** M4, M5, L5: D-12053 to D-12055; `tests/test_publish_plain.py` (counted where it arrives: nothing before the
+  yes, names only from Check), `tests/test_agent_person_only.py`, and in `tests/test_publish.py` an agent attached to the running GTK app.
+- **Known limits:** http:// only on Linux (https needs Flare in the build), so a server on the public internet can't be published to from the
+  Linux app: the dialog says to use scripts/omx-publish; never run on a Mac; the .omx carries the desktop's
   absolute paths to the server, as `scripts/omx-publish` always did; the link opens at row 1 with the Sidecar (the video) closed:
   an .omx doesn't keep the selection.

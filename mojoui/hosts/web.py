@@ -2965,6 +2965,17 @@ def safe_resolve_under(base_dir, rel):
     return Path(real_target)
 
 
+def person_only(nodes):
+    """The nodes in or under a view tagged person-only-… (View.person_only): a yes only a person gives."""
+    todo, out = [i for i, n in enumerate(nodes) if n["name"].startswith("person-only")], set()
+    while todo:
+        i = todo.pop()
+        if i not in out:
+            out.add(i)
+            todo.extend(nodes[i]["children"])
+    return out
+
+
 def list_safe_files(base_dir, max_depth=4, max_items=500, only_ext=None):
     """List files strictly contained under `base_dir` (skipping symlinks that escape realpath). Returns relative paths only."""
     if not base_dir:
@@ -3002,6 +3013,7 @@ def list_safe_files(base_dir, max_depth=4, max_items=500, only_ext=None):
             except (OSError, ValueError):
                 continue
             rel = fn if rel_root == "." else os.path.join(rel_root, fn).replace(os.sep, "/")
+            rel = rel.encode("utf-8", "surrogateescape").decode("utf-8", "replace")  # (a name that isn't UTF-8 can't be sent as it is)
             out.append({"path": rel, "size": st.st_size, "mtime": int(st.st_mtime), "kind": _kind(fn)})
             if len(out) >= max_items:
                 return out
@@ -3507,6 +3519,8 @@ def make_app(module_dir):
             revoked_n = await share_worker.revoke_share(share_id)
             return JSONResponse({"ok": True, "id": share_id, "revoked_sessions": max(0, revoked_n)}, headers={"Cache-Control": "no-store"})
 
+        SHARE_WARNING = "Anyone with the share link can explore this snapshot and download a copy (including embedded table rows)."
+
         async def _save_temp_omx(req):
             """Stream request body directly to a private 0600 temp file (zero full-body RAM buffering)."""
             import tempfile
@@ -3535,9 +3549,32 @@ def make_app(module_dir):
                     pass
                 raise
 
+        async def _check_names(req):
+            """The check without the file (JSON {"refs": [paths]}, what the desktop app sends): only which of the names the
+            data folder has, so nothing of an investigation leaves before its person says Publish."""
+            import anyio
+            from starlette.responses import JSONResponse
+            raw = b""
+            async for chunk in req.stream():
+                raw += chunk
+                if len(raw) > 4 << 20:
+                    return JSONResponse({"ok": False, "error": "too many files"}, status_code=413)
+            try:
+                refs = json.loads(raw)["refs"]
+                ok = isinstance(refs, list) and len(refs) <= shares.MAX_REFS and all(isinstance(r, str) and r.encode() is not None for r in refs)
+            except (ValueError, KeyError, TypeError):
+                ok = False
+            if not ok:
+                return JSONResponse({"ok": False, "error": f"expected refs: at most {shares.MAX_REFS} names"}, status_code=400)
+            matched, missing, _, matched_dirs = await anyio.to_thread.run_sync(shares.check_refs_against_data_dir, list(dict.fromkeys(refs)), data_dir)
+            return JSONResponse({"ok": True, "matched_refs": matched, "matched_dirs": matched_dirs, "missing_refs": missing, "warning": SHARE_WARNING},
+                                headers={"Cache-Control": "no-store"})
+
         async def api_publish_check(req):
             import anyio
             from starlette.responses import JSONResponse
+            if req.headers.get("content-type", "").split(";")[0].strip() == "application/json":
+                return await _check_names(req)
             tmp, err, err_code = await _save_temp_omx(req)
             if err:
                 return JSONResponse({"ok": False, "error": err}, status_code=err_code)
@@ -3560,7 +3597,7 @@ def make_app(module_dir):
                         "matched_refs": matched,
                         "matched_dirs": matched_dirs,
                         "missing_refs": missing,
-                        "warning": "Anyone with the share link can explore this snapshot and download a copy (including embedded table rows).",
+                        "warning": SHARE_WARNING,
                     }
                 res = await anyio.to_thread.run_sync(_check)
             finally:
@@ -5242,6 +5279,8 @@ def make_app(module_dir):
             n = int(op.get("node", -1))
             if what in ("event", "gesture", "key", "describe", "rows") and not 0 <= n < len(s.nodes):
                 return {"ok": False, "error": f"no node {n} on the screen"}
+            if what in ("event", "gesture", "key") and n in person_only(json.loads(mod.view(h))):
+                return {"ok": False, "error": "only a person can do that"}
             if what == "describe":
                 return {"ok": True, "text": mod.describe(h, n, int(op.get("first", 0)), int(op.get("count", 0)))}
             if what == "rows":

@@ -672,6 +672,14 @@ def test_two_process_shares_live():
             assert "Published: " in cp_ok.stdout and "/s/" in cp_ok.stdout
             assert "Matched in server data folder" in cp_ok.stdout
 
+            # The names alone (what the desktop's Check sends): the same answer, and what isn't a list of names is refused
+            by_name = httpx.post(f"{base}/api/publish/check", json={"refs": ["runs.csv", "nope.csv", "../escape", "/etc/passwd"]}, headers=bearer, timeout=15.0).json()
+            assert (by_name["matched_refs"], by_name["missing_refs"]) == (["runs.csv"], ["nope.csv", "../escape", "/etc/passwd"]), by_name
+            for bad in ({}, {"refs": "x"}, {"refs": [1]}, {"refs": ["a"] * 2001}, []):
+                assert httpx.post(f"{base}/api/publish/check", json=bad, headers=bearer, timeout=15.0).status_code == 400, str(bad)[:60]
+            assert httpx.post(f"{base}/api/publish/check", content=b"x" * (5 << 20), headers={**bearer, "Content-Type": "application/json"}, timeout=15.0).status_code == 413
+            assert httpx.post(f"{base}/api/publish/check", json={"refs": []}, timeout=15.0).status_code == 401
+
             # c) Corrupt file rejected by /api/publish/check and /api/publish with 400
             r_bad_chk = httpx.post(f"{base}/api/publish/check", content=b"not parquet", headers=bearer, timeout=15.0)
             assert r_bad_chk.status_code == 400

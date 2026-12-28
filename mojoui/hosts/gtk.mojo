@@ -5443,6 +5443,8 @@ struct GtkHost[A: App](Movable):
             var node = j.number(j.get(0, "node"), -1)
             if node < 0 or node >= len(self.rt.shown.nodes):
                 return link_error("no node " + String(node) + " on the screen")
+            if (op == "event" or op == "gesture" or op == "key") and self.rt.shown.person_only(node):
+                return link_error("only a person can do that")
             if busy() or self.has_pending:
                 return link_error("the screen is being rebuilt: ask again")
             if op == "describe":

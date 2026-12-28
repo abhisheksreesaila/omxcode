@@ -737,7 +737,7 @@ The deciding reason is the owner's vision: **one language, a very thin layer bet
 The agent is a fifth host (D-160). GTK, the web, the iPad and the Mac each turn an app's tree of views into their own
 widgets; `mojoui/hosts/agent.py` turns it into tools for an agent, over MCP on stdio, from the same `mojoui_app` module
 the web host serves. An app changes nothing to be driven by an agent: the tag names the tool, the tooltip describes it,
-the message is the call. **An agent can do nothing a person couldn't:** a disabled item is no tool, a dialog's or a
+the message is the call. **An agent can do nothing a person couldn't:** a disabled item is no tool, nor is anything in or under a view tagged `person-only-…` (a yes that has to be a person's: the link refuses it by number too), a dialog's or a
 context menu's items are tools only while it is open.
 
 ## Give an app to Claude Code

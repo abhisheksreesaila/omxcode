@@ -2,13 +2,14 @@
 # bag that crashes the reader ends only this process. mojoui/hosts/bagwatch.py runs it for each new or changed bag under
 # a watched folder. It writes only into OUT; the bags are only read. CPU only.
 #   scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
-#   fleet_ingest read FOLDER BAG OUT    # BAG (one of FOLDER's) → OUT/runs.csv, moments.csv, stops.csv, skipped.csv, story.json, bag.json
+#   fleet_ingest read FOLDER BAG OUT    # both absolute, no link in them. BAG (one of FOLDER's) → OUT/runs.csv, moments.csv, stops.csv, skipped.csv, story.json, bag.json
 #   fleet_ingest story FOLDER OUT       # OUT/story.json for the runs in OUT/runs.csv (many bags' tables put together)
 #   fleet_ingest whole FOLDER OUT       # every bag of FOLDER in one read (what the parts put together must equal: the test)
 # bag.json: {"splits_read", "duration_s", "messages_read", "cameras", "error"}; messages_read leaves out the
 # topics in skipped.csv; error with exit 0: a file of the bag left out.
 # Exit: 0 read; 1 not read (bag.json's error says why); 2 usage.
 from std.os import makedirs
+from mojoui import libc
 from mojoui.bag import inside_folder
 from mojoui.csvio import read_table
 from mojoui.fleet import Fleet, Run, read_bags, read_fleet
@@ -19,7 +20,8 @@ from mojoui.sheet import Sheet
 
 def read_one(folder: String, bag: String, dest: String) raises -> Bool:
     makedirs(dest, exist_ok=True)
-    if not inside_folder(bag, folder):  # (bagwatch.py refuses links before this; one put there since)
+    # (bagwatch.py refuses links before this; one put there since, the watched folder itself among them)
+    if libc.realpath(folder) != folder or libc.realpath(bag) != bag or not inside_folder(bag, folder):
         with open(dest + "/bag.json", "w") as o:
             o.write("{\"error\": \"link outside the watched folder\"}\n")
         return False

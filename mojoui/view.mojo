@@ -363,6 +363,20 @@ struct View(Copyable, Movable):
         self.nodes[0].justify_items = how
         return self^
 
+    def person_only(self, node: Int) -> Bool:
+        """node is, or is inside, a view tagged person-only-…: a yes only a person gives. An agent gets no tool for it
+        (hosts/agent.py), and a host's agent link refuses it."""
+        var todo = List[Int]()
+        for i in range(len(self.nodes)):
+            if self.nodes[i].name.startswith("person-only"):
+                todo.append(i)
+        while len(todo) > 0:
+            var i = todo.pop()
+            if i == node:
+                return True
+            todo.extend(self.nodes[i].children.copy())
+        return False
+
     def tag(var self, name: String) -> View:
         """Names the view, for tests and accessibility."""
         self.nodes[0].name = name
