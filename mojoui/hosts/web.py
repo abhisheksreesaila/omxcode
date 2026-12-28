@@ -2047,9 +2047,8 @@ class Session:
             else:
                 self._nodes = _json_loads(mod.view(self.handle))
                 self._nodes_stale = False
-        SESSIONS_MADE[0] += 1
-        if report_shared and hasattr(mod, "init_shared"):  # (only an app that counted loads at start: `shared` is also on for SHARED_LOCK, wherever /dev/nvidia0 exists, and there init_shared would read omxplorer's starter folder again on every tab, outside the lock)
-            with ENGINE_LOCK:
+            SESSIONS_MADE[0] += 1
+            if report_shared and hasattr(mod, "init_shared"):  # (only an app that counted loads at start: `shared` is also on for SHARED_LOCK, wherever /dev/nvidia0 exists, and there init_shared would read omxplorer's starter folder again on every tab)
                 print(f"SHARED: {mod.init_shared()} load, {SESSIONS_MADE[0]} sessions", flush=True)
         self.shape = 0  # bumps on every rebuild; node numbers only mean something within one shape
         self.images = {}  # node → version, for cache-busting image URLs
