@@ -22,11 +22,19 @@ INTS = {"bool", "byte", "char", "int8", "uint8", "int16", "uint16", "int32", "ui
 FLOATS = {"float32", "float64"}
 
 
-def bag_file(path: Path) -> Path:
-    if path.is_dir():
-        names = sorted(p for p in path.iterdir() if p.suffix in (".mcap", ".db3"))
-        return names[0]
-    return path
+def bag_files(path: Path) -> list:
+    """A bag's files in order: metadata.yaml's (rosbags' own parse of it is not used: it wants every field), else by number."""
+    if not path.is_dir():
+        return [path]
+    meta = path / "metadata.yaml"
+    if meta.exists():
+        import re
+
+        listed = re.search(r"relative_file_paths:\n((?:\s*- .*\n)+)", meta.read_text())
+        if listed:
+            return [path / Path(l.strip()[2:].strip("'\"")).name for l in listed.group(1).splitlines()]
+    names = [p for p in path.iterdir() if p.suffix in (".mcap", ".db3")]
+    return sorted(names, key=lambda p: (int(p.stem.rsplit("_", 1)[-1]) if p.stem.rsplit("_", 1)[-1].isdigit() else 0, p.name))
 
 
 def canon(t: str) -> str:
@@ -159,46 +167,47 @@ def same(kind, mine, ref, column):
 
 def reference(path: Path, messages: int):
     """{topic: (Flat or "json", [rows of the first `messages` messages in log-time order], [rows from rosbags])}"""
-    f = bag_file(path)
+    files = bag_files(path)
+    f = files[0]
     out = {}
     store = get_typestore(Stores.EMPTY)
     if f.suffix == ".mcap":
         from mcap.reader import make_reader
         from mcap_ros2.decoder import DecoderFactory
 
-        with open(f, "rb") as fh:
-            r = make_reader(fh, decoder_factories=[DecoderFactory()])
-            s = r.get_summary()
-            for sc in s.schemas.values():
-                if sc.encoding == "ros2msg":
-                    store.register(get_types_from_msg(sc.data.decode(), canon(sc.name)))
-            per = {}
-            for schema, channel, msg in r.iter_messages(log_time_order=False):
-                per.setdefault(channel.topic, []).append((msg.log_time, schema, channel, msg))
-            dec = DecoderFactory()
-            decoders = {}
-            for topic, msgs in per.items():
-                msgs.sort(key=lambda m: m[0])  # (stable: ties keep the file's order)
-                msgs = msgs[:messages]
-                schema, channel = msgs[0][1], msgs[0][2]
-                if channel.message_encoding == "cdr":
-                    flat = Flat(store, schema.name)
-                    if schema.id not in decoders:
-                        decoders[schema.id] = dec.decoder_for("cdr", schema)
-                    rows_a, rows_b = [], []
-                    for t, _, _, m in msgs:
-                        rows_a += flat.rows(t, decoders[schema.id](m.data))
-                        rows_b += flat.rows(t, store.deserialize_cdr(m.data, canon(schema.name)))
-                    out[topic] = (flat, rows_a, rows_b, len(msgs))
-                elif channel.message_encoding == "json":
-                    keys = list(json.loads(msgs[0][3].data))
-                    rows = []
-                    for t, _, _, m in msgs:
-                        d = json.loads(m.data)
-                        rows.append([t] + [d.get(k) if not isinstance(d.get(k), bool) else int(d.get(k)) for k in keys])
-                    out[topic] = ("json", rows, rows, len(msgs))
-                else:
-                    out[topic] = (channel.message_encoding, [], [], 0)
+        per = {}
+        for f in files:  # (every split; channel ids and schema ids are each file's own)
+            with open(f, "rb") as fh:
+                r = make_reader(fh, decoder_factories=[DecoderFactory()])
+                for sc in r.get_summary().schemas.values():
+                    if sc.encoding == "ros2msg" and canon(sc.name) not in store.fielddefs:
+                        store.register(get_types_from_msg(sc.data.decode(), canon(sc.name)))
+                for schema, channel, msg in r.iter_messages(log_time_order=False):
+                    per.setdefault(channel.topic, []).append((msg.log_time, schema, channel, msg))
+        dec = DecoderFactory()
+        decoders = {}
+        for topic, msgs in per.items():
+            msgs.sort(key=lambda m: m[0])  # (stable: ties keep the file's order)
+            msgs = msgs[:messages]
+            schema, channel = msgs[0][1], msgs[0][2]
+            if channel.message_encoding == "cdr":
+                flat = Flat(store, schema.name)
+                if schema.name not in decoders:
+                    decoders[schema.name] = dec.decoder_for("cdr", schema)
+                rows_a, rows_b = [], []
+                for t, _, _, m in msgs:
+                    rows_a += flat.rows(t, decoders[schema.name](m.data))
+                    rows_b += flat.rows(t, store.deserialize_cdr(m.data, canon(schema.name)))
+                out[topic] = (flat, rows_a, rows_b, len(msgs))
+            elif channel.message_encoding == "json":
+                keys = list(json.loads(msgs[0][3].data))
+                rows = []
+                for t, _, _, m in msgs:
+                    d = json.loads(m.data)
+                    rows.append([t] + [d.get(k) if not isinstance(d.get(k), bool) else int(d.get(k)) for k in keys])
+                out[topic] = ("json", rows, rows, len(msgs))
+            else:
+                out[topic] = (channel.message_encoding, [], [], 0)
     else:
         from rosbags.rosbag2 import Reader
 
