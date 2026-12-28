@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # omxplorer Server: run omxplorer next to the team's data (with GPU when available) and team access-key auth.
 #   scripts/omxplorer-server --data /path/to/data [--investigations /path/to/inv] [--port 8080] [--host 0.0.0.0] [--cpu]
+#                              [--watch bags]...
+#   --watch FOLDER (under --data; repeat it for more): each new or changed ROS 2 bag there is read on its own, once its
+#   files are still for 10 s, into a fleet under the state folder (never into --data). It opens from "Data Folder"; its
+#   ingest_report.json says what was read and what wasn't (mojoui/hosts/bagwatch.py). Needs the bag reader:
+#   scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,6 +15,7 @@ STATE_DIR="${OMX_STATE_DIR:-}"
 PORT="${PORT:-8080}"
 HOST="${HOST:-0.0.0.0}"
 CPU_ONLY=0
+WATCH="${OMX_WATCH:-}"  # (one folder a line)
 MODULE="${MOJOUI_MODULE:-build/omxplorer/web}"
 
 while [[ $# -gt 0 ]]; do
@@ -19,10 +25,11 @@ while [[ $# -gt 0 ]]; do
     --state) STATE_DIR="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --host) HOST="$2"; shift 2 ;;
+    --watch) WATCH="${WATCH:+$WATCH$'\n'}$2"; shift 2 ;;
     --module) MODULE="$2"; shift 2 ;;
     --cpu) CPU_ONLY=1; shift ;;
     -h|--help)
-      echo "Usage: scripts/omxplorer-server --data DIR [--investigations DIR] [--state DIR] [--host 0.0.0.0] [--port 8080] [--cpu]"
+      echo "Usage: scripts/omxplorer-server --data DIR [--investigations DIR] [--state DIR] [--host 0.0.0.0] [--port 8080] [--cpu] [--watch FOLDER_UNDER_DATA]..."
       exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -48,6 +55,7 @@ export OMX_DATA_DIR="$DATA_DIR"
 export OMX_INVESTIGATIONS_DIR="$(realpath "$INV_DIR")"
 export OMX_DOCUMENTS="$OMX_INVESTIGATIONS_DIR"
 export OMX_STATE_DIR="$(realpath "$STATE_DIR")"
+export OMX_WATCH="$WATCH"
 export HOST
 export PORT
 export MOJOUI_PUSH="${MOJOUI_PUSH:-1}"

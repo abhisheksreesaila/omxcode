@@ -50,6 +50,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # (the host's own modules, also when a test loads this file by path)
 import pairing
 import shares
+import bagwatch
 import canvas_stream
 
 os.environ["MOJOUI_PY_HOSTED"] = "1"  # the app's Python work (mojoui.speech, voice) shares this interpreter's lock: speech.mojo, D-7246
@@ -1910,6 +1911,15 @@ SERVER_BAR_JS = r"""
     const toggleBtn = document.getElementById('mojoui-server-toggle');
     const closeBtn = document.getElementById('mojoui-server-close');
     const getSid = () => (document.getElementById('mojoui-root') || {}).dataset?.sid || '';
+    async function openItem(scope, path) {
+      const s = getSid(); if (!s) return;
+      const resp = await fetch(`/api/open/${encodeURIComponent(s)}`, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope, path }),
+      });
+      if (resp.ok && drawer) drawer.hidden = true;
+    }
     async function loadFiles() {
       if (!listEl) return;
       listEl.textContent = 'Loading…';
@@ -1931,18 +1941,28 @@ SERVER_BAR_JS = r"""
             const b = document.createElement('button');
             b.type = 'button'; b.className = 'mojoui-srv-item';
             b.textContent = it.path;
-            b.addEventListener('click', async () => {
-              const s = getSid(); if (!s) return;
-              const resp = await fetch(`/api/open/${encodeURIComponent(s)}`, {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ scope, path: it.path }),
-              });
-              if (resp.ok && drawer) drawer.hidden = true;
-            });
+            b.addEventListener('click', () => openItem(scope, it.path));
             listEl.appendChild(b);
           }
         };
+        const addFleets = (fleets) => {  // (watched folders of bags: a line each, and what wasn't read under it)
+          const div = (cls, text) => { const e = document.createElement('div'); e.className = cls; e.textContent = text; listEl.appendChild(e); };
+          div('mojoui-srv-head', 'Fleets');
+          for (const f of fleets) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'mojoui-srv-item mojoui-srv-fleet'; b.disabled = !f.ready;
+            const at = f.finished_at ? new Date(f.finished_at) : null;
+            const time = at && at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            const day = at && at.toDateString() !== new Date().toDateString() ? at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' : '';
+            b.textContent = [f.name, ...(at ? [`${f.ok} ok`, `${f.partial} partial`, `${f.failed} failed`, day + time] : f.reading ? [] : ['no bags read yet']),
+                             ...(f.reading ? [`reading ${f.reading}`] : [])].join(' · ');
+            b.addEventListener('click', () => openItem('fleets', f.name));
+            listEl.appendChild(b);
+            for (const p of f.problems) div('mojoui-srv-note', p);
+            if (f.more_problems) div('mojoui-srv-note', `and ${f.more_problems} more`);
+          }
+        };
+        if (d.fleets) addFleets(d.fleets);
         addSection('Investigations (.omx)', d.investigations, 'investigations');
         addSection('Data Folder', d.data, 'data');
       } catch { listEl.textContent = 'Could not load server files.'; }
@@ -3068,6 +3088,7 @@ def make_app(module_dir):
     inv_dir = None
     share_store = None
     share_worker = None
+    bag_watch = None
     share_sids = OrderedDict()  # sh_sid -> share_id (active proxied share sessions in SERVER mode)
     share_sids_lock = threading.Lock()
 
@@ -3139,6 +3160,10 @@ def make_app(module_dir):
             inv_dir.mkdir(parents=True, exist_ok=True)
         share_store = shares.ShareStore(share_state_dir)
         share_worker = shares.ShareWorkerManager(__file__, module_dir, share_state_dir, share_store.shares_dir, data_dir)
+        bag_watch = bagwatch.from_environment(data_dir, share_state_dir, module_dir)  # (OMX_WATCH: folders of bags that become fleets)
+        if bag_watch is not None:
+            bag_watch.start()
+            print("mojoui web: watching " + ", ".join(w.rel for w in bag_watch.watches.values()) + f" for ROS 2 bags; fleets in {bag_watch.root}", flush=True)
 
     app.add_middleware(SecurityHeaders)
     if PUBLIC:
@@ -3369,6 +3394,7 @@ def make_app(module_dir):
             return JSONResponse({
                 "data": list_safe_files(data_dir) if data_dir else [],
                 "investigations": list_safe_files(inv_dir, only_ext=".omx") if inv_dir else [],
+                **({"fleets": bag_watch.lines()} if bag_watch else {}),
             }, headers={"Cache-Control": "no-store"})
 
         async def api_open(req):
@@ -3391,15 +3417,20 @@ def make_app(module_dir):
             except UnicodeEncodeError:
                 return JSONResponse({"error": "invalid encoding"}, status_code=400)
             rel = rel.strip()
-            parts = [p for p in rel.split("/") if p]
-            if not parts or any(p.startswith(".") for p in parts):
-                return JSONResponse({"error": "path not allowed"}, status_code=404)
-            base = inv_dir if scope_kind == "investigations" else data_dir
-            resolved = safe_resolve_under(base, rel)
-            if resolved is None or not resolved.is_file():
-                return JSONResponse({"error": "path not allowed or not found"}, status_code=404)
-            if not resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
-                return JSONResponse({"error": "file type not allowed"}, status_code=400)
+            if scope_kind == "fleets":  # (a watch's name, looked up among the watches: no path is made from it)
+                resolved = bag_watch.story(rel) if bag_watch else None
+                if resolved is None:
+                    return JSONResponse({"error": "no such fleet"}, status_code=404)
+            else:
+                parts = [p for p in rel.split("/") if p]
+                if not parts or any(p.startswith(".") for p in parts):
+                    return JSONResponse({"error": "path not allowed"}, status_code=404)
+                base = inv_dir if scope_kind == "investigations" else data_dir
+                resolved = safe_resolve_under(base, rel)
+                if resolved is None or not resolved.is_file():
+                    return JSONResponse({"error": "path not allowed or not found"}, status_code=404)
+                if not resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
+                    return JSONResponse({"error": "file type not allowed"}, status_code=400)
             if not hasattr(mod, "open_path"):
                 return JSONResponse({"error": "app does not support open_path"}, status_code=501)
 
@@ -4454,13 +4485,15 @@ def make_app(module_dir):
                 with s.lock:
                     mod.hosted(s.handle, docs_folder, PUBLIC)
                     if SERVER and hasattr(mod, "set_allowed_paths"):
-                        # Confine team sessions strictly to OMX_DATA_DIR, OMX_INVESTIGATIONS_DIR, and this tab's own uploads
+                        # Confine team sessions strictly to OMX_DATA_DIR, OMX_INVESTIGATIONS_DIR, this tab's own uploads and the fleets
                         roots_allow = []
                         if data_dir:
                             roots_allow.append(os.path.realpath(str(data_dir)).rstrip("/") + "/")
                         if inv_dir:
                             roots_allow.append(os.path.realpath(str(inv_dir)).rstrip("/") + "/")
                         roots_allow.append(os.path.realpath(str(file_folder(sid, "uploads"))).rstrip("/") + "/")
+                        if bag_watch:
+                            roots_allow.append(str(bag_watch.root / ".versions") + "/")  # (the fleets only: not the state folder, which holds the key)
                         mod.set_allowed_paths(s.handle, json.dumps(roots_allow))
                     if SERVER and hasattr(mod, "open_path"):
                         req_open = req.query_params.get("open", "").strip()
@@ -4523,6 +4556,8 @@ def make_app(module_dir):
                     ".mojoui-srv-head{margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#a1a1aa}"
                     ".mojoui-srv-item{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e4e4e7;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px}"
                     ".mojoui-srv-item:hover{background:rgba(245,158,11,.16);color:#fef3c7}"
+                    ".mojoui-srv-item:disabled{color:#a1a1aa;cursor:default;background:transparent}"
+                    ".mojoui-srv-note{color:#a1a1aa;font-size:11px;padding:0 7px 3px 16px;overflow-wrap:anywhere}"
                     ".mojoui-srv-empty{color:#71717a;font-size:12px;padding:3px 7px}"
                 )
                 srv_bar = (

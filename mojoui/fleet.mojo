@@ -354,6 +354,15 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     var paths = bag_folders(folder)
     if len(paths) == 0:
         raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)")
+    var f = read_bags(folder, paths, ctl)
+    if len(f.runs) == 0:
+        raise Error("no bag in " + folder + " could be read: " + "; ".join(f.problems))
+    return f^
+
+
+def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raises -> Fleet:
+    """These bags of folder as a fleet (the server's watch reads one at a time: hosts/fleet_ingest_main.mojo). None
+    readable: a fleet of no runs, the reasons in problems."""
     var f = Fleet(String(folder.rstrip("/")))
     ctl.add_total(len(paths))
     var data = List[_RunData]()
@@ -363,8 +372,6 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
         except e:
             f.problems.append(p + ": " + String(e))
         ctl.advance(1)
-    if len(data) == 0:
-        raise Error("no bag in " + folder + " could be read: " + "; ".join(f.problems))
     # (the union of the runs' topic fields, in first-seen order)
     var names = List[String]()
     for di in range(len(data)):

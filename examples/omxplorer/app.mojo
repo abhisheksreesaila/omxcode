@@ -936,6 +936,16 @@ struct Main(App):
             self.message = "That file isn't part of this shared investigation"
             self.version += 1
             return
+        if path.endswith("/story.json"):  # (a starter's folder: a fleet the server read, S2; each of its files is asked for by path again)
+            try:
+                self.starter = Starter.read(String(path[byte = : path.byte_length() - 11]))
+                self.fleet_cams = List[FleetCamera]()
+                self.fleet_hero = ""
+                self.start_story()
+            except e:
+                self.message = String(e)
+                self.version += 1
+            return
         if is_media_file(path):
             self.open_media(path)
             return

@@ -1343,7 +1343,7 @@ def _scan_mcap[V: BagVisitor](bag: Bag, wanted: List[Bool], mut v: V) raises:
 
 def _open_sqlite(path: String) raises -> Bag:
     var bag = Bag(path, "sqlite3")
-    var db = Database(path, read_only=True)
+    var db = Database(path, read_only=True, finished=True)
     var tables = 0
     var kinds = db.prepare("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('topics', 'messages')")
     while kinds.step():
@@ -1372,7 +1372,7 @@ def _open_sqlite(path: String) raises -> Bag:
 
 
 def _scan_sqlite[V: BagVisitor](bag: Bag, wanted: List[Bool], mut v: V) raises:
-    var db = Database(bag.path, read_only=True)
+    var db = Database(bag.path, read_only=True, finished=True)
     for k in range(len(bag.topics)):
         if not wanted[k]:
             continue
