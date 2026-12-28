@@ -7,6 +7,7 @@ from std.os import makedirs
 from mojoui.bag import Bag, camera_video, natural_less, metadata_files
 from mojoui.fleet import read_fleet, bag_folders, Fleet
 from mojoui.sheet import Sheet
+from mojoui.csvio import read_csv
 from mojoui import libc
 
 
@@ -105,7 +106,14 @@ def main() raises:
     fs.write("build/r1/split_fleet")
     var said = open("build/r1/split_fleet/skipped.csv", "r").read()
     check(said == "run,topic,type,encoding,reason,messages\nnav15,/annotations/pedestrians,foxglove.SceneUpdate,protobuf,protobuf,111\nnav15,/annotations/robot_pose,foxglove.SceneUpdate,protobuf,protobuf,111\n", said)
-    check(cell(moments, "t_ns", 7) in open("build/r1/split_fleet/moments.csv", "r").read(), "t_ns whole in the CSV")
+    var back = Sheet(read_csv("build/r1/split_fleet/moments.csv").table, False)  # (as the app opens it)
+    var stops_back = Sheet(read_csv("build/r1/split_fleet/stops.csv").table, False)
+    var runs_back = Sheet(read_csv("build/r1/split_fleet/runs.csv").table, False)
+    for r in range(moments.rows()):
+        check(cell(back, "t_ns", r) == cell(moments, "t_ns", r) and cell(back, "bag_file", r) == cell(moments, "bag_file", r), "t_ns and bag_file through the CSV")
+    for r in range(stops.rows()):
+        check(cell(stops_back, "t_start_ns", r) == cell(stops, "t_start_ns", r) and cell(stops_back, "t_end_ns", r) == cell(stops, "t_end_ns", r), "a stop's window through the CSV")
+    check(cell(runs_back, "end_ns", 0) == cell(runs, "end_ns", 0) and cell(runs_back, "skipped", 0) == cell(runs, "skipped", 0), "runs through the CSV")
     print("split-fleet: ok", moments.rows(), "moments,", stops.rows(), "stops,", cells, "cells alike")
 
     var odd = Bag.open(root + "/odd/odd")
