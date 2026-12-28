@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # omxplorer: build it (only what changed), then open it.
 #   scripts/omxplorer.sh                 the native Linux window (Start screen)
-#   scripts/omxplorer.sh path/to/file    open a .csv or .omx straight away
+#   scripts/omxplorer.sh path/to/file    open a .csv or .omx straight away; a folder of ROS 2 bags, an .mcap or a .db3 as a fleet
 #   scripts/omxplorer.sh web             serve it at http://127.0.0.1:5001
 set -euo pipefail
 cd "$(dirname "$0")/.."

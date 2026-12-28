@@ -159,7 +159,7 @@ struct Fleet(Movable):
         q.append(("stood_still", "Which runs stood still the longest, and how often did they stop?",
                   "SELECT run, robot, stopped_s, stops, duration_s FROM runs ORDER BY stopped_s DESC"))
         q.append(("person_near", "When was a person within 1.5 m of the robot?",
-                  "SELECT run, robot, t, person_m, speed FROM moments WHERE person_m < 1.5 ORDER BY person_m"))
+                  "SELECT run, robot, t, person_m, speed, t_ns, bag_file FROM moments WHERE person_m < 1.5 ORDER BY person_m"))
         q.append(("speed_by_robot", "How fast does each robot go when it moves?",
                   "SELECT robot, COUNT(*) AS moments, AVG(speed) AS speed FROM moments WHERE speed > 0.05 GROUP BY robot ORDER BY speed DESC"))
         q.append(("stops_by_run", "Where are the stops?", "SELECT run, COUNT(*) AS half_seconds, MIN(person_m) AS nearest_person FROM stops GROUP BY run ORDER BY half_seconds DESC"))

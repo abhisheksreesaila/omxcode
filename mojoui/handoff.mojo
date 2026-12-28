@@ -127,6 +127,15 @@ def _safe_path(p: String) -> Bool:
     return p.find("\u0085") < 0 and p.find("\u009b") < 0  # (the C1 controls a terminal also obeys: next line, CSI)
 
 
+def _seconds(text: String) -> String:
+    """12.80 → 12.8, 5.00 → 5.0 (a file's column comes back with the places its reader gave it)."""
+    var t = text
+    while t.find(".") >= 0 and t.endswith("0") and not t.endswith(".0"):
+        var less = String(t[byte = : t.byte_length() - 1])
+        t = less
+    return t
+
+
 def moment_at(s: Sheet, c: BagColumns, row: Int) -> Optional[BagMoment]:
     """Where `row` is in its bag; None for no row, or one that doesn't say (or whose path isn't safe to paste). Reads the
     table only, never the disk: a view asks this on every rebuild."""
@@ -138,7 +147,7 @@ def moment_at(s: Sheet, c: BagColumns, row: Int) -> Optional[BagMoment]:
     var start = Int(s.value(c.start, row))
     var end = Int(s.value(c.end, row)) if c.end >= 0 and not s.is_null(c.end, row) else start + MOMENT_NS
     return BagMoment(s.plain_text(c.run, row) if c.run >= 0 else String(""), s.plain_text(c.robot, row) if c.robot >= 0 else String(""),
-                     file, start, end, "0.0" if c.whole else (s.plain_text(c.into, row) if c.into >= 0 else String("")))
+                     file, start, end, "0.0" if c.whole else (_seconds(s.plain_text(c.into, row)) if c.into >= 0 else String("")))
 
 
 def in_file(m: BagMoment) -> BagMoment:

@@ -390,6 +390,7 @@ COMPOSITES = [
     ("ROS 2 bags (MCAP with zstd/lz4 chunks, rosbag2 sqlite3, CDR from the file's own schemas, JSON channels; topics as tables; cameras as videos)", "mojoui/bag.mojo", [], "Bag.open("),
     ("Motion JPEG AVI writer (JPEGs into a video, not re-encoded)", "mojoui/avi.mojo", [], "MjpegAvi("),
     ("A fleet of bags (runs, every topic joined on time at 10 Hz, stops, story.json; read off the UI thread)", "mojoui/fleet.mojo", [], "read_fleet("),
+    ("Hand-off from a row that knows its bag (a Foxglove or Rerun line for the split file and the exact time, shell-quoted; the rows on screen as Parquet with a windows.json for a dataloader)", "mojoui/handoff.mojo", [], "moment_at("),
     # links (goal 41)
     ("Links (explicit key, time and place links between cards; match counts; the JOIN a key link implies; a selection followed to each linked card's react hook; the link, unlink and links agent tools; the inspector's Links panel: Unlink, time offsets)", "mojoui/links.mojo", ["Button", "TextField", "Dropdown", "Text", "VStack"], "Links("),
     ("Inspection tables (places as a table, two inspections compared from their tables, the next flight plan, map marks)", "mojoui/inspection_tables.mojo", [], "compare_job("),

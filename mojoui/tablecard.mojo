@@ -613,8 +613,9 @@ struct TableCards(Movable, Sized):
         """The tag card k's grid carries (an agent's tool; where a context menu or popover for it is anchored)."""
         return "table-" + self.sql_name_of(k).replace("_", "-")
 
-    def view(self, k: Int, version: Int) -> View:
-        """Card k: its title bar (name, where it came from, its size, Export CSV, close) over its grid, filling the card."""
+    def view(self, k: Int, version: Int, tools: List[View] = []) -> View:
+        """Card k: its title bar (name, where it came from, its size, the app's own `tools`, Export CSV, close) over its
+        grid, filling the card."""
         ref c = self.cards[k]
         var name = self.sql_name_of(k)
         var rows = c.sheet.rows()
@@ -631,6 +632,8 @@ struct TableCards(Movable, Sized):
         var acts = List[View]()
         if c.action != "":
             acts.append(Button(c.action, self.msg(k) + TC_ACTION, style, icon=c.action_icon).tag(c.action_tag).tooltip(c.action_tip))
+        for t in tools:
+            acts.append(t.copy())
         acts.append(Button("Export CSV", self.msg(k) + TC_EXPORT, style, icon="download").tag("export-" + name.replace("_", "-"))
                     .tooltip("Save " + c.name + " as " + name + ".csv in your documents"))
         acts.append(Button("Remove", self.msg(k) + TC_CLOSE, ICON_ONLY, icon="close").tag("close-" + name.replace("_", "-")).tooltip("Close " + c.name))
