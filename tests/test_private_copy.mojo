@@ -64,6 +64,31 @@ def test_grows(folder: String) raises:
         _ = Python.import_module("os").remove(to)
 
 
+def test_clone(folder: String) raises:
+    # a disk that clones (btrfs, XFS) keeps the same two rules: the room it leaves, and the largest file, as it is once cloned
+    with open(folder + "/file", "w") as f:
+        f.write("x" * (3 * MB))
+    var fd = libc.open_read(folder + "/file")
+    var probe = libc.open_new(folder + "/probe")
+    assert_true(libc.clone_file(fd, probe), folder + " is on a disk that can't clone: this shows nothing")
+    _ = libc.close(probe)
+    var said = List[String]()
+    var made = List[Int]()
+    var most: List[Int] = [32 << 30, 32 << 30, MB]
+    var leaves: List[Int] = [MB, 1 << 60, MB]
+    for i in range(3):
+        var out = libc.open_new(folder + "/out" + String(i))
+        said.append(copy_bytes(fd, out, "f.csv", 1, most[i], leaves[i], folder, JobCtl()))  # (1 byte when it was looked at)
+        made.append(libc.file_size(out))
+        _ = libc.close(out)
+    _ = libc.close(fd)
+    assert_equal(said[0], "")
+    assert_equal(made[0], 3 * MB)
+    assert_equal(said[1], "there is no room on this server's disk to open f.csv right now")
+    assert_equal(made[1], 0)
+    assert_equal(said[2], "f.csv is over 1 MB, the largest file this server opens")
+
+
 def test_cancel() raises:
     # cancelled in the middle of a copy whose reads are short
     var p = writer(1, 100 << 30)
@@ -89,6 +114,8 @@ def main() raises:
         test_new(String(argv()[1]))
     elif part == "grows":
         test_grows(String(argv()[1]))
+    elif part == "clone":
+        test_clone(String(argv()[1]))
     else:
         test_cancel()
     print("private copy: ok")

@@ -1,11 +1,12 @@
 """The server's own copies of the files it opens (mojoui/tableroom.mojo; Neon's review of round 5).
 
     scripts/mxbuild.sh tests/test_private_copy.mojo -o build/s2/test_private_copy
-    CUDA_VISIBLE_DEVICES= .pixi/envs/default/bin/python tests/test_private_copy.py build/s2/test_private_copy [new|grows|cancel|says]
+    CUDA_VISIBLE_DEVICES= .pixi/envs/default/bin/python tests/test_private_copy.py build/s2/test_private_copy [new|grows|cancel|clone|says]
 
 The first three on a disk of 96 MB of their own (a user namespace's tmpfs, no root).
 new: a copy is made for nobody else. grows: a file longer than it was when measured is refused with the disk's room kept.
 cancel: a copy whose reads are short stops when it's told to.
+clone: the disk's room and the largest file hold on a disk that clones too (CLONE_DIR: a folder on btrfs or XFS, else ~/.cache).
 says: whatever names the folder of those copies reaches no visitor with it."""
 import os
 import subprocess
@@ -34,6 +35,13 @@ def test_grows(td, program):
 
 def test_cancel(td, program):
     on_a_small_disk(td, program, "cancel")
+
+
+def test_clone(td, program):
+    where = Path(os.environ.get("CLONE_DIR", Path.home() / ".cache"))
+    with tempfile.TemporaryDirectory(dir=where, prefix="omx-clone-") as d:  # (6 MB at most)
+        r = subprocess.run([program, d, "clone"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "private copy: ok" in r.stdout, r.stdout[-800:] + r.stderr[-800:]
 
 
 def test_says(td, program):

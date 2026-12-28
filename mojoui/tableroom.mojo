@@ -216,14 +216,21 @@ def _copy(mut held: Held, fd: Int, name: String, size: Int, job: JobCtl) raises:
     if out < 0:
         raise Error("this server couldn't make its copy of " + name)
     _ = libc.lseek(fd, 0)
-    var why = String("") if libc.clone_file(fd, out) else copy_bytes(fd, out, name, size, most, leaves, held.folder, job)
+    var why = copy_bytes(fd, out, name, size, most, leaves, held.folder, job)
     _ = libc.close(out)
     if why != "":
         raise Error(why)
 
 
 def copy_bytes(fd: Int, into: Int, name: String, size: Int, most: Int, leaves: Int, folder: String, job: JobCtl) -> String:
-    """What `fd` gives, to its end, written to `into`: "", or why it stopped."""
+    """What `fd` gives, to its end, written to `into` (an empty file; a clone where the disk can): "", or why it stopped."""
+    var no_room = "there is no room on this server's disk to open " + name + " right now"
+    var over = name + " is over " + String(most >> 20) + " MB, the largest file this server opens"
+    var left = libc.disk_free(folder)
+    if left >= 0 and left < leaves:
+        return no_room
+    if libc.clone_file(fd, into):
+        return over if libc.file_size(into) > most else String("")  # (it may have grown since `size`)
     var done = 0
     var next_check = 0  # (a count that only grows: a read may give any number of bytes)
     var why = String("")
@@ -233,7 +240,7 @@ def copy_bytes(fd: Int, into: Int, name: String, size: Int, most: Int, leaves: I
             next_check = done + COPY_STEP
             var free = libc.disk_free(folder)  # (the file may have grown since `size`: always room for what comes before the next look)
             if free >= 0 and free - max(size - done, COPY_STEP + len(block)) < leaves:
-                why = "there is no room on this server's disk to open " + name + " right now"
+                why = no_room
                 break
             try:
                 job.check()
@@ -253,7 +260,7 @@ def copy_bytes(fd: Int, into: Int, name: String, size: Int, most: Int, leaves: I
         if n < 0 or put < n:
             why = "this server couldn't copy " + name + (": its disk is full" if n > 0 else "")
         elif done > most:  # (it grows as it's read)
-            why = name + " is over " + String(most >> 20) + " MB, the largest file this server opens"
+            why = over
     _ = len(block)
     return why
 

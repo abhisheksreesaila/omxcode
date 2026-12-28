@@ -736,10 +736,13 @@ def test_checker(td):
                     f"grep -c VmHWM /proc/$$/status\necho \"key:$OMX_ACCESS_KEY$ANTHROPIC_API_KEY how:$3\"\n"
                     f"(echo x >&9) 2>/dev/null && echo INHERITED\n")
     fake.chmod(0o755)
-    os.dup2(os.open(td / "another", os.O_WRONLY | os.O_CREAT), 9)  # (another tab's copy, open to write as the server starts this)
+    other = os.open(td / "another", os.O_WRONLY | os.O_CREAT)
+    os.dup2(other, 9)  # (another tab's copy, open to write as the server starts this)
     said = subprocess.run([sys.executable, "-I", bagjail.__file__, "--check", out, fake, td / "opening/t.csv", "300000", "document"], capture_output=True, text=True,
                           env={**os.environ, "OMX_ACCESS_KEY": "k1", "ANTHROPIC_API_KEY": "k2"}, pass_fds=(9,)).stdout
     os.close(9)
+    if other != 9:
+        os.close(other)
     assert said == "a\n1\nPEAK\n1\nkey: how:document\n", said
 
 
