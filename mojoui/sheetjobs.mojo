@@ -10,6 +10,7 @@ from omxcore import Job, JobCtl, JobBody, JobProgress, start_job, JOB_RUNNING, J
 from mojoui.sheet import Sheet
 from mojoui.uijobs import start_ui_job
 from mojoui.sheetpage import SheetObject, compute, shape_of
+from mojoui.tableroom import WAIT_S
 from mojoui.csvio import CsvImport, read_table, empty_import
 from mojoui.sheet import placeholder_sheet, empty_table
 from mojoui.clock import now_ns
@@ -357,7 +358,7 @@ struct OpenJob(JobBody):
 
     def run(mut self, ctl: JobCtl) raises -> Opened:
         var t0 = now_ns()
-        var imp = read_table(self.path, ctl)
+        var imp = read_table(self.path, ctl, wait_s=WAIT_S)
         ctl.check()
         var sheet = Sheet(imp.scan.value()) if imp.streamed() else Sheet(imp.table)
         imp.let_go()  # (the sheet holds the table now; the import keeps only what it showed)

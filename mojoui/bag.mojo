@@ -796,6 +796,7 @@ struct _Chunk(Copyable, Movable):
     var channels: List[Int]  # the channel ids it holds (empty: unknown)
     var start_ns: Int  # its first and last message's times, as the index has them
     var end_ns: Int
+    var index_length: Int  # its message index, right after it (0: none)
 
 
 trait BagVisitor:
@@ -1111,14 +1112,32 @@ struct Bag(Movable):
                 spans = i
         return self.files[max(spans if spans >= 0 else before, 0)].path
 
-    def times(self) -> List[Int]:
+    def times(self, close_ns: Int = 0) -> List[Int]:
         """When the files' own index says something was recorded, without reading a message: each .mcap chunk's first and
-        last time (nothing for a file without an index), every message's in a .db3. Not sorted."""
+        last time (nothing for a file without an index) and, for one longer than `close_ns`, its messages' too, to a tenth
+        of a second (when the file has message indexes, as recorders write them); every message's in a .db3. Not sorted."""
         var out: List[Int] = [self.start_ns, self.end_ns]
         for f in self.files:
             for c in f.chunks:
                 out.append(c.start_ns)
                 out.append(c.end_ns)
+                if c.end_ns - c.start_ns > close_ns and c.index_length > 0:
+                    try:
+                        var b = _read_at(f.path, c.offset + c.length, c.index_length)
+                        var p = 0
+                        while p + 9 + 6 <= len(b) and b[p] == 0x07:  # (a Message Index: channel, bytes, then time and offset each)
+                            var n = u64le(b, p + 1)
+                            if n < 6 or n > len(b) - p - 9:
+                                break
+                            var last = -1
+                            for k in range((n - 6) // 16):
+                                var t = u64le(b, p + 15 + k * 16)
+                                if t // 100_000_000 != last:
+                                    last = t // 100_000_000
+                                    out.append(t)
+                            p += 9 + n
+                    except:  # (its first and last time are what there is)
+                        pass
             if f.format == "sqlite3":
                 try:
                     var db = Database(f.path, read_only=True, finished=True)
@@ -1407,9 +1426,13 @@ def _open_mcap(path: String) raises -> BagFile:
                 while q.p < q.end:
                     ids.append(q.u16(s))
                     _ = q.u64(s)
+                r.p = q.p
+                var index = r.u64(s)
                 if off < 8 or length < 9 or length > size or off > size - length:
                     raise Error(path + ": a damaged chunk index (a chunk outside the file)")
-                bag.chunks.append(_Chunk(off, length, ids^, t0, t1))
+                if index < 0 or index > size - off - length:
+                    index = 0
+                bag.chunks.append(_Chunk(off, length, ids^, t0, t1, index))
                 if bag.start_ns == 0 or t0 < bag.start_ns:
                     bag.start_ns = t0
                 bag.end_ns = max(bag.end_ns, t1)

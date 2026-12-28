@@ -11,8 +11,8 @@ from omxcore import (read_csv as mx_read_csv, CsvOptions, CsvResult, Table, Shar
                      scan_parquet, ParquetScan, JobCtl)
 from mojoui.sheet import INT, DECIMAL, TEXT, DATE, BOOL, FLOAT, float_cell
 from mojoui.numformat import date_text, decimal_text
-from mojoui.shared import environment, memory_bytes, memory_free, get_shared, put_shared, keep, at
-from std.os.path import getsize
+from mojoui.shared import environment, memory_bytes, get_shared, put_shared, keep, at
+from mojoui.tableroom import take_room, give_room
 from std.time import perf_counter_ns
 
 
@@ -83,33 +83,17 @@ def read_csv(path: String, job: JobCtl = JobCtl()) raises -> CsvImport:
     return CsvImport(path, r.rows, info^, skipped^, r.seconds, r.take_table().share(), r.seconds, None, False)
 
 
-def read_table(path: String, job: JobCtl = JobCtl(), whole: Bool = False) raises -> CsvImport:
-    """A CSV or Parquet file (by its extension), as the Import step shows it. A file the process shared (share_file, from
+def read_table(path: String, job: JobCtl = JobCtl(), whole: Bool = False, wait_s: Int = 0) raises -> CsvImport:
+    """A CSV or Parquet file (by its extension), as the Import step shows it (`wait_s`: mojoui.tableroom). A file the process shared (share_file, from
     App.init_shared) isn't read again: its columns are handed over as they are, read-only."""
     var shared = shared_import(path)
     if shared:
         return shared.take()
-    if path.lower().endswith(".parquet"):
-        return read_parquet_file(path, job, whole)
-    if not whole:
-        _within_limit(path)
-    return read_csv(path, job)
-
-
-def _within_limit(path: String) raises:
-    """A server shared by many people opens no text table that could take its memory (OMX_TABLE_MAX_BYTES, set by the web
-    host in server mode; unset: no limit). Reading one takes about three times its size for a moment."""
-    var asked = environment("OMX_TABLE_MAX_BYTES")
-    if asked == "":
-        return
-    var most = Int(asked)
-    var size = Int(getsize(path))
-    var name = String(path[byte = path.rfind("/") + 1 :])
-    if size > most:
-        raise Error(name + " is " + String((size + (1 << 20) - 1) >> 20) + " MB: this server opens text tables up to " + String(most >> 20) + " MB (as Parquet it could be read in parts)")
-    var free = memory_free()
-    if free >= 0 and size * 3 > free:
-        raise Error("This server hasn't the memory to open " + name + " right now: close another tab, or try again in a minute")
+    var room = 0 if whole else take_room(path, job, wait_s)  # (a shared server: refused, or kept aside until it's read)
+    try:
+        return read_parquet_file(path, job, whole) if path.lower().endswith(".parquet") else read_csv(path, job)
+    finally:
+        give_room(room)
 
 
 def streams(rows: Int, columns: Int) -> Bool:

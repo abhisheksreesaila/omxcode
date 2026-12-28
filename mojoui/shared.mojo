@@ -260,17 +260,30 @@ def memory_free() -> Int:
             for line in f.read().split("\n"):
                 if line.startswith("MemAvailable:"):
                     free = Int(line.split()[1]) * 1024
-        var limit = String("")
-        var used = String("")
-        with open("/sys/fs/cgroup/memory.max", "r") as f:
-            limit = String(f.read().strip())
-        with open("/sys/fs/cgroup/memory.current", "r") as f:
-            used = String(f.read().strip())
-        if limit != "max" and limit != "":
-            free = min(free, max(Int(limit) - Int(used), 0))
+        var held = cgroup_free("/sys/fs/cgroup")
+        if held >= 0:
+            free = min(free, held)
     except:
         pass
     return free
+
+
+def cgroup_free(folder: String) raises -> Int:
+    """What a cgroup's limit leaves (-1: it has none). The files it has read are counted in memory.current, but the system
+    takes that memory back when it's asked for: not used."""
+    var limit: String
+    with open(folder + "/memory.max", "r") as f:
+        limit = String(f.read().strip())
+    if limit == "max":
+        return -1
+    var used: Int
+    with open(folder + "/memory.current", "r") as f:
+        used = Int(f.read().strip())
+    with open(folder + "/memory.stat", "r") as f:
+        for line in f.read().split("\n"):
+            if line.startswith("inactive_file "):
+                used -= Int(line.split()[1])
+    return max(Int(limit) - max(used, 0), 0)
 
 
 def memory_bytes() -> Int:

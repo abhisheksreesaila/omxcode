@@ -50,7 +50,8 @@ def main():
     assert 'Dialog "Publish to server" (only the person at the screen can use it; no tools until they have)' in screen and "publish-check" not in screen, screen
     assert web.person_only(FakeHost.nodes) == {3, 4, 5, 6, 7}
     typed = [dict(n, text="typed-key", style=agent.FIELD_SECRET) if n["kind"] == agent.FIELD else n for n in nodes]
-    seen = web.for_agent([*typed, node(agent.FIELD, name="other-key", text="näher", style=agent.FIELD_SECRET)])
+    seen = web.for_agent([*typed, node(agent.FIELD, name="other-key", text="näher", style=agent.FIELD_SECRET), node(33, text="http://server/s/a-share-link")])  # (33: the clipboard)
+    assert "a-share-link" not in str(seen) and seen[11]["kind"] == 33
     assert [n["kind"] for n in seen[:10]] == [n["kind"] for n in nodes] and seen[5]["children"] == [6, 7] and seen[8] == nodes[8]
     assert "typed-key" not in str(seen) and "publish-check" not in str(seen) and seen[10]["text"] == "•••••" and seen[4]["text"] == "Publish to server", seen
     srv.shutdown()

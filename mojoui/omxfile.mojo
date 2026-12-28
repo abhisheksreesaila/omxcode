@@ -7,6 +7,7 @@
 #
 # Format 1 (the pyarrow shim's files) is refused with a message that says so.
 
+from mojoui.tableroom import take_room, give_room
 from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED,
                      INT as MX_INT, DECIMAL as MX_DECIMAL, TEXT as MX_TEXT, DATE as MX_DATE, BOOL as MX_BOOL, FLOAT as MX_FLOAT)
 from mojoui.sheet import Sheet, placeholder_sheet, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT
@@ -559,6 +560,18 @@ def open_omx(path: String, use_gpu: Bool = True) raises -> Sheet:
 def read_document(path: String, mut j: Json, use_gpu: Bool) raises -> Sheet:
     """The table with its formulas and formats; `j` is the file's metadata (the objects and the Report are in it).
     A document too big for memory (as for a Parquet file, D-184) opens streamed (D-214)."""
+    var room = 0
+    try:
+        room = take_room(path)
+    except e:
+        raise Error("can't open " + path + ": " + String(e))
+    try:
+        return _read_document(path, j, use_gpu)
+    finally:
+        give_room(room)
+
+
+def _read_document(path: String, mut j: Json, use_gpu: Bool) raises -> Sheet:
     var sheet = placeholder_sheet()
     var big = Optional[ParquetScan](None)
     try:

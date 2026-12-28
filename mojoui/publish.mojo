@@ -17,6 +17,7 @@
 # only: on a server this would send requests from the server's own network to wherever a visitor says.
 
 from std.os.path import getsize
+from std.tempfile import TemporaryDirectory
 from std.sys.defines import is_defined
 from omxcore import Job, JobBody, JobCtl, JOB_RUNNING
 from mojoui.effects import AutoTransport
@@ -153,8 +154,19 @@ def _hash(bytes: String) -> String:
     return hex(sha256(bytes.as_bytes()))
 
 
-def _refs(path: String) raises -> String:
-    """The names of the files an investigation points at, for a check: nothing else of it is sent."""
+def _refs(bytes: String) raises -> String:
+    """The names of the files an investigation points at, for a check: nothing else of it is sent. Read from the bytes that
+    were hashed (by way of a private copy: the Parquet reader takes a file), not from the file again."""
+    var refs = String("")
+    with TemporaryDirectory() as folder:  # (this user's only: mkdtemp)
+        var path = folder + "/checked.omx"
+        with open(path, "w") as f:
+            f.write(bytes)
+        refs = _names_of(path)
+    return refs
+
+
+def _names_of(path: String) raises -> String:
     var s = String("{\"refs\": [")
     var refs = inspect_omx_refs(path)
     for k in range(len(refs)):
@@ -234,9 +246,7 @@ struct PublishJob(JobBody):
                     return Published("The server published it but sent no link")
                 out.link = self.server + url
             else:
-                var refs = _refs(self.path)
-                if _hash(_file(self.path)) != hash:
-                    return Published("The investigation was being written: check it again")
+                var refs = _refs(file)
                 var j = _ask(self.server, "/api/publish/check", key, refs, "application/json", way[1])
                 out.hash = hash
                 out.matched = _names(j, "matched_refs")

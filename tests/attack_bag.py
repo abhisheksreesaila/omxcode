@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bags nobody records: what someone who can write to a watched folder could put there (tests/test_bag_attacks.py).
 
-    .pixi/envs/bagcheck/bin/python -I tests/attack_bag.py week|forever|backwards|names|topics|wide|day|sparse|gaps|long|good OUT.mcap [SEED]"""
+    .pixi/envs/bagcheck/bin/python -I tests/attack_bag.py week|forever|backwards|names|topics|wide|day|sparse|gaps|long|cells|hold|camera|good OUT.mcap [SEED]"""
 import struct
 import sys
 
@@ -10,7 +10,7 @@ from mcap.writer import Writer
 kind, out, seed = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "a"
 NS, T0 = 10**9, 1_700_000_000 * 10**9
 with open(out, "wb") as f:
-    w = Writer(f)
+    w = Writer(f, chunk_size=64 << 20) if kind == "camera" else Writer(f)
     w.start("ros2", "omxcode tests/attack_bag.py")
     number = w.register_schema("std_msgs/msg/Float64", "ros2msg", b"float64 data")
     value = b"\0\1\0\0" + struct.pack("<d", 1.5)
@@ -26,6 +26,19 @@ with open(out, "wb") as f:
         say("/a", T0, T0 + 86400 * NS)
     elif kind == "long":  # over the longest by a little
         say("/a", T0, T0 + 88_000 * NS)
+    elif kind == "cells":  # a message every 4.9 s for 90 minutes, then one with 1,000 fields: 54 million empty cells
+        say("/a", *(T0 + k * 49 * NS // 10 for k in range(1100)))
+        big = w.register_schema("x_msgs/msg/Big", "ros2msg", "\n".join(f"float64 f{k}" for k in range(1000)).encode())
+        c = w.register_channel("/big", "cdr", big)
+        w.add_message(c, T0 + 5400 * NS, b"\0\1\0\0" + struct.pack("<1000d", *range(1000)), T0 + 5400 * NS)
+    elif kind == "hold":  # the same length, each bag's own 40 fields: 1 MB a bag, more together
+        big = w.register_schema(f"x_msgs/msg/Hold{seed}", "ros2msg", "\n".join(f"float64 {seed}{k}" for k in range(int(sys.argv[4]) if len(sys.argv) > 4 else 40)).encode())
+        c = w.register_channel(f"/hold{seed}", "cdr", big)
+        n = int(sys.argv[4]) if len(sys.argv) > 4 else 40
+        for k in range(1100):
+            w.add_message(c, T0 + k * 49 * NS // 10, b"\0\1\0\0" + struct.pack(f"<{n}d", *([0.125] * n)), T0 + k * 49 * NS // 10)
+    elif kind == "camera":  # 10 s of a picture a second and nothing else, all in one chunk
+        say("/cam", *(T0 + k * NS for k in range(11)), encoding="protobuf")
     elif kind == "sparse":  # a day with a message every 5 seconds: no gap is long enough to leave out
         say("/a", *(T0 + k * 5 * NS for k in range(17281)))
     elif kind == "gaps":  # half a second standing still, 4 s of nothing, a message, 6 s of nothing, half a second standing still

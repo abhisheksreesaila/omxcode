@@ -1,12 +1,14 @@
 """The bags' tables (hosts/fleet_ingest_main.mojo wrote each) → one fleet's: run by mojoui/hosts/bagwatch.py under bagjail.py, so
 what a bag put into its tables is parsed there and not in the server.
 
-    python -I bagjoin.py OUT    # OUT/join.json: {"parts": [folders], "data": the data folder, "most": bytes a table} →
-                                # OUT's tables, and join.json:
-                                # {"bad": {part's place: why it can't be in}, "largest": the part that costs the most}
+    python -I bagjoin.py OUT    # OUT/join.json: {"parts": [folders], "data": the data folder, "most": bytes a table, "all": bytes of
+                                # them together, "memory": bytes one takes to open (0: not asked), "kept": [the parts in the fleet
+                                # already]} → OUT's tables, and join.json: {"bad": {part's place: why it can't be in}, "largest": the
+                                # part to blame when the writing itself fails}
 
-A fleet has a size: MAX_MOMENTS rows, MAX_BYTES a table (less on a small server). Before anything is written each table's size is worked out (every row
-carries a comma for each column it lacks), and over it the bags that cost the most are left out, by name, until it fits.
+A fleet has a size: MAX_MOMENTS rows, MAX_COLUMNS columns, bytes on the disk and in the memory of who opens it. It's worked out
+before anything is written (every row carries a comma for each column it lacks), and the bags there's no room for are left out by
+name: those already in the fleet have their place first, then the cheapest, so a new bag never pushes out one that was there.
 """
 import csv
 import json
@@ -20,6 +22,8 @@ LAST = ("t_ns", "bag_file")  # moments.csv ends with these, after every topic's 
 MAX_COLUMNS = 4096  # of one table, all the bags' topics together
 MAX_MOMENTS = 5_000_000
 MAX_BYTES = 1 << 30  # one table
+CELL = 40  # bytes of memory a cell takes as its table is opened, an empty one too, beside 3 times the file (measured)
+IN_MEMORY = ("moments.csv", "stops.csv")  # the ones that can be large, numbers but for a few repeated words
 FIELD_MAX = 4 << 20  # characters in one cell
 
 
@@ -33,48 +37,48 @@ def rows_of(path):
         return max(0, sum(block.count(b"\n") for block in iter(lambda: f.read(1 << 20), b"")) - 1)
 
 
-def costs(ks, heads, rows, sizes):
-    """One table of the parts `ks` put together → (its bytes, {part: what it costs}). Every row lacks some columns, a comma
-    each: they are the cost of whoever brought the column, not of the rows."""
-    total, have = sum(rows[k] for k in ks), {}
-    for k in ks:
-        for c in heads[k]:
-            have[c] = have.get(c, 0) + rows[k]
-    lacking = {c: total - n for c, n in have.items()}
-    return sum(sizes[k] for k in ks) + sum(lacking.values()), {k: sizes[k] + sum(lacking[c] for c in heads[k]) for k in ks}
+def choose(heads, rows, sizes, kept, bad, most, all_most, memory):
+    """Adds to `bad` the parts the fleet has no room for → the last one it had room for (the costliest newcomer)."""
+    ks = [k for k in dict.fromkeys(k for k, _ in heads) if k not in bad]
+    total, having = {t: sum(rows[k, t] for k in ks) for t in TABLES}, {t: {} for t in TABLES}
+    for t in TABLES:
+        for k in ks:
+            for c in heads[k, t]:
+                having[t][c] = having[t].get(c, 0) + rows[k, t]
+    cost = {k: sum(sizes[k, t] + sum(total[t] - having[t][c] for c in heads[k, t]) for t in TABLES) for k in ks}  # (the commas are whose column it is)
+    have = {t: (0, 0, 0, set()) for t in TABLES}  # rows, bytes, cells that are written, columns
+    last = None
+    for k in sorted(ks, key=lambda k: (k not in kept, cost[k], k)):
+        new, bytes_, why = {}, 0, ""
+        for t in TABLES:
+            r, s, full, columns = have[t]
+            head, n = heads[k, t], rows[k, t]
+            r, s, full, columns = new[t] = r + n, s + sizes[k, t], full + n * len(head), columns | set(head)
+            size = s + r * len(columns) - full
+            bytes_ += size
+            if len(columns) > MAX_COLUMNS:
+                why = f"the fleet would have more than {MAX_COLUMNS} columns with its topics"
+            elif t == "moments.csv" and r > MAX_MOMENTS:
+                why = f"left out: the fleet would have more than {MAX_MOMENTS:,} moments with it (it has {n:,})"
+            elif size > most:
+                why = f"left out: the fleet's {t} would be over {most >> 20:,} MB with it (its topics have {len(head):,} columns)"
+            elif memory and t in IN_MEMORY and r * len(columns) * CELL + 3 * size > memory:
+                why = f"left out: the fleet's {t} would take more than {memory >> 20:,} MB of memory to open with it (its topics have {len(head):,} columns, it has {n:,} moments)"
+            if why:
+                break
+        if not why and bytes_ > all_most:
+            why = f"left out: there is no room on the server's disk for the fleet with it (over {all_most >> 20:,} MB)"
+        if why:
+            bad[k] = why
+        else:
+            have, last = new, k
+    return last
 
 
-def too_much(heads, rows, sizes, bad, most):
-    """Adds to `bad` the parts to leave out so that no table is over `most` bytes → the part that costs the most of those left."""
-    largest = None
-    for table in TABLES:
-        ks = [k for k, t in heads if t == table and k not in bad]
-        h, r, z = ({k: x[k, table] for k in ks} for x in (heads, rows, sizes))
-        if table == "moments.csv":
-            total = sum(r.values())
-            for k in sorted(ks, key=lambda k: (-r[k], k)):  # (the longest first)
-                if total <= MAX_MOMENTS:
-                    break
-                bad[k] = f"left out: the fleet would have more than {MAX_MOMENTS:,} moments with it (it has {r[k]:,})"
-                total -= r[k]
-            ks = [k for k in ks if k not in bad]
-        cost = costs(ks, h, r, z)[1]
-        ks.sort(key=lambda k: (cost[k], k))
-        fit, over = 0, len(ks) + 1  # (as many of the cheapest as fit: another part only ever adds, so halving finds where)
-        while over - fit > 1:
-            middle = (fit + over) // 2
-            fit, over = (middle, over) if costs(ks[:middle], h, r, z)[0] <= most else (fit, middle)
-        for k in ks[fit:]:
-            bad[k] = f"left out: the fleet's {table} would be over {most >> 20:,} MB with it (its topics have {len(h[k]):,} columns)"
-        if fit and table == "moments.csv":
-            largest = ks[fit - 1]
-    return largest
-
-
-def join_tables(parts, out, data, most=MAX_BYTES, about_to=lambda largest: None):
+def join_tables(parts, out, data, kept=(), most=MAX_BYTES, all_most=4 * MAX_BYTES, memory=0, about_to=lambda largest: None):
     """Each bag's tables → one of each: the columns are the bags' together, in first-seen order, empty where a bag has none
     (what mojoui.fleet does for a folder read whole), its paths relative to `data`. → {part's place: why it can't be in};
-    any: nothing was joined. about_to(the largest part): called before the writing starts."""
+    any: nothing was joined. about_to(the part to blame): called before the writing starts."""
     csv.field_size_limit(FIELD_MAX)
     heads, rows, sizes, bad = {}, {}, {}, {}
     for k, p in enumerate(parts):
@@ -85,14 +89,7 @@ def join_tables(parts, out, data, most=MAX_BYTES, about_to=lambda largest: None)
                 rows[k, table], sizes[k, table] = rows_of(p / table), (p / table).stat().st_size
         except (OSError, csv.Error) as e:
             bad[k] = f"its tables can't be read back ({e})"
-    for table in TABLES:
-        every = set()
-        for k in sorted((k for k in range(len(parts)) if k not in bad), key=lambda k: len(heads[k, table])):  # (the widest is the one left out)
-            if len(every | set(heads[k, table])) > MAX_COLUMNS:
-                bad[k] = f"the fleet would have more than {MAX_COLUMNS} columns with its topics"
-            else:
-                every.update(heads[k, table])
-    about_to(too_much(heads, rows, sizes, bad, most))
+    about_to(choose(heads, rows, sizes, set(kept), bad, most, all_most, memory))
     root = data.rstrip("/") + "/"
     for table in TABLES if not bad else ():
         columns = dict.fromkeys(c for k in range(len(parts)) for c in heads[k, table])
@@ -128,4 +125,4 @@ if __name__ == "__main__":
     def say(bad, largest):
         (here / "join.json").write_text(json.dumps({"bad": bad, "largest": largest}))
 
-    say(join_tables([Path(p) for p in asked["parts"]], here, asked["data"], asked["most"], lambda largest: say({}, largest)), None)
+    say(join_tables([Path(p) for p in asked["parts"]], here, asked["data"], asked["kept"], asked["most"], asked["all"], asked["memory"], lambda largest: say({}, largest)), None)

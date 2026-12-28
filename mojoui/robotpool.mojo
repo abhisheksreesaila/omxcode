@@ -14,6 +14,7 @@ from max.gpu.host import DeviceContext
 from omxcore.robot.index import QUERY_LIKE, DEVICE_GPU, DEVICE_CPU
 from mojoui.clock import now_ns
 from mojoui.hfcache import hf_snapshot
+from mojoui.tableroom import take_room, give_room
 
 comptime EPISODES_SQL = "SELECT dataset, episode, min(task) AS task, min(robot) AS robot, max(seconds) AS seconds FROM moments GROUP BY dataset, episode ORDER BY dataset, episode"
 
@@ -104,7 +105,11 @@ struct RobotPool(Movable):
 
     @staticmethod
     def open(path: String) raises -> RobotPool:
-        return RobotPool(MomentIndex.open(path))
+        var room = take_room(path)
+        try:
+            return RobotPool(MomentIndex.open(path))
+        finally:
+            give_room(room)
 
     def hours(self) -> Float64:
         return self.seconds / 3600.0

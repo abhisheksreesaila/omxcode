@@ -7,7 +7,8 @@
 #            then each topic's number fields as <topic>.<field> (empty where a run lacks that topic),
 #            (only while something is recorded: where nothing is for over GAP_S, 5 s, there are no moments from the last
 #            message to the next one, and a stop doesn't run across; a moment after a gap holds a topic's value from before
-#            it until that topic speaks again)
+#            it until that topic speaks again; "recorded" counts topics that aren't joined, a camera's too, by the file's
+#            own index: an .mcap written without message indexes says only each chunk's first and last time)
 #            then t_ns (the moment's exact time on the bag's log clock) and bag_file (the split file holding it, absolute)
 #   stops    one row per half-second a robot stood still (speed under 0.05 m/s): run, robot, t, stopped_for, moved_m,
 #            person_m, turn_rate, time_s — the rows a person labels to teach Learn (mojoui.learn) why robots stop,
@@ -354,7 +355,7 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
             d.tables.append(tb^)
     var step = 1_000_000_000 // HZ
     var recorded = List[Bool](length=length // step + 1, fill=False)  # the first moment at or after a message
-    _mark(recorded, bag.times(), bag.start_ns, bag.end_ns, step)
+    _mark(recorded, bag.times(GAP_S * 1_000_000_000), bag.start_ns, bag.end_ns, step)
     for i in range(len(d.tables)):
         _mark(recorded, d.tables[i].ints[d.tables[i].slot[0]], bag.start_ns, bag.end_ns, step)
     var gap_from = 0

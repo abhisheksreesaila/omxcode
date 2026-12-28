@@ -507,6 +507,15 @@ def raise_nofile() -> Int:
     return want if Int(rc) == 0 else have[0]
 
 
+def limit(which: Int, most: Int):
+    """This process's own limit (setrlimit; Linux's numbers: 0 processor seconds, 9 address space), soft and hard."""
+    var lim = List[UInt64](length=2, fill=UInt64(most))
+    var f = _sym("setrlimit")
+    if f != 0:
+        _ = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(which), Int(lim.unsafe_ptr()))
+    _ = len(lim)
+
+
 # the program itself ---------------------------------------------------------------------------------------------------
 
 def exe_path() -> String:

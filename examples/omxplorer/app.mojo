@@ -118,6 +118,7 @@ from mojoui.models import frame_models
 from mojoui.scriptpanel import ScriptPanel, SP_RUN, SP_EXPORT, SP_OPEN, SP_CLOSED
 from mojoui.script import is_script
 from mojoui.recipe import Recipe, RecipeJob, read_recipe, next_recipe_folder
+from mojoui.tableroom import server_tables
 from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, pace, stopped, Job, JOB_RUNNING, JOB_DONE
 from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
@@ -1032,7 +1033,7 @@ struct Main(App):
             bytes = file_size(path)
         except:
             pass
-        if bytes >= BIG_FILE:  # (read in a job: the window stays live, the island shows how far it is)
+        if bytes >= BIG_FILE or server_tables():  # (read in a job: the window stays live, the island shows how far it is)
             self.stop_opening()  # (a file still being read gives way to this one)
             self.opening = open_job(path)
             self.opening_path = path
@@ -5196,6 +5197,7 @@ struct Main(App):
                         print("JOB: landed open " + file_name(path) + " " + fixed(ms, 1) + " ms")
                     self.say(Activity.done(file_name(path), grouped(self.frame.rows()) + " rows ready · " + fixed(ms / 1000.0, 1) + " s"))
                 except e:
+                    self.message = String(e)
                     self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
                 self.version += 1
         var shown = self.video.progress(self.media)  # (mojoui.videocard: the card's percent follows; the island says it)

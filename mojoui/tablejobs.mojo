@@ -23,6 +23,7 @@ from std.time import sleep
 from mojoui.shared import environment, count_add, count_of
 from mojoui.clock import now_ns, trace_on
 from mojoui.charts import fixed, grouped
+from mojoui.tableroom import WAIT_S
 from mojoui.csvio import read_table, shared_import
 from mojoui.files import file_name, file_stem
 from mojoui.sheet import Sheet
@@ -118,7 +119,7 @@ struct TableFileJob(JobBody):
 
     def run(mut self, ctl: JobCtl) raises -> TableFile:
         var t0 = now_ns()
-        var imp = read_table(self.path, ctl)
+        var imp = read_table(self.path, ctl, wait_s=WAIT_S)
         if imp.streamed():
             raise Error("it's bigger than memory: open it as the sheet's own table instead")
         var sheet = Sheet(imp.table, False)
@@ -163,7 +164,7 @@ struct QueryJob(JobBody):
                     self.sheets.append(Sheet(sh.value().table, False))
                 else:
                     self.names.append(sn)
-                    self.sheets.append(Sheet(read_table(p, ctl).table, False))
+                    self.sheets.append(Sheet(read_table(p, ctl, wait_s=WAIT_S).table, False))
         var catalog = Catalog()
         for i in range(len(self.sheets)):
             add_sheet(catalog, self.names[i], self.sheets[i].frame)

@@ -88,29 +88,40 @@ def confine(read, write, system):
     _call("landlock", ctypes.c_long(_RESTRICT), ctypes.c_int(rules), ctypes.c_uint(0))
 
 
-# what the filter refuses (EPERM), by machine: (its audit number, [calls])
+# what the filter refuses (EPERM), by machine: its audit number, [calls], and two that are allowed on this process only
 _CALLS = {
-    "x86_64": (0xC000003E, [41, 53, 62, 90, 91, 92, 93, 94, 101, 132, 133, 188, 189, 190, 197, 198, 199, 200, 235, 259, 260, 261, 268, 280, 310, 311, 424, 425, 452, 463, 466]),
-    "aarch64": (0xC00000B7, [198, 199, 129, 33, 52, 53, 54, 55, 117, 88, 5, 6, 7, 14, 15, 16, 130, 270, 271, 424, 425, 452, 463, 466]),
-}  # socket, socketpair, kill, tkill, chmod…, chown…, utime…, mknod…, …xattr, ptrace, process_vm_…, pidfd_send_signal, io_uring_setup (it opens sockets too)
+    "x86_64": (0xC000003E, [41, 53, 62, 90, 91, 92, 93, 94, 101, 129, 132, 133, 188, 189, 190, 197, 198, 199, 200, 235, 259, 260, 261, 268, 280, 297, 310, 311, 424, 425, 452, 463, 466], 234, 302),
+    "aarch64": (0xC00000B7, [198, 199, 129, 33, 52, 53, 54, 55, 117, 88, 5, 6, 7, 14, 15, 16, 130, 138, 240, 270, 271, 424, 425, 452, 463, 466], 131, 261),
+}  # socket, socketpair, kill, tkill, rt_(tg)sigqueueinfo, chmod…, chown…, utime…, mknod…, …xattr, ptrace, process_vm_…, pidfd_send_signal, io_uring_setup (it opens sockets too); tgkill, prlimit64
+
+
+def has_filter():
+    return platform.machine() in _CALLS
 
 
 def filter_calls():
-    """The seccomp filter, for this and all it starts. False: a machine it has no list for."""
-    if platform.machine() not in _CALLS:
-        return False
-    audit, calls = _CALLS[platform.machine()]
-    refuse, allow = 0x00050000 | 1, 0x7FFF0000  # SECCOMP_RET_ERRNO | EPERM, SECCOMP_RET_ALLOW
-    ops = [(0x20, 0, 0, 4), (0x15, 1, 0, audit), (0x06, 0, 0, 0x80000000), (0x20, 0, 0, 0)]  # (another architecture's calls: ended)
-    ops += [(0x35, len(calls) + 1, 0, 0x40000000)]  # (x32's numbers: refused as well; each jump below lands on the last line)
-    ops += [(0x15, len(calls) - k, 0, call) for k, call in enumerate(calls)]
-    ops += [(0x06, 0, 0, allow), (0x06, 0, 0, refuse)]
-    code = b"".join(struct.pack("=HBBI", *op) for op in ops)
+    """The seccomp filter, for this and all it starts; nothing on a machine it has no list for (has_filter)."""
+    if not has_filter():
+        return
+    audit, calls, tgkill, prlimit = _CALLS[platform.machine()]
+    load, equal, over, end = 0x20, 0x15, 0x35, 0x06  # (BPF: load a word of seccomp_data, jump if equal, jump if at least, return)
+    lines = [(load, 4), (equal, audit, "known", "killed"), "known", (load, 0), (over, 0x40000000, "refused", None)]  # (x32's numbers: refused as well)
+    lines += [(equal, call, "refused", None) for call in calls]
+    lines += [(equal, tgkill, "own", None), (equal, prlimit, "self", "allowed"),
+              "own", (load, 16), (equal, os.getpid(), "allowed", "refused"),  # (abort() signals itself so; the pid stays through exec)
+              "self", (load, 16), (equal, 0, "allowed", "refused"),
+              "allowed", (end, 0x7FFF0000), "refused", (end, 0x00050000 | 1), "killed", (end, 0x80000000)]
+    at, ops = {}, []
+    for line in lines:
+        if isinstance(line, str):
+            at[line] = len(ops)
+        else:
+            ops.append(line)
+    code = b"".join(struct.pack("=HBBI", op[0], *((at[to] - k - 1 if to else 0) for to in (op[2:] or (None, None))), op[1]) for k, op in enumerate(ops))
     held = ctypes.create_string_buffer(code, len(code))
     program = ctypes.create_string_buffer(struct.pack("HxxxxxxP", len(ops), ctypes.addressof(held)))
     if _libc.prctl(22, ctypes.c_ulong(2), program, 0, 0) != 0:  # PR_SET_SECCOMP, SECCOMP_MODE_FILTER
         raise OSError(ctypes.get_errno(), "the system-call filter")
-    return True
 
 
 def memory():

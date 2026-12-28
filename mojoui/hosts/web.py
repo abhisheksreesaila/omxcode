@@ -2978,12 +2978,14 @@ def person_only(nodes):
 
 
 def for_agent(nodes):
-    """View.for_agent: a secret field's contents as dots, and nothing of what is inside a person-only view."""
+    """View.for_agent: a secret field's contents as dots, the clipboard empty, and nothing of what is inside a person-only view."""
     hidden = person_only(nodes)
     out = []
     for i, n in enumerate(nodes):
         if i in hidden and not n["name"].startswith("person-only"):
             n = {k: n[k] if k in ("kind", "children") else type(v)() for k, v in n.items()}
+        elif n["kind"] == CLIPBOARD:  # (a share's link, a copied cell: the person's)
+            n = {**n, "text": ""}
         elif n["kind"] == FIELD and n["style"] == 1:  # FIELD_SECRET
             n = {**n, "text": "•" * len(n["text"])}
         out.append(n)
@@ -3175,8 +3177,12 @@ def make_app(module_dir):
         return None, release, 0
 
     if SERVER:
-        # (one table's most, in every tab and on the share links: mojoui.csvio; a sixteenth of the memory, so a few people can)
-        os.environ.setdefault("OMX_TABLE_MAX_BYTES", str(max(64 << 20, min(1 << 30, bagjail.memory() // 16))))
+        # (what one table may take, in every tab and on the share links: mojoui.tableroom; an eighth of the memory, so a few people can)
+        os.environ.setdefault("OMX_TABLE_MEMORY", str(max(256 << 20, min(8 << 30, bagjail.memory() // 8))))
+        checker = os.environ.setdefault("MOJOUI_VALIDATE", str((Path(module_dir) / "validate").resolve()))
+        if not os.access(checker, os.X_OK):
+            raise SystemExit(f"omxplorer server: no table checker at {checker} (tables are measured by it before they are opened): "
+                             f"scripts/mxbuild.sh hosts/validate_main.mojo -o {checker}")
         state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
         share_state_dir = state_root.resolve() if os.environ.get("OMX_STATE_DIR") else (state_root / "omxplorer-server").resolve()
         inv_raw = os.environ.get("OMX_INVESTIGATIONS_DIR") or os.environ.get("OMX_DOCUMENTS")

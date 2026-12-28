@@ -139,7 +139,7 @@ def main():
         # 2. the clip put in the team's folder; the key comes from the keyring; published; the link copied
         (td / "held.mp4").rename(td / "team" / clip)
         out = desktop(td, "published", td / "desk", story + ask + [
-            "tap:Check", "waitfor:Publish=15000", "tap:Publish", "waitfor:Copy link=20000"], shots, base)
+            "tap:Check", "waitfor:Publish=15000", "tap:Publish", "waitfor:Copy link=20000"], shots, base, lambda: link_kept(td / "agent.sock"))
         link = re.search(re.escape(base) + r"/s/[\w-]+", out)
         assert link, "no link on the screen:\n" + out[-2500:]
         assert key not in out, "the key is in the app's output"
@@ -152,6 +152,16 @@ def main():
         os.killpg(server.pid, signal.SIGTERM)
         server.wait(15)
     print("S1 PUBLISH TESTS PASSED")
+
+
+def link_kept(path):
+    """The share's link is on the clipboard and in the person's dialog, and in neither for an agent."""
+    sys.path.insert(0, str(ROOT / "mojoui/hosts"))
+    import agent
+    view = agent.Link(path).call({"op": "view"})
+    clips = [n for n in view["nodes"] if n["kind"] == 33]  # (CLIPBOARD)
+    assert clips and clips[0]["value"] > 0, "nothing was put on the clipboard"
+    assert "/s/" not in json.dumps(view), "the share's link is in the agent's view"
 
 
 def agent_kept_out(path, dialog):

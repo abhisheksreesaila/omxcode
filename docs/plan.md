@@ -299,11 +299,15 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   (`copying`); joined columns in `read_fleet`'s order (`joined`). D-12056, D-12057. **Kept:** two versions of a fleet, so a tab whose fleet is two versions
   old and hasn't read a table yet has to open it again.
 - **Security audit, round 2, fixed (12-28):** a fleet has a size and moments only where something was recorded (D-12059, D-12060: `tests/test_bag_attacks.py
-  gaps fleet heavy many`), folders take turns and back off (`turns`, D-12061), a tab opens no table the server hasn't the memory for (`open`,
-  `tests/test_table_limit.mojo`, D-12062), `--watch` starts on a 2 GB machine (`small`, D-12065), no sockets, chmod or signals in the jail (`jail`, D-12066).
-  **Limits left:** the memory check is per table as it is opened, so many tabs opening large ones in the same second can still fill a small server
-  (MOJOUI_MAX_SESSIONS bounds them); Parquet files have no size limit there (they are read in parts); a bag's memory is looked at five times a second, so
-  one can hold more for that long; on a processor other than x86-64 and arm64 there is no system-call filter. Run the server as a user of its own, with
+  gaps fleet heavy many`), folders take turns and back off (`turns`, D-12061), a tab opens no table the server hasn't the memory for (`open`), `--watch` starts on a 2 GB machine (`small`, D-12065), no sockets, chmod or signals in the jail (`jail`, D-12066).
+- **Security audit, round 3, and Neon's notes, fixed (12-28):** every table, CSV, Parquet or `.omx`, is measured in a process of its own before a tab opens it,
+  loads in progress count together (`tests/test_bag_attacks.py tables open`, `tests/test_table_limit.mojo`, D-12067, D-12068); the join counts memory and
+  keeps the fleet's own bags first (`heavy newcomers`, D-12069); a folder's share of the disk (`disk`, D-12070); no signal by any call, no other process's
+  limits (`jail`); a warning at the start where there is no system-call filter; a chunk's own message times (`gaps`, D-12071).
+  **Limits left:** a file is measured, then read: one that whoever can write to the data folder swaps in between is read unmeasured (the next opening
+  measures it again); the share links' process counts its loads apart from the server's; what open tables go on holding is only seen in the free memory the
+  next one is held to; an `.omx` is measured on the page's own thread, for 20 s at most; a bag's memory is looked at five times a second, so one can
+  hold more for that long; on a processor other than x86-64 and arm64 there is no system-call filter (said as the server starts). Run the server as a user of its own, with
   nothing else in its home and no desktop session's bus: what the jail doesn't stop, that does.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
