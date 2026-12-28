@@ -2036,7 +2036,7 @@ SESSIONS_MADE = [0]
 class Session:
     """One browser tab: its Mojo app, the screen last sent, and a lock so its events run one at a time."""
 
-    def __init__(self, mod, shared=False):
+    def __init__(self, mod, shared=False, report_shared=False):
         self.mod = mod
         self.mojo_html = hasattr(mod, "render_root") and hasattr(mod, "render_patches") and hasattr(mod, "render_partial")
         with ENGINE_LOCK:  # (a new session computes on the shared GPU data)
@@ -2048,8 +2048,9 @@ class Session:
                 self._nodes = _json_loads(mod.view(self.handle))
                 self._nodes_stale = False
         SESSIONS_MADE[0] += 1
-        if shared and hasattr(mod, "init_shared"):  # (SHARED_LOCK is on by default wherever /dev/nvidia0 exists; an app with no shared data has no init_shared)
-            print(f"SHARED: {mod.init_shared()} load, {SESSIONS_MADE[0]} sessions", flush=True)
+        if report_shared and hasattr(mod, "init_shared"):  # (only an app that counted loads at start: `shared` is also on for SHARED_LOCK, wherever /dev/nvidia0 exists, and there init_shared would read omxplorer's starter folder again on every tab, outside the lock)
+            with ENGINE_LOCK:
+                print(f"SHARED: {mod.init_shared()} load, {SESSIONS_MADE[0]} sessions", flush=True)
         self.shape = 0  # bumps on every rebuild; node numbers only mean something within one shape
         self.images = {}  # node → version, for cache-busting image URLs
         self.focus = None  # field to focus after the next rebuild
@@ -4483,7 +4484,7 @@ def make_app(module_dir):
                     del making[addr]
 
             try:
-                s = Session(mod, shared=bool(loads) or SHARED_LOCK)
+                s = Session(mod, shared=bool(loads) or SHARED_LOCK, report_shared=bool(loads))
                 s.client = addr
                 s.share_id = share_id
                 s.expires_at = float(expires_at) if expires_at is not None else None
@@ -4560,7 +4561,7 @@ def make_app(module_dir):
                 if making[addr] <= 0:
                     del making[addr]
         try:
-            s = Session(mod, shared=bool(loads) or SHARED_LOCK)
+            s = Session(mod, shared=bool(loads) or SHARED_LOCK, report_shared=bool(loads))
             s.client = addr
             s.auth_id = req.scope.get("omx_auth_id", "") if SERVER else ""
             s.origin = page_origin(req.url.scheme, req.url.netloc, h)
