@@ -9,6 +9,7 @@ from std.testing import assert_equal, assert_true
 from omxcore import scan_parquet
 from mojoui.csvio import read_table
 from mojoui.clock import now_ns
+from mojoui.hfcache import hf_snapshot
 from mojoui.omxfile import open_omx, save_omx
 from mojoui.sheet import Sheet
 from mojoui.shared import cgroup_free, count_add, memory_free, ensure_shared
@@ -38,6 +39,21 @@ def opened(path: String) -> String:
 
 
 def main() raises:
+    # a dataset's name is somebody else's word: a folder is opened only inside the Hugging Face cache (audit round 5, 1)
+    makedirs("build/s2/limit/hub/datasets--a--b/snapshots/1", exist_ok=True)
+    makedirs("build/s2/limit/hub/datasets--a--b/refs", exist_ok=True)
+    makedirs("build/s2/limit/hub-not/a", exist_ok=True)
+    write("build/s2/limit/hub/datasets--a--b/refs/main", "1")
+    _ = setenv("HF_HUB_CACHE", "build/s2/limit/hub")
+    assert_true(hf_snapshot("a/b").endswith("datasets--a--b/snapshots/1"))
+    assert_true(hf_snapshot("build/s2/limit/hub/datasets--a--b/snapshots/1").endswith("hub/datasets--a--b/snapshots/1"))
+    for name in ["/etc", "build/s2/limit/hub-not/a", "build/s2/limit/hub/../hub-not/a", ".", "/"]:
+        var got = String("")
+        try:
+            got = hf_snapshot(name)
+        except e:
+            assert_true(String(e).find("isn't in the Hugging Face cache") > 0, String(e))
+        assert_equal(got, "")
     ensure_shared()
     makedirs("build/s2/limit", exist_ok=True)
     var path = String("build/s2/limit/limit.csv")
@@ -140,6 +156,11 @@ open(d + "asked", "w").close()
     _ = setenv("OMX_OPEN_MAX", String(10 << 20))
     assert_true(opened("build/s2/limit/big.omx").endswith("big.omx is over 10 MB, the largest file this server opens"), opened("build/s2/limit/big.omx"))
     _ = unsetenv("OMX_OPEN_MAX")
+    # a copy leaves the disk its room, a small one too: many small ones filled it (audit round 5, 3)
+    _ = setenv("OMX_DISK_LEAVES", String(1 << 60))
+    assert_equal(refused("build/s2/limit/fine.csv"), "there is no room on this server's disk to open fine.csv right now")
+    _ = unsetenv("OMX_DISK_LEAVES")
+    assert_equal(refused("build/s2/limit/fine.csv"), "")
     assert_equal(count_add(SLOT_ROOM, 0), 0)
     # what a process holds, whatever the size of the machine's memory pages (review round 3)
     var now = status_kb("VmRSS", Int(py=Python.import_module("os").getpid()))

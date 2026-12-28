@@ -3053,10 +3053,10 @@ def make_app(module_dir):
         raise SystemExit(f"mojoui web: MOJOUI_PUBLIC is 1 (the public copy) or 0, not {PUBLIC_SETTING!r}: set one")
     if SERVER_SETTING not in ("", "0", "1"):
         raise SystemExit(f"mojoui web: OMX_SERVER is 1 (server mode) or 0, not {SERVER_SETTING!r}: set one")
-    if PUBLIC:
+    if PUBLIC or SERVER:
         import shutil as _sh
-        if not _sh.which("prlimit"):  # (each upload is read in a process held by prlimit: without it, no limits at all)
-            raise SystemExit("mojoui web: the public copy reads visitors' files in a process held by prlimit (util-linux), "
+        if not _sh.which("prlimit"):  # (each upload, and each document shared, is read in a process held by prlimit: without it, no limits at all)
+            raise SystemExit(f"mojoui web: the {'public copy' if PUBLIC else 'server'} reads other people's files in a process held by prlimit (util-linux), "
                              "and there's none on PATH: install util-linux")
     if DEV and not debug_build(module_dir):  # (the dev server's endpoints never run on a release build, D-678)
         raise SystemExit(f"mojoui web: MOJOUI_DEV=1 needs a debug build ({module_dir} is a release build: "
@@ -3193,7 +3193,8 @@ def make_app(module_dir):
         import bagwatch
 
         # (what one table may take, in every tab and on the share links: mojoui.tableroom; an eighth of the memory, so a few people can)
-        os.environ.setdefault("OMX_TABLE_MEMORY", str(max(256 << 20, min(8 << 30, bagjail.memory() // 8))))
+        if not os.environ.get("OMX_TABLE_MEMORY"):  # (set to nothing: the limit still holds)
+            os.environ["OMX_TABLE_MEMORY"] = str(max(256 << 20, min(8 << 30, bagjail.memory() // 8)))
         checker = os.environ.setdefault("MOJOUI_VALIDATE", str((Path(module_dir) / "validate").resolve()))
         if not os.access(checker, os.X_OK):
             raise SystemExit(f"omxplorer server: no table checker at {checker} (tables are measured by it before they are opened): "

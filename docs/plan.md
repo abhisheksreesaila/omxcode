@@ -314,8 +314,10 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - **Security audit, round 4, fixed (12-28):** a server reads its own copy of each table (`tests/test_bag_attacks.py cut`, D-12076), measures an `.omx` with all it
   describes and opens it in a job (`described`, D-12077, D-12078), runs its checker in the jail (`checker`, D-12079); no signal by fcntl, no other process's
   scheduling (`jail`, D-12080); runs.csv in a fleet's memory (`runs`, D-12081). H2 (robot bags opened in the server) is fixed on the integration branch.
-  **Limits left:** the robot search's LeRobot datasets (the server's own download cache) are still read where they are; tables kept inside an `.omx` are made on the page's thread (16 MB of
+  **Limits left:** tables kept inside an `.omx` are made on the page's thread (16 MB of
   description at most); a document describing more than that opens on a desktop only.
+- **Security audit, round 5, fixed (12-28):** no robot search on a team's server, and a pool's dataset is opened from the Hugging Face cache only
+  (`tests/test_robot_away.py`, D-12082, D-12083); no server without prlimit (`tests/test_shares.py`, D-12084); a copy always leaves 1 GB free (`tests/test_table_limit.mojo`, D-12085).
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)

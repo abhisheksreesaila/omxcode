@@ -165,3 +165,4 @@ One line per rule that prevents a mistake that happened.
 - A mapped file that others can write is a crash they can cause: read a copy of your own, or don't map it (audit round 4 on S2, 2026-12-28).
 - A check must take the same path as what it checks: measure a file by opening it as the app does, everything it carries included (audit round 4 on S2, 2026-12-28).
 - When something starts to load later, a test that says "X is not on the page" passes on the empty page: wait for the content first (S2, 2026-12-28).
+- A feature that fails for another reason is not a feature that is closed: say no on purpose, with a test, before the accident is repaired (audit round 5 on S2, 2026-12-28).

@@ -14,8 +14,9 @@ from max.gpu.host import DeviceContext
 from omxcore.robot.index import QUERY_LIKE, DEVICE_GPU, DEVICE_CPU
 from mojoui.clock import now_ns
 from mojoui.hfcache import hf_snapshot
-from mojoui.tableroom import hold_table
+from mojoui.tableroom import server_tables
 
+comptime NOT_ON_A_SERVER = "Robot search isn't part of a team's server: open the pool in omxplorer on your own computer"
 comptime EPISODES_SQL = "SELECT dataset, episode, min(task) AS task, min(robot) AS robot, max(seconds) AS seconds FROM moments GROUP BY dataset, episode ORDER BY dataset, episode"
 
 
@@ -105,13 +106,10 @@ struct RobotPool(Movable):
 
     @staticmethod
     def open(path: String) raises -> RobotPool:
-        var held = hold_table(path)
-        try:
-            return RobotPool(MomentIndex.open(held.path))
-        except e:
-            raise Error(held.words(e))
-        finally:
-            held.let_go()
+        """Not where many people share the app: a pool names datasets, and they are read where they lie, unmeasured."""
+        if server_tables():
+            raise Error(NOT_ON_A_SERVER)
+        return RobotPool(MomentIndex.open(path))
 
     def hours(self) -> Float64:
         return self.seconds / 3600.0

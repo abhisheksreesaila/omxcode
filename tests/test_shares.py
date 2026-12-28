@@ -17,6 +17,7 @@ Proves:
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -236,6 +237,26 @@ def test_share_store_unit():
         time.sleep(0.95)
         assert store.lookup_token(exp_share["token"]) is None
         assert store.is_active(exp_share["id"]) is False
+    # Audit round 5, 2: without prlimit nothing holds the program that reads a stranger's document: it isn't read, and the
+    # server doesn't start.
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        write_format3_omx(td / "a.omx", source_ref="")
+        path = os.environ["PATH"]
+        assert shares.validate_omx_file(td / "a.omx")["ok"]
+        (td / "bin").mkdir()
+        (td / "bin/ldd").symlink_to(shutil.which("ldd"))
+        os.environ["PATH"] = str(td / "bin")
+        try:
+            said = shares.validate_omx_file(td / "a.omx")
+            assert not said["ok"] and "prlimit" in said["error"], said
+            r = subprocess.run([sys.executable, str(ROOT / "mojoui/hosts/web.py"), str(MOD_DIR), "0"], capture_output=True, text=True, timeout=30, env={
+                "PATH": str(td / "bin"), "HOME": str(td), "OMX_SERVER": "1", "OMX_ACCESS_KEY": "k" * 32, "OMX_STATE_DIR": str(td / "state"), "CUDA_VISIBLE_DEVICES": ""})
+            assert r.returncode not in (0, None) and "prlimit" in r.stderr + r.stdout, (r.returncode, (r.stdout + r.stderr)[-500:])
+        except subprocess.TimeoutExpired:
+            raise AssertionError("the server started without prlimit")
+        finally:
+            os.environ["PATH"] = path
     print("   PASS: ShareStore & validator unit tests")
 
 

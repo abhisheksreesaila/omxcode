@@ -38,7 +38,7 @@ comptime UI_S = 20  # … and on the UI thread
 comptime LEAST_KB = 64 << 10  # a measure isn't started with less
 comptime START_KB = 96 << 10  # what the measuring program holds before it reads anything
 comptime COPY_MAX = 32 << 30  # the largest file opened (OMX_OPEN_MAX: another number of bytes)
-comptime COPY_LEAVES = 1 << 30  # what a copy leaves free on the disk (a small file: 16 times its size)
+comptime COPY_LEAVES = 1 << 30  # what a copy leaves free on the disk, however small it is (OMX_DISK_LEAVES: another number of bytes)
 comptime META_MAX = 16 << 20  # the longest description a document may have (its styles, charts and inline tables)
 comptime BUSY = "This server hasn't the memory to open it right now: close another tab, or try again in a minute"
 
@@ -212,6 +212,8 @@ def _copy(mut held: Held, fd: Int, name: String, size: Int, job: JobCtl) raises:
     var most = Int(asked) if asked != "" else COPY_MAX
     if size > most:
         raise Error(name + " is over " + String(most >> 20) + " MB, the largest file this server opens")
+    var asked_leaves = environment("OMX_DISK_LEAVES")
+    var leaves = Int(asked_leaves) if asked_leaves != "" else COPY_LEAVES
     var where = environment("OMX_PRIVATE_DIR")
     held.folder = mkdtemp(prefix="open-", dir=Optional[String](where) if where != "" else Optional[String](None))
     held.path = held.folder + "/" + name
@@ -226,7 +228,7 @@ def _copy(mut held: Held, fd: Int, name: String, size: Int, job: JobCtl) raises:
         while why == "":
             if done % (64 << 20) == 0:
                 var free = libc.disk_free(held.folder)
-                if free >= 0 and free - max(size - done, 0) < min(COPY_LEAVES, 16 * size):
+                if free >= 0 and free - max(size - done, 0) < leaves:
                     why = "there is no room on this server's disk to open " + name + " right now"
                     break
                 try:

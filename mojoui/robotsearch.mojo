@@ -20,7 +20,8 @@ from mojoui.view import (View, Text, Button, Image, VStack, HStack, Spacer, Card
 from mojoui.overlays import Toast
 from mojoui.chip import Badge, BADGE_OK, BADGE_PLAIN
 from mojoui.clipgrid import ClipTile, ClipGrid, clip_message, clip_columns, CLIP_MSGS
-from mojoui.robotpool import RobotPool, PoolEpisode, Clips, Picture, Hit, Exported, export_picks, split_key, scale_rgba
+from mojoui.robotpool import RobotPool, PoolEpisode, Clips, Picture, Hit, Exported, export_picks, split_key, scale_rgba, NOT_ON_A_SERVER
+from mojoui.tableroom import server_tables
 from mojoui.clock import now_ns
 from mojoui.charts import grouped
 
@@ -316,6 +317,10 @@ struct RobotSearch(Movable):
             return
         self.path = path
         self.problem = ""
+        if server_tables():  # (every way in ends here: the picker, OMX_ROBOT_POOL, a share link's visitor)
+            self.problem = NOT_ON_A_SERVER
+            self.version += 1
+            return
         comptime if ROBOTS:
             if self.eng == 0:
                 var a = alloc(Layout[_Engine].single())
