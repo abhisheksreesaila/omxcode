@@ -1,7 +1,8 @@
 # omxplorer for robotics, round 1: no silent loss, exit ramps, a server that does the night's work
 
-Status: draft (built overnight 2026-12-28 on the owner's go-ahead, "pick a top three and implement"; side branch
-`omxplorer-robotics-r1`, not main: release freeze 2027-01-03. Owner approves or cuts in the morning.)
+Status: approved
+<!-- Approved 2026-12-28 by owner: "this should be part of the Jan 1st release for sure, there's no doubt and it has to make
+a robotics engineer download." Built overnight 12-28 on side branch `omxplorer-robotics-r1`; goes to main for the 01-01 release. -->
 
 ## Why
 - **In one sentence:** a robotics lead would try omxplorer on Monday's bags if it never drops data silently, hands

@@ -2048,7 +2048,7 @@ class Session:
                 self._nodes = _json_loads(mod.view(self.handle))
                 self._nodes_stale = False
         SESSIONS_MADE[0] += 1
-        if shared:
+        if shared and hasattr(mod, "init_shared"):  # (SHARED_LOCK is on by default wherever /dev/nvidia0 exists; an app with no shared data has no init_shared)
             print(f"SHARED: {mod.init_shared()} load, {SESSIONS_MADE[0]} sessions", flush=True)
         self.shape = 0  # bumps on every rebuild; node numbers only mean something within one shape
         self.images = {}  # node → version, for cache-busting image URLs
