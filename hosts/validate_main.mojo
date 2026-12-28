@@ -9,22 +9,18 @@
 from omxcore import scan_parquet
 from mojoui import libc
 from mojoui.csvio import read_table, read_parquet_file, streams
+from mojoui.procstat import status_kb
 from mojoui.shared import arguments, exit_with
 
 
-def status_kb(field: String) -> Int:
-    """A line of /proc/self/status in KB (VmRSS: memory now; VmHWM: the most so far); 0 where there's none."""
+def peak_restarts() -> Bool:
+    """VmHWM counts from now on (Linux); False: it can't."""
     try:
-        var text: String
-        with open("/proc/self/status", "r") as f:
-            text = f.read()
-        for line in text.split("\n"):
-            if line.startswith(field + ":"):
-                var rest = String(String(line[byte = field.byte_length() + 1 :]).strip())
-                return Int(String(rest.split(" ")[0]))
+        with open("/proc/self/clear_refs", "w") as f:
+            f.write("5")
+        return True
     except:
-        pass
-    return 0
+        return False
 
 
 def main():
@@ -44,6 +40,7 @@ def main():
             libc.limit(9, (Int(args[2]) << 10) + (8 << 30))
             var rows = 0
             var columns = 0
+            var took = -1
             var low = args[1].lower()
             if low.endswith(".omx") or low.endswith(".parquet"):
                 var scan = scan_parquet(args[1])
@@ -53,15 +50,25 @@ def main():
                     var every = List[Int]()
                     for c in range(columns):
                         every.append(c)
+                    # The file is mapped: its pages read so far count as held, though the system takes them back when it
+                    # needs to, so a big file would seem to need its own size. What each group took is counted without
+                    # those of the groups before it; where the peak can't start again, all of it is (too much, never too little).
+                    var base = status_kb("RssAnon")
+                    took = status_kb("VmHWM") - before
                     for g in range(scan.row_groups()):
+                        var paged = status_kb("RssFile")
+                        var again = base >= 0 and paged >= 0 and peak_restarts()
                         _ = scan.read_group(g, every)
+                        took = max(took, status_kb("VmHWM") - (paged + base if again else before))
                 else:
                     _ = read_parquet_file(args[1], whole=True)
             else:
                 var imp = read_table(args[1], whole=True)
                 rows = imp.rows
                 columns = len(imp.columns)
-            print(String(rows) + " rows, " + String(columns) + " columns, " + String(max(status_kb("VmHWM") - before, 0)) + " KB once read")
+            if took < 0:
+                took = status_kb("VmHWM") - before
+            print(String(rows) + " rows, " + String(columns) + " columns, " + String(max(took, 0)) + " KB once read")
         except e:
             print("not a table: " + String(e))
             print("0 rows, 0 columns, " + String(max(status_kb("VmHWM") - before, 0)) + " KB once read")

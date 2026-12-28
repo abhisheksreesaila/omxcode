@@ -50,8 +50,6 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # (the host's own modules, also when a test loads this file by path)
 import pairing
 import shares
-import bagjail
-import bagwatch
 import canvas_stream
 
 os.environ["MOJOUI_PY_HOSTED"] = "1"  # the app's Python work (mojoui.speech, voice) shares this interpreter's lock: speech.mojo, D-7246
@@ -3177,6 +3175,9 @@ def make_app(module_dir):
         return None, release, 0
 
     if SERVER:
+        import bagjail  # (a server's own: the public copy starts without them)
+        import bagwatch
+
         # (what one table may take, in every tab and on the share links: mojoui.tableroom; an eighth of the memory, so a few people can)
         os.environ.setdefault("OMX_TABLE_MEMORY", str(max(256 << 20, min(8 << 30, bagjail.memory() // 8))))
         checker = os.environ.setdefault("MOJOUI_VALIDATE", str((Path(module_dir) / "validate").resolve()))

@@ -261,7 +261,11 @@ class Watch:
         due = [b for b in changed if found[b][3]]
         there = {self.part(b).name for b in found if b not in due}
         if any(p not in there for p in self.last.get("in_fleet", {})) or self.last.get("limits", self.owner.limits) != self.owner.limits:
-            due += [b for b in found if old[b].get("left_out") and b not in due]  # (one of the fleet's went or changed: there may be room)
+            for b in [b for b in found if old[b].get("left_out") and b not in due]:  # (one of the fleet's went or changed: there may be room)
+                self.results[b] = old[b] = {**old[b], "fingerprint": ""}  # (to be read again, at a later look when this one's turn ends first)
+                _write_json(self.part(b) / "result.json", old[b])
+                if found[b][3]:
+                    due.append(b)
         kept = [b for b in found if b not in due and old[b]]  # (one still being copied over keeps its last read meanwhile)
         built = self.last.get("made_of", "") if self.current() else self.made_of({})  # (no fleet yet, or it was taken away: one of nothing)
         if not due and self.made_of({b: old[b] for b in kept}) == built and (not self.first or changed):
@@ -320,7 +324,7 @@ class Watch:
             results = {b: self.result(b) for b in names}
             fleet = self.in_fleet(results)
             report = self.reported(results, due, fleet, started)
-            if self.current() is not None and self.last.get("in_fleet") == fleet:  # (the same bags as before: the same fleet, a new report)
+            if self.current() is not None and self.last.get("in_fleet") == fleet and self.last.get("limits") == self.owner.limits:  # (the same bags under the same limits as before: the same fleet, a new report)
                 report["finished_at"], report["total_ms"] = _utc(), round((time.monotonic() - t0) * 1000)
                 _write_json(self.current() / "ingest_report.json", report)
                 break

@@ -309,6 +309,9 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   next one is held to; an `.omx` is measured on the page's own thread, for 20 s at most; a bag's memory is looked at five times a second, so one can
   hold more for that long; on a processor other than x86-64 and arm64 there is no system-call filter (said as the server starts). Run the server as a user of its own, with
   nothing else in its home and no desktop session's bus: what the jail doesn't stop, that does.
+- **Neon's review of round 3, fixed (12-28):** the public copy starts from only its image's files (`tests/test_image_files.py`, D-12072); a big `.omx` or Parquet read
+  a row group at a time opens under a small limit, one oversized group doesn't, and a file the measure couldn't read is refused with its reason
+  (`tests/test_table_limit.mojo`, D-12073, D-12074); a lowered limit makes the fleet anew and every bag left out is tried again (`tests/test_bag_attacks.py restart`, D-12075).
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)

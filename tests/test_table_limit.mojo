@@ -1,11 +1,16 @@
 # mojoui.tableroom on a server many people share (OMX_TABLE_MEMORY): a table is opened only when what it takes, measured by
 # a process of its own, fits what one table may have and what is free; loads in progress count together; nothing changes
 # where there's no limit. Needs hosts/validate_main.mojo built: MOJOUI_VALIDATE=build/omxplorer/web/validate
-from std.os import makedirs, setenv, unsetenv
+from std.os import getenv, makedirs, setenv, unsetenv
+from std.python import Python
 from std.testing import assert_equal, assert_true
+from omxcore import scan_parquet
 from mojoui.csvio import read_table
 from mojoui.clock import now_ns
+from mojoui.omxfile import open_omx, save_omx
+from mojoui.sheet import Sheet
 from mojoui.shared import cgroup_free, count_add, memory_free, ensure_shared
+from mojoui.procstat import status_kb
 from mojoui.tableroom import take_room, give_room, SLOT_ROOM
 
 
@@ -20,6 +25,14 @@ def refused(path: String) -> String:
 def write(path: String, text: String) raises:
     with open(path, "w") as f:
         f.write(text)
+
+
+def opened(path: String) -> String:
+    """A saved workbook opened: "streamed", "whole", or why not."""
+    try:
+        return "streamed" if open_omx(path, False).streamed() else "whole"
+    except e:
+        return String(e)
 
 
 def main() raises:
@@ -43,7 +56,7 @@ def main() raises:
     assert_equal(refused(path), "", "measured again when it changed")
     assert_equal(count_add(SLOT_ROOM, 0), 0, "room not given back")
     write("build/s2/limit/bad.parquet", "PAR1 nothing PAR1")
-    assert_true(refused("build/s2/limit/bad.parquet").find("as Parquet") > 0, refused("build/s2/limit/bad.parquet"))
+    assert_equal(refused("build/s2/limit/bad.parquet"), "bad.parquet can't be opened: the Parquet footer length is wrong (corrupt file)")
     assert_true(refused("build/s2/limit/none.csv") != "", "not there")
     assert_equal(count_add(SLOT_ROOM, 0), 0, "room not given back by one that failed")
     # what others' loads have taken isn't there
@@ -64,4 +77,54 @@ def main() raises:
     assert_equal(cgroup_free("build/s2/limit") >> 20, 509)
     write("build/s2/limit/memory.max", "max")
     assert_equal(cgroup_free("build/s2/limit"), -1)
+    var py = Python.import_module("builtins")
+    var env = Python.dict()
+    _ = py.exec("""
+import os, pyarrow as pa, pyarrow.parquet as pq, random
+d = "build/s2/limit/"
+r = random.Random(1)
+w = None
+for g in range(24):  # 24 row groups of 4 MB
+    t = pa.table({"n": pa.array(memoryview(r.randbytes(4 << 20)).cast("q").tolist(), pa.int64())})
+    w = w or pq.ParquetWriter(d + "big.parquet", t.schema, compression="none", use_dictionary=False)
+    w.write_table(t)
+w.close()
+w = None
+for g in range(24):  # the second group: 160 MB of values in 200 KB
+    t = pa.table({"n": pa.array([g] * 20_000_000, pa.int64()) if g == 1 else pa.array(memoryview(r.randbytes(4 << 20)).cast("q").tolist(), pa.int64())})
+    w = w or pq.ParquetWriter(d + "lump.parquet", t.schema, compression="none")
+    w.write_table(t, row_group_size=20_000_000)
+w.close()
+with open(d + "says_no", "w") as f:
+    f.write("#!/bin/sh\\necho x >> build/s2/limit/asked\\necho 'not a table: no room for 9 GB'\\necho '0 rows, 0 columns, 0 KB once read'\\nexit 1\\n")
+os.chmod(d + "says_no", 0o755)
+open(d + "asked", "w").close()
+""", env)
+    # a saved workbook is Parquet too: a big one is read a row group at a time, so its size alone refuses nothing (review round 3)
+    _ = setenv("OMX_STREAM_ROWS", "1000000")
+    _ = unsetenv("OMX_TABLE_MEMORY")
+    save_omx("build/s2/limit/big.omx", Sheet(scan_parquet("build/s2/limit/big.parquet")))
+    _ = setenv("OMX_TABLE_MEMORY", String(64 << 20))
+    assert_true(Int(py=py.len(py.open("build/s2/limit/big.omx", "rb").read())) > 80 << 20, "a file bigger than the limit")
+    assert_equal(opened("build/s2/limit/big.omx"), "streamed")
+    assert_equal(refused("build/s2/limit/big.parquet"), "")
+    assert_true(refused("build/s2/limit/lump.parquet").find("would take more than 64 MB of memory to open") > 0, "one group is too big: " + refused("build/s2/limit/lump.parquet"))
+    _ = unsetenv("OMX_STREAM_ROWS")
+    _ = py.exec("import shutil; shutil.copy('build/s2/limit/big.omx', 'build/s2/limit/whole.omx')", env)  # (big.omx is measured already)
+    assert_true(opened("build/s2/limit/whole.omx").find("would take more than 64 MB of memory to open") > 0, "read whole it doesn't fit: " + opened("build/s2/limit/whole.omx"))
+    # a file its measure couldn't read isn't read here either, and says why: "0 KB" is no measure (review round 3)
+    var validate = getenv("MOJOUI_VALIDATE")
+    _ = setenv("MOJOUI_VALIDATE", "build/s2/limit/says_no")
+    write("build/s2/limit/fine.csv", "a,b\n1,2\n")
+    for _ in range(2):
+        assert_equal(refused("build/s2/limit/fine.csv"), "fine.csv can't be opened: no room for 9 GB")
+    assert_equal(Int(py=py.len(py.open("build/s2/limit/asked").readlines())), 2, "nothing kept of a measure that failed")
+    _ = setenv("MOJOUI_VALIDATE", validate)
+    assert_equal(refused("build/s2/limit/fine.csv"), "", "and it opens once it can be measured")
+    assert_equal(count_add(SLOT_ROOM, 0), 0)
+    # what a process holds, whatever the size of the machine's memory pages (review round 3)
+    var held = status_kb("VmRSS", Int(py=Python.import_module("os").getpid()))
+    var pages = Int(py=py.int(py.open("/proc/self/statm").read().split()[1]) * Python.import_module("os").sysconf("SC_PAGE_SIZE") // 1024)
+    assert_true(abs(held - pages) < 8 << 10 and held > 1000, String(held) + " KB, " + String(pages) + " KB by its pages")
+    _ = py.exec("import os\nfor f in ('big.parquet', 'big.omx', 'whole.omx', 'lump.parquet'): os.remove('build/s2/limit/' + f)", env)
     print("table limit: ok")

@@ -9,8 +9,8 @@
 # process of its own (hosts/validate_main.mojo, MOJOUI_VALIDATE), ended when it holds more than one table may
 # (OMX_TABLE_MEMORY bytes) or than the server has free, and what that read took is kept aside for this one. The room
 # taken by loads in progress is one count for the whole process, so tabs opening at once add up. A file is measured once,
-# until its size, times or inode change. A caller on the UI thread doesn't wait for others' loads (wait_s 0), and its measure
-# has UI_S seconds: what may take longer belongs in a job.
+# until its size, times or inode change; one that couldn't be read there isn't read here. A caller on the UI thread doesn't
+# wait for others' loads (wait_s 0), and its measure has UI_S seconds: what may take longer belongs in a job.
 
 from omxcore import JobCtl
 from std.os import stat
@@ -19,6 +19,7 @@ from std.tempfile import TemporaryDirectory
 from std.time import sleep
 from mojoui.clock import now_ns
 from mojoui.process import Process, file_tail
+from mojoui.procstat import status_kb
 from mojoui.shared import environment, memory_free, get_shared, put_shared, count_add, keep, at
 
 comptime SLOT_ROOM = 300  # mojoui.shared slots: KB kept aside for loads in progress …
@@ -114,7 +115,9 @@ def take_room(path: String, job: JobCtl = JobCtl(), wait_s: Int = 0) raises -> I
         var mark = _mark(path)
         var kb = _measured(mark)
         if kb < 0:
-            if Int(stat(path).st_size) // 1024 > most and not path.lower().endswith(".parquet"):  # (text only grows)
+            var low = path.lower()
+            var parquet = low.endswith(".parquet") or low.endswith(".omx")  # (a big one is read a row group at a time)
+            if Int(stat(path).st_size) // 1024 > most and not parquet:  # (text only grows)
                 raise Error(too_big)
             var room = _take(most, min(most, LEAST_KB), job, wait_s)
             try:
@@ -153,9 +156,14 @@ def _measure(path: String, name: String, room: Int, job: JobCtl, seconds: Int) r
         said = file_tail(log)
     if over:
         return room + 1
-    if code != 0 and code != 1:
+    if code == 1:  # (not a table, or its read asked for more than the process may have: reading it here has no such limit)
+        var why = said.find("not a table: ")
+        var stop = said.rfind("\n0 rows, 0 columns, ")
+        if 0 <= why < stop:
+            raise Error(name + " can't be opened: " + String(said[byte = why + 13 : stop]).replace("`" + path + "`: ", "").replace(path, name))
+    if code != 0:
         raise Error(name + " couldn't be read: it's damaged, or it takes too long")
-    var end = said.rfind(" KB once read")  # (also printed when it isn't a table: the app's own read says why)
+    var end = said.rfind(" KB once read")
     if end < 0:
         raise Error(name + " couldn't be checked before opening it")
     var start = end
@@ -166,8 +174,6 @@ def _measure(path: String, name: String, room: Int, job: JobCtl, seconds: Int) r
 
 
 def _holds(pid: Int) -> Int:
-    try:
-        with open("/proc/" + String(pid) + "/statm", "r") as f:
-            return Int(f.read().split()[1]) * 4
-    except:
-        return 0
+    """The memory a process holds in KB, without the pages of files it mapped where the system tells them apart."""
+    var own = status_kb("RssAnon", pid)
+    return own if own >= 0 else status_kb("VmRSS", pid)

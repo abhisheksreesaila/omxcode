@@ -192,8 +192,8 @@ def test_turns(td):
     for _ in range(4):
         x.again = 0
         w.look(x)
+        waits.append(round(x.again - time.monotonic()))  # (before the other's look, which takes its own time)
         w.look(y)
-        waits.append(round(x.again - time.monotonic()))
     assert waits == [30, 300, 3600, 3600] and "it broke" in w.lines()[0]["problems"][0] and w.lines()[1]["ok"] == 1, (waits, w.lines())
     w.run, x.again = run, 0
     w.look(x)
@@ -509,7 +509,7 @@ def held(server):
     out = 0
     for p in pids:
         with contextlib.suppress(OSError):
-            out = max(out, int(Path(f"/proc/{p}/statm").read_text().split()[1]) * 4096 >> 20)
+            out = max(out, int(Path(f"/proc/{p}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") >> 20)
     return out
 
 
@@ -648,6 +648,36 @@ def test_disk(td):
     assert len(by) == 12 and lines[0]["ok"] == 1 and all("no room on the server's disk" in b["error"] for b in by.values() if b["status"] == "failed"), lines
     assert len(parts) == 1, "bags left out keep their tables"
     assert len(after) == 1 and after != first, (first, after)
+
+
+def test_restart(td):
+    """Review round 3: a server started again with less memory a table makes its fleet anew under it, and one of the fleet's
+    going gives every bag left out another try, however few are read in one turn."""
+    for k in range(6):
+        attack("hold", td / f"data/bags/h{k}.mcap", f"h{k}")
+    try:
+        os.environ["OMX_TABLE_MEMORY"] = str(8 << 30)
+        w, by = looked(td)
+        assert len(runs(w)) == 6, by
+        os.environ["OMX_TABLE_MEMORY"] = str(260 << 20)
+        w, by = looked(td)
+        x, there = w.watches["bags"], runs(w)
+        out = sorted(b for b, r in by.items() if r["status"] == "failed")
+        assert 0 < len(there) < 6 and len(out) == 6 - len(there) >= 3, ("made before the limit was lowered, and kept as it was", there)
+        assert x.report()["limits"][0] == 260 << 20
+        read, was, bagwatch.TURN_S = [], bagwatch.TURN_S, 0
+        reading = x.read
+        x.read = lambda bag, *a: (read.append(bag), reading(bag, *a))[1]
+        try:
+            (td / f"data/bags/{there[0]}.mcap").unlink()
+            for _ in range(len(out) + 2):
+                x.look()
+        finally:
+            bagwatch.TURN_S = was
+        assert sorted(read) == out, ("left out, and not tried again: each once", read, out)
+        assert len(runs(w)) == len(there) and there[0] not in runs(w), runs(w)
+    finally:
+        del os.environ["OMX_TABLE_MEMORY"]
 
 
 def test_newcomers(td):

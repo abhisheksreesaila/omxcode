@@ -160,3 +160,5 @@ One line per rule that prevents a mistake that happened.
 - A limit on each input isn't a limit on their sum: for anything joined, loaded or kept, cap the whole as well, and test it with many inputs that each pass (security audit round 2, 2026-12-28).
 - What a person agreed to is a content (a hash), not a path: the file at the path can be another one by the time it is sent (audit M5, 2026-12-28).
 - What a file takes in memory can't be told from its size, its cells or its header: read it once in a capped process and use what that took; a check that estimates is a check to get round (security audit round 3, 2026-12-28).
+- An image that copies files by name breaks at start when a module gains an import: start the program from only the image's files in a test (tests/test_image_files.py; Neon on S2, 2026-12-28).
+- A checker's failure is an answer ("no"), never a measurement of 0: refuse on every exit code but success (Neon on S2, 2026-12-28).
