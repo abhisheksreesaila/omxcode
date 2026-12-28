@@ -311,6 +311,8 @@ def _measure(path: String, room: Int, document: Bool, job: JobCtl, seconds: Int)
         raise Error("This server can't check files right now, so it opens none")
     if code == 137 or code == 255:  # (killed from outside, the kernel's when memory ran short, or lost: the machine's moment, not the file's)
         return (-1, " couldn't be checked right now: try again in a moment", False)
+    if code == 152:  # (SIGXCPU: its 300 s of processor time ran out; that's the file's size or shape, not a busy moment)
+        return (-1, " wasn't opened: checking it took over 300 seconds of processor time", True)
     if code != 0:
         return (-1, " couldn't be read: it's damaged", True)
     var end = said.rfind(" KB once read")
