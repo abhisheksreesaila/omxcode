@@ -122,6 +122,7 @@ from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, ta
 from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
 from mojoui.plugins import find_plugins
+from mojoui.publish import PublishPanel
 from mojoui.fleetjobs import FleetOpened, FleetCamera, fleet_job, camera_file
 from mojoui.robotsearch import RobotSearch, ROBOT_MSGS
 from mojoui.video import VideoSource
@@ -370,6 +371,8 @@ comptime REPORT_SOURCE = 8262
 comptime PREV_MARKED = 8263
 comptime TOGGLE_PLAY = 8264
 comptime QB_MSG = 8270  # + 0..47 (QueryBook: QB_MESSAGES = 48)
+comptime PUBLISH_OPEN = 8340  # File > Publish to server…: saves, then asks the server (desktop only)
+comptime PUBLISH_MSG = 8342  # mojoui.publish: PUBLISH_MESSAGES (8342–8349)
 comptime SIDECAR_W = 390
 comptime SIDECAR_BOTTOM_H = 260
 comptime ROBOT_MSG = 8000  # the Robot search page (mojoui.robotsearch: ROBOT_MSGS from here)
@@ -571,6 +574,7 @@ struct Main(App):
     var fleet_path: String
     var fleet_cams: List[FleetCamera]  # the fleet's cameras as videos; the story's hero run's open as cards once it's ready
     var fleet_hero: String
+    var pub: PublishPanel  # Publish to server… (mojoui.publish)
     var starter: Starter  # the starter the Start screen offers (OMX_STARTER; none: no folder)
     var story: StarterPanel  # mojoui.starterpanel: Start card, Story inspector, and the walkthrough
     var story_run: String  # the run the story's per-run question last answered for (its log card)
@@ -767,6 +771,7 @@ struct Main(App):
         self.fleet_path = ""
         self.fleet_cams = List[FleetCamera]()
         self.fleet_hero = ""
+        self.pub = PublishPanel(PUBLISH_MSG)
         self.starter = Starter()
         if environment("OMX_STARTER") != "":
             try:
@@ -5108,6 +5113,30 @@ struct Main(App):
                 return h[1].copy()
         return None
 
+    def can_publish(self) -> Bool:
+        """The desktop app only: in a browser the request would leave from the server, to wherever a visitor says."""
+        return not self.public and not self.has_allowed_paths and environment("MOJOUI_PY_HOSTED") == ""
+
+    def open_publish(mut self):
+        """File > Publish to server…: what's published is the file Save writes, so it saves first."""
+        if not self.can_publish():
+            return
+        var before = self.doc_path
+        self.doc_path = ""
+        self.update(Event(SAVE, "", 0))
+        if self.doc_path == "":  # (it couldn't save: the message says why)
+            self.doc_path = before
+            return
+        self.pub.begin(self.doc_path, file_stem(self.doc_path))
+        self.version += 1
+
+    def take_link(mut self):
+        if self.pub.copied != "":
+            self.clip_text = self.pub.copied
+            self.clip_version += 1
+            self.pub.copied = ""
+            self.message = "Share link copied"
+
     def let_go(mut self, cref: Int):
         var kept = List[Tuple[Int, SheetObject]]()
         for h in self.held:
@@ -5123,6 +5152,9 @@ struct Main(App):
         self.take_recipe()
         if self.fleet_job:
             self.poll_fleet()
+        if self.pub.poll():
+            self.take_link()
+            self.version += 1
         if self.robot.busy() or (self.screen == ROBOT_SCREEN and self.robot.playing()):  # (off its screen, a playing clip draws nothing)
             if self.robot.poll(now_ns(), self.robot_w()):
                 self.version += 1
@@ -6017,6 +6049,11 @@ struct Main(App):
             except e:
                 self.message = "Couldn't save: " + String(e)
             self.version += 1
+        elif m == PUBLISH_OPEN:
+            self.open_publish()
+        elif self.pub.event(event):
+            self.take_link()
+            self.version += 1
         elif m == INSERT_PIVOT and self.pivot_source() != "" and len(self.objects) < MAX_OBJECTS:
             self.insert_card_pivot(self.pivot_source())
         elif m == INSERT_CHART or m == INSERT_PIVOT:
@@ -6874,7 +6911,8 @@ struct Main(App):
         var menus: List[View] = [
             Menu("File", [Item("New blank sheet", BLANK, icon="grid", shortcut="Ctrl+N"), Item("Open…", BACK, icon="open", shortcut="Ctrl+O", disabled=not on_sheet),
                           Separator(), Item("Save", SAVE, icon="save", shortcut="Ctrl+S", disabled=not edits),
-                          Item("Export CSV", EXPORT_CSV, icon="download", disabled=not on_sheet), Separator(),
+                          Item("Export CSV", EXPORT_CSV, icon="download", disabled=not on_sheet),
+                          Item("Publish to server…", PUBLISH_OPEN, icon="upload", disabled=not edits or not self.can_publish()), Separator(),
                           Item("Settings…", SETTINGS, icon="gear", shortcut="Ctrl+,")]),
             Menu("Edit", [Item("Undo", UNDO, icon="undo", shortcut="Ctrl+Z", disabled=not on_sheet), Separator(),
                           Item("Copy", COPY, icon="copy", shortcut="Ctrl+C", disabled=not on_sheet or self.sheet_tab != 0), Separator(),  # (a streamed file's formats can be undone)
@@ -6923,7 +6961,7 @@ struct Main(App):
     def island_views(self) -> List[View]:
         """The status island at the bar's far end: the document, the GPU and what's happening, in one place (D-255)."""
         var t = now_ns()
-        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
+        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or self.pub.busy() or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
         var says = self.island.now.lead + (" · " + self.island.now.text if self.island.now.text != "" else String(""))
         var island: List[View] = [IslandView(ISLAND_CANVAS, self.island_v, ISLAND_TAP, ISLAND_FRAME if moving else NO_MSG).tooltip(says)]  # (the document, the GPU and what's happening, in one place: D-255)
         if self.starter.has_tour() and self.story.phase == STORY_READY and self.win_w >= 900:  # (always in sight: the way back to the story)
@@ -7028,6 +7066,8 @@ struct Main(App):
         if self.addm.open:  # (Add a model: paste, the line before any download, progress, the answer, run on all)
             out.append(Dialog("Add a model", VStack(self.addm.view(find_plugins(), self.frame.rows(), 0), spacing=12).fill().align(START),
                               on_close=ADD_MODEL_MSG + 7, width=640))
+        if self.pub.open:
+            out.append(self.pub.view())
         if self.settings_open:
             out.append(Dialog("Settings", VStack(
                 Text("Appearance", HEADLINE), Text("Liquid theme — Dark by default.", CAPTION),

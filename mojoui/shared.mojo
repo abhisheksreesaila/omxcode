@@ -144,7 +144,12 @@ def floored(x: Float64) -> Float64:
 
 def environment(name: String, default: String = "") -> String:
     """An environment variable (apps import this rather than std.os, so they stay platform-free)."""
-    return getenv(name, default)
+    var got = getenv(name, default)
+    # A buffer of its own: Mojo 1.1's getenv hands its default (and a "" constant) back as static text that says it ends in a
+    # NUL and doesn't, so an unset variable given to GTK showed the words next to it in memory (S1; tests/test_environment.mojo).
+    var out = String(capacity_bytes=got.byte_length() + 1)
+    out += got
+    return out^
 
 
 def arguments() -> List[String]:

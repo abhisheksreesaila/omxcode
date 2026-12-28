@@ -1,0 +1,159 @@
+"""File > Publish to server… on the desktop (mojoui.publish, robotics round 1 S1), end to end: the GTK app and an omxplorer
+Server as two programs with a copy of the same data each, a keyring of the test's own, and a browser opening the link.
+
+    pixi run python tests/test_publish.py [--starter DIR] [--shots DIR]    # prints "S1 PUBLISH TESTS PASSED"
+
+--starter: a robot starter folder (scripts/starter.py; read only, copied): the failed-shirt investigation. Needs
+build/omxplorer/linux and build/omxplorer/web, gnome-keyring-daemon, secret-tool and dbus-run-session.
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+APP = ROOT / "build/omxplorer/linux/omxplorer"
+
+
+def own_keyring():
+    """Runs this file again inside a session bus with a home of its own: the person's keyring is never spoken to."""
+    td = tempfile.mkdtemp(prefix="omx-publish-", dir=ROOT / "build")
+    try:
+        env = {k: v for k, v in os.environ.items() if k not in ("DBUS_SESSION_BUS_ADDRESS", "GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK")}
+        for name, sub in (("HOME", "home"), ("XDG_DATA_HOME", "home/data"), ("XDG_CONFIG_HOME", "home/config"),
+                          ("XDG_CACHE_HOME", "home/cache"), ("XDG_STATE_HOME", "home/state"), ("XDG_RUNTIME_DIR", "run")):
+            (Path(td) / sub).mkdir(parents=True, exist_ok=True)
+            env[name] = str(Path(td) / sub)
+        os.chmod(Path(td) / "run", 0o700)
+        env["PUBLISH_TEST_DIR"] = td
+        env.update(GTK_A11Y="none", GTK_USE_PORTAL="0")
+        env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
+        # (a bus that starts no service by itself: the desktop's portals would mount a folder in here, and only this keyring answers)
+        bus = Path(td) / "bus.conf"
+        bus.write_text('<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">'
+                       f'<busconfig><type>session</type><listen>unix:dir={td}/run</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" '
+                       'eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+        return subprocess.call(["dbus-run-session", f"--config-file={bus}", "--", sys.executable, __file__, *sys.argv[1:]], env=env)
+    finally:
+        for p in Path(td).rglob("*"):  # (the server keeps snapshots read-only)
+            if p.is_dir() and not p.is_symlink():
+                p.chmod(0o700)
+        shutil.rmtree(td)
+
+
+def start_server(td, data, key):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    log = open(td / "server.log", "w")
+    p = subprocess.Popen(["bash", str(ROOT / "scripts/omxplorer-server"), "--data", str(data), "--state", str(td / "state"), "--host", "127.0.0.1",
+                          "--port", str(port), "--cpu"], stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=dict(
+                              os.environ, OMX_ACCESS_KEY=key, OMX_CONFIG=str(td / "server-config"), MOJOUI_PYTHON=sys.executable))
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(300):
+        try:
+            urllib.request.urlopen(base + "/health", timeout=2).read()
+            return p, base
+        except OSError:
+            assert p.poll() is None, (td / "server.log").read_text()[-2000:]
+            time.sleep(0.2)
+    raise AssertionError("the server didn't start")
+
+
+def shares(base, key):
+    with urllib.request.urlopen(urllib.request.Request(base + "/api/shares", headers={"Authorization": "Bearer " + key}), timeout=10) as r:
+        return json.load(r)["shares"]
+
+
+def desktop(td, name, data, steps, shots, server=""):
+    env = dict(os.environ, OMX_DATA_DIR=str(data), OMX_STARTER=str(data), OMX_DOCUMENTS=str(td / "documents"), OMX_CONFIG=str(td / "config"),
+               OMX_PUBLISH_SERVER=server, MOJOUI_TEST=";".join([*steps, f"shot:{shots / name}.png"]), MOJOUI_SHOT=str(td / "last.png"), CUDA_VISIBLE_DEVICES="")
+    r = subprocess.run([str(APP)], env=env, capture_output=True, text=True, timeout=60)
+    out = r.stdout + r.stderr
+    (td / f"{name}.log").write_text(out)
+    assert r.returncode == 0 and "TEST: no " not in out, f"{name}: exit {r.returncode}\n" + "\n".join(
+        x for x in out.splitlines() if "TEST" in x or "WAITED" in x or "rror" in x)[-2500:]
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--starter", default=str(ROOT / "build/starter/robot-lean"))
+    ap.add_argument("--shots", default=str(ROOT / "build/s1/shots"))
+    args = ap.parse_args()
+    td, shots = Path(os.environ["PUBLISH_TEST_DIR"]), Path(args.shots)
+    shots.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["gnome-keyring-daemon", "--unlock", "--components=secrets", "--daemonize"], input=b"test", check=True, stdout=subprocess.DEVNULL)
+    import headless
+    headless.ensure()
+    shutil.copytree(args.starter, td / "desk")
+    shutil.copytree(args.starter, td / "team")
+    os.chmod(td / "team/clips", 0o755)
+    clip = "clips/F00118.mp4"
+    (td / "team" / clip).rename(td / "held.mp4")  # (the team's copy lacks the failed run's video, at first)
+    key = "team-" + secrets.token_urlsafe(24)
+    server, base = start_server(td, td / "team", key)
+    try:
+        story = ["waitfor:Explore on my own=30000", "tap:Explore on my own", "waitfor:sensor_log=10000", "pause:500"]
+        ask = ["menu:File>Publish to server…", "waitfor:Check=5000"]
+        # 1. nothing typed right: said in words, no Publish offered; then the right key: what the server has and hasn't
+        out = desktop(td, "missing", td / "desk", story + ask + [
+            "type:publish-server=" + base + "/", "tap:Check", "waitfor:Type the team key for " + base + "=8000",
+            "type:publish-key=not-the-key", "tap:Check", "waitfor:The server didn't take that key=8000",
+            "type:publish-key=" + key, "tap:Check", f"waitfor:Missing: {clip}=15000", "waitfor:Publish anyway=1000", "pause:400"], shots)
+        print("missing: ok |", *re.findall(r"WAITED: (Missing.*)", out))
+        assert shares(base, key) == [], "nothing is published before Publish"
+        assert key not in out.replace("publish-key=" + key, ""), "the key is in the app's output"
+        # 2. the clip put in the team's folder; the key comes from the keyring; published; the link copied
+        (td / "held.mp4").rename(td / "team" / clip)
+        out = desktop(td, "published", td / "desk", story + ask + [
+            "tap:Check", "waitfor:Publish=15000", "tap:Publish", "waitfor:Copy link=20000", "pause:400"], shots, base)
+        link = re.search(re.escape(base) + r"/s/[\w-]+", out)
+        assert link, "no link on the screen:\n" + out[-2500:]
+        assert key not in out, "the key is in the app's output"
+        assert len(shares(base, key)) == 1, shares(base, key)
+        for p in [*(td / "documents").rglob("*"), *(td / "config").rglob("*"), *(td / "home").rglob("*"), td / "server.log"]:
+            assert not p.is_file() or key.encode() not in p.read_bytes(), f"the key is in {p}"
+        print("published: ok | the key came from the keyring and is in no file")
+        look(link.group(0), shots)
+    finally:
+        os.killpg(server.pid, signal.SIGTERM)
+        server.wait(15)
+    print("S1 PUBLISH TESTS PASSED")
+
+
+def look(link, shots):
+    """The link in a browser with no sign-in: the investigation is there, its video plays from the team's folder."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        got = []
+        page.on("response", lambda r: got.append((r.status, r.headers.get("content-type", ""), r.url)))
+        page.goto(link, wait_until="domcontentloaded")
+        page.get_by_text("63,344").first.wait_for(timeout=30000)
+        page.wait_for_timeout(3000)
+        page.screenshot(path=str(shots / "link.png"))
+        body = page.inner_text("body")
+        b.close()
+    for word in ("sensor_log", "F00118"):
+        assert word in body, f"{word} isn't on the shared page:\n{body[:1500]}"
+    video = [g for g in got if g[1].startswith("video/") and g[0] in (200, 206)]
+    assert video, "the run's video didn't load: " + str([g for g in got if g[0] >= 400][:5])
+    print("link: ok | opens without a sign-in, the run's table, sensor log and video are there")
+
+
+if __name__ == "__main__":
+    sys.exit(main() if "PUBLISH_TEST_DIR" in os.environ else own_keyring())
