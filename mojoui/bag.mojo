@@ -6,7 +6,15 @@
 #   var imu = bag.table(bag.find("/chassis/imu"))             # BagTable: t_ns, header.stamp.sec, …, linear_acceleration.z
 #   imu.names, imu.rows, imu.float_at(c, r), imu.text_at(c, r)
 #   var tables = bag.tables(wanted)                           # several topics in one pass over the file
-#   bag.camera_frames(k, visitor)                             # a CompressedImage topic's JPEGs, for mojoui.avi (a video)
+#   camera_video(bag, k, path)                                # a CompressedImage topic's pictures as a video
+#   bag.topics[k].unread                                      # why a topic can't be decoded ("protobuf", …), "" when it can
+#   bag.files, bag.file_at(t_ns)                              # the split files read, and the one holding a time
+#
+# Splits. A rosbag2 folder recorded with --max-bag-size or --max-bag-duration holds several files; they read as one bag:
+# in metadata.yaml's relative_file_paths order, else (no metadata.yaml) by name with numbers in number order (x_2 before
+# x_10). metadata.yaml is the truth: a file it lists that isn't there fails the bag. Nothing outside the folder is read:
+# an entry with a "/" in it, or a link that leads out, fails the bag too. Every error names its file. Channels of the same topic, type, encoding and definition are one topic, in a file
+# or across them. A file metadata.yaml doesn't list is left out and said in bag.problems.
 #
 # Formats. MCAP (mcap.dev/spec): records are opcode + length + body; the summary at the end lists schemas, channels,
 # chunk indexes and counts, so a topic's chunks are read and the others skipped; a file without a summary is walked
@@ -16,8 +24,9 @@
 #
 # Messages. CDR (XCDR1, little or big endian: what ROS 2's middlewares write) is decoded from the ros2msg schema the
 # file carries (the message and every type it uses, "MSG: pkg/Type" sections), so a custom message reads like a
-# standard one. JSON messages (a jsonschema channel) read their object's keys. Protobuf channels are listed, not read
-# (the note says so). How a message becomes columns (the same rules docs/goals/68-check.py's reference applies):
+# standard one. JSON messages (a jsonschema channel) read their object's keys. What can't be decoded (protobuf, XCDR2,
+# wstring fields, an encoding not known here) is listed with its reason (BagTopic.unread; BagTable.note, which also says
+# what only a message shows, as XCDR2 does), and the bag's other topics still read. How a message becomes columns (the same rules docs/goals/68-check.py's reference applies):
 #   - a number or bool: a column (integers, bools INT; float32/64 FLOAT); a string: TEXT
 #   - a nested message: its fields, named with a dot (pose.position.x)
 #   - a fixed array: one column per item (covariance.0 … covariance.35)
@@ -588,8 +597,10 @@ struct _Cdr(Movable):
         if end - start < 4:
             raise Error("bag: a CDR message shorter than its header")
         var id = Int(b[start + 1]) | (Int(b[start]) << 8)
+        if id >= 6 and id <= 11:  # (CDR2, D_CDR2, PL_CDR2, each big and little endian)
+            raise Error("bag: xcdr2")
         if id != 0 and id != 1:
-            raise Error("bag: CDR encapsulation " + String(id) + " (XCDR2 or a parameter list) can't be read yet")
+            raise Error("bag: CDR encapsulation " + String(id) + " (a parameter list) can't be read yet")
         self.big = id == 0
         self.p = start + 4
         self.end = end
@@ -770,7 +781,8 @@ struct BagTopic(Copyable, Movable):
     var schema: String  # the definition the file carries
     var schema_encoding: String  # ros2msg, jsonschema, protobuf
     var count: Int
-    var id: Int  # the MCAP channel's / the sqlite topic's id
+    var id: Int  # the MCAP channel's / the sqlite topic's id in its (first) file
+    var unread: String  # why its messages can't be decoded ("protobuf", "wstring", "unknown encoding: …"), "" when they can
 
     def is_camera(self) -> Bool:
         return self.type == "sensor_msgs/msg/CompressedImage" or self.type == "sensor_msgs/CompressedImage"
@@ -788,12 +800,15 @@ trait BagVisitor:
         ...
 
 
-struct Bag(Movable):
-    var path: String  # the file read (.mcap or .db3)
+struct BagFile(Copyable, Movable):
+    """One file of a bag: an .mcap or a .db3, with its own channel ids and chunk index."""
+    var path: String
     var format: String  # "mcap" or "sqlite3"
-    var topics: List[BagTopic]
+    var topics: List[BagTopic]  # its channels as the file has them
+    var to: List[Int]  # its channel → the bag's topic
     var start_ns: Int
     var end_ns: Int
+    var bytes: Int
     var chunks: List[_Chunk]  # MCAP: from the chunk index (empty: walk the file)
     var data_end: Int  # MCAP: where the data section ends (the summary's start, or the file's end)
 
@@ -801,30 +816,269 @@ struct Bag(Movable):
         self.path = path
         self.format = format
         self.topics = List[BagTopic]()
+        self.to = List[Int]()
         self.start_ns = 0
         self.end_ns = 0
+        self.bytes = 0
         self.chunks = List[_Chunk]()
         self.data_end = 0
 
+    def messages(self) -> Int:
+        var n = 0
+        for t in self.topics:
+            n += t.count
+        return n
+
+
+def unread_reason(tp: BagTopic) -> String:
+    """Why a topic's messages can't be decoded, from what the file says of it ("" when they can)."""
+    if tp.encoding == "json":
+        return ""
+    if tp.encoding != "cdr":
+        return "protobuf" if tp.encoding == "protobuf" else "unknown encoding: " + tp.encoding
+    if tp.schema == "":
+        return "no message definition in the file (a rosbag2 before version 8)"
+    if tp.schema_encoding != "ros2msg":
+        return "unknown schema encoding: " + tp.schema_encoding
+    try:
+        var types = MsgTypes(tp.type, tp.schema)
+        if types.find(_canon(tp.type, "")) < 0:
+            return "its schema doesn't define " + tp.type
+    except e:
+        return _reason(String(e))
+    return ""
+
+
+def _reason(error: String) -> String:
+    """An error's words as a reason."""
+    if error.startswith("bag: wstring"):
+        return "wstring"
+    return String(error[byte=5:]) if error.startswith("bag: ") else error
+
+
+def _digits(s: String, at: Int) -> Int:
+    """How many digits s has from at."""
+    var b = s.as_bytes()
+    var n = 0
+    while at + n < len(b) and b[at + n] >= 48 and b[at + n] <= 57:
+        n += 1
+    return n
+
+
+def natural_less(a: String, b: String) -> Bool:
+    """a before b by name, runs of digits by their number: x_2 before x_10."""
+    var x = a.as_bytes()
+    var y = b.as_bytes()
+    var i = 0
+    var j = 0
+    while i < len(x) and j < len(y):
+        var m = _digits(a, i)
+        var n = _digits(b, j)
+        if m > 0 and n > 0:
+            while m > 1 and x[i] == 48:  # (leading zeros don't count)
+                i += 1
+                m -= 1
+            while n > 1 and y[j] == 48:
+                j += 1
+                n -= 1
+            if m != n:
+                return m < n
+            for k in range(m):
+                if x[i + k] != y[j + k]:
+                    return x[i + k] < y[j + k]
+            i += m
+            j += n
+        elif x[i] != y[j]:
+            return x[i] < y[j]
+        else:
+            i += 1
+            j += 1
+    if len(x) - i != len(y) - j:
+        return len(x) - i < len(y) - j
+    return a < b  # (x_01 and x_1: still one order)
+
+
+def _unquoted(s: String) -> String:
+    var t = String(s.strip())
+    if t.byte_length() >= 2 and ((t.startswith("'") and t.endswith("'")) or (t.startswith("\"") and t.endswith("\""))):
+        return String(t[byte = 1 : t.byte_length() - 1])
+    return t
+
+
+def metadata_files(text: String) -> List[String]:
+    """The entries of a rosbag2 metadata.yaml's relative_file_paths, as written, in its order (bag_splits judges them)."""
+    var out = List[String]()
+    var inside = False
+    var items = List[String]()
+    for raw in text.split("\n"):
+        var line = String(raw.strip())
+        if line.startswith("relative_file_paths:"):
+            inside = True
+            var rest = String(line[byte=20:].strip())
+            if rest.startswith("[") and rest.endswith("]"):  # (a flow list, on one line)
+                for w in rest[byte = 1 : rest.byte_length() - 1].split(","):
+                    items.append(String(w))
+                break
+        elif inside and line.startswith("- "):
+            items.append(String(line[byte=2:]))
+        elif inside and line != "" and not line.startswith("#"):
+            break
+    for item in items:
+        var name = _unquoted(item)
+        if name != "" and not (name in out):
+            out.append(name)
+    return out^
+
+
+def inside_folder(file: String, folder: String) -> Bool:
+    """file, its links followed, is in folder (its links followed too)."""
+    var root = libc.realpath(folder)
+    var real = libc.realpath(file)
+    return root != "" and real.startswith(root if root == "/" else root + "/")
+
+
+def _stay_inside(file: String, folder: String) raises:
+    if not inside_folder(file, folder):
+        raise Error(file + ": a link to a file outside the folder: not read")
+
+
+def bag_splits(folder: String, mut problems: List[String]) raises -> List[String]:
+    """A rosbag2 folder's files in reading order (the header's Splits); files it doesn't list go to problems."""
+    var here = List[String]()
+    var listed = False
+    for n in listdir(folder):
+        var s = String(n)
+        listed = listed or s == "metadata.yaml"
+        if s.endswith(".mcap") or s.endswith(".db3"):
+            here.append(s)
+    for i in range(1, len(here)):  # (insertion sort: a bag has tens of files)
+        var j = i
+        while j > 0 and natural_less(here[j], here[j - 1]):
+            here.swap_elements(j - 1, j)
+            j -= 1
+    var base = String(folder.rstrip("/"))
+    var names = List[String]()
+    var metadata = base + "/metadata.yaml"
+    if listed:
+        _stay_inside(metadata, folder)
+        names = metadata_files(open(metadata, "r").read())
+        if len(names) == 0:
+            raise Error(metadata + " lists no files (relative_file_paths)")
+        for n in names:
+            if "/" in n or n == "..":
+                raise Error(metadata + " lists " + n + ": a path, which can lead outside the folder: not read (a bag's files are named alone)")
+            if not exists(base + "/" + n):
+                raise Error(base + "/" + n + ": listed in metadata.yaml, not in the folder (a cut copy, or renamed files?)")
+            if n.endswith(".zstd"):
+                raise Error(base + "/" + n + ": compressed whole: not read yet (ros2 bag convert writes it plain)")
+            if not (n in here):
+                raise Error(base + "/" + n + ": listed in metadata.yaml, neither an .mcap nor a .db3")
+    else:
+        if len(here) == 0:
+            raise Error(folder + " holds no .mcap or .db3 file: not a ROS 2 bag")
+        for n in here:  # (of one storage)
+            if n.endswith(".mcap") == here[0].endswith(".mcap"):
+                names.append(n)
+    var out = List[String]()
+    for n in names:
+        _stay_inside(base + "/" + n, folder)
+        out.append(base + "/" + n)
+    for n in here:
+        if not (n in names):
+            problems.append(base + "/" + n + ": not read (not one of the bag's files" + (" in metadata.yaml)" if listed else ": another storage)"))
+    return out^
+
+
+def _in_file(path: String, e: String) -> Error:
+    """An error with the file it happened in, when it doesn't say."""
+    if path in e:
+        return Error(e)
+    return Error(path + ": " + (String(e[byte=5:]) if e.startswith("bag: ") else e))
+
+
+struct Bag(Movable):
+    var path: String  # what was opened (a folder, an .mcap or a .db3)
+    var format: String  # "mcap" or "sqlite3"
+    var files: List[BagFile]  # the files read, in order (one, or a rosbag2 folder's splits)
+    var topics: List[BagTopic]
+    var start_ns: Int
+    var end_ns: Int
+    var problems: List[String]  # files left out
+
+    def __init__(out self, path: String):
+        self.path = path
+        self.format = ""
+        self.files = List[BagFile]()
+        self.topics = List[BagTopic]()
+        self.start_ns = 0
+        self.end_ns = 0
+        self.problems = List[String]()
+
     @staticmethod
     def open(path: String) raises -> Bag:
-        """A rosbag2 folder (its first .mcap or .db3), an .mcap file or a .db3 file."""
-        var file = path
+        """A rosbag2 folder (all its splits), an .mcap file or a .db3 file."""
+        var bag = Bag(path)
+        var files = List[String]()
         if isdir(path):
-            var names = List[String]()
-            for n in listdir(path):
-                var s = String(n)
-                if s.endswith(".mcap") or s.endswith(".db3"):
-                    names.append(s)
-            sort(names)
-            if len(names) == 0:
-                raise Error(path + " holds no .mcap or .db3 file: not a ROS 2 bag")
-            file = String(path.rstrip("/")) + "/" + names[0]
-        if not exists(file):
-            raise Error(file + ": no such file")
-        if file.endswith(".db3"):
-            return _open_sqlite(file)
-        return _open_mcap(file)
+            files = bag_splits(path, bag.problems)
+        else:
+            files.append(path)
+        for file in files:
+            if not exists(file):
+                raise Error(file + ": no such file")
+            try:
+                bag._join(_open_sqlite(file) if file.endswith(".db3") else _open_mcap(file))
+            except e:
+                raise _in_file(file, String(e))
+        bag.format = bag.files[0].format
+        for i in range(len(bag.topics)):
+            bag.topics[i].unread = unread_reason(bag.topics[i])
+        return bag^
+
+    def _join(mut self, var f: BagFile) raises:
+        """One more file: its channels join the bag's topics, its times the bag's clock."""
+        f.bytes = Int(getsize(f.path))
+        if f.messages() > 0:  # (an empty last split has no times)
+            var first = True
+            for g in self.files:
+                first = first and g.messages() == 0
+            self.start_ns = f.start_ns if first else min(self.start_ns, f.start_ns)
+            self.end_ns = f.end_ns if first else max(self.end_ns, f.end_ns)
+        for i in range(len(f.topics)):
+            ref tp = f.topics[i]
+            var k = -1
+            for j in range(len(self.topics)):
+                ref have = self.topics[j]
+                if have.name == tp.name and have.type == tp.type and have.encoding == tp.encoding and have.schema_encoding == tp.schema_encoding and have.schema == tp.schema:
+                    k = j
+                    break
+            if k < 0:
+                k = len(self.topics)
+                self.topics.append(tp.copy())
+            else:
+                self.topics[k].count += tp.count
+            f.to.append(k)
+        self.files.append(f^)
+
+    def bytes(self) -> Int:
+        var n = 0
+        for f in self.files:
+            n += f.bytes
+        return n
+
+    def file_at(self, t_ns: Int) -> String:
+        """The file holding a time: the one whose messages span it (the later, where two do), else the last begun by then."""
+        var spans = -1
+        var before = -1
+        for i in range(len(self.files)):
+            ref f = self.files[i]
+            if f.messages() == 0 or f.start_ns > t_ns:
+                continue
+            if before < 0 or f.start_ns >= self.files[before].start_ns:
+                before = i
+            if f.end_ns >= t_ns and (spans < 0 or f.start_ns >= self.files[spans].start_ns):
+                spans = i
+        return self.files[max(spans if spans >= 0 else before, 0)].path
 
     def find(self, topic: String) -> Int:
         for i in range(len(self.topics)):
@@ -836,11 +1090,18 @@ struct Bag(Movable):
         return Float64(self.end_ns - self.start_ns) / 1e9
 
     def scan[V: BagVisitor](self, wanted: List[Bool], mut v: V) raises:
-        """Every message of the wanted topics (by index) to v, in the file's order."""
-        if self.format == "sqlite3":
-            _scan_sqlite(self, wanted, v)
-        else:
-            _scan_mcap(self, wanted, v)
+        """Every message of the wanted topics (by index) to v, file by file, in each file's order."""
+        for f in self.files:
+            var here = List[Bool]()  # (the file's own channels wanted)
+            for k in f.to:
+                here.append(wanted[k])
+            try:
+                if f.format == "sqlite3":
+                    _scan_sqlite(f, here, v)
+                else:
+                    _scan_mcap(f, here, v)
+            except e:
+                raise _in_file(f.path, String(e))
 
     def table(self, k: Int, limit: Int = -1) raises -> BagTable:
         var w = List[Int]()
@@ -861,7 +1122,7 @@ struct Bag(Movable):
             t.out[i].sort_by_time()
             if limit > 0 and t.out[i].rows > limit:
                 _cut(t.out[i], limit)
-        for i in range(len(t.out)):
+        while len(t.out) > 0:
             out.append(t.out.pop(0))
         return out^
 
@@ -906,19 +1167,17 @@ struct _Tables(BagVisitor, Movable):
             table.add("t_ns", BAG_INT)
             var ok = False
             var dec = _Decoder(MsgTypes("x/Empty", ""), 0, -1)
-            if tp.encoding == "cdr" and tp.schema_encoding == "ros2msg":
+            if tp.unread != "":
+                table.note = tp.unread
+            elif tp.encoding == "cdr":
                 var types = MsgTypes(tp.type, tp.schema)
                 var root = types.find(_canon(tp.type, ""))
-                if root < 0:
-                    raise Error("bag: " + tp.name + "'s schema doesn't define " + tp.type)
                 table.explode = _explode_field(types, root)
                 _plan(types, root, "", table, True)
                 dec = _Decoder(types^, root, table.explode)
                 ok = True
-            elif tp.encoding == "json":
-                ok = True  # (columns from the first message's keys)
             else:
-                table.note = tp.encoding + " messages aren't read yet (" + tp.type + ")"
+                ok = True  # (JSON: columns from the first message's keys)
             self.out.append(table^)
             self.decoders.append(dec^)
             self.decoders_ok.append(ok)
@@ -931,9 +1190,18 @@ struct _Tables(BagVisitor, Movable):
         if i < 0 or not self.decoders_ok[i]:
             return
         self.seen[i] += 1
-        if self.encodings[i] == "json":
-            self._json(i, log_time, b, start, end)
-            return
+        try:
+            if self.encodings[i] == "json":
+                self._json(i, log_time, b, start, end)
+            else:
+                self._cdr(i, log_time, b, start, end)
+        except e:
+            # (a topic with a message that doesn't decode isn't read, and says why: half a topic would look like a whole one)
+            self.decoders_ok[i] = False
+            self.out[i].note = _reason(String(e))
+            _cut(self.out[i], 0)
+
+    def _cdr(mut self, i: Int, log_time: Int, b: List[UInt8], start: Int, end: Int) raises:
         var n = self.out[i].columns()
         var row = _Row(n)
         row.i[0] = Int64(log_time)
@@ -1045,11 +1313,11 @@ def _is_magic(b: List[UInt8], p: Int) -> Bool:
     return len(b) >= p + 8 and b[p] == 0x89 and b[p + 1] == 0x4D and b[p + 2] == 0x43 and b[p + 3] == 0x41 and b[p + 4] == 0x50 and b[p + 5] == 0x30 and b[p + 6] == 0x0D and b[p + 7] == 0x0A
 
 
-def _open_mcap(path: String) raises -> Bag:
+def _open_mcap(path: String) raises -> BagFile:
     var size = Int(getsize(path))
     if size < 8 + 9 + 20 + 8 or not _is_magic(_read_at(path, 0, 8), 0):
         raise Error(path + " isn't an MCAP file (no magic at its start)")
-    var bag = Bag(path, "mcap")
+    var bag = BagFile(path, "mcap")
     var schemas_id = List[Int]()
     var schemas = List[List[String]]()  # name, encoding, text
     var tail = _read_at(path, size - 37, 37)
@@ -1173,7 +1441,7 @@ def _channel(b: List[UInt8], mut r: _Rec, mut channels: List[BagTopic], mut chan
     for c in channels:
         if c.id == id:
             return
-    channels.append(BagTopic(topic, "", enc, "", "", 0, id))
+    channels.append(BagTopic(topic, "", enc, "", "", 0, id, ""))
     chan_schema.append(schema)
 
 
@@ -1271,7 +1539,7 @@ def _walk_mcap(path: String, start: Int, end: Int, mut walk: _Walk) raises:
         p += 9 + n
 
 
-def _visit_records[V: BagVisitor](bag: Bag, b: List[UInt8], start: Int, end: Int, wanted: List[Bool], ids: List[Int], mut v: V) raises:
+def _visit_records[V: BagVisitor](bag: BagFile, b: List[UInt8], start: Int, end: Int, wanted: List[Bool], ids: List[Int], mut v: V) raises:
     var p = start
     while p + 9 <= end:
         var op = Int(b[p])
@@ -1287,11 +1555,11 @@ def _visit_records[V: BagVisitor](bag: Bag, b: List[UInt8], start: Int, end: Int
                     break
             if k >= 0 and wanted[k]:
                 var t = u64le(b, p + 9 + 6)
-                v.message(k, t, b, p + 9 + 22, p + 9 + n)
+                v.message(bag.to[k], t, b, p + 9 + 22, p + 9 + n)
         p += 9 + n
 
 
-def _scan_mcap[V: BagVisitor](bag: Bag, wanted: List[Bool], mut v: V) raises:
+def _scan_mcap[V: BagVisitor](bag: BagFile, wanted: List[Bool], mut v: V) raises:
     var ids = List[Int]()
     var want_ids = List[Int]()
     for i in range(len(bag.topics)):
@@ -1341,8 +1609,8 @@ def _scan_mcap[V: BagVisitor](bag: Bag, wanted: List[Bool], mut v: V) raises:
 # -------------------------------------------------------------------------------------------------------- sqlite3
 
 
-def _open_sqlite(path: String) raises -> Bag:
-    var bag = Bag(path, "sqlite3")
+def _open_sqlite(path: String) raises -> BagFile:
+    var bag = BagFile(path, "sqlite3")
     var db = Database(path, read_only=True)
     var tables = 0
     var kinds = db.prepare("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('topics', 'messages')")
@@ -1356,7 +1624,7 @@ def _open_sqlite(path: String) raises -> Bag:
         has_defs = True
     var q = db.prepare("SELECT t.id, t.name, t.type, t.serialization_format, (SELECT count(*) FROM messages m WHERE m.topic_id = t.id) FROM topics t ORDER BY t.id")
     while q.step():
-        bag.topics.append(BagTopic(q.text(1), q.text(2), q.text(3), "", "", q.int(4), q.int(0)))
+        bag.topics.append(BagTopic(q.text(1), q.text(2), q.text(3), "", "", q.int(4), q.int(0), ""))
     if has_defs:
         for i in range(len(bag.topics)):
             var d = db.prepare("SELECT encoding, encoded_message_definition FROM message_definitions WHERE topic_type = ?")
@@ -1371,7 +1639,7 @@ def _open_sqlite(path: String) raises -> Bag:
     return bag^
 
 
-def _scan_sqlite[V: BagVisitor](bag: Bag, wanted: List[Bool], mut v: V) raises:
+def _scan_sqlite[V: BagVisitor](bag: BagFile, wanted: List[Bool], mut v: V) raises:
     var db = Database(bag.path, read_only=True)
     for k in range(len(bag.topics)):
         if not wanted[k]:
@@ -1382,7 +1650,7 @@ def _scan_sqlite[V: BagVisitor](bag: Bag, wanted: List[Bool], mut v: V) raises:
         q.bind(1, bag.topics[k].id)
         while q.step():
             var data = q.blob(1)
-            v.message(k, q.int(0), data, 0, len(data))
+            v.message(bag.to[k], q.int(0), data, 0, len(data))
 
 
 # --------------------------------------------------------------------------------------------------------- cameras
