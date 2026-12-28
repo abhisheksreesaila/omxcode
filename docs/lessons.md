@@ -152,3 +152,5 @@ One line per rule that prevents a mistake that happened.
 - `.pixi` symlinked into a worktree: `pixi run -e <env>` sees a new path and relinks the shared env in place (R1 did it to bagcheck). In such a worktree call `.pixi/envs/<env>/bin/python` directly (2026-12-28).
 - Take `~/.cache/omx-build.lock` in one place: a wrapper that locks inside a script that locks waits for itself and stops every build on the machine; `lslocks` names the holder (R1, 2026-12-28).
 - A test's old program is deleted before its rebuild: after a failed or stopped build the old one still prints "ok" (R1, 2026-12-28).
+- An environment variable for a C call comes from `mojoui.shared.environment`, never `getenv` straight: Mojo 1.1's default has no NUL at its end, and GTK showed the memory after it (S1, 2026-12-28).
+- A GTK check's picture (MOJOUI_SHOT, `shot:`) leaves out dialogs and popovers on the test display, where they are windows of their own: grab the display (tests/test_publish.py) (S1, 2026-12-28).

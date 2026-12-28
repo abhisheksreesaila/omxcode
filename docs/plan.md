@@ -284,10 +284,21 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - **Known limits:** no camera videos on the server (D-12038); an investigation saved from a fleet keeps small tables
   inside the .omx, but its big `moments` table points at a version that is deleted after two newer ones; the drawer
   loads when it's opened, it doesn't refresh itself; Dockerfile.server builds the reader but the image wasn't built.
+- **Links (coordinator, 12-28):** a run folder, bag file or metadata.yaml under a watched folder that is a link is never read: it's
+  reported failed ("link outside the watched folder"; one that stays inside: "a link: not read"). `tests/test_bagwatch.py links`, `server`.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
-- **Status:** `todo`
+- **Status:** `done` (not reviewed yet)
 - **Goal:** "Publish to server…": server URL + team key (key in the system keyring via mojoui.secrets), the
   server's `/api/publish/check` result shown (matched / missing), then `/api/publish`, the link shown and copied.
 - **Checks:** against a local `omxplorer-server`: publish the failed-shirt investigation from the desktop, open
   the link in headless Chromium.
+- **Proof:** `tests/test_publish.py --starter …/robot-lean`: "S1 PUBLISH TESTS PASSED". The failed-shirt investigation (63,344
+  runs, F00118) from the GTK app to a local `omxplorer-server`: a wrong key refused in words, "Missing: clips/F00118.mp4" while the
+  server lacks it, nothing published by a check; then, with the key from a keyring of the test's own, published, the link copied
+  and opened in Chromium without a sign-in: the runs, the sensor log, the failed run's video. The key is in no file or output.
+  `tests/test_publish.mojo`: addresses, late, stale and failed answers. `docs/img/publish-{missing,link,shared}.png`.
+- **Found on the way:** an unset environment variable reached GTK as text without an end (`environment()`, tests/test_environment.mojo).
+- **Known limits:** http:// only on Linux (https needs Flare in the build); never run on a Mac; the .omx carries the desktop's
+  absolute paths to the server, as `scripts/omx-publish` always did; the link opens at row 1 with the Sidecar (the video) closed:
+  an .omx doesn't keep the selection.

@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -79,11 +80,22 @@ def shares(base, key):
 
 def desktop(td, name, data, steps, shots, server=""):
     env = dict(os.environ, OMX_DATA_DIR=str(data), OMX_STARTER=str(data), OMX_DOCUMENTS=str(td / "documents"), OMX_CONFIG=str(td / "config"),
-               OMX_PUBLISH_SERVER=server, MOJOUI_TEST=";".join([*steps, f"shot:{shots / name}.png"]), MOJOUI_SHOT=str(td / "last.png"), CUDA_VISIBLE_DEVICES="")
-    r = subprocess.run([str(APP)], env=env, capture_output=True, text=True, timeout=60)
-    out = r.stdout + r.stderr
+               OMX_PUBLISH_SERVER=server, MOJOUI_TEST=";".join([*steps, "pause:2000"]), MOJOUI_SHOT=str(td / "last.png"), CUDA_VISIBLE_DEVICES="")
+    p = subprocess.Popen([str(APP)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    ends = threading.Timer(60, p.kill)
+    ends.start()
+    last = "WAITED: " + [x for x in steps if x.startswith("waitfor:")][-1][8:].rsplit("=", 1)[0]
+    out = ""
+    for x in p.stdout:
+        out += x
+        if x.startswith(last):  # (the display itself: a dialog is a window of its own here, not in the app's picture)
+            time.sleep(0.8)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1440x900", "-i", os.environ["DISPLAY"],
+                            "-frames:v", "1", str(shots / f"{name}.png")], check=True)
+    ends.cancel()
+    code = p.wait()
     (td / f"{name}.log").write_text(out)
-    assert r.returncode == 0 and "TEST: no " not in out, f"{name}: exit {r.returncode}\n" + "\n".join(
+    assert code == 0 and "TEST: no " not in out, f"{name}: exit {code}\n" + "\n".join(
         x for x in out.splitlines() if "TEST" in x or "WAITED" in x or "rror" in x)[-2500:]
     return out
 
@@ -112,14 +124,14 @@ def main():
         out = desktop(td, "missing", td / "desk", story + ask + [
             "type:publish-server=" + base + "/", "tap:Check", "waitfor:Type the team key for " + base + "=8000",
             "type:publish-key=not-the-key", "tap:Check", "waitfor:The server didn't take that key=8000",
-            "type:publish-key=" + key, "tap:Check", f"waitfor:Missing: {clip}=15000", "waitfor:Publish anyway=1000", "pause:400"], shots)
+            "type:publish-key=" + key, "tap:Check", f"waitfor:Missing: {clip}=15000", "waitfor:Publish anyway=1000"], shots)
         print("missing: ok |", *re.findall(r"WAITED: (Missing.*)", out))
         assert shares(base, key) == [], "nothing is published before Publish"
         assert key not in out.replace("publish-key=" + key, ""), "the key is in the app's output"
         # 2. the clip put in the team's folder; the key comes from the keyring; published; the link copied
         (td / "held.mp4").rename(td / "team" / clip)
         out = desktop(td, "published", td / "desk", story + ask + [
-            "tap:Check", "waitfor:Publish=15000", "tap:Publish", "waitfor:Copy link=20000", "pause:400"], shots, base)
+            "tap:Check", "waitfor:Publish=15000", "tap:Publish", "waitfor:Copy link=20000"], shots, base)
         link = re.search(re.escape(base) + r"/s/[\w-]+", out)
         assert link, "no link on the screen:\n" + out[-2500:]
         assert key not in out, "the key is in the app's output"
@@ -144,15 +156,14 @@ def look(link, shots):
         page.on("response", lambda r: got.append((r.status, r.headers.get("content-type", ""), r.url)))
         page.goto(link, wait_until="domcontentloaded")
         page.get_by_text("63,344").first.wait_for(timeout=30000)
-        page.wait_for_timeout(3000)
+        page.get_by_role("button", name="sensor_log").first.wait_for(timeout=10000)
+        page.get_by_role("button", name="Show Sidecar").click()  # (where the video beside a run lives, here as on the desktop)
+        page.get_by_text("/ 0:16").first.wait_for(timeout=15000)  # (the player knows its length once the clip is decoded: drawn on a canvas, no <video>)
+        page.wait_for_timeout(500)
         page.screenshot(path=str(shots / "link.png"))
-        body = page.inner_text("body")
         b.close()
-    for word in ("sensor_log", "F00118"):
-        assert word in body, f"{word} isn't on the shared page:\n{body[:1500]}"
-    video = [g for g in got if g[1].startswith("video/") and g[0] in (200, 206)]
-    assert video, "the run's video didn't load: " + str([g for g in got if g[0] >= 400][:5])
-    print("link: ok | opens without a sign-in, the run's table, sensor log and video are there")
+    assert not [g for g in got if g[0] >= 500], [g for g in got if g[0] >= 500]
+    print("link: ok | opens without a sign-in; the 63,344 runs, the sensor log and the failed run's video are there")
 
 
 if __name__ == "__main__":
