@@ -1,12 +1,13 @@
-# mojoui.lerobotfleet: a LeRobot v3 dataset as a fleet, its episodes first (robotics round 2, L1). One row per episode, read from
-# meta/episodes/*.parquet and nothing else, and of those files only the columns named here (DROID's have 331): 95,658
-# episodes open in about a second, with no frame and no video read.
+# mojoui.lerobotfleet: a LeRobot dataset (v3, v2) as a fleet, its episodes first (robotics round 2, L1). One row per episode, read
+# from meta/episodes/*.parquet and nothing else, and of those files only the columns named here (DROID's have 331): 95,658
+# episodes open in about a second, with no frame and no video read. A v2 dataset's come from meta/episodes.jsonl (and
+# episodes_stats.jsonl, where it has a gripper or a success flag); its videos are a file an episode.
 #
 #   if is_lerobot(folder): …                    # meta/info.json says codebase_version
-#   var f = read_lerobot(folder, ctl)           # ctl: a JobCtl (progress: one step a file); raises for a v2 dataset, saying so
+#   var f = read_lerobot(folder, ctl)           # ctl: a JobCtl (progress: one step a file); raises for another version, saying so
 #   f.episodes                                  # the table, below
 #   f.write(lerobot_out(folder))                # episodes.parquet, skipped.csv, story.json: in the cache, never in the dataset
-#   episode_series(f.episodes' data_file, …)    # one episode's gripper over time: the first thing that reads data/
+#   episode_series(data_file, 812)              # one episode's gripper over time (a TimeSeries): the first thing that reads data/
 #
 # episodes: episode, task (the episode's `tasks`; else its flat `task`; else tasks.parquet by its lowest task_index), success
 #   (when a one-value feature of info.json is called …success…: true when any frame of the episode says so), length (frames),
@@ -28,13 +29,15 @@ from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, par
 from omxcore.robot.readers.lerobot import video_relpath
 from mojoui import libc
 from mojoui.charts import grouped
+from mojoui.clipcut import cache_home
 from mojoui.files import file_name
 from mojoui.hash import sha256_hex
 from mojoui.json import Json, json_string
 from mojoui.mediaspan import with_span
-from mojoui.shared import environment, make_dir
+from mojoui.shared import make_dir
 from mojoui.sheet import Sheet
 from mojoui.sqlname import quote_ident
+from mojoui.timeseries import TimeSeries
 
 comptime EPISODES_FILE = "episodes.parquet"  # the story's sheet: its table is called `episodes`
 comptime CLOCKS = ",timestamp,frame_index,episode_index,index,task_index,"  # what every LeRobot frame carries: not a loss
@@ -61,6 +64,7 @@ struct SkippedFeature(Copyable, Movable):
 
 struct LeRobotFleet(Movable):
     var folder: String  # absolute
+    var version: String  # v3.0
     var fps: Float64
     var robot: String
     var episodes: SharedTable
@@ -72,6 +76,7 @@ struct LeRobotFleet(Movable):
 
     def __init__(out self, folder: String):
         self.folder = folder
+        self.version = ""
         self.fps = 0.0
         self.robot = ""
         self.episodes = Table.empty().share()
@@ -103,7 +108,9 @@ struct LeRobotFleet(Movable):
     def questions(self) -> List[Tuple[String, String, String]]:
         """The story's questions (name, words, SQL): those this dataset's columns can answer."""
         var q = List[Tuple[String, String, String]]()
-        var clip = (", " + quote_ident(self.cameras[0])) if len(self.cameras) > 0 else String("")
+        var clip = String("")  # (every camera: a picked cell plays its own)
+        for c in self.cameras:
+            clip += ", " + quote_ident(c)
         var won = String("success = TRUE AND ") if self.success != "" else String("")
         var who = String("successes") if self.success != "" else String("episodes")
         if self.gripper != "":
@@ -126,7 +133,7 @@ struct LeRobotFleet(Movable):
         var s = String("{\n  \"title\": ") + json_string(self.name() + ": " + grouped(self.episodes.rows()) + " robot episodes") + ",\n"
         s += "  \"start\": \"Open the episodes\",\n"
         s += "  \"lead\": " + json_string("Every episode of " + self.folder + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task, how it ended, how long it took, how far the gripper moved. Pick a row to watch it.") + ",\n"
-        s += "  \"credit\": " + json_string("A LeRobot v3 dataset, read where it lies: meta/episodes only. Nothing is written into its folder.") + ",\n"
+        s += "  \"credit\": " + json_string("A LeRobot " + self.version + " dataset, read where it lies: its list of episodes only. Nothing is written into its folder.") + ",\n"
         s += "  \"license\": \"as the dataset's own (see its README)\",\n  \"source\": " + json_string(self.folder) + ",\n"
         s += "  \"sheet\": " + json_string(EPISODES_FILE) + ",\n  \"tables\": [],\n"
         s += "  \"links\": [" + (json_string("episodes." + self.cameras[0] + " = camera.file") if len(self.cameras) > 0 else String("")) + "],\n"
@@ -171,15 +178,12 @@ def is_lerobot(folder: String) -> Bool:
 
 
 def lerobot_out(folder: String) -> String:
-    """Where a dataset's fleet is written: this person's cache ($XDG_CACHE_HOME, else ~/.cache), under omxplorer/lerobot; one
+    """Where a dataset's fleet is written: this person's cache (mojoui.clipcut.cache_home), under lerobot; one
     folder a dataset (its name and a mark of where it lies). Safe to delete: it's made again at each open."""
     var real = libc.realpath(folder)
     if real == "":
         real = folder
-    var base = environment("XDG_CACHE_HOME")
-    if not base.startswith("/"):
-        base = environment("HOME", ".") + "/.cache"
-    return base + "/omxplorer/lerobot/" + file_name(real) + "-" + String(sha256_hex(real)[byte=:8])
+    return cache_home() + "/lerobot/" + file_name(real) + "-" + String(sha256_hex(real)[byte=:8])
 
 
 def _parquets(dir: String, mut out: List[String], depth: Int = 0):
@@ -325,6 +329,147 @@ def _placed(folder: String, template: String, key: String, chunk: Int, file: Int
     return p
 
 
+def _v3_names(template: String) -> String:
+    """A v2 path template in v3's words: the file's number is the episode's."""
+    return template.replace("{episode_chunk", "{chunk_index").replace("{episode_index", "{file_index")
+
+
+def _v2_columns(root: String, features: List[Feature]) -> List[String]:
+    """What a v2 dataset has of the columns v3 keeps in meta/episodes: a video a camera and an episode, and the statistics of each
+    feature when it writes them per episode (v2.1's episodes_stats.jsonl)."""
+    var out: List[String] = ["episode_index", "length", "tasks"]
+    var stats = isfile(root + "/meta/episodes_stats.jsonl")
+    for f in features:
+        if f.dtype == "video":
+            out.append("videos/" + f.name + "/from_timestamp")
+        elif stats:
+            for part in ["min", "max", "mean"]:
+                out.append("stats/" + f.name + "/" + part)
+    return out^
+
+
+def _first_number(j: Json, stats: Int, feature: String, part: String) -> Float64:
+    """stats[feature][part][0], a boolean as 0 or 1; NaN when it isn't there."""
+    var a = j.get(j.get(stats, feature), part) if stats >= 0 and feature != "" and j.get(stats, feature) >= 0 else -1
+    if a < 0 or j.size(a) == 0:
+        return Float64(0) / Float64(0)
+    var v = j.at(a, 0)
+    if j.size(v) > 0:
+        v = j.at(v, 0)
+    return j.real(v, 1.0 if j.flag(v) else 0.0)
+
+
+def _v2_part(root: String, chunk: Int, success: String, gripper: String, mut skipped: List[SkippedFeature], ctl: JobCtl) raises -> _Part:
+    """meta/episodes.jsonl (a line an episode), and of episodes_stats.jsonl only what the table shows, as one of v3's files."""
+    var p = _Part()
+    var e = p.plain.add_column("episode_index", MX_INT)
+    var n = p.plain.add_column("length", MX_INT)
+    var dc = p.plain.add_column("data/chunk_index", MX_INT)
+    var df = p.plain.add_column("data/file_index", MX_INT)
+    var task = p.tasks.add_column("tasks", MX_TEXT)
+    var row_of = Dict[Int, Int]()
+    var text = open(root + "/meta/episodes.jsonl", "r").read()
+    for line in text.splitlines():
+        if String(line).strip() == "":
+            continue
+        ctl.check()
+        var j = Json.parse(String(line))
+        var ep = j.number(j.get(0, "episode_index"), -1)
+        if ep < 0:
+            raise Error(root + "/meta/episodes.jsonl: a line has no episode_index")
+        if len(row_of) == 0:  # (what this dataset adds of its own)
+            for i in range(j.size(0)):
+                var key = j.key(0, i)
+                if key != "episode_index" and key != "tasks" and key != "length":
+                    skipped.append(SkippedFeature(key, "meta/episodes.jsonl", "the dataset's own field: read from v3 datasets only"))
+        row_of[ep] = p.plain.rows()
+        p.plain.append(e, Int64(ep))
+        p.plain.append(n, Int64(j.number(j.get(0, "length"), 0)))
+        p.plain.append(dc, Int64(ep // max(chunk, 1)))
+        p.plain.append(df, Int64(ep))
+        var tasks = j.get(0, "tasks")
+        var said = String("")
+        for i in range(j.size(tasks) if tasks >= 0 else 0):
+            said += ("|" if i > 0 else "") + j.text(j.at(tasks, i))
+        p.tasks.append_text(task, said)
+    p.plain.check()
+    p.tasks.check()
+    if success == "" and gripper == "":
+        return p^
+    var nan = Float64(0) / Float64(0)
+    var won = List[Float64](length=p.plain.rows(), fill=nan)
+    var low = List[Float64](length=p.plain.rows(), fill=nan)
+    var high = List[Float64](length=p.plain.rows(), fill=nan)
+    text = open(root + "/meta/episodes_stats.jsonl", "r").read()
+    for line in text.splitlines():
+        if String(line).strip() == "":
+            continue
+        ctl.check()
+        var j = Json.parse(String(line))
+        var at = row_of.get(j.number(j.get(0, "episode_index"), -1))
+        if at:
+            var s = j.get(0, "stats")
+            won[at.value()] = _first_number(j, s, success, "mean")
+            low[at.value()] = _first_number(j, s, gripper, "min")
+            high[at.value()] = _first_number(j, s, gripper, "max")
+    var c_won = p.stats.add_column("stats/" + success + "/mean", MX_FLOAT)
+    var c_low = p.stats.add_column("stats/" + gripper + "/min", MX_FLOAT)
+    var c_high = p.stats.add_column("stats/" + gripper + "/max", MX_FLOAT)
+    for r in range(p.plain.rows()):
+        _put_real(p.stats, c_won, won[r])
+        _put_real(p.stats, c_low, low[r])
+        _put_real(p.stats, c_high, high[r])
+    p.stats.check()
+    return p^
+
+
+def dataset_of(path: String) -> String:
+    """The LeRobot dataset a file of it lies in ("": it isn't in one)."""
+    var p = path
+    for _ in range(7):
+        var cut = p.rfind("/")
+        if cut <= 0:
+            return ""
+        var up = String(p[byte=:cut])
+        p = up
+        if is_lerobot(p):
+            return p
+    return ""
+
+
+def episode_series(data_file: String, episode: Int) raises -> TimeSeries:
+    """The gripper of one episode over its own time (from 0): what the robot measured, and what it was told, from the frames in
+    `data_file` (a data_file cell). Reads those columns of that one file. No columns when the dataset names no gripper."""
+    var root = dataset_of(data_file)
+    if root == "":
+        raise Error(file_name(data_file) + " isn't in a LeRobot dataset")
+    var j = Json.parse(open(root + "/meta/info.json", "r").read())
+    var names = gripper_features(_features(j))
+    if len(names) == 0:
+        return TimeSeries(List[Float64]())
+    var want: List[String] = ["episode_index", "timestamp"]
+    want.extend(names.copy())
+    var t = _read(data_file, _present(want, parquet_columns(data_file)))
+    var ep = t.column("episode_index")
+    var at = t.column("timestamp")
+    var rows = List[Int]()
+    var times = List[Float64]()
+    for r in range(t.rows()):
+        if not t.is_null(ep, r) and Int(t.get(ep, r)) == episode and not t.is_null(at, r):
+            rows.append(r)
+            times.append(_real(t, at, r))
+    var out = TimeSeries(times^)
+    for name in names:
+        var c = t.index(name)
+        if c < 0:
+            continue
+        var v = List[Float64](capacity=len(rows))
+        for r in rows:
+            v.append(_real(t, c, r))
+        out.add(String(name.removeprefix("observation.")), v^)
+    return out^
+
+
 def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
     """The dataset's episodes as a table (see the header). Reads meta/ only."""
     var root = libc.realpath(folder)
@@ -337,21 +482,31 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
     except e:
         raise Error(root + " isn't a LeRobot dataset: meta/info.json: " + String(e))
     var version = j.text(j.get(0, "codebase_version"))
-    if not (version == "v3" or version.startswith("v3.")):
-        raise Error(root + " is a LeRobot " + version + " dataset: only v3 opens here (LeRobot's own convert_dataset_v21_to_v30 makes one of it)")
+    var v2 = version == "v2" or version.startswith("v2.")
+    if not (v2 or version == "v3" or version.startswith("v3.")):
+        raise Error(root + " is a LeRobot " + version + " dataset: v2 and v3 open here")
+    out.version = version
     out.fps = j.real(j.get(0, "fps"))
     if not out.fps > 0.0:
         raise Error(root + "/meta/info.json has no frame rate (fps)")
     out.robot = j.text(j.get(0, "robot_type"))
     var data_path = j.text(j.get(0, "data_path"), "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet")
     var video_path = j.text(j.get(0, "video_path"))
+    if v2:  # (its files are named by chunk and episode: a chunk and a file, one episode each)
+        data_path = _v3_names(data_path)
+        video_path = _v3_names(video_path)
     var features = _features(j)
     var files = List[String]()
-    _parquets(root + "/meta/episodes", files)
-    if len(files) == 0:
-        raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds")
+    if v2:
+        files.append(root + "/meta/episodes.jsonl")
+        if not isfile(files[0]):
+            raise Error(root + " has no meta/episodes.jsonl: nothing says which episodes it holds")
+    else:
+        _parquets(root + "/meta/episodes", files)
+        if len(files) == 0:
+            raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds")
     ctl.add_total(len(files))
-    var have = parquet_columns(files[0])
+    var have = _v2_columns(root, features) if v2 else parquet_columns(files[0])
     if not ("episode_index" in have and "length" in have):
         raise Error(files[0] + " has no episode_index and length")
 
@@ -384,7 +539,10 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
             extras.append(name)
 
     var parts = List[_Part]()
-    for k in range(len(files)):
+    if v2:
+        parts.append(_v2_part(root, j.number(j.get(0, "chunks_size"), 1000), out.success, out.gripper, out.skipped, ctl))
+        ctl.advance(1)
+    for k in range(len(files) if not v2 else 0):
         ctl.check()
         if k > 0:
             have = parquet_columns(files[k])
@@ -460,6 +618,9 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
             by_index_read = True
         var at = List[Tuple[Int, Int, Int, Int]]()
         for cam in cams:
+            if v2:  # (the whole file is the episode's)
+                at.append((e_chunk, e_file, -1, -1))
+                continue
             var v = "videos/" + cam.key + "/"
             at.append((p.plain.index(v + "chunk_index"), p.plain.index(v + "file_index"), p.plain.index(v + "from_timestamp"), p.plain.index(v + "to_timestamp")))
         var x_at = List[Int]()
@@ -515,12 +676,12 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
             for i in range(len(cams)):
                 var start = _real(p.plain, at[i][2], r)
                 var end = _real(p.plain, at[i][3], r)
-                if at[i][0] < 0 or at[i][1] < 0 or p.plain.is_null(at[i][0], r) or p.plain.is_null(at[i][1], r) or not (end > start >= 0.0):
+                if at[i][0] < 0 or at[i][1] < 0 or p.plain.is_null(at[i][0], r) or p.plain.is_null(at[i][1], r) or not (v2 or end > start >= 0.0):
                     t.append_null(cams[i].column)
                     continue
                 var key = cams[i].key
                 var clip = _placed(root, video_path, key, Int(p.plain.get(at[i][0], r)), Int(p.plain.get(at[i][1], r)), cams[i].files)
-                t.append_text(cams[i].column, with_span(clip, start, end))
+                t.append_text(cams[i].column, clip if v2 else with_span(clip, start, end))
             if e_chunk < 0 or e_file < 0 or p.plain.is_null(e_chunk, r) or p.plain.is_null(e_file, r):
                 t.append_null(c_data)
             else:
