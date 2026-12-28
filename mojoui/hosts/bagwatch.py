@@ -8,7 +8,7 @@ CPU only, at most 6 cores, nice 10), one bag at a time; a crash there is that ba
 file names, sizes and times are those of the last read (by the same reader) is skipped, a failed one too: touch it to try again.
 
 Nothing is ever written under OMX_DATA_DIR. Everything goes to OMX_STATE_DIR/fleets:
-    <name>                  → .versions/<name>/<stamp>: runs.csv, moments.csv, stops.csv, story.json, ingest_report.json.
+    <name>                  → .versions/<name>/<stamp>: runs.csv, moments.csv, stops.csv, skipped.csv, story.json, ingest_report.json.
                               A link, swapped by one rename, so a reader sees a whole old fleet or a whole new one; the
                               version before stays for tabs that opened it.
     <name>.ingest.jsonl     every batch's report, a line each, only ever appended
@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 BAG_EXTS = (".mcap", ".db3")
-TABLES = ("runs.csv", "moments.csv", "stops.csv")
+TABLES = ("runs.csv", "moments.csv", "stops.csv", "skipped.csv")
 CORES = 6
 STABLE_S = 10.0  # nothing in a bag changed for this long: whole
 POLL_S = 5.0
@@ -59,7 +59,7 @@ def fleet_name(rel):
 
 
 def join_tables(parts, out):
-    """Each bag's runs/moments/stops.csv → one of each: the columns are the bags' together, in first-seen order, empty
+    """Each bag's tables → one of each: the columns are the bags' together, in first-seen order, empty
     where a bag has none (what mojoui.fleet does for a folder read whole)."""
     for table in TABLES:
         columns = {}
@@ -232,16 +232,19 @@ class Watch:
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
         t0 = time.monotonic()
-        said = {}
+        said, skipped = {}, []
         if not problem:
             problem = self.owner.run(["read", str(self.folder), os.path.join(self.folder, bag), str(tmp)])
             try:
                 said = json.loads((tmp / "bag.json").read_text())
             except (OSError, ValueError):
                 problem = problem or "the reader left no result"
+            if not problem:
+                with open(tmp / "skipped.csv", newline="", encoding="utf-8") as f:
+                    skipped = [{"topic": r["topic"], "type": r["type"], "encoding": r["encoding"], "reason": r["reason"],
+                                "messages": int(r["messages"])} for r in csv.DictReader(f)]
         error = self.owner.without_paths(said.get("error") or problem)
-        skipped = said.get("skipped_topics", [])
-        status = "failed" if error else ("partial" if skipped else "ok")
+        status = "failed" if problem else ("partial" if skipped or error else "ok")  # (read, with an error: a file of it left out)
         _write_json(tmp / "result.json", {
             "bag": bag, "status": status, "splits_read": said.get("splits_read", 0), "bytes": size,
             "duration_s": round(said.get("duration_s", 0), 3), "messages_read": said.get("messages_read", 0),
@@ -283,7 +286,10 @@ class Watch:
             if b.get("status") == "failed":
                 problems.append(f"{b['bag']}: {b['error']}")
             elif b.get("status") == "partial":
-                problems.append(f"{b['bag']}: not read: " + ", ".join(f"{t['topic']} ({t['reason']})" for t in b["skipped_topics"]))
+                if b["skipped_topics"]:
+                    problems.append(f"{b['bag']}: not read: " + ", ".join(f"{t['topic']} ({t['reason']})" for t in b["skipped_topics"]))
+                if b["error"]:
+                    problems.append(f"{b['bag']}: {b['error']}")
         return {
             "name": self.name, "ok": now.get("ok", 0), "partial": now.get("partial", 0), "failed": now.get("failed", 0),
             "finished_at": r.get("finished_at", ""), "reading": self.reading, "problems": problems[:20],

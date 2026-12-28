@@ -1,15 +1,19 @@
 # mojoui.fleet: a folder of ROS 2 bags as a fleet in one sheet (goal 68 M4). Every bag (mojoui.bag: a rosbag2 folder,
-# an .mcap or a .db3) is a run; the fleet is three tables and a story:
-#   runs     one row per run: run, robot, duration_s, distance_m, stops, stopped_s, topics, cameras, messages, start_s
+# an .mcap or a .db3) is a run; the fleet is four tables and a story:
+#   runs     one row per run: run, robot, duration_s, distance_m, stops, stopped_s, topics, cameras, messages, start_s,
+#            bag_dir (absolute), splits (files read), bytes, start_ns, end_ns, skipped_topics, skipped ("topic (reason); …")
 #   moments  every run at 10 Hz, every topic joined on time (each topic's last message at or before the moment):
 #            run, robot, time_s (the bag's clock), t (seconds into the run), speed, turn_rate, x, y, moved_m, person_m,
-#            then each topic's number fields as <topic>.<field> (empty where a run lacks that topic)
+#            then each topic's number fields as <topic>.<field> (empty where a run lacks that topic),
+#            then t_ns (the moment's exact time on the bag's log clock) and bag_file (the split file holding it, absolute)
 #   stops    one row per half-second a robot stood still (speed under 0.05 m/s): run, robot, t, stopped_for, moved_m,
-#            person_m, turn_rate, time_s — the rows a person labels to teach Learn (mojoui.learn) why robots stop
+#            person_m, turn_rate, time_s — the rows a person labels to teach Learn (mojoui.learn) why robots stop,
+#            then t_start_ns, t_end_ns (exact) and bag_file (where it starts)
+#   skipped  one row per topic that couldn't be decoded: run, topic, type, encoding, reason, messages (never silent)
 #   story.json  the starter (mojoui.starter) that opens them: the runs as the sheet, a few questions in SQL
 #
 #   var f = read_fleet("~/bags", ctl)            # ctl: a JobCtl (progress: one step a bag)
-#   f.write("~/bags/fleet")                     # runs.csv, moments.csv, stops.csv, story.json
+#   f.write("~/bags/fleet")                     # runs.csv, moments.csv, stops.csv, skipped.csv, story.json (nothing else, nowhere else)
 #   f.runs[k].cameras                           # its camera topics; camera_video(Bag.open(f.runs[k].path), …) makes each a video
 #
 # Where the numbers come from (in order, the first a run has): speed and turn_rate from nav_msgs/Odometry's twist, else
@@ -24,6 +28,7 @@ from std.os.path import isdir, exists
 from omxcore import Table, SharedTable, JobCtl, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
 from mojoui.bag import Bag, BagTable, BAG_INT, BAG_FLOAT, BAG_TEXT
 from mojoui.sheet import Sheet
+from mojoui import libc
 from mojoui.json import json_string
 
 comptime HZ = 10  # moments a second
@@ -31,10 +36,23 @@ comptime STILL = 0.05  # m/s: under this a robot stands still
 comptime STOP_ROWS = 5  # a stop row: this many moments (half a second) standing still
 
 
+@fieldwise_init
+struct SkippedTopic(Copyable, Movable):
+    """A topic of a run that couldn't be decoded, and why."""
+    var topic: String
+    var type: String
+    var encoding: String
+    var reason: String  # protobuf, xcdr2, wstring, unknown encoding: …
+    var messages: Int
+
+
 struct Run(Copyable, Movable):
     var name: String
     var robot: String
-    var path: String
+    var path: String  # absolute
+    var bag_dir: String  # the bag's folder (a loose file's: the folder it is in)
+    var splits: Int  # files read
+    var bytes: Int
     var start_ns: Int
     var end_ns: Int
     var distance: Float64
@@ -43,13 +61,16 @@ struct Run(Copyable, Movable):
     var topics: Int
     var cameras: List[String]
     var messages: Int
-    var note: String  # what wasn't read (protobuf topics…)
+    var skipped: List[SkippedTopic]
 
     def __init__(out self, name: String, path: String):
         self.name = name
         var cut = name.find("_")
         self.robot = String(name[byte=:cut]) if cut > 0 else name
         self.path = path
+        self.bag_dir = path if isdir(path) else String(path[byte = : max(path.rfind("/"), 0)])
+        self.splits = 0
+        self.bytes = 0
         self.start_ns = 0
         self.end_ns = 0
         self.distance = 0.0
@@ -58,7 +79,13 @@ struct Run(Copyable, Movable):
         self.topics = 0
         self.cameras = List[String]()
         self.messages = 0
-        self.note = ""
+        self.skipped = List[SkippedTopic]()
+
+    def skipped_text(self) -> String:
+        var out = String("")
+        for s in self.skipped:
+            out += ("; " if out != "" else "") + s.topic + " (" + s.reason + ")"
+        return out
 
 
 @fieldwise_init
@@ -93,7 +120,8 @@ struct Fleet(Movable):
     var runs_table: SharedTable
     var moments: SharedTable
     var stops: SharedTable
-    var problems: List[String]
+    var skipped: SharedTable
+    var problems: List[String]  # bags that didn't read, and files left out of one that did
 
     def __init__(out self, folder: String):
         self.folder = folder
@@ -101,15 +129,17 @@ struct Fleet(Movable):
         self.runs_table = Table.empty().share()
         self.moments = Table.empty().share()
         self.stops = Table.empty().share()
+        self.skipped = Table.empty().share()
         self.problems = List[String]()
 
     def write(self, dest: String, videos: List[String] = List[String](), firsts: List[Float64] = List[Float64]()) raises:
-        """runs.csv, moments.csv, stops.csv and story.json in dest (made if missing); videos: the hero run's cameras
+        """runs.csv, moments.csv, stops.csv, skipped.csv and story.json in dest (made if missing); videos: the hero run's cameras
         (paths relative to dest), each linked by time to the moments (firsts: its first picture's time_s)."""
         makedirs(dest, exist_ok=True)
         Sheet(self.runs_table, False).write_csv(dest + "/runs.csv")
         Sheet(self.moments, False).write_csv(dest + "/moments.csv")
         Sheet(self.stops, False).write_csv(dest + "/stops.csv")
+        Sheet(self.skipped, False).write_csv(dest + "/skipped.csv")
         with open(dest + "/story.json", "w") as f:
             f.write(self.story(videos, firsts))
 
@@ -156,9 +186,46 @@ struct Fleet(Movable):
         return s
 
 
+def _is_bag(path: String) -> Bool:
+    """path is one bag: an .mcap or .db3 file, or a rosbag2 folder (it has a metadata.yaml, or its files carry its name:
+    walk/walk_0.mcap; other loose files in a folder are a run each)."""
+    if not isdir(path):
+        return exists(path) and (path.endswith(".mcap") or path.endswith(".db3"))
+    var whole = String(path.rstrip("/"))
+    var first = String(whole[byte = whole.rfind("/") + 1 :]) + "_0."
+    var files = False
+    var metadata = False
+    var named = False
+    try:
+        for n in listdir(path):
+            var s = String(n)
+            files = files or s.endswith(".mcap") or s.endswith(".db3")
+            metadata = metadata or s == "metadata.yaml"
+            named = named or s == first + "mcap" or s == first + "db3"
+    except:
+        return False
+    return files and (metadata or named)
+
+
+def _absolute(path: String) -> String:
+    """path from the root (links kept as they're spelled), without a trailing slash."""
+    var p = String(path.rstrip("/"))
+    if p.startswith("/") or path.startswith("/"):
+        return p
+    while p.startswith("./"):
+        var rest = String(p[byte=2:])
+        p = rest^
+    var here = libc.realpath(".")
+    return here if p == "" or p == "." else here + "/" + p
+
+
 def bag_folders(folder: String) -> List[String]:
-    """The bags in folder: its subfolders holding an .mcap or .db3, and its own .mcap / .db3 files, by name."""
+    """The bags in folder: its subfolders holding an .mcap or .db3, and its own .mcap / .db3 files, by name. A bag
+    itself (its files' own folder, or one file) is the one bag."""
     var out = List[String]()
+    if _is_bag(folder):
+        out.append(folder)
+        return out^
     var names = List[String]()
     try:
         for n in listdir(folder):
@@ -187,6 +254,7 @@ struct _RunData(Movable):
     var tables: List[BagTable]
     var cols: List[_Col]
     var times: List[Int]  # the moments' clock (ns)
+    var files: List[String]  # the split file holding each moment
     var speed: List[Float64]
     var turn: List[Float64]
     var x: List[Float64]
@@ -199,6 +267,7 @@ struct _RunData(Movable):
         self.tables = List[BagTable]()
         self.cols = List[_Col]()
         self.times = List[Int]()
+        self.files = List[String]()
         self.speed = List[Float64]()
         self.turn = List[Float64]()
         self.x = List[Float64]()
@@ -223,7 +292,7 @@ def _asof(t: BagTable, c: Int, times: List[Int]) -> List[Float64]:
     return out^
 
 
-def _read_run(path: String) raises -> _RunData:
+def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     var whole = String(path.rstrip("/"))
     var base = String(whole[byte = whole.rfind("/") + 1 :])
     var name = base
@@ -236,25 +305,40 @@ def _read_run(path: String) raises -> _RunData:
     run.start_ns = bag.start_ns
     run.end_ns = bag.end_ns
     run.topics = len(bag.topics)
+    run.splits = len(bag.files)
+    run.bytes = bag.bytes()
+    problems.extend(bag.problems.copy())
     var want = List[Int]()
-    var notes = List[String]()
+    var names = List[String]()
     for k in range(len(bag.topics)):
-        run.messages += bag.topics[k].count
-        if bag.topics[k].is_camera():
-            run.cameras.append(bag.topics[k].name)
-        elif _is_joined(bag.topics[k].type, bag.topics[k].name):
-            if bag.topics[k].encoding == "cdr" or bag.topics[k].encoding == "json":
-                want.append(k)
+        ref tp = bag.topics[k]
+        run.messages += tp.count
+        if tp.is_camera() and not (tp.name in run.cameras):
+            run.cameras.append(tp.name)
+        var why = tp.unread
+        if why == "" and _is_joined(tp.type, tp.name):
+            if tp.name in names:  # (its columns are the first's: a definition that changed between splits, a second type)
+                why = "a second definition of the topic (" + tp.type + ")"
             else:
-                notes.append(bag.topics[k].name + " (" + bag.topics[k].encoding + ")")
-    if len(notes) > 0:
-        run.note = "not read: " + ", ".join(notes)
+                names.append(tp.name)
+                want.append(k)
+        if why != "":
+            run.skipped.append(SkippedTopic(tp.name, tp.type, tp.encoding, why, tp.count))
+    var tables = bag.tables(want)
+    for i in range(len(want)):  # (what only the messages show: XCDR2, a message that doesn't decode)
+        if tables[i].note != "":
+            ref tp = bag.topics[want[i]]
+            run.skipped.append(SkippedTopic(tp.name, tp.type, tp.encoding, tables[i].note, tp.count))
     var d = _RunData(run^)
-    d.tables = bag.tables(want)
+    for _ in range(len(tables)):
+        var tb = tables.pop(0)
+        if tb.note == "":
+            d.tables.append(tb^)
     var step = 1_000_000_000 // HZ
     var t = bag.start_ns
     while t <= bag.end_ns:
         d.times.append(t)
+        d.files.append(bag.file_at(t))
         t += step
     var n = len(d.times)
     # (the motion: Odometry, else a Twist command; the place: Odometry, else telemetry JSON, else an AMCL pose)
@@ -351,7 +435,7 @@ def _put(mut t: Table, c: Int, v: Float64, places: Int) raises:
 
 def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     """Every bag in folder, read and joined (see the header). A bag that doesn't read is skipped and said in problems."""
-    var paths = bag_folders(folder)
+    var paths = bag_folders(_absolute(folder))
     if len(paths) == 0:
         raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)")
     var f = read_bags(folder, paths, ctl)
@@ -368,7 +452,7 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
     var data = List[_RunData]()
     for p in paths:
         try:
-            data.append(_read_run(p))
+            data.append(_read_run(p, f.problems))
         except e:
             f.problems.append(p + ": " + String(e))
         ctl.advance(1)
@@ -390,6 +474,20 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
     var r_cams = rt.add_column("cameras", MX_INT)
     var r_msgs = rt.add_column("messages", MX_INT)
     var r_start = rt.add_column("start_s", MX_DECIMAL, 3)
+    var r_dir = rt.add_column("bag_dir", MX_TEXT)
+    var r_splits = rt.add_column("splits", MX_INT)
+    var r_bytes = rt.add_column("bytes", MX_INT)
+    var r_start_ns = rt.add_column("start_ns", MX_INT)
+    var r_end_ns = rt.add_column("end_ns", MX_INT)
+    var r_nskip = rt.add_column("skipped_topics", MX_INT)
+    var r_skip = rt.add_column("skipped", MX_TEXT)
+    var kt = Table.empty()
+    var k_run = kt.add_column("run", MX_TEXT)
+    var k_topic = kt.add_column("topic", MX_TEXT)
+    var k_type = kt.add_column("type", MX_TEXT)
+    var k_enc = kt.add_column("encoding", MX_TEXT)
+    var k_reason = kt.add_column("reason", MX_TEXT)
+    var k_msgs = kt.add_column("messages", MX_INT)
     for di in range(len(data)):
         ref d = data[di]
         rt.append_text(r_robot, d.run.robot)
@@ -402,7 +500,22 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
         rt.append(r_cams, Int64(len(d.run.cameras)))
         rt.append(r_msgs, Int64(d.run.messages))
         rt.append(r_start, _dec(Float64(d.run.start_ns) / 1e9, 3))
+        rt.append_text(r_dir, d.run.bag_dir)
+        rt.append(r_splits, Int64(d.run.splits))
+        rt.append(r_bytes, Int64(d.run.bytes))
+        rt.append(r_start_ns, Int64(d.run.start_ns))
+        rt.append(r_end_ns, Int64(d.run.end_ns))
+        rt.append(r_nskip, Int64(len(d.run.skipped)))
+        rt.append_text(r_skip, d.run.skipped_text())
+        for s in d.run.skipped:
+            kt.append_text(k_run, d.run.name)
+            kt.append_text(k_topic, s.topic)
+            kt.append_text(k_type, s.type)
+            kt.append_text(k_enc, s.encoding)
+            kt.append_text(k_reason, s.reason)
+            kt.append(k_msgs, Int64(s.messages))
     rt.check()
+    kt.check()
     # moments
     var mt = Table.empty()
     var m_run = mt.add_column("run", MX_TEXT)
@@ -418,6 +531,8 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
     var m_cols = List[Int]()
     for n in names:
         m_cols.append(mt.add_column(n, MX_DECIMAL, 4))
+    var m_ns = mt.add_column("t_ns", MX_INT)
+    var m_file = mt.add_column("bag_file", MX_TEXT)
     # stops
     var st = Table.empty()
     var s_run = st.add_column("run", MX_TEXT)
@@ -428,6 +543,9 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
     var s_person = st.add_column("person_m", MX_DECIMAL, 2)
     var s_turn = st.add_column("turn_rate", MX_DECIMAL, 3)
     var s_time = st.add_column("time_s", MX_DECIMAL, 3)
+    var s_start_ns = st.add_column("t_start_ns", MX_INT)
+    var s_end_ns = st.add_column("t_end_ns", MX_INT)
+    var s_file = st.add_column("bag_file", MX_TEXT)
     for di in range(len(data)):
         ref d = data[di]
         var n = len(d.times)
@@ -457,6 +575,8 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
                     mt.append_null(m_cols[k])
                 else:
                     _put(mt, m_cols[k], vals[where[k]][j], 4)
+            mt.append(m_ns, Int64(d.times[j]))
+            mt.append_text(m_file, d.files[j])
             if not isnan(d.speed[j]) and d.speed[j] < STILL:
                 still += 1
                 if still % STOP_ROWS == 0:  # (a half-second of standing still: a stop row, at its first moment)
@@ -475,6 +595,9 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
                     _put(st, s_person, near, 2)
                     st.append(s_turn, _dec(turn / Float64(STOP_ROWS), 3))
                     st.append(s_time, _dec(Float64(d.times[j0]) / 1e9, 3))
+                    st.append(s_start_ns, Int64(d.times[j0]))
+                    st.append(s_end_ns, Int64(min(d.times[j] + 1_000_000_000 // HZ, d.run.end_ns)))
+                    st.append_text(s_file, d.files[j0])
             else:
                 still = 0
         f.runs.append(d.run.copy())
@@ -483,4 +606,5 @@ def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raise
     f.runs_table = rt^.share()
     f.moments = mt^.share()
     f.stops = st^.share()
+    f.skipped = kt^.share()
     return f^

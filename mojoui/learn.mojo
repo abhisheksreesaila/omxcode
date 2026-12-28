@@ -58,7 +58,7 @@ def _skipped(name: String, label: String) -> Bool:
         return True
     if n == "t" or n == "t_ns" or n.endswith("_ns") or n == "time" or n == "timestamp" or n == "id" or n.endswith("_id"):
         return True
-    return n == "frame" or n == "row" or n == "episode" or n == "run" or n == "item"
+    return n == "frame" or n == "row" or n == "episode" or n == "run" or n == "item" or n == "bag_file"
 
 
 def features_of(sheet: Sheet, label: String) -> Features:

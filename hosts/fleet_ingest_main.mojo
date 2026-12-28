@@ -2,10 +2,11 @@
 # bag that crashes the reader ends only this process. mojoui/hosts/bagwatch.py runs it for each new or changed bag under
 # a watched folder. It writes only into OUT; the bags are only read. CPU only.
 #   scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
-#   fleet_ingest read FOLDER BAG OUT    # BAG (one of FOLDER's) → OUT/runs.csv, moments.csv, stops.csv, story.json, bag.json
+#   fleet_ingest read FOLDER BAG OUT    # BAG (one of FOLDER's) → OUT/runs.csv, moments.csv, stops.csv, skipped.csv, story.json, bag.json
 #   fleet_ingest story FOLDER OUT       # OUT/story.json for the runs in OUT/runs.csv (many bags' tables put together)
 #   fleet_ingest whole FOLDER OUT       # every bag of FOLDER in one read (what the parts put together must equal: the test)
-# bag.json: {"splits_read", "bytes", "duration_s", "messages_read", "cameras", "skipped_topics": [{"topic", "reason"}], "error"}
+# bag.json: {"splits_read", "duration_s", "messages_read", "cameras", "error"}; messages_read leaves out the
+# topics in skipped.csv; error with exit 0: a file of the bag left out.
 # Exit: 0 read; 1 not read (bag.json's error says why); 2 usage.
 from std.os import makedirs
 from mojoui.csvio import read_table
@@ -15,20 +16,6 @@ from mojoui.shared import arguments, exit_with
 from mojoui.sheet import Sheet
 
 
-def skipped_json(note: String) -> String:
-    """Run.note ("not read: /a (protobuf), /b (cbor)") as a list of {"topic", "reason"}."""
-    var out = String("[")
-    var said = String("not read: ")
-    if note.startswith(said):
-        for part in String(note[byte = said.byte_length() :]).split(", "):
-            var p = String(part)
-            var at = p.rfind(" (")
-            if at < 0:
-                continue
-            out += ("," if out != "[" else "") + "{\"topic\": " + json_string(String(p[byte=:at])) + ", \"reason\": " + json_string(String(p[byte = at + 2 : p.byte_length() - 1])) + "}"
-    return out + "]"
-
-
 def read_one(folder: String, bag: String, dest: String) raises -> Bool:
     makedirs(dest, exist_ok=True)
     var f = read_bags(folder, [bag])
@@ -36,12 +23,14 @@ def read_one(folder: String, bag: String, dest: String) raises -> Bool:
     if len(f.runs) > 0:
         f.write(dest)
         ref r = f.runs[0]
-        s += "\"splits_read\": 1"
+        s += "\"splits_read\": " + String(r.splits)
         s += ", \"duration_s\": " + String(Float64(r.end_ns - r.start_ns) / 1e9)
-        s += ", \"messages_read\": " + String(r.messages)
-        s += ", \"cameras\": " + String(len(r.cameras))
-        s += ", \"skipped_topics\": " + skipped_json(r.note) + ", "
-    var why = String(f.problems[0].removeprefix(bag + ": ")) if len(f.problems) > 0 else String("")
+        var lost = 0
+        for t in r.skipped:
+            lost += t.messages
+        s += ", \"messages_read\": " + String(r.messages - lost)
+        s += ", \"cameras\": " + String(len(r.cameras)) + ", "
+    var why = String("; ".join(f.problems).removeprefix(bag + ": "))
     s += "\"error\": " + json_string(why) + "}"
     with open(dest + "/bag.json", "w") as o:
         o.write(s + "\n")

@@ -35,13 +35,13 @@ WORK = ROOT / "build/s2"  # (on the big disk, not /tmp)
 
 
 def make_bags():
-    """Two 4-second bags of two real runs, made once."""
+    """Two 4-second bags of two real runs (the first in two splits), made once."""
     out = {}
-    for name, scene, start in (("jackal_15", "15", 0), ("jackal_25", "25", 3)):
+    for name, scene, start, splits in (("jackal_15", "15", 0, 2), ("jackal_25", "25", 3, 1)):
         folder = WORK / "src" / name
         if not folder.is_dir():
             subprocess.run([ROOT / ".pixi/envs/bagcheck/bin/python", "-I", ROOT / "tests/small_bag.py",
-                            SLICES / f"navwareset_{scene}.slice.mcap", folder, str(start), "4"], check=True)
+                            SLICES / f"navwareset_{scene}.slice.mcap", folder, str(start), "4", str(splits)], check=True)
         out[name] = folder
     return out
 
@@ -203,22 +203,18 @@ def test_on_the_server(td, shots):
                                   "problems": [], "more_problems": 0, "ready": False}
 
         # a bag copied in slowly, as rsync --partial or a browser would: a .part first, longer than the 2 s of stillness
-        src = (bags["jackal_15"] / "jackal_15_0.mcap").read_bytes()
+        src = bags["jackal_15"]
         (drop / "jackal_15").mkdir()
-        part = drop / "jackal_15" / "jackal_15_0.mcap.part"
-        with open(part, "wb") as f:
-            for k in range(8):
-                f.write(src[k * len(src) // 8:(k + 1) * len(src) // 8])
-                f.flush()
-                time.sleep(0.5)
-        part.rename(drop / "jackal_15" / "jackal_15_0.mcap")
-        with open(drop / "jackal_15" / "more_1.mcap.part", "wb") as f:  # (its next file on its way: still not read)
-            for _ in range(8):
-                f.write(b"x" * 1000)
-                f.flush()
-                time.sleep(0.5)
+        for k in range(2):  # (while the second split is on its way the first is whole and still: not read yet)
+            whole = (src / f"jackal_15_{k}.mcap").read_bytes()
+            part = drop / "jackal_15" / f"jackal_15_{k}.mcap.part"
+            with open(part, "wb") as f:
+                for i in range(8):
+                    f.write(whole[i * len(whole) // 8:(i + 1) * len(whole) // 8])
+                    f.flush()
+                    time.sleep(0.5)
+            part.rename(part.with_suffix(""))
         assert server.ingests() == [], "read before its copy ended"
-        (drop / "jackal_15" / "more_1.mcap.part").unlink()
         modes(data, writable=False)  # (from here on nobody can write there, as a read-only mount)
         before = tree(data)
         until("the first fleet", lambda: server.fleet()["ready"])
@@ -227,9 +223,11 @@ def test_on_the_server(td, shots):
         report = json.loads((state / "fleets/bags/ingest_report.json").read_text())
         assert (report["bags_ok"] + report["bags_partial"], report["bags_failed"], report["bags_skipped_unchanged"]) == (1, 0, 0)
         b = report["bags"][0]
-        assert b["bag"] == "jackal_15" and b["splits_read"] == 1 and b["bytes"] == len(src) and b["error"] == "" and b["cameras"] > 0
+        assert b["bag"] == "jackal_15" and b["splits_read"] == 2 and b["bytes"] == sum(f.stat().st_size for f in src.iterdir()) and b["error"] == "" and b["cameras"] > 0
         assert abs(b["duration_s"] - 4) < 0.2 and 0 < b["ingest_ms"] <= report["total_ms"]
         assert {t["topic"] for t in b["skipped_topics"]} == {"/annotations/pedestrians", "/annotations/robot_pose"} and b["status"] == "partial", b
+        assert all(t["reason"] == "protobuf" and t["messages"] > 0 for t in b["skipped_topics"])
+        assert b["messages_read"] + sum(t["messages"] for t in b["skipped_topics"]) == int(rows(state / "fleets/bags/runs.csv")[0]["messages"])
         assert tree(data) == before and not (drop / "fleet").exists(), "the data folder was written to"
 
         # a broken bag and a good one together: one failed, with why; the others read; the first not read again

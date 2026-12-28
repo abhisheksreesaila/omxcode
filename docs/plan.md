@@ -246,7 +246,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   - [ ] the not-read note shows for NavWareSet's protobuf topic; screenshot
 
 ### S2 · The server reads new bags on its own (`scripts/omxplorer-server`, `mojoui/hosts/web.py`, a headless ingest tool)
-- **Status:** `todo`
+- **Status:** `done` (2026-12-28, branch omx-s2-server; not reviewed yet)
 - **Goal:** `omxplorer-server --data D --watch bags` (repeatable): a headless ingest (a small Mojo program on
   `read_fleet` + `Fleet.write`, one bag folder at a time, ≤ 6 cores, CPU only) runs for each new or changed bag
   folder under D/bags once its files are stable for 10 s (ignoring *.part, *.tmp). Output to
@@ -257,10 +257,22 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   stdout. The server's data drawer gets a Fleets section (one line per watch: "bags · 58 ok · 2 partial · 0 failed
   · 06:14") that opens the fleet.
 - **Checks:**
-  - [ ] a test: drop a bag folder (copied in slowly, with a .part file first) → ingested once; touched nothing →
+  - [x] a test: drop a bag folder (copied in slowly, with a .part file first) → ingested once; touched nothing →
         skipped; a bad bag → failed with its error, others still ok; `--data` mounted or chmod'ed read-only
-  - [ ] on the running server (headless Chromium): the Fleets line appears and opens the fleet; screenshot
-  - [ ] tests/test_server_mode.py and tests/test_shares.py still pass
+  - [x] on the running server (headless Chromium): the Fleets line appears and opens the fleet; screenshot
+  - [x] tests/test_server_mode.py and tests/test_shares.py still pass
+- **Proof** (R1 merged in, CPU only, two real NavWareSet slices, the first in two splits):
+  - `pixi run python tests/test_bagwatch.py`: inside, joined, sqlite, server all pass. On the running server: each split
+    copied over 4 s as a `.part`; one ingest (`splits_read` 2, `skipped_topics` from skipped.csv: two protobuf topics);
+    then a broken bag beside a good one: 1 failed, 1 partial, 1 unchanged; after a restart 3 unchanged, no new version;
+    `--data` chmod a-w and its tree the same before and after. Bags read one at a time equal the folder read whole, row for row
+  - with the default 10 s: a 190 MB bag began reading 10.0 s after the server was up; the server killed (SIGKILL) while
+    reading left no reader and no half fleet; restarted, it read the bag in 0.4 s
+  - headless Chromium: docs/img/server-fleets-line.png (the drawer's line and what wasn't read), docs/img/server-fleet-open.png
+  - tests/test_server_mode.py and tests/test_shares.py pass
+- **Known limits:** no camera videos on the server (D-12038); an investigation saved from a fleet keeps small tables
+  inside the .omx, but its big `moments` table points at a version that is deleted after two newer ones; the drawer
+  loads when it's opened, it doesn't refresh itself; Dockerfile.server builds the reader but the image wasn't built.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `todo`
