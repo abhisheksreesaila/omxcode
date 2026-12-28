@@ -11,8 +11,9 @@
 #   bag.files, bag.file_at(t_ns)                              # the split files read, and the one holding a time
 #
 # Splits. A rosbag2 folder recorded with --max-bag-size or --max-bag-duration holds several files; they read as one bag:
-# in metadata.yaml's relative_file_paths order (names only: a path never leaves the folder), else by name with numbers
-# in number order (x_2 before x_10). Channels of the same topic, type, encoding and definition are one topic, in a file
+# in metadata.yaml's relative_file_paths order, else (no metadata.yaml) by name with numbers in number order (x_2 before
+# x_10). metadata.yaml is the truth: a file it lists that isn't there fails the bag. Nothing outside the folder is read:
+# an entry with a "/" in it, or a link that leads out, fails the bag too. Every error names its file. Channels of the same topic, type, encoding and definition are one topic, in a file
 # or across them. A file metadata.yaml doesn't list is left out and said in bag.problems.
 #
 # Formats. MCAP (mcap.dev/spec): records are opcode + length + body; the summary at the end lists schemas, channels,
@@ -905,8 +906,7 @@ def _unquoted(s: String) -> String:
 
 
 def metadata_files(text: String) -> List[String]:
-    """The file names in a rosbag2 metadata.yaml's relative_file_paths, in its order (the last part of each path: old
-    bags wrote bag/bag_0.db3, and a file never lies outside its folder)."""
+    """The entries of a rosbag2 metadata.yaml's relative_file_paths, as written, in its order (bag_splits judges them)."""
     var out = List[String]()
     var inside = False
     var items = List[String]()
@@ -924,18 +924,31 @@ def metadata_files(text: String) -> List[String]:
         elif inside and line != "" and not line.startswith("#"):
             break
     for item in items:
-        var path = _unquoted(item)
-        var name = String(path[byte = path.rfind("/") + 1 :])
+        var name = _unquoted(item)
         if name != "" and not (name in out):
             out.append(name)
     return out^
 
 
+def inside_folder(file: String, folder: String) -> Bool:
+    """file, its links followed, is in folder (its links followed too)."""
+    var root = libc.realpath(folder)
+    var real = libc.realpath(file)
+    return root != "" and real.startswith(root if root == "/" else root + "/")
+
+
+def _stay_inside(file: String, folder: String) raises:
+    if not inside_folder(file, folder):
+        raise Error(file + ": a link to a file outside the folder: not read")
+
+
 def bag_splits(folder: String, mut problems: List[String]) raises -> List[String]:
-    """A rosbag2 folder's files in reading order (the header's Splits); what's left out goes to problems."""
+    """A rosbag2 folder's files in reading order (the header's Splits); files it doesn't list go to problems."""
     var here = List[String]()
+    var listed = False
     for n in listdir(folder):
         var s = String(n)
+        listed = listed or s == "metadata.yaml"
         if s.endswith(".mcap") or s.endswith(".db3"):
             here.append(s)
     for i in range(1, len(here)):  # (insertion sort: a bag has tens of files)
@@ -944,35 +957,43 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
             here.swap_elements(j - 1, j)
             j -= 1
     var base = String(folder.rstrip("/"))
-    var listed = List[String]()
-    if exists(base + "/metadata.yaml"):
-        listed = metadata_files(open(base + "/metadata.yaml", "r").read())
     var names = List[String]()
-    var missing = List[String]()
-    for n in listed:
-        if n in here:
-            names.append(n)
-        else:
-            missing.append(n)
-    if len(names) == 0:
-        # (no metadata.yaml, or one from before the files were renamed: the files that are here, of one storage)
+    var metadata = base + "/metadata.yaml"
+    if listed:
+        _stay_inside(metadata, folder)
+        names = metadata_files(open(metadata, "r").read())
+        if len(names) == 0:
+            raise Error(metadata + " lists no files (relative_file_paths)")
+        for n in names:
+            if "/" in n or n == "..":
+                raise Error(metadata + " lists " + n + ": a path, which can lead outside the folder: not read (a bag's files are named alone)")
+            if not exists(base + "/" + n):
+                raise Error(base + "/" + n + ": listed in metadata.yaml, not in the folder (a cut copy, or renamed files?)")
+            if n.endswith(".zstd"):
+                raise Error(base + "/" + n + ": compressed whole: not read yet (ros2 bag convert writes it plain)")
+            if not (n in here):
+                raise Error(base + "/" + n + ": listed in metadata.yaml, neither an .mcap nor a .db3")
+    else:
         if len(here) == 0:
-            for n in listed:
-                if n.endswith(".zstd") and exists(base + "/" + n):
-                    raise Error(folder + ": its files are compressed whole (" + n + "): not read yet (ros2 bag convert writes them plain)")
             raise Error(folder + " holds no .mcap or .db3 file: not a ROS 2 bag")
-        for n in here:
+        for n in here:  # (of one storage)
             if n.endswith(".mcap") == here[0].endswith(".mcap"):
                 names.append(n)
-    elif len(missing) > 0:
-        raise Error(folder + ": metadata.yaml lists " + ", ".join(missing) + ", not in the folder (a cut copy?)")
     var out = List[String]()
     for n in names:
+        _stay_inside(base + "/" + n, folder)
         out.append(base + "/" + n)
     for n in here:
         if not (n in names):
-            problems.append(base + "/" + n + ": not read (not one of the bag's files" + (" in metadata.yaml)" if len(listed) > 0 else ": another storage)"))
+            problems.append(base + "/" + n + ": not read (not one of the bag's files" + (" in metadata.yaml)" if listed else ": another storage)"))
     return out^
+
+
+def _in_file(path: String, e: String) -> Error:
+    """An error with the file it happened in, when it doesn't say."""
+    if path in e:
+        return Error(e)
+    return Error(path + ": " + (String(e[byte=5:]) if e.startswith("bag: ") else e))
 
 
 struct Bag(Movable):
@@ -1005,7 +1026,10 @@ struct Bag(Movable):
         for file in files:
             if not exists(file):
                 raise Error(file + ": no such file")
-            bag._join(_open_sqlite(file) if file.endswith(".db3") else _open_mcap(file))
+            try:
+                bag._join(_open_sqlite(file) if file.endswith(".db3") else _open_mcap(file))
+            except e:
+                raise _in_file(file, String(e))
         bag.format = bag.files[0].format
         for i in range(len(bag.topics)):
             bag.topics[i].unread = unread_reason(bag.topics[i])
@@ -1071,10 +1095,13 @@ struct Bag(Movable):
             var here = List[Bool]()  # (the file's own channels wanted)
             for k in f.to:
                 here.append(wanted[k])
-            if f.format == "sqlite3":
-                _scan_sqlite(f, here, v)
-            else:
-                _scan_mcap(f, here, v)
+            try:
+                if f.format == "sqlite3":
+                    _scan_sqlite(f, here, v)
+                else:
+                    _scan_mcap(f, here, v)
+            except e:
+                raise _in_file(f.path, String(e))
 
     def table(self, k: Int, limit: Int = -1) raises -> BagTable:
         var w = List[Int]()
@@ -1095,7 +1122,7 @@ struct Bag(Movable):
             t.out[i].sort_by_time()
             if limit > 0 and t.out[i].rows > limit:
                 _cut(t.out[i], limit)
-        for i in range(len(t.out)):
+        while len(t.out) > 0:
             out.append(t.out.pop(0))
         return out^
 

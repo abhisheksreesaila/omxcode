@@ -207,7 +207,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 ## Tickets
 
 ### R1 · Split bags read whole, unread topics named, exact times kept (`mojoui/bag.mojo`, `mojoui/fleet.mojo`)
-- **Status:** `done` (2026-12-28; not reviewed yet)
+- **Status:** `done` (2026-12-28; Neon's review: NEEDS WORK, its fixes made, re-review to do)
 - **Goal:** `Bag.open(folder)` reads every split of a rosbag2 folder in metadata.yaml's `relative_file_paths` order
   (natural sort when there is no metadata.yaml), as one bag: topics merged by name (+ type), counts summed, one
   clock, `scan`/`tables`/`camera_frames` over every split in order. Each topic the reader can't decode carries a
@@ -220,9 +220,13 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   - [x] the split fleet equals the unsplit one ("split-fleet: ok 111 moments, 16 stops, 4293 cells alike"; `bag_file`,
         `bag_dir`, `splits`, `bytes` differ by nature); `t_ns` exact, also through the CSV and the app's reader
   - [x] NavWareSet's protobuf topics are in `skipped.csv` and the runs row; xcdr2, wstring, an unknown encoding and a
-        message cut short too ("split-unread: ok 4 topics named", a made-up bag)
+        message cut short too ("split-unread: ok 5 topics named", a made-up bag)
   - [x] tests/test_bag.mojo, tests/test_fleet.mojo and goal 68's M3 PASS (6 bags, 31727 messages, 919328 fields, 0
         differences). The old code's runs, moments and stops: every existing column's cells the same, story.json too
+  - [x] review fixes: nothing outside the bag's folder is read (paths in metadata.yaml, links out), a listed file that
+        is missing fails the bag, every error names its split ("split-refused: ok", 11 bags and a loose link; the code
+        before got 9 of the 11 wrong, and read the loose link). A split .db3 bag against rosbags: "BAGREF: 4 topics, 1620 messages, 2577 rows, 43085
+        fields compared, 0 differences". The ns columns are INT through read_csv
   - [ ] goal 68's M4 FAILS, and not from R1: test_fleet passes and the app reads the fleet (6 runs, 19 cameras), but the
         check then taps `label-stops` and `table-moments`, which the tabs + Sidecar redesign no longer shows. The Dec 23
         app (before R1) fails on the same four steps. So "Label and learn" on stops can't be reached from the check:
