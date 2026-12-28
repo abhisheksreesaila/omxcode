@@ -211,7 +211,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 ## Tickets
 
 ### R1 · Split bags read whole, unread topics named, exact times kept (`mojoui/bag.mojo`, `mojoui/fleet.mojo`)
-- **Status:** `done` (2026-12-28; Neon's review: NEEDS WORK, its fixes made, re-review to do)
+- **Status:** `done` (2026-12-28; Neon PASS on 6997ebc4, merged be2ee340)
 - **Goal:** `Bag.open(folder)` reads every split of a rosbag2 folder in metadata.yaml's `relative_file_paths` order
   (natural sort when there is no metadata.yaml), as one bag: topics merged by name (+ type), counts summed, one
   clock, `scan`/`tables`/`camera_frames` over every split in order. Each topic the reader can't decode carries a
@@ -237,7 +237,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
         needs its own ticket
 
 ### R2 · Exit ramps from fleet rows: copy a Foxglove/Rerun line, export rows (`examples/omxplorer/app.mojo`, a small framework helper)
-- **Status:** `done` (2026-12-28; not reviewed yet)
+- **Status:** `done` (2026-12-28; Neon PASS on a0d47926, merged d30853a2)
 - **Goal:** On a selected row of a fleet table (runs/moments/stops): "Copy Foxglove command"
   (`foxglove-studio '/abs/split.mcap'  # t_ns=… (ISO UTC, +12.8s)`), "Copy Rerun command" (`rerun '/abs/split.mcap'  # t_ns=… (+12.8s)`),
   "Copy path + t_ns" (tab-separated). Shell-safe quoting. And "Export rows": the visible (filtered) rows as
@@ -263,7 +263,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
     Mac, iPhone and Android
 
 ### R3 · `omxplorer /path/to/bags` opens a fleet (`examples/omxplorer/app.mojo`)
-- **Status:** `done` (2026-12-28; not reviewed yet)
+- **Status:** `done` (2026-12-28; Neon PASS on a0d47926, merged d30853a2)
 - **Goal:** `file_argument` / OMX_OPEN accept a folder holding .mcap/.db3 (or a bag folder of folders), an .mcap
   or a .db3 and start the Open bags job on it; after opening, "N topics not read" with the reasons is on screen
   (status line + a list the user can open), from R1's `skipped`.
@@ -276,7 +276,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   - Left: the fleet is written to `<folder>/fleet`, so a read-only bag folder doesn't open
 
 ### S2 · The server reads new bags on its own (`scripts/omxplorer-server`, `mojoui/hosts/web.py`, a headless ingest tool)
-- **Status:** `done` (2026-12-28, branch omx-s2-server; not reviewed yet)
+- **Status:** `done` (2026-12-28; security audit PASS on round 7 and review PASS on 335931a3, merged 6bf90da9)
 - **Goal:** `omxplorer-server --data D --watch bags` (repeatable): a headless ingest (a small Mojo program on
   `read_fleet` + `Fleet.write`, one bag folder at a time, ≤ 6 cores, CPU only) runs for each new or changed bag
   folder under D/bags once its files are stable for 10 s (ignoring *.part, *.tmp). Output to
@@ -341,7 +341,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   keeps the disk's room and the largest file too (Neon; `clone` in `tests/test_private_copy.py`, D-12092).
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
-- **Status:** `done` (not reviewed yet)
+- **Status:** `done` (2026-12-28; reviewed with S2, merged 6bf90da9; S1 PUBLISH TESTS PASSED on the merge)
 - **Goal:** "Publish to server…": server URL + team key (key in the system keyring via mojoui.secrets), the
   server's `/api/publish/check` result shown (matched / missing), then `/api/publish`, the link shown and copied.
 - **Checks:** against a local `omxplorer-server`: publish the failed-shirt investigation from the desktop, open

@@ -169,3 +169,5 @@ One line per rule that prevents a mistake that happened.
 - A check inside a loop of reads goes by a threshold that only grows (`if done >= next`), never `done % step == 0`: one short read and it never runs again (Neon on S2, 2026-12-28).
 - A rule against other people's input is asked only where other people are (`mojoui.shared.away()`): on a person's own computer the same rule takes their own files away. Test both sides (S2, 2026-12-28).
 - A file's size, times and inode don't prove its bytes are the same (a shared mapping changes them unseen): a safety check is remembered by content, or done again; only a "no" may be kept by them (audit round 6 on S2, 2026-12-28).
+- Mojo 1.1 segfaulted once building the merged omxplorer for Linux after its warnings (the web build of the same code passed, the rebuild passed): a compiler crash on a build that has passed before is retried once before it's bisected (merge 6bf90da9, 2026-12-28).
+- A worktree whose `.pixi` is a symlink builds with a stand-in `pixi` on PATH that runs the shared default env's tools (`pixi run X` → X with that env's bin first), so nothing relinks the shared env (merge, 2026-12-28).

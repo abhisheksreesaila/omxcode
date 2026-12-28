@@ -31,9 +31,9 @@ a panel marketplace. We hand off to them instead (R2).
 ## Gaps, ranked by the robotics lead
 | Gap | Matters | Round |
 |---|---|---|
-| Split bags, named skipped topics, exact ns times | blocker | R1 (tonight) |
-| Copy a Foxglove/Rerun line for the exact split and ns; export rows + windows.json | blocker | R2 (tonight) |
-| `omxplorer /data/bags` | strong want | R3 (tonight) |
+| Split bags, named skipped topics, exact ns times | blocker | R1 (done 12-28) |
+| Copy a Foxglove/Rerun line for the exact split and ns; export rows + windows.json | blocker | R2 (done 12-28) |
+| `omxplorer /data/bags` | strong want | R3 (done 12-28) |
 | Raw LeRobot folder in the app (today needs scripts/robot_data.py) | blocker for dataset work | next |
 | Native-rate drill-down for one bag (fleet is 10 Hz) | strong want | next |
 | XCDR2 and protobuf decoding | strong want | next |
@@ -41,18 +41,25 @@ a panel marketplace. We hand off to them instead (R2).
 | Phrase search quality (P@10 0.36, below its own bar) | nice, until it's good | later |
 
 ## Desktop and server: are they in sync?
-Not yet, honestly. What exists (S-000…S-005, done 12-18/19): the server runs the same app in a browser on the data
-machine, Save writes one `.omx`, share links open the live board, and `scripts/omx-publish` pushes a desktop `.omx`
-to the server, CLI only. Missing: a Publish button in the desktop, the desktop opening anything from the server,
-"Connect" (desktop asking the server's data), and any work the server does on its own.
+Before 12-28: not really. The server ran the same app in a browser on the data machine, Save wrote one `.omx`, share
+links opened the live board, and `scripts/omx-publish` pushed a desktop `.omx` to the server, CLI only.
+
+Built 12-28 (branch omxplorer-robotics-r1, merge 6bf90da9; 7 security-audit rounds, PASS on round 7):
+- **S2, the server reads new bags on its own.** A watcher looks at the data folder every 5 s; each new bag is read by a
+  jailed process of its own (memory, time and file limits, Landlock, a syscall filter), into the server's state folder,
+  never the data folder; Monday's fleet is already joined. Every table a server session opens is a private copy,
+  measured first by a capped, jailed checker, so one hostile or huge file can't end everyone's session.
+- **S1, Publish from the desktop.** File > Publish to server… checks what the server is missing, then publishes; the
+  key lives in the keyring.
+- On the public copy and a team's server: no Open robot bags, no robot search Export, no visitor pools.
+
+Still missing: the desktop opening anything from the server, "Connect" (desktop asking the server's data), the overnight
+model sweep and "weekend anomalies", per-session crash isolation, identity from the team's proxy.
 
 What would make a lead ask IT for a box (the lead's words): work a laptop can't do unattended. Nightly ingest of
-new bags so Monday opens in a second; overnight model sweeps over new bags on spare GPUs; last week's learned rule
-run on incoming bags, posting "weekend anomalies". And: one crash must not end ten people's sessions, and identity
-from the team's proxy, not one shared key.
-
-Tonight: S2 (the server ingests new bags headless, never writing into the data folder) and, if time, S1 (Publish
-from the desktop). Next: per-session crash isolation, the overnight model sweep, Connect.
+new bags so Monday opens in a second (S2 now); overnight model sweeps over new bags on spare GPUs; last week's learned
+rule run on incoming bags, posting "weekend anomalies". And: one crash must not end ten people's sessions, and
+identity from the team's proxy, not one shared key.
 
 ## The spark (the 60-second demo the lead would stop for)
 DROID, all 63,344 episodes as a raw LeRobot folder: `omxplorer /data/droid` → "success episodes where the gripper
