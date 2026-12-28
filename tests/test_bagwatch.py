@@ -244,7 +244,7 @@ def test_stopped_while_reading(td):
 
 
 class Server:
-    def __init__(self, data, state, watch=("bags",), stable="2"):
+    def __init__(self, data, state, watch=("bags",), stable="2", **env):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
@@ -254,7 +254,7 @@ class Server:
         for w in watch:
             args += ["--watch", w]
         self.p = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True, env=dict(
-            os.environ, OMX_ACCESS_KEY=KEY, OMX_CONFIG=str(state / "cfg"), OMX_WATCH_STABLE_S=stable, MOJOUI_PYTHON=sys.executable))
+            os.environ, OMX_ACCESS_KEY=KEY, OMX_CONFIG=str(state / "cfg"), OMX_WATCH_STABLE_S=stable, MOJOUI_PYTHON=sys.executable, **env))
         self.http = httpx.Client(base_url=self.base, headers={"Authorization": f"Bearer {KEY}"}, timeout=20)
         until("the server is up", self.up, 30)
 

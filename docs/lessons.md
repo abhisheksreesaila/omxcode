@@ -157,3 +157,5 @@ One line per rule that prevents a mistake that happened.
 - A process that opens files someone else can write takes limits before it starts (memory, time, file size, only its own folder: `mojoui/hosts/bagjail.py`), and its test feeds it the file nobody records: a week in 500 bytes, a pipe, a 200 GB sparse file, a name of 140,000 characters (security audit, 2026-12-28).
 - A function that opens a path by its type never opens one that can name another path (a story, a playlist, a manifest) unless the host chose it: it can name itself (audit H2, 2026-12-28).
 - A child process ended by a signal its parent did not send is not a failed input: before writing a permanent "failed", ask who ended it, and test a stop in the middle of the work (Neon on S2, 2026-12-28).
+- A limit on each input isn't a limit on their sum: for anything joined, loaded or kept, cap the whole as well, and test it with many inputs that each pass (security audit round 2, 2026-12-28).
+- What a person agreed to is a content (a hash), not a path: the file at the path can be another one by the time it is sent (audit M5, 2026-12-28).

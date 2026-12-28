@@ -293,12 +293,18 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - **Security audit (Opus, 12-28: 2 high, 5 medium, 5 low), fixed:** each attack is a test that worked on the code before:
   `tests/test_bag_attacks.py` (spans, sizes, files, swap, names, jail, room, log, story). D-12047 to D-12052.
   **Limits left:** without Landlock (a Linux before 5.13, some containers) the reader can read the server's other files, and the server says so
-  as it starts; UDP isn't blocked, only TCP (Linux 6.7 on); a bag with thousands of topics or a day of 10 Hz moments may hit the 2 GB a table;
-  many bad bags still take their turn, up to 15 minutes each.
+  as it starts; many bad bags still take their turn, up to 5 minutes each.
 - **Neon's review (12-28), fixed:** a stop while reading leaves the bag for next time (`tests/test_bagwatch.py stopped`: SIGTERM to the server, and to it and its
   reader); nothing written beside a `.db3` with an empty `-wal`, loose ones looked at too (`sqlite`); a bag still being copied counts as unchanged
   (`copying`); joined columns in `read_fleet`'s order (`joined`). D-12056, D-12057. **Kept:** two versions of a fleet, so a tab whose fleet is two versions
   old and hasn't read a table yet has to open it again.
+- **Security audit, round 2, fixed (12-28):** a fleet has a size and moments only where something was recorded (D-12059, D-12060: `tests/test_bag_attacks.py
+  gaps fleet heavy many`), folders take turns and back off (`turns`, D-12061), a tab opens no table the server hasn't the memory for (`open`,
+  `tests/test_table_limit.mojo`, D-12062), `--watch` starts on a 2 GB machine (`small`, D-12065), no sockets, chmod or signals in the jail (`jail`, D-12066).
+  **Limits left:** the memory check is per table as it is opened, so many tabs opening large ones in the same second can still fill a small server
+  (MOJOUI_MAX_SESSIONS bounds them); Parquet files have no size limit there (they are read in parts); a bag's memory is looked at five times a second, so
+  one can hold more for that long; on a processor other than x86-64 and arm64 there is no system-call filter. Run the server as a user of its own, with
+  nothing else in its home and no desktop session's bus: what the jail doesn't stop, that does.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)
@@ -316,6 +322,9 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   yes, names only from Check), `tests/test_agent_person_only.py`, and in `tests/test_publish.py` an agent attached to the running GTK app.
 - **Neon's review, fixed (12-28):** no publish tool in omxplorer's own agent session either; a matched folder counts once and is named as what the link
   gives away; an answer about a file the dialog was open for before is dropped (D-12058).
+- **Security audit, round 2, fixed (12-28):** what was checked is what is sent, an attached agent changes nothing and sees nothing typed while the dialog is
+  open (D-12063: `tests/test_publish.py`, `test_publish_plain.py`, `test_agent_person_only.py`), the address judged is the one connected to (D-12064), brackets
+  nested 200,000 deep are a 400. **Limit left:** Apple's own networking looks the name up itself, so there the address isn't pinned.
 - **Known limits:** http:// only on Linux (https needs Flare in the build), so a server on the public internet can't be published to from the
   Linux app: the dialog says to use scripts/omx-publish; never run on a Mac; the .omx carries the desktop's
   absolute paths to the server, as `scripts/omx-publish` always did; the link opens at row 1 with the Sidecar (the video) closed:

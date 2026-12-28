@@ -22,6 +22,7 @@ from omxcore import Job, JobBody, JobCtl, JOB_RUNNING
 from mojoui.effects import AutoTransport
 from mojoui.app import Event
 from mojoui.http import Request, Url, POST, uri_component
+from mojoui.hash import sha256, hex
 from mojoui.http_socket import ipv4
 from mojoui.json import Json, json_string
 from mojoui.omxfile import inspect_omx_refs
@@ -70,10 +71,20 @@ comptime PUBLIC_PLAIN = 2  # http across the internet
 
 def key_travels(server: String) raises -> Int:
     """How what's sent to a server's address travels (a name is looked up: not on the UI thread)."""
+    return _way(server)[0]
+
+
+def _way(server: String) raises -> Tuple[Int, UInt32]:
+    """key_travels, and the address it is true of: the one to connect to (a name can answer otherwise a moment later); 0
+    for https, where the certificate says who answers."""
     var u = Url.parse(server)
     if u.scheme == "https":
-        return ENCRYPTED
-    var at = Int(ipv4(u.host))  # (the first number is the lowest byte)
+        return (ENCRYPTED, UInt32(0))
+    var address = ipv4(u.host)
+    return (_kind(Int(address)), address)
+
+
+def _kind(at: Int) -> Int:  # (the first number is the lowest byte)
     var a = at & 0xFF
     var b = (at >> 8) & 0xFF
     if a == 127:
@@ -105,6 +116,8 @@ struct Published(Copyable, Movable):
     var link: String  # publish: the share link
     var note: String  # the key wasn't kept, and why
     var ask: String  # what the person has to agree to first (nothing was sent)
+    var hash: String  # check: the file's SHA-256; Publish sends that file or none
+    var changed: Bool  # publish: it isn't that file any more
 
     def __init__(out self, error: String = ""):
         self.error = error
@@ -115,6 +128,8 @@ struct Published(Copyable, Movable):
         self.link = ""
         self.note = ""
         self.ask = ""
+        self.hash = ""
+        self.changed = False
 
 
 def _names(j: Json, key: String) -> List[String]:
@@ -134,6 +149,10 @@ def _file(path: String) raises -> String:
     return String(unsafe_from_utf8=bytes)  # (bytes, not words: the transport sends them as they are)
 
 
+def _hash(bytes: String) -> String:
+    return hex(sha256(bytes.as_bytes()))
+
+
 def _refs(path: String) raises -> String:
     """The names of the files an investigation points at, for a check: nothing else of it is sent."""
     var s = String("{\"refs\": [")
@@ -143,10 +162,10 @@ def _refs(path: String) raises -> String:
     return s + "]}"
 
 
-def _ask(server: String, route: String, key: String, body: String, type: String) raises -> Json:
+def _ask(server: String, route: String, key: String, body: String, type: String, address: UInt32) raises -> Json:
     """body POSTed to one of the server's routes, and its JSON answer; raises in the person's words."""
     var r = AutoTransport.send(Request(0, POST, server + route, body).header("Authorization", "Bearer " + key)
-                               .header("Content-Type", type).timeout(120_000))
+                               .header("Content-Type", type).at(address).timeout(120_000))
     if r.status == 0:
         raise Error("No answer from " + server + ": " + r.error)
     if r.status == 401:
@@ -172,14 +191,16 @@ struct PublishJob(JobBody):
     var title: String
     var publish: Bool
     var plain: Bool  # the person agreed to http for this address
+    var checked: String  # publish: the SHA-256 of the file as it was checked
 
-    def __init__(out self, server: String, typed: String, path: String, title: String, publish: Bool, plain: Bool):
+    def __init__(out self, server: String, typed: String, path: String, title: String, publish: Bool, plain: Bool, checked: String):
         self.server = server
         self.typed = typed
         self.path = path
         self.title = title
         self.publish = publish
         self.plain = plain
+        self.checked = checked
 
     def run(mut self, ctl: JobCtl) raises -> Published:
         var out = Published()
@@ -193,20 +214,31 @@ struct PublishJob(JobBody):
             for b in key.as_bytes():  # (it goes into a header: one word, nothing that could end the line)
                 if b <= 0x20 or b >= 0x7F:
                     return Published("That doesn't look like a team key: it has a space or an odd character in it")
-            var how = key_travels(self.server)
+            var way = _way(self.server)
+            var how = way[0]
             if how == PUBLIC_PLAIN:
                 return Published("The team key isn't sent to " + self.server + ": it would cross the internet unencrypted. " + _INSTEAD)
             if how == LOCAL_PLAIN and not self.plain:
                 out.ask = "The team key travels unencrypted to " + self.server + ": anyone on this network could read it."
                 return out^
+            var file = _file(self.path)
+            var hash = _hash(file)
             if self.publish:
-                var j = _ask(self.server, "/api/publish?title=" + uri_component(self.title), key, _file(self.path), "application/octet-stream")
+                if hash != self.checked:  # (what the person saw checked is what goes, or nothing)
+                    out = Published("The investigation changed after it was checked: nothing was published. Check it again")
+                    out.changed = True
+                    return out^
+                var j = _ask(self.server, "/api/publish?title=" + uri_component(self.title), key, file, "application/octet-stream", way[1])
                 var url = j.text(j.get(0, "url"))
                 if not is_share_path(url):
                     return Published("The server published it but sent no link")
                 out.link = self.server + url
             else:
-                var j = _ask(self.server, "/api/publish/check", key, _refs(self.path), "application/json")
+                var refs = _refs(self.path)
+                if _hash(_file(self.path)) != hash:
+                    return Published("The investigation was being written: check it again")
+                var j = _ask(self.server, "/api/publish/check", key, refs, "application/json", way[1])
+                out.hash = hash
                 out.matched = _names(j, "matched_refs")
                 out.folders = _names(j, "matched_dirs")  # (they are in matched_refs too)
                 out.missing = _names(j, "missing_refs")
@@ -300,7 +332,7 @@ struct PublishPanel(Movable):
                 self.asked_for = self.opened
                 self.asked_title = self.title
                 self.edited = False
-                self.job = start_ui_job(PublishJob(to, self.key, self.path, self.title, self.publishing, self.plain == to))
+                self.job = start_ui_job(PublishJob(to, self.key, self.path, self.title, self.publishing, self.plain == to, self.answer.hash))
             except err:
                 self.answer = Published(String(err))
         elif m == _COPY and self.answer.link != "":
@@ -331,7 +363,7 @@ struct PublishPanel(Movable):
         if not self.publishing and self.edited:  # (an answer about what was typed before)
             got = Published()
             ok = False
-        elif self.publishing and got.error != "":  # (the check's answer stays, to try again)
+        elif self.publishing and got.error != "" and not got.changed:  # (the check's answer stays, to try again)
             var was = self.answer.copy()
             was.error = got.error.copy()
             got = was^

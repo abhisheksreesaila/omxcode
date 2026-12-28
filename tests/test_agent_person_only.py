@@ -1,5 +1,5 @@
 """What only a person may say yes to is no agent's tool (View.person_only: goal 68's Allow, S1's Publish): not a dialog so
-tagged, nothing in it, not a menu item; and the web host's agent link refuses them by number too (GTK's: tests/test_publish.py).
+tagged, nothing in it, not a menu item, and while the dialog is open no tool at all; and the web host's agent link refuses them by number too (GTK's: tests/test_publish.py).
 
     pixi run python tests/test_agent_person_only.py      # prints "agent_person_only: ok"
 """
@@ -38,11 +38,21 @@ def main():
     path = Path(tempfile.mkdtemp()) / "link.sock"
     srv = serve(FakeHost(), path)
     host = agent.Host(attach=path)
+    assert host.actions == [], [a.name for a in host.actions]
+    nodes = FakeHost.nodes
+    FakeHost.nodes = [dict(nodes[0], children=[1, 9]), *nodes[1:4], node(agent.VSTACK), *nodes[5:]]  # (answered: the dialog is gone)
+    host.reload()
     names = [a.name for a in host.actions]
     assert names == ["file-save", "undo"], names
+    FakeHost.nodes = nodes
+    host.reload()
     screen = host.call("screen", {})
-    assert 'Dialog "Publish to server" (only the person at the screen can use it)' in screen and "publish-check" not in screen, screen
+    assert 'Dialog "Publish to server" (only the person at the screen can use it; no tools until they have)' in screen and "publish-check" not in screen, screen
     assert web.person_only(FakeHost.nodes) == {3, 4, 5, 6, 7}
+    typed = [dict(n, text="typed-key", style=agent.FIELD_SECRET) if n["kind"] == agent.FIELD else n for n in nodes]
+    seen = web.for_agent([*typed, node(agent.FIELD, name="other-key", text="näher", style=agent.FIELD_SECRET)])
+    assert [n["kind"] for n in seen[:10]] == [n["kind"] for n in nodes] and seen[5]["children"] == [6, 7] and seen[8] == nodes[8]
+    assert "typed-key" not in str(seen) and "publish-check" not in str(seen) and seen[10]["text"] == "•••••" and seen[4]["text"] == "Publish to server", seen
     srv.shutdown()
     if MODULE.joinpath("mojoui_app.so").exists():
         in_the_app()
@@ -64,7 +74,7 @@ def in_the_app():
     assert any(n["kind"] == DIALOG and n["text"] == "Publish to server" for n in app.nodes), "the dialog isn't on the screen"
     assert {"publish-server", "publish-key", "publish-check"} <= {n["name"] for n in app.nodes}
     names = [t["name"] for t in app.tools()]
-    assert not [n for n in names if "publish" in n or n == "close-dialog"], names
+    assert not [n for n in names if "publish" in n or n == "close-dialog"] and app.actions == [], names
     print("agent_person_only: omxplorer's own dialog: ok |", len(names), "tools, none of them publish's")
 
 

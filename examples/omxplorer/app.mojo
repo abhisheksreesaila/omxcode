@@ -1324,6 +1324,10 @@ struct Main(App):
                 self.restore_missing.append(ref_t.source_ref if ref_t.source_ref != "" else ref_t.name)
                 self.advance_restore()
         self.version += 1
+        self.story_table_over(path)
+
+    def story_table_over(mut self, path: String):
+        """One of the starter's tables was read, or couldn't be: the next one's turn, then the rest of the story."""
         if self.story.phase == STORY_TABLES:
             for t in self.starter.tables:
                 if path == self.starter.path(t):
@@ -1360,7 +1364,9 @@ struct Main(App):
     def take_table_work(mut self):
         """What the table jobs finished (a file's card, a query's answer, an export): placed now, on the UI thread."""
         self.take_index()
+        var reading = self.work.inserting()
         var f = self.work.take_file()
+        var landed = Bool(f)
         if f:
             self.table_landed(f.take())
         elif self.restore_table_active and not Bool(self.work.file):
@@ -1395,6 +1401,10 @@ struct Main(App):
                 self.script.said = self.work.problem
             self.message = self.work.problem
             self.say(Activity.error("Couldn't finish", self.work.problem))
+            if reading != "" and self.work.inserting() == "" and not landed:
+                if self.story.phase == STORY_TABLES:
+                    self.story.refused.append(self.work.problem.copy())
+                self.story_table_over(reading)
             self.work.problem = ""
             self.version += 1
         if not self.restore_table_active and not Bool(self.work.file) and (len(self.restore_tables) > 0 or len(self.restore_docs) > 0):

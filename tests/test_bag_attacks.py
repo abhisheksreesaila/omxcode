@@ -1,8 +1,8 @@
 """What someone who can write to a watched folder can do to the server that reads it: nothing but a failed bag (the security
-audit of robotics round 1: H1, H2, M1–M3, L1–L4). Each attack was run against the code before its fix, and worked.
+audits of robotics round 1: H1, H2, M1–M3, L1–L4). Each attack was run against the code before its fix, and worked.
 
     scripts/build.sh omxplorer web && scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
-    pixi run python tests/test_bag_attacks.py [spans|sizes|files|swap|names|jail|room|log|story]     (none: all)
+    pixi run python tests/test_bag_attacks.py [spans|gaps|fleet|heavy|many|turns|small|sizes|files|swap|names|jail|room|log|story|open]     (none: all)
 """
 import contextlib
 import json
@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -53,6 +54,169 @@ def test_spans(td):
     assert by["backwards.mcap"]["status"] == "failed" and by["backwards.mcap"]["error"], by
     assert by["forever.mcap"]["status"] == "ok" and by["good.mcap"]["status"] == "ok", by
     assert runs(w) == ["forever", "good"] and time.monotonic() - t0 < 30
+
+
+def lines_in(path):
+    with open(path, "rb") as f:
+        return sum(1 for _ in f) - 1
+
+
+def test_gaps(td):
+    """H1: moments only where something was recorded: 703 bytes a day apart are two moments, not 864,001; up to 5 s of nothing
+    is filled in as always; over it there is none, and a stop doesn't run across it."""
+    drop = td / "data/bags"
+    for kind in ("day", "gaps", "long"):
+        attack(kind, drop / f"{kind}.mcap")
+    assert (drop / "day.mcap").stat().st_size < 800
+    w, by = looked(td)
+    here = w.watches["bags"].current()
+    m = tb.rows(here / "moments.csv")
+    of = {run: [r for r in m if r["run"] == run] for run in ("day", "gaps")}
+    assert len(of["day"]) == 2, len(of["day"])
+    t0 = int(of["gaps"][0]["t_ns"])
+    assert [(int(r["t_ns"]) - t0) // 10**8 for r in of["gaps"]] == [*range(46), *range(105, 111)], [r["t_ns"] for r in of["gaps"]]
+    stops = [r for r in tb.rows(here / "stops.csv") if r["run"] == "gaps"]
+    assert [(float(r["t"]), float(r["stopped_for"])) for r in stops] == [*((k / 2, k / 2) for k in range(9)), (10.5, 0.0)], stops
+    assert "24.5 hours" in by["long.mcap"]["error"], by["long.mcap"]["error"]
+
+
+def test_fleet(td):
+    """H1, M2: a joined fleet has a size. Seven day-long bags are six million moments: the longest are left out by name until
+    it's five million, and 3,000 fields beside a day (2.6 GB of commas) cost the wide bag its place, not the folder."""
+    drop = td / "data/bags"
+    attack("sparse", drop / "day_0.mcap")
+    for k in range(1, 7):
+        shutil.copy(drop / "day_0.mcap", drop / f"day_{k}.mcap")
+    attack("good", drop / "good.mcap")
+    attack("wide", drop / "wide.mcap")
+    t0 = time.monotonic()
+    w, by = looked(td)
+    failed = {b: r["error"] for b, r in by.items() if r["status"] == "failed"}
+    here = w.watches["bags"].current()
+    print(f"  {time.monotonic() - t0:.0f} s; left out: {failed}", flush=True)
+    assert here and w.watches["bags"].error == "", w.lines()
+    assert "columns" in failed.pop("wide.mcap") and len(failed) == 2 and all("5,000,000 moments" in e for e in failed.values()), failed
+    assert lines_in(here / "moments.csv") == 5 * 864_001 + 20 and (here / "moments.csv").stat().st_size <= 1 << 30
+    assert "good" in runs(w)
+
+
+def test_heavy(td):
+    """M2: the bag that costs the most is the one left out, whatever else is there; the join's own end blames it too; a server
+    with less memory has a smaller fleet; what was left out is said again without building again."""
+    sys.path.insert(0, str(ROOT / "mojoui/hosts"))
+    drop = td / "data/bags"
+    for kind in ("wide", "sparse", "good"):
+        attack(kind, drop / f"{kind}.mcap")
+    os.environ["OMX_TABLE_MAX_BYTES"] = str(100 << 20)
+    try:
+        w, by = looked(td)
+    finally:
+        del os.environ["OMX_TABLE_MAX_BYTES"]
+    assert {b for b, r in by.items() if r["status"] == "failed"} == {"wide.mcap", "sparse.mcap"}, by
+    assert "100 MB" in by["wide.mcap"]["error"] or "too large" in by["wide.mcap"]["error"] or "columns" in by["wide.mcap"]["error"], by
+    x = w.watches["bags"]
+    before = x.current()
+    x.look()
+    assert x.current() == before and w.lines()[0]["failed"] == 2 and runs(w) == ["good"]
+    # (the join ends for a reason nobody worked out before: the largest is left out, then the fleet is made)
+    os.unlink(drop / "wide.mcap")
+    os.unlink(drop / "sparse.mcap")
+    attack("day", drop / "zz.mcap")
+    run, ended = w.run, []
+
+    def once(args, out, most, read):
+        if "bagjoin.py" in str(args) and not ended:
+            ended.append(1)
+            (Path(out) / "join.json").write_text('{"bad": {}, "largest": 0}')
+            return "not read in 5 minutes"
+        return run(args, out, most, read)
+
+    w.run = once
+    x.look()
+    by = {b["bag"]: b for b in x.report()["bags"]}
+    assert by["good.mcap"]["status"] == "failed" and "not read in 5 minutes" in by["good.mcap"]["error"] and runs(w) == ["zz"], by
+
+
+def test_many(td):
+    """H1: a watched folder has a number of bags: those over it are named and not read, those already in keep their place."""
+    drop = td / "data/bags"
+    for k in range(4):
+        attack("good", drop / f"m{k}.mcap")
+    was, bagwatch.MAX_BAGS = getattr(bagwatch, "MAX_BAGS", 0), 4
+    try:
+        w, by = looked(td)
+        x = w.watches["bags"]
+        for k in range(110):  # (named so they come first)
+            shutil.copy(drop / "m0.mcap", drop / f"a{k:03}.mcap")
+        x.look()
+        by = {b["bag"]: b for b in x.report()["bags"]}
+        assert runs(w) == ["m0", "m1", "m2", "m3"], runs(w)
+        assert sum(r["status"] == "failed" and "more than 4 bags" in r["error"] for r in by.values()) == 100, len(by)
+        assert any("and 10 more bags" in p for p in w.lines()[0]["problems"]), w.lines()
+        os.unlink(drop / "m0.mcap")
+        x.look()
+        assert "a000" in runs(w) and "m3" in runs(w), runs(w)
+        x.look()
+        assert "a000" in runs(w), "read, then forgotten"
+    finally:
+        bagwatch.MAX_BAGS = was
+
+
+def test_turns(td):
+    """M2: a folder whose fleet can't be made waits 30 s, 5 minutes, then an hour, and one with much to read stops for the
+    others after its turn: each other folder is served between."""
+    for k in range(3):
+        attack("good", td / f"data/bags/t{k}.mcap")
+    attack("good", td / "data/other/fine.mcap")
+    w = bagwatch.BagWatcher(td / "data", td / "state", ["bags", "other"], READER, 0.0)
+    x, y = w.watches.values()
+    run = w.run
+    w.run = lambda args, out, most, read: "it broke" if "bagjoin.py" in str(args) and read[0][1] == ".bags/bags" else run(args, out, most, read)
+    waits = []
+    for _ in range(4):
+        x.again = 0
+        w.look(x)
+        w.look(y)
+        waits.append(round(x.again - time.monotonic()))
+    assert waits == [30, 300, 3600, 3600] and "it broke" in w.lines()[0]["problems"][0] and w.lines()[1]["ok"] == 1, (waits, w.lines())
+    w.run, x.again = run, 0
+    w.look(x)
+    assert x.error == "" and x.tries == 0 and w.lines()[0]["ok"] == 3
+    was, bagwatch.TURN_S = bagwatch.TURN_S, 0
+    try:
+        for k in range(3):
+            attack("good", td / f"data/bags/u{k}.mcap")
+        x.scan()  # (first seen; whole a moment later)
+        w.look(x)
+        assert 3 < len(runs(w)) < 6, "one folder's new bags were all read in one turn: " + str(runs(w))
+    finally:
+        bagwatch.TURN_S = was
+    w.look(x)
+    assert len(runs(w)) == 6, runs(w)
+
+
+def test_small(td):
+    """A machine with 2 GB (half of it is the reader's): it starts and reads a real bag; a program that holds more is ended
+    and says so; and a reader that can't start isn't called a damaged bag."""
+    (td / "data/bags").mkdir(parents=True)
+    shutil.copytree(tb.make_bags()["jackal_25"], td / "data/bags/jackal_25")
+    sysconf = os.sysconf
+    os.sysconf = lambda name: (2 << 30) // sysconf("SC_PAGE_SIZE") if name == "SC_PHYS_PAGES" else sysconf(name)
+    try:
+        w, by = looked(td)
+    finally:
+        os.sysconf = sysconf
+    assert by["jackal_25"]["status"] in ("ok", "partial") and w.memory == 1 << 30, by
+    out = td / "out"
+    out.mkdir()
+    said = w.run([sys.executable, "-c", "import time\nx = bytearray(b'x' * (1400 << 20))\ntime.sleep(20)"], out, 1 << 20, [])
+    assert said == "it needs more than 1,024 MB of memory", said
+    # (its words, when it can't start)
+    abort = td / "abort"
+    abort.write_text("#!/bin/sh\nkill -ABRT $$\n")
+    abort.chmod(0o755)
+    said = tb.refused(td / "data", td / "state2", ["bags"], abort)
+    assert "damaged bag" not in said and "doesn't start under its limits" in said, said
 
 
 def test_sizes(td):
@@ -161,6 +325,12 @@ def test_names(td):
         assert not [f for f in here.iterdir() if str(td).encode() in f.read_bytes()], x
     assert {r["bag_dir"] for r in tb.rows(w.watches["other"].current() / "runs.csv")} == {"other"}
     assert {r["bag_file"] for r in tb.rows(w.watches["other"].current() / "moments.csv")} == {"other/fine.mcap"}
+    # (loose in the data folder itself, which is watched: its folder is ".", not the server's path)
+    shutil.copy(drop / "good.mcap", td / "data/fine.mcap")
+    dot = bagwatch.BagWatcher(td / "data", td / "dot", ["."], READER, 0.0)
+    dot.watches["data"].look()
+    here = dot.watches["data"].current()
+    assert {r["bag_dir"] for r in tb.rows(here / "runs.csv")} == {".", "other"} and not [f for f in here.iterdir() if str(td).encode() in f.read_bytes()], tb.rows(here / "runs.csv")
     import web
     odd = td / "listed"
     odd.mkdir()
@@ -191,12 +361,14 @@ def can(f):
         return False
 print([can(lambda: open({str(drop / 'one/one_0.mcap')!r}, 'rb')), can(lambda: open({str(out / 'x')!r}, 'w')), can(lambda: open({str(drop / 'two/two_0.mcap')!r}, 'rb')),
     can(lambda: open({str(td / 'state/key')!r})), can(lambda: os.listdir({str(td / 'state')!r})), can(lambda: open({str(drop / 'one/new')!r}, 'w')),
-    can(lambda: open('/etc/passwd')), can(lambda: open('/proc/{os.getpid()}/environ')), can(lambda: os.kill({os.getpid()}, 0)),
+    can(lambda: socket.socket(socket.AF_UNIX)), can(lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM)), can(lambda: socket.socketpair()),
+    can(lambda: os.chmod({str(out / 'x')!r}, 0o777)), can(lambda: os.utime({str(out / 'x')!r}, (1, 1))), can(lambda: os.chown({str(out / 'x')!r}, -1, -1)),
+    can(lambda: os.setxattr({str(out / 'x')!r}, 'user.a', b'1')), can(lambda: os.kill(os.getpid(), 0)), can(lambda: open('/etc/passwd')), can(lambda: open('/proc/{os.getpid()}/environ')), can(lambda: os.kill({os.getpid()}, 0)),
     can(lambda: socket.create_connection(('127.0.0.1', {s.getsockname()[1]}), 2)), 'PDF' in os.environ])
 raise SystemExit(1)"""
         os.environ["PDF"] = "1"
         said = w.run([sys.executable, "-c", tries], out, 1 << 20, [[str(td / "data"), "bags/one"]])
-    assert said == str([True, True] + [False] * 9), said
+    assert said == str([True, True] + [False] * 17), said
     assert w.run([READER, "read", drop, drop / "one", out], out, 1 << 30, [[str(td / "data"), "bags/one"]]) == ""
 
 
@@ -217,11 +389,11 @@ def test_room(td):
     assert w.lines()[0]["ok"] == 1 and w.lines()[0]["problems"] == []
     # (it fills up between the reads and the join: the fleet before stays, and no half fleet is left to fill it more)
     attack("good", td / "data/bags/more.mcap")
-    room, w.room = w.room, lambda most, shares: room(most, shares) if shares == 4 else 256
+    room, w.room = w.room, lambda most, shares: room(most, shares) if most == w.table_max else 256
     for _ in range(2):
         x.again = 0
         w.look(x)
-    assert w.lines()[0]["ok"] == 1 and "too large" in w.lines()[0]["problems"][0], w.lines()
+    assert w.lines()[0]["ok"] == 1 and "disk is nearly full" in w.lines()[0]["problems"][0], w.lines()
     assert len(list(x.versions.iterdir())) == 1, list(x.versions.iterdir())
 
 
@@ -246,7 +418,7 @@ def test_log(td):
 
 
 def test_story(td):
-    """H2: a story.json uploaded to a session, whose sheet is story.json: the server is still there."""
+    """L: brackets nested past what Python follows, posted to a check: refused, not a crash. H2: a story.json uploaded to a session, whose sheet is story.json: the server is still there."""
     from playwright.sync_api import sync_playwright
     import drive
     (td / "data/bags").mkdir(parents=True)
@@ -264,7 +436,51 @@ def test_story(td):
             page.locator("input[type=file]").first.set_input_files(str(td / "story.json"))
             page.wait_for_timeout(5000)
             b.close()
+        deep = server.http.post("/api/publish/check", content=b'{"refs": ' + b"[" * 200_000 + b"]" * 200_000 + b"}", headers={"Authorization": f"Bearer {tb.KEY}", "Content-Type": "application/json"})
+        assert deep.status_code == 400, f"brackets 200,000 deep: {deep.status_code}"
         assert server.p.poll() is None and server.http.get("/health").status_code == 200, "the upload ended the server"
+    finally:
+        with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
+            server.stop(signal.SIGKILL)
+
+
+def test_open(td):
+    """H1: a tab opens no table the server hasn't the memory for: it says so on the page, opens the others, and the server's
+    memory stays as it was. Three day-long bags are 2.6 million moments a tab would read into the server's own process."""
+    from playwright.sync_api import sync_playwright
+    import drive
+    (td / "state").mkdir()
+    for k in range(3):
+        attack("sparse", td / f"data/bags/day_{k}.mcap")
+    server = tb.Server(td / "data", td / "state", stable="0.2")
+    tb.until("the fleet", lambda: server.fleet()["ready"], 60)
+    server.stop()
+    size = (td / "state/fleets/bags/moments.csv").stat().st_size
+    server = tb.Server(td / "data", td / "state", stable="0.2", OMX_TABLE_MAX_BYTES=str(64 << 20))
+
+    def held():
+        return max(int(Path(f"/proc/{p}/statm").read_text().split()[1]) * 4096 >> 20 for p in [server.p.pid, *subprocess.run(["pgrep", "-g", str(server.p.pid)], capture_output=True, text=True).stdout.split()])
+
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch(executable_path=drive.CHROMIUM, headless=True)
+            page = b.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"{server.base}/login")
+            page.fill("input[type=password]", tb.KEY)
+            page.keyboard.press("Enter")
+            page.wait_for_selector("#mojoui-server-toggle", timeout=20000)
+            page.click("#mojoui-server-toggle")
+            line, before, most = page.wait_for_selector(".mojoui-srv-fleet", timeout=10000), held(), 0
+            line.click()
+            for _ in range(24):
+                page.wait_for_timeout(500)
+                most = max(most, held())
+            seen = page.inner_text("body")
+            page.screenshot(path=str(tb.WORK / "shots/refused.png"))
+            b.close()
+        print(f"  moments.csv {size >> 20} MB; the server held {before} MB, then {most} MB at most", flush=True)
+        assert "moments.csv is" in seen and "this server opens text tables up to 64 MB" in seen, seen[-1500:]
+        assert "stops" in seen and "Rows 3" in seen and most - before < 200, (before, most)
     finally:
         with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
             server.stop(signal.SIGKILL)

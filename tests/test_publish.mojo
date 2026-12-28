@@ -4,7 +4,9 @@ from std.sys import argv
 from std.time import sleep
 from std.testing import assert_equal, assert_true, assert_false
 from mojoui.app import Event
-from mojoui.publish import PublishPanel, server_address, key_travels, is_share_path, ENCRYPTED, LOCAL_PLAIN, PUBLIC_PLAIN
+from mojoui.http import Request, Url
+from mojoui.http_socket import SocketTransport, ipv4
+from mojoui.publish import PublishPanel, server_address, key_travels, is_share_path, ENCRYPTED, LOCAL_PLAIN, PUBLIC_PLAIN, _file, _hash
 
 
 def refused(typed: String) -> Bool:
@@ -65,6 +67,7 @@ def main() raises:
         sleep(0.01)
     assert_true(p.checked == "" and p.answer.error == "", "an answer about another address says nothing about this one")
     p.checked = "http://127.0.0.1:1"
+    p.answer.hash = _hash(_file(omx))
     _ = p.event(Event(103, "", 0))
     while not p.poll():
         sleep(0.01)
@@ -111,6 +114,23 @@ def main() raises:
         for n in p.view().nodes:
             said += n.text + "\n"
         assert_true(said.find("every file it points at (2)") > 0 and said.find("can read everything in this folder: clips") > 0, said)
+        # (the file is another one by the time Publish is pressed: an agent, a second window. Nothing goes; checked again first)
+        var was: List[UInt8]
+        with open(omx, "r") as f:
+            was = f.read_bytes()
+        with open(omx, "w") as f:
+            f.write_bytes(Span(was)[: len(was) - 4])
+            f.write("PAR1 and more")
+        _ = p.event(Event(103, "", 0))
+        while not p.poll():
+            sleep(0.01)
+        assert_true(p.checked == "" and p.answer.link == "" and p.answer.error.find("changed after it was checked") > 0, "published what nobody checked: " + p.answer.error)
+        with open(omx, "w") as f:
+            f.write_bytes(Span(was))
+        # (a name that answers otherwise the second time: the address that was judged is the one connected to)
+        var here = Url.parse(near)
+        var r = SocketTransport.send(Request.get(0, "http://nowhere.invalid:" + String(here.port) + "/pinned").at(ipv4(here.host)))
+        assert_true(r.status > 0, "not the address it was given: " + r.error)
         # (Check, Cancel, the dialog open for another file: a good answer to the first lets nothing be published for the second)
         _ = p.event(Event(102, "", 0))
         assert_true(p.busy(), "asking again")

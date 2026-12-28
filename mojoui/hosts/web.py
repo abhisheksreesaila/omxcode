@@ -50,6 +50,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # (the host's own modules, also when a test loads this file by path)
 import pairing
 import shares
+import bagjail
 import bagwatch
 import canvas_stream
 
@@ -2976,6 +2977,19 @@ def person_only(nodes):
     return out
 
 
+def for_agent(nodes):
+    """View.for_agent: a secret field's contents as dots, and nothing of what is inside a person-only view."""
+    hidden = person_only(nodes)
+    out = []
+    for i, n in enumerate(nodes):
+        if i in hidden and not n["name"].startswith("person-only"):
+            n = {k: n[k] if k in ("kind", "children") else type(v)() for k, v in n.items()}
+        elif n["kind"] == FIELD and n["style"] == 1:  # FIELD_SECRET
+            n = {**n, "text": "•" * len(n["text"])}
+        out.append(n)
+    return out
+
+
 def list_safe_files(base_dir, max_depth=4, max_items=500, only_ext=None):
     """List files strictly contained under `base_dir` (skipping symlinks that escape realpath). Returns relative paths only."""
     if not base_dir:
@@ -3161,6 +3175,8 @@ def make_app(module_dir):
         return None, release, 0
 
     if SERVER:
+        # (one table's most, in every tab and on the share links: mojoui.csvio; a sixteenth of the memory, so a few people can)
+        os.environ.setdefault("OMX_TABLE_MAX_BYTES", str(max(64 << 20, min(1 << 30, bagjail.memory() // 16))))
         state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
         share_state_dir = state_root.resolve() if os.environ.get("OMX_STATE_DIR") else (state_root / "omxplorer-server").resolve()
         inv_raw = os.environ.get("OMX_INVESTIGATIONS_DIR") or os.environ.get("OMX_DOCUMENTS")
@@ -3563,7 +3579,7 @@ def make_app(module_dir):
             try:
                 refs = json.loads(raw)["refs"]
                 ok = isinstance(refs, list) and len(refs) <= shares.MAX_REFS and all(isinstance(r, str) and r.encode() is not None for r in refs)
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):  # (the last: brackets nested deeper than Python goes)
                 ok = False
             if not ok:
                 return JSONResponse({"ok": False, "error": f"expected refs: at most {shares.MAX_REFS} names"}, status_code=400)
@@ -5277,12 +5293,15 @@ def make_app(module_dir):
                 nodes = json.loads(mod.view(h))
                 keys = {(n["hint"], n["value"]) for n in nodes if n["kind"] == WEBCOMP}
                 s.widget_facts = {k: v for k, v in s.widget_facts.items() if k in keys}
-                return {"ok": True, "title": mod.title(h), "design": mod.theme(h).split("\x1f")[0], "nodes": nodes,
+                return {"ok": True, "title": mod.title(h), "design": mod.theme(h).split("\x1f")[0], "nodes": for_agent(nodes),
                         "widgets": list(s.widget_facts.values()), "busy": has_changes(s) or s.busy_sent != s.busy}
+            shown = json.loads(mod.view(h))
+            if what in ("event", "gesture", "key", "set") and any(m["kind"] == DIALOG and m["name"].startswith("person-only") for m in shown):
+                return {"ok": False, "error": "a dialog only a person can answer is open"}
             n = int(op.get("node", -1))
             if what in ("event", "gesture", "key", "describe", "rows") and not 0 <= n < len(s.nodes):
                 return {"ok": False, "error": f"no node {n} on the screen"}
-            if what in ("event", "gesture", "key") and n in person_only(json.loads(mod.view(h))):
+            if what in ("event", "gesture", "key", "describe", "rows") and n in person_only(shown):
                 return {"ok": False, "error": "only a person can do that"}
             if what == "describe":
                 return {"ok": True, "text": mod.describe(h, n, int(op.get("first", 0)), int(op.get("count", 0)))}

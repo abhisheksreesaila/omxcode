@@ -4,14 +4,17 @@ Whoever can put a file in a watched folder chooses what the reader reads, so the
     python -I bagjail.py '{"memory": bytes, "cpu": seconds, "file": bytes, "read": [[ROOT, "bags/walk_1"]], "write": OUT,
                            "system": ["/usr", …], "landlock": true}' PROGRAM ARGS…
 
-In order, then exec: memory, processor time and file size (rlimits; no core files), ended when its parent ends, no new
+In order, then exec: address space, processor time and file size (rlimits; no core files), ended when its parent ends, no new
 privileges; each thing to read opened from ROOT down, one name at a time, following no link; then Landlock: those (as opened,
-so a name swapped for a link afterwards reaches nothing), `system` to read and run, OUT to write, no TCP. Any step failing:
+so a name swapped for a link afterwards reaches nothing), `system` to read and run, OUT to write, no TCP; then a system-call
+filter (x86-64 and arm64): no socket of any kind, no change of a file's mode, owner, times or attributes, no signal sent. Any
+step failing:
 exit REFUSED with the reason on stdout; the program never starts. Linux only.
 """
 import ctypes
 import json
 import os
+import platform
 import resource
 import signal
 import stat
@@ -85,6 +88,41 @@ def confine(read, write, system):
     _call("landlock", ctypes.c_long(_RESTRICT), ctypes.c_int(rules), ctypes.c_uint(0))
 
 
+# what the filter refuses (EPERM), by machine: (its audit number, [calls])
+_CALLS = {
+    "x86_64": (0xC000003E, [41, 53, 62, 90, 91, 92, 93, 94, 101, 132, 133, 188, 189, 190, 197, 198, 199, 200, 235, 259, 260, 261, 268, 280, 310, 311, 424, 425, 452, 463, 466]),
+    "aarch64": (0xC00000B7, [198, 199, 129, 33, 52, 53, 54, 55, 117, 88, 5, 6, 7, 14, 15, 16, 130, 270, 271, 424, 425, 452, 463, 466]),
+}  # socket, socketpair, kill, tkill, chmod…, chown…, utime…, mknod…, …xattr, ptrace, process_vm_…, pidfd_send_signal, io_uring_setup (it opens sockets too)
+
+
+def filter_calls():
+    """The seccomp filter, for this and all it starts. False: a machine it has no list for."""
+    if platform.machine() not in _CALLS:
+        return False
+    audit, calls = _CALLS[platform.machine()]
+    refuse, allow = 0x00050000 | 1, 0x7FFF0000  # SECCOMP_RET_ERRNO | EPERM, SECCOMP_RET_ALLOW
+    ops = [(0x20, 0, 0, 4), (0x15, 1, 0, audit), (0x06, 0, 0, 0x80000000), (0x20, 0, 0, 0)]  # (another architecture's calls: ended)
+    ops += [(0x35, len(calls) + 1, 0, 0x40000000)]  # (x32's numbers: refused as well; each jump below lands on the last line)
+    ops += [(0x15, len(calls) - k, 0, call) for k, call in enumerate(calls)]
+    ops += [(0x06, 0, 0, allow), (0x06, 0, 0, refuse)]
+    code = b"".join(struct.pack("=HBBI", *op) for op in ops)
+    held = ctypes.create_string_buffer(code, len(code))
+    program = ctypes.create_string_buffer(struct.pack("HxxxxxxP", len(ops), ctypes.addressof(held)))
+    if _libc.prctl(22, ctypes.c_ulong(2), program, 0, 0) != 0:  # PR_SET_SECCOMP, SECCOMP_MODE_FILTER
+        raise OSError(ctypes.get_errno(), "the system-call filter")
+    return True
+
+
+def memory():
+    """The memory there is: the machine's, or the container's own limit when that is less."""
+    try:
+        with open("/sys/fs/cgroup/memory.max") as f:
+            limits = [int(f.read())]
+    except (OSError, ValueError):
+        limits = []
+    return min([os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), *limits])
+
+
 def main():
     job, program = json.loads(sys.argv[1]), sys.argv[2:]
     for what, most in ((resource.RLIMIT_AS, job["memory"]), (resource.RLIMIT_CPU, job["cpu"]), (resource.RLIMIT_FSIZE, job["file"]), (resource.RLIMIT_CORE, 0)):
@@ -103,6 +141,7 @@ def main():
     read = [beneath(root, rel) for root, rel in job["read"]]
     if job["landlock"]:
         confine(read, [job["write"], "/dev/null"], job["system"])
+    filter_calls()
     for s in (signal.SIGXFSZ, signal.SIGPIPE):  # (Python ignores them, and an ignored signal stays ignored in the program)
         signal.signal(s, signal.SIG_DFL)
     os.execv(program[0], program)

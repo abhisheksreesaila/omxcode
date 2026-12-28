@@ -11,7 +11,8 @@ Whoever can write to the share chooses what is read, so: links under a watched f
 plain files is read (both reported as failed); the reader and the join run through bagjail.py, with limits on memory,
 processor time, wall time and file size, and (where the system has Landlock) no way to any file but the bag's and its own output;
 nothing is read while the state's disk has under MIN_FREE left. Whatever goes wrong with one bag fails that bag; what goes wrong
-with a folder is said on its line in the Data Folder drawer, tried again in RETRY_S, and holds up no other folder.
+with a folder is said on its line in the Data Folder drawer, tried again after RETRY_S, and holds up no other folder. A folder has
+MAX_BAGS bags at most and a fleet a size (bagjoin.py): over it bags are left out by name.
 
 Nothing is ever written under OMX_DATA_DIR. Everything goes to OMX_STATE_DIR/fleets:
     <name>                  → .versions/<name>/<stamp>: runs.csv, moments.csv, stops.csv, skipped.csv, story.json, ingest_report.json.
@@ -46,13 +47,19 @@ BAG_EXTS = (".mcap", ".db3")
 CORES = 6
 STABLE_S = 10.0  # nothing in a bag changed for this long: whole
 POLL_S = 5.0
-BAG_MAX_S = 900  # one bag's longest read, on the clock and of the processor
+BAG_MAX_S = 300  # one bag's longest read, on the clock and of the processor
+ADDRESSES = 4 << 30  # a reader's least address space: its runtime sets aside far more than it uses, and ends under about 3 GB
 MEMORY = 8 << 30  # a reader's most, or half the machine's when that is less
-TABLE_MAX = 2 << 30  # one bag's largest table
+MAX_BAGS = 2000  # in one watched folder
+FILES_MAX = 10_000  # in one bag's folder
+TURN_S = 60  # how long one folder's bags are read before the others have their turn
 MIN_FREE = 1 << 30  # what stays free on the disk that holds the state (its key and shares too)
 TOPICS_SAID = 50  # skipped topics named in a report (skipped.csv has them all)
+JOINS = 3  # tries at one fleet in one look
 LOG_MAX = 5 << 20
-RETRY_S = 30.0
+RETRY_S = (30, 300, 3600)  # after a folder's fleet failed once, twice, more often
+FULL = "the server's disk is nearly full: bags are read again once there is room"
+LATE = "the folder has more than {:,} bags: not read"
 KEEP_VERSIONS = 2  # (a tab reads its tables as it opens the fleet; one that is two new fleets late opens it again)
 
 
@@ -104,9 +111,15 @@ class Watch:
         self.seen = {}  # bag → (everything in it, since when)
         self.first = True
         self.reading = ""  # the bag being read now
+        self.results = {}  # bag → its result.json, as last read
+        self.last = self.report()  # the last report
+        self.taken = {b.get("bag") for b in self.last.get("bags", []) if b.get("error") != LATE.format(MAX_BAGS)}  # (first in a folder with too many)
+        self.unlisted = 0  # bags over MAX_BAGS that aren't even named
+        self.left = ("", {})  # (a fleet that failed: made of what, the bags left out so far; its next try goes on from there)
+        self.tries = 0  # looks in a row that failed
         self.error = ""  # why the folder's fleet isn't kept up now ("": it is)
         self.again = 0.0  # (not looked at before then)
-        self.said = self._said(self.report())  # the drawer's line, as of the last report (asked for on the server's own loop)
+        self.said = self._said(self.last)  # the drawer's line, as of the last report (asked for on the server's own loop)
 
     # ---- what's there
 
@@ -127,7 +140,10 @@ class Watch:
         if stat.S_ISDIR(st.st_mode):
             inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=here)
             try:
-                stats = [(n, os.stat(n, dir_fd=inner, follow_symlinks=False)) for n in sorted(os.listdir(inner))]
+                names = sorted(os.listdir(inner))
+                if len(names) > FILES_MAX:
+                    return ([("", len(names), st.st_mtime_ns)], [("", 0, st.st_mtime_ns)], f"more than {FILES_MAX:,} files in it") if any(n.lower().endswith(BAG_EXTS) for n in names) else None
+                stats = [(n, os.stat(n, dir_fd=inner, follow_symlinks=False)) for n in names]
             finally:
                 os.close(inner)
             if not any(n.lower().endswith(BAG_EXTS) for n, _ in stats if not _unfinished(n)):
@@ -167,9 +183,21 @@ class Watch:
                 os.close(held)
         except OSError:
             return None
-        found, now = {}, time.monotonic()
+        found, now, late, self.unlisted = {}, time.monotonic(), 0, 0
         try:
-            for name in sorted(n for n in os.listdir(here) if not _unfinished(n)):
+            names = sorted(n for n in os.listdir(here) if not _unfinished(n))
+            if len(names) > MAX_BAGS:  # (those already in the fleet keep their place)
+                names.sort(key=lambda n: shown(n) not in self.taken)
+            for name in names:
+                if len(found) - late >= MAX_BAGS:
+                    if name.lower().endswith(BAG_EXTS) or stat.S_ISDIR(os.lstat(name, dir_fd=here).st_mode):
+                        if late < 100:
+                            why = LATE.format(MAX_BAGS)
+                            found[name] = (hashlib.sha256(why.encode()).hexdigest(), 0, why, True)
+                            late += 1
+                        else:
+                            self.unlisted += 1
+                    continue
                 try:
                     entry = self._entry(here, name)
                 except OSError:  # (gone or renamed while we looked: the next look sees it as it is)
@@ -188,6 +216,7 @@ class Watch:
         finally:
             os.close(here)
         self.seen = {k: v for k, v in self.seen.items() if k in found}
+        self.taken = {shown(b) for b, f in found.items() if f[2] != LATE.format(MAX_BAGS)}
         return found
 
     # ---- what was read
@@ -196,10 +225,12 @@ class Watch:
         return self.bags_dir / hashlib.sha256(os.fsencode(bag)).hexdigest()
 
     def result(self, bag):
-        try:
-            return json.loads((self.part(bag) / "result.json").read_text())
-        except (OSError, ValueError):
-            return {}
+        if bag not in self.results:
+            try:
+                self.results[bag] = json.loads((self.part(bag) / "result.json").read_text())
+            except (OSError, ValueError):
+                return {}
+        return self.results[bag]
 
     def current(self):
         """The fleet's folder now (inside the fleets folder, or None)."""
@@ -218,11 +249,12 @@ class Watch:
         found = self.scan()
         if not found:  # (nothing there: an unmounted share looks just like this, so a fleet already read stays)
             return
+        self.results = {b: r for b, r in self.results.items() if b in found}
         old = {bag: self.result(bag) for bag in found}
         changed = [b for b in found if old[b].get("fingerprint") != found[b][0]]
         due = [b for b in changed if found[b][3]]
         kept = [b for b in found if b not in due and old[b]]  # (one still being copied over keeps its last read meanwhile)
-        built = self.report().get("made_of", self.made_of({}))  # (no report yet: a fleet of nothing)
+        built = self.last.get("made_of", "") if self.current() else self.made_of({})  # (no fleet yet, or it was taken away: one of nothing)
         if not due and self.made_of({b: old[b] for b in kept}) == built and (not self.first or changed):
             return
         self.first = False
@@ -235,43 +267,42 @@ class Watch:
     def batch(self, found, due, kept):
         """Reads the bags due, puts the fleet together again when any of its bags changed or went, and reports."""
         started, t0 = _utc(), time.monotonic()
+        read = []
         for bag in due:
             if self.owner.stopping.is_set():
                 return
+            if read and time.monotonic() - t0 > TURN_S:  # (the rest at the next look, after the other folders' turn)
+                break
             self.reading = bag
             try:
                 self.read(bag, *found[bag][:3])
             finally:
                 self.reading = ""
-        while not self.owner.stopping.is_set():
-            bad = self.put_together(found, due, kept, started, t0)
-            if not bad:
-                return
-            for bag, why in bad.items():  # (read, but its tables can't be the fleet's: that bag's failure, and the others' fleet)
-                self.fail(bag, why)
+            read.append(bag)
+        kept += [b for b in due if b not in read and self.result(b)]
+        self.put_together(found, read, kept, started, t0)
 
     def put_together(self, found, due, kept, started, t0):
-        """The fleet and the report from the bags' results → {bag: why it can't be in the fleet} (any: nothing was put)."""
+        """The fleet and the report from the bags' results. A bag the fleet has no room for is left out of it and failed in
+        the report (its tables stay: with other bags gone there may be room again)."""
         results = {b: self.result(b) for b in sorted(due + kept)}
-        bags = [dict({k: v for k, v in r.items() if k != "fingerprint"}, unchanged=b not in due) for b, r in results.items()]
-
-        def count(status, among):
-            return sum(results[b].get("status") == status for b in among)
-
-        report = {
-            "watch": self.rel, "fleet": self.name, "started_at": started, "finished_at": "", "total_ms": 0,
-            "bags_ok": count("ok", due), "bags_partial": count("partial", due), "bags_failed": count("failed", due),
-            "bags_skipped_unchanged": sum(b not in due for b in results),
-            "fleet_now": {s: count(s, results) for s in ("ok", "partial", "failed")},
-            "made_of": self.made_of(results), "bags": bags,
-        }
-        here, before = self.current(), self.report().get("made_of")
-        read = [b for b, r in results.items() if r.get("status") in ("ok", "partial")]
-        if here and before == report["made_of"]:  # (nothing changed: the same fleet, a new report)
-            report["finished_at"], report["total_ms"] = _utc(), round((time.monotonic() - t0) * 1000)
-            _write_json(here / "ingest_report.json", report)
-        elif bad := self.build(read, report, t0):
-            return bad
+        made = self.made_of(results)
+        same = self.current() is not None and self.last.get("made_of") == made
+        left = dict(self.last.get("left_out", {})) if same else dict(self.left[1]) if self.left[0] == made else {}
+        for _ in range(JOINS):  # (what doesn't fit is worked out at once; only a limit that was hit all the same takes a round each)
+            report = self.reported(results, due, left, made, started)
+            if same:  # (nothing changed: the same fleet, a new report)
+                report["finished_at"], report["total_ms"] = _utc(), round((time.monotonic() - t0) * 1000)
+                _write_json(self.current() / "ingest_report.json", report)
+                break
+            bad = self.build([b for b, r in results.items() if r.get("status") in ("ok", "partial") and b not in left], report, t0)
+            if not bad:
+                break
+            left.update({b: self.owner.without_paths(why) for b, why in bad.items()})
+            self.left = (made, left)
+        else:
+            raise RuntimeError("the bags' tables don't fit in one fleet")
+        self.last = report
         for d in self.bags_dir.iterdir() if self.bags_dir.is_dir() else []:  # (bags that are gone)
             if d.name not in {self.part(b).name for b in found}:
                 shutil.rmtree(d, ignore_errors=True)
@@ -280,9 +311,22 @@ class Watch:
         if log.exists() and log.stat().st_size > LOG_MAX:
             os.replace(log, log.with_name(log.name + ".1"))
         with open(log, "a") as f:
-            f.write(json.dumps({**report, "bags": [b for b in bags if not b["unchanged"]]}) + "\n")
-        print(json.dumps({"event": "ingest", **{k: v for k, v in report.items() if k not in ("bags", "made_of")}}), flush=True)
-        return {}
+            f.write(json.dumps({**{k: v for k, v in report.items() if k != "left_out"}, "bags": [b for b in report["bags"] if not b["unchanged"]]}) + "\n")
+        print(json.dumps({"event": "ingest", **{k: v for k, v in report.items() if k not in ("bags", "made_of", "left_out")}}), flush=True)
+
+    def reported(self, results, due, left, made, started):
+        results = {b: {**r, "status": "failed", "error": left[b]} if b in left else r for b, r in results.items()}
+
+        def count(status, among):
+            return sum(results[b].get("status") == status for b in among)
+
+        return {
+            "watch": self.rel, "fleet": self.name, "started_at": started, "finished_at": "", "total_ms": 0,
+            "bags_ok": count("ok", due), "bags_partial": count("partial", due), "bags_failed": count("failed", due),
+            "bags_skipped_unchanged": sum(b not in due for b in results),
+            "fleet_now": {s: count(s, results) for s in ("ok", "partial", "failed")}, "made_of": made, "left_out": left,
+            "bags": [dict({k: v for k, v in r.items() if k != "fingerprint"}, unchanged=b not in due) for b, r in results.items()],
+        }
 
     def read(self, bag, mark, size, problem):
         """One bag → its own folder of tables and result.json, put in place whole. Whatever goes wrong with it is its result
@@ -294,7 +338,7 @@ class Watch:
         t0 = time.monotonic()
         said, skipped = {}, []
         if not problem:
-            most = self.owner.room(TABLE_MAX, 4)
+            most = self.owner.room(self.owner.table_max, 4)
             problem = self.owner.run([self.owner.reader, "read", str(self.folder), os.path.join(self.folder, bag), str(tmp)], tmp, most,
                                      [[self.owner.data, os.path.join(self.under, bag)]])
             try:
@@ -305,14 +349,16 @@ class Watch:
                 problem = problem or f"the reader left no result ({e})"
         error = self.owner.without_paths(said["error"] if said.get("error") else problem)
         status = "failed" if problem else ("partial" if skipped or error else "ok")  # (read, with an error: a file of it left out)
-        _write_json(tmp / "result.json", {
+        result = {
             "bag": shown(bag), "status": status, "splits_read": said.get("splits_read", 0), "bytes": size,
             "duration_s": round(said.get("duration_s", 0), 3), "messages_read": said.get("messages_read", 0),
             "cameras": said.get("cameras", 0), "skipped_topics": skipped[:TOPICS_SAID], "more_skipped": max(0, len(skipped) - TOPICS_SAID),
             "ingest_ms": round((time.monotonic() - t0) * 1000), "error": error, "fingerprint": mark,
-        })
+        }
+        _write_json(tmp / "result.json", result)
         shutil.rmtree(part, ignore_errors=True)
         os.replace(tmp, part)
+        self.results[bag] = result
 
     @staticmethod
     def _answer(path):
@@ -330,10 +376,6 @@ class Watch:
         with bagjoin.open_table(path) as f:
             return [{**{k: shown(r[k])[:200] for k in ("topic", "type", "encoding", "reason")}, "messages": int(r["messages"])} for r in csv.DictReader(f)]
 
-    def fail(self, bag, why):
-        r = self.result(bag)
-        _write_json(self.part(bag) / "result.json", {**r, "status": "failed", "error": self.owner.without_paths(why)})
-
     def build(self, bags, report, t0):
         """The bags' tables as one fleet in a new version, then the link swapped to it → {bag: why it can't be in}, and
         nothing changed."""
@@ -342,13 +384,16 @@ class Watch:
         tmp.mkdir(parents=True)
         try:
             if bags:
-                _write_json(tmp / "join.json", {"parts": [str(self.part(b)) for b in bags], "data": self.owner.data})
-                most = self.owner.room(1 << 50, 2)
+                _write_json(tmp / "join.json", {"parts": [str(self.part(b)) for b in bags], "data": self.owner.data, "most": self.owner.table_max})
+                most = self.owner.room(self.owner.table_max + (1 << 20), len(TABLES))
                 why = self.owner.run([sys.executable, "-I", os.path.abspath(bagjoin.__file__), str(tmp)], tmp, most, [[str(self.owner.root), f".bags/{self.name}"]])
-                if why:
-                    raise RuntimeError(f"the bags' tables weren't put together: {why}")
-                bad = json.loads((tmp / "join.json").read_text())
+                said = json.loads((tmp / "join.json").read_text() or "{}")
                 (tmp / "join.json").unlink()
+                if why and most < self.owner.table_max and "too large" in why:
+                    raise NoRoom(FULL)
+                if why and said.get("largest") is None:
+                    raise RuntimeError(f"the bags' tables weren't put together: {why}")
+                bad = {said["largest"]: f"left out: the fleet couldn't be put together with it ({why})"} if why else said["bad"]
                 if bad:
                     return {bags[int(k)]: why for k, why in bad.items()}
                 why = self.owner.run([self.owner.reader, "story", shown(self.rel), str(tmp)], tmp, most, [])  # (its words name the folder as the team knows it, not the server's path)
@@ -388,8 +433,9 @@ class Watch:
 
     def line(self):
         """What the drawer shows now (asked on the server's own loop: no report is read here)."""
-        said, error = self.said, self.error
-        return {"name": self.name, **said, "problems": ([f"Not kept up to date: {error}"] if error else []) + said["problems"],
+        said, error, more = self.said, self.error, self.unlisted
+        return {"name": self.name, **said, "problems": ([f"Not kept up to date: {error}"] if error else []) + said["problems"]
+                + ([f"and {more:,} more bags: " + LATE.format(MAX_BAGS)] if more else []),
                 "reading": shown(self.reading), "ready": self.story() is not None}
 
     def story(self):
@@ -405,6 +451,7 @@ class BagWatcher:
             raise ValueError("--watch needs --data")
         self.data = os.path.realpath(data_dir)
         self.root = Path(os.path.realpath(state_dir)) / "fleets"
+        self.table_max = min(bagjoin.MAX_BYTES, int(os.environ.get("OMX_TABLE_MAX_BYTES") or bagjoin.MAX_BYTES))  # (a fleet nobody could open is no use)
         self.reader, self.stable_s, self.poll_s = str(Path(reader).resolve()), stable_s, min(POLL_S, stable_s / 2)
         if not os.access(self.reader, os.X_OK):
             raise ValueError(f"--watch needs the bag reader at {reader}: scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o {reader}")
@@ -440,12 +487,7 @@ class BagWatcher:
 
     def _try_out(self):
         """The limits hold and the reader starts under them, or ValueError: nobody's bags are read without."""
-        try:
-            limits = [int(Path("/sys/fs/cgroup/memory.max").read_text())]  # (a container's own)
-        except (OSError, ValueError):
-            limits = []
-        machine = min([os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), *limits])
-        self.memory = max(1 << 30, min(MEMORY, machine // 2))
+        self.memory = max(512 << 20, min(MEMORY, bagjail.memory() // 2))
         self.landlock = bagjail.landlock_version() > 0
         try:
             needs = subprocess.run(["ldd", self.reader], capture_output=True, text=True, timeout=20).stdout  # (our own program: safe to ask)
@@ -458,7 +500,7 @@ class BagWatcher:
         with tempfile.TemporaryDirectory(dir=self.root, prefix=".try-") as out:
             why = self.run([self.reader], out, 1 << 20, [])
         if "usage: fleet_ingest" not in why:
-            raise ValueError(f"--watch: the bag reader doesn't start under its limits: {why or 'no answer'}")
+            raise ValueError(f"--watch: the bag reader doesn't start under its limits ({why or 'no answer'}): is it built for this machine, and is there {self.memory >> 20:,} MB of memory for it?")
         if not self.landlock:
             print(json.dumps({"event": "ingest_warning", "warning": "this system has no Landlock: the bag reader is limited in memory, time and "
                               "disk, but not kept from the server's other files"}), flush=True)
@@ -467,13 +509,13 @@ class BagWatcher:
         """How large one file may get: `most`, or its share of what the disk can spare. NoRoom when that is nothing."""
         spare = shutil.disk_usage(self.root).free - MIN_FREE
         if spare < 64 << 20:
-            raise NoRoom("the server's disk is nearly full: bags are read again once there is room")
+            raise NoRoom(FULL)
         return min(most, spare // shares)
 
     def run(self, args, out, most, read):
         """A program on `args` (a list, never a shell's words), able to read only `read` ([root, path under it]) and write
         only the folder `out`, no file over `most` bytes: "" when it worked, else why not."""
-        job = {"memory": self.memory, "cpu": BAG_MAX_S, "file": most, "read": read, "write": str(out), "system": self.system, "landlock": self.landlock}
+        job = {"memory": max(ADDRESSES, self.memory), "cpu": BAG_MAX_S, "file": most, "read": read, "write": str(out), "system": self.system, "landlock": self.landlock}
         env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "LANG") if k in os.environ}
         env |= {"HOME": str(out), "TMPDIR": str(out), "CUDA_VISIBLE_DEVICES": ""}  # (and no access key: the server's environment isn't passed on)
         with tempfile.TemporaryFile(dir=self.root) as said:  # (a file, not a pipe: what it prints has a limit too)
@@ -483,15 +525,13 @@ class BagWatcher:
             try:
                 if self.stopping.is_set():
                     p.kill()
-                p.wait(BAG_MAX_S)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
-                return f"not read in {BAG_MAX_S // 60} minutes"
+                why = self._watched(p)
             finally:
                 self.child = None
             said.seek(max(0, said.seek(0, 2) - 4096))
             words = said.read().decode("utf-8", "replace").strip().splitlines()
+        if why:
+            return why
         if self.stopping.is_set() or p.returncode in (-signal.SIGTERM, -signal.SIGINT, -signal.SIGHUP):  # (Ctrl+C and systemd tell the reader itself, maybe before the server)
             raise Stopped("the reading was stopped")
         if p.returncode == -signal.SIGXCPU:
@@ -499,8 +539,27 @@ class BagWatcher:
         if p.returncode == -signal.SIGXFSZ:
             return f"its tables are too large (one over {most >> 20:,} MB)"
         if p.returncode < 0:
-            return f"the reader crashed ({signal.Signals(-p.returncode).name}): a damaged bag, or one that needs more than {self.memory >> 30} GB of memory"
+            return f"the reader ended with {signal.Signals(-p.returncode).name}" + (": a damaged bag, or one that needs more memory than there is" if read else "")
         return "" if p.returncode == 0 else (words or [f"the reader ended with {p.returncode}"])[-1]
+
+    def _watched(self, p):
+        """Waits for a program: "" when it ended by itself, else why it was ended (the clock; the memory it holds, which an
+        address-space limit doesn't measure)."""
+        end = time.monotonic() + BAG_MAX_S
+        while True:
+            try:
+                p.wait(0.2)
+                return ""
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                held = int(Path(f"/proc/{p.pid}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+            except (OSError, ValueError, IndexError):
+                held = 0
+            if held > self.memory or time.monotonic() > end:
+                p.kill()
+                p.wait()
+                return f"it needs more than {self.memory >> 20:,} MB of memory" if held > self.memory else f"not read in {BAG_MAX_S // 60} minutes"
 
     def lines(self):
         return [w.line() for w in self.watches.values()]
@@ -529,11 +588,13 @@ class BagWatcher:
             return
         try:
             w.look()
-            w.error = ""
+            w.error, w.tries = "", 0
         except Exception as e:
             if self.stopping.is_set():
                 return
-            w.error, w.again = self.without_paths(str(e) or type(e).__name__), time.monotonic() + RETRY_S
+            w.tries += 1
+            wait = RETRY_S[0 if isinstance(e, (NoRoom, Stopped)) else min(w.tries, len(RETRY_S)) - 1]
+            w.error, w.again = self.without_paths(str(e) or type(e).__name__), time.monotonic() + wait
             print(json.dumps({"event": "ingest_error", "fleet": w.name, "error": w.error}), flush=True)
 
     def _loop(self):

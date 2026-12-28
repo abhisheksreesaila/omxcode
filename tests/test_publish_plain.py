@@ -26,6 +26,10 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(answer).encode())
 
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+
     def log_message(self, *a):
         pass
 

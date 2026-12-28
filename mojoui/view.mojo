@@ -377,6 +377,28 @@ struct View(Copyable, Movable):
             todo.extend(self.nodes[i].children.copy())
         return False
 
+    def person_dialog(self) -> Bool:
+        """A dialog tagged person-only-… is open: until the person has answered it, an agent changes nothing (what the
+        person is about to agree to must not change under them)."""
+        for n in self.nodes:
+            if n.kind == DIALOG and n.name.startswith("person-only"):
+                return True
+        return False
+
+    def for_agent(self) -> View:
+        """The view as an agent may see it, node for node: a secret field's contents as dots, and nothing of what is inside
+        a person-only view (its title says that it's there)."""
+        var out = self.copy()
+        for i in range(len(out.nodes)):
+            ref n = self.nodes[i]
+            if self.person_only(i) and not n.name.startswith("person-only"):
+                var blank = Node(n.kind, "", 0)
+                blank.children = n.children.copy()
+                out.nodes[i] = blank^
+            elif n.kind == FIELD and n.style == FIELD_SECRET:
+                out.nodes[i].text = "•" * n.text.count_codepoints()
+        return out^
+
     def tag(var self, name: String) -> View:
         """Names the view, for tests and accessibility."""
         self.nodes[0].name = name

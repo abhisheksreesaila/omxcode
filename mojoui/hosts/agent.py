@@ -171,7 +171,8 @@ class Host:
                 self.private.add(i)
                 todo.extend(self.nodes[i]["children"])
         self.names = set(CORE)
-        self.walk(0, "")
+        if not any(self.nodes[i]["kind"] == DIALOG and self.nodes[i]["name"].startswith("person-only") for i in self.private):
+            self.walk(0, "")  # (one open: until the person has answered it, nothing here is an agent's to change)
 
     def unique(self, name):
         name = name or "view"
@@ -385,7 +386,7 @@ class Host:
             n = self.nodes[i]
             k, text = n["kind"], n["text"]
             if k == DIALOG and i in self.private:
-                line(depth, f'Dialog "{text}" (only the person at the screen can use it)')
+                line(depth, f'Dialog "{text}" (only the person at the screen can use it; no tools until they have)')
                 return
             if n.get("hidden") and k != MENU:  # (.hidden(): not on screen, its controls still tools: a ribbon's other tabs, D-7601)
                 line(depth, f"[{n['name'] or 'hidden'}] (not shown; its tools work as listed)")
@@ -475,7 +476,7 @@ class Host:
 
         def walk(i, group):
             n = self.nodes[i]
-            if n.get("hidden"):  # (not on screen: no words to read)
+            if i in self.private or n.get("hidden"):  # (a person's own; not on screen: no words to read)
                 return
             if n["kind"] in (TEXT, PARAGRAPH):
                 out.append((group + ": " if group else "") + n["text"])

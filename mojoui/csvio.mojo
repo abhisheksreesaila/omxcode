@@ -11,7 +11,8 @@ from omxcore import (read_csv as mx_read_csv, CsvOptions, CsvResult, Table, Shar
                      scan_parquet, ParquetScan, JobCtl)
 from mojoui.sheet import INT, DECIMAL, TEXT, DATE, BOOL, FLOAT, float_cell
 from mojoui.numformat import date_text, decimal_text
-from mojoui.shared import environment, memory_bytes, get_shared, put_shared, keep, at
+from mojoui.shared import environment, memory_bytes, memory_free, get_shared, put_shared, keep, at
+from std.os.path import getsize
 from std.time import perf_counter_ns
 
 
@@ -90,7 +91,25 @@ def read_table(path: String, job: JobCtl = JobCtl(), whole: Bool = False) raises
         return shared.take()
     if path.lower().endswith(".parquet"):
         return read_parquet_file(path, job, whole)
+    if not whole:
+        _within_limit(path)
     return read_csv(path, job)
+
+
+def _within_limit(path: String) raises:
+    """A server shared by many people opens no text table that could take its memory (OMX_TABLE_MAX_BYTES, set by the web
+    host in server mode; unset: no limit). Reading one takes about three times its size for a moment."""
+    var asked = environment("OMX_TABLE_MAX_BYTES")
+    if asked == "":
+        return
+    var most = Int(asked)
+    var size = Int(getsize(path))
+    var name = String(path[byte = path.rfind("/") + 1 :])
+    if size > most:
+        raise Error(name + " is " + String((size + (1 << 20) - 1) >> 20) + " MB: this server opens text tables up to " + String(most >> 20) + " MB (as Parquet it could be read in parts)")
+    var free = memory_free()
+    if free >= 0 and size * 3 > free:
+        raise Error("This server hasn't the memory to open " + name + " right now: close another tab, or try again in a minute")
 
 
 def streams(rows: Int, columns: Int) -> Bool:

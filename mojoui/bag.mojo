@@ -794,6 +794,8 @@ struct _Chunk(Copyable, Movable):
     var offset: Int  # the Chunk record's start in the file
     var length: Int  # the whole record
     var channels: List[Int]  # the channel ids it holds (empty: unknown)
+    var start_ns: Int  # its first and last message's times, as the index has them
+    var end_ns: Int
 
 
 trait BagVisitor:
@@ -1109,6 +1111,24 @@ struct Bag(Movable):
                 spans = i
         return self.files[max(spans if spans >= 0 else before, 0)].path
 
+    def times(self) -> List[Int]:
+        """When the files' own index says something was recorded, without reading a message: each .mcap chunk's first and
+        last time (nothing for a file without an index), every message's in a .db3. Not sorted."""
+        var out: List[Int] = [self.start_ns, self.end_ns]
+        for f in self.files:
+            for c in f.chunks:
+                out.append(c.start_ns)
+                out.append(c.end_ns)
+            if f.format == "sqlite3":
+                try:
+                    var db = Database(f.path, read_only=True, finished=True)
+                    var q = db.prepare("SELECT timestamp FROM messages")
+                    while q.step():
+                        out.append(q.int(0))
+                except:  # (tables() says what's wrong with it)
+                    pass
+        return out^
+
     def find(self, topic: String) -> Int:
         for i in range(len(self.topics)):
             if self.topics[i].name == topic:
@@ -1389,7 +1409,7 @@ def _open_mcap(path: String) raises -> BagFile:
                     _ = q.u64(s)
                 if off < 8 or length < 9 or length > size or off > size - length:
                     raise Error(path + ": a damaged chunk index (a chunk outside the file)")
-                bag.chunks.append(_Chunk(off, length, ids^))
+                bag.chunks.append(_Chunk(off, length, ids^, t0, t1))
                 if bag.start_ns == 0 or t0 < bag.start_ns:
                     bag.start_ns = t0
                 bag.end_ns = max(bag.end_ns, t1)

@@ -251,6 +251,28 @@ def make_dir(path: String):
         _ = p  # (keep-alive: its bytes were read by address)
 
 
+def memory_free() -> Int:
+    """Memory that can still be taken (Linux: MemAvailable, or what the cgroup's limit leaves when that's less); -1 where it
+    can't be read."""
+    var free = -1
+    try:
+        with open("/proc/meminfo", "r") as f:
+            for line in f.read().split("\n"):
+                if line.startswith("MemAvailable:"):
+                    free = Int(line.split()[1]) * 1024
+        var limit = String("")
+        var used = String("")
+        with open("/sys/fs/cgroup/memory.max", "r") as f:
+            limit = String(f.read().strip())
+        with open("/sys/fs/cgroup/memory.current", "r") as f:
+            used = String(f.read().strip())
+        if limit != "max" and limit != "":
+            free = min(free, max(Int(limit) - Int(used), 0))
+    except:
+        pass
+    return free
+
+
 def memory_bytes() -> Int:
     """The machine's memory (Linux: /proc/meminfo, or the cgroup's memory.max when that's lower: a container's or a
     scope's limit); 8 GB where it can't be read. OMX_MEMORY_BYTES stands in for it

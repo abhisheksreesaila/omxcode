@@ -6,6 +6,7 @@
 #   files are still for 10 s, into a fleet under the state folder (never into --data). It opens from "Data Folder"; its
 #   ingest_report.json says what was read and what wasn't (mojoui/hosts/bagwatch.py). Needs the bag reader:
 #   scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
+#   Run it as a user of its own (no desktop session, nothing else in its home): what gets past the reader's limits finds nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

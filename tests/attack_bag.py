@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bags nobody records: what someone who can write to a watched folder could put there (tests/test_bag_attacks.py).
 
-    .pixi/envs/bagcheck/bin/python -I tests/attack_bag.py week|forever|backwards|names|topics|wide|good OUT.mcap [SEED]"""
+    .pixi/envs/bagcheck/bin/python -I tests/attack_bag.py week|forever|backwards|names|topics|wide|day|sparse|gaps|long|good OUT.mcap [SEED]"""
 import struct
 import sys
 
@@ -22,6 +22,17 @@ with open(out, "wb") as f:
 
     if kind == "week":  # a few hundred bytes that span a week: a moment every tenth of a second is six million
         say("/a", T0, T0 + 7 * 86400 * NS)
+    elif kind == "day":  # 703 bytes: two messages 24 hours apart
+        say("/a", T0, T0 + 86400 * NS)
+    elif kind == "long":  # over the longest by a little
+        say("/a", T0, T0 + 88_000 * NS)
+    elif kind == "sparse":  # a day with a message every 5 seconds: no gap is long enough to leave out
+        say("/a", *(T0 + k * 5 * NS for k in range(17281)))
+    elif kind == "gaps":  # half a second standing still, 4 s of nothing, a message, 6 s of nothing, half a second standing still
+        twist = w.register_schema("geometry_msgs/msg/Twist", "ros2msg", b"Vector3 linear\nVector3 angular\n" + b"=" * 80 + b"\nMSG: geometry_msgs/Vector3\nfloat64 x\nfloat64 y\nfloat64 z")
+        c = w.register_channel("/cmd_vel", "cdr", twist)
+        for t in (0, 1, 2, 3, 4, 5, 45, 105, 106, 107, 108, 109, 110):
+            w.add_message(c, T0 + t * NS // 10, b"\0\1\0\0" + struct.pack("<6d", *[0.0] * 6), T0 + t * NS // 10)
     elif kind == "forever":  # (its last moment and one step more don't fit in 64 bits)
         say("/a", 2**63 - 2 * 10**7, 2**63 - 1)
     elif kind == "backwards":  # (past the middle of 64 bits: negative when read as signed)

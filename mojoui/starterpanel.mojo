@@ -15,7 +15,7 @@ from mojoui.starter import Starter, Figure, TourStep
 from mojoui.tablecard import TableCards
 from mojoui.view import (View, Text, Button, Icon, Card, HStack, VStack, Spacer, Divider, ProgressBar,
                          TITLE, HEADLINE, BODY, CAPTION, PROMINENT, SUBTLE, TOOL_INLINE_ON,
-                         TONE_ACCENT, TONE_STRONG, CENTER, START, STRETCH)
+                         TONE_ACCENT, TONE_STRONG, TONE_WARN, CENTER, START, STRETCH)
 
 comptime STORY_NONE = 0
 comptime STORY_SHEET = 1
@@ -94,6 +94,7 @@ struct StarterPanel(Copyable, Movable):
     var msg_base: Int
     var phase: Int
     var tables_landed: Int
+    var refused: List[String]  # why a table of the story isn't there, in words (it stays in the panel: its questions need it)
     var inspector_open: Bool
     var tour_active: Bool
     var tour_step: Int
@@ -107,6 +108,7 @@ struct StarterPanel(Copyable, Movable):
         self.msg_base = msg_base
         self.phase = STORY_NONE
         self.tables_landed = 0
+        self.refused = List[String]()
         self.inspector_open = False
         self.tour_active = False
         self.tour_step = 0
@@ -133,6 +135,7 @@ struct StarterPanel(Copyable, Movable):
         """Starts a starter's setup chain; a starter with a walkthrough opens on its welcome, its first step behind it."""
         self.phase = STORY_SHEET
         self.tables_landed = 0
+        self.refused = List[String]()
         self.sql_open = False
         self.looking = -1
         self.welcoming = starter.has_tour() and starter.welcome.headline != ""
@@ -293,6 +296,8 @@ struct StarterPanel(Copyable, Movable):
         parts.append(Text(starter.title, HEADLINE))
         if starter.lead != "":
             parts.append(Text(starter.lead, CAPTION))
+        for why in self.refused:
+            parts.append(Text(why, CAPTION).tone(TONE_WARN).tag("story-refused"))
         if starter.has_tour():
             parts.append(
                 HStack(

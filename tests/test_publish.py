@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-APP = ROOT / "build/omxplorer/linux/omxplorer"
+APP = Path(os.environ.get("OLD_APP", ROOT / "build/omxplorer/linux/omxplorer"))
 
 
 def own_keyring():
@@ -122,10 +122,12 @@ def main():
     try:
         story = ["waitfor:Explore on my own=30000", "tap:Explore on my own", "waitfor:sensor_log=10000", "pause:500"]
         ask = ["menu:File>Publish to server…", "waitfor:Check=5000"]
-        # 0. an agent attached to the app: no tool for the dialog or what opens it, and its link refuses both by number
-        desktop(td, "agent", td / "desk", story + ask + ["pause:3000"], shots, base, lambda: agent_kept_out(td / "agent.sock"))
+        # 0. an agent attached to the app: no tool for the dialog or what opens it, its link refuses both by number, shows it
+        # nothing typed there, and lets it change nothing (the investigation about to be published) until the person is done
+        desktop(td, "agent-before", td / "desk", [*story, "pause:3000"], shots, base, lambda: agent_kept_out(td / "agent.sock", False))
+        desktop(td, "agent", td / "desk", story + ask + ["type:publish-key=typed-by-a-person", "waitfor:Check=5000", "pause:3000"], shots, base, lambda: agent_kept_out(td / "agent.sock", True))
         assert shares(base, key) == [] and "/api/publish" not in (td / "server.log").read_text()
-        print("agent: ok | no tool, and refused by number")
+        print("agent: ok | no tool, refused by number, sees nothing typed, changes nothing meanwhile")
         # 1. nothing typed right: said in words, no Publish offered; then the right key: what the server has and hasn't
         out = desktop(td, "missing", td / "desk", story + ask + [
             "type:publish-server=" + base + "/", "tap:Check", "waitfor:Type the team key for " + base + "=8000",
@@ -152,17 +154,34 @@ def main():
     print("S1 PUBLISH TESTS PASSED")
 
 
-def agent_kept_out(path):
+def agent_kept_out(path, dialog):
     sys.path.insert(0, str(ROOT / "mojoui/hosts"))
     import agent
     host = agent.Host(attach=path)
-    assert not [a.name for a in host.actions if "publish" in a.name or "check" in a.name], [a.name for a in host.actions]
-    assert "only the person at the screen" in host.call("screen", {})
-    found = {n["name"]: i for i, n in enumerate(host.nodes)}
-    for tag in ("publish-check", "publish-server", "person-only-publish", "person-only-publish-dialog"):
+    view = host.link.call({"op": "view"})
+    raw = json.dumps(view)
+    assert "typed-by-a-person" not in raw, "the typed team key is in the agent's view"
+    assert not re.search(r"publish-(key|server|check)|Team key", raw), "what is in the person's dialog is in the agent's view"
+    nodes = view["nodes"]
+    private = [i for i, n in enumerate(nodes) if n["name"] == ("person-only-publish-dialog" if dialog else "person-only-publish")]
+    assert private, [n["name"] for n in nodes if n["name"]]
+    for i in private:  # (all under it too: the numbers stay)
+        private.extend(nodes[i]["children"])
+    save = next(i for i, n in enumerate(nodes) if n["kind"] == agent.ITEM and n["text"].startswith("Save"))
+    if dialog:
+        assert host.actions == [] and "only the person at the screen" in host.call("screen", {}), [a.name for a in host.actions]
+        assert len(private) > 8
+    else:
+        assert host.actions and not [a.name for a in host.actions if "publish" in a.name], [a.name for a in host.actions]
+    why = {"ok": False, "error": "a dialog only a person can answer is open" if dialog else "only a person can do that"}
+    for node in [*private, *([save] if dialog else [])]:
         for op in ({"op": "event"}, {"op": "event", "second": 1}, {"op": "gesture", "kind": 3}, {"op": "key", "name": "Enter"}):
-            got = host.link.call({**op, "node": found[tag], "text": "http://127.0.0.1:1"})
-            assert got == {"ok": False, "error": "only a person can do that"}, (tag, op, got)
+            got = host.link.call({**op, "node": node, "text": "http://127.0.0.1:1"})
+            assert got == why, (nodes[node]["name"], op, got)
+    if dialog:
+        assert host.link.call({"op": "set", "tag": "x", "id": 0, "field": "value", "value": "1"}) == why
+        got = host.link.call({"op": "describe", "node": private[-1]})
+        assert got == {"ok": False, "error": "only a person can do that"}, got
 
 
 def look(link, shots):
