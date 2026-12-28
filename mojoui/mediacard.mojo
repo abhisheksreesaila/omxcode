@@ -25,6 +25,7 @@ from std.time import sleep
 from mojoui.app import Event
 from mojoui.canvas import Surface
 from mojoui.charts import fixed
+from mojoui.mediaspan import media_span
 from mojoui.files import file_name
 from mojoui.picture import Picture
 from mojoui.player import Player, clock_text, MESSAGES as PLAYER_MESSAGES, FRAME as PLAYER_FRAME, SCRUB as PLAYER_SCRUB
@@ -51,8 +52,8 @@ comptime IMAGE_TYPES = ".png,.jpg,.jpeg,.webp,.gif,.bmp"
 
 
 def extension(path: String) -> String:
-    """The file's extension, lower case, with its dot (".mp4"); "" when it has none."""
-    var name = file_name(path)
+    """The file's extension, lower case, with its dot (".mp4"; a part of a file's too: "a.mp4#t=1,2"); "" when it has none."""
+    var name = file_name(media_span(path).file)
     var dot = name.rfind(".")
     if dot <= 0:
         return String("")
