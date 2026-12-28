@@ -363,3 +363,57 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   Linux app: the dialog says to use scripts/omx-publish; never run on a Mac; the .omx carries the desktop's
   absolute paths to the server, as `scripts/omx-publish` always did; the link opens at row 1 with the Sidecar (the video) closed:
   an .omx doesn't keep the selection.
+
+---
+
+# Plan: omxplorer robotics round 2, "DROID says success. Look closer." (release 2027-01-01)
+
+Brief: `docs/briefs/omxplorer-robotics-r2.md`. Research: `docs/research/robotics-pain-points-2026-12.md`.
+Data: `lerobot/droid_1.0.1` tables (meta + data, 15.0 GB, 166 files) at `/mnt/data/datasets/droid_1.0.1`; a v3 subset with
+video at `~/data/robot-scout/droid720*`.
+
+## Components first
+| Component / capability | Where | Status & action |
+|---|---|---|
+| LeRobot v3 reader (episodes, frames, tasks as SharedTables; SQL catalog; frames_at with NVDEC / dav1d) | `omxcore.robot` (`open_dataset`, vendored) | ✅ exists (robot search uses it); used here for frames and video |
+| Fleet (tables + story.json, opened by the starter) | `mojoui/fleet.mojo`, `mojoui/starter.mojo` | extend: a LeRobot source beside bags |
+| Hub client (repo files, download with progress, resume) | `mojoui/hf.mojo`, `mojoui/hfcache.mojo` | ✅ models; extend to datasets and partial (range) fetches |
+| Exit ramps (Parquet + windows, copy lines) | `mojoui/handoff.mojo` (R2) | ✅ reuse for the keep list |
+
+## Tickets
+
+### L1 · A LeRobot v3 folder opens as a fleet, tables first (`mojoui/lerobotfleet.mojo`, `examples/omxplorer/app.mojo` open_path)
+- **Status:** `todo`
+- **Goal:** `omxplorer /path/to/dataset`, Open… and Open robot bags… on a LeRobot v3 folder (meta/info.json with
+  codebase_version v3.x) open it as a fleet: one row per episode from `meta/episodes/*.parquet` only (episode, task, success when the
+  dataset has one, length, seconds, gripper min/max/range, building/collector/date when present, the camera clip refs), named columns
+  for what it doesn't read (R1's rule). Frames (`data/`) only when a question or a watched row needs them; video only for the watched
+  episode at its moment (`omxcore.robot` frames / the existing Sidecar path). Nothing written into the dataset folder.
+- **Checks:** DROID 1.0.1 local: 95,658 rows, open to first rows ≤ 2 s warm (time it, print it); a question over all rows; tapping a row
+  of the droid720 subset plays its camera at the moment; counts match a pyarrow reading of the same files; GTK + web tests headless.
+
+### L2 · Open from a link (`hf://owner/name`, the dataset's huggingface.co URL) (`mojoui/hf.mojo`, `mojoui/lerobotfleet.mojo`)
+- **Status:** `todo` (after L1)
+- **Goal:** only `meta/info.json`, `meta/tasks.parquet` and the needed columns of `meta/episodes` are fetched (Parquet footer, then
+  those column chunks by HTTP range, into the Hugging Face cache layout so `hf_snapshot` finds them); then L1 opens it. A watched
+  episode fetches its clip; a question needing frames fetches those data files, with progress and cancel. Public repos need nothing;
+  HF_TOKEN by name when set. Refused where others share the app (`away()`), as robot search's pool is.
+- **Checks:** `omxplorer hf://lerobot/droid_1.0.1` from an empty cache: 95,658 rows, time to first rows and bytes fetched printed (goal
+  under 10 s, under ~100 MB); a second open is local; a fake hub (MOJOUI_HF_BASE) for the test.
+
+### Z1 · "Open in omxplorer" links and a fresh download (`scripts/package.sh`, the Linux install, `hosts/linux_main.mojo`)
+- **Status:** `todo`
+- **Goal:** the Linux install registers `omxplorer://` (x-scheme-handler); `omxplorer://open?hf=lerobot/droid_1.0.1` (and `?path=`) opens
+  as L2/L1 do; a link with anything else is refused in words. A badge snippet for READMEs / dataset cards. The package rebuilt with
+  round 1 + 2; Mac build on the M4. **Upload to the release needs the owner's yes.**
+- **Checks:** a clean user account installs the tarball, `xdg-open 'omxplorer://open?hf=lerobot/droid_100'` opens it; package_test.py.
+
+### D1 · The demo's truth (`docs/research/`, no app code)
+- **Status:** `todo`
+- **Goal:** over all 95,658 episodes: successes whose instruction says put/take/remove/place and whose gripper never closed; true counts
+  published; the suspicious episodes (46, 78980, 79206, 83332 and the new ones) watched and called (bad demo or sensor fault); FiftyOne
+  and Hugging Face's visualizer tried on the same question; the 60 s film script timed with one person on both sides.
+
+### C1 · (after the release) Colab
+- **Status:** `todo`
+- **Goal:** a notebook that runs the headless server on Colab's GPU; keep only if the HTTP fallback works through Colab's proxy (no websockets).
