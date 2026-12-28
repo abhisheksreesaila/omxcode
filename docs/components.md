@@ -619,6 +619,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `ROS 2 bags (MCAP with zstd/lz4 chunks, rosbag2 sqlite3, CDR from the file's own schemas, JSON channels; topics as tables; cameras as videos)` | `mojoui/bag.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Motion JPEG AVI writer (JPEGs into a video, not re-encoded)` | `mojoui/avi.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `A fleet of bags (runs, every topic joined on time at 10 Hz, stops, story.json; read off the UI thread)` | `mojoui/fleet.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `Hand-off from a row that knows its bag (a Foxglove or Rerun line for the split file and the exact time, shell-quoted; the rows on screen as Parquet with a windows.json for a dataloader)` | `mojoui/handoff.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Links (explicit key, time and place links between cards; match counts; the JOIN a key link implies; a selection followed to each linked card's react hook; the link, unlink and links agent tools; the inspector's Links panel: Unlink, time offsets)` | `mojoui/links.mojo` | Button, TextField, Dropdown, Text, VStack | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Inspection tables (places as a table, two inspections compared from their tables, the next flight plan, map marks)` | `mojoui/inspection_tables.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `FrameFeed (a video or still decoded on a thread of its own: opens without waiting, the newest seek wins, frames swapped in, the UI woken)` | `mojoui/framefeed.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | agentchat, media, omx, omxplorer, pnote |
@@ -661,12 +662,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 268 | 16 | 8 |
-| Web | 205 | 53 | 34 |
-| Android | 31 | 147 | 114 |
-| Mac (AppKit) | 22 | 221 | 49 |
-| iPhone (UIKit) | 30 | 179 | 83 |
-| Agent (MCP) | 67 | 81 | 144 |
+| Linux (GTK) | 269 | 16 | 8 |
+| Web | 206 | 53 | 34 |
+| Android | 31 | 148 | 114 |
+| Mac (AppKit) | 22 | 222 | 49 |
+| iPhone (UIKit) | 30 | 180 | 83 |
+| Agent (MCP) | 68 | 81 | 144 |
 
 ## Inside one app, not components yet (the debt)
 

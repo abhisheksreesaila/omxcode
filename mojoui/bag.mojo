@@ -865,6 +865,19 @@ def _digits(s: String, at: Int) -> Int:
     return n
 
 
+def is_mcap(path: String) -> Bool:
+    return path.lower().endswith(".mcap")
+
+
+def is_db3(path: String) -> Bool:
+    return path.lower().endswith(".db3")
+
+
+def is_bag_file(path: String) -> Bool:
+    """A file this reader takes, by its name (a recorder's .MCAP too)."""
+    return is_mcap(path) or is_db3(path)
+
+
 def natural_less(a: String, b: String) -> Bool:
     """a before b by name, runs of digits by their number: x_2 before x_10."""
     var x = a.as_bytes()
@@ -949,7 +962,7 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
     for n in listdir(folder):
         var s = String(n)
         listed = listed or s == "metadata.yaml"
-        if s.endswith(".mcap") or s.endswith(".db3"):
+        if is_bag_file(s):
             here.append(s)
     for i in range(1, len(here)):  # (insertion sort: a bag has tens of files)
         var j = i
@@ -977,7 +990,7 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
         if len(here) == 0:
             raise Error(folder + " holds no .mcap or .db3 file: not a ROS 2 bag")
         for n in here:  # (of one storage)
-            if n.endswith(".mcap") == here[0].endswith(".mcap"):
+            if is_mcap(n) == is_mcap(here[0]):
                 names.append(n)
     var out = List[String]()
     for n in names:
@@ -1027,7 +1040,7 @@ struct Bag(Movable):
             if not exists(file):
                 raise Error(file + ": no such file")
             try:
-                bag._join(_open_sqlite(file) if file.endswith(".db3") else _open_mcap(file))
+                bag._join(_open_sqlite(file) if is_db3(file) else _open_mcap(file))
             except e:
                 raise _in_file(file, String(e))
         bag.format = bag.files[0].format

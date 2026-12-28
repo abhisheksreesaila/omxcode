@@ -233,28 +233,43 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
         needs its own ticket
 
 ### R2 · Exit ramps from fleet rows: copy a Foxglove/Rerun line, export rows (`examples/omxplorer/app.mojo`, a small framework helper)
-- **Status:** `todo`
+- **Status:** `done` (2026-12-28; not reviewed yet)
 - **Goal:** On a selected row of a fleet table (runs/moments/stops): "Copy Foxglove command"
   (`foxglove-studio '/abs/split.mcap'  # t_ns=… (ISO UTC, +12.8s)`), "Copy Rerun command" (`rerun '/abs/split.mcap'  # t_ns=… (+12.8s)`),
   "Copy path + t_ns" (tab-separated). Shell-safe quoting. And "Export rows": the visible (filtered) rows as
   `<table>_<UTC stamp>.parquet` when the engine can write Parquet, else `.csv` (said honestly in the message), plus
   `<table>_<stamp>.windows.json` = `{"schema": "omxplorer.windows.v1", "source", "query", "runs", "windows":
   [{"run", "robot", "bag_file", "t_start_ns", "t_end_ns"}]}`. Every action is an agent (MCP) tool like the rest.
-- **Checks:**
-  - [ ] a test of the line builder (quotes in paths, ns → ISO, relative seconds)
-  - [ ] on the running app (headless GTK and web, via the test-mode steps): pick a moment, copy, the clipboard (or
-        the app's reported text) names the right split and ns; export, then `polars.read_csv/read_parquet` reads
-        the provenance columns and the JSON validates
-  - [ ] buttons are disabled (no tool) on tables without bag provenance
+- **Checks:** (`mojoui/handoff.mojo`; the app shows it as Hand off on the table's title bar, a Row menu and right click)
+  - [x] the line builder: `tests/test_handoff.mojo` → "handoff-text: ok", "handoff-lines: ok", "handoff-provenance: ok",
+        "handoff-export: ok"; `tests/test_handoff.py` → "handoff-polars: ok (3, 6)", "handoff-shell: ok" (a real shell
+        reads the quoted path back)
+  - [x] GTK (`tests/test_robotics_app.py`, by agent tools, the X clipboard read back): "copy-lines: ok foxglove-studio
+        '…/nav15/nav15_2.mcap'  # t_ns=1730212216826333810 (2024-10-29T14:30:16.826333810Z, +5.6s)"; "export-rows: ok
+        (16, 6)" (Parquet read by polars, each row's window in the JSON). Web (`tests/test_robotics_web.py`, Chromium):
+        "web-copy: ok rerun '…/nav15_0.mcap'  # t_ns=1730212211626333810 (+0.4s)", "web-export: ok (220, 38)"
+  - [x] a table without bag columns has no hand-off tool: "no-provenance: ok"
+  - [x] Neon's review (NEEDS WORK, 2026-12-28), fixed: names and cells that ran a command when pasted
+        (`tests/test_handoff_attack.mojo`: 6 ways in on the old code, "handoff-attack: ok" now); a run's split by
+        metadata.yaml and its start ("in-file: ok"); unique names, the runs rule, no rows for no rows ("handoff-names: ok");
+        both files handed over on the public copy and a server, no Bags button there (`tests/test_robotics_away.py`:
+        "away-server: ok", "away-public: ok"); the sidecar on the video's time ("sidecar-time: ok moments: 4 lanes over
+        0:10", build/r3/shots/6-sidecar.png). Not reviewed again yet
+  - Unverified: the commands weren't run in Foxglove or Rerun (neither is given a seek time: the time is a comment);
+    Mac, iPhone and Android
 
 ### R3 · `omxplorer /path/to/bags` opens a fleet (`examples/omxplorer/app.mojo`)
-- **Status:** `todo`
+- **Status:** `done` (2026-12-28; not reviewed yet)
 - **Goal:** `file_argument` / OMX_OPEN accept a folder holding .mcap/.db3 (or a bag folder of folders), an .mcap
   or a .db3 and start the Open bags job on it; after opening, "N topics not read" with the reasons is on screen
   (status line + a list the user can open), from R1's `skipped`.
 - **Checks:**
-  - [ ] headless GTK run with a bag folder argument lands on the fleet sheet; screenshot
-  - [ ] the not-read note shows for NavWareSet's protobuf topic; screenshot
+  - [x] GTK started with a bag folder lands on the fleet: "open-from-argument: ok ['nav15', 'navwareset_25']"
+        (build/r3/shots/1-fleet.png); web by OMX_OPEN; a folder without bags says so ("no-bags: ok"); which arguments
+        are bags: `tests/test_fleetopen.mojo` → "bag-argument: ok", "fleet-out: ok", "not-read: ok"
+  - [x] "2 topics not read" and its list: "not-read: ok ['/annotations/pedestrians', '/annotations/robot_pose']", protobuf
+        (2-not-read.png, web-1-not-read.png)
+  - Left: the fleet is written to `<folder>/fleet`, so a read-only bag folder doesn't open
 
 ### S2 · The server reads new bags on its own (`scripts/omxplorer-server`, `mojoui/hosts/web.py`, a headless ingest tool)
 - **Status:** `todo`

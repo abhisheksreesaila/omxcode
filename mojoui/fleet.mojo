@@ -26,7 +26,7 @@ from std.math import sqrt, isnan
 from std.os import listdir, makedirs
 from std.os.path import isdir, exists
 from omxcore import Table, SharedTable, JobCtl, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
-from mojoui.bag import Bag, BagTable, inside_folder, BAG_INT, BAG_FLOAT, BAG_TEXT
+from mojoui.bag import Bag, BagTable, is_bag_file, is_mcap, is_db3, inside_folder, BAG_INT, BAG_FLOAT, BAG_TEXT
 from mojoui.sheet import Sheet
 from mojoui import libc
 from mojoui.json import json_string
@@ -159,7 +159,7 @@ struct Fleet(Movable):
         q.append(("stood_still", "Which runs stood still the longest, and how often did they stop?",
                   "SELECT run, robot, stopped_s, stops, duration_s FROM runs ORDER BY stopped_s DESC"))
         q.append(("person_near", "When was a person within 1.5 m of the robot?",
-                  "SELECT run, robot, t, person_m, speed FROM moments WHERE person_m < 1.5 ORDER BY person_m"))
+                  "SELECT run, robot, t, person_m, speed, t_ns, bag_file FROM moments WHERE person_m < 1.5 ORDER BY person_m"))
         q.append(("speed_by_robot", "How fast does each robot go when it moves?",
                   "SELECT robot, COUNT(*) AS moments, AVG(speed) AS speed FROM moments WHERE speed > 0.05 GROUP BY robot ORDER BY speed DESC"))
         q.append(("stops_by_run", "Where are the stops?", "SELECT run, COUNT(*) AS half_seconds, MIN(person_m) AS nearest_person FROM stops GROUP BY run ORDER BY half_seconds DESC"))
@@ -190,7 +190,7 @@ def _is_bag(path: String) -> Bool:
     """path is one bag: an .mcap or .db3 file, or a rosbag2 folder (it has a metadata.yaml, or its files carry its name:
     walk/walk_0.mcap; other loose files in a folder are a run each)."""
     if not isdir(path):
-        return exists(path) and (path.endswith(".mcap") or path.endswith(".db3"))
+        return exists(path) and is_bag_file(path)
     var whole = String(path.rstrip("/"))
     var first = String(whole[byte = whole.rfind("/") + 1 :]) + "_0."
     var files = False
@@ -199,7 +199,7 @@ def _is_bag(path: String) -> Bool:
     try:
         for n in listdir(path):
             var s = String(n)
-            files = files or s.endswith(".mcap") or s.endswith(".db3")
+            files = files or is_bag_file(s)
             metadata = metadata or s == "metadata.yaml"
             named = named or s == first + "mcap" or s == first + "db3"
     except:
@@ -233,12 +233,12 @@ def bag_folders(folder: String) -> List[String]:
             try:
                 for m in listdir(p):
                     var s = String(m)
-                    if s.endswith(".mcap") or s.endswith(".db3"):
+                    if is_bag_file(s):
                         out.append(p)
                         break
             except:
                 pass
-        elif n.endswith(".mcap") or n.endswith(".db3"):
+        elif is_bag_file(n):
             out.append(p)
     return out^
 
@@ -290,9 +290,9 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     var whole = String(path.rstrip("/"))
     var base = String(whole[byte = whole.rfind("/") + 1 :])
     var name = base
-    if base.endswith(".mcap"):
+    if is_mcap(base):
         name = String(base[byte = : base.byte_length() - 5])
-    elif base.endswith(".db3"):
+    elif is_db3(base):
         name = String(base[byte = : base.byte_length() - 4])
     var bag = Bag.open(path)
     var run = Run(name, path)

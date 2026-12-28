@@ -122,7 +122,8 @@ from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, ta
 from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
 from mojoui.plugins import find_plugins
-from mojoui.fleetjobs import FleetOpened, FleetCamera, fleet_job, camera_file
+from mojoui.fleetjobs import FleetOpened, FleetCamera, NotRead, fleet_job, camera_file, bag_argument, is_bag_path, not_read, not_read_words
+from mojoui.handoff import BagColumns, BagMoment, RowsExported, moment_at, in_file, foxglove_line, rerun_line, path_line, export_job
 from mojoui.robotsearch import RobotSearch, ROBOT_MSGS
 from mojoui.video import VideoSource
 from mojoui.learn import LearnPanel, LP_ADD, LP_LEARN, LP_PICK, LP_ROWS, with_label_column, learn_sheet, label_rows
@@ -369,6 +370,13 @@ comptime NEXT_MARKED = 8261
 comptime REPORT_SOURCE = 8262
 comptime PREV_MARKED = 8263
 comptime TOGGLE_PLAY = 8264
+comptime COPY_FOXGLOVE = 8265  # a row that knows its bag, handed off (mojoui.handoff, robotics round 1): a line to paste…
+comptime COPY_RERUN = 8266
+comptime COPY_BAG_PATH = 8267
+comptime EXPORT_ROWS = 8268  # … or the rows on screen as Parquet with a windows.json
+comptime HAND_OFF = 8269  # a table title bar's Hand off: its popover opens or closes
+comptime NOT_READ = 8330  # the bottom bar's "2 topics not read": the list opens or closes
+comptime ROW_MENU_CLOSE = 8331
 comptime QB_MSG = 8270  # + 0..47 (QueryBook: QB_MESSAGES = 48)
 comptime SIDECAR_W = 390
 comptime SIDECAR_BOTTOM_H = 260
@@ -571,6 +579,14 @@ struct Main(App):
     var fleet_path: String
     var fleet_cams: List[FleetCamera]  # the fleet's cameras as videos; the story's hero run's open as cards once it's ready
     var fleet_hero: String
+    var fleet_problems: List[String]  # bags and files it couldn't read, in the reader's words
+    var unread: List[NotRead]  # topics of the open fleet nothing decoded, and why (the runs' `skipped`)
+    var unread_open: Bool
+    var hand_open: Bool  # the Hand off popover
+    var row_menu: String  # the table card's grid a right click opened the row menu over ("": none), and where
+    var row_menu_x: Int
+    var row_menu_y: Int
+    var rows_job: Optional[Job[RowsExported]]  # Export rows, running
     var starter: Starter  # the starter the Start screen offers (OMX_STARTER; none: no folder)
     var story: StarterPanel  # mojoui.starterpanel: Start card, Story inspector, and the walkthrough
     var story_run: String  # the run the story's per-run question last answered for (its log card)
@@ -767,6 +783,14 @@ struct Main(App):
         self.fleet_path = ""
         self.fleet_cams = List[FleetCamera]()
         self.fleet_hero = ""
+        self.fleet_problems = List[String]()
+        self.unread = List[NotRead]()
+        self.unread_open = False
+        self.hand_open = False
+        self.row_menu = ""
+        self.row_menu_x = 0
+        self.row_menu_y = 0
+        self.rows_job = None
         self.starter = Starter()
         if environment("OMX_STARTER") != "":
             try:
@@ -808,6 +832,8 @@ struct Main(App):
         var auto_open = environment("OMX_OPEN")  # a file to open straight away: OMX_OPEN (scripts/omxplorer.sh), or
         if auto_open == "":  # the command line's (`omxplorer path/to/file.csv`, the launcher entry's %f)
             auto_open = file_argument([".csv", ".parquet", ".omx"])
+        if auto_open == "":  # (or bags: `omxplorer /data/bags`, a rosbag2 folder, an .mcap or a .db3)
+            auto_open = bag_argument()
         self.make_looks()
         if auto_open != "":
             self.open_path(auto_open)
@@ -917,6 +943,10 @@ struct Main(App):
         self.insp_page = 0
         self.ask_text = ""
         self.ask_said = ""
+        self.unread = List[NotRead]()  # (a fleet's own: said again when one is ready)
+        self.unread_open = False
+        self.hand_open = False
+        self.row_menu = ""
         self.marked = List[Int]()
         self.active_table = 0
         self.report_source = 0
@@ -938,6 +968,10 @@ struct Main(App):
             return
         if is_media_file(path):
             self.open_media(path)
+            return
+        if is_bag_path(path):  # (robotics round 1, R3: a folder of bags, or one bag, is a fleet)
+            self.open_fleet(path)
+            self.version += 1
             return
         if path.endswith(".omx"):
             try:
@@ -1675,7 +1709,7 @@ struct Main(App):
                                     + "(its run's id) to see one run under the video")
                 continue
             try:
-                var ts = series_from_sheet(self.tables.cards[t].sheet)
+                var ts = series_from_sheet(self.tables.cards[t].sheet, self.video_clock(log)[0])  # (the link's own column: offset is on its clock)
                 if len(ts.names) > 0:
                     self.media.show_lane(v, TimeLane.of(log, ts, ts.names[0], offset))
             except e:
@@ -2716,6 +2750,18 @@ struct Main(App):
                     return v
         return -1
 
+    def video_clock(self, table: String) -> Tuple[String, Float64]:
+        """The time link a log table runs with its video by (time_linked_video's): the log's column, and the seconds to
+        add to it for the video's own time. ("", 0.0) without one."""
+        var v = self.time_linked_video(table)
+        if v >= 0:
+            for l in self.links.items:
+                if l.kind == LINK_TIME and l.a.card == table and l.b.card == self.media.cards[v].title():
+                    return (l.a.column, l.offset)
+                if l.kind == LINK_TIME and l.b.card == table and l.a.card == self.media.cards[v].title():
+                    return (l.b.column, -l.offset)
+        return (String(""), 0.0)
+
     def follow_file(mut self, f: Follow, sel: Selection) -> String:
         """A key link onto a video card's `file`: the card (named by the link; made when missing) plays the row's file.
         What it says ("" nothing)."""
@@ -2789,7 +2835,8 @@ struct Main(App):
                     print("JOB: start index " + f.table + "." + f.column + " (" + grouped(sheet.rows()) + " rows)", flush=True)
             return "indexing " + f.table + " by " + f.column + "…"
         try:
-            var got = series_where_indexed(sheet, f.column, f.value, self.log_index.value()) if ready else series_where(sheet, f.column, f.value)
+            var clock = self.video_clock(f.table)  # (the lanes on the video's own time: its playhead is their cursor)
+            var got = series_where_indexed(sheet, f.column, f.value, self.log_index.value(), clock[0], clock[1]) if ready else series_where(sheet, f.column, f.value, clock[0], clock[1])
             var ts = got[0].copy()
             if ts.rows() == 0:
                 return ""
@@ -4749,7 +4796,15 @@ struct Main(App):
 
     # ---------- a fleet of robot bags (mojoui.fleet, goal 68 M4) ----------
 
+    def away(self) -> Bool:
+        """The person is at another machine than the app: the public copy, or a team's server."""
+        return self.public or environment("OMX_SERVER") == "1"
+
     def open_fleet(mut self, path: String):
+        if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
+            self.message = "This copy doesn't open bags: use omxplorer on the machine that has them"
+            self.version += 1
+            return
         if not self.path_allowed(path):
             self.message = "That folder isn't part of this shared investigation"
             self.version += 1
@@ -4775,6 +4830,7 @@ struct Main(App):
             var f = job.result()
             self.fleet_cams = f.cameras.copy()
             self.fleet_hero = f.hero
+            self.fleet_problems = f.problems.copy()
             for p in f.problems:
                 print("FLEET: problem " + p, flush=True)
             if self.trace:
@@ -4797,8 +4853,160 @@ struct Main(App):
         var k = self.tables.find("stops")
         if k >= 0:
             self.tables.cards[k].act_with("Label and learn", "sparkles", "label-stops", "Make the stops the sheet, label why some stopped, and Learn names the rest")
+        self.unread = not_read(self.frame)
+        var missing = not_read_words(self.unread, len(self.fleet_problems))
+        if missing != "":
+            self.message = missing + ": see why at the bottom right"
         if self.trace:
+            for u in self.unread:
+                print("FLEET: not read " + u.topic + " (" + u.reason + ") in " + ", ".join(u.runs), flush=True)
             print("FLEET: ready · " + String(opened) + " cameras of " + self.fleet_hero + " on the moments' cursor", flush=True)
+
+    def unread_words(self) -> String:
+        """"2 topics not read" while the fleet they are from is open ("": everything was read)."""
+        if self.starter.sheet != "runs.csv" or self.story.phase != STORY_READY:
+            return ""
+        return not_read_words(self.unread, len(self.fleet_problems))
+
+    def unread_dialog(self) -> View:
+        """What the fleet's bags hold that nothing here decoded: the topic, why, the runs; then the files that didn't read."""
+        var rows = List[View]()
+        for u in self.unread:
+            var where = ", ".join(u.runs) if len(u.runs) <= 3 else u.runs[0] + ", " + u.runs[1] + " and " + String(len(u.runs) - 2) + " more runs"
+            rows.append(VStack(HStack(Text(u.topic, HEADLINE), Spacer(), Text(u.reason, CAPTION).tone(TONE_WARN), spacing=10).fill().align(CENTER), Text(where, CAPTION), spacing=2).fill().align(START))
+        for p in self.fleet_problems:
+            rows.append(Text(p, CAPTION))
+        var long = len(rows) > 6  # (a short list is as tall as it is; a long one scrolls)
+        var listed = VStack(rows^, spacing=12).fill().align(START)
+        if long:
+            listed = Scroll(listed^, height=420).fill()
+        return Dialog(self.unread_words(), VStack(
+            Text("They are still in the bags, but not in these tables.", CAPTION),
+            listed^,
+            HStack(Spacer(), Button("Done", NOT_READ, PROMINENT), spacing=10).fill(), spacing=12).fill().align(START), on_close=NOT_READ, width=560)
+
+    # ---------- a row handed back to Foxglove, Rerun or a dataloader (mojoui.handoff, robotics round 1) ----------
+
+    def shown_card(self) -> Int:
+        """The table card whose tab is open, or -1: the sheet's own table."""
+        return self.active_table - 1 if 0 < self.active_table <= len(self.tables) else -1
+
+    def knows_bags(self) -> Bool:
+        """The table on screen says which bag its rows are from, and when."""
+        if self.screen != SHEET or self.dest != DEST_DATA or self.tour_focused():
+            return False
+        var k = self.shown_card()
+        return BagColumns(self.tables.cards[k].sheet).known() if k >= 0 else BagColumns(self.frame).known()
+
+    def row_in_bag(self) -> Optional[BagMoment]:
+        """The picked row's place in its bag, when it has one."""
+        if not self.knows_bags():
+            return None
+        var k = self.shown_card()
+        if k >= 0:
+            ref c = self.tables.cards[k]
+            return moment_at(c.sheet, BagColumns(c.sheet), c.grid.cur_row)
+        return moment_at(self.frame, BagColumns(self.frame), self.grid.cur_row)
+
+    def hand_off(mut self, m: Int):
+        """Copies the picked row's line, or starts the rows' export."""
+        self.hand_open = False
+        self.row_menu = ""
+        self.ctx_col = -1
+        self.version += 1
+        if m == EXPORT_ROWS:
+            self.export_bag_rows()
+            return
+        var at = self.row_in_bag()
+        if not at:
+            self.message = "Pick a row that says which bag it is from"
+            return
+        var moment = in_file(at.value())
+        var line = foxglove_line(moment) if m == COPY_FOXGLOVE else (rerun_line(moment) if m == COPY_RERUN else path_line(moment))
+        if line == "":
+            self.message = "That row's path isn't safe to paste: it wasn't copied"
+            return
+        self.clip_text = line
+        self.clip_version += 1
+        self.message = "Copied " + self.clip_text.replace("\t", "  ")
+
+    def shown_rows(self, grid: DataGrid, sheet: Sheet) -> Optional[List[Int]]:
+        """The rows a grid shows, in its order (None: all of them, as they come; an empty list when it shows none)."""
+        if len(grid.order) > 0 or grid.shown_count(sheet) == 0:
+            return grid.order.copy()
+        return None
+
+    def export_bag_rows(mut self):
+        if self.rows_job or not self.knows_bags():
+            self.message = "Still exporting the rows" if self.rows_job else "This table doesn't say which bags its rows are from"
+            return
+        var k = self.shown_card()
+        var rows = self.tables.cards[k].sheet.rows() if k >= 0 else self.frame.rows()
+        if self.public and rows > 1_000_000:
+            self.message = "The web copy exports at most 1,000,000 rows: ask a question for fewer first"
+            return
+        var source = self.starter.source if self.starter.sheet == "runs.csv" else self.data_source  # (the fleet's folder, else the file)
+        if k >= 0:
+            ref c = self.tables.cards[k]
+            var query = String("")
+            for q in self.qb.queries:  # (an answer's rows: the question that made them)
+                if q.result_table == c.name:
+                    query = q.sql
+            self.rows_job = export_job(c.sheet, self.shown_rows(c.grid, c.sheet), self.documents(), self.tables.sql_name_of(k), source, query, together=self.away())
+        else:
+            self.rows_job = export_job(self.frame, self.shown_rows(self.grid, self.frame), self.documents(), sql_name(self.name), source, "", together=self.away())
+        self.say(Activity.running("Exporting rows", 0.0, grouped(rows) + " rows"))
+
+    def poll_rows(mut self):
+        if self.rows_job.value().poll() == JOB_RUNNING:
+            return
+        var job = self.rows_job.take()
+        try:
+            var r = job.result()
+            var said = grouped(r.rows) + (" row" if r.rows == 1 else " rows")
+            self.message = "Exported " + said + ": " + file_name(r.path) + " and " + file_name(r.windows_path) + (", downloading as one file" if self.away() else " to your documents")
+            if r.windows < r.rows:
+                self.message += " (" + grouped(r.rows - r.windows) + " that name no bag are in the table only)"
+            if self.away():  # (both files, as one zip: the host zips a folder; a server's documents aren't the person's either)
+                self.handover = r.folder
+            self.say(Activity.done(file_name(r.path), said + " · " + grouped(r.windows) + " windows"))
+            if self.trace:
+                print("ROWS: exported " + r.path + " " + String(r.rows) + " rows, " + String(r.windows) + " windows in " + fixed(r.ms, 1) + " ms", flush=True)
+        except e:
+            self.message = "Couldn't export the rows: " + String(e)
+            self.say(Activity.error("Couldn't export the rows", String(e)))
+        self.version += 1
+
+    def hand_items(self) -> List[View]:
+        """The row's ways out as menu items (the Row menu, a right click): off on a table that doesn't know its bags, the
+        copies off until a row that does is picked."""
+        var row = Bool(self.row_in_bag())
+        return [Item("Copy Foxglove command", COPY_FOXGLOVE, icon="copy", disabled=not row), Item("Copy Rerun command", COPY_RERUN, icon="copy", disabled=not row),
+                Item("Copy path + t_ns", COPY_BAG_PATH, icon="copy", disabled=not row), Separator(),
+                Item("Export rows", EXPORT_ROWS, icon="download", disabled=not self.knows_bags() or Bool(self.rows_job))]
+
+    def hand_tools(self) -> List[View]:
+        """The table's title bar gets Hand off when its rows know their bags."""
+        if not self.knows_bags():
+            return List[View]()
+        return [Button("Hand off", HAND_OFF, SUBTLE, icon="share").tag("hand-off").tooltip("Copy the picked row's place in its bag for Foxglove or Rerun, or export the rows")]
+
+    def hand_popover(self) -> View:
+        """Hand off's popover: where the picked row is, a button for each line, and the rows' export."""
+        var at = self.row_in_bag()
+        var items = List[View]()
+        if at:
+            ref m = at.value()
+            items.append(Text((m.run if m.run != "" else file_name(m.file)) + (" at +" + m.into + " s" if m.into != "" else String("")), HEADLINE).tag("hand-off-row"))
+            items.append(Text(file_name(m.file) + " · t_ns " + String(m.start_ns), CAPTION))
+            items.append(Button("Copy Foxglove command", COPY_FOXGLOVE, SUBTLE, icon="copy").tag("copy-foxglove").tooltip("foxglove-studio with this split file, and the time as a comment"))
+            items.append(Button("Copy Rerun command", COPY_RERUN, SUBTLE, icon="copy").tag("copy-rerun").tooltip("rerun with this split file, and the time as a comment"))
+            items.append(Button("Copy path + t_ns", COPY_BAG_PATH, SUBTLE, icon="copy").tag("copy-path-t-ns").tooltip("The file and the time in nanoseconds, with a tab between"))
+        else:
+            items.append(Text("Pick a row to copy its place in the bag.", CAPTION))
+        items.append(Divider().fill())
+        items.append(Button("Export rows", EXPORT_ROWS, SUBTLE, icon="download").tag("export-rows").tooltip("The rows on screen as Parquet, with a windows.json for a dataloader, in your documents"))
+        return Popover("hand-off", "Hand off", VStack(items^, spacing=6).align(START).width(320), on_close=HAND_OFF)
 
     def stops_to_sheet(mut self, k: Int):
         """The stops card becomes the sheet (the runs a card in its place), with a label column `cause` and the Learn
@@ -5113,6 +5321,8 @@ struct Main(App):
         self.take_recipe()
         if self.fleet_job:
             self.poll_fleet()
+        if self.rows_job:
+            self.poll_rows()
         if self.robot.busy() or (self.screen == ROBOT_SCREEN and self.robot.playing()):  # (off its screen, a playing clip draws nothing)
             if self.robot.poll(now_ns(), self.robot_w()):
                 self.version += 1
@@ -5431,6 +5641,21 @@ struct Main(App):
                 self.sidecar.tab = tab_ids[idx]
             self.version += 1
             return
+        if m == COPY_FOXGLOVE or m == COPY_RERUN or m == COPY_BAG_PATH or m == EXPORT_ROWS:
+            self.hand_off(m)
+            return
+        if m == HAND_OFF:
+            self.hand_open = not self.hand_open and self.knows_bags()
+            self.version += 1
+            return
+        if m == NOT_READ:
+            self.unread_open = not self.unread_open
+            self.version += 1
+            return
+        if m == ROW_MENU_CLOSE:
+            self.row_menu = ""
+            self.version += 1
+            return
         if m == MARK_ROW:
             self.toggle_mark()
             return
@@ -5601,6 +5826,10 @@ struct Main(App):
                     self.write_plan(self.tables.acted)
             elif self.tables.selected >= 0:  # (a row picked, by hand or set by an agent: followed through the links)
                 self.follow_row(self.tables.selected)
+            if self.tables.menu_asked >= 0 and self.tables.menu_asked == self.shown_card() and self.row_in_bag():  # (a right click on a row that knows its bag)
+                self.row_menu = self.tables.grid_tag(self.tables.menu_asked)
+                self.row_menu_x = self.tables.menu_x
+                self.row_menu_y = self.tables.menu_y
             self.version += 1
             return
         if m == GRID and picks_table(event):
@@ -6714,8 +6943,9 @@ struct Main(App):
         side.append(FilePicker("Open file…", PICK, style=SUBTLE, icon="open", accept=self.open_types()).fill().align(START))
         side.append(FilePicker("Robot search…", ROBOT_PICK, style=SUBTLE, icon="search", accept=".parquet").fill().align(START).tag("robot-search")
                     .tooltip("A pool of robot episodes (an omxcore moments index): tap a clip, get every episode like it"))
-        side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
-                    .tooltip("A folder of ROS 2 bags (MCAP or sqlite3): one row per run, every topic joined on time, the cameras as videos"))
+        if not self.away():
+            side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
+                        .tooltip("A folder of ROS 2 bags (MCAP or sqlite3): one row per run, every topic joined on time, the cameras as videos"))
         side.append(FilePicker("Table", PICK_TABLE, style=SUBTLE, icon="table", accept=".csv,.tsv,.txt,.parquet").fill().align(START).tooltip("A CSV or Parquet file as a table card on a new sheet (read in the background)").tag("insert-table"))
         if not self.public:  # (the public copy shows only what a visitor can use there, goal 62)
             side.append(HStack(Icon("database", 16), Text("Connect a database", CAPTION), Spacer(), Text("soon", CAPTION).tone(TONE_ACCENT), spacing=10).fill().align(CENTER).padding(6, 12).tag("soon").tooltip("With MX frame, next"))
@@ -6889,6 +7119,7 @@ struct Main(App):
                             Item("Compare inspections…", COMPARE_OPEN, icon="chart", disabled=not on_sheet or len(self.place_tables()) < 2), Separator(),
                             Item("Formula column", NEW_FORMULA, icon="formula", checked=self.formula_open, disabled=not edits),
                             Item("Row", ADD_ROW, icon="row-plus", disabled=not edits)]),
+            Menu("Row", self.hand_items()),
             Menu("Data", [Item("Sort smallest first", SORT_ASC, icon="sort", shortcut="Ctrl+Shift+↑", disabled=not edits),
                           Item("Sort largest first", SORT_DESC, shortcut="Ctrl+Shift+↓", disabled=not edits), Separator(), format_as.copy()]),
             Menu("Format", [Item("Bold", STYLE_BOLD, icon="bold", shortcut="Ctrl+B", checked=st.bold(), disabled=not cells),
@@ -6913,7 +7144,7 @@ struct Main(App):
     def island_views(self) -> List[View]:
         """The status island at the bar's far end: the document, the GPU and what's happening, in one place (D-255)."""
         var t = now_ns()
-        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
+        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or Bool(self.rows_job) or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
         var says = self.island.now.lead + (" · " + self.island.now.text if self.island.now.text != "" else String(""))
         var island: List[View] = [IslandView(ISLAND_CANVAS, self.island_v, ISLAND_TAP, ISLAND_FRAME if moving else NO_MSG).tooltip(says)]  # (the document, the GPU and what's happening, in one place: D-255)
         if self.starter.has_tour() and self.story.phase == STORY_READY and self.win_w >= 900:  # (always in sight: the way back to the story)
@@ -7004,17 +7235,26 @@ struct Main(App):
         var numeric = self.frame.kind(col) == INT or self.frame.kind(col) == DECIMAL
         var style = self.frame.format_of(col).style
         var edits = True
-        return ContextMenu("grid", self.ctx_x, self.ctx_y, [
+        var items: List[View] = [
             Item("Sort smallest first", SORT_ASC, icon="sort", disabled=not edits), Item("Sort largest first", SORT_DESC, disabled=not edits), Separator(),
             Submenu("Format as", [Item("Number", FMT_NUMBER, checked=style == NUMBER), Item("Currency", FMT_CURRENCY, checked=style == CURRENCY),
                                   Item("Percent", FMT_PERCENT, checked=style == PERCENT)], icon="format").copy() if numeric else Item("Format as", NO_MSG, icon="format", disabled=True),
-            Separator(), Item("Insert formula column", NEW_FORMULA, icon="formula", disabled=not edits), Item("Add row", ADD_ROW, icon="row-plus", disabled=not edits)], on_close=MENU_CLOSE)
+            Separator(), Item("Insert formula column", NEW_FORMULA, icon="formula", disabled=not edits), Item("Add row", ADD_ROW, icon="row-plus", disabled=not edits)]
+        if self.row_in_bag():
+            items.append(Separator())
+            for v in self.hand_items():
+                items.append(v.copy())
+        return ContextMenu("grid", self.ctx_x, self.ctx_y, items, on_close=MENU_CLOSE)
 
     def overlays(self) -> List[View]:
         """What floats over the screen right now: a dialog, the toast, ƒx's popover (each is in the view only while open)."""
         var out = List[View]()
         if self.screen == SHEET and self.story.phase == STORY_READY and self.story.showing(self.starter):
             out.append(self.story_stop())
+        if self.unread_open and self.screen == SHEET:
+            out.append(self.unread_dialog())
+        if self.hand_open and self.knows_bags():
+            out.append(self.hand_popover())
         if self.addm.open:  # (Add a model: paste, the line before any download, progress, the answer, run on all)
             out.append(Dialog("Add a model", VStack(self.addm.view(find_plugins(), self.frame.rows(), 0), spacing=12).fill().align(START),
                               on_close=ADD_MODEL_MSG + 7, width=640))
@@ -7132,9 +7372,10 @@ struct Main(App):
         var files: List[RibbonTool] = [
             ribbon_picker("Open", "import", PICK, self.open_types(), "Open a CSV, Parquet, .omx, video or picture"),
             ribbon_picker("Table", "table", PICK_TABLE, ".csv,.tsv,.txt,.parquet", "Add a CSV or Parquet file as a Data tab", tag="insert-table"),
-            ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet", tag="open-bags-tool"),
             ribbon_tool("Video", "video", INSERT_VIDEO, "Insert a linked video"),
         ]
+        if not self.away():
+            files.insert(2, ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet", tag="open-bags-tool"))
         if not self.public:
             files.append(ribbon_picker("Docs", "file", PICK_DOCS, "folder,.pdf", "Insert a folder of PDFs (OCR)", tag="insert-documents"))
         var explore: List[RibbonTool] = [
@@ -7693,9 +7934,11 @@ struct Main(App):
                 if plays:
                     full_grid = full_grid^.cursor("pointer" if self.grid.hover_link(self.frame) else "").tooltip(self.grid.hover_tip(self.frame))
                 var mark_badge = Text("★ " + String(len(self.marked)) + " marked", CAPTION).tone(TONE_ACCENT) if len(self.marked) > 0 else Text("", CAPTION)
-                var flat_head = HStack(Text(self.table_title if self.table_title != "" else self.sheet_name, HEADLINE),
-                                       Text(grouped(self.frame.rows()) + " rows", CAPTION).tone(TONE_ACCENT),
-                                       mark_badge^, Spacer(), Text(sorted, CAPTION), spacing=12).fill().align(CENTER).height(HEADER_H - 8).padding(0, 8)
+                var head_parts: List[View] = [Text(self.table_title if self.table_title != "" else self.sheet_name, HEADLINE),
+                                              Text(grouped(self.frame.rows()) + " rows", CAPTION).tone(TONE_ACCENT), mark_badge^, Spacer(), Text(sorted, CAPTION)]
+                for t in self.hand_tools():
+                    head_parts.append(t.copy())
+                var flat_head = HStack(head_parts^, spacing=12).fill().align(CENTER).height(HEADER_H - 8).padding(0, 8)
                 var flat_items = List[View]()
                 flat_items.append(VStack(flat_head^, full_grid^.settable("row", 1, Float64(max(self.frame.rows(), 1))).label("Table " + self.sheet_name + ", " + grouped(self.frame.rows()) + " rows"), spacing=6)
                                   .at(0, 0).width(width).height(full_h).tag("table"))
@@ -7703,7 +7946,7 @@ struct Main(App):
                     flat_items.append(self.grid.editor(self.edit_text, CELL_COMMIT, CELL_CANCEL).at(ed[0], HEADER_H + ed[1]).width(ed[2]).height(30))
                 area = Board(flat_items^, width, full_h, clips=True).fill().grow()
             else:
-                area = self.tables.view(aidx - 1, self.version).fill().grow().tag("tablecard" + String(aidx - 1))
+                area = self.tables.view(aidx - 1, self.version, self.hand_tools()).fill().grow().tag("tablecard" + String(aidx - 1))
         else:
             var head = HStack(Text(self.table_title if self.table_title != "" else self.sheet_name, HEADLINE), Text(grouped(self.frame.rows()) + " rows", CAPTION).tone(TONE_ACCENT), Spacer(),
                               Text(sorted, CAPTION), spacing=12).fill().align(CENTER).height(HEADER_H - 8)
@@ -7797,6 +8040,8 @@ struct Main(App):
         var chip = List[View]()
         if len(self.marked) > 0:
             chip.append(Button("★ " + String(len(self.marked)) + " marked · Next →", NEXT_MARKED, SUBTLE).tag("next-marked"))
+        if self.unread_words() != "":
+            chip.append(Button(self.unread_words(), NOT_READ, SUBTLE, icon="triangle-alert").tag("not-read").tooltip("What these bags hold that isn't in the tables, and why"))
         if self.has_sidecar_content() and self.dest == DEST_DATA:
             var sc_label = "Sidecar: Right" if self.sidecar.dock == DOCK_RIGHT else ("Sidecar: Bottom" if self.sidecar.dock == DOCK_BOTTOM else "Show Sidecar")
             chip.append(Button(sc_label, SIDECAR_TOGGLE, SUBTLE).tag("sidecar-chip"))
@@ -7812,6 +8057,8 @@ struct Main(App):
             parts.append(self.status().height(30))
         if self.ctx_col >= 0 and self.dest == DEST_DATA and active_data_tab == 0:
             parts.append(self.context_menu())
+        if active_data_tab > 0 and self.dest == DEST_DATA and self.row_menu == self.tables.grid_tag(active_data_tab - 1):  # (a table card's row, right-clicked)
+            parts.append(ContextMenu(self.row_menu, self.row_menu_x, self.row_menu_y, self.hand_items(), on_close=ROW_MENU_CLOSE))
         parts.append(Clipboard(self.clip_text, self.clip_version))
         for o in self.overlays():
             parts.append(o.copy())

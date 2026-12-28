@@ -9,7 +9,7 @@ from mojoui.links import Links, Link, End, Selection, LINK_KEY
 from mojoui.csvio import read_table
 from mojoui.sheet import Sheet
 from mojoui.logindex import build_key_index
-from mojoui.trackcard import series_where, series_where_indexed, last_off_mark, row_words, key_rows, TrackCards
+from mojoui.trackcard import series_where, series_where_indexed, time_column, last_off_mark, row_words, key_rows, TrackCards
 from mojoui.tablecard import TableCard
 from mojoui.text import Font
 from mojoui.theme import Palette
@@ -104,6 +104,18 @@ def main() raises:
     assert_equal(series_where(inter, "episode", "A")[0].rows(), 15)
     var nums = sheet_of("/tmp/test_robot_follow_n.csv", "id,t,v\n1,0,5\n2,0,6\n1,0.1,7\n")
     assert_equal(series_where(nums, "id", "1")[0].rows(), 2)
+    # (a fleet's moments carry two clocks, time_s before t: t is the log's own; a time link's column and offset put the
+    # slice on the video's time; the other clock is no lane)
+    var two = sheet_of("/tmp/test_robot_follow_c.csv", "run,time_s,t,speed,t_ns\na,1730212211.5,0,1,1730212211500000000\na,1730212212.5,1,2,1730212212500000000\n")
+    assert_equal(two.name(time_column(two)), "t")
+    assert_equal(two.name(time_column(two, "time_s")), "time_s")
+    assert_equal(two.name(time_column(two, "run")), "t", "a text column is no clock")
+    var own = series_where(two, "run", "a")[0].copy()
+    assert_equal(own.times[1], 1.0)
+    assert_equal(len(own.names), 1, "speed only")
+    var on_video = series_where(two, "run", "a", "time_s", -1730212211.25)[0].copy()
+    assert_equal(on_video.times[0], 0.25)
+    assert_equal(on_video.times[1], 1.25)
     print("slice: ok")
 
     # clock: a time follow on the raw log stays inside the followed recording (every recording starts at t = 0, so the
