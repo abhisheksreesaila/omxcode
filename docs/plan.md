@@ -187,3 +187,84 @@ Ship: `direct` (commit after each passing reviewed slice; never push without own
   - [x] All 12 unit, Playwright, security, and regression suites pass (`test_omx_files`, `test_omx_investigation`, `test_web_s000`, `test_s001_roundtrip`, `test_server_mode`, `test_shares`, `test_canvas_stream`, `test_s005_e2e`, `test_web_spotlight`, `test_web_mid_rebuild_click`, `ptr_lifetime`, `test_shared_slots`)
   - [x] Decisions logged in `docs/decisions.md` (`D-10778`–`D-10781`) and concise morning summary prepared
 
+
+# Plan: omxplorer for robotics, round 1
+
+Brief: `docs/briefs/omxplorer-robotics-r1.md` (`Status: draft`, built overnight 2026-12-28 on the owner's go-ahead)
+Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (Neon as a senior robotics lead)
+
+## The fleet schema contract (R1 makes it, R2 and S2 rely on it)
+- `runs`: existing columns, plus `bag_dir` (TEXT, absolute), `splits` (INT, files read), `bytes` (INT),
+  `start_ns`, `end_ns` (INT, int64 ns, the bag's log clock), `skipped_topics` (INT), `skipped` (TEXT:
+  `topic (reason); …`, empty when none).
+- `moments`: existing columns, plus `t_ns` (INT, int64 ns, exact log time of the moment) and `bag_file` (TEXT,
+  absolute path of the split file holding that time).
+- `stops`: existing columns, plus `t_start_ns`, `t_end_ns` (INT) and `bag_file` (TEXT).
+- `skipped.csv` (new, beside runs.csv): run, topic, type, encoding, reason, messages.
+- `read_fleet(folder, ctl)` + `Fleet.write(out_dir)`: out_dir is the caller's; nothing writes into the bag folder
+  unless the caller asks (the desktop's Open bags may keep `<folder>/fleet`; the server never does).
+
+## Tickets
+
+### R1 · Split bags read whole, unread topics named, exact times kept (`mojoui/bag.mojo`, `mojoui/fleet.mojo`)
+- **Status:** `todo`
+- **Goal:** `Bag.open(folder)` reads every split of a rosbag2 folder in metadata.yaml's `relative_file_paths` order
+  (natural sort when there is no metadata.yaml), as one bag: topics merged by name (+ type), counts summed, one
+  clock, `scan`/`tables`/`camera_frames` over every split in order. Each topic the reader can't decode carries a
+  reason (`xcdr2`, `protobuf`, `wstring`, `unknown encoding: …`). The fleet schema contract above.
+- **Checks:**
+  - [ ] tests: a split bag made from a real CC BY 4.0 MCAP (split by time into ≥ 3 files with the official `mcap`
+        writer in the `bagcheck` env, metadata.yaml listing them) reads the same topics, counts and first/last
+        messages as the unsplit file; checked against mcap_ros2 / rosbags over every split
+  - [ ] a folder of splits with no metadata.yaml reads `x_2` before `x_10`
+  - [ ] the fleet of the split bag equals the unsplit bag's fleet except `bag_file`; `t_ns` is exact int64
+  - [ ] a protobuf topic (NavWareSet /annotations) appears in `skipped.csv` and the runs row with its reason
+  - [ ] goal 68's M3/M4 checks and tests/test_bag.mojo, tests/test_fleet.mojo still pass
+
+### R2 · Exit ramps from fleet rows: copy a Foxglove/Rerun line, export rows (`examples/omxplorer/app.mojo`, a small framework helper)
+- **Status:** `todo`
+- **Goal:** On a selected row of a fleet table (runs/moments/stops): "Copy Foxglove command"
+  (`foxglove-studio '/abs/split.mcap'  # t_ns=… (ISO UTC, +12.8s)`), "Copy Rerun command" (`rerun '/abs/split.mcap'  # t_ns=… (+12.8s)`),
+  "Copy path + t_ns" (tab-separated). Shell-safe quoting. And "Export rows": the visible (filtered) rows as
+  `<table>_<UTC stamp>.parquet` when the engine can write Parquet, else `.csv` (said honestly in the message), plus
+  `<table>_<stamp>.windows.json` = `{"schema": "omxplorer.windows.v1", "source", "query", "runs", "windows":
+  [{"run", "robot", "bag_file", "t_start_ns", "t_end_ns"}]}`. Every action is an agent (MCP) tool like the rest.
+- **Checks:**
+  - [ ] a test of the line builder (quotes in paths, ns → ISO, relative seconds)
+  - [ ] on the running app (headless GTK and web, via the test-mode steps): pick a moment, copy, the clipboard (or
+        the app's reported text) names the right split and ns; export, then `polars.read_csv/read_parquet` reads
+        the provenance columns and the JSON validates
+  - [ ] buttons are disabled (no tool) on tables without bag provenance
+
+### R3 · `omxplorer /path/to/bags` opens a fleet (`examples/omxplorer/app.mojo`)
+- **Status:** `todo`
+- **Goal:** `file_argument` / OMX_OPEN accept a folder holding .mcap/.db3 (or a bag folder of folders), an .mcap
+  or a .db3 and start the Open bags job on it; after opening, "N topics not read" with the reasons is on screen
+  (status line + a list the user can open), from R1's `skipped`.
+- **Checks:**
+  - [ ] headless GTK run with a bag folder argument lands on the fleet sheet; screenshot
+  - [ ] the not-read note shows for NavWareSet's protobuf topic; screenshot
+
+### S2 · The server reads new bags on its own (`scripts/omxplorer-server`, `mojoui/hosts/web.py`, a headless ingest tool)
+- **Status:** `todo`
+- **Goal:** `omxplorer-server --data D --watch bags` (repeatable): a headless ingest (a small Mojo program on
+  `read_fleet` + `Fleet.write`, one bag folder at a time, ≤ 6 cores, CPU only) runs for each new or changed bag
+  folder under D/bags once its files are stable for 10 s (ignoring *.part, *.tmp). Output to
+  `OMX_STATE_DIR/fleets/<name>/` via a temp folder and an atomic rename; never into `--data`. Unchanged bags
+  (same names, sizes, mtimes) are skipped. `ingest_report.json` (batch: started_at, finished_at, total_ms, bags_ok,
+  bags_partial, bags_failed, bags_skipped_unchanged; per bag: bag, status, splits_read, bytes, duration_s,
+  messages_read, cameras, skipped_topics, ingest_ms, error) + append-only `ingest.jsonl` + one JSON summary line on
+  stdout. The server's data drawer gets a Fleets section (one line per watch: "bags · 58 ok · 2 partial · 0 failed
+  · 06:14") that opens the fleet.
+- **Checks:**
+  - [ ] a test: drop a bag folder (copied in slowly, with a .part file first) → ingested once; touched nothing →
+        skipped; a bad bag → failed with its error, others still ok; `--data` mounted or chmod'ed read-only
+  - [ ] on the running server (headless Chromium): the Fleets line appears and opens the fleet; screenshot
+  - [ ] tests/test_server_mode.py and tests/test_shares.py still pass
+
+### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
+- **Status:** `todo`
+- **Goal:** "Publish to server…": server URL + team key (key in the system keyring via mojoui.secrets), the
+  server's `/api/publish/check` result shown (matched / missing), then `/api/publish`, the link shown and copied.
+- **Checks:** against a local `omxplorer-server`: publish the failed-shirt investigation from the desktop, open
+  the link in headless Chromium.
