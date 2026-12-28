@@ -22,7 +22,7 @@ from omxcore import Table, ColumnKind, Job, JobBody, JobCtl, UNCOMPRESSED, write
 from std.os import listdir
 from std.os.path import isdir
 from mojoui.clock import now_ns, wall_seconds
-from mojoui.files import export_path
+from mojoui.files import export_path, file_exists, file_name
 from mojoui.fleet import HZ
 from mojoui.json import json_string
 from mojoui.numformat import civil, two
@@ -142,20 +142,29 @@ def moment_at(s: Sheet, c: BagColumns, row: Int) -> Optional[BagMoment]:
 
 
 def in_file(m: BagMoment) -> BagMoment:
-    """`m` in the file to open: a run's folder becomes its first split, where the run starts (x_2 before x_10: the
-    shorter name first). A folder that can't be read, or holds none, stays as it is."""
+    """`m` in the file to open. A run's row names a folder: a loose bag's own file in it (<run>.mcap, beside other runs'),
+    else the bag's first split, where the run starts (x_2 before x_10: the shorter name first). A folder that has
+    neither, or can't be read, stays as it is: never another run's file."""
     var out = m.copy()
-    if isdir(m.file):
-        var best = String("")
-        try:
-            for e in listdir(m.file):
-                var n = String(e)
-                if (n.endswith(".mcap") or n.endswith(".db3")) and (best == "" or n.byte_length() < best.byte_length() or (n.byte_length() == best.byte_length() and n < best)):
-                    best = n
-        except:
-            pass
-        if best != "":
-            out.file = String(m.file.rstrip("/")) + "/" + best
+    if not isdir(m.file):
+        return out^
+    var dir = String(m.file.rstrip("/"))
+    for ext in [".mcap", ".db3"]:
+        if m.run != "" and m.run.find("/") < 0 and file_exists(dir + "/" + m.run + ext):
+            out.file = dir + "/" + m.run + ext
+            return out^
+    if file_name(dir) != m.run:
+        return out^
+    var best = String("")
+    try:
+        for e in listdir(dir):
+            var n = String(e)
+            if (n.endswith(".mcap") or n.endswith(".db3")) and (best == "" or n.byte_length() < best.byte_length() or (n.byte_length() == best.byte_length() and n < best)):
+                best = n
+    except:
+        pass
+    if best != "":
+        out.file = dir + "/" + best
     return out^
 
 

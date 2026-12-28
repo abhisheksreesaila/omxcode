@@ -26,7 +26,7 @@ from mojoui.links import Follow, LINK_TIME
 from mojoui.sheet import Sheet, TEXT, DECIMAL, FLOAT
 from mojoui.text import Font
 from mojoui.theme import Palette
-from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, SET_TO
+from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, SET_TO, SECONDARY
 from omxcore import Catalog, Table, sql, PlannerOptions, JobCtl, Frame as MxFrame
 from mojoui.sqlname import sql_name, read_only_sql_refusal  # (kept importable from here; links.mojo needs it without omxcore)
 
@@ -339,6 +339,9 @@ struct TableCards(Movable, Sized):
     var drag_column: String  # the column carried
     var drag_x: Float64  # the pointer, in the page's (the Board's) coordinates
     var drag_y: Float64
+    var menu_asked: Int  # the card whose row the last update() was a right click on (that row is selected), else -1
+    var menu_x: Int  # … and where on its grid (a mojoui.menus.ContextMenu's place)
+    var menu_y: Int
 
     def __init__(out self, msg_base: Int, canvas_base: Int, most: Int = 8):
         self.cards = List[TableCard]()
@@ -358,6 +361,9 @@ struct TableCards(Movable, Sized):
         self.drag_column = ""
         self.drag_x = 0
         self.drag_y = 0
+        self.menu_asked = -1
+        self.menu_x = 0
+        self.menu_y = 0
 
     def __len__(self) -> Int:
         return len(self.cards)
@@ -506,6 +512,7 @@ struct TableCards(Movable, Sized):
         self.acted = -1
         self.export_asked = -1
         self.dragged = -1
+        self.menu_asked = -1
         if not self.owns(event.message):
             return False
         for k in range(len(self.cards)):
@@ -523,6 +530,15 @@ struct TableCards(Movable, Sized):
                             self.selected = k
                     except:
                         pass
+                elif which == TC_GRID and event.number == SECONDARY:  # (a right click on a row: picked, and the app's menu for it)
+                    ref c = self.cards[k]
+                    var hit = c.grid.cell_hit(event.x, event.y, c.sheet)
+                    if hit[0] >= 0 and hit[1] >= 0:
+                        c.grid.select(hit[0], hit[1])
+                        self.selected = k
+                        self.menu_asked = k
+                        self.menu_x = Int(event.x)
+                        self.menu_y = Int(event.y)
                 elif which == TC_GRID:
                     ref c = self.cards[k]
                     var r = c.grid.handle(event, c.sheet, font, pal)
@@ -593,6 +609,10 @@ struct TableCards(Movable, Sized):
             got += 1
         return out^
 
+    def grid_tag(self, k: Int) -> String:
+        """The tag card k's grid carries (an agent's tool; where a context menu or popover for it is anchored)."""
+        return "table-" + self.sql_name_of(k).replace("_", "-")
+
     def view(self, k: Int, version: Int) -> View:
         """Card k: its title bar (name, where it came from, its size, Export CSV, close) over its grid, filling the card."""
         ref c = self.cards[k]
@@ -628,7 +648,7 @@ struct TableCards(Movable, Sized):
         for p in c.grid.plays:
             if p != "":
                 plays = True
-        var grid = Canvas(self.canvas(k), version + c.grid.version, on_gesture=self.msg(k) + TC_GRID, keys=True, scroll_pans=True, hover=plays).fill().grow().tag("table-" + name.replace("_", "-"))
+        var grid = Canvas(self.canvas(k), version + c.grid.version, on_gesture=self.msg(k) + TC_GRID, keys=True, scroll_pans=True, hover=plays).fill().grow().tag(self.grid_tag(k))
         if plays:
             grid = grid^.cursor("pointer" if c.grid.hover_link(c.sheet) else "").tooltip(c.grid.hover_tip(c.sheet))
         grid = grid^.label("Table " + c.name + ", " + c.facts())  # (a drawn grid: its name for a screen reader)
