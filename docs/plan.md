@@ -207,19 +207,26 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 ## Tickets
 
 ### R1 · Split bags read whole, unread topics named, exact times kept (`mojoui/bag.mojo`, `mojoui/fleet.mojo`)
-- **Status:** `todo`
+- **Status:** `done` (2026-12-28; not reviewed yet)
 - **Goal:** `Bag.open(folder)` reads every split of a rosbag2 folder in metadata.yaml's `relative_file_paths` order
   (natural sort when there is no metadata.yaml), as one bag: topics merged by name (+ type), counts summed, one
   clock, `scan`/`tables`/`camera_frames` over every split in order. Each topic the reader can't decode carries a
   reason (`xcdr2`, `protobuf`, `wstring`, `unknown encoding: …`). The fleet schema contract above.
-- **Checks:**
-  - [ ] tests: a split bag made from a real CC BY 4.0 MCAP (split by time into ≥ 3 files with the official `mcap`
-        writer in the `bagcheck` env, metadata.yaml listing them) reads the same topics, counts and first/last
-        messages as the unsplit file; checked against mcap_ros2 / rosbags over every split
-  - [ ] a folder of splits with no metadata.yaml reads `x_2` before `x_10`
-  - [ ] the fleet of the split bag equals the unsplit bag's fleet except `bag_file`; `t_ns` is exact int64
-  - [ ] a protobuf topic (NavWareSet /annotations) appears in `skipped.csv` and the runs row with its reason
-  - [ ] goal 68's M3/M4 checks and tests/test_bag.mojo, tests/test_fleet.mojo still pass
+- **Checks:** (`tests/split_bags.py` makes the bags; `tests/test_bag_splits.mojo`)
+  - [x] the split bag (NavWareSet 15 cut into 4 files + 1 empty, zstd/lz4/stored, channels numbered differently in each)
+        reads as the unsplit file, row for row. Against mcap_ros2 and rosbags' CDR decoder over every split:
+        "BAGREF: 7 topics, 2466 messages, 3525 rows, 54126 fields compared, 0 differences"
+  - [x] no metadata.yaml: `nav15_2` before `nav15_10`, 12 files in time order ("split-order: ok")
+  - [x] the split fleet equals the unsplit one ("split-fleet: ok 111 moments, 16 stops, 4293 cells alike"; `bag_file`,
+        `bag_dir`, `splits`, `bytes` differ by nature); `t_ns` exact, also through the CSV and the app's reader
+  - [x] NavWareSet's protobuf topics are in `skipped.csv` and the runs row; xcdr2, wstring, an unknown encoding and a
+        message cut short too ("split-unread: ok 4 topics named", a made-up bag)
+  - [x] tests/test_bag.mojo, tests/test_fleet.mojo and goal 68's M3 PASS (6 bags, 31727 messages, 919328 fields, 0
+        differences). The old code's runs, moments and stops: every existing column's cells the same, story.json too
+  - [ ] goal 68's M4 FAILS, and not from R1: test_fleet passes and the app reads the fleet (6 runs, 19 cameras), but the
+        check then taps `label-stops` and `table-moments`, which the tabs + Sidecar redesign no longer shows. The Dec 23
+        app (before R1) fails on the same four steps. So "Label and learn" on stops can't be reached from the check:
+        needs its own ticket
 
 ### R2 · Exit ramps from fleet rows: copy a Foxglove/Rerun line, export rows (`examples/omxplorer/app.mojo`, a small framework helper)
 - **Status:** `todo`
