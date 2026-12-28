@@ -1,8 +1,8 @@
 """What someone who can write to a watched folder can do to the server that reads it: nothing but a failed bag (the security
-audits of robotics round 1: H1, H2, M1–M3, L1–L4). Each attack was run against the code before its fix, and worked.
+audits of robotics round 1). Each attack was run against the code before its fix, and worked.
 
     scripts/build.sh omxplorer web && scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
-    pixi run python tests/test_bag_attacks.py [spans|gaps|fleet|heavy|many|turns|small|sizes|files|swap|names|jail|room|log|story|open|tables|disk|newcomers]     (none: all)
+    pixi run python tests/test_bag_attacks.py [spans|gaps|fleet|heavy|many|turns|small|sizes|files|swap|names|jail|room|log|story|open|tables|cut|described|checker|disk|restart|runs|newcomers]     (none: all)
 """
 import contextlib
 import json
@@ -378,7 +378,7 @@ def test_jail(td):
         s.bind(("127.0.0.1", 0))
         s.listen()
         import platform
-        q, tq, tg, pr = (129, 297, 234, 302) if platform.machine() == "x86_64" else (138, 240, 131, 261)
+        q, tq, tg, pr, io = (129, 297, 234, 302, 251) if platform.machine() == "x86_64" else (138, 240, 131, 261, 30)
         me = os.getpid()
         signals = [(q, me, 0, None), (tq, me, me, 0, None), (tg, me, me, 0), (pr, me, 7, None, None)]  # (rt_sigqueueinfo, rt_tgsigqueueinfo, tgkill, prlimit64: at the server)
         tries = f"""
@@ -400,6 +400,15 @@ print([can(lambda: open({str(drop / 'one/one_0.mcap')!r}, 'rb')), can(lambda: op
     can(lambda: os.chmod({str(out / 'x')!r}, 0o777)), can(lambda: os.utime({str(out / 'x')!r}, (1, 1))), can(lambda: os.chown({str(out / 'x')!r}, -1, -1)),
     can(lambda: os.setxattr({str(out / 'x')!r}, 'user.a', b'1')), can(lambda: os.kill(os.getpid(), 0)), *(call(n, *a) for n, *a in {signals!r}), can(lambda: open('/etc/passwd')), can(lambda: open('/proc/{os.getpid()}/environ')), can(lambda: os.kill({os.getpid()}, 0)),
     can(lambda: socket.create_connection(('127.0.0.1', {s.getsockname()[1]}), 2)), 'PDF' in os.environ])
+import fcntl, struct
+r, w = os.pipe()
+me, p = {os.getpid()}, struct.pack
+def MORE(*x):
+    open({str(out / 'more')!r}, 'w').write(str(x))
+MORE([can(lambda: fcntl.fcntl(r, 8, me)), can(lambda: fcntl.fcntl(r, 10, 9)), can(lambda: fcntl.fcntl(r, 15, p('ii', 1, me))), can(lambda: fcntl.ioctl(r, 0x8901, p('i', me))),
+    can(lambda: fcntl.ioctl(r, 0x8902, p('i', me))), can(lambda: os.setpriority(os.PRIO_PROCESS, me, 5)), can(lambda: os.setpriority(os.PRIO_USER, 0, 5)),
+    can(lambda: os.sched_setaffinity(me, {{0}})), can(lambda: os.sched_setscheduler(me, 0, os.sched_param(0))), call({io}, 1, me, 0)],
+    [can(lambda: fcntl.fcntl(r, 2, 1)), can(lambda: fcntl.ioctl(r, 0x541B, b'0000')), can(lambda: os.setpriority(os.PRIO_PROCESS, 0, 5)), can(lambda: os.sched_setaffinity(0, os.sched_getaffinity(0)))])
 print(call({tg}, os.getpid(), os.getpid(), 0), call({pr}, 0, 7, None, None))  # (its own: how abort() ends it, how it reads its limits)
 raise SystemExit(1)"""
         os.environ["PDF"] = "1"
@@ -408,6 +417,8 @@ raise SystemExit(1)"""
         tried = [(out / "tried").read_text()]
     assert said == "True True", said
     assert tried[0] == str([True, True] + [False] * 21), tried
+    # (audit round 4, L1: a signal sent by a file's readiness, another process's place on the processors; its own are its own)
+    assert (out / "more").read_text() == str(([False] * 10, [True] * 4)), (out / "more").read_text()
     assert w.run([READER, "read", drop, drop / "one", out], out, 1 << 30, [[str(td / "data"), "bags/one"]]) == ""
 
 
@@ -610,6 +621,125 @@ def test_tables(td):
                 server.stop(signal.SIGKILL)
 
 
+def omx(path, table, **more):
+    """An omxplorer document of a table, as another program could write it, with whatever else it describes."""
+    import pyarrow.parquet as pq
+    said = json.dumps({"omx": 2, "columns": [{"name": n} for n in table.column_names], "formulas": [], "objects": [], **more}, separators=(",", ":"))
+    pq.write_table(table.replace_schema_metadata({"omx": said}), path, compression="none")
+
+
+def test_cut(td):
+    """Audit round 4, H1: a file cut short while a tab reads it (whoever writes the data folder can; a second upload of the
+    name did) doesn't end the server for everyone: it reads its own copy. The copy doesn't stay."""
+    from playwright.sync_api import sync_playwright
+    (td / "data").mkdir()
+    (td / "t.csv").write_bytes(b"a,b,c,d\n" + b"123456,2.25,hello world,7\n" * 6_000_000)
+    server = tb.Server(td / "data", td / "state", OMX_TABLE_MEMORY=str(8 << 30), OMXCODE_UPLOADS=str(td / "uploads"))
+    try:
+        with sync_playwright() as p:
+            tab = Tab(server, p)
+            tab.upload(td / "t.csv")
+            web = [int(x) for x in subprocess.run(["pgrep", "-g", str(server.p.pid), "-f", "web.py"], capture_output=True, text=True).stdout.split()]
+            end = time.monotonic() + 60
+            while not any("/t.csv" in Path(f"/proc/{x}/maps").read_text() for x in web if Path(f"/proc/{x}").exists()):  # (the app itself has it mapped)
+                assert time.monotonic() < end, tab.text()[-500:]
+            for f in (td / "uploads").rglob("t.csv"):
+                os.truncate(f, 100)
+            tb.until("the table, or the server's end", lambda: server.p.poll() is not None or "6,000,000" in tab.text(), 60)
+            assert server.p.poll() is None, f"a file cut short ended the server: {server.p.poll()}"
+            assert server.http.get("/health").status_code == 200
+            here = [str(f.relative_to(td / "uploads")) for f in (td / "uploads").rglob("t.csv")]
+            assert here and all(len(Path(f).parts) == 3 for f in here), ("uploads of one name share a place: the second goes over the first", here)
+            tab.b.close()
+        assert server.p.poll() is None
+        assert not list((td / "state/opening").iterdir()), list((td / "state/opening").iterdir())
+    finally:
+        with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
+            server.stop(signal.SIGKILL)
+
+
+def test_described(td):
+    """Audit round 4, H3 and M1: a document is measured with all it describes (its styles' JSON, the tables kept inside), one
+    that describes more than 16 MB isn't read, and everyone else's pages go on while one is measured."""
+    import pyarrow as pa
+    from playwright.sync_api import sync_playwright
+    (td / "data").mkdir()
+    three = pa.table({"a": [1, 2, 3]})
+    omx(td / "zeros.omx", three, cells=[0] * 7_000_000)
+    omx(td / "long.omx", three, cells=[0] * 13_000_000)
+    inline = {"cols": [{"n": f"c{k}", "k": 0, "s": 0} for k in range(1000)], "data": [[None] * 2500 for _ in range(1000)]}
+    omx(td / "inside.omx", three, **{"omx": 3, "investigation": {"tables": [{"name": "t", "inline": inline}]}})
+    fine = {"cols": [{"n": "x", "k": 0, "s": 0}], "data": [[1, 2]]}
+    omx(td / "fine.omx", three, **{"omx": 3, "investigation": {"tables": [{"name": "kept", "inline": fine}]}})
+    omx(td / "slow.omx", pa.table({f"c{k}": pa.array(["ab", "cd"] * 1_500_000) for k in range(60)}))
+    bad = []
+    with sync_playwright() as p:
+        for name, said, room in (("zeros", "would take more than 300 MB", 300), ("long", "over 16 MB", 300), ("inside", "would take more than 100 MB", 100)):
+            server = tb.Server(td / "data", td / "state", OMX_TABLE_MEMORY=str(room << 20), OMXCODE_UPLOADS=str(td / "uploads"))
+            try:
+                tab, before = Tab(server, p), held(server)
+                tab.upload(td / f"{name}.omx")
+                most = most_held(server, 25, lambda: said in tab.text())
+                print(f"  {name}.omx: {(td / f'{name}.omx').stat().st_size >> 20} MB; the server held {before} MB, then {most} MB at most", flush=True)
+                if most - before > 100 or said not in tab.text():
+                    bad.append((name, before, most, tab.text()[-300:]))
+                tab.b.close()
+            except Exception as e:
+                bad.append((name, str(e)[:200]))
+            finally:
+                with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
+                    server.stop(signal.SIGKILL)
+        server = tb.Server(td / "data", td / "state", OMX_TABLE_MEMORY=str(8 << 30), OMXCODE_UPLOADS=str(td / "uploads"))
+        try:
+            tab = Tab(server, p)
+            tab.upload(td / "fine.omx")
+            tb.until("a document with a table inside", lambda: "Opened fine.omx · 3 rows" in tab.text() or "3 rows" in tab.text(), 20)
+            tab.page.goto(server.base)
+            tab.page.wait_for_selector("input[type=file]", state="attached", timeout=20000)
+            slowest = [0.0]
+            done = threading.Event()
+
+            def ask():
+                while not done.is_set():
+                    t0 = time.monotonic()
+                    server.http.get("/health")
+                    slowest[0] = max(slowest[0], time.monotonic() - t0)
+                    time.sleep(0.02)
+
+            asking = threading.Thread(target=ask)
+            asking.start()
+            t0 = time.monotonic()
+            tab.upload(td / "slow.omx")
+            tb.until("the slow one", lambda: "3,000,000" in tab.text(), 60)
+            done.set()
+            asking.join()
+            print(f"  slow.omx: open after {time.monotonic() - t0:.1f} s; /health took {slowest[0] * 1000:.0f} ms at most", flush=True)
+            if slowest[0] > 0.5:
+                bad.append(("health", slowest[0]))
+        finally:
+            with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
+                server.stop(signal.SIGKILL)
+    assert not bad, bad
+
+
+def test_checker(td):
+    """Audit round 4, L4: what reads a table to measure it reaches that file and nothing else, and has none of the server's keys."""
+    sys.path.insert(0, str(ROOT / "mojoui/hosts"))
+    import bagjail
+    (td / "opening").mkdir()
+    (td / "opening/t.csv").write_text("a\n1\n")
+    (td / "key").write_text("secret")
+    out = td / "opening/out"
+    out.mkdir()
+    fake = td / "checker"
+    fake.write_text(f"#!/bin/sh\ncat \"$1\"\ncat {td}/key && echo READ\necho x > {td}/opening/t.csv && echo WROTE\necho 5 > /proc/$$/clear_refs && echo PEAK\n"
+                    f"grep -c VmHWM /proc/$$/status\necho \"key:$OMX_ACCESS_KEY$ANTHROPIC_API_KEY how:$3\"\n")
+    fake.chmod(0o755)
+    said = subprocess.run([sys.executable, "-I", bagjail.__file__, "--check", out, fake, td / "opening/t.csv", "300000", "document"], capture_output=True, text=True,
+                          env={**os.environ, "OMX_ACCESS_KEY": "k1", "ANTHROPIC_API_KEY": "k2"}).stdout
+    assert said == "a\n1\nPEAK\n1\nkey: how:document\n", said
+
+
 def test_disk(td):
     """M2: bags of 40 KB that become 60 MB each: a folder keeps its share of the disk and no more, the other folder is served,
     and a bag left out keeps no tables. Here the disk has 1.2 GB to spare for two folders: 100 MB a fleet."""
@@ -678,6 +808,42 @@ def test_restart(td):
         assert len(runs(w)) == len(there) and there[0] not in runs(w), runs(w)
     finally:
         del os.environ["OMX_TABLE_MEMORY"]
+
+
+def test_runs(td):
+    """Audit round 4, L2: runs.csv takes memory too: 2,000 bags with long names of topics, 400 MB to open, were a fleet nobody
+    could open where a table may take 256 MB. The estimate is never under what the server's checker finds."""
+    import bagjoin
+    parts = []
+    for k in range(2000):
+        p = td / f"parts/{k}"
+        p.mkdir(parents=True)
+        (p / "runs.csv").write_text("run,robot,bag_dir,skipped\n" + f"r{k},r{k},/d/r{k}," + "; ".join(f"/r{k}/t{n}/" + "x" * 100 for n in range(450)) + "\n")
+        for t in ("moments.csv", "stops.csv", "skipped.csv"):
+            (p / t).write_text("run\nr\n")
+        parts.append(p)
+
+    def takes(where):
+        said = subprocess.run([ROOT / "build/omxplorer/web/validate", where / "runs.csv", str(4 << 20)], capture_output=True, text=True).stdout
+        return int(said.split(" KB once read")[0].split()[-1]) << 10
+
+    whole, part = td / "whole", td / "part"
+    whole.mkdir(), part.mkdir()
+    assert bagjoin.join_tables(parts, whole, "/d") == {}
+    size = (whole / "runs.csv").stat().st_size
+    print(f"  runs.csv {size >> 20} MB takes {takes(whole) >> 20} MB to open", flush=True)
+    assert takes(whole) > 256 << 20
+    bad = bagjoin.join_tables(parts, part, "/d", memory=256 << 20)
+    assert 0 < len(bad) < 2000 and "runs.csv would take more than 256 MB of memory to open" in next(iter(bad.values())), str(bad)[:300]
+    kept = [p for k, p in enumerate(parts) if k not in bad]
+    assert bagjoin.join_tables(kept, part, "/d", memory=256 << 20) == {}
+    print(f"  {len(kept)} bags kept; theirs takes {takes(part) >> 20} MB", flush=True)
+    assert takes(part) <= 256 << 20
+    for columns, length, rows in ((20, 4, 20000), (4, 60, 20000), (1, 3000, 2000)):
+        (whole / "runs.csv").write_text(",".join(f"c{c}" for c in range(columns)) + "\n"
+                                        + "".join(",".join(f"{k}_{c}_" + "x" * length for c in range(columns)) + "\n" for k in range(rows)))
+        said = bagjoin.to_open("runs.csv", rows * columns, (whole / "runs.csv").stat().st_size)
+        assert said >= takes(whole), (columns, length, said >> 20, takes(whole) >> 20)
 
 
 def test_newcomers(td):

@@ -137,6 +137,21 @@ def raw_http_status(host: str, port: int, method: str, raw_target: str, body: by
     return int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
 
 
+def landed(client, base, r):
+    """A share's page once its document has come to it (measured and read in a job, audit round 4 M1: the page is there at once):
+    (all it was sent since it opened, its latest whole screen, its version). What must not be on it is looked for after this."""
+    sid = re.search(r'data-sid="(sh_[0-9a-f]{32})"', r.text).group(1)
+    every, page, v = r.text, r.text, _get_v(r.text, 0)
+    for _ in range(150):
+        if re.search(r"Opened [^<]*rows", every):
+            return every, page, v
+        time.sleep(0.1)
+        rp = client.post(f"/pending/{sid}", data={"v": str(v)}, headers={"Origin": base})
+        if rp.text:
+            every, page, v = every + rp.text, rp.text if 'id="mojoui-root"' in rp.text else page, _get_v(rp.text, v)
+    raise AssertionError(f"the shared document never came: {every[-600:]}")
+
+
 def wait_ready(url: str, timeout: float = 20.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -348,7 +363,8 @@ def test_two_process_shares_live():
             assert m_sh, f"expected sh_ sid in share page, got: {r_open.text[:400]}"
             sh_sid = m_sh.group(1)
             # Shared investigation content rendered!
-            assert "ep_001" in r_open.text or "Shared Runs" in r_open.text or "episode" in r_open.text, "shared table not rendered"
+            every, page, page_v = landed(anon, base, r_open)
+            assert "ep_001" in every, f"shared table not rendered: {page[:500]}"
 
             # Verify open_count incremented to 1 in GET /api/shares
             r_list = team.get("/api/shares")
@@ -404,7 +420,7 @@ def test_two_process_shares_live():
             # Visitor explores: runs a safe SELECT query via SQL box if present, AND tries hostile COPY TO
             # Open SQL query / find Save button or menu item to trigger Save Copy
             # First test hostile file-path injection on every interactive control in the share page
-            m_events = re.findall(r'hx-post="/e/' + re.escape(sh_sid) + r'"[^>]*hx-vals=\'(\{[^}]+\})\'', r_open.text)
+            m_events = re.findall(r'hx-post="/e/' + re.escape(sh_sid) + r'"[^>]*hx-vals=\'(\{[^}]+\})\'', page)
             for raw_v in m_events[:12]:
                 v = json.loads(raw_v)
                 r_inj = anon.post(
@@ -415,9 +431,9 @@ def test_two_process_shares_live():
                 assert "root:x:0:0" not in r_inj.text, "file path injection leaked /etc/passwd in share session!"
 
             # Trigger Save Copy deterministically via Save menu item and verify downloaded .omx
-            cur_v = _get_v(r_open.text, 0)
-            save_node = find_btn_node(r_open.text, "Save")
-            assert save_node is not None, f"Save control not found in share page: {r_open.text[:500]}"
+            cur_v = _get_v(page, page_v)
+            save_node = find_btn_node(page, "Save")
+            assert save_node is not None, f"Save control not found in share page: {page[:500]}"
             r_sv = anon.post(
                 f"/e/{sh_sid}",
                 data={"n": str(save_node), "v": str(cur_v), "second": "0", "text": "", "number": "0"},
@@ -445,7 +461,7 @@ def test_two_process_shares_live():
             assert snap_file.read_bytes() == orig_inv_bytes
 
             # Visitor explores via Queries: runs a safe SELECT AND tries hostile COPY TO
-            qtab_nid = find_btn_node(r_open.text, "Queries")
+            qtab_nid = find_btn_node(page, "Queries")
             assert qtab_nid is not None, "Queries tab button not found in share page"
             r_qtab = anon.post(
                 f"/e/{sh_sid}",
@@ -542,15 +558,16 @@ def test_two_process_shares_live():
             swap_url = r_sw.json()["url"]
             # Positive control: BEFORE swap, ref_only share renders real swap_ok data!
             r_sw_before = anon.get(f"{swap_url}?boot=1")
-            assert r_sw_before.status_code == 200 and "swap_ok" in r_sw_before.text, "positive control: swap_ok missing before swap!"
+            assert r_sw_before.status_code == 200 and "swap_ok" in landed(anon, base, r_sw_before)[0], "positive control: swap_ok missing before swap!"
             # Swap data/swap_me.csv to a symlink pointing outside data_dir AFTER publishing!
             (data_dir / "swap_me.csv").unlink()
             os.symlink(outside_dir / "secret.csv", data_dir / "swap_me.csv")
             time.sleep(2.1)
             r_sw_open = anon.get(f"{swap_url}?boot=1")
             assert r_sw_open.status_code == 200, f"r_sw_open={r_sw_open.status_code}: {r_sw_open.text[:300]}"
-            assert "OUTSIDE_SECRET_999" not in r_sw_open.text, "M2 symlink swap leaked outside secret!"
-            assert "swap_ok" not in r_sw_open.text, "M2 symlink swap unexpectedly showed old data!"
+            sw_open = landed(anon, base, r_sw_open)[0]
+            assert "OUTSIDE_SECRET_999" not in sw_open, "M2 symlink swap leaked outside secret!"
+            assert "swap_ok" not in sw_open, "M2 symlink swap unexpectedly showed old data!"
 
             # Hostile .omx with source_abs + symlink-escaping source_ref opened live MUST NOT leak outside secret!
             hostile_omx = inv_dir / "hostile_ref.omx"
@@ -560,7 +577,7 @@ def test_two_process_shares_live():
             assert "escape.csv" in r_hs.json()["missing_refs"]
             r_hs_open = anon.get(f"{r_hs.json()['url']}?boot=1")
             assert r_hs_open.status_code == 200
-            assert "OUTSIDE_SECRET_999" not in r_hs_open.text, "hostile ref_only .omx leaked outside secret!"
+            assert "OUTSIDE_SECRET_999" not in landed(anon, base, r_hs_open)[0], "hostile ref_only .omx leaked outside secret!"
 
             # L3 regression: bad inputs return 400/404, NEVER 500
             assert team.post("/api/shares", content=b'{"path":"fleet_audit.omx","expires_hours":1e400}', headers={"Origin": base, "Content-Type": "application/json"}).status_code == 400
@@ -596,6 +613,7 @@ def test_two_process_shares_live():
                 page.on("pageerror", lambda e: console_errs.append(str(e)))
                 page.goto(f"{base}{share_url}", wait_until="domcontentloaded", timeout=20000)
                 page.wait_for_selector("#mojoui-root[data-sid^='sh_']", timeout=15000)
+                page.wait_for_function("document.body.innerText.includes('ep_001')", timeout=15000)
                 body_txt = page.inner_text("body")
                 assert "ep_001" in body_txt or "Shared Runs" in body_txt or "episode" in body_txt, f"browser share view empty: {body_txt[:300]}"
                 assert page.locator("#mojoui-server-bar").count() == 0, "team server bar rendered on anonymous share page!"

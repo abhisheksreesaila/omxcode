@@ -304,14 +304,18 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   loads in progress count together (`tests/test_bag_attacks.py tables open`, `tests/test_table_limit.mojo`, D-12067, D-12068); the join counts memory and
   keeps the fleet's own bags first (`heavy newcomers`, D-12069); a folder's share of the disk (`disk`, D-12070); no signal by any call, no other process's
   limits (`jail`); a warning at the start where there is no system-call filter; a chunk's own message times (`gaps`, D-12071).
-  **Limits left:** a file is measured, then read: one that whoever can write to the data folder swaps in between is read unmeasured (the next opening
-  measures it again); the share links' process counts its loads apart from the server's; what open tables go on holding is only seen in the free memory the
-  next one is held to; an `.omx` is measured on the page's own thread, for 20 s at most; a bag's memory is looked at five times a second, so one can
+  **Limits left:** the share links' process counts its loads apart from the server's; what open tables go on holding is only seen in the free memory the
+  next one is held to; a bag's memory is looked at five times a second, so one can
   hold more for that long; on a processor other than x86-64 and arm64 there is no system-call filter (said as the server starts). Run the server as a user of its own, with
   nothing else in its home and no desktop session's bus: what the jail doesn't stop, that does.
 - **Neon's review of round 3, fixed (12-28):** the public copy starts from only its image's files (`tests/test_image_files.py`, D-12072); a big `.omx` or Parquet read
   a row group at a time opens under a small limit, one oversized group doesn't, and a file the measure couldn't read is refused with its reason
   (`tests/test_table_limit.mojo`, D-12073, D-12074); a lowered limit makes the fleet anew and every bag left out is tried again (`tests/test_bag_attacks.py restart`, D-12075).
+- **Security audit, round 4, fixed (12-28):** a server reads its own copy of each table (`tests/test_bag_attacks.py cut`, D-12076), measures an `.omx` with all it
+  describes and opens it in a job (`described`, D-12077, D-12078), runs its checker in the jail (`checker`, D-12079); no signal by fcntl, no other process's
+  scheduling (`jail`, D-12080); runs.csv in a fleet's memory (`runs`, D-12081). H2 (robot bags opened in the server) is fixed on the integration branch.
+  **Limits left:** the robot search's LeRobot datasets (the server's own download cache) are still read where they are; tables kept inside an `.omx` are made on the page's thread (16 MB of
+  description at most); a document describing more than that opens on a desktop only.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)

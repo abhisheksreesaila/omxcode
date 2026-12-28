@@ -7,13 +7,14 @@
 #
 # Format 1 (the pyarrow shim's files) is refused with a message that says so.
 
-from mojoui.tableroom import take_room, give_room
-from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED,
+from mojoui.tableroom import hold_table, Held
+from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED, JobCtl,
                      INT as MX_INT, DECIMAL as MX_DECIMAL, TEXT as MX_TEXT, DATE as MX_DATE, BOOL as MX_BOOL, FLOAT as MX_FLOAT)
 from mojoui.sheet import Sheet, placeholder_sheet, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT
 from mojoui.csvio import streams, read_table, shared_import
 from mojoui.files import file_exists, file_name
 from mojoui import libc
+from mojoui.shared import environment
 from mojoui.json import Json, json_string
 from mojoui.numformat import ColumnFormat
 from mojoui.cellstyle import ALL_PARTS
@@ -540,6 +541,9 @@ def parse_meta(text: String) raises -> Json:
     """A document's "omx" metadata, accepting format 2 (single sheet) and format 3 (full investigation)."""
     if text == "":
         raise Error("it isn't an omxplorer document")
+    var most = environment("OMX_META_MAX")  # (mojoui.tableroom's checker sets it: a document's JSON takes many times its length to read)
+    if most != "" and text.byte_length() > Int(most):
+        raise Error("its description (styles, charts, tables kept inside) is over " + String(Int(most) >> 20) + " MB")
     var j = Json.parse(text)
     var version = j.number(j.get(0, "omx"))
     if version == 1:
@@ -560,15 +564,20 @@ def open_omx(path: String, use_gpu: Bool = True) raises -> Sheet:
 def read_document(path: String, mut j: Json, use_gpu: Bool) raises -> Sheet:
     """The table with its formulas and formats; `j` is the file's metadata (the objects and the Report are in it).
     A document too big for memory (as for a Parquet file, D-184) opens streamed (D-214)."""
-    var room = 0
+    var held = _hold(path)
     try:
-        room = take_room(path)
+        return _read_document(held.path, j, use_gpu)
+    except e:
+        raise Error(held.words(e))
+    finally:
+        held.let_go()
+
+
+def _hold(path: String, job: JobCtl = JobCtl(), wait_s: Int = 0) raises -> Held:
+    try:
+        return hold_table(path, job, wait_s, document=True)
     except e:
         raise Error("can't open " + path + ": " + String(e))
-    try:
-        return _read_document(path, j, use_gpu)
-    finally:
-        give_room(room)
 
 
 def _read_document(path: String, mut j: Json, use_gpu: Bool) raises -> Sheet:
@@ -932,13 +941,25 @@ def _ref_path_allowed(path: String, has_allowed: Bool, allowed_paths: List[Strin
 def open_investigation(path: String, mut inv: Investigation, mut objects: List[SheetObject], mut tiles: List[ReportTile],
                        mut filter: ReportFilter, mut tab_names: List[String], mut canvas: List[Int],
                        data_dir: String = "", use_gpu: Bool = True, allow_abs: Bool = True,
-                       has_allowed: Bool = False, allowed_paths: List[String] = []) raises -> Sheet:
+                       has_allowed: Bool = False, allowed_paths: List[String] = [], job: JobCtl = JobCtl(), wait_s: Int = 0) raises -> Sheet:
     """Opens a format-2 or format-3 `.omx` file, populating `inv` (empty for format 2). For a `ref_only` format-3 file,
     loads rows from `resolve_data_path(inv.source_ref, data_dir)` (or `inv.source_abs` when `data_dir == ""` and
     `allow_abs`), enforcing `allowed_paths` when `has_allowed` is True, and records any missing/denied external file
-    in `inv.missing_refs` rather than crashing."""
+    in `inv.missing_refs` rather than crashing. `job`, `wait_s`: mojoui.tableroom (a server opens one in a job)."""
+    var held = _hold(path, job, wait_s)
+    try:
+        return _open_investigation(held.path, inv, objects, tiles, filter, tab_names, canvas, data_dir, use_gpu, allow_abs, has_allowed, allowed_paths, job, wait_s)
+    except e:
+        raise Error(held.words(e))
+    finally:
+        held.let_go()
+
+
+def _open_investigation(path: String, mut inv: Investigation, mut objects: List[SheetObject], mut tiles: List[ReportTile],
+                        mut filter: ReportFilter, mut tab_names: List[String], mut canvas: List[Int], data_dir: String, use_gpu: Bool,
+                        allow_abs: Bool, has_allowed: Bool, allowed_paths: List[String], job: JobCtl, wait_s: Int) raises -> Sheet:
     var j = Json()
-    var sheet = read_document(path, j, use_gpu)
+    var sheet = _read_document(path, j, use_gpu)
     _parse_investigation(j, inv)
     if inv.ref_only:
         var resolved = resolve_data_path(inv.source_ref, data_dir) if data_dir != "" else String("")
@@ -952,7 +973,7 @@ def open_investigation(path: String, mut inv: Investigation, mut objects: List[S
                     sheet = Sheet(imp.scan.value(), use_gpu) if imp.streamed() else Sheet(imp.table, use_gpu)
                     imp.let_go()
                 else:
-                    var imp = read_table(resolved)
+                    var imp = read_table(resolved, job, wait_s=wait_s)
                     sheet = Sheet(imp.scan.value(), use_gpu) if imp.streamed() else Sheet(imp.table, use_gpu)
                     imp.let_go()
                 _apply_meta_to_sheet(sheet, j, path)

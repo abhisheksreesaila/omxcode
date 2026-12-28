@@ -1,26 +1,33 @@
-# mojoui.tableroom: a server many people share opens a table only when it has the memory for it.
+# mojoui.tableroom: a server many people share opens a table only when it has the memory for it, and from a copy only it has.
 #
-#   var room = take_room(path, job, WAIT_S)      # raises, in words; 0 on a desktop (OMX_TABLE_MEMORY isn't set)
-#   try: … read the file …
-#   finally: give_room(room)
+#   var held = hold_table(path, job, WAIT_S)     # raises, in words; the file itself on a desktop (OMX_TABLE_MEMORY isn't set)
+#   try: … read held.path …
+#   except e: raise Error(held.words(e))         # (the copy's name isn't the reader's business)
+#   finally: held.let_go()
 #
-# What a table takes can't be told from its file: an empty CSV cell is one byte and 40 in memory, a short text of its own
-# 210, and a few KB of Parquet can hold a 200 MB string; its footer is the sender's word. So the file is read first by a
-# process of its own (hosts/validate_main.mojo, MOJOUI_VALIDATE), ended when it holds more than one table may
-# (OMX_TABLE_MEMORY bytes) or than the server has free, and what that read took is kept aside for this one. The room
-# taken by loads in progress is one count for the whole process, so tabs opening at once add up. A file is measured once,
-# until its size, times or inode change; one that couldn't be read there isn't read here. A caller on the UI thread doesn't
-# wait for others' loads (wait_s 0), and its measure has UI_S seconds: what may take longer belongs in a job.
+# The copy: the engine maps the files it reads, and a mapped file somebody cuts short ends the whole process (SIGBUS). So a
+# server reads its own copy (OMX_PRIVATE_DIR, nobody else's folder; a clone where the disk can), at most COPY_MAX. let_go
+# deletes it: a streamed sheet has it open, and the disk gives it back when the sheet closes.
+#
+# The measure: what a table takes can't be told from its file: an empty CSV cell is one byte and 40 in memory, a short text
+# of its own 210, and a few KB of Parquet can hold a 200 MB string; its footer is the sender's word. So the copy is read first
+# by a process of its own (hosts/validate_main.mojo, MOJOUI_VALIDATE; in mojoui/hosts/bagjail.py when OMX_JAIL names it),
+# ended when it holds more than one table may (OMX_TABLE_MEMORY bytes) or than the server has free, and what that read took is
+# kept aside for this one. The room taken by loads in progress is one count for the whole process, so tabs opening at once add
+# up. A file is measured once, and refused once, until its size, times or inode change; one that couldn't be read there isn't
+# read here. A caller on the UI thread doesn't wait for others' loads (wait_s 0), and its measure has UI_S seconds: what may
+# take longer belongs in a job.
 
 from omxcore import JobCtl
-from std.os import stat
+from std.os import remove, rmdir, stat
 from std.sys import CompilationTarget, is_defined
-from std.tempfile import TemporaryDirectory
+from std.tempfile import TemporaryDirectory, mkdtemp
 from std.time import sleep
+from mojoui import libc
 from mojoui.clock import now_ns
 from mojoui.process import Process, file_tail
 from mojoui.procstat import status_kb
-from mojoui.shared import environment, memory_free, get_shared, put_shared, count_add, keep, at
+from mojoui.shared import environment, memory_bytes, memory_free, get_shared, put_shared, count_add, keep, at
 
 comptime SLOT_ROOM = 300  # mojoui.shared slots: KB kept aside for loads in progress …
 comptime SLOT_MEASURED = 301  # … the files measured (Measured's address) …
@@ -30,26 +37,32 @@ comptime JOB_S = 300  # the longest measure, in a job …
 comptime UI_S = 20  # … and on the UI thread
 comptime LEAST_KB = 64 << 10  # a measure isn't started with less
 comptime START_KB = 96 << 10  # what the measuring program holds before it reads anything
+comptime COPY_MAX = 32 << 30  # the largest file opened (OMX_OPEN_MAX: another number of bytes)
+comptime COPY_LEAVES = 1 << 30  # what a copy leaves free on the disk (a small file: 16 times its size)
+comptime META_MAX = 16 << 20  # the longest description a document may have (its styles, charts and inline tables)
 comptime BUSY = "This server hasn't the memory to open it right now: close another tab, or try again in a minute"
 
 
 struct Measured(Movable):
     var marks: List[String]
     var kb: List[Int]
+    var why: List[String]  # ("": it was measured; else why it isn't opened)
 
     def __init__(out self):
         self.marks = List[String]()
         self.kb = List[Int]()
+        self.why = List[String]()
 
 
-def _mark(path: String) raises -> String:
-    var s = stat(path)
-    return (path + "|" + String(s.st_size) + "|" + String(s.st_ino) + "|" + String(s.st_mtimespec.tv_sec) + "." + String(s.st_mtimespec.tv_nsec)
-            + "|" + String(s.st_ctimespec.tv_sec) + "." + String(s.st_ctimespec.tv_nsec))  # (the last can't be set back by who writes the file)
+def _mark(fd: Int) raises -> Tuple[String, Int]:
+    """An open file's identity as it stands, and when it last changed (ns)."""
+    var s = stat("/proc/self/fd/" + String(fd))
+    var changed = Int(s.st_ctimespec.tv_sec) * 1_000_000_000 + Int(s.st_ctimespec.tv_nsec)  # (can't be set back by who writes the file)
+    return (String(s.st_dev) + "|" + String(s.st_ino) + "|" + String(s.st_size) + "|" + String(s.st_mtimespec.tv_sec) + "." + String(s.st_mtimespec.tv_nsec) + "|" + String(changed), changed)
 
 
-def _measured(mark: String, kb: Int = -1) -> Int:
-    """What the file so marked took (-1: not measured); with `kb`, that is kept."""
+def _measured(mark: String, kb: Int = -1, why: String = "") -> Tuple[Int, String]:
+    """What the file so marked took and why it's refused (-1, "": not measured); with `kb` or `why`, that is kept."""
     while count_add(SLOT_MEASURED_LOCK, 1) != 0:
         _ = count_add(SLOT_MEASURED_LOCK, -1)
         sleep(0.001)
@@ -58,18 +71,20 @@ def _measured(mark: String, kb: Int = -1) -> Int:
         addr = keep(Measured())
         put_shared(SLOT_MEASURED, addr)
     ref m = at[Measured](addr)[]
-    var found = -1
+    var found = (-1, String(""))
     for i in range(len(m.marks)):
         if m.marks[i] == mark:
-            found = m.kb[i]
-    if kb >= 0:
+            found = (m.kb[i], m.why[i])
+    if kb >= 0 or why != "":
         if len(m.marks) >= 256:
             _ = m.marks.pop(0)
             _ = m.kb.pop(0)
+            _ = m.why.pop(0)
         m.marks.append(mark)
         m.kb.append(kb)
+        m.why.append(why)
     _ = count_add(SLOT_MEASURED_LOCK, -1)
-    return found
+    return found^
 
 
 def _take(kb: Int, least: Int, job: JobCtl, wait_s: Int) raises -> Int:
@@ -92,9 +107,37 @@ def _take(kb: Int, least: Int, job: JobCtl, wait_s: Int) raises -> Int:
         sleep(0.05)
 
 
-def give_room(kb: Int):
-    if kb > 0:
-        _ = count_add(SLOT_ROOM, -kb)
+struct Held(Movable):
+    """A table's file while it's read: what to read, and the memory kept aside for it."""
+    var path: String  # what to read: the server's own copy, or the file itself
+    var asked: String  # the path it was asked for by
+    var folder: String  # the copy's folder ("": no copy)
+    var kb: Int
+
+    def __init__(out self, path: String):
+        self.path = path
+        self.asked = path
+        self.folder = ""
+        self.kb = 0
+
+    def words(self, e: Error) -> String:
+        return String(e).replace(self.path, self.asked)
+
+    def let_go(mut self):
+        """Read (or it failed): the memory kept aside is free again and the copy goes (what has it open keeps it until it closes)."""
+        if self.kb > 0:
+            _ = count_add(SLOT_ROOM, -self.kb)
+        self.kb = 0
+        if self.folder != "":
+            try:
+                remove(self.path)
+            except:
+                pass  # (it wasn't made)
+            try:
+                rmdir(self.folder)
+            except:
+                pass
+        self.folder = ""
 
 
 def server_tables() -> Bool:
@@ -102,52 +145,139 @@ def server_tables() -> Bool:
     return environment("OMX_TABLE_MEMORY") != ""
 
 
-def take_room(path: String, job: JobCtl = JobCtl(), wait_s: Int = 0) raises -> Int:
-    comptime if not CompilationTarget.is_linux() or is_defined["MOJOUI_ANDROID"]():
-        return 0
-    else:
-        var asked = environment("OMX_TABLE_MEMORY")
-        if asked == "":
-            return 0
-        var most = Int(asked) // 1024
-        var name = String(path[byte = path.rfind("/") + 1 :])
-        var too_big = name + " would take more than " + String(most >> 10) + " MB of memory to open, the most this server gives one table"
-        var mark = _mark(path)
-        var kb = _measured(mark)
-        if kb < 0:
-            var low = path.lower()
-            var parquet = low.endswith(".parquet") or low.endswith(".omx")  # (a big one is read a row group at a time)
-            if Int(stat(path).st_size) // 1024 > most and not parquet:  # (text only grows)
-                raise Error(too_big)
-            var room = _take(most, min(most, LEAST_KB), job, wait_s)
+def hold_table(path: String, job: JobCtl = JobCtl(), wait_s: Int = 0, document: Bool = False) raises -> Held:
+    """The file, ready to be read (`document`: as an omxplorer document, mojoui.omxfile, not as a table)."""
+    var held = Held(path)
+    comptime if CompilationTarget.is_linux() and not is_defined["MOJOUI_ANDROID"]():
+        if server_tables():
+            var fd = libc.open_read(path, waits=False)
+            if fd < 0:
+                raise Error("couldn't open " + path + ": it isn't there, or this server may not read it")
             try:
-                kb = _measure(path, name, room, job, JOB_S if wait_s > 0 else UI_S)
+                _hold(held, fd, job, wait_s, document)
+            except e:
+                held.let_go()
+                raise Error(held.words(e))
             finally:
-                give_room(room)
-            if kb > room and room < most:
-                raise Error(BUSY)
-            _ = _measured(mark, kb)
-        if kb > most:
-            raise Error(too_big)
-        return _take(max(kb, 1), max(kb, 1), job, wait_s)
+                _ = libc.close(fd)
+    return held^
 
 
-def _measure(path: String, name: String, room: Int, job: JobCtl, seconds: Int) raises -> Int:
-    """What reading `path` takes, in KB, by reading it in a process of its own; room + 1: more than `room`, and it was ended."""
+def _hold(mut held: Held, fd: Int, job: JobCtl, wait_s: Int, document: Bool) raises:
+    var most = Int(environment("OMX_TABLE_MEMORY")) // 1024
+    var name = String(held.asked[byte = held.asked.rfind("/") + 1 :])
+    var too_big = name + " would take more than " + String(most >> 10) + " MB of memory to open, the most this server gives one table"
+    if libc.file_mode("/proc/self/fd/" + String(fd)) & 0o170000 != 0o100000:
+        raise Error(name + " isn't a file")
+    var as_ = String("|document") if document else String("|table")
+    var before = _mark(fd)
+    var mark = before[0] + as_
+    var known = _measured(mark)
+    if known[1] != "":
+        raise Error(name + known[1])
+    if known[0] > most:
+        raise Error(too_big)
+    var size = libc.file_size(fd)
+    var parquet = document or held.asked.lower().endswith(".parquet")  # (a big one is read a row group at a time)
+    if size // 1024 > most and not parquet:  # (text only grows)
+        raise Error(too_big)
+    _copy(held, fd, name, size, job)
+    var after = _mark(fd)
+    # (kept for later only when nobody can have changed the file since without its mark saying so: a clock's tick is a few ms)
+    var copied = stat(held.path)
+    var settled = after[0] == before[0] and Int(copied.st_ctimespec.tv_sec) * 1_000_000_000 + Int(copied.st_ctimespec.tv_nsec) - after[1] > 50_000_000
+    var kb = known[0] if after[0] == before[0] else -1
+    if kb < 0:
+        var room = _take(most, min(most, LEAST_KB), job, wait_s)
+        var why = String("")
+        try:
+            var found = _measure(held.path, room, document, job, JOB_S if wait_s > 0 else UI_S)
+            kb = found[0]
+            why = found[1]
+        finally:
+            _ = count_add(SLOT_ROOM, -room)
+        if room < most and (kb > room or why != ""):  # (with less than a table may have, neither says anything about the file)
+            raise Error(BUSY)
+        if settled:
+            _ = _measured(mark, kb, why)
+        if why != "":
+            raise Error(name + why)
+    if kb > most:
+        raise Error(too_big)
+    held.kb = _take(max(kb, 1), max(kb, 1), job, wait_s)
+
+
+def _copy(mut held: Held, fd: Int, name: String, size: Int, job: JobCtl) raises:
+    var asked = environment("OMX_OPEN_MAX")
+    var most = Int(asked) if asked != "" else COPY_MAX
+    if size > most:
+        raise Error(name + " is over " + String(most >> 20) + " MB, the largest file this server opens")
+    var where = environment("OMX_PRIVATE_DIR")
+    held.folder = mkdtemp(prefix="open-", dir=Optional[String](where) if where != "" else Optional[String](None))
+    held.path = held.folder + "/" + name
+    var out = libc.open_new(held.path)
+    if out < 0:
+        raise Error("this server couldn't make its copy of " + name)
+    var done = 0
+    var why = String("")
+    if not libc.clone_file(fd, out):
+        var block = List[UInt8](length=1 << 20, fill=0)
+        _ = libc.lseek(fd, 0)
+        while why == "":
+            if done % (64 << 20) == 0:
+                var free = libc.disk_free(held.folder)
+                if free >= 0 and free - max(size - done, 0) < min(COPY_LEAVES, 16 * size):
+                    why = "there is no room on this server's disk to open " + name + " right now"
+                    break
+                try:
+                    job.check()
+                except e:
+                    why = String(e)
+                    break
+            var n = libc.read_fd(fd, Int(block.unsafe_ptr()), len(block))
+            if n == 0:
+                break
+            var put = 0
+            while n > put:
+                var w = libc.write_fd(out, Int(block.unsafe_ptr()) + put, n - put)
+                if w <= 0:
+                    break
+                put += w
+            done += n
+            if n < 0 or put < n:
+                why = "this server couldn't copy " + name + (": its disk is full" if n > 0 else "")
+            elif done > most:  # (it grows as it's read)
+                why = name + " is over " + String(most >> 20) + " MB, the largest file this server opens"
+        _ = len(block)
+    _ = libc.close(out)
+    if why != "":
+        raise Error(why)
+
+
+def _measure(path: String, room: Int, document: Bool, job: JobCtl, seconds: Int) raises -> Tuple[Int, String]:
+    """What reading `path` takes, in KB, by reading it in a process of its own; room + 1: more than `room`, and it was ended.
+    With why not (words that follow the file's name) when it couldn't be read."""
     var said = String("")
     var code = -1
     var over = False
+    var late = False
     var until = now_ns() + seconds * 1_000_000_000
-    with TemporaryDirectory() as folder:
+    with TemporaryDirectory(dir=Optional[String](String(path[byte = : path.rfind("/")]))) as folder:
         var log = folder + "/said"
-        var hidden: List[String] = ["OMX_ACCESS_KEY=", "OMX_SHARE_PROXY_SECRET=", "OMX_SHARE_ADMIN_SECRET=", "OMX_TABLE_MEMORY=", "CUDA_VISIBLE_DEVICES="]
-        var p = Process.start([environment("MOJOUI_VALIDATE"), path, String(room)], log, hidden)
+        var env: List[String] = ["OMX_ACCESS_KEY=", "OMX_SHARE_PROXY_SECRET=", "OMX_SHARE_ADMIN_SECRET=", "OMX_TABLE_MEMORY=", "CUDA_VISIBLE_DEVICES=",
+                                 "OMX_META_MAX=" + String(META_MAX), "OMX_MEMORY_BYTES=" + String(memory_bytes())]  # (it streams what this process would)
+        var argv = List[String]()
+        if environment("OMX_JAIL") != "":
+            argv = [environment("OMX_JAIL_PYTHON"), "-I", environment("OMX_JAIL"), "--check", folder]
+        argv += [environment("MOJOUI_VALIDATE"), path, String(room), "document" if document else "table"]
+        var p = Process.start(argv, log, env)
         while p.running():
             if _holds(p.pid) > room + START_KB:
                 over = True
                 _ = p.stop(0)
                 break
             if now_ns() > until:
+                late = True
                 _ = p.stop(0)
                 break
             job.check()  # (raises when the tab gave up: the process is stopped as it goes)
@@ -155,22 +285,27 @@ def _measure(path: String, name: String, room: Int, job: JobCtl, seconds: Int) r
         code = p.exit_code()
         said = file_tail(log)
     if over:
-        return room + 1
+        return (room + 1, String(""))
+    if late:
+        return (-1, " wasn't opened: checking it took over " + String(seconds) + " seconds")
     if code == 1:  # (not a table, or its read asked for more than the process may have: reading it here has no such limit)
         var why = said.find("not a table: ")
         var stop = said.rfind("\n0 rows, 0 columns, ")
         if 0 <= why < stop:
-            raise Error(name + " can't be opened: " + String(said[byte = why + 13 : stop]).replace("`" + path + "`: ", "").replace(path, name))
+            return (-1, " can't be opened: " + String(said[byte = why + 13 : stop]).replace("`" + path + "`: ", "").replace(path, String(path[byte = path.rfind("/") + 1 :])))
+    if code == 121 or code == 126 or code == 127:  # (it never started: nothing is known of the file)
+        print("mojoui.tableroom: the checker didn't start: " + said)
+        raise Error("This server can't check files right now, so it opens none")
     if code != 0:
-        raise Error(name + " couldn't be read: it's damaged, or it takes too long")
+        return (-1, " couldn't be read: it's damaged")
     var end = said.rfind(" KB once read")
     if end < 0:
-        raise Error(name + " couldn't be checked before opening it")
+        return (-1, " couldn't be checked before opening it")
     var start = end
     var b = said.as_bytes()
     while start > 0 and 48 <= Int(b[start - 1]) <= 57:
         start -= 1
-    return Int(String(said[byte = start : end]))
+    return (Int(String(said[byte = start : end])), String(""))
 
 
 def _holds(pid: Int) -> Int:

@@ -23,8 +23,14 @@ MAX_COLUMNS = 4096  # of one table, all the bags' topics together
 MAX_MOMENTS = 5_000_000
 MAX_BYTES = 1 << 30  # one table
 CELL = 40  # bytes of memory a cell takes as its table is opened, an empty one too, beside 3 times the file (measured)
-IN_MEMORY = ("moments.csv", "stops.csv")  # the ones that can be large, numbers but for a few repeated words
 FIELD_MAX = 4 << 20  # characters in one cell
+TEXT_CELL = 320  # … and one with a text of its own, beside 4 times the file (measured: 272 to 310 and less)
+TEXTS = ("runs.csv", "skipped.csv")  # rows of names, paths and lists; the others are numbers but for a few repeated words
+
+
+def to_open(table, cells, size):
+    """The memory opening a table takes, at most."""
+    return (4 << 20) + cells * TEXT_CELL + 4 * size if table in TEXTS else cells * CELL + 3 * size
 
 
 def open_table(path):
@@ -62,8 +68,8 @@ def choose(heads, rows, sizes, kept, bad, most, all_most, memory):
                 why = f"left out: the fleet would have more than {MAX_MOMENTS:,} moments with it (it has {n:,})"
             elif size > most:
                 why = f"left out: the fleet's {t} would be over {most >> 20:,} MB with it (its topics have {len(head):,} columns)"
-            elif memory and t in IN_MEMORY and r * len(columns) * CELL + 3 * size > memory:
-                why = f"left out: the fleet's {t} would take more than {memory >> 20:,} MB of memory to open with it (its topics have {len(head):,} columns, it has {n:,} moments)"
+            elif memory and to_open(t, r * len(columns), size) > memory:
+                why = f"left out: the fleet's {t} would take more than {memory >> 20:,} MB of memory to open with it (its part has {len(head):,} columns and {n:,} rows)"
             if why:
                 break
         if not why and bytes_ > all_most:

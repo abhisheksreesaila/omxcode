@@ -2755,6 +2755,20 @@ TABLE_TYPES = (".csv", ".tsv", ".txt", ".parquet")
 VIDEO_TYPES = (".mp4", ".mov", ".m4v", ".webm")
 
 
+def try_checker(checker, folder):
+    """A server's table checker reads a small table under its limits, or SystemExit: nobody's tables are opened unchecked."""
+    import subprocess
+    file, out = Path(folder) / "try.csv", Path(folder) / "try"
+    file.write_text("a,b\n1,2\n")
+    out.mkdir()
+    r = subprocess.run([sys.executable, "-I", os.environ["OMX_JAIL"], "--check", str(out), checker, str(file), str(256 << 10), "table"],
+                       capture_output=True, text=True, timeout=120)
+    shutil_rmtree(out)
+    file.unlink()
+    if "1 rows, 2 columns" not in r.stdout:
+        raise SystemExit(f"omxplorer server: the table checker doesn't run under its limits: {(r.stdout + r.stderr).strip()[-300:] or r.returncode}")
+
+
 def check_upload(path, validator):
     """Public mode: a visitor's file is read before the app opens it, where a crash ends only the check (goal 62 M7): a
     table by `validator` (the app's own reader in a process of its own, hosts/validate_main.mojo), held to 4 GB and 60 s
@@ -3186,6 +3200,12 @@ def make_app(module_dir):
                              f"scripts/mxbuild.sh hosts/validate_main.mojo -o {checker}")
         state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
         share_state_dir = state_root.resolve() if os.environ.get("OMX_STATE_DIR") else (state_root / "omxplorer-server").resolve()
+        # (a table is read from the server's own copy, checked by a program that can reach nothing else: mojoui.tableroom)
+        private = share_state_dir / "opening"
+        shutil_rmtree(private)  # (what a server that was stopped left)
+        private.mkdir(parents=True, mode=0o700)
+        os.environ.update(OMX_PRIVATE_DIR=str(private), OMX_JAIL=os.path.abspath(bagjail.__file__), OMX_JAIL_PYTHON=sys.executable)
+        try_checker(checker, private)
         inv_raw = os.environ.get("OMX_INVESTIGATIONS_DIR") or os.environ.get("OMX_DOCUMENTS")
         if inv_raw:
             inv_dir = Path(inv_raw).resolve()
@@ -5571,7 +5591,9 @@ def make_app(module_dir):
         try:
             # (public: its own folder, so a same-name upload can't overwrite or delete an accepted one and its check reads
             # exactly what the app opens; a desktop's own uploads keep their place, as tests/test_web_files.py reads it)
-            folder = file_folder(sid) / uuid.uuid4().hex[:12] if PUBLIC else file_folder(sid)
+            # (a server's the same: a second file of the name went over the first one while it was being read)
+            own = PUBLIC or SERVER
+            folder = file_folder(sid) / uuid.uuid4().hex[:12] if own else file_folder(sid)
             folder.mkdir(exist_ok=True)
             path = folder / name
             with open(path, "wb") as out:
@@ -5584,7 +5606,7 @@ def make_app(module_dir):
             forget_files(sid)
             return ""
         if size > limit:
-            shutil_rmtree(folder) if PUBLIC else path.unlink(missing_ok=True)
+            shutil_rmtree(folder) if own else path.unlink(missing_ok=True)
             return over_cap(name, cap) if cap and limit < upload_limit() else too_big(name, limit)
         if PUBLIC:
             import anyio

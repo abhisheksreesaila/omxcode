@@ -3,22 +3,25 @@ Whoever can put a file in a watched folder chooses what the reader reads, so the
 
     python -I bagjail.py '{"memory": bytes, "cpu": seconds, "file": bytes, "read": [[ROOT, "bags/walk_1"]], "write": OUT,
                            "system": ["/usr", …], "landlock": true}' PROGRAM ARGS…
+    python -I bagjail.py --check OUT CHECKER FILE KB HOW      # a server's table checker on one file (mojoui/tableroom.mojo)
 
 In order, then exec: address space, processor time and file size (rlimits; no core files), ended when its parent ends, no new
 privileges; each thing to read opened from ROOT down, one name at a time, following no link; then Landlock: those (as opened,
 so a name swapped for a link afterwards reaches nothing), `system` to read and run, OUT to write, no TCP; then a system-call
-filter (x86-64 and arm64): no socket of any kind, no change of a file's mode, owner, times or attributes, no signal sent. Any
-step failing:
+filter (x86-64 and arm64): no socket of any kind, no change of a file's mode, owner, times or attributes, no signal sent
+or arranged for, no other process's place on the processors changed. Any step failing:
 exit REFUSED with the reason on stdout; the program never starts. Linux only.
 """
 import ctypes
 import json
 import os
 import platform
+import re
 import resource
 import signal
 import stat
 import struct
+import subprocess
 import sys
 
 REFUSED = 121
@@ -88,11 +91,13 @@ def confine(read, write, system):
     _call("landlock", ctypes.c_long(_RESTRICT), ctypes.c_int(rules), ctypes.c_uint(0))
 
 
-# what the filter refuses (EPERM), by machine: its audit number, [calls], and two that are allowed on this process only
+# what the filter refuses (EPERM), by machine: its audit number, [calls], and two that are allowed on this process only, then fcntl, ioctl, setpriority, ioprio_set and
+# the calls that say how the process they name runs (_ONLY)
 _CALLS = {
-    "x86_64": (0xC000003E, [41, 53, 62, 90, 91, 92, 93, 94, 101, 129, 132, 133, 188, 189, 190, 197, 198, 199, 200, 235, 259, 260, 261, 268, 280, 297, 310, 311, 424, 425, 452, 463, 466], 234, 302),
-    "aarch64": (0xC00000B7, [198, 199, 129, 33, 52, 53, 54, 55, 117, 88, 5, 6, 7, 14, 15, 16, 130, 138, 240, 270, 271, 424, 425, 452, 463, 466], 131, 261),
-}  # socket, socketpair, kill, tkill, rt_(tg)sigqueueinfo, chmod…, chown…, utime…, mknod…, …xattr, ptrace, process_vm_…, pidfd_send_signal, io_uring_setup (it opens sockets too); tgkill, prlimit64
+    "x86_64": (0xC000003E, [41, 53, 62, 90, 91, 92, 93, 94, 101, 129, 132, 133, 188, 189, 190, 197, 198, 199, 200, 235, 259, 260, 261, 268, 280, 297, 310, 311, 424, 425, 452, 463, 466, 256, 279], 234, 302, 72, 16, 141, 251, [142, 144, 203, 314]),
+    "aarch64": (0xC00000B7, [198, 199, 129, 33, 52, 53, 54, 55, 117, 88, 5, 6, 7, 14, 15, 16, 130, 138, 240, 270, 271, 424, 425, 452, 463, 466, 238, 239], 131, 261, 25, 29, 140, 30, [118, 119, 122, 274]),
+}  # socket, socketpair, kill, tkill, rt_(tg)sigqueueinfo, chmod…, chown…, utime…, mknod…, …xattr, ptrace, process_vm_…, pidfd_send_signal, io_uring_setup (it opens sockets too), migrate_pages, move_pages; tgkill, prlimit64;
+#   …; sched_setparam, sched_setscheduler, sched_setaffinity, sched_setattr
 
 
 def has_filter():
@@ -103,11 +108,17 @@ def filter_calls():
     """The seccomp filter, for this and all it starts; nothing on a machine it has no list for (has_filter)."""
     if not has_filter():
         return
-    audit, calls, tgkill, prlimit = _CALLS[platform.machine()]
+    audit, calls, tgkill, prlimit, fcntl, ioctl, setpriority, ioprio, sched = _CALLS[platform.machine()]
     load, equal, over, end = 0x20, 0x15, 0x35, 0x06  # (BPF: load a word of seccomp_data, jump if equal, jump if at least, return)
     lines = [(load, 4), (equal, audit, "known", "killed"), "known", (load, 0), (over, 0x40000000, "refused", None)]  # (x32's numbers: refused as well)
     lines += [(equal, call, "refused", None) for call in calls]
-    lines += [(equal, tgkill, "own", None), (equal, prlimit, "self", "allowed"),
+    lines += [(equal, tgkill, "own", None), (equal, prlimit, "self", None), (equal, fcntl, "file", None), (equal, ioctl, "device", None),
+              (equal, setpriority, "priority", None), (equal, ioprio, "disk", None), *((equal, call, "self", None) for call in sched), (over, 0, "allowed", None),
+              # (a signal of one's choice sent by a file's readiness: F_SETOWN, F_SETSIG, F_SETOWN_EX; FIOSETOWN, SIOCSPGRP)
+              "file", (load, 24), *((equal, what, "refused", None) for what in (8, 10, 15)), (over, 0, "allowed", None),
+              "device", (load, 24), *((equal, what, "refused", None) for what in (0x8901, 0x8902)), (over, 0, "allowed", None),
+              "priority", (load, 16), (equal, 0, None, "refused"), (load, 24), (equal, 0, "allowed", "refused"),  # (PRIO_PROCESS, itself)
+              "disk", (load, 16), (equal, 1, None, "refused"), (load, 24), (equal, 0, "allowed", "refused"),  # (IOPRIO_WHO_PROCESS, itself)
               "own", (load, 16), (equal, os.getpid(), "allowed", "refused"),  # (abort() signals itself so; the pid stays through exec)
               "self", (load, 16), (equal, 0, "allowed", "refused"),
               "allowed", (end, 0x7FFF0000), "refused", (end, 0x00050000 | 1), "killed", (end, 0x80000000)]
@@ -134,8 +145,35 @@ def memory():
     return min([os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), *limits])
 
 
+def system_of(program):
+    """What a program needs of the system to start: the folders of its libraries, Python's, and what the runtimes look at."""
+    try:
+        needs = subprocess.run(["ldd", program], capture_output=True, text=True, timeout=20).stdout  # (our own program: safe to ask)
+    except (OSError, subprocess.TimeoutExpired):
+        needs = ""
+    libs = {d for x in re.findall(r"=> (/\S+)", needs) for d in (os.path.dirname(x), os.path.dirname(os.path.realpath(x)))}
+    return ["/usr", "/lib", "/lib64", "/etc/ld.so.cache", "/dev/urandom", "/sys/devices/system", "/proc/cpuinfo", "/proc/meminfo", program,
+            sys.prefix, sys.base_prefix, os.path.realpath(sys.prefix), *sorted(libs),
+            *(p for p in os.environ.get("LD_LIBRARY_PATH", "").split(":") if p)]
+
+
+ADDRESSES = 8 << 30  # address space a runtime sets aside and never touches
+CHECK_ENV = ("PATH", "LD_LIBRARY_PATH", "LANG", "OMX_STREAM_ROWS", "OMX_MEMORY_BYTES", "OMX_META_MAX")
+
+
+def check(out, checker, file, kb, how):
+    """The job of a server's table checker (hosts/validate_main.mojo): it reads that file, its own numbers in /proc, and
+    writes nothing but the word that starts its peak memory again."""
+    for k in set(os.environ) - set(CHECK_ENV):
+        del os.environ[k]  # (no key of the server's goes along)
+    os.environ.update(HOME=out, TMPDIR=out, CUDA_VISIBLE_DEVICES="")
+    me = f"/proc/{os.getpid()}/"
+    return {"memory": (int(kb) << 10) + ADDRESSES, "cpu": 300, "file": 1 << 20, "read": [os.path.split(file)], "write": out,
+            "system": [*system_of(checker), me + "status"], "touch": [me + "clear_refs"], "landlock": landlock_version() > 0}, [checker, file, kb, how]
+
+
 def main():
-    job, program = json.loads(sys.argv[1]), sys.argv[2:]
+    job, program = check(*sys.argv[2:7]) if sys.argv[1] == "--check" else (json.loads(sys.argv[1]), sys.argv[2:])
     for what, most in ((resource.RLIMIT_AS, job["memory"]), (resource.RLIMIT_CPU, job["cpu"]), (resource.RLIMIT_FSIZE, job["file"]), (resource.RLIMIT_CORE, 0)):
         hard = resource.getrlimit(what)[1]
         end = most + (5 if what == resource.RLIMIT_CPU else 0)  # (the soft one first: its signal says which limit it was)
@@ -146,12 +184,12 @@ def main():
             raise OSError(ctypes.get_errno(), "prctl")
     try:
         with open("/proc/self/oom_score_adj", "w") as f:  # (short of memory, the system ends this, not the server)
-            f.write("500")
+            f.write("1000" if sys.argv[1] == "--check" else "500")
     except OSError:
         pass
     read = [beneath(root, rel) for root, rel in job["read"]]
     if job["landlock"]:
-        confine(read, [job["write"], "/dev/null"], job["system"])
+        confine(read, [job["write"], "/dev/null", *job.get("touch", ())], job["system"])
     filter_calls()
     for s in (signal.SIGXFSZ, signal.SIGPIPE):  # (Python ignores them, and an ignored signal stays ignored in the program)
         signal.signal(s, signal.SIG_DFL)

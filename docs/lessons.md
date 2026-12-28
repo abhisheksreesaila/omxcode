@@ -162,3 +162,6 @@ One line per rule that prevents a mistake that happened.
 - What a file takes in memory can't be told from its size, its cells or its header: read it once in a capped process and use what that took; a check that estimates is a check to get round (security audit round 3, 2026-12-28).
 - An image that copies files by name breaks at start when a module gains an import: start the program from only the image's files in a test (tests/test_image_files.py; Neon on S2, 2026-12-28).
 - A checker's failure is an answer ("no"), never a measurement of 0: refuse on every exit code but success (Neon on S2, 2026-12-28).
+- A mapped file that others can write is a crash they can cause: read a copy of your own, or don't map it (audit round 4 on S2, 2026-12-28).
+- A check must take the same path as what it checks: measure a file by opening it as the app does, everything it carries included (audit round 4 on S2, 2026-12-28).
+- When something starts to load later, a test that says "X is not on the page" passes on the empty page: wait for the content first (S2, 2026-12-28).

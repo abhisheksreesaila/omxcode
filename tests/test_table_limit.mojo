@@ -1,8 +1,10 @@
 # mojoui.tableroom on a server many people share (OMX_TABLE_MEMORY): a table is opened only when what it takes, measured by
 # a process of its own, fits what one table may have and what is free; loads in progress count together; nothing changes
 # where there's no limit. Needs hosts/validate_main.mojo built: MOJOUI_VALIDATE=build/omxplorer/web/validate
+from std.os.path import exists
 from std.os import getenv, makedirs, setenv, unsetenv
 from std.python import Python
+from std.time import sleep
 from std.testing import assert_equal, assert_true
 from omxcore import scan_parquet
 from mojoui.csvio import read_table
@@ -11,7 +13,7 @@ from mojoui.omxfile import open_omx, save_omx
 from mojoui.sheet import Sheet
 from mojoui.shared import cgroup_free, count_add, memory_free, ensure_shared
 from mojoui.procstat import status_kb
-from mojoui.tableroom import take_room, give_room, SLOT_ROOM
+from mojoui.tableroom import hold_table, SLOT_ROOM
 
 
 def refused(path: String) -> String:
@@ -60,15 +62,17 @@ def main() raises:
     assert_true(refused("build/s2/limit/none.csv") != "", "not there")
     assert_equal(count_add(SLOT_ROOM, 0), 0, "room not given back by one that failed")
     # what others' loads have taken isn't there
-    var kb = take_room(path)
-    assert_true(kb > 0)
+    var held = hold_table(path)
+    assert_true(held.kb > 0 and held.path != path and held.path.endswith("/limit.csv"))
+    var copy = held.path
     var others = memory_free() // 1024
     _ = count_add(SLOT_ROOM, others)
     var busy = refused(path)
     assert_true(busy.startswith("This server hasn't the memory to open it right now"), busy)
     _ = count_add(SLOT_ROOM, -others)
     assert_equal(refused(path), "")
-    give_room(kb)
+    held.let_go()
+    assert_true(not exists(copy), "the copy stayed")
     assert_equal(count_add(SLOT_ROOM, 0), 0)
     # a container's files in memory are taken back when asked for: free (audit round 3, M1)
     write("build/s2/limit/memory.max", String(512 << 20))
@@ -116,15 +120,30 @@ open(d + "asked", "w").close()
     var validate = getenv("MOJOUI_VALIDATE")
     _ = setenv("MOJOUI_VALIDATE", "build/s2/limit/says_no")
     write("build/s2/limit/fine.csv", "a,b\n1,2\n")
+    sleep(0.1)  # (a file changed a moment ago isn't remembered: it could change again within the clock's tick)
     for _ in range(2):
         assert_equal(refused("build/s2/limit/fine.csv"), "fine.csv can't be opened: no room for 9 GB")
-    assert_equal(Int(py=py.len(py.open("build/s2/limit/asked").readlines())), 2, "nothing kept of a measure that failed")
+    assert_equal(Int(py=py.len(py.open("build/s2/limit/asked").readlines())), 1, "refused once: a file that can't be read isn't tried again until it changes (audit round 4, M1)")
+    sleep(0.1)
+    write("build/s2/limit/fine.csv", "a,b\n1,2\n3,4\n")
     _ = setenv("MOJOUI_VALIDATE", validate)
-    assert_equal(refused("build/s2/limit/fine.csv"), "", "and it opens once it can be measured")
+    write("build/s2/limit/fine.csv", "a,b\n1,2\n5,6\n")
+    assert_equal(refused("build/s2/limit/fine.csv"), "", "and it opens once it has changed and can be measured")
+    # a streamed sheet goes on from the server's copy when the file is cut short (audit round 4, H1)
+    _ = setenv("OMX_STREAM_ROWS", "1000000")
+    var imp = read_table("build/s2/limit/big.parquet")
+    var far = Sheet(imp.scan.value(), False)
+    imp.let_go()
+    _ = py.exec("import os\nlast = pq.ParquetFile('build/s2/limit/big.parquet').read_row_group(23)['n'][-1].as_py()\nos.truncate('build/s2/limit/big.parquet', 1000)", env)
+    assert_equal(Int(far.value(0, far.rows() - 1)), Int(py=env["last"]), "the last row of a file cut short since")
+    _ = unsetenv("OMX_STREAM_ROWS")
+    _ = setenv("OMX_OPEN_MAX", String(10 << 20))
+    assert_true(opened("build/s2/limit/big.omx").endswith("big.omx is over 10 MB, the largest file this server opens"), opened("build/s2/limit/big.omx"))
+    _ = unsetenv("OMX_OPEN_MAX")
     assert_equal(count_add(SLOT_ROOM, 0), 0)
     # what a process holds, whatever the size of the machine's memory pages (review round 3)
-    var held = status_kb("VmRSS", Int(py=Python.import_module("os").getpid()))
+    var now = status_kb("VmRSS", Int(py=Python.import_module("os").getpid()))
     var pages = Int(py=py.int(py.open("/proc/self/statm").read().split()[1]) * Python.import_module("os").sysconf("SC_PAGE_SIZE") // 1024)
-    assert_true(abs(held - pages) < 8 << 10 and held > 1000, String(held) + " KB, " + String(pages) + " KB by its pages")
+    assert_true(abs(now - pages) < 8 << 10 and now > 1000, String(now) + " KB, " + String(pages) + " KB by its pages")
     _ = py.exec("import os\nfor f in ('big.parquet', 'big.omx', 'whole.omx', 'lump.parquet'): os.remove('build/s2/limit/' + f)", env)
     print("table limit: ok")

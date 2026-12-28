@@ -12,7 +12,7 @@ from omxcore import (read_csv as mx_read_csv, CsvOptions, CsvResult, Table, Shar
 from mojoui.sheet import INT, DECIMAL, TEXT, DATE, BOOL, FLOAT, float_cell
 from mojoui.numformat import date_text, decimal_text
 from mojoui.shared import environment, memory_bytes, get_shared, put_shared, keep, at
-from mojoui.tableroom import take_room, give_room
+from mojoui.tableroom import hold_table
 from std.time import perf_counter_ns
 
 
@@ -89,11 +89,21 @@ def read_table(path: String, job: JobCtl = JobCtl(), whole: Bool = False, wait_s
     var shared = shared_import(path)
     if shared:
         return shared.take()
-    var room = 0 if whole else take_room(path, job, wait_s)  # (a shared server: refused, or kept aside until it's read)
+    if whole:
+        return _read_table(path, job, True)
+    var held = hold_table(path, job, wait_s)  # (a shared server: refused, or its own copy with the memory kept aside until it's read)
     try:
-        return read_parquet_file(path, job, whole) if path.lower().endswith(".parquet") else read_csv(path, job)
+        var imp = _read_table(held.path, job, False)
+        imp.path = path
+        return imp^
+    except e:
+        raise Error(held.words(e))
     finally:
-        give_room(room)
+        held.let_go()
+
+
+def _read_table(path: String, job: JobCtl, whole: Bool) raises -> CsvImport:
+    return read_parquet_file(path, job, whole) if path.lower().endswith(".parquet") else read_csv(path, job)
 
 
 def streams(rows: Int, columns: Int) -> Bool:

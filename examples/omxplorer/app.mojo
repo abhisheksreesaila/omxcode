@@ -119,7 +119,7 @@ from mojoui.scriptpanel import ScriptPanel, SP_RUN, SP_EXPORT, SP_OPEN, SP_CLOSE
 from mojoui.script import is_script
 from mojoui.recipe import Recipe, RecipeJob, read_recipe, next_recipe_folder
 from mojoui.tableroom import server_tables
-from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, pace, stopped, Job, JOB_RUNNING, JOB_DONE
+from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, OpenedDocument, DocumentJob, document_job, JobCtl, pace, stopped, Job, JOB_RUNNING, JOB_DONE
 from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
 from mojoui.plugins import find_plugins
@@ -559,6 +559,7 @@ struct Main(App):
     var col_started: Int
     var col_orphans: List[Job[ColumnFigures]]  # column jobs cancelled for a newer column, their threads not yet stopped
     var opening: Optional[Job[Opened]]  # a big file being read (its path in `source` once it lands)
+    var opening_doc: Optional[Job[OpenedDocument]]  # … or a document (a server's: elsewhere it's read at once)
     var opening_path: String
     var trace: Bool  # MOJOUI_TRACE: the jobs say what they do (for scripts/check)
     var links: Links  # the sheet's links: made by a person (a column dragged onto a card) or an agent, never by the app
@@ -756,6 +757,7 @@ struct Main(App):
         self.col_started = 0
         self.col_orphans = List[Job[ColumnFigures]]()
         self.opening = None
+        self.opening_doc = None
         self.opening_path = ""
         self.trace = environment("MOJOUI_TRACE") != ""
         self.links = Links(LINKS_MSG)
@@ -945,63 +947,18 @@ struct Main(App):
         if is_media_file(path):
             self.open_media(path)
             return
-        if path.endswith(".omx"):
+        if path.lower().endswith(".omx"):
+            var body = DocumentJob(path, environment("OMX_DATA_DIR"), not self.public and not self.has_allowed_paths, self.has_allowed_paths, self.allowed_paths)
+            if server_tables():  # (measured first, which takes a moment: in a job, so everybody else's pages go on)
+                self.stop_opening()
+                self.opening_doc = document_job(body^)
+                self.opening_path = path
+                self.say(Activity.running("Opening " + file_name(path), 0.0, ""))
+                self.version += 1
+                return
             try:
-                var objects = List[SheetObject]()
-                var tiles = List[ReportTile]()
-                var filter = ReportFilter(-1, 0)
-                var tab_names = List[String]()
-                var canvas = List[Int]()
-                var inv = Investigation()
-                var data_dir = environment("OMX_DATA_DIR")
-                var frame = open_investigation(
-                    path, inv, objects, tiles, filter, tab_names, canvas, data_dir, True,
-                    (not self.public and not self.has_allowed_paths), self.has_allowed_paths, self.allowed_paths,
-                )
-                self.use_table(frame^)
-                self.doc_path = path
-                self.ref_only_source = inv.source_ref if inv.ref_only else String("")
-                var orig = resolve_data_path(inv.source_ref, data_dir) if (data_dir != "" and inv.source_ref != "") else String("")
-                if orig == "" and not self.public and inv.source_abs != "":
-                    orig = inv.source_abs
-                if orig != "" and self.path_allowed(orig) and file_exists(orig):
-                    self.data_source = orig
-                else:
-                    self.data_source = path
-                self.source = path
-                self.name = file_stem(path)
-                remember(APP, path, self.recent)
-                self.to_sheet()
-                # Clear stale docs and links from any prior open so re-opening never duplicates them
-                self.docs = List[DocumentSet]()
-                self.doc_feeds = List[FolderFeed]()
-                self.doc_opening = None
-                self.doc_opening_path = ""
-                self.links = Links(LINKS_MSG)
-                if len(tab_names) > 0 and tab_names[0] != "":  # (the tabs' names as saved)
-                    self.sheet_name = tab_names[0]
-                if len(tab_names) > 1 and tab_names[1] != "":
-                    self.report_name = tab_names[1]
-                self.objects = objects^  # the sheet's charts and pivots, and the Report, as they were saved
-                self.tiles = tiles^
-                self.board_tiles = BoardTiles(TILE_MIN_W, TILE_MIN_H)
-                self.fb = FreeBoard(FREE_MIN_W, FREE_MIN_H)
-                self.free = len(canvas) >= 6  # (goal 78: a free canvas as it was saved; an older file opens tiled, as before)
-                if self.free:
-                    self.fb.set_zoom(canvas[0])
-                    self.table_x = canvas[1]
-                    self.table_y = canvas[2]
-                    self.table_w = canvas[3]
-                    self.table_h_set = canvas[4]
-                    self.table_touched = canvas[5] != 0
-                    self.fb.seen = self.card_tags()
-                self.filter = filter^
-                self.begin_restore(inv^, data_dir)
-                self.refresh()
-                var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
-                if len(self.restore_missing) > 0:
-                    msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
-                self.message = msg
+                var doc = body.run(JobCtl())
+                self.document_landed(path, doc)
             except e:
                 self.message = String(e)
             self.version += 1
@@ -1058,6 +1015,54 @@ struct Main(App):
             self.message = String(e)
             self.say(Activity.error("Couldn't open " + file_name(path), "it isn't a table"))  # (stays until it's seen: the reason is in the status bar)
         self.version += 1
+
+    def document_landed(mut self, path: String, mut doc: OpenedDocument) raises:
+        """An omxplorer document that was read takes over: its table, its cards and Report, and what it names is opened in turn."""
+        var data_dir = environment("OMX_DATA_DIR")
+        self.use_table(doc.take_sheet())
+        self.doc_path = path
+        self.ref_only_source = doc.inv.source_ref if doc.inv.ref_only else String("")
+        var orig = resolve_data_path(doc.inv.source_ref, data_dir) if (data_dir != "" and doc.inv.source_ref != "") else String("")
+        if orig == "" and not self.public and doc.inv.source_abs != "":
+            orig = doc.inv.source_abs
+        if orig != "" and self.path_allowed(orig) and file_exists(orig):
+            self.data_source = orig
+        else:
+            self.data_source = path
+        self.source = path
+        self.name = file_stem(path)
+        remember(APP, path, self.recent)
+        self.to_sheet()
+        # Clear stale docs and links from any prior open so re-opening never duplicates them
+        self.docs = List[DocumentSet]()
+        self.doc_feeds = List[FolderFeed]()
+        self.doc_opening = None
+        self.doc_opening_path = ""
+        self.links = Links(LINKS_MSG)
+        if len(doc.tab_names) > 0 and doc.tab_names[0] != "":  # (the tabs' names as saved)
+            self.sheet_name = doc.tab_names[0]
+        if len(doc.tab_names) > 1 and doc.tab_names[1] != "":
+            self.report_name = doc.tab_names[1]
+        self.objects = doc.objects.copy()  # the sheet's charts and pivots, and the Report, as they were saved
+        self.tiles = doc.tiles.copy()
+        self.board_tiles = BoardTiles(TILE_MIN_W, TILE_MIN_H)
+        self.fb = FreeBoard(FREE_MIN_W, FREE_MIN_H)
+        self.free = len(doc.canvas) >= 6  # (goal 78: a free canvas as it was saved; an older file opens tiled, as before)
+        if self.free:
+            self.fb.set_zoom(doc.canvas[0])
+            self.table_x = doc.canvas[1]
+            self.table_y = doc.canvas[2]
+            self.table_w = doc.canvas[3]
+            self.table_h_set = doc.canvas[4]
+            self.table_touched = doc.canvas[5] != 0
+            self.fb.seen = self.card_tags()
+        self.filter = doc.filter.copy()
+        self.begin_restore(doc.take_investigation(), data_dir)
+        self.refresh()
+        var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
+        if len(self.restore_missing) > 0:
+            msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
+        self.message = msg
 
     def open_media(mut self, path: String, card_w: Int = 0):
         """A video or picture as a card on the sheet: beside the table on a sheet of its own (a blank one, made now), below
@@ -5111,6 +5116,11 @@ struct Main(App):
             _ = self.opening.value().wait()
             self.opening = None
             self.opening_path = ""
+        if self.opening_doc:
+            self.opening_doc.value().cancel()
+            _ = self.opening_doc.value().wait()
+            self.opening_doc = None
+            self.opening_path = ""
 
     def hold(mut self, cref: Int):
         """Chart `cref` keeps showing what it shows now (faded) until its new numbers land (the first hold wins: a second
@@ -5200,6 +5210,17 @@ struct Main(App):
                     self.message = String(e)
                     self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
                 self.version += 1
+        if self.opening_doc and self.opening_doc.value().poll() != JOB_RUNNING:
+            var job = self.opening_doc.take()
+            var path = self.opening_path
+            try:
+                var doc = job.result()
+                self.document_landed(path, doc)
+                self.say(Activity.done(file_name(path), grouped(self.frame.rows()) + " rows ready"))
+            except e:
+                self.message = String(e)
+                self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
+            self.version += 1
         var shown = self.video.progress(self.media)  # (mojoui.videocard: the card's percent follows; the island says it)
         if shown[0] >= 0:
             self.island.progress(shown[0], shown[1], self.font, now_ns())
@@ -6976,7 +6997,7 @@ struct Main(App):
     def island_views(self) -> List[View]:
         """The status island at the bar's far end: the document, the GPU and what's happening, in one place (D-255)."""
         var t = now_ns()
-        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or self.pub.busy() or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
+        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or Bool(self.opening_doc) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or self.pub.busy() or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
         var says = self.island.now.lead + (" · " + self.island.now.text if self.island.now.text != "" else String(""))
         var island: List[View] = [IslandView(ISLAND_CANVAS, self.island_v, ISLAND_TAP, ISLAND_FRAME if moving else NO_MSG).tooltip(says)]  # (the document, the GPU and what's happening, in one place: D-255)
         if self.starter.has_tour() and self.story.phase == STORY_READY and self.win_w >= 900:  # (always in sight: the way back to the story)

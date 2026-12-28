@@ -9,6 +9,8 @@
 from omxcore import Job, JobCtl, JobBody, JobProgress, start_job, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_CANCELLED
 from mojoui.sheet import Sheet
 from mojoui.uijobs import start_ui_job
+from mojoui.omxfile import Investigation, open_investigation
+from mojoui.reportpage import ReportTile, ReportFilter
 from mojoui.sheetpage import SheetObject, compute, shape_of
 from mojoui.tableroom import WAIT_S
 from mojoui.csvio import CsvImport, read_table, empty_import
@@ -376,6 +378,69 @@ struct OpenJob(JobBody):
 def open_job(path: String) -> Job[Opened]:
     """Reads a CSV or Parquet file (as the Import step shows it) into a sheet, off the caller's thread."""
     return start_ui_job(OpenJob(path))
+
+
+struct OpenedDocument(Movable):
+    """An omxplorer document read: its table with its formulas and styles, and all it describes (mojoui.omxfile)."""
+
+    var sheet: Sheet
+    var inv: Investigation
+    var objects: List[SheetObject]
+    var tiles: List[ReportTile]
+    var filter: ReportFilter
+    var tab_names: List[String]
+    var canvas: List[Int]
+
+    def __init__(out self):
+        self.sheet = placeholder_sheet()
+        self.inv = Investigation()
+        self.objects = List[SheetObject]()
+        self.tiles = List[ReportTile]()
+        self.filter = ReportFilter(-1, 0)
+        self.tab_names = List[String]()
+        self.canvas = List[Int]()
+
+    def take_sheet(mut self) -> Sheet:
+        var out = self.sheet^
+        self.sheet = placeholder_sheet()
+        return out^
+
+    def take_investigation(mut self) -> Investigation:
+        var out = self.inv^
+        self.inv = Investigation()
+        return out^
+
+
+struct DocumentJob(JobBody):
+    """Reads an omxplorer document; `run` works on the caller's thread too. `data_dir` … `allowed_paths`: whose files it may
+    name (omxfile.open_investigation)."""
+    comptime Out = OpenedDocument
+    var path: String
+    var data_dir: String
+    var allow_abs: Bool
+    var has_allowed: Bool
+    var allowed_paths: List[String]
+    var wait_s: Int
+
+    def __init__(out self, path: String, data_dir: String, allow_abs: Bool, has_allowed: Bool, allowed_paths: List[String], wait_s: Int = 0):
+        self.path = path
+        self.data_dir = data_dir
+        self.allow_abs = allow_abs
+        self.has_allowed = has_allowed
+        self.allowed_paths = allowed_paths.copy()
+        self.wait_s = wait_s
+
+    def run(mut self, ctl: JobCtl) raises -> OpenedDocument:
+        var d = OpenedDocument()
+        d.sheet = open_investigation(self.path, d.inv, d.objects, d.tiles, d.filter, d.tab_names, d.canvas, self.data_dir, True,
+                                     self.allow_abs, self.has_allowed, self.allowed_paths, ctl, self.wait_s)
+        return d^
+
+
+def document_job(var body: DocumentJob) -> Job[OpenedDocument]:
+    """The document read off the caller's thread (a server measures it first, which can take minutes)."""
+    body.wait_s = WAIT_S
+    return start_ui_job(body^)
 
 
 def pace(rows: Int, seconds: Float64) -> String:

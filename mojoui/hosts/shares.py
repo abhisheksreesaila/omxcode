@@ -723,7 +723,7 @@ def _free_loopback_port() -> int:
 # Strict allowlist of parent environment variables forwarded to the isolated share worker
 _WORKER_ENV_ALLOWLIST = (
     "PATH", "HOME", "LANG", "LC_ALL", "TZ", "LD_LIBRARY_PATH", "TMPDIR",
-    "OMXCODE_UPLOADS", "OMX_CONFIG", "MOJOUI_VALIDATE", "OMX_TABLE_MEMORY",
+    "OMXCODE_UPLOADS", "OMX_CONFIG", "MOJOUI_VALIDATE", "OMX_TABLE_MEMORY", "OMX_PRIVATE_DIR", "OMX_JAIL", "OMX_JAIL_PYTHON", "OMX_OPEN_MAX",
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
 )
 

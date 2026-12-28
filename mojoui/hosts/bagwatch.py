@@ -526,14 +526,7 @@ class BagWatcher:
         """The limits hold and the reader starts under them, or ValueError: nobody's bags are read without."""
         self.memory = max(512 << 20, min(MEMORY, bagjail.memory() // 2))
         self.landlock = bagjail.landlock_version() > 0
-        try:
-            needs = subprocess.run(["ldd", self.reader], capture_output=True, text=True, timeout=20).stdout  # (our own program: safe to ask)
-        except (OSError, subprocess.TimeoutExpired):
-            needs = ""
-        libs = {os.path.dirname(x) for x in re.findall(r"=> (/\S+)", needs)} | {os.path.dirname(os.path.realpath(x)) for x in re.findall(r"=> (/\S+)", needs)}
-        self.system = ["/usr", "/lib", "/lib64", "/etc/ld.so.cache", "/dev/urandom", "/sys/devices/system", "/proc/cpuinfo", "/proc/meminfo", self.reader, os.path.abspath(bagjoin.__file__),
-                       sys.prefix, sys.base_prefix, os.path.realpath(sys.prefix), *sorted(libs),
-                       *(p for p in os.environ.get("LD_LIBRARY_PATH", "").split(":") if p)]
+        self.system = [*bagjail.system_of(self.reader), os.path.abspath(bagjoin.__file__)]
         with tempfile.TemporaryDirectory(dir=self.root, prefix=".try-") as out:
             why = self.run([self.reader], out, 1 << 20, [])
         if "usage: fleet_ingest" not in why:
