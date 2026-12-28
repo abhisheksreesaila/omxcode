@@ -249,6 +249,12 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
         (16, 6)" (Parquet read by polars, each row's window in the JSON). Web (`tests/test_robotics_web.py`, Chromium):
         "web-copy: ok rerun '…/nav15_0.mcap'  # t_ns=1730212211626333810 (+0.4s)", "web-export: ok (220, 38)"
   - [x] a table without bag columns has no hand-off tool: "no-provenance: ok"
+  - [x] Neon's review (NEEDS WORK, 2026-12-28), fixed: names and cells that ran a command when pasted
+        (`tests/test_handoff_attack.mojo`: 6 ways in on the old code, "handoff-attack: ok" now); a run's split by
+        metadata.yaml and its start ("in-file: ok"); unique names, the runs rule, no rows for no rows ("handoff-names: ok");
+        both files handed over on the public copy and a server, no Bags button there (`tests/test_robotics_away.py`:
+        "away-server: ok", "away-public: ok"); the sidecar on the video's time ("sidecar-time: ok moments: 4 lanes over
+        0:10", build/r3/shots/6-sidecar.png). Not reviewed again yet
   - Unverified: the commands weren't run in Foxglove or Rerun (neither is given a seek time: the time is a comment);
     Mac, iPhone and Android
 

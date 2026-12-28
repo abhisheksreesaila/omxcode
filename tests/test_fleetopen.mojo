@@ -1,11 +1,15 @@
 # Opening bags from the command line, and saying what wasn't read (robotics round 1, R3): mojoui.fleetjobs.bag_argument_in,
 # fleet_out, not_read; and mojoui.handoff.in_file, a run's folder → the file to open.
-#   scripts/mxbuild.sh tests/test_fleetopen.mojo -o build/r3/test_fleetopen && build/r3/test_fleetopen build/r3/tmp
+#   scripts/mxbuild.sh tests/test_fleetopen.mojo -o build/r3/test_fleetopen && build/r3/test_fleetopen build/r3/tmp build/robotics
+# (the second folder holds nav15, a bag in five splits whose last is empty: tests/split_bags.py)
 from std.os import makedirs
 from std.sys import argv
 from std.testing import assert_equal
 from omxcore import Table, TEXT
-from mojoui.fleetjobs import bag_argument_in, fleet_out, not_read, not_read_words
+from mojoui import libc
+from mojoui.bag import Bag, bag_splits
+from mojoui.fleet import bag_folders
+from mojoui.fleetjobs import is_bag_file, bag_argument_in, fleet_out, not_read, not_read_words
 from mojoui.handoff import BagMoment, in_file
 from mojoui.sheet import Sheet
 
@@ -23,9 +27,20 @@ def touch(path: String) raises:
         f.write("x")
 
 
+def copy(a: String, b: String) raises:
+    makedirs(b[byte = : b.rfind("/")], exist_ok=True)
+    with open(a, "r") as f:
+        var bytes = f.read_bytes()
+        with open(b, "w") as g:
+            g.write_bytes(bytes)
+
+
 def main() raises:
     var args = argv()
     var d = String(args[1]) if len(args) > 1 else String("build/r3/tmp")
+    makedirs(d, exist_ok=True)
+    d = libc.realpath(d)  # (a line names files from the root)
+    var bags = libc.realpath(String(args[2]) if len(args) > 2 else String("build/robotics"))
     touch(d + "/fleet/walk/walk_0.mcap")
     touch(d + "/fleet/walk/walk_2.mcap")
     touch(d + "/fleet/walk/walk_10.mcap")
@@ -46,6 +61,7 @@ def main() raises:
     assert_equal(bag_argument_in(words("mojoui/hosts/web.py", d + "/fleet")), "")
     assert_equal(bag_argument_in(words("python3", "mojoui/hosts/agent.py", d + "/fleet")), "")
     assert_equal(bag_argument_in(words("python3.12", "-m", "web", d + "/fleet")), "")
+    assert_equal(is_bag_file("/d/A.MCAP") and is_bag_file("a.Db3") and not is_bag_file("a.mcap.txt"), True, "a suffix in any case")
     print("bag-argument: ok")
 
     assert_equal(fleet_out(d + "/fleet"), d + "/fleet/fleet")
@@ -53,7 +69,27 @@ def main() raises:
     print("fleet-out: ok")
 
     var walk = in_file(BagMoment("walk", "walk", d + "/fleet/walk", 5, 9, "0.0"))
-    assert_equal(walk.file, d + "/fleet/walk/walk_0.mcap", "a split run starts in its first file")
+    assert_equal(walk.file, d + "/fleet/walk", "files that don't read name no split")
+    var nav = bags + "/nav15"
+    var problems = List[String]()
+    for f in bag_splits(nav, problems):  # (each split's own start names it, the first that holds the time)
+        var one = Bag.open(f)
+        if one.files[0].messages() > 0:
+            var got = in_file(BagMoment("nav15", "nav", nav, one.start_ns, one.end_ns, "0.0")).file
+            var holds = Bag.open(got)
+            assert_equal(holds.start_ns <= one.start_ns <= holds.end_ns, True, got)
+    # (metadata.yaml's order and names, not the listing's: an empty split first, the run's start in the third)
+    var mixed = d + "/mixed"
+    for k in ["4", "1", "0"]:
+        copy(nav + "/nav15_" + k + ".mcap", mixed + "/nav15_" + k + ".mcap")
+    with open(mixed + "/metadata.yaml", "w") as f:
+        f.write("rosbag2_bagfile_information:\n  relative_file_paths:\n    - nav15_4.mcap\n    - nav15_1.mcap\n    - nav15_0.mcap\n")
+    var start = Bag.open(mixed).start_ns
+    assert_equal(in_file(BagMoment("mixed", "", mixed, start, start, "0.0")).file, mixed + "/nav15_0.mcap", "the split holding the start")
+    assert_equal(in_file(BagMoment("mixed", "", mixed, 1, 1, "0.0")).file, mixed + "/nav15_1.mcap", "a time nothing holds: the first with a message")
+    copy(nav + "/nav15_0.mcap", d + "/upper/LOG.MCAP")
+    assert_equal(len(bag_folders(d + "/upper")), 1, "a recorder's .MCAP is read")
+    assert_equal(in_file(BagMoment("LOG", "", d + "/upper", start, start, "0.0")).file, d + "/upper/LOG.MCAP")
     var b = in_file(BagMoment("b_1", "b", d + "/loose", 5, 9, "0.0"))
     assert_equal(b.file, d + "/loose/b_1.mcap", "a loose run is its own file, not its neighbour's")
     var gone = in_file(BagMoment("c_1", "c", d + "/loose", 5, 9, "0.0"))

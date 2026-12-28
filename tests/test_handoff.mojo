@@ -5,7 +5,7 @@
 from std.os import makedirs
 from std.sys import argv
 from omxcore import Table, TEXT, INT, DECIMAL
-from mojoui.handoff import shell_quote, iso_utc, BagMoment, foxglove_line, rerun_line, path_line, BagColumns, moment_at, export_rows
+from mojoui.handoff import shell_quote, iso_utc, BagMoment, foxglove_line, rerun_line, path_line, BagColumns, moment_at, export_rows, export_name
 from mojoui.json import Json
 from mojoui.sheet import Sheet
 
@@ -42,7 +42,7 @@ def moments() raises -> Sheet:
 def main() raises:
     var args = argv()
     var out = String(args[1]) if len(args) > 1 else String("build/r2/out")
-    makedirs(out, exist_ok=True)
+    makedirs(out + "/more", exist_ok=True)
 
     same(shell_quote("/data/a b.mcap"), "'/data/a b.mcap'")
     same(shell_quote("/d/it's $HOME `x`.mcap"), "'/d/it'\\''s $HOME `x`.mcap'")
@@ -57,6 +57,8 @@ def main() raises:
     same(path_line(m), "/data/it's here/spot_1.mcap\t1709296496123456789")
     m.into = ""  # (a query's answer without t: nothing is claimed)
     same(rerun_line(m), "rerun '/data/it'\\''s here/spot_1.mcap'  # t_ns=1709296496123456789")
+    m.file = "/data/数据 É/x.mcap"  # (another script's name is no control character)
+    same(rerun_line(m), "rerun '/data/数据 É/x.mcap'  # t_ns=1709296496123456789")
     print("handoff-lines: ok")
 
     var s = moments()
@@ -87,7 +89,8 @@ def main() raises:
 
     # (sorted by t downwards on screen, the second row removed: the file has what was on screen, in its order)
     s.frame.remove(1)
-    var r = export_rows(s, [3, 2, 1, 0], out, "moments", "/data/it's here", "SELECT * FROM \"moments\"")
+    var order: List[Int] = [3, 2, 1, 0]
+    var r = export_rows(s, order.copy(), out, "moments", "/data/it's here", "SELECT * FROM \"moments\"")
     if r.rows != 3 or r.windows != 2 or not r.path.endswith(".parquet") or not r.windows_path.endswith(".windows.json"):
         raise Error("exported " + String(r.rows) + " rows, " + String(r.windows) + " windows, " + r.path)
     with open(r.windows_path, "r") as f:
@@ -97,3 +100,33 @@ def main() raises:
         if j.size(j.get(0, "windows")) != 2 or j.size(j.get(0, "runs")) != 2:
             raise Error("windows.json holds " + String(j.size(j.get(0, "windows"))) + " windows")
     print("handoff-export: ok", r.path)
+
+    # (no rows on screen: none written; None: all of them; two in a second: two names; a long name keeps its stamp)
+    var none = export_rows(s, List[Int](), out + "/more", "moments", "", "")
+    var every = export_rows(s, None, out + "/more", "moments", "", "")
+    if none.rows != 0 or every.rows != 3 or none.path == every.path:
+        raise Error("none " + String(none.rows) + ", every " + String(every.rows) + ", " + none.path + ", " + every.path)
+    var long = String("")
+    for _ in range(30):
+        long += "moments_"
+    var kept = export_name(out, long, 1709296496)
+    if not kept.endswith("_20240301T123456Z") or kept.byte_length() - out.byte_length() > 101:
+        raise Error("a long name lost its stamp: " + kept)
+    var both = export_rows(s, None, out + "/more", "moments", "", "", together=True)
+    if not both.path.startswith(both.folder + "/moments_") or not both.windows_path.startswith(both.folder + "/moments_") or both.folder == out + "/more":
+        raise Error("not together: " + both.path + " in " + both.folder)
+    # (a window whose row names no run is a window, and no name in runs)
+    var t = Table.empty()
+    var run = t.add_column("run", TEXT)
+    var ns = t.add_column("t_ns", INT)
+    var file = t.add_column("bag_file", TEXT)
+    for name in ["a", "", "a", "b", "a"]:
+        t.append_text(run, name)
+        t.append(ns, Int64(T0))
+        t.append_text(file, "/data/x.mcap")
+    var named = export_rows(Sheet(t^.share(), False), None, out + "/more", "named", "", "")
+    with open(named.windows_path, "r") as f:
+        var j = Json.parse(f.read())
+        if j.size(j.get(0, "windows")) != 5 or j.size(j.get(0, "runs")) != 2:
+            raise Error("runs: " + String(j.size(j.get(0, "runs"))))
+    print("handoff-names: ok")

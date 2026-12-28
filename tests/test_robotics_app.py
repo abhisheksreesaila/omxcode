@@ -134,6 +134,11 @@ def fleet(app, bags, docs, shots):
     k = next(i for i, m in enumerate(moments) if m["bag_file"].endswith("_2.mcap") and m["run"] == split["run"])
     m = moments[k]
     pick(app, "table-moments", k + 1)
+    # the run's lanes run on the video's time, not the bag's clock (it read 480614:30:15), and stand at the picked moment
+    words = app.c.call("read", name="moments-chart")[0]
+    assert re.search(r"over 0:1\d", words) and re.search(r"at the playhead 0:0[56]", words), words
+    shot(app, shots / "6-sidecar.png")
+    print("sidecar-time: ok", words[:120], flush=True)
     app.call("hand-off", pause=0.8)
     shot(app, shots / "3-hand-off.png")
     app.call("copy-foxglove", pause=0.4)

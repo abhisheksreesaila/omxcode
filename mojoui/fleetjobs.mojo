@@ -11,7 +11,7 @@
 from omxcore import Job, JobBody, JobCtl
 from mojoui.uijobs import start_ui_job
 from mojoui.fleet import read_fleet
-from mojoui.bag import Bag, camera_video
+from mojoui.bag import Bag, camera_video, is_bag_file
 from mojoui.clock import now_ns
 from mojoui.files import file_stem, file_exists, file_name
 from mojoui.shared import arguments
@@ -43,10 +43,6 @@ struct FleetOpened(Movable):
         self.cameras = List[FleetCamera]()
         self.problems = List[String]()
         self.ms = 0.0
-
-
-def is_bag_file(path: String) -> Bool:
-    return path.endswith(".mcap") or path.endswith(".db3")
 
 
 def is_bag_path(path: String) -> Bool:

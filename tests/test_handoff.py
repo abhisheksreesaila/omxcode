@@ -18,7 +18,7 @@ def read_export(parquet: Path):
     for x in w["windows"]:
         assert set(x) == {"run", "robot", "bag_file", "t_start_ns", "t_end_ns"}, x
         assert type(x["t_start_ns"]) is int and x["t_end_ns"] >= x["t_start_ns"], x
-        assert x["bag_file"].startswith("/") and x["run"] in w["runs"], x
+        assert x["bag_file"].startswith("/") and (x["run"] == "" or x["run"] in w["runs"]), x
     return df, w
 
 

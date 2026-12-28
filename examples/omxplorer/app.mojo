@@ -374,7 +374,7 @@ comptime COPY_FOXGLOVE = 8265  # a row that knows its bag, handed off (mojoui.ha
 comptime COPY_RERUN = 8266
 comptime COPY_BAG_PATH = 8267
 comptime EXPORT_ROWS = 8268  # … or the rows on screen as Parquet with a windows.json
-comptime HAND_OFF = 8269  # the bottom bar's Hand off: its popover opens or closes
+comptime HAND_OFF = 8269  # a table title bar's Hand off: its popover opens or closes
 comptime NOT_READ = 8330  # the bottom bar's "2 topics not read": the list opens or closes
 comptime ROW_MENU_CLOSE = 8331
 comptime QB_MSG = 8270  # + 0..47 (QueryBook: QB_MESSAGES = 48)
@@ -970,10 +970,7 @@ struct Main(App):
             self.open_media(path)
             return
         if is_bag_path(path):  # (robotics round 1, R3: a folder of bags, or one bag, is a fleet)
-            if self.public or environment("OMX_SERVER") == "1":  # (its tables are written beside the bags: never into a server's data)
-                self.message = "This copy doesn't open bags: use omxplorer on the machine that has them"
-            else:
-                self.open_fleet(path)
+            self.open_fleet(path)
             self.version += 1
             return
         if path.endswith(".omx"):
@@ -1712,7 +1709,7 @@ struct Main(App):
                                     + "(its run's id) to see one run under the video")
                 continue
             try:
-                var ts = series_from_sheet(self.tables.cards[t].sheet)
+                var ts = series_from_sheet(self.tables.cards[t].sheet, self.video_clock(log)[0])  # (the link's own column: offset is on its clock)
                 if len(ts.names) > 0:
                     self.media.show_lane(v, TimeLane.of(log, ts, ts.names[0], offset))
             except e:
@@ -2753,6 +2750,18 @@ struct Main(App):
                     return v
         return -1
 
+    def video_clock(self, table: String) -> Tuple[String, Float64]:
+        """The time link a log table runs with its video by (time_linked_video's): the log's column, and the seconds to
+        add to it for the video's own time. ("", 0.0) without one."""
+        var v = self.time_linked_video(table)
+        if v >= 0:
+            for l in self.links.items:
+                if l.kind == LINK_TIME and l.a.card == table and l.b.card == self.media.cards[v].title():
+                    return (l.a.column, l.offset)
+                if l.kind == LINK_TIME and l.b.card == table and l.a.card == self.media.cards[v].title():
+                    return (l.b.column, -l.offset)
+        return (String(""), 0.0)
+
     def follow_file(mut self, f: Follow, sel: Selection) -> String:
         """A key link onto a video card's `file`: the card (named by the link; made when missing) plays the row's file.
         What it says ("" nothing)."""
@@ -2826,7 +2835,8 @@ struct Main(App):
                     print("JOB: start index " + f.table + "." + f.column + " (" + grouped(sheet.rows()) + " rows)", flush=True)
             return "indexing " + f.table + " by " + f.column + "…"
         try:
-            var got = series_where_indexed(sheet, f.column, f.value, self.log_index.value()) if ready else series_where(sheet, f.column, f.value)
+            var clock = self.video_clock(f.table)  # (the lanes on the video's own time: its playhead is their cursor)
+            var got = series_where_indexed(sheet, f.column, f.value, self.log_index.value(), clock[0], clock[1]) if ready else series_where(sheet, f.column, f.value, clock[0], clock[1])
             var ts = got[0].copy()
             if ts.rows() == 0:
                 return ""
@@ -4786,7 +4796,15 @@ struct Main(App):
 
     # ---------- a fleet of robot bags (mojoui.fleet, goal 68 M4) ----------
 
+    def away(self) -> Bool:
+        """The person is at another machine than the app: the public copy, or a team's server."""
+        return self.public or environment("OMX_SERVER") == "1"
+
     def open_fleet(mut self, path: String):
+        if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
+            self.message = "This copy doesn't open bags: use omxplorer on the machine that has them"
+            self.version += 1
+            return
         if not self.path_allowed(path):
             self.message = "That folder isn't part of this shared investigation"
             self.version += 1
@@ -4904,9 +4922,19 @@ struct Main(App):
             self.message = "Pick a row that says which bag it is from"
             return
         var moment = in_file(at.value())
-        self.clip_text = foxglove_line(moment) if m == COPY_FOXGLOVE else (rerun_line(moment) if m == COPY_RERUN else path_line(moment))
+        var line = foxglove_line(moment) if m == COPY_FOXGLOVE else (rerun_line(moment) if m == COPY_RERUN else path_line(moment))
+        if line == "":
+            self.message = "That row's path isn't safe to paste: it wasn't copied"
+            return
+        self.clip_text = line
         self.clip_version += 1
         self.message = "Copied " + self.clip_text.replace("\t", "  ")
+
+    def shown_rows(self, grid: DataGrid, sheet: Sheet) -> Optional[List[Int]]:
+        """The rows a grid shows, in its order (None: all of them, as they come; an empty list when it shows none)."""
+        if len(grid.order) > 0 or grid.shown_count(sheet) == 0:
+            return grid.order.copy()
+        return None
 
     def export_bag_rows(mut self):
         if self.rows_job or not self.knows_bags():
@@ -4924,9 +4952,9 @@ struct Main(App):
             for q in self.qb.queries:  # (an answer's rows: the question that made them)
                 if q.result_table == c.name:
                     query = q.sql
-            self.rows_job = export_job(c.sheet, c.grid.order, self.documents(), self.tables.sql_name_of(k), source, query)
+            self.rows_job = export_job(c.sheet, self.shown_rows(c.grid, c.sheet), self.documents(), self.tables.sql_name_of(k), source, query, together=self.away())
         else:
-            self.rows_job = export_job(self.frame, self.grid.order, self.documents(), sql_name(self.name), source, "")
+            self.rows_job = export_job(self.frame, self.shown_rows(self.grid, self.frame), self.documents(), sql_name(self.name), source, "", together=self.away())
         self.say(Activity.running("Exporting rows", 0.0, grouped(rows) + " rows"))
 
     def poll_rows(mut self):
@@ -4936,10 +4964,11 @@ struct Main(App):
         try:
             var r = job.result()
             var said = grouped(r.rows) + (" row" if r.rows == 1 else " rows")
-            self.message = "Exported " + said + ": " + file_name(r.path) + " and " + file_name(r.windows_path) + " in " + self.documents()
+            self.message = "Exported " + said + ": " + file_name(r.path) + " and " + file_name(r.windows_path) + (", downloading as one file" if self.away() else " to your documents")
             if r.windows < r.rows:
                 self.message += " (" + grouped(r.rows - r.windows) + " that name no bag are in the table only)"
-            self.hand_over(r.path)
+            if self.away():  # (both files, as one zip: the host zips a folder; a server's documents aren't the person's either)
+                self.handover = r.folder
             self.say(Activity.done(file_name(r.path), said + " · " + grouped(r.windows) + " windows"))
             if self.trace:
                 print("ROWS: exported " + r.path + " " + String(r.rows) + " rows, " + String(r.windows) + " windows in " + fixed(r.ms, 1) + " ms", flush=True)
@@ -5612,7 +5641,7 @@ struct Main(App):
                 self.sidecar.tab = tab_ids[idx]
             self.version += 1
             return
-        if m >= COPY_FOXGLOVE and m <= EXPORT_ROWS:
+        if m == COPY_FOXGLOVE or m == COPY_RERUN or m == COPY_BAG_PATH or m == EXPORT_ROWS:
             self.hand_off(m)
             return
         if m == HAND_OFF:
@@ -6914,8 +6943,9 @@ struct Main(App):
         side.append(FilePicker("Open file…", PICK, style=SUBTLE, icon="open", accept=self.open_types()).fill().align(START))
         side.append(FilePicker("Robot search…", ROBOT_PICK, style=SUBTLE, icon="search", accept=".parquet").fill().align(START).tag("robot-search")
                     .tooltip("A pool of robot episodes (an omxcore moments index): tap a clip, get every episode like it"))
-        side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
-                    .tooltip("A folder of ROS 2 bags (MCAP or sqlite3): one row per run, every topic joined on time, the cameras as videos"))
+        if not self.away():
+            side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
+                        .tooltip("A folder of ROS 2 bags (MCAP or sqlite3): one row per run, every topic joined on time, the cameras as videos"))
         side.append(FilePicker("Table", PICK_TABLE, style=SUBTLE, icon="table", accept=".csv,.tsv,.txt,.parquet").fill().align(START).tooltip("A CSV or Parquet file as a table card on a new sheet (read in the background)").tag("insert-table"))
         if not self.public:  # (the public copy shows only what a visitor can use there, goal 62)
             side.append(HStack(Icon("database", 16), Text("Connect a database", CAPTION), Spacer(), Text("soon", CAPTION).tone(TONE_ACCENT), spacing=10).fill().align(CENTER).padding(6, 12).tag("soon").tooltip("With MX frame, next"))
@@ -7342,9 +7372,10 @@ struct Main(App):
         var files: List[RibbonTool] = [
             ribbon_picker("Open", "import", PICK, self.open_types(), "Open a CSV, Parquet, .omx, video or picture"),
             ribbon_picker("Table", "table", PICK_TABLE, ".csv,.tsv,.txt,.parquet", "Add a CSV or Parquet file as a Data tab", tag="insert-table"),
-            ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet", tag="open-bags-tool"),
             ribbon_tool("Video", "video", INSERT_VIDEO, "Insert a linked video"),
         ]
+        if not self.away():
+            files.insert(2, ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet", tag="open-bags-tool"))
         if not self.public:
             files.append(ribbon_picker("Docs", "file", PICK_DOCS, "folder,.pdf", "Insert a folder of PDFs (OCR)", tag="insert-documents"))
         var explore: List[RibbonTool] = [
