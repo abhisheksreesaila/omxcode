@@ -1,0 +1,564 @@
+# mojoui.lerobotfleet: a LeRobot v3 dataset as a fleet, its episodes first (robotics round 2, L1). One row per episode, read from
+# meta/episodes/*.parquet and nothing else, and of those files only the columns named here (DROID's have 331): 95,658
+# episodes open in about a second, with no frame and no video read.
+#
+#   if is_lerobot(folder): …                    # meta/info.json says codebase_version
+#   var f = read_lerobot(folder, ctl)           # ctl: a JobCtl (progress: one step a file); raises for a v2 dataset, saying so
+#   f.episodes                                  # the table, below
+#   f.write(lerobot_out(folder))                # episodes.parquet, skipped.csv, story.json: in the cache, never in the dataset
+#   episode_series(f.episodes' data_file, …)    # one episode's gripper over time: the first thing that reads data/
+#
+# episodes: episode, task (the episode's `tasks`; else its flat `task`; else tasks.parquet by its lowest task_index), success
+#   (when a one-value feature of info.json is called …success…: true when any frame of the episode says so), length (frames),
+#   seconds (length / fps), gripper_min, gripper_max, gripper_range (the first one-value feature called …gripper_position…,
+#   what the robot did (observation…) before what it was told (action…)), then every plain column the dataset's own episodes files add
+#   (uuid, building, …), one column a camera (the episode's part of its video file, "…/file-000.mp4#t=10.9,21.6":
+#   mojoui.mediaspan, which any player of ours opens as a video of its own), and data_file (where its frames are).
+# Every name comes from meta/info.json. What isn't in the table is said: `skipped` (a feature, why), as a fleet of bags says
+# its topics (mojoui.fleet).
+#
+# A list column of one number (stats/…/min) reads as omxcore's VECTOR of 1. A list of booleans it doesn't read (a bool feature's min and
+# max), so success goes by the mean, which is a number: over 0 when any frame is true.
+
+from std.collections import Dict
+from std.os import listdir
+from std.os.path import isdir, isfile
+from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, parquet_columns, write_parquet, TEXT as MX_TEXT,
+                     INT as MX_INT, BOOL as MX_BOOL, FLOAT as MX_FLOAT, VECTOR as MX_VECTOR)
+from omxcore.robot.readers.lerobot import video_relpath
+from mojoui import libc
+from mojoui.charts import grouped
+from mojoui.files import file_name
+from mojoui.hash import sha256_hex
+from mojoui.json import Json, json_string
+from mojoui.mediaspan import with_span
+from mojoui.shared import environment, make_dir
+from mojoui.sheet import Sheet
+from mojoui.sqlname import quote_ident
+
+comptime EPISODES_FILE = "episodes.parquet"  # the story's sheet: its table is called `episodes`
+comptime CLOCKS = ",timestamp,frame_index,episode_index,index,task_index,"  # what every LeRobot frame carries: not a loss
+comptime TINY = 0.1  # a gripper that moved under this share of its range over the whole dataset "never closed"
+
+
+@fieldwise_init
+struct Feature(Copyable, Movable):
+    """One of info.json's features: what each frame holds."""
+
+    var name: String
+    var dtype: String  # float32, bool, string, video, …
+    var values: Int  # how many a frame holds
+
+
+@fieldwise_init
+struct SkippedFeature(Copyable, Movable):
+    """Something the dataset holds that isn't in the episodes table, and why."""
+
+    var name: String
+    var type: String
+    var reason: String
+
+
+struct LeRobotFleet(Movable):
+    var folder: String  # absolute
+    var fps: Float64
+    var robot: String
+    var episodes: SharedTable
+    var cameras: List[String]  # the table's camera columns, in info.json's order
+    var success: String  # the feature success is read from ("": the dataset has none)
+    var gripper: String  # the feature the gripper columns are read from ("": none, or its episodes' min and max aren't kept)
+    var tiny: Float64  # a gripper range under this is hardly any: TINY of the whole dataset's range
+    var skipped: List[SkippedFeature]
+
+    def __init__(out self, folder: String):
+        self.folder = folder
+        self.fps = 0.0
+        self.robot = ""
+        self.episodes = Table.empty().share()
+        self.cameras = List[String]()
+        self.success = ""
+        self.gripper = ""
+        self.tiny = 0.0
+        self.skipped = List[SkippedFeature]()
+
+    def name(self) -> String:
+        return file_name(self.folder)
+
+    def write(self, dest: String) raises:
+        """episodes.parquet, skipped.csv and story.json in dest (made if missing)."""
+        make_dir(dest)
+        write_parquet(dest + "/" + EPISODES_FILE, self.episodes, "", UNCOMPRESSED)
+        var t = Table.empty()
+        var a = t.add_column("feature", MX_TEXT)
+        var b = t.add_column("type", MX_TEXT)
+        var c = t.add_column("reason", MX_TEXT)
+        for s in self.skipped:
+            t.append_text(a, s.name)
+            t.append_text(b, s.type)
+            t.append_text(c, s.reason)
+        Sheet(t^.share(), False).write_csv(dest + "/skipped.csv")
+        with open(dest + "/story.json", "w") as f:
+            f.write(self.story())
+
+    def questions(self) -> List[Tuple[String, String, String]]:
+        """The story's questions (name, words, SQL): those this dataset's columns can answer."""
+        var q = List[Tuple[String, String, String]]()
+        var clip = (", " + quote_ident(self.cameras[0])) if len(self.cameras) > 0 else String("")
+        var won = String("success = TRUE AND ") if self.success != "" else String("")
+        var who = String("successes") if self.success != "" else String("episodes")
+        if self.gripper != "":
+            q.append(("never_closed", "Which " + who + " were told to take or put something, but hardly moved the gripper?",
+                      "SELECT episode, task, gripper_range, seconds" + clip + " FROM episodes WHERE " + won + "gripper_range < " + String(self.tiny)
+                      + " AND " + says_any("task", grip_words()) + " ORDER BY gripper_range, episode"))
+            q.append(("gripper_still", "Which " + who + " have a gripper reading that never changed at all?",
+                      "SELECT episode, task, gripper_min, seconds" + clip + " FROM episodes WHERE " + won + "gripper_range = 0 ORDER BY episode"))
+        if self.success != "":
+            q.append(("success_by_task", "Which tasks fail the most?",
+                      "SELECT task, COUNT(*) AS episodes, SUM(CASE WHEN success = TRUE THEN 0 ELSE 1 END) AS failures FROM episodes GROUP BY task ORDER BY failures DESC, episodes DESC LIMIT 100"))
+        q.append(("shortest", "Which " + who + " are the shortest?",
+                  "SELECT episode, task, length, seconds" + clip + " FROM episodes" + (" WHERE success = TRUE" if self.success != "" else "") + " ORDER BY length, episode LIMIT 100"))
+        q.append(("no_instruction", "Which " + who + " don't say what the task was?",
+                  "SELECT episode, seconds" + clip + " FROM episodes WHERE " + won + "(task IS NULL OR task = '') ORDER BY episode"))
+        return q^
+
+    def story(self) -> String:
+        """The starter (mojoui.starter) that opens the episodes: the sheet, its questions, and the first camera's column playing in a card."""
+        var s = String("{\n  \"title\": ") + json_string(self.name() + ": " + grouped(self.episodes.rows()) + " robot episodes") + ",\n"
+        s += "  \"start\": \"Open the episodes\",\n"
+        s += "  \"lead\": " + json_string("Every episode of " + self.folder + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task, how it ended, how long it took, how far the gripper moved. Pick a row to watch it.") + ",\n"
+        s += "  \"credit\": " + json_string("A LeRobot v3 dataset, read where it lies: meta/episodes only. Nothing is written into its folder.") + ",\n"
+        s += "  \"license\": \"as the dataset's own (see its README)\",\n  \"source\": " + json_string(self.folder) + ",\n"
+        s += "  \"sheet\": " + json_string(EPISODES_FILE) + ",\n  \"tables\": [],\n"
+        s += "  \"links\": [" + (json_string("episodes." + self.cameras[0] + " = camera.file") if len(self.cameras) > 0 else String("")) + "],\n"
+        s += "  \"questions\": [\n"
+        var q = self.questions()
+        for i in range(len(q)):
+            s += "    {\"name\": " + json_string(q[i][0]) + ", \"question\": " + json_string(q[i][1]) + ", \"sql\": " + json_string(q[i][2]) + "}" + ("," if i < len(q) - 1 else "") + "\n"
+        s += "  ]\n}\n"
+        return s
+
+
+def grip_words() -> List[String]:
+    """What an instruction says when the gripper has to close (docs/research/droid-look-closer-2026-12.md)."""
+    return ["put", "place", "take", "remove", "pick", "grab", "lift", "insert", "hang", "stack"]
+
+
+def says_any(column: String, words: List[String]) -> String:
+    """SQL: the text holds one of `words`, whole and in any case ("Put it", "open it,put"; not "input" or "take-away"). The
+    engine has no regular expressions: a comma, a full stop and the bar between an episode's tasks count as spaces."""
+    var text = "lower(" + column + ")"
+    for mark in [",", ".", "|"]:
+        text = "replace(" + text + ", '" + mark + "', ' ')"
+    text = "' ' || " + text + " || ' '"
+    var out = String("(")
+    for i in range(len(words)):
+        out += (" OR " if i > 0 else "") + text + " LIKE '% " + words[i] + " %'"
+    return out + ")"
+
+
+# ---------------------------------------------------------------------------------------------------------------- the folder
+
+
+def is_lerobot(folder: String) -> Bool:
+    """A LeRobot dataset's folder: meta/info.json names a codebase_version (read_lerobot says which ones it reads)."""
+    if not isdir(folder) or not isfile(folder + "/meta/info.json"):
+        return False
+    try:
+        var j = Json.parse(open(folder + "/meta/info.json", "r").read())
+        return j.text(j.get(0, "codebase_version")) != ""
+    except:
+        return False
+
+
+def lerobot_out(folder: String) -> String:
+    """Where a dataset's fleet is written: this person's cache ($XDG_CACHE_HOME, else ~/.cache), under omxplorer/lerobot; one
+    folder a dataset (its name and a mark of where it lies). Safe to delete: it's made again at each open."""
+    var real = libc.realpath(folder)
+    if real == "":
+        real = folder
+    var base = environment("XDG_CACHE_HOME")
+    if not base.startswith("/"):
+        base = environment("HOME", ".") + "/.cache"
+    return base + "/omxplorer/lerobot/" + file_name(real) + "-" + String(sha256_hex(real)[byte=:8])
+
+
+def _parquets(dir: String, mut out: List[String], depth: Int = 0):
+    """The Parquet files under dir by name (chunk-000/file-000.parquet); a folder that is a link isn't followed out of it."""
+    var names = List[String]()
+    try:
+        for n in listdir(dir):
+            names.append(String(n))
+    except:
+        return
+    sort(names)
+    for n in names:
+        var p = dir + "/" + n
+        if n.endswith(".parquet") and isfile(p):
+            out.append(p)
+        elif depth < 4 and isdir(p) and libc.realpath(p) == libc.realpath(dir) + "/" + n:
+            _parquets(p, out, depth + 1)
+
+
+def _features(j: Json) -> List[Feature]:
+    var out = List[Feature]()
+    var f = j.get(0, "features")
+    for i in range(j.size(f) if f >= 0 else 0):
+        var n = j.at(f, i)
+        var shape = j.get(n, "shape")
+        var values = 1
+        for k in range(j.size(shape) if shape >= 0 else 0):
+            values *= j.number(j.at(shape, k), 1)
+        out.append(Feature(j.key(f, i), j.text(j.get(n, "dtype")), values))
+    return out^
+
+
+def gripper_features(features: List[Feature]) -> List[String]:
+    """The one-value features that are a gripper's position, what the robot did before what it was told to do."""
+    var out = List[String]()
+    for told in [False, True]:
+        for f in features:
+            if "gripper_position" in f.name.lower() and f.values == 1 and f.dtype.startswith("float") and f.name.startswith("action") == told:
+                out.append(f.name)
+    return out^
+
+
+def _read(path: String, columns: List[String]) raises -> Table:
+    var r = read_parquet(path, columns)
+    return r.take_table()
+
+
+def _present(want: List[String], have: List[String]) -> List[String]:
+    var out = List[String]()
+    for w in want:
+        if w in have:
+            out.append(w)
+    return out^
+
+
+def _short(camera: String) -> String:
+    """observation.images.wrist_left → wrist_left."""
+    return String(camera[byte = camera.rfind(".") + 1 :])
+
+
+def _tasks_by_index(folder: String) -> Dict[Int, String]:
+    """meta/tasks.parquet: task_index → its words (the text column's name differs between writers)."""
+    var out = Dict[Int, String]()
+    try:
+        var t = _read(folder + "/meta/tasks.parquet", parquet_columns(folder + "/meta/tasks.parquet"))
+        var c = -1
+        for k in range(t.columns()):
+            if t.kind(k) == MX_TEXT and c < 0:
+                c = k
+        var i = t.index("task_index")
+        if c >= 0 and i >= 0:
+            for r in range(t.rows()):
+                if not t.is_null(i, r) and not t.is_null(c, r):
+                    out[Int(t.get(i, r))] = t.text_of(c, Int(t.get(c, r)))
+    except:
+        pass
+    return out^
+
+
+struct _Part(Movable):
+    """What one file of meta/episodes gives, each kind of column read by itself (one that can't be read says so and takes
+    nothing else with it)."""
+
+    var plain: Table  # episode_index, length, where its frames and clips are
+    var stats: Table
+    var tasks: Table  # `tasks`, or `task`, or stats/task_index/min; no columns: none of them
+    var extra: Table  # the dataset's own columns
+
+    def __init__(out self):
+        self.plain = Table.empty()
+        self.stats = Table.empty()
+        self.tasks = Table.empty()
+        self.extra = Table.empty()
+
+
+def _read_tasks(path: String, have: List[String]) -> Table:
+    """The file's task column: `tasks` when every episode has one, else the flat `task`, else the lowest task_index."""
+    for name in ["tasks", "task", "stats/task_index/min"]:
+        if name in have:
+            try:
+                return _read(path, [name])
+            except:  # (several tasks an episode, or a list of nothing: the next one says it)
+                pass
+    return Table.empty()
+
+
+def _real(t: Table, c: Int, r: Int) -> Float64:
+    """A number, whether a plain column's or a list's of one; NaN when there's none."""
+    if c < 0 or t.is_null(c, r):
+        return Float64(0) / Float64(0)
+    if t.kind(c) == MX_VECTOR:
+        return Float64(t.vector(c, r)[0])
+    return t.get_float(c, r) if t.kind(c) == MX_FLOAT else Float64(Int(t.get(c, r)))
+
+
+def _put_real(mut t: Table, c: Int, v: Float64) raises:
+    if v != v:
+        t.append_null(c)
+    else:
+        t.append_float(c, v)
+
+
+struct _Camera(Copyable, Movable):
+    var key: String  # observation.images.wrist_left
+    var column: Int
+    var files: Dict[Int, String]  # chunk << 32 | file → its path
+
+    def __init__(out self, key: String, column: Int):
+        self.key = key
+        self.column = column
+        self.files = Dict[Int, String]()
+
+
+def _placed(folder: String, template: String, key: String, chunk: Int, file: Int, mut kept: Dict[Int, String]) raises -> String:
+    """A file of the dataset by its numbers (kept: a few files hold thousands of episodes). Raises for a template that
+    leaves the folder."""
+    var at = (chunk << 32) | file
+    var found = kept.get(at)
+    if found:
+        return found.value()
+    var p = folder + "/" + video_relpath(template, key, chunk, file)
+    kept[at] = p
+    return p
+
+
+def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
+    """The dataset's episodes as a table (see the header). Reads meta/ only."""
+    var root = libc.realpath(folder)
+    if root == "":
+        raise Error(folder + " isn't there")
+    var out = LeRobotFleet(root)
+    var j: Json
+    try:
+        j = Json.parse(open(root + "/meta/info.json", "r").read())
+    except e:
+        raise Error(root + " isn't a LeRobot dataset: meta/info.json: " + String(e))
+    var version = j.text(j.get(0, "codebase_version"))
+    if not (version == "v3" or version.startswith("v3.")):
+        raise Error(root + " is a LeRobot " + version + " dataset: only v3 opens here (LeRobot's own convert_dataset_v21_to_v30 makes one of it)")
+    out.fps = j.real(j.get(0, "fps"))
+    if not out.fps > 0.0:
+        raise Error(root + "/meta/info.json has no frame rate (fps)")
+    out.robot = j.text(j.get(0, "robot_type"))
+    var data_path = j.text(j.get(0, "data_path"), "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet")
+    var video_path = j.text(j.get(0, "video_path"))
+    var features = _features(j)
+    var files = List[String]()
+    _parquets(root + "/meta/episodes", files)
+    if len(files) == 0:
+        raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds")
+    ctl.add_total(len(files))
+    var have = parquet_columns(files[0])
+    if not ("episode_index" in have and "length" in have):
+        raise Error(files[0] + " has no episode_index and length")
+
+    # which feature says what
+    for f in features:
+        if out.success == "" and "success" in f.name.lower() and f.values == 1 and f.dtype != "video" and "stats/" + f.name + "/mean" in have:
+            out.success = f.name
+    for name in gripper_features(features):
+        if out.gripper == "" and "stats/" + name + "/min" in have and "stats/" + name + "/max" in have:
+            out.gripper = name
+    var plain: List[String] = ["episode_index", "length", "data/chunk_index", "data/file_index"]
+    var keys = List[String]()
+    for f in features:
+        if f.dtype == "video":
+            if video_path != "" and "videos/" + f.name + "/from_timestamp" in have:
+                keys.append(f.name)
+                for part in ["chunk_index", "file_index", "from_timestamp", "to_timestamp"]:
+                    plain.append("videos/" + f.name + "/" + part)
+            else:
+                out.skipped.append(SkippedFeature(f.name, f.dtype, "meta/episodes doesn't say where its clips are"))
+    var stats = List[String]()
+    if out.success != "":
+        stats.append("stats/" + out.success + "/mean")
+    if out.gripper != "":
+        stats.append("stats/" + out.gripper + "/min")
+        stats.append("stats/" + out.gripper + "/max")
+    var extras = List[String]()  # (the dataset's own: not LeRobot's bookkeeping, nor what's read above)
+    for name in have:
+        if not ("/" in name or name in plain or name == "tasks" or name == "task" or name == "dataset_from_index" or name == "dataset_to_index"):
+            extras.append(name)
+
+    var parts = List[_Part]()
+    for k in range(len(files)):
+        ctl.check()
+        if k > 0:
+            have = parquet_columns(files[k])
+        var p = _Part()
+        p.plain = _read(files[k], _present(plain, have))
+        if len(stats) > 0:
+            p.stats = _read(files[k], _present(stats, have))
+        p.tasks = _read_tasks(files[k], have)
+        if k == 0:  # (one at a time: a column of a kind the engine has none for is named, the others stay)
+            var kept = List[String]()
+            for name in extras:
+                try:
+                    if _read(files[k], [name]).kind(0) == MX_VECTOR:
+                        raise Error("a list of numbers")
+                    kept.append(name)
+                except e:
+                    var said = String(e)
+                    out.skipped.append(SkippedFeature(name, "meta/episodes", "lists of lists aren't read" if "list of lists" in said else said))
+            extras = kept^
+        if len(extras) > 0:
+            p.extra = _read(files[k], _present(extras, have))
+        parts.append(p^)
+        ctl.advance(1)
+
+    # the table
+    var t = Table.empty()
+    var c_episode = t.add_column("episode", MX_INT)
+    var c_task = t.add_column("task", MX_TEXT)
+    var c_success = t.add_column("success", MX_BOOL) if out.success != "" else -1
+    var c_length = t.add_column("length", MX_INT)
+    var c_seconds = t.add_column("seconds", MX_FLOAT)
+    var c_min = -1
+    var c_max = -1
+    var c_range = -1
+    if out.gripper != "":
+        c_min = t.add_column("gripper_min", MX_FLOAT)
+        c_max = t.add_column("gripper_max", MX_FLOAT)
+        c_range = t.add_column("gripper_range", MX_FLOAT)
+    var c_extra = List[Int]()
+    var x_names = List[String]()
+    for name in extras:
+        var x = parts[0].extra.index(name)
+        c_extra.append(t.add_column(_free_name(t, name), parts[0].extra.kind(x), parts[0].extra.scale(x)))
+        x_names.append(name)
+    var cams = List[_Camera]()
+    for key in keys:
+        try:
+            _ = video_relpath(video_path, key, 0, 0)
+            var name = _free_name(t, _short(key))
+            cams.append(_Camera(key, t.add_column(name, MX_TEXT)))
+            out.cameras.append(name)
+        except e:
+            out.skipped.append(SkippedFeature(key, "video", "info.json's video_path isn't a path inside the dataset"))
+    var c_data = t.add_column("data_file", MX_TEXT)
+    var data_files = Dict[Int, String]()
+    var by_index = Dict[Int, String]()
+    var by_index_read = False
+    var low = Float64.MAX
+    var high = -Float64.MAX
+    for k in range(len(parts)):
+        ref p = parts[k]
+        var e_ep = p.plain.column("episode_index")
+        var e_len = p.plain.column("length")
+        var e_chunk = p.plain.index("data/chunk_index")
+        var e_file = p.plain.index("data/file_index")
+        var s_won = p.stats.index("stats/" + out.success + "/mean")
+        var s_min = p.stats.index("stats/" + out.gripper + "/min")
+        var s_max = p.stats.index("stats/" + out.gripper + "/max")
+        var has_task = p.tasks.columns() > 0
+        var task_text = has_task and p.tasks.kind(0) == MX_TEXT
+        if has_task and not task_text and not by_index_read:
+            by_index = _tasks_by_index(root)
+            by_index_read = True
+        var at = List[Tuple[Int, Int, Int, Int]]()
+        for cam in cams:
+            var v = "videos/" + cam.key + "/"
+            at.append((p.plain.index(v + "chunk_index"), p.plain.index(v + "file_index"), p.plain.index(v + "from_timestamp"), p.plain.index(v + "to_timestamp")))
+        var x_at = List[Int]()
+        for i in range(len(x_names)):
+            var x = p.extra.index(x_names[i])
+            x_at.append(x if x >= 0 and p.extra.kind(x) == t.kind(c_extra[i]) and p.extra.scale(x) == t.scale(c_extra[i]) else -1)
+        for r in range(p.plain.rows()):
+            if p.plain.is_null(e_ep, r):
+                raise Error(files[k] + ": row " + String(r) + " has no episode_index")
+            t.append(c_episode, p.plain.get(e_ep, r))
+            if not has_task or p.tasks.is_null(0, r):
+                t.append_null(c_task)
+            elif task_text:
+                t.append_text(c_task, p.tasks.text_of(0, Int(p.tasks.get(0, r))))
+            else:
+                var words = by_index.get(Int(_real(p.tasks, 0, r)))
+                if words:
+                    t.append_text(c_task, words.value())
+                else:
+                    t.append_null(c_task)
+            if c_success >= 0:
+                var won = _real(p.stats, s_won, r)
+                if won != won:
+                    t.append_null(c_success)
+                else:
+                    t.append(c_success, Int64(1 if won > 0.0 else 0))
+            if p.plain.is_null(e_len, r):
+                t.append_null(c_length)
+                t.append_null(c_seconds)
+            else:
+                t.append(c_length, p.plain.get(e_len, r))
+                t.append_float(c_seconds, Float64(Int(p.plain.get(e_len, r))) / out.fps)
+            if c_range >= 0:
+                var a = _real(p.stats, s_min, r)
+                var b = _real(p.stats, s_max, r)
+                _put_real(t, c_min, a)
+                _put_real(t, c_max, b)
+                _put_real(t, c_range, b - a)
+                if a < low:
+                    low = a
+                if b > high:
+                    high = b
+            for i in range(len(x_names)):
+                var x = x_at[i]
+                if x < 0 or p.extra.is_null(x, r):
+                    t.append_null(c_extra[i])
+                elif t.kind(c_extra[i]) == MX_TEXT:
+                    t.append_text(c_extra[i], p.extra.text_of(x, Int(p.extra.get(x, r))))
+                elif t.kind(c_extra[i]) == MX_FLOAT:
+                    t.append_float(c_extra[i], p.extra.get_float(x, r))
+                else:
+                    t.append(c_extra[i], p.extra.get(x, r))
+            for i in range(len(cams)):
+                var start = _real(p.plain, at[i][2], r)
+                var end = _real(p.plain, at[i][3], r)
+                if at[i][0] < 0 or at[i][1] < 0 or p.plain.is_null(at[i][0], r) or p.plain.is_null(at[i][1], r) or not (end > start >= 0.0):
+                    t.append_null(cams[i].column)
+                    continue
+                var key = cams[i].key
+                var clip = _placed(root, video_path, key, Int(p.plain.get(at[i][0], r)), Int(p.plain.get(at[i][1], r)), cams[i].files)
+                t.append_text(cams[i].column, with_span(clip, start, end))
+            if e_chunk < 0 or e_file < 0 or p.plain.is_null(e_chunk, r) or p.plain.is_null(e_file, r):
+                t.append_null(c_data)
+            else:
+                t.append_text(c_data, _placed(root, data_path, "", Int(p.plain.get(e_chunk, r)), Int(p.plain.get(e_file, r)), data_files))
+    t.check()
+    if high > low:
+        out.tiny = _three_digits((high - low) * TINY)
+    out.episodes = t^.share()
+
+    # what isn't in it
+    for f in features:
+        if f.name == out.success or f.name == out.gripper or f.dtype == "video" or "," + f.name + "," in CLOCKS:
+            continue
+        var kind = f.dtype + (" × " + String(f.values) if f.values > 1 else "")
+        var why = String("each frame's own, in data/: not read to list the episodes")
+        if "gripper_position" in f.name.lower() and out.gripper != "":
+            why = "another gripper reading: gripper_min, _max and _range are " + out.gripper + "'s"
+        elif "success" in f.name.lower() and out.success != "":
+            why = "another success flag: success is " + out.success + "'s"
+        out.skipped.append(SkippedFeature(f.name, kind, why))
+    return out^
+
+
+def _free_name(t: Table, name: String) -> String:
+    """`name`, or name_2, … when the table has it."""
+    var out = name
+    var n = 2
+    while t.index(out) >= 0:
+        out = name + "_" + String(n)
+        n += 1
+    return out
+
+
+def _three_digits(v: Float64) -> Float64:
+    """v rounded to three digits (0.1, 8.53): a rule a person can read."""
+    var p = 1.0
+    while v * p < 100.0:
+        p *= 10.0
+    while v * p >= 1000.0:
+        p /= 10.0
+    return Float64(Int(v * p + 0.5)) / p
