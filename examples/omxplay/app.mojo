@@ -491,9 +491,9 @@ struct Main(App):
                     Text(self.caption, style=HEADLINE),
                     Text(self.receipt_line, style=CAPTION),
                     spacing=4,
-                ),
+                ).fill(),
                 spacing=SPACE_M,
-            )
+            ).fill()
         )
         body_items.append(Divider())
 
@@ -518,7 +518,7 @@ struct Main(App):
                 self.draft_text,
                 placeholder='Speak or type: "open omxplorer", "$12,000/mo", "send it"...',
                 on_change=DRAFT_CHANGED,
-            )
+            ).fill()
         )
         body_items.append(
             HStack(
@@ -530,10 +530,10 @@ struct Main(App):
         )
         body_items.append(Divider())
         body_items.append(
-            TextField(self.form_url, placeholder="Funding / grant form URL (https://...)", on_change=URL_CHANGED)
+            TextField(self.form_url, placeholder="Funding / grant form URL (https://...)", on_change=URL_CHANGED).fill()
         )
         body_items.append(
-            TextField(self.founder_folder, placeholder="Founder Folder path (e.g. ~/Documents/founder)", on_change=FOLDER_CHANGED)
+            TextField(self.founder_folder, placeholder="Founder Folder path (e.g. ~/Documents/founder)", on_change=FOLDER_CHANGED).fill()
         )
         body_items.append(
             HStack(
