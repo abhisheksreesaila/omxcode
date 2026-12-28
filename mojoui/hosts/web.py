@@ -3227,7 +3227,7 @@ def make_app(module_dir):
         app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length), alive=lambda sid: sid in sessions)
         app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions)
         roots = [Path(module_dir).resolve(), Path(__file__).resolve().parents[2], Path.home(), uploads_base().parent]
-        for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG", "OMX_DATA_DIR", "OMX_STATE_DIR", "OMX_SHARES_DIR"):
+        for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG", "OMX_DATA_DIR", "OMX_STATE_DIR", "OMX_SHARES_DIR", "OMX_PRIVATE_DIR"):
             if os.environ.get(name):
                 roots += [Path(os.environ[name]), Path(os.environ[name]).resolve()]
         app.add_middleware(Scrub, roots=roots)

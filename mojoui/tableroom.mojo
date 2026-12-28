@@ -39,6 +39,7 @@ comptime LEAST_KB = 64 << 10  # a measure isn't started with less
 comptime START_KB = 96 << 10  # what the measuring program holds before it reads anything
 comptime COPY_MAX = 32 << 30  # the largest file opened (OMX_OPEN_MAX: another number of bytes)
 comptime COPY_LEAVES = 1 << 30  # what a copy leaves free on the disk, however small it is (OMX_DISK_LEAVES: another number of bytes)
+comptime COPY_STEP = 16 << 20  # how much of a copy is made between two looks at the disk's room and at a cancel
 comptime META_MAX = 16 << 20  # the longest description a document may have (its styles, charts and inline tables)
 comptime BUSY = "This server hasn't the memory to open it right now: close another tab, or try again in a minute"
 
@@ -220,40 +221,47 @@ def _copy(mut held: Held, fd: Int, name: String, size: Int, job: JobCtl) raises:
     var out = libc.open_new(held.path)
     if out < 0:
         raise Error("this server couldn't make its copy of " + name)
-    var done = 0
-    var why = String("")
-    if not libc.clone_file(fd, out):
-        var block = List[UInt8](length=1 << 20, fill=0)
-        _ = libc.lseek(fd, 0)
-        while why == "":
-            if done % (64 << 20) == 0:
-                var free = libc.disk_free(held.folder)
-                if free >= 0 and free - max(size - done, 0) < leaves:
-                    why = "there is no room on this server's disk to open " + name + " right now"
-                    break
-                try:
-                    job.check()
-                except e:
-                    why = String(e)
-                    break
-            var n = libc.read_fd(fd, Int(block.unsafe_ptr()), len(block))
-            if n == 0:
-                break
-            var put = 0
-            while n > put:
-                var w = libc.write_fd(out, Int(block.unsafe_ptr()) + put, n - put)
-                if w <= 0:
-                    break
-                put += w
-            done += n
-            if n < 0 or put < n:
-                why = "this server couldn't copy " + name + (": its disk is full" if n > 0 else "")
-            elif done > most:  # (it grows as it's read)
-                why = name + " is over " + String(most >> 20) + " MB, the largest file this server opens"
-        _ = len(block)
+    _ = libc.lseek(fd, 0)
+    var why = String("") if libc.clone_file(fd, out) else copy_bytes(fd, out, name, size, most, leaves, held.folder, job)
     _ = libc.close(out)
     if why != "":
         raise Error(why)
+
+
+def copy_bytes(fd: Int, into: Int, name: String, size: Int, most: Int, leaves: Int, folder: String, job: JobCtl) -> String:
+    """What `fd` gives, to its end, written to `into`: "", or why it stopped."""
+    var done = 0
+    var next_check = 0  # (a count that only grows: a read may give any number of bytes)
+    var why = String("")
+    var block = List[UInt8](length=1 << 20, fill=0)
+    while why == "":
+        if done >= next_check:
+            next_check = done + COPY_STEP
+            var free = libc.disk_free(folder)  # (the file may have grown since `size`: always room for what comes before the next look)
+            if free >= 0 and free - max(size - done, COPY_STEP + len(block)) < leaves:
+                why = "there is no room on this server's disk to open " + name + " right now"
+                break
+            try:
+                job.check()
+            except e:
+                why = String(e)
+                break
+        var n = libc.read_fd(fd, Int(block.unsafe_ptr()), len(block))
+        if n == 0:
+            break
+        var put = 0
+        while n > put:
+            var w = libc.write_fd(into, Int(block.unsafe_ptr()) + put, n - put)
+            if w <= 0:
+                break
+            put += w
+        done += n
+        if n < 0 or put < n:
+            why = "this server couldn't copy " + name + (": its disk is full" if n > 0 else "")
+        elif done > most:  # (it grows as it's read)
+            why = name + " is over " + String(most >> 20) + " MB, the largest file this server opens"
+    _ = len(block)
+    return why
 
 
 def _measure(path: String, room: Int, document: Bool, job: JobCtl, seconds: Int) raises -> Tuple[Int, String]:

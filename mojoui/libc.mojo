@@ -388,14 +388,13 @@ def open_append(var path: String) -> Int:
 
 
 def open_new(var path: String) -> Int:
-    """A file made (mode 0600) and opened for writing (O_CLOEXEC): the fd, or -1. See open_append for why creat() makes it."""
-    var c = _sym("creat")
-    var made = Int(Pointer(to=c).unsafe_bitcast[def(Int, c_uint) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), c_uint(0o600)))
-    if made < 0:
+    """A file that wasn't there, made (mode 0600) and opened for writing in one step (O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC),
+    so no program started meanwhile inherits it: the fd, or -1. Not on a Mac (-1): see open_append for its variadic mode."""
+    if _darwin():
         return -1
-    _ = close(made)
     var f = _sym("open")
-    var fd = Int(Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), c_int(0x1 | (0x1000000 if _darwin() else 0x80000))))
+    var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int, c_uint) thin abi("C") -> c_int]()[]
+    var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(0x1 | 0x40 | 0x80 | 0x80000), c_uint(0o600)))
     _ = path.byte_length()
     return fd
 

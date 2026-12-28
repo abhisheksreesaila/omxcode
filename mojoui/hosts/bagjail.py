@@ -5,11 +5,12 @@ Whoever can put a file in a watched folder chooses what the reader reads, so the
                            "system": ["/usr", …], "landlock": true}' PROGRAM ARGS…
     python -I bagjail.py --check OUT CHECKER FILE KB HOW      # a server's table checker on one file (mojoui/tableroom.mojo)
 
-In order, then exec: address space, processor time and file size (rlimits; no core files), ended when its parent ends, no new
-privileges; each thing to read opened from ROOT down, one name at a time, following no link; then Landlock: those (as opened,
-so a name swapped for a link afterwards reaches nothing), `system` to read and run, OUT to write, no TCP; then a system-call
-filter (x86-64 and arm64): no socket of any kind, no change of a file's mode, owner, times or attributes, no signal sent
-or arranged for, no other process's place on the processors changed. Any step failing:
+In order, then exec: every open file but the standard three closed; address space, processor time and file size (rlimits; no
+core files), ended when its parent ends, no new privileges; each thing to read opened from ROOT down, one name at a time,
+following no link; then Landlock: those (as opened, so a name swapped for a link afterwards reaches nothing), `system` to
+read and run, OUT to write, no TCP; then a system-call filter (x86-64 and arm64): no socket of any kind, no change of a
+file's mode, owner, times or attributes, no signal sent or arranged for, no other process's place on the processors changed.
+Any step failing:
 exit REFUSED with the reason on stdout; the program never starts. Linux only.
 """
 import ctypes
@@ -89,6 +90,7 @@ def confine(read, write, system):
     for path in write:
         allow(os.open(path, os.O_PATH | os.O_CLOEXEC), every & ~EXECUTE)
     _call("landlock", ctypes.c_long(_RESTRICT), ctypes.c_int(rules), ctypes.c_uint(0))
+    os.close(rules)
 
 
 # what the filter refuses (EPERM), by machine: its audit number, [calls], and two that are allowed on this process only, then fcntl, ioctl, setpriority, ioprio_set and
@@ -172,7 +174,18 @@ def check(out, checker, file, kb, how):
             "system": [*system_of(checker), me + "status"], "touch": [me + "clear_refs"], "landlock": landlock_version() > 0}, [checker, file, kb, how]
 
 
+def close_inherited():
+    """Nothing the server has open goes along, whatever was being opened as it started this."""
+    for fd in os.listdir("/proc/self/fd"):
+        if int(fd) > 2:
+            try:
+                os.close(int(fd))
+            except OSError:  # (the listing's own)
+                pass
+
+
 def main():
+    close_inherited()
     job, program = check(*sys.argv[2:7]) if sys.argv[1] == "--check" else (json.loads(sys.argv[1]), sys.argv[2:])
     for what, most in ((resource.RLIMIT_AS, job["memory"]), (resource.RLIMIT_CPU, job["cpu"]), (resource.RLIMIT_FSIZE, job["file"]), (resource.RLIMIT_CORE, 0)):
         hard = resource.getrlimit(what)[1]
