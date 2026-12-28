@@ -25,7 +25,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | `Dropdown` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gallery, todo, gpu, analytics, workbook, mxstudio, omxplorer, themes, kit |
 | `Slider` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery, gpu, lens |
 | `Segmented` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | kitchen, expenses, lens, analytics, mxstudio, omxplorer, themes, kit, media |
-| `Radio` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | kitchen, omxplorer, kit |
+| `Radio` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | kitchen, kit |
 | `DatePicker` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses |
 | `ProgressBar` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery, todo, expenses, themes, jot, keeper |
 | `Image` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery |
@@ -88,7 +88,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Canvas: hover and cursor | `Canvas(hover=True): HOVER; .cursor(name)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | Canvas: click-through (shows only) | `Canvas(…).passthrough()` | ✅ | ❌ | ❌ | 🔨 | 🔨 | ❌ |
 | Canvas: see-through and pressable | `Canvas(…).see_through(): its alpha kept while it takes presses (the perched mascot)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | ❌ |
-| Spotlight (a walkthrough's stop: the screen dark but for the views it names, joined by labelled connectors, a card of words beside them) | `mojoui.overlays.Spotlight(lit, content, on_close, wires=, keep=)` | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Spotlight (a walkthrough's stop: the screen dark but for the views it names, joined by labelled connectors, a card of words beside them) | `mojoui.overlays.Spotlight(lit, content, on_close, wires=, keep=)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
 | Overlay islands | `Overlay(base, *islands) + .pin(h, v)` | ✅ | ✅ | ❌ | 🔨 | 🔨 | 🔨 |
 | Themes on top (themes/, or yours) | `def theme(self) -> Theme` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 |
 | Sentence with tappable words | `Sentence([Word(…)]) · Button(style=TOKEN)` | ✅ | ✅ | ❌ | 🔨 | ❌ | ❌ |
@@ -537,7 +537,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `ObjectLayer (free objects on a canvas: text, stickies, shapes, pictures, ink, arrows; select, handles, rotate, z, undo)` | `mojoui/objectlayer.mojo` | Canvas, Canvas: pan, zoom, tap, Canvas: press, release, double, Canvas: keys (focus on press) | ✅ | 🔨 | ❌ | ✅ | ❌ | ❌ | pnote |
 | `MindMap (a balanced tidy tree with tapered branches; Tab, Enter, F2, arrows, Space; undo; outline text)` | `mojoui/mindmap.mojo` | Canvas, Canvas: pan, zoom, tap, Canvas: keys (focus on press) | ✅ | 🔨 | ❌ | ✅ | ❌ | ❌ | pnote |
 | `GPU 2D renderer (a canvas opts in with .gpu(): a Scene as instanced batches, stencil polygons, a glyph atlas; GL and Metal)` | `mojoui/gpu2d.mojo` | Canvas, Canvas frames (animation) | ✅ | 🔨 | 🔨 | ✅ | 🔨 | ❌ | pnote |
-| `Font text (real faces at device px: FreeType + HarfBuzz + fontconfig, fallback faces, colour emoji, Chromium's advance rule, the AAT tracking table; CoreText on the Mac)` | `mojoui/fonttext.mojo` | Canvas | ✅ | 🔨 | 🔨 | ✅ | 🔨 | 🔨 | pnote |
+| `Font text (real faces at device px: FreeType + HarfBuzz + fontconfig, fallback faces, colour emoji, Chromium's advance rule, the AAT tracking table; CoreText on the Mac)` | `mojoui/fonttext.mojo` | Canvas | ✅ | 🔨 | 🔨 | ✅ | 🔨 | 🔨 | pnote, uirace |
 | `Skins as themes (a token set an app fills: desk, panel, ink, accent, tints, faces, radii, shadow scale, locked colours; color-mix; Personal Note's Paper, Night and Crayon live in pnote, D-7928)` | `mojoui/skin.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Document store (rows with a revision: a save debounce, saves written only on the revision the editor read with conflicts reported, parsed documents kept by revision; D-7927, D-7934)` | `mojoui/docstore.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Row saver (a big row written on a thread of its own, one save at a time, its outcome taken back on the UI thread)` | `mojoui/rowsaver.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
@@ -664,7 +664,7 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 | Linux (GTK) | 268 | 16 | 8 |
 | Web | 205 | 53 | 34 |
 | Android | 31 | 147 | 114 |
-| Mac (AppKit) | 22 | 220 | 50 |
+| Mac (AppKit) | 22 | 221 | 49 |
 | iPhone (UIKit) | 30 | 179 | 83 |
 | Agent (MCP) | 67 | 81 | 144 |
 
