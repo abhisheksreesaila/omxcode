@@ -5,7 +5,7 @@
 A thread of the server looks at each watched folder every few seconds. A bag (a subfolder holding .mcap/.db3 files, or such
 a file) is read once nothing in it has changed for STABLE_S seconds, by a process of its own (hosts/fleet_ingest_main.mojo:
 CPU only, at most 6 cores, nice 10), one bag at a time; a crash there is that bag's failure, not the server's. A bag whose
-file names, sizes and times are those of the last read (by the same reader) is skipped, a failed one too: touch it to try again.
+file names, sizes and times are those of the last read (by the same reader) is skipped, a failed one too: touch it to try again. Links under a watched folder are never followed: reported as failed.
 
 Nothing is ever written under OMX_DATA_DIR. Everything goes to OMX_STATE_DIR/fleets:
     <name>                  → .versions/<name>/<stamp>: runs.csv, moments.csv, stops.csv, skipped.csv, story.json, ingest_report.json.
@@ -89,11 +89,21 @@ class Watch:
 
     # ---- what's there
 
+    def _link(self, path):
+        """Why `path` isn't followed ("": it's no link). Whoever can write to the share could point one anywhere the server
+        can read, so none is: not a run's folder, not a bag's file."""
+        if not os.path.islink(path):
+            return ""
+        real, root = os.path.realpath(path), str(self.folder).rstrip("/") + "/"
+        return "a link: not read (what it points at is read by its own name)" if real.startswith(root) else "link outside the watched folder"
+
     def _entry(self, name):
         """(every file with its size and time, the bag's own files, a problem) for one name in the folder; None: no bag."""
         path = os.path.join(self.folder, name)
-        if not self.owner.inside(path):
-            return None  # (a link out of the data folder: as the Data Folder's list, not shown)
+        if link := self._link(path):  # (said, never opened)
+            st = os.lstat(path)
+            bag = name.lower().endswith(BAG_EXTS) or os.path.isdir(path)
+            return ([("", st.st_size, st.st_mtime_ns)], [], link) if bag else None
         if os.path.isdir(path):
             names = sorted(os.listdir(path))
             if not any(n.lower().endswith(BAG_EXTS) for n in names if not _unfinished(n)):
@@ -105,8 +115,9 @@ class Watch:
         every, own, problem = [], [], ""
         for n in names:
             full = os.path.join(path, n) if n else path
-            if not self.owner.inside(full):
-                problem = f"{n} links to a file outside the data folder"
+            if link := self._link(full):
+                if n.lower().endswith((*BAG_EXTS, ".db3-wal", ".db3-shm")) or n == "metadata.yaml":  # (the reader opens nothing else)
+                    problem = f"{n}: {link}"
                 continue
             st = os.stat(full)
             if not os.path.isfile(full):
@@ -120,6 +131,8 @@ class Watch:
 
     def scan(self):
         """{bag: (fingerprint, bytes, problem, whole)}, or None when the folder can't be read (a share that went away)."""
+        if os.path.realpath(self.folder) != str(self.folder):  # (it became a link since the server started)
+            return None
         try:
             names = sorted(n for n in os.listdir(self.folder) if not _unfinished(n))
         except OSError:

@@ -9,6 +9,7 @@
 # topics in skipped.csv; error with exit 0: a file of the bag left out.
 # Exit: 0 read; 1 not read (bag.json's error says why); 2 usage.
 from std.os import makedirs
+from mojoui.bag import inside_folder
 from mojoui.csvio import read_table
 from mojoui.fleet import Fleet, Run, read_bags, read_fleet
 from mojoui.json import json_string
@@ -18,6 +19,10 @@ from mojoui.sheet import Sheet
 
 def read_one(folder: String, bag: String, dest: String) raises -> Bool:
     makedirs(dest, exist_ok=True)
+    if not inside_folder(bag, folder):  # (bagwatch.py refuses links before this; one put there since)
+        with open(dest + "/bag.json", "w") as o:
+            o.write("{\"error\": \"link outside the watched folder\"}\n")
+        return False
     var f = read_bags(folder, [bag])
     var s = String("{")
     if len(f.runs) > 0:

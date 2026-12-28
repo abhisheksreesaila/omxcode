@@ -32,7 +32,7 @@ def bag_files(path: Path) -> list:
 
         listed = re.search(r"relative_file_paths:\n((?:\s*- .*\n)+)", meta.read_text())
         if listed:
-            return [path / Path(l.strip()[2:].strip("'\"")).name for l in listed.group(1).splitlines()]
+            return [path / l.strip()[2:].strip("'\"") for l in listed.group(1).splitlines()]
     names = [p for p in path.iterdir() if p.suffix in (".mcap", ".db3")]
     return sorted(names, key=lambda p: (int(p.stem.rsplit("_", 1)[-1]) if p.stem.rsplit("_", 1)[-1].isdigit() else 0, p.name))
 

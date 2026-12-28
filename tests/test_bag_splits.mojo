@@ -7,7 +7,9 @@ from std.os import makedirs
 from mojoui.bag import Bag, camera_video, natural_less, metadata_files
 from mojoui.fleet import read_fleet, bag_folders, Fleet
 from mojoui.sheet import Sheet
+from mojoui.csvio import read_csv
 from mojoui import libc
+from omxcore import INT
 
 
 def check(ok: Bool, what: String) raises:
@@ -34,6 +36,30 @@ def cell(s: Sheet, name: String, r: Int) raises -> String:
     return s.plain_text(s.index(name), r)
 
 
+def refused(path: String, words: List[String]) raises:
+    """The bag fails, opening or reading, and its error says every word."""
+    var said = String("")
+    try:
+        var bag = Bag.open(path)
+        var all = List[Int]()
+        for k in range(len(bag.topics)):
+            all.append(k)
+        var tables = bag.tables(all)
+        said = "read " + String(len(tables)) + " topics"
+    except e:
+        said = String(e)
+        print("  ", said)
+        for w in words:
+            check(w in said, path + ": '" + w + "' in: " + said)
+        return
+    raise Error(path + ": must fail, but " + said)
+
+
+def is_int(s: Sheet, names: List[String]) raises:
+    for n in names:
+        check(s.index(n) >= 0 and s.kind(s.index(n)) == INT.value, n + " is INT through the CSV")
+
+
 def main() raises:
     var args = argv()
     var root = String(args[1]) if len(args) > 1 else String("build/bags-split")
@@ -43,7 +69,7 @@ def main() raises:
     check(natural_less("a1b3", "a01b20") and not natural_less("x_2", "x_2") and natural_less("x", "x_1"), "natural order")
     check(natural_less("x_01", "x_1") != natural_less("x_1", "x_01"), "one order for equal numbers")
     var m = metadata_files("i:\n  relative_file_paths:\n    - 'bag/b_1.db3'\n    - \"../../etc/b_0.db3\"\n  duration:\n    - no.db3\n")
-    check(len(m) == 2 and m[0] == "b_1.db3" and m[1] == "b_0.db3", "metadata.yaml's names, never a path out of the folder")
+    check(len(m) == 2 and m[0] == "bag/b_1.db3" and m[1] == "../../etc/b_0.db3", "metadata.yaml's entries as written (Bag.open refuses the second)")
     var flow = metadata_files("relative_file_paths: [a_0.mcap, 'a_1.mcap']\n")
     check(len(flow) == 2 and flow[1] == "a_1.mcap", "a flow list")
     print("split-names: ok")
@@ -105,11 +131,21 @@ def main() raises:
     fs.write("build/r1/split_fleet")
     var said = open("build/r1/split_fleet/skipped.csv", "r").read()
     check(said == "run,topic,type,encoding,reason,messages\nnav15,/annotations/pedestrians,foxglove.SceneUpdate,protobuf,protobuf,111\nnav15,/annotations/robot_pose,foxglove.SceneUpdate,protobuf,protobuf,111\n", said)
-    check(cell(moments, "t_ns", 7) in open("build/r1/split_fleet/moments.csv", "r").read(), "t_ns whole in the CSV")
+    var back = Sheet(read_csv("build/r1/split_fleet/moments.csv").table, False)  # (as the app opens it)
+    var stops_back = Sheet(read_csv("build/r1/split_fleet/stops.csv").table, False)
+    var runs_back = Sheet(read_csv("build/r1/split_fleet/runs.csv").table, False)
+    is_int(back, ["t_ns"])
+    is_int(stops_back, ["t_start_ns", "t_end_ns"])
+    is_int(runs_back, ["start_ns", "end_ns", "bytes", "splits", "skipped_topics"])
+    for r in range(moments.rows()):
+        check(cell(back, "t_ns", r) == cell(moments, "t_ns", r) and cell(back, "bag_file", r) == cell(moments, "bag_file", r), "t_ns and bag_file through the CSV")
+    for r in range(stops.rows()):
+        check(cell(stops_back, "t_start_ns", r) == cell(stops, "t_start_ns", r) and cell(stops_back, "t_end_ns", r) == cell(stops, "t_end_ns", r), "a stop's window through the CSV")
+    check(cell(runs_back, "end_ns", 0) == cell(runs, "end_ns", 0) and cell(runs_back, "skipped", 0) == cell(runs, "skipped", 0), "runs through the CSV")
     print("split-fleet: ok", moments.rows(), "moments,", stops.rows(), "stops,", cells, "cells alike")
 
     var odd = Bag.open(root + "/odd/odd")
-    check(len(odd.topics) == 5 and odd.topics[odd.find("/good")].count == 4, "two channels of a topic are one")
+    check(len(odd.topics) == 6 and odd.topics[odd.find("/good")].count == 4, "two channels of a topic are one")
     var good = odd.table(odd.find("/good"))
     check(good.rows == 4 and good.text_at(1, 3) == "m3" and good.int_at(0, 3) == 1_700_000_000_123_456_792, "the good topic reads")
     check(odd.table(odd.find("/two")).note == "xcdr2" and odd.table(odd.find("/two")).rows == 0, "xcdr2 is said")
@@ -118,5 +154,40 @@ def main() raises:
     var got = String("")
     for r in range(sk.rows()):
         got += cell(sk, "topic", r) + " (" + cell(sk, "reason", r) + ") " + cell(sk, "messages", r) + "\n"
-    check(got == "/wide (wstring) 4\n/blob (unknown encoding: flatbuffer) 4\n/two (xcdr2) 4\n/short (a CDR string runs past its message) 4\n", got)
+    check(got == "/wide (wstring) 4\n/blob (unknown encoding: flatbuffer) 4\n/cam (protobuf) 4\n/two (xcdr2) 4\n/short (a CDR string runs past its message) 4\n", got)
+    check(len(fo.runs[0].cameras) == 0, "a camera that can't be read isn't one of the run's cameras")
     print("split-unread: ok", sk.rows(), "topics named")
+
+    var db = Bag.open(root + "/db3/nav15")
+    var one = Bag.open("build/bags/navwareset_15_sqlite")
+    check(db.format == "sqlite3" and len(db.files) == 3 and db.start_ns == one.start_ns and db.end_ns == one.end_ns, "3 .db3 files, one clock")
+    var rows = 0
+    for k in range(len(one.topics)):
+        var a = one.table(k)
+        var b = db.table(db.find(one.topics[k].name))
+        check(a.rows == b.rows and a.names == b.names and one.topics[k].count == db.topics[db.find(one.topics[k].name)].count, one.topics[k].name)
+        for c in range(a.columns()):
+            for r in range(a.rows):
+                check(a.text_at(c, r) == b.text_at(c, r), one.topics[k].name + "." + a.names[c] + " row " + String(r))
+        rows += a.rows
+    print("split-db3: ok", len(db.topics), "topics,", rows, "rows alike")
+
+    var bad = root + "/bad/"
+    refused(bad + "up/b", ["metadata.yaml", "../../../outside/secret_0.mcap", "outside the folder"])
+    refused(bad + "abs/b", ["metadata.yaml", "/outside/secret_0.mcap", "outside the folder"])
+    refused(bad + "sub/b", ["metadata.yaml", "b/b_0.mcap"])
+    refused(bad + "link/b", ["link/b/b_1.mcap", "outside the folder"])
+    refused(bad + "bare_link/b", ["bare_link/b/b_1.mcap", "outside the folder"])
+    refused(bad + "meta_link/b", ["meta_link/b/metadata.yaml", "outside the folder"])
+    refused(bad + "missing/b", ["b_1.mcap", "not in the folder"])
+    refused(bad + "stale/b", ["old_0.mcap", "not in the folder"])
+    refused(bad + "cut/b", ["cut/b/b_1.mcap"])
+    refused(bad + "chunk/b", ["chunk/b/b_1.mcap"])
+    refused(bad + "db3/b", ["db3/b/b_0.db3"])
+    var loose = read_fleet(bad + "loose")
+    check(len(loose.runs) == 1 and loose.runs[0].name == "run" and len(loose.problems) == 1 and "escape.mcap" in loose.problems[0] and "outside the folder" in loose.problems[0], "a loose link out of the folder is said, not read")
+    print("split-refused: ok")
+
+    var dotted = read_fleet(root + "/split/../split/./")
+    check(dotted.runs[0].bag_dir == abs + "/split/nav15", "no .. or . in bag_dir: " + dotted.runs[0].bag_dir)
+    print("split-absolute: ok")

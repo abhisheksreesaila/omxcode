@@ -2,7 +2,7 @@
 of NavWareSet (CC BY 4.0, ~/.cache/omxcode/bags, scripts/fetch_bags.py) and a real server, its data folder read-only.
 
     scripts/build.sh omxplorer web && scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
-    pixi run python tests/test_bagwatch.py [inside|joined|sqlite|server]     (none: all; each is on its own, so they can run side by side)
+    pixi run python tests/test_bagwatch.py [inside|links|joined|sqlite|server]     (none: all; each is on its own, so they can run side by side)
 """
 import csv
 import json
@@ -188,6 +188,43 @@ class Server:
         self.p.wait(10)
 
 
+LINKED = {"linked": "link outside the watched folder", "loose.mcap": "link outside the watched folder",
+          "mixed": "mixed_1.mcap: link outside the watched folder", "latest": "a link: not read (what it points at is read by its own name)"}
+
+
+def links(td, drop):
+    """Links in a watched folder: to a run elsewhere, to a loose bag file, one split of a run, and one to a run beside it."""
+    (drop / "linked").symlink_to(td / "secret")
+    (drop / "loose.mcap").symlink_to(td / "secret" / "x.mcap")
+    (drop / "mixed").mkdir()
+    shutil.copy(td / "secret" / "x.mcap", drop / "mixed" / "mixed_0.mcap")
+    (drop / "mixed" / "mixed_1.mcap").symlink_to(td / "secret" / "x.mcap")
+    (drop / "latest").symlink_to("jackal_25")
+
+
+def test_links_are_refused(td):
+    """Without a server: what a look says about links, a watched folder turned into one, and the reader asked all the same."""
+    bags = make_bags()
+    data, state, drop = td / "data", td / "state", td / "data/bags"
+    shutil.copytree(bags["jackal_25"], drop / "jackal_25")
+    (td / "secret").mkdir()
+    shutil.copy(bags["jackal_25"] / "jackal_25_0.mcap", td / "secret/x.mcap")
+    links(td, drop)
+    (drop / "notes").symlink_to(td / "outside.txt")  # (no bag: not listed)
+    w = bagwatch.BagWatcher(data, state, ["bags"], READER)
+    found = w.watches["bags"].scan()
+    assert {b: f[2] for b, f in found.items()} == {**LINKED, "jackal_25": ""}, found
+    for bag in ("linked", "loose.mcap"):
+        out = td / f"out-{bag}"
+        assert subprocess.run([READER, "read", drop, drop / bag, out]).returncode == 1
+        assert json.loads((out / "bag.json").read_text()) == {"error": "link outside the watched folder"} and len(list(out.iterdir())) == 1
+    assert subprocess.run([READER, "read", drop, drop / "jackal_25", td / "out"]).returncode == 0  # (the same reader, a bag of its own)
+    drop.rename(td / "moved")
+    drop.symlink_to(td / "moved")
+    assert w.watches["bags"].scan() is None, "a watched folder that became a link is still looked at"
+    print("bagwatch-links: ok")
+
+
 def test_on_the_server(td, shots):
     bags = make_bags()
     data, state = td / "data", td / "state"
@@ -196,7 +233,6 @@ def test_on_the_server(td, shots):
     state.mkdir()
     (td / "secret").mkdir()
     (td / "secret" / "x.mcap").write_bytes((bags["jackal_25"] / "jackal_25_0.mcap").read_bytes())
-    (drop / "linked").symlink_to(td / "secret")  # (a bag folder that is a link out: not taken)
     server = Server(data, state)
     try:
         assert server.fleet() == {"name": "bags", "ok": 0, "partial": 0, "failed": 0, "finished_at": "", "reading": "",
@@ -235,16 +271,21 @@ def test_on_the_server(td, shots):
         shutil.copytree(bags["jackal_25"], drop / "jackal_25")
         (drop / "cut_1").mkdir()
         (drop / "cut_1" / "cut_1_0.mcap").write_bytes(b"not an mcap file at all" * 100)
+        links(td, drop)
         modes(data, writable=False)
         until("the second fleet", lambda: len(server.ingests()) == 2)
         report = json.loads((state / "fleets/bags/ingest_report.json").read_text())
-        assert (report["bags_ok"] + report["bags_partial"], report["bags_failed"], report["bags_skipped_unchanged"]) == (2 - 1, 1, 1), report
+        assert (report["bags_ok"] + report["bags_partial"], report["bags_failed"], report["bags_skipped_unchanged"]) == (2 - 1, 1 + 4, 1), report
         by = {b["bag"]: b for b in report["bags"]}
         assert by["cut_1"]["status"] == "failed" and by["cut_1"]["error"] and str(td) not in by["cut_1"]["error"], by["cut_1"]
-        assert by["jackal_15"]["unchanged"] and not by["jackal_25"]["unchanged"] and "linked" not in by
+        assert by["jackal_15"]["unchanged"] and not by["jackal_25"]["unchanged"]
+        for bag, why in LINKED.items():
+            b = by[bag]
+            assert b["status"] == "failed" and b["error"] == why and (b["splits_read"], b["messages_read"]) == (0, 0), b
+        assert not [f for f in (state / "fleets").rglob("*") if f.is_file() and b"secret" in f.read_bytes()], "a link's target is named"
         assert [r["run"] for r in rows(state / "fleets/bags/runs.csv")] == ["jackal_15", "jackal_25"]
         line = server.fleet()
-        assert (line["ok"] + line["partial"], line["failed"]) == (2, 1) and any(p.startswith("cut_1: ") for p in line["problems"])
+        assert (line["ok"] + line["partial"], line["failed"]) == (2, 1 + 4) and any(p.startswith("cut_1: ") for p in line["problems"])
         assert str(td) not in json.dumps(line)
 
         # who may ask: nobody without the key; a fleet by its name only
@@ -264,7 +305,7 @@ def test_on_the_server(td, shots):
         server = Server(data, state)
         until("the pass after a restart", lambda: len(server.ingests()) == 3)
         last = server.ingests()[-1]
-        assert (last["bags_ok"], last["bags_partial"], last["bags_failed"], last["bags_skipped_unchanged"]) == (0, 0, 0, 3), last
+        assert (last["bags_ok"], last["bags_partial"], last["bags_failed"], last["bags_skipped_unchanged"]) == (0, 0, 0, 3 + 4), last
         assert sorted((state / "fleets/.versions/bags").iterdir()) == versions, "the fleet was made again"
         assert len((state / "fleets/bags.ingest.jsonl").read_text().splitlines()) == 3
 
@@ -301,7 +342,7 @@ def browser(server, shots):
         page.wait_for_selector("#mojoui-server-toggle", timeout=20000)
         page.click("#mojoui-server-toggle")
         line = page.wait_for_selector(".mojoui-srv-fleet", timeout=10000)
-        assert re.fullmatch(r"bags · 0 ok · 2 partial · 1 failed · \d\d:\d\d", line.inner_text()), line.inner_text()
+        assert re.fullmatch(r"bags · 0 ok · 2 partial · 5 failed · \d\d:\d\d", line.inner_text()), line.inner_text()
         notes = [n.inner_text() for n in page.query_selector_all(".mojoui-srv-note")]
         assert any(n.startswith("cut_1: ") for n in notes) and any("/annotations/pedestrians (protobuf)" in n for n in notes), notes
         page.screenshot(path=str(shots / "fleets-line.png"))
@@ -319,7 +360,7 @@ def browser(server, shots):
 if __name__ == "__main__":
     shots = WORK / "shots"
     shots.mkdir(parents=True, exist_ok=True)
-    tests = {"inside": test_watches_stay_inside, "joined": test_joined_like_one_read, "sqlite": test_sqlite_bags, "server": lambda td: test_on_the_server(td, shots)}
+    tests = {"inside": test_watches_stay_inside, "links": test_links_are_refused, "joined": test_joined_like_one_read, "sqlite": test_sqlite_bags, "server": lambda td: test_on_the_server(td, shots)}
     for name in sys.argv[1:] or tests:
         with tempfile.TemporaryDirectory(dir=WORK) as td:
             tests[name](Path(td))

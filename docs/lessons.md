@@ -149,4 +149,6 @@ One line per rule that prevents a mistake that happened.
 - A demo's data must give the story's own answers: a sample weighted towards failures turned the release-height finding around (17.5 % vs 20.4 % against 13.7 % vs 12.9 %). Thin the rows that aren't asked about, never the runs (F-007).
 - Before calling live traffic a loop, watch past the clip's end: a playing clip refreshes its readouts ten times a second by design (2026-12-17).
 - An empty name is no name: GTK's popover matched its empty anchor to any untagged view, one inside itself, and recursed until it crashed. A lookup by tag returns nothing for "" (2026-12-17, F-008).
-- The build lock (`~/.cache/omx-build.lock`) is taken in one place only: a `flock … build` whose child takes the same lock waits for itself, and every other build waits with it (2026-12-28: a script plus a `pixi` wrapper, six builds stuck). `lslocks` names the holder.
+- `.pixi` symlinked into a worktree: `pixi run -e <env>` sees a new path and relinks the shared env in place (R1 did it to bagcheck). In such a worktree call `.pixi/envs/<env>/bin/python` directly (2026-12-28).
+- Take `~/.cache/omx-build.lock` in one place: a wrapper that locks inside a script that locks waits for itself and stops every build on the machine; `lslocks` names the holder (R1, 2026-12-28).
+- A test's old program is deleted before its rebuild: after a failed or stopped build the old one still prints "ok" (R1, 2026-12-28).
