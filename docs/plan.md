@@ -382,6 +382,16 @@ video at `~/data/robot-scout/droid720*`.
 
 ## Tickets
 
+## Second opinion (Carbon, 12-28) and what changed
+- **Strongest objection:** the loop breaks after the table opens: the player scrubs DROID's packed 90-min files, Label and learn is only on
+  `stops`, the exit ramps need bag times, v2.1 datasets don't open. **Taken:** L1 now cuts the watched episode's slice into a small cached
+  clip, offers Label and learn on episodes, exports episode indices (+ a `lerobot-edit-dataset` line if verified), v2.1 if cheap (D-12097).
+- **Taken:** never write partial files into `~/.cache/huggingface/hub` (it would break LeRobotDataset and other tools): omxplorer's own cache.
+  The Linux build has no Flare (HTTP only), so L2 fetches with curl / ffmpeg, which every Linux and Mac has.
+- **Taken:** a no-install link matters more than `omxplorer://`: W1 below; Z1's scheme handler moves after it.
+- **Not taken:** "4 scattered clips pull ~1.8 GB": measured, ffmpeg pulls one episode's 13 s out of a 457 MB file on the Hub by range.
+  "Label and learn is broken": not found (learn_sheet is generic); the developer checks by running it.
+
 ### L1 · A LeRobot v3 folder opens as a fleet, tables first (`mojoui/lerobotfleet.mojo`, `examples/omxplorer/app.mojo` open_path)
 - **Status:** `todo`
 - **Goal:** `omxplorer /path/to/dataset`, Open… and Open robot bags… on a LeRobot v3 folder (meta/info.json with
@@ -413,6 +423,13 @@ video at `~/data/robot-scout/droid720*`.
 - **Goal:** over all 95,658 episodes: successes whose instruction says put/take/remove/place and whose gripper never closed; true counts
   published; the suspicious episodes (46, 78980, 79206, 83332 and the new ones) watched and called (bad demo or sensor fault); FiftyOne
   and Hugging Face's visualizer tried on the same question; the 60 s film script timed with one person on both sides.
+
+### W1 · Try it without installing: DROID on the hosted copy (`app.omxlabs.tech`, `scripts/stage-web`)
+- **Status:** `todo` (after L1; **the deploy needs the owner's yes**)
+- **Goal:** the hosted omxplorer opens the DROID episode table (95,658 rows, from meta/episodes: tens of MB) with pre-cut clips for the
+  flagged episodes (~100, a few MB each), on the "look closer" question, within the public copy's limits. The cover page's button
+  goes there; the download is the next step.
+- **Checks:** the staged copy locally in headless Chromium: rows, the question, a flagged episode plays; the image size and memory on Railway's plan.
 
 ### C1 · (after the release) Colab
 - **Status:** `todo`
