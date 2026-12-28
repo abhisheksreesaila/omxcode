@@ -225,7 +225,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
         differences). The old code's runs, moments and stops: every existing column's cells the same, story.json too
   - [x] review fixes: nothing outside the bag's folder is read (paths in metadata.yaml, links out), a listed file that
         is missing fails the bag, every error names its split ("split-refused: ok", 11 bags and a loose link; the code
-        before failed 10 of the 11). A split .db3 bag against rosbags: "BAGREF: 4 topics, 1620 messages, 2577 rows, 43085
+        before got 9 of the 11 wrong, and read the loose link). A split .db3 bag against rosbags: "BAGREF: 4 topics, 1620 messages, 2577 rows, 43085
         fields compared, 0 differences". The ns columns are INT through read_csv
   - [ ] goal 68's M4 FAILS, and not from R1: test_fleet passes and the app reads the fleet (6 runs, 19 cameras), but the
         check then taps `label-stops` and `table-moments`, which the tabs + Sidecar redesign no longer shows. The Dec 23
