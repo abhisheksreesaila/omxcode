@@ -93,6 +93,10 @@ def test_public(td, starter):
         text = says(g, "Back to the pool")
         text = says(g, " ms")
         assert text.count("SO-100 ·") >= 7, text[-900:]  # (the seven others, best first)
+        g.get_by_text("Pick", exact=True).first.click()
+        text = says(g, "More like these (1)")
+        assert "Export" not in text, "a visitor can write to this machine's disk: " + text[-600:]
+        assert g.locator("[title*='LeRobot v3 dataset']").count() == 0
         print("  public: " + next(line for line in text.splitlines() if " ms" in line))
 
 
@@ -147,12 +151,10 @@ def test_desktop(td, starter):
 
 
 def test_upload(td, starter):
-    """A visitor's own pool isn't opened in the public copy."""
+    """A visitor isn't offered their own pool in the public copy (the page takes a file only through a picker it shows)."""
     with served(td, MOJOUI_PUBLIC=1, OMX_STARTER=starter) as (url, p), page(url) as g:
-        says(g, "Robot search")
-        g.locator("input[type=file][accept='.parquet']").first.set_input_files(str(pool(td / "mine.parquet", SET)))
-        says(g, "mine.parquet wasn't opened")
-        assert "8 episodes" not in g.inner_text("body")
+        says(g, "Open file")
+        assert "Robot search" not in g.inner_text("body"), "the way in is still there"
 
 
 def test_server(td, starter):

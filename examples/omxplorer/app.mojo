@@ -76,7 +76,7 @@ from mojoui.datagrid import (DataGrid, GRID_SELECTED, GRID_COLUMN, GRID_EDIT, GR
                              GRID_TYPED, GRID_CLEAR, GRID_CANCEL, GRID_COMMIT)
 from mojoui.sheet import Sheet, placeholder_sheet, blank_table, INT, FLOAT, DECIMAL, TEXT, DATE, BOOL
 from omxcore import Table
-from mojoui.shared import environment, make_dir
+from mojoui.shared import away, environment, make_dir
 from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
 from mojoui.csvio import read_table, shared_import, empty_import, CsvImport, CsvColumn, kind_name
 from mojoui.omxfile import (
@@ -6795,7 +6795,7 @@ struct Main(App):
         side.append(Button("Start", NO_MSG, SUBTLE, icon="file").fill().align(START))  # (rows read from their leading edge, one icon set)
         side.append(Button("New blank sheet", BLANK, SUBTLE, icon="grid").fill().align(START))
         side.append(FilePicker("Open file…", PICK, style=SUBTLE, icon="open", accept=self.open_types()).fill().align(START))
-        if not server_tables():  # (mojoui.robotsearch refuses there)
+        if not away():  # (mojoui.robotsearch refuses a visitor's pool)
             side.append(FilePicker("Robot search…", ROBOT_PICK, style=SUBTLE, icon="search", accept=".parquet").fill().align(START).tag("robot-search")
                         .tooltip("A pool of robot episodes (an omxcore moments index): tap a clip, get every episode like it"))
         side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
@@ -6864,7 +6864,7 @@ struct Main(App):
             self.message = "That pool isn't part of this shared investigation"
             self.version += 1
             return
-        self.robot.open(path)
+        self.robot.open(path)  # (it says so when it won't: a visitor's pool)
         self.screen = ROBOT_SCREEN
         self.version += 1
 

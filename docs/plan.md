@@ -321,6 +321,8 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - **Review (Neon) on round 4, fixed (12-28):** a file that grows while it's copied leaves the disk its room, and a cancel is heard whatever the
   reads give; nobody's copy reaches another tab's checker; the copies' folder is cut from answers (`tests/test_private_copy.py`, `checker` in
   `tests/test_bag_attacks.py`, D-12087, D-12088).
+- **Security audit, round 6, fixed (12-28):** every private copy is measured, whatever the file's times say (`tests/test_table_limit.mojo`, D-12090);
+  in the public copy robot search exports nothing and opens only its own pool (`tests/test_robot_away.py`, `tests/test_robotsearch.mojo`, D-12091).
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)

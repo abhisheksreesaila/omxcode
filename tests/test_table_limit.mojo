@@ -84,6 +84,33 @@ def main() raises:
     assert_equal(refused("build/s2/limit/bad.parquet"), "bad.parquet can't be opened: the Parquet footer length is wrong (corrupt file)")
     assert_true(refused("build/s2/limit/none.csv") != "", "not there")
     assert_equal(count_add(SLOT_ROOM, 0), 0, "room not given back by one that failed")
+    # a file that fitted can be another one by its next opening without its size or times saying so: what is written through a
+    # mapping whose pages are dirty already changes neither (audit round 6, 1); on tmpfs they stay dirty
+    var shm = Python.dict()
+    shm["bad"] = head + "\n" + "1\n" * 20_000
+    _ = Python.import_module("builtins").exec("""
+import mmap, os, tempfile
+folder = tempfile.mkdtemp(dir="/dev/shm")
+path = folder + "/same.csv"
+bad = bad.encode()
+f = open(path, "wb+")
+f.write(b"1\\n" * (len(bad) // 2) + b"1" * (len(bad) % 2))
+f.flush()
+m = mmap.mmap(f.fileno(), 0)
+m[:] = m[:]
+marks = lambda: str([getattr(os.stat(path), k) for k in ("st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")])
+""", shm)
+    var same = String(py=shm["path"])
+    sleep(0.1)
+    var marks = String(py=shm["marks"]())
+    var once = refused(same)
+    _ = Python.import_module("builtins").exec("m[:] = bad", shm)
+    var twice = refused(same)
+    var kept = marks == String(py=shm["marks"]())
+    _ = Python.import_module("builtins").exec("m.close(); f.close(); os.remove(path); os.rmdir(folder)", shm)
+    assert_equal(once, "")
+    assert_true(kept, "its size and times say it's another file: this shows nothing")
+    assert_equal(twice, "same.csv would take more than 200 MB of memory to open, the most this server gives one table")
     # what others' loads have taken isn't there
     var held = hold_table(path)
     assert_true(held.kb > 0 and held.path != path and held.path.endswith("/limit.csv"))

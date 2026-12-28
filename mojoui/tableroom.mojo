@@ -10,13 +10,14 @@
 # deletes it: a streamed sheet has it open, and the disk gives it back when the sheet closes.
 #
 # The measure: what a table takes can't be told from its file: an empty CSV cell is one byte and 40 in memory, a short text
-# of its own 210, and a few KB of Parquet can hold a 200 MB string; its footer is the sender's word. So the copy is read first
-# by a process of its own (hosts/validate_main.mojo, MOJOUI_VALIDATE; in mojoui/hosts/bagjail.py when OMX_JAIL names it),
-# ended when it holds more than one table may (OMX_TABLE_MEMORY bytes) or than the server has free, and what that read took is
-# kept aside for this one. The room taken by loads in progress is one count for the whole process, so tabs opening at once add
-# up. A file is measured once, and refused once, until its size, times or inode change; one that couldn't be read there isn't
-# read here. A caller on the UI thread doesn't wait for others' loads (wait_s 0), and its measure has UI_S seconds: what may
-# take longer belongs in a job.
+# of its own 210, and a few KB of Parquet can hold a 200 MB string; its footer is the sender's word. So the copy is read
+# first by a process of its own (hosts/validate_main.mojo, MOJOUI_VALIDATE; in mojoui/hosts/bagjail.py when OMX_JAIL names
+# it), ended when it holds more than one table may (OMX_TABLE_MEMORY bytes) or than the server has free, and what that read
+# took is kept aside for this one. The room taken by loads in progress is one count for the whole process, so tabs opening
+# at once add up. Every copy is measured: a file's size and times don't say it's the same one (what is written through a
+# mapping changes neither until the disk has it). Only a refusal is kept, until they change; one that couldn't be read there
+# isn't read here. A caller on the UI thread doesn't wait for others' loads (wait_s 0), and its measure has UI_S seconds:
+# what may take longer belongs in a job.
 
 from omxcore import JobCtl
 from std.os import remove, rmdir, stat
@@ -30,8 +31,8 @@ from mojoui.procstat import status_kb
 from mojoui.shared import environment, memory_bytes, memory_free, get_shared, put_shared, count_add, keep, at
 
 comptime SLOT_ROOM = 300  # mojoui.shared slots: KB kept aside for loads in progress …
-comptime SLOT_MEASURED = 301  # … the files measured (Measured's address) …
-comptime SLOT_MEASURED_LOCK = 302  # … and 1 while a thread is at them
+comptime SLOT_REFUSED = 301  # … the files refused (Refused's address) …
+comptime SLOT_REFUSED_LOCK = 302  # … and 1 while a thread is at them
 comptime WAIT_S = 10  # what a job waits for others' loads to end
 comptime JOB_S = 300  # the longest measure, in a job …
 comptime UI_S = 20  # … and on the UI thread
@@ -44,14 +45,12 @@ comptime META_MAX = 16 << 20  # the longest description a document may have (its
 comptime BUSY = "This server hasn't the memory to open it right now: close another tab, or try again in a minute"
 
 
-struct Measured(Movable):
+struct Refused(Movable):
     var marks: List[String]
-    var kb: List[Int]
-    var why: List[String]  # ("": it was measured; else why it isn't opened)
+    var why: List[String]
 
     def __init__(out self):
         self.marks = List[String]()
-        self.kb = List[Int]()
         self.why = List[String]()
 
 
@@ -62,30 +61,28 @@ def _mark(fd: Int) raises -> Tuple[String, Int]:
     return (String(s.st_dev) + "|" + String(s.st_ino) + "|" + String(s.st_size) + "|" + String(s.st_mtimespec.tv_sec) + "." + String(s.st_mtimespec.tv_nsec) + "|" + String(changed), changed)
 
 
-def _measured(mark: String, kb: Int = -1, why: String = "") -> Tuple[Int, String]:
-    """What the file so marked took and why it's refused (-1, "": not measured); with `kb` or `why`, that is kept."""
-    while count_add(SLOT_MEASURED_LOCK, 1) != 0:
-        _ = count_add(SLOT_MEASURED_LOCK, -1)
+def _refused(mark: String, why: String = "") -> String:
+    """Why the file so marked isn't opened (words that follow its name; "": nothing says so); with `why`, that is kept."""
+    while count_add(SLOT_REFUSED_LOCK, 1) != 0:
+        _ = count_add(SLOT_REFUSED_LOCK, -1)
         sleep(0.001)
-    var addr = get_shared(SLOT_MEASURED)
+    var addr = get_shared(SLOT_REFUSED)
     if addr == 0:
-        addr = keep(Measured())
-        put_shared(SLOT_MEASURED, addr)
-    ref m = at[Measured](addr)[]
-    var found = (-1, String(""))
+        addr = keep(Refused())
+        put_shared(SLOT_REFUSED, addr)
+    ref m = at[Refused](addr)[]
+    var found = String("")
     for i in range(len(m.marks)):
         if m.marks[i] == mark:
-            found = (m.kb[i], m.why[i])
-    if kb >= 0 or why != "":
+            found = m.why[i]
+    if why != "":
         if len(m.marks) >= 256:
             _ = m.marks.pop(0)
-            _ = m.kb.pop(0)
             _ = m.why.pop(0)
         m.marks.append(mark)
-        m.kb.append(kb)
         m.why.append(why)
-    _ = count_add(SLOT_MEASURED_LOCK, -1)
-    return found^
+    _ = count_add(SLOT_REFUSED_LOCK, -1)
+    return found
 
 
 def _take(kb: Int, least: Int, job: JobCtl, wait_s: Int) raises -> Int:
@@ -167,44 +164,41 @@ def hold_table(path: String, job: JobCtl = JobCtl(), wait_s: Int = 0, document: 
 def _hold(mut held: Held, fd: Int, job: JobCtl, wait_s: Int, document: Bool) raises:
     var most = Int(environment("OMX_TABLE_MEMORY")) // 1024
     var name = String(held.asked[byte = held.asked.rfind("/") + 1 :])
-    var too_big = name + " would take more than " + String(most >> 10) + " MB of memory to open, the most this server gives one table"
+    var too_big = " would take more than " + String(most >> 10) + " MB of memory to open, the most this server gives one table"
     if libc.file_mode("/proc/self/fd/" + String(fd)) & 0o170000 != 0o100000:
         raise Error(name + " isn't a file")
     var as_ = String("|document") if document else String("|table")
     var before = _mark(fd)
     var mark = before[0] + as_
-    var known = _measured(mark)
-    if known[1] != "":
-        raise Error(name + known[1])
-    if known[0] > most:
-        raise Error(too_big)
+    var no = _refused(mark)
+    if no != "":
+        raise Error(name + no)
     var size = libc.file_size(fd)
     var parquet = document or held.asked.lower().endswith(".parquet")  # (a big one is read a row group at a time)
     if size // 1024 > most and not parquet:  # (text only grows)
-        raise Error(too_big)
+        raise Error(name + too_big)
     _copy(held, fd, name, size, job)
     var after = _mark(fd)
-    # (kept for later only when nobody can have changed the file since without its mark saying so: a clock's tick is a few ms)
+    # (a refusal is kept only when nobody can have changed the file since without its mark saying so: a clock's tick is a few ms)
     var copied = stat(held.path)
     var settled = after[0] == before[0] and Int(copied.st_ctimespec.tv_sec) * 1_000_000_000 + Int(copied.st_ctimespec.tv_nsec) - after[1] > 50_000_000
-    var kb = known[0] if after[0] == before[0] else -1
-    if kb < 0:
-        var room = _take(most, min(most, LEAST_KB), job, wait_s)
-        var why = String("")
-        try:
-            var found = _measure(held.path, room, document, job, JOB_S if wait_s > 0 else UI_S)
-            kb = found[0]
-            why = found[1]
-        finally:
-            _ = count_add(SLOT_ROOM, -room)
-        if room < most and (kb > room or why != ""):  # (with less than a table may have, neither says anything about the file)
-            raise Error(BUSY)
+    var room = _take(most, min(most, LEAST_KB), job, wait_s)
+    var kb: Int
+    var why: String
+    try:
+        var found = _measure(held.path, room, document, job, JOB_S if wait_s > 0 else UI_S)
+        kb = found[0]
+        why = found[1]
+    finally:
+        _ = count_add(SLOT_ROOM, -room)
+    if room < most and (kb > room or why != ""):  # (with less than a table may have, neither says anything about the file)
+        raise Error(BUSY)
+    if why == "" and kb > most:
+        why = too_big
+    if why != "":
         if settled:
-            _ = _measured(mark, kb, why)
-        if why != "":
-            raise Error(name + why)
-    if kb > most:
-        raise Error(too_big)
+            _ = _refused(mark, why)
+        raise Error(name + why)
     held.kb = _take(max(kb, 1), max(kb, 1), job, wait_s)
 
 
