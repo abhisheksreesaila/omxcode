@@ -35,7 +35,8 @@ from mojoui.hash import sha256_hex
 from mojoui.json import Json, json_string
 from mojoui.mediaspan import with_span
 from mojoui.shared import make_dir
-from mojoui.sheet import Sheet
+from mojoui.numformat import ColumnFormat, NUMBER
+from mojoui.sheet import FLOAT, Sheet
 from mojoui.sqlname import quote_ident
 from mojoui.timeseries import TimeSeries
 
@@ -132,7 +133,7 @@ struct LeRobotFleet(Movable):
         """The starter (mojoui.starter) that opens the episodes: the sheet, its questions, and the first camera's column playing in a card."""
         var s = String("{\n  \"title\": ") + json_string(self.name() + ": " + grouped(self.episodes.rows()) + " robot episodes") + ",\n"
         s += "  \"start\": \"Open the episodes\",\n"
-        s += "  \"lead\": " + json_string("Every episode of " + self.folder + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task, how it ended, how long it took, how far the gripper moved. Pick a row to watch it.") + ",\n"
+        s += "  \"lead\": " + json_string("Every episode of " + self.folder + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task" + (", how it ended" if self.success != "" else "") + (", how far the gripper moved" if self.gripper != "" else "") + ", how long it took. Pick a row to watch it.") + ",\n"
         s += "  \"credit\": " + json_string("A LeRobot " + self.version + " dataset, read where it lies: its list of episodes only. Nothing is written into its folder.") + ",\n"
         s += "  \"license\": \"as the dataset's own (see its README)\",\n  \"source\": " + json_string(self.folder) + ",\n"
         s += "  \"sheet\": " + json_string(EPISODES_FILE) + ",\n  \"tables\": [],\n"
@@ -148,6 +149,14 @@ struct LeRobotFleet(Movable):
 def grip_words() -> List[String]:
     """What an instruction says when the gripper has to close (docs/research/droid-look-closer-2026-12.md)."""
     return ["put", "place", "take", "remove", "pick", "grab", "lift", "insert", "hang", "stack"]
+
+
+def episode_formats(mut s: Sheet):
+    """The numbers of an episodes table, or of an answer about it, as a person reads them (11.1 s, 0.0123): the values stay whole."""
+    for c in range(s.columns()):
+        var n = s.name(c)
+        if s.kind(c) == FLOAT and (n == "seconds" or n == "gripper_min" or n == "gripper_max" or n == "gripper_range"):
+            s.set_format(c, ColumnFormat(NUMBER, 1 if n == "seconds" else 4, True, False, "$"))
 
 
 def says_any(column: String, words: List[String]) -> String:

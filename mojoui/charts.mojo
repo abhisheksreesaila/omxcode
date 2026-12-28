@@ -365,7 +365,7 @@ struct LineChart(Movable):
         """An axis step: money without trailing zeros ($2.5M), or a plain number the same way (2.5M, 750K, 40)."""
         if self.money:
             return axis_money(Int(v))
-        var t = compact(v)
+        var t = compact(v) if abs(v) >= 100 or v == round(v) else fixed(v, 6)  # (a gripper's 0 to 1: 0.25, 0.5, not 0, 1)
         var unit = String("")
         var n = t.byte_length()
         if t.endswith("B") or t.endswith("M") or t.endswith("K"):

@@ -49,6 +49,18 @@ def float_cell(v: Int64) -> String:
     """A FLOAT value (its float64's bits) as the shortest text that reads back to it."""
     return float_text(Float64(from_bits=UInt64(v)))
 
+
+def float_in(x: Float64, f: ColumnFormat) -> String:
+    """A FLOAT number in its column's format ("0.0312" at 4 decimals); as it is without one, without a number of decimals,
+    or too big to hold 6 of them (inf and NaN too)."""
+    if f.is_auto() or (f.style == NUMBER and f.decimals < 0) or not abs(x) < 9e12:
+        return float_text(x)
+    var g = f.copy()
+    if g.style == PERCENT and g.decimals < 0:
+        g.decimals = 2
+    return format_number(Int64(round(x * 1e6)), 6, g)
+
+
 @fieldwise_init
 struct StyleStep(Copyable, Movable):
     """One part of a change the sheet logs itself, as it was before (Undo puts it back): a column's style (row -1), a
@@ -347,7 +359,7 @@ struct Sheet(Movable, GridSource):
         if kind == BOOL:
             return "true" if v != 0 else "false"
         if kind == FLOAT:
-            return float_cell(v)
+            return float_in(Float64(from_bits=UInt64(v)), f)
         if f.is_auto():
             return decimal_text(v, self.scale(c)) if kind == DECIMAL else String(v)
         return format_number(v, self.scale(c) if kind == DECIMAL else 0, f)
@@ -743,7 +755,7 @@ struct Sheet(Movable, GridSource):
         return self.name(c)
 
     def grid_numeric(self, c: Int) -> Bool:
-        return self.kind(c) == INT or self.kind(c) == DECIMAL
+        return self.kind(c) == INT or self.kind(c) == DECIMAL or self.kind(c) == FLOAT
 
     def grid_editable(self, c: Int) -> Bool:
         return c < self.stored()

@@ -109,6 +109,7 @@ struct MediaCard(Movable):
     var lane_w: Float64  # the lane's width in points (its last draw: a tap on it seeks)
     var name: String  # what the card is called when it isn't its file's name ("episode": a card whose file follows a row)
     var announced: Bool  # its opening's end (ready, or a problem) went out in MediaCards.opened
+    var note: String  # what a named card says it plays ("episode 17"); "" is its file's name
     var empty: String  # non-empty when a row-linked card has no video for the selected row (keeps its board slot)
     var empty_hint: String  # secondary guidance shown under `empty`
 
@@ -116,6 +117,7 @@ struct MediaCard(Movable):
         self.path = path
         self.announced = False
         self.name = ""
+        self.note = ""
         self.empty = ""
         self.empty_hint = ""
         self.actions = List[CardAction]()
@@ -189,7 +191,7 @@ struct MediaCard(Movable):
         if self.problem() != "":
             return "can't be opened"
         if self.name != "" and self.ready():
-            return file_name(self.path) + " · " + clock_text(self.player.value().state.duration if self.player else 0.0)
+            return (self.note if self.note != "" else file_name(self.path)) + " · " + clock_text(self.player.value().state.duration if self.player else 0.0)
         if not self.ready():
             return "opening…"
         var size = self.media_size()

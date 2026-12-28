@@ -44,6 +44,8 @@ def floats() raises:
     for r in range(400):
         right += 1 if after.plain_text(g, r) == ("drop" if Float64(r) / 100.0 - 2.0 < -0.5 else "keep") else 0
     check(right >= 380, "right on the rows nobody labelled: " + String(right))
+    var beside = with_label_column(after, "mark", "reach")
+    check(beside.index("reach") == 0 and beside.index("mark") == 1 and beside.index("verdict") == 3 and beside.rows() == 400 and beside.is_null(1, 7), "a label column beside another")
     print("learn-floats: ok")
 
 

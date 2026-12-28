@@ -124,8 +124,12 @@ from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
 from mojoui.plugins import find_plugins
 from mojoui.publish import PublishPanel
-from mojoui.fleetjobs import FleetOpened, FleetCamera, NotRead, fleet_job, camera_file, bag_argument, is_bag_path, not_read, not_read_words
+from mojoui.fleetjobs import FleetOpened, FleetCamera, NotRead, EpisodeWatched, watch_job, fleet_job, camera_file, bag_argument, is_bag_path, not_read, not_read_words
 from mojoui.handoff import BagColumns, BagMoment, RowsExported, moment_at, in_file, foxglove_line, rerun_line, path_line, export_job
+from mojoui.lerobotfleet import is_lerobot, dataset_of, episode_formats, EPISODES_FILE
+from mojoui.episodelist import EpisodeColumns, VERDICT, KEEP, DROP, listed, drops, delete_command, list_job
+from mojoui.clipcut import kept_clip
+from mojoui.mediaspan import media_span
 from mojoui.robotsearch import RobotSearch, ROBOT_MSGS
 from mojoui.video import VideoSource
 from mojoui.learn import LearnPanel, LP_ADD, LP_LEARN, LP_PICK, LP_ROWS, with_label_column, learn_sheet, label_rows
@@ -376,6 +380,10 @@ comptime COPY_FOXGLOVE = 8265  # a row that knows its bag, handed off (mojoui.ha
 comptime COPY_RERUN = 8266
 comptime COPY_BAG_PATH = 8267
 comptime EXPORT_ROWS = 8268  # … or the rows on screen as Parquet with a windows.json
+comptime LABEL_EPISODES = 8360  # a LeRobot dataset's episodes: Label and learn, on the sheet (robotics round 2, L1)
+comptime COPY_LEROBOT = 8361  # … the lerobot-edit-dataset line that leaves the dropped ones out
+comptime EXPORT_EPISODES = 8362  # … the keep / drop list as Parquet and CSV
+comptime GRIPPER_CARD = "gripper"  # the picked episode's gripper line
 comptime HAND_OFF = 8269  # a table title bar's Hand off: its popover opens or closes
 comptime NOT_READ = 8330  # the bottom bar's "2 topics not read": the list opens or closes
 comptime ROW_MENU_CLOSE = 8331
@@ -585,6 +593,12 @@ struct Main(App):
     var fleet_cams: List[FleetCamera]  # the fleet's cameras as videos; the story's hero run's open as cards once it's ready
     var fleet_hero: String
     var fleet_problems: List[String]  # bags and files it couldn't read, in the reader's words
+    var fleet_data: String  # … a LeRobot dataset's folder ("": bags)
+    var fleet_unread: List[NotRead]  # … its features that aren't in the table
+    var fleet_t0: Int  # when it was asked for (the trace says how long until its first rows)
+    var watching: Optional[Job[EpisodeWatched]]  # the picked episode: its clip being cut, its gripper being read
+    var watch_card: String  # the video card it plays in
+    var copy_line: Bool  # Copy command on a list too long for a line: the export writes the file it names, then it's copied
     var unread: List[NotRead]  # topics of the open fleet nothing decoded, and why (the runs' `skipped`)
     var unread_open: Bool
     var hand_open: Bool  # the Hand off popover
@@ -791,6 +805,12 @@ struct Main(App):
         self.fleet_cams = List[FleetCamera]()
         self.fleet_hero = ""
         self.fleet_problems = List[String]()
+        self.fleet_data = ""
+        self.fleet_unread = List[NotRead]()
+        self.fleet_t0 = 0
+        self.watching = None
+        self.watch_card = ""
+        self.copy_line = False
         self.unread = List[NotRead]()
         self.unread_open = False
         self.hand_open = False
@@ -1274,6 +1294,9 @@ struct Main(App):
             self.starter = Starter.read(String(path[byte = : path.byte_length() - 11]))
             self.fleet_cams = List[FleetCamera]()
             self.fleet_hero = ""
+            self.fleet_data = ""
+            self.fleet_unread = List[NotRead]()
+            self.fleet_problems = List[String]()
             self.start_story()  # (each of its files is asked for by path again)
         except e:
             self.message = String(e)
@@ -2118,6 +2141,9 @@ struct Main(App):
     def story_sheet_read(mut self):
         """The sheet is read: enters Step 1 immediately when `tour_active`, else runs the classic table/doc chain."""
         self.to_sheet()
+        if self.fleet_t0 > 0 and self.trace:
+            print("FLEET: first rows (" + String(self.frame.rows()) + ") " + fixed(Float64(now_ns() - self.fleet_t0) / 1e6, 0) + " ms after it was asked for", flush=True)
+        self.fleet_t0 = 0
         if self.story.tour_active:
             self.story.phase = STORY_READY
             self.inspector_open = False
@@ -2215,6 +2241,8 @@ struct Main(App):
         self.story.phase = STORY_READY
         if self.tables.find("stops") >= 0 and self.tables.find("moments") >= 0:
             self.fleet_ready()
+        elif self.is_dataset():
+            self.episodes_ready()
         if self.trace:
             print("STORY: ready · " + String(len(self.links)) + " links · " + String(len(self.tables)) + " table cards", flush=True)
         self.say(Activity.done(self.starter.title, "ready: run a question"))
@@ -2799,13 +2827,19 @@ struct Main(App):
     def follow_file(mut self, f: Follow, sel: Selection) -> String:
         """A key link onto a video card's `file`: the card (named by the link; made when missing) plays the row's file.
         What it says ("" nothing)."""
-        var path = self.near_file(f.value, sel.table)
+        var picked = f.value
+        if sel.column != "" and sel.column != "file" and sel.value != f.value and is_video_file(sel.value):  # (another camera's cell, itself picked: that one plays)
+            picked = sel.value
+        var path = self.near_file(picked, sel.table)
         if play_kind(path, f.card) == PLAY_AUDIO and file_exists(path):  # (♪ cells: no audio player in mojoui yet, so it says so)
             return file_name(path) + " is audio: playing audio isn't built yet"
         var at = -1
         for v in range(len(self.media)):
             if self.media.cards[v].title() == f.card:
                 at = v
+        var episode = self.watch_episode(f.card, at, path, sel)
+        if episode != "":
+            return episode
         if not is_video_file(path) or not file_exists(path):
             if at >= 0 and is_video_file(path):
                 var row_id = sel.cells[0] if len(sel.cells) > 0 and sel.cells[0] != "" else file_name(path)
@@ -2820,11 +2854,21 @@ struct Main(App):
                         self.tracks.cards[j].video = ""
                 return "no local clip for " + row_id
             return ""
+        return self.play_in(f.card, path)
+
+    def play_in(mut self, card: String, path: String, note: String = "") -> String:
+        """The video card called `card` (made when missing) plays the file (`note`: what it says it plays, when not the
+        file's name), and the lanes in step with its old one go with it."""
+        var at = -1
+        for v in range(len(self.media)):
+            if self.media.cards[v].title() == card:
+                at = v
         var old = self.media.cards[at].path if at >= 0 else String("")
         try:
             var vw = min(MEDIA_W, self.sheet_width() * 2 // 5)  # (a new card: a row of its own, the log's lanes beside it)
             var spot = self.free_place(self.sheet_width(), vw * 9 // 16 + 80)
-            var v = self.media.named(f.card, path, spot[0], spot[1], vw)
+            var v = self.media.named(card, path, spot[0], spot[1], vw)
+            self.media.cards[v].note = note
             if at < 0 and not self.story.tour_active:
                 self.reveal = 1 + len(self.objects) + v
                 self.reveal_count += 1
@@ -2836,11 +2880,130 @@ struct Main(App):
             if self.media.cards[v].player and old != path:
                 self.media.cards[v].player.value().state.play()
             if self.trace:
-                print("OPEN: " + f.card + " " + file_name(path), flush=True)
-            return f.card + " plays " + file_name(path)
+                print("OPEN: " + card + " " + file_name(path), flush=True)
+            return card + " plays " + file_name(path)
         except e:
             self.message = "Couldn't open " + file_name(path) + ": " + String(e)
             return ""
+
+    # ---------- a LeRobot episode picked (mojoui.lerobotfleet, robotics round 2, L1) ----------
+
+    def frames_of(self, sel: Selection, episode: Int) -> String:
+        """The file an episode's frames are in: the row's data_file, else (an answer's row) the sheet's row for that episode."""
+        var f = sel.value_of("data_file")
+        if f == "" and episode >= 0:
+            var e = EpisodeColumns(self.frame).episode
+            var d = self.frame.index("data_file")
+            if e >= 0 and d >= 0:
+                var n = self.frame.rows()
+                if episode < n and Int(self.frame.value(e, episode)) == episode:  # (a dataset lists them in order)
+                    f = self.frame.plain_text(d, episode)
+                else:
+                    for r in range(n):
+                        if Int(self.frame.value(e, r)) == episode and not self.frame.is_null(e, r):
+                            f = self.frame.plain_text(d, r)
+                            break
+        return self.confined(f)
+
+    def watch_episode(mut self, card: String, at: Int, path: String, sel: Selection) -> String:
+        """A row that is an episode of a packed video, or names one of a dataset's: its part is cut into a small clip off the UI
+        thread, its gripper read from its frames' file; both land in take_watched. What it says ("": the row is no such one, or its
+        video is a file that plays as it is). A server cuts nothing for a visitor: the part plays where it lies."""
+        if self.away():
+            return ""
+        var span = media_span(path)
+        var id = sel.value_of("episode")
+        var episode = -1
+        try:
+            episode = Int(id.replace(",", ""))
+        except:
+            pass
+        var frames = self.frames_of(sel, episode) if episode >= 0 else String("")
+        if frames != "" and not file_exists(frames):
+            frames = ""
+        var here = is_video_file(path) and file_exists(span.file)
+        var part = path if here and not span.whole() else String("")
+        if part == "" and frames == "":
+            if episode < 0 or not self.is_dataset():
+                return ""
+            self.stop_watching()  # (an episode with nothing of it here: the last one's gripper doesn't stay under its name)
+            var last = self.tracks.find(GRIPPER_CARD)
+            if last >= 0:
+                self.tracks.remove(last)
+            if here:
+                return ""
+            if at >= 0:
+                self.media.set_empty(at, "No video of episode " + id + " here", file_name(span.file) + " isn't on this machine, and neither are the episode's frames.")
+            return "episode " + id + " (neither its video nor its frames are on this machine)"
+        self.stop_watching()
+        self.watch_card = card
+        self.watching = watch_job(part, frames, episode)
+        var g = self.tracks.find(GRIPPER_CARD)
+        if g >= 0:  # (never the last row's line under this row's name)
+            self.tracks.cards[g].note = "opening episode " + id
+        if part != "":
+            if at >= 0 and kept_clip(part) == "":
+                self.media.set_empty(at, "Opening episode " + id + "…", "Its part of " + file_name(span.file) + " is being cut into a clip")
+            return "episode " + id
+        if here:
+            return ""  # (a file of its own: it plays as it is, the gripper follows)
+        if at >= 0:
+            self.media.set_empty(at, "No video of episode " + id + " here", file_name(span.file) + " isn't on this machine: the dataset's tables are, its videos aren't.")
+        return "episode " + id + " (its video isn't on this machine)"
+
+    def stop_watching(mut self):
+        if self.watching:
+            var job = self.watching.take()
+            job.cancel()
+            _ = job.wait()  # (ffmpeg stops within milliseconds)
+
+    def take_watched(mut self):
+        """The picked episode's clip and gripper, once they're there."""
+        if not self.watching or self.watching.value().poll() == JOB_RUNNING:
+            return
+        var job = self.watching.take()
+        self.version += 1
+        try:
+            var w = job.result()
+            var cards = len(self.media) + len(self.tracks)
+            if w.clip != "":
+                var card = String(self.watch_card)
+                var said = self.play_in(card, w.clip, "episode " + String(w.episode) if w.episode >= 0 else String(""))
+                if said != "":
+                    self.message = self.watch_card + " plays episode " + String(w.episode) if w.episode >= 0 else said
+                if w.problem != "" and self.trace:
+                    print("WATCH: not cut, playing it where it lies: " + w.problem, flush=True)
+            var g = self.tracks.find(GRIPPER_CARD)
+            if len(w.series.names) > 0 and w.series.rows() > 0:
+                var v = -1
+                for k in range(len(self.media)):
+                    if self.media.cards[k].title() == self.watch_card and self.media.cards[k].path != "":
+                        v = k
+                var spot = self.lanes_place(v)
+                g = self.tracks.add(GRIPPER_CARD, w.series.copy(), self.media.cards[v].path if v >= 0 else String(""), spot[0], spot[1], spot[2], spot[3])
+                self.tracks.cards[g].note = "episode " + String(w.episode) + (" · in step with " + self.watch_card if v >= 0 else String(""))
+            elif g >= 0:
+                self.tracks.remove(g)
+            if len(self.media) + len(self.tracks) > cards:  # (the first episode picked: its panel opens; one a person closed stays closed)
+                if not self.sidecar.is_open() and not self.sidecar.user_closed:
+                    self.sidecar.dock = DOCK_BOTTOM  # (under the table: the questions keep the page's side)
+                self.sidecar_auto_open(SC_VIDEO)
+            if w.series_problem != "":
+                self.message = "Couldn't read episode " + String(w.episode) + "'s frames: " + w.series_problem
+            if self.trace:
+                print("WATCH: episode " + String(w.episode) + " " + (file_name(w.clip) if w.clip != "" else String("no video")) + " in " + fixed(w.clip_ms, 1) + " ms; gripper "
+                      + String(w.series.rows()) + " frames, " + String(len(w.series.names)) + " channels in " + fixed(w.series_ms, 1) + " ms", flush=True)
+        except e:
+            self.message = "Couldn't open the episode: " + String(e)
+
+    def lanes_place(mut self, v: Int) -> Tuple[Int, Int, Int, Int]:
+        """Where a log's new lanes go (x, y, w, h): beside video card v, in the space left of the page; without one, a free place."""
+        if v < 0:
+            var spot = self.free_place(720, TRACK_H * 2)
+            return (spot[0], spot[1], 720, TRACK_H * 2)
+        ref c = self.media.cards[v]
+        var x = c.x + c.w + 16
+        return (x, c.y, max(self.sheet_width() - x, 480), max(c.h, TRACK_H))
 
     def follow_log(mut self, f: Follow) -> String:
         """A key link onto a log table (a time column; many recordings, one key each): the rows with the selection's key
@@ -2881,14 +3044,8 @@ struct Main(App):
             var name = f.table
             var k = self.tracks.find(name)
             if k < 0:
-                var w = self.media.cards[v].w if v >= 0 else 720
-                var h = TRACK_H * 2
-                var spot = self.free_place(w, h)
-                if v >= 0:
-                    spot = (self.media.cards[v].x + self.media.cards[v].w + 16, self.media.cards[v].y)
-                    w = max(self.sheet_width() - spot[0], 480)
-                    h = max(self.media.cards[v].h, TRACK_H)
-                k = self.tracks.add(name, ts^, video, spot[0], spot[1], w, h)
+                var spot = self.lanes_place(v)
+                k = self.tracks.add(name, ts^, video, spot[0], spot[1], spot[2], spot[3])
             else:
                 k = self.tracks.add(name, ts^, video, 0, 0, 0, 0)
             ref card = self.tracks.cards[k]
@@ -2914,6 +3071,19 @@ struct Main(App):
         except e:
             self.message = "Couldn't slice " + f.table + ": " + String(e)
             return ""
+
+    def picked_video(self) -> Bool:
+        """The sheet's picked cell names a video itself (one of an episode's cameras): picking it is a pick, in the same row too."""
+        var c = self.grid.cur_col
+        var r = self.grid.cur_row
+        return 0 <= c < self.frame.columns() and 0 <= r < self.frame.rows() and self.frame.kind(c) == TEXT and is_video_file(self.frame.plain_text(c, r))
+
+    def follow_sheet_row(mut self):
+        """The sheet's picked row, followed through its links (as a tap on it is)."""
+        if self.grid.cur_row >= 0 and len(self.links.for_card(self.name)) > 0:
+            self.followed_row = self.grid.cur_row
+            self.followed_links = self.links.changed
+            self.follow_selection(self.sheet_selection(), -1)
 
     def follow_row(mut self, k: Int):
         """Table card k's selected row, followed through the sheet's links."""
@@ -3673,6 +3843,8 @@ struct Main(App):
             var spot = self.free_place(w, 320)
             var again = self.tables.find(called) >= 0
             var k = self.tables.adopt(a^.take_card(), spot[0], spot[1], w, 320)
+            if self.is_dataset():
+                episode_formats(self.tables.cards[k].sheet)
             if not again or called != self.story_log():  # (the story's log follows the picked run where it is)
                 self.reveal_table(k)
             self.timed(ms)
@@ -3683,6 +3855,13 @@ struct Main(App):
                         self.links.derive(Link.key(End(called, l.column), End(self.tables.cards[j].name, l.source), BY_AGENT))
                 if self.has_table and sql_name(self.name) == l.table:  # (the sheet's own table: its rows follow too)
                     self.links.derive(Link.key(End(called, l.column), End(self.name, l.source), BY_AGENT))
+            if self.is_dataset():  # (SELECT *, or a bare or quoted name: an answer with the episodes' camera plays its rows too)
+                var played = List[String]()
+                for l in self.links.items:
+                    if l.kind == LINK_KEY and l.a.card == self.name and l.b.column == "file" and self.tables.cards[k].sheet.index(l.a.column) >= 0:
+                        played.append(l.a.column)
+                for c in played:
+                    self.links.derive(Link.key(End(called, c), End(self.name, c), BY_AGENT))
             if len(self.links) > 0:
                 self.tables.cards[k].act_with("Export pack", "download", "export-pack", "A PDF and a video clip for every row of " + self.tables.cards[k].name + ": what its links reach (the video's frame, the document's page, the linked rows), in your documents' pack folder")
             self.query_said = grouped(self.tables.cards[k].sheet.rows()) + " rows in " + fixed(shown_ms(ms), 1) + " ms"
@@ -4808,6 +4987,8 @@ struct Main(App):
                 self.select_cell(next, lc)
                 self.grid.redraw()
                 self.labels_changed()
+                if self.knows_episodes():  # (watch, label, watch the next)
+                    self.follow_sheet_row()
             except e:
                 self.learn.said = String(e)
         elif did == LP_ROWS:
@@ -4847,8 +5028,13 @@ struct Main(App):
             self.message = "Still reading " + self.fleet_path
             return
         self.fleet_path = path
+        self.fleet_data = path if is_lerobot(path) else String("")
+        self.fleet_t0 = now_ns()
         self.fleet_job = fleet_job(path)
-        self.say(Activity.running("Reading the bags in " + file_name(path), 0.0, "every topic of every run"))
+        if self.fleet_data != "":
+            self.say(Activity.running("Reading the episodes of " + file_name(path), 0.0, "its list of episodes, no video"))
+        else:
+            self.say(Activity.running("Reading the bags in " + file_name(path), 0.0, "every topic of every run"))
         if self.trace:
             print("FLEET: open " + path, flush=True)
 
@@ -4857,7 +5043,7 @@ struct Main(App):
         if state == JOB_RUNNING:
             var p = self.fleet_job.value().progress()
             var share = Float64(p.done) / Float64(p.total) if p.total > 0 else 0.0
-            self.island.progress(min(share, 1.0), String(Int(min(share, 1.0) * 100)) + "% · reading bags", self.font, now_ns())
+            self.island.progress(min(share, 1.0), String(Int(min(share, 1.0) * 100)) + ("% · reading episodes" if self.fleet_data != "" else "% · reading bags"), self.font, now_ns())
             return
         var job = self.fleet_job.take()
         try:
@@ -4865,15 +5051,19 @@ struct Main(App):
             self.fleet_cams = f.cameras.copy()
             self.fleet_hero = f.hero
             self.fleet_problems = f.problems.copy()
+            self.fleet_data = f.dataset
+            self.fleet_unread = f.unread.copy()
             for p in f.problems:
                 print("FLEET: problem " + p, flush=True)
             if self.trace:
-                print("FLEET: read " + String(f.runs) + " runs, " + String(len(f.cameras)) + " cameras in " + fixed(f.ms / 1000.0, 1) + " s; story " + f.out, flush=True)
+                print("FLEET: read " + String(f.runs) + (" episodes" if f.dataset != "" else " runs, " + String(len(f.cameras)) + " cameras") + " in " + fixed(f.ms / 1000.0, 1) + " s; story " + f.out, flush=True)
             self.starter = Starter.read(f.out)
             self.start_story()
         except e:
-            self.say(Activity.error("Couldn't read the bags", String(e)))
-            self.message = String(e) + " (choose a folder of ROS 2 bags: folders holding .mcap or .db3 files)"
+            self.say(Activity.error("Couldn't read the dataset" if self.fleet_data != "" else "Couldn't read the bags", String(e)))
+            self.message = String(e)
+            if self.fleet_data == "":
+                self.message += " (choose a folder of ROS 2 bags, folders holding .mcap or .db3 files, or a LeRobot dataset)"
             if self.trace:
                 print("FLEET: failed " + String(e), flush=True)
         self.version += 1
@@ -4896,16 +5086,35 @@ struct Main(App):
                 print("FLEET: not read " + u.topic + " (" + u.reason + ") in " + ", ".join(u.runs), flush=True)
             print("FLEET: ready · " + String(opened) + " cameras of " + self.fleet_hero + " on the moments' cursor", flush=True)
 
+    def is_dataset(self) -> Bool:
+        """The story open is a LeRobot dataset's episodes."""
+        return self.fleet_data != "" and self.starter.sheet == EPISODES_FILE and self.name == file_stem(EPISODES_FILE)
+
+    def episodes_ready(mut self):
+        """A dataset's episodes are the sheet: what of it isn't in them is said, as a fleet of bags says its topics."""
+        self.unread = self.fleet_unread.copy()
+        episode_formats(self.frame)
+        self.grid.redraw()
+        var missing = self.unread_words()
+        self.message = "Pick a row to watch its episode" + (" · " + missing + ": see why at the bottom right" if missing != "" else String(""))
+        if self.trace:
+            for u in self.unread:
+                print("FLEET: not read " + u.topic + " (" + u.reason + ")", flush=True)
+            print("FLEET: ready · " + String(self.frame.rows()) + " episodes of " + self.fleet_data, flush=True)
+
     def unread_words(self) -> String:
         """"2 topics not read" while the fleet they are from is open ("": everything was read)."""
-        if self.starter.sheet != "runs.csv" or self.story.phase != STORY_READY:
+        if self.story.phase != STORY_READY or not (self.starter.sheet == "runs.csv" or self.is_dataset()):
             return ""
-        return not_read_words(self.unread, len(self.fleet_problems))
+        return not_read_words(self.unread, len(self.fleet_problems), "feature" if self.is_dataset() else "topic")
 
     def unread_dialog(self) -> View:
         """What the fleet's bags hold that nothing here decoded: the topic, why, the runs; then the files that didn't read."""
         var rows = List[View]()
         for u in self.unread:
+            if len(u.runs) == 0:  # (a dataset's feature: the whole dataset's)
+                rows.append(VStack(Text(u.topic, HEADLINE), Text(u.reason, CAPTION), spacing=2).fill().align(START))
+                continue
             var where = ", ".join(u.runs) if len(u.runs) <= 3 else u.runs[0] + ", " + u.runs[1] + " and " + String(len(u.runs) - 2) + " more runs"
             rows.append(VStack(HStack(Text(u.topic, HEADLINE), Spacer(), Text(u.reason, CAPTION).tone(TONE_WARN), spacing=10).fill().align(CENTER), Text(where, CAPTION), spacing=2).fill().align(START))
         for p in self.fleet_problems:
@@ -4915,7 +5124,7 @@ struct Main(App):
         if long:
             listed = Scroll(listed^, height=420).fill()
         return Dialog(self.unread_words(), VStack(
-            Text("They are still in the bags, but not in these tables.", CAPTION),
+            Text("They are still in the dataset, but not in this table." if self.is_dataset() else "They are still in the bags, but not in these tables.", CAPTION),
             listed^,
             HStack(Spacer(), Button("Done", NOT_READ, PROMINENT), spacing=10).fill(), spacing=12).fill().align(START), on_close=NOT_READ, width=560)
 
@@ -4941,6 +5150,102 @@ struct Main(App):
             ref c = self.tables.cards[k]
             return moment_at(c.sheet, BagColumns(c.sheet), c.grid.cur_row)
         return moment_at(self.frame, BagColumns(self.frame), self.grid.cur_row)
+
+    # ---------- which episodes to keep (mojoui.episodelist, robotics round 2, L1) ----------
+
+    def knows_episodes(self) -> Bool:
+        """The table on screen lists a LeRobot dataset's episodes (the sheet, or an answer about them)."""
+        if self.screen != SHEET or self.dest != DEST_DATA or self.tour_focused():
+            return False
+        var k = self.shown_card()
+        if k >= 0:
+            ref s = self.tables.cards[k].sheet
+            return EpisodeColumns(s).known() and (self.is_dataset() or s.index("data_file") >= 0)
+        return EpisodeColumns(self.frame).known() and (self.is_dataset() or self.frame.index("data_file") >= 0)
+
+    def dataset_root(self) -> String:
+        """The dataset the episodes on screen are from ("": the table doesn't say)."""
+        if self.is_dataset():
+            return self.starter.source
+        var k = self.shown_card()
+        return self.root_in(self.tables.cards[k].sheet) if k >= 0 else self.root_in(self.frame)
+
+    def root_in(self, s: Sheet) -> String:
+        var c = s.index("data_file")
+        for r in range(min(s.rows(), 100) if c >= 0 else 0):
+            var f = self.confined(s.plain_text(c, r))
+            if f != "":
+                return dataset_of(f)
+        return ""
+
+    def label_episodes(mut self):
+        """Label and learn on the episodes: a verdict column (keep, drop), and the Learn page open on it."""
+        try:
+            if self.frame.index(VERDICT) < 0:
+                var t = with_label_column(self.frame, VERDICT, "task")  # (beside the words it is judged by, not past the file columns)
+                self.swap_table(t^, self.frame.columns(), max(self.grid.cur_row, 0))
+                for c in range(self.frame.index(VERDICT), self.frame.columns()):  # (the columns after it moved one along: their widths too)
+                    self.grid.fit(c, self.frame, self.font, self.pal)
+            self.learn.reset()
+            self.learn.open = True
+            self.inspector_open = True
+            self.links_open = False
+            self.story.inspector_open = False
+            self.sidecar.dock = DOCK_BOTTOM  # (the video under the table, the Learn page beside it: both in sight)
+            self.learn.name_text = VERDICT
+            self.learn.label = VERDICT
+            self.learn.picks = [KEEP, DROP]
+            self.learn.count_labels(self.frame)
+            var col = self.frame.index(VERDICT)
+            self.grid.select(max(self.grid.cur_row, 0), col)
+            self.grid.reveal_cell(max(self.grid.cur_row, 0), col, self.frame)
+            self.select_cell(max(self.grid.cur_row, 0), col)
+            self.follow_sheet_row()
+            self.message = "Watch an episode, then pick keep or drop: the next one plays"
+            if self.trace:
+                print("LEARN: column " + VERDICT + " on " + String(self.frame.rows()) + " episodes", flush=True)
+        except e:
+            self.message = String(e)
+
+    def episodes_off(mut self, m: Int):
+        """The keep / drop list exported, or LeRobot's own command for it copied."""
+        self.hand_open = False
+        self.row_menu = ""
+        self.version += 1
+        if self.rows_job or not self.knows_episodes():
+            self.message = "Still exporting the rows" if self.rows_job else "This table lists no dataset's episodes"
+            return
+        var k = self.shown_card()
+        if k < 0 and EpisodeColumns(self.frame).label < 0:  # (an answer's rows are the drops; the whole dataset never is)
+            self.message = "Nothing is marked yet: Label and learn, then " + KEEP + " or " + DROP + ". Or ask a question: its answer's rows are the ones to drop"
+            return
+        var root = self.dataset_root()
+        var order = self.shown_rows(self.tables.cards[k].grid, self.tables.cards[k].sheet) if k >= 0 else self.shown_rows(self.grid, self.frame)
+        if m == COPY_LEROBOT:
+            try:
+                var gone: List[Int]
+                if k >= 0:
+                    gone = drops(listed(self.tables.cards[k].sheet, order, EpisodeColumns(self.tables.cards[k].sheet)))
+                else:
+                    gone = drops(listed(self.frame, order, EpisodeColumns(self.frame)))
+                if len(gone) == 0:
+                    self.message = "No episode is dropped yet: Label and learn, then write " + DROP + " on the ones to leave out"
+                    return
+                var line = delete_command(root, gone)
+                if line != "":
+                    self.clip_text = line
+                    self.clip_version += 1
+                    self.message = "Copied lerobot-edit-dataset without " + grouped(len(gone)) + (" episode" if len(gone) == 1 else " episodes") + ": it writes " + file_name(root) + "_kept, and leaves " + file_name(root) + " as it is"
+                    return
+            except e:
+                self.message = String(e)
+                return
+            self.copy_line = True  # (too long for one line: the export writes the file the command names)
+        if k >= 0:
+            self.rows_job = list_job(self.tables.cards[k].sheet, order, self.documents(), self.tables.sql_name_of(k), root, together=self.away())
+        else:
+            self.rows_job = list_job(self.frame, order, self.documents(), "episodes", root, together=self.away())
+        self.say(Activity.running("Exporting the episodes", 0.0, "keep and drop"))
 
     def hand_off(mut self, m: Int):
         """Copies the picked row's line, or starts the rows' export."""
@@ -4997,6 +5302,20 @@ struct Main(App):
         var job = self.rows_job.take()
         try:
             var r = job.result()
+            if r.said != "":  # (episodes to keep and drop: mojoui.episodelist)
+                self.message = "Exported " + r.said + ": " + file_name(r.path) + " and " + file_name(r.windows_path) + (", downloading as one file" if self.away() else " to your documents")
+                if self.copy_line and r.line != "":
+                    self.clip_text = r.line
+                    self.clip_version += 1
+                    self.message += " · the lerobot-edit-dataset command is copied"
+                self.copy_line = False
+                if self.away():
+                    self.handover = r.folder
+                self.say(Activity.done(file_name(r.path), r.said))
+                if self.trace:
+                    print("ROWS: exported " + r.path + " " + r.said + " in " + fixed(r.ms, 1) + " ms", flush=True)
+                self.version += 1
+                return
             var said = grouped(r.rows) + (" row" if r.rows == 1 else " rows")
             self.message = "Exported " + said + ": " + file_name(r.path) + " and " + file_name(r.windows_path) + (", downloading as one file" if self.away() else " to your documents")
             if r.windows < r.rows:
@@ -5007,26 +5326,45 @@ struct Main(App):
             if self.trace:
                 print("ROWS: exported " + r.path + " " + String(r.rows) + " rows, " + String(r.windows) + " windows in " + fixed(r.ms, 1) + " ms", flush=True)
         except e:
+            self.copy_line = False
             self.message = "Couldn't export the rows: " + String(e)
             self.say(Activity.error("Couldn't export the rows", String(e)))
         self.version += 1
 
     def hand_items(self) -> List[View]:
         """The row's ways out as menu items (the Row menu, a right click): off on a table that doesn't know its bags, the
-        copies off until a row that does is picked."""
+        copies off until a row that does is picked. A dataset's episodes have their own."""
+        if self.knows_episodes():
+            return [Item("Label and learn", LABEL_EPISODES, icon="sparkles", disabled=self.shown_card() >= 0), Separator(), Item("Copy LeRobot command", COPY_LEROBOT, icon="copy"),
+                    Item("Export keep / drop list", EXPORT_EPISODES, icon="download", disabled=Bool(self.rows_job))]
         var row = Bool(self.row_in_bag())
         return [Item("Copy Foxglove command", COPY_FOXGLOVE, icon="copy", disabled=not row), Item("Copy Rerun command", COPY_RERUN, icon="copy", disabled=not row),
                 Item("Copy path + t_ns", COPY_BAG_PATH, icon="copy", disabled=not row), Separator(),
                 Item("Export rows", EXPORT_ROWS, icon="download", disabled=not self.knows_bags() or Bool(self.rows_job))]
 
     def hand_tools(self) -> List[View]:
-        """The table's title bar gets Hand off when its rows know their bags."""
+        """The table's title bar gets Hand off when its rows know their bags, or are a dataset's episodes (and those, Label and learn)."""
+        if self.knows_episodes():
+            var out = List[View]()
+            if self.shown_card() < 0:
+                out.append(Button("Label and learn", LABEL_EPISODES, SUBTLE, icon="sparkles").tag("label-episodes").tooltip("Watch episodes and mark keep or drop; Learn names the rest"))
+            out.append(Button("Hand off", HAND_OFF, SUBTLE, icon="share").tag("hand-off").tooltip("The episodes to keep and drop, for LeRobot or your own loader"))
+            return out^
         if not self.knows_bags():
             return List[View]()
         return [Button("Hand off", HAND_OFF, SUBTLE, icon="share").tag("hand-off").tooltip("Copy the picked row's place in its bag for Foxglove or Rerun, or export the rows")]
 
     def hand_popover(self) -> View:
         """Hand off's popover: where the picked row is, a button for each line, and the rows' export."""
+        if self.knows_episodes():
+            var k = self.shown_card()
+            var labelled = (EpisodeColumns(self.tables.cards[k].sheet) if k >= 0 else EpisodeColumns(self.frame)).label >= 0
+            var items = List[View]()
+            items.append(Text("Episodes to keep and drop", HEADLINE))
+            items.append(Text("The rows on screen with a " + VERDICT + "." if labelled else ("Every row of this answer is a drop." if k >= 0 else "Nothing is marked yet: Label and learn, or ask a question and hand off its answer."), CAPTION).max_width(300))
+            items.append(Button("Copy LeRobot command", COPY_LEROBOT, SUBTLE, icon="copy").tag("copy-lerobot").tooltip("lerobot-edit-dataset: a new dataset without the dropped episodes, beside this one"))
+            items.append(Button("Export keep / drop list", EXPORT_EPISODES, SUBTLE, icon="download").tag("export-episodes").tooltip("episode_index and label as Parquet and CSV, in your documents"))
+            return Popover("hand-off", "Hand off", VStack(items^, spacing=6).align(START).width(320), on_close=HAND_OFF)
         var at = self.row_in_bag()
         var items = List[View]()
         if at:
@@ -5220,6 +5558,9 @@ struct Main(App):
             self.message = String(e)
             return
         self.seen_edits = self.frame.edits()
+        if self.is_dataset():
+            episode_formats(self.frame)
+            self.unread = self.fleet_unread.copy()  # (still what the dataset holds and this table doesn't)
         self.grid = DataGrid()
         self.grid.prepare(self.frame, self.font, self.pal)
         for c in range(self.frame.stored()):
@@ -5305,6 +5646,7 @@ struct Main(App):
             ij.cancel()
             _ = ij.wait()
         self.pending_slice = None
+        self.stop_watching()
         self.held = List[Tuple[Int, SheetObject]]()
         if self.col_job:
             self.col_job.value().cancel()
@@ -5386,6 +5728,7 @@ struct Main(App):
             self.poll_fleet()
         if self.rows_job:
             self.poll_rows()
+        self.take_watched()
         if self.pub.poll():
             self.take_link()
             self.version += 1
@@ -5722,8 +6065,15 @@ struct Main(App):
         if m == COPY_FOXGLOVE or m == COPY_RERUN or m == COPY_BAG_PATH or m == EXPORT_ROWS:
             self.hand_off(m)
             return
+        if m == LABEL_EPISODES:
+            self.label_episodes()
+            self.version += 1
+            return
+        if m == COPY_LEROBOT or m == EXPORT_EPISODES:
+            self.episodes_off(m)
+            return
         if m == HAND_OFF:
-            self.hand_open = not self.hand_open and self.knows_bags()
+            self.hand_open = not self.hand_open and (self.knows_bags() or self.knows_episodes())
             self.version += 1
             return
         if m == NOT_READ:
@@ -5904,7 +6254,7 @@ struct Main(App):
                     self.write_plan(self.tables.acted)
             elif self.tables.selected >= 0:  # (a row picked, by hand or set by an agent: followed through the links)
                 self.follow_row(self.tables.selected)
-            if self.tables.menu_asked >= 0 and self.tables.menu_asked == self.shown_card() and self.row_in_bag():  # (a right click on a row that knows its bag)
+            if self.tables.menu_asked >= 0 and self.tables.menu_asked == self.shown_card() and (self.row_in_bag() or self.knows_episodes()):  # (a right click on a row that knows its bag)
                 self.row_menu = self.tables.grid_tag(self.tables.menu_asked)
                 self.row_menu_x = self.tables.menu_x
                 self.row_menu_y = self.tables.menu_y
@@ -6059,7 +6409,7 @@ struct Main(App):
             if self.trace and action == GRID_SELECTED:
                 print("CELL: row " + String(self.grid.cur_row + 1) + " column " + String(self.grid.cur_col), flush=True)
             if action == GRID_SELECTED or action == GRID_EDIT or action == GRID_READ_ONLY or action == GRID_COLUMN:
-                var moved = self.grid.cur_row != self.followed_row
+                var moved = self.grid.cur_row != self.followed_row or self.picked_video()
                 self.select_cell(self.grid.cur_row, self.grid.cur_col)
                 if (moved or self.links.changed != self.followed_links) and action == GRID_SELECTED and len(self.links.for_card(self.name)) > 0:  # (the sheet's row, followed through its links)
                     self.followed_row = self.grid.cur_row
@@ -7028,7 +7378,7 @@ struct Main(App):
             side.append(FilePicker("Robot search…", ROBOT_PICK, style=SUBTLE, icon="search", accept=".parquet").fill().align(START).tag("robot-search")
                         .tooltip("A pool of robot episodes (an omxcore moments index): tap a clip, get every episode like it"))
             side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
-                        .tooltip("A folder of ROS 2 bags (MCAP or sqlite3): one row per run, every topic joined on time, the cameras as videos"))
+                        .tooltip("A folder of ROS 2 bags (one row per run, every topic joined on time, the cameras as videos), or a LeRobot dataset (one row per episode)"))
         side.append(FilePicker("Table", PICK_TABLE, style=SUBTLE, icon="table", accept=".csv,.tsv,.txt,.parquet").fill().align(START).tooltip("A CSV or Parquet file as a table card on a new sheet (read in the background)").tag("insert-table"))
         if not self.public:  # (the public copy shows only what a visitor can use there, goal 62)
             side.append(HStack(Icon("database", 16), Text("Connect a database", CAPTION), Spacer(), Text("soon", CAPTION).tone(TONE_ACCENT), spacing=10).fill().align(CENTER).padding(6, 12).tag("soon").tooltip("With MX frame, next"))
@@ -7228,7 +7578,7 @@ struct Main(App):
     def island_views(self) -> List[View]:
         """The status island at the bar's far end: the document, the GPU and what's happening, in one place (D-255)."""
         var t = now_ns()
-        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or Bool(self.opening_doc) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or Bool(self.rows_job) or self.pub.busy() or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
+        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or Bool(self.opening_doc) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or Bool(self.rows_job) or Bool(self.watching) or self.pub.busy() or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
         var says = self.island.now.lead + (" · " + self.island.now.text if self.island.now.text != "" else String(""))
         var island: List[View] = [IslandView(ISLAND_CANVAS, self.island_v, ISLAND_TAP, ISLAND_FRAME if moving else NO_MSG).tooltip(says)]  # (the document, the GPU and what's happening, in one place: D-255)
         if self.starter.has_tour() and self.story.phase == STORY_READY and self.win_w >= 900:  # (always in sight: the way back to the story)
@@ -7337,7 +7687,7 @@ struct Main(App):
             out.append(self.story_stop())
         if self.unread_open and self.screen == SHEET:
             out.append(self.unread_dialog())
-        if self.hand_open and self.knows_bags():
+        if self.hand_open and (self.knows_bags() or self.knows_episodes()):
             out.append(self.hand_popover())
         if self.addm.open:  # (Add a model: paste, the line before any download, progress, the answer, run on all)
             out.append(Dialog("Add a model", VStack(self.addm.view(find_plugins(), self.frame.rows(), 0), spacing=12).fill().align(START),
@@ -7461,7 +7811,7 @@ struct Main(App):
             ribbon_tool("Video", "video", INSERT_VIDEO, "Insert a linked video"),
         ]
         if not self.away():
-            files.insert(2, ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags as a fleet", tag="open-bags-tool"))
+            files.insert(2, ribbon_picker("Bags", "route", FLEET_PICK, "folder", "Open a folder of ROS 2 bags, or a LeRobot dataset, as a fleet", tag="open-bags-tool"))
         if not self.public:
             files.append(ribbon_picker("Docs", "file", PICK_DOCS, "folder,.pdf", "Insert a folder of PDFs (OCR)", tag="insert-documents"))
         var explore: List[RibbonTool] = [
@@ -8127,7 +8477,7 @@ struct Main(App):
         if len(self.marked) > 0:
             chip.append(Button("★ " + String(len(self.marked)) + " marked · Next →", NEXT_MARKED, SUBTLE).tag("next-marked"))
         if self.unread_words() != "":
-            chip.append(Button(self.unread_words(), NOT_READ, SUBTLE, icon="triangle-alert").tag("not-read").tooltip("What these bags hold that isn't in the tables, and why"))
+            chip.append(Button(self.unread_words(), NOT_READ, SUBTLE, icon="triangle-alert").tag("not-read").tooltip("What this holds that isn't in the tables, and why"))
         if self.has_sidecar_content() and self.dest == DEST_DATA:
             var sc_label = "Sidecar: Right" if self.sidecar.dock == DOCK_RIGHT else ("Sidecar: Bottom" if self.sidecar.dock == DOCK_BOTTOM else "Show Sidecar")
             chip.append(Button(sc_label, SIDECAR_TOGGLE, SUBTLE).tag("sidecar-chip"))
