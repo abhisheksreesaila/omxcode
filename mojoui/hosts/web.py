@@ -3175,6 +3175,7 @@ def make_app(module_dir):
         bag_watch = bagwatch.from_environment(data_dir, share_state_dir, module_dir)  # (OMX_WATCH: folders of bags that become fleets)
         if bag_watch is not None:
             bag_watch.start()
+            app.state.on_stop = bag_watch.stop
             print("mojoui web: watching " + ", ".join(w.rel for w in bag_watch.watches.values()) + f" for ROS 2 bags; fleets in {bag_watch.root}", flush=True)
 
     app.add_middleware(SecurityHeaders)
@@ -4381,6 +4382,8 @@ def make_app(module_dir):
 
     def close_all():
         """The server is stopping: every live session's App.closing (a pending save), then its handle goes."""
+        if bag_watch is not None:
+            bag_watch.stop()
         if share_worker is not None:
             share_worker.stop()
         with sessions_lock:
@@ -5892,6 +5895,19 @@ if __name__ == "__main__":
     print(f"mojoui web: http://{host}:{port}/", flush=True)
     # timeout_graceful_shutdown: a page's /wait is held while the tab lives; a stop (Ctrl+C, a platform's redeploy)
     # waits at most 3 s for answers in flight instead of for every tab to close
-    uvicorn.run(make_app(module_dir), host=host, port=port, log_level="warning", timeout_graceful_shutdown=3, proxy_headers=False,
+    app = make_app(module_dir)
+
+    class Uvicorn(uvicorn.Server):
+        def handle_exit(self, sig, frame):  # (told to stop: the bag being read is let go now, not after the answers in flight)
+            getattr(app.state, "on_stop", lambda: None)()
+            super().handle_exit(sig, frame)
+
+    server = Uvicorn(uvicorn.Config(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3, proxy_headers=False,
                 limit_concurrency=2048 if PUBLIC else None, timeout_keep_alive=20 if PUBLIC else 75,
-                http=deadline_protocol() if PUBLIC else "auto")  # (round 5: idle and slow connections are dropped, not counted)
+                http=deadline_protocol() if PUBLIC else "auto"))  # (round 5: idle and slow connections are dropped, not counted)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:  # (as uvicorn.run: it couldn't start)
+        raise SystemExit(3)

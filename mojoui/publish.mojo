@@ -99,6 +99,7 @@ struct Published(Copyable, Movable):
     """What the server said to a check or a publish."""
     var error: String  # "": it worked
     var matched: List[String]  # files the investigation points at that are in the server's data folder
+    var folders: List[String]  # those of `matched` that are folders: the link gives all that's in them
     var missing: List[String]
     var warning: String
     var link: String  # publish: the share link
@@ -108,6 +109,7 @@ struct Published(Copyable, Movable):
     def __init__(out self, error: String = ""):
         self.error = error
         self.matched = List[String]()
+        self.folders = List[String]()
         self.missing = List[String]()
         self.warning = ""
         self.link = ""
@@ -206,7 +208,7 @@ struct PublishJob(JobBody):
             else:
                 var j = _ask(self.server, "/api/publish/check", key, _refs(self.path), "application/json")
                 out.matched = _names(j, "matched_refs")
-                out.matched.extend(_names(j, "matched_dirs"))
+                out.folders = _names(j, "matched_dirs")  # (they are in matched_refs too)
                 out.missing = _names(j, "missing_refs")
                 out.warning = j.text(j.get(0, "warning"))
                 if self.typed != "":  # (right: kept for next time)
@@ -230,6 +232,9 @@ struct PublishPanel(Movable):
     var answer: Published
     var copied: String  # a link for the app to put on the clipboard (it takes it and empties this)
     var publishing: Bool
+    var opened: Int  # how many times the dialog opened: an answer to an earlier one says nothing about this file
+    var asked_for: Int  # which of them the running job is from
+    var asked_title: String
     var asked: String  # the address the running job talks to
     var plain: String  # the address the person agreed to send the key to over http ("": none)
     var edited: Bool  # the address or the key changed while it ran: its check says nothing about what is typed now
@@ -246,6 +251,9 @@ struct PublishPanel(Movable):
         self.answer = Published()
         self.copied = ""
         self.publishing = False
+        self.opened = 0
+        self.asked_for = 0
+        self.asked_title = ""
         self.asked = ""
         self.plain = ""
         self.edited = False
@@ -253,6 +261,7 @@ struct PublishPanel(Movable):
 
     def begin(mut self, path: String, title: String):
         self.open = True
+        self.opened += 1
         self.path = path
         self.title = title
         self.checked = ""
@@ -288,6 +297,8 @@ struct PublishPanel(Movable):
                     self.checked = ""
                 self.server = to
                 self.asked = to
+                self.asked_for = self.opened
+                self.asked_title = self.title
                 self.edited = False
                 self.job = start_ui_job(PublishJob(to, self.key, self.path, self.title, self.publishing, self.plain == to))
             except err:
@@ -310,6 +321,8 @@ struct PublishPanel(Movable):
             got = job.result()
         except e:
             got = Published(String(e))
+        if self.asked_for != self.opened and got.link == "":  # (about the file the dialog was open for before)
+            return True
         if got.link != "":
             self.open = True
             self.key = ""
@@ -332,7 +345,7 @@ struct PublishPanel(Movable):
         var parts = List[View]()
         var close = self.base + _CLOSE
         if a.link != "":
-            parts.append(Text("Anyone with this link can explore it. It's on your clipboard.", CAPTION))
+            parts.append(Text("Anyone with this link can explore " + self.asked_title + ". It's on your clipboard.", CAPTION))
             parts.append(Text(a.link).tone(TONE_STRONG).max_width(480).tag("publish-link"))
             parts.append(HStack(Spacer(), Button("Copy link", self.base + _COPY, icon="copy"), Button("Done", close, PROMINENT), spacing=10).fill().align(CENTER))
             return Dialog("Published", VStack(parts^, spacing=12).align(START).fill(), on_close=close, width=540).tag("person-only-publish-dialog")
@@ -353,6 +366,9 @@ struct PublishPanel(Movable):
                 parts.append(Text("Missing: " + a.missing[k], CAPTION).tone(TONE_WARN).max_width(480))
             if len(a.missing) > 6:
                 parts.append(Text("and " + String(len(a.missing) - 6) + " more", CAPTION).tone(TONE_WARN))
+            if len(a.folders) > 0:
+                parts.append(Text("Anyone with the link can read everything in " + ("this folder: " if len(a.folders) == 1 else "these folders: ") + ", ".join(a.folders), CAPTION)
+                             .tone(TONE_WARN).max_width(480).tag("publish-folders"))
             if a.warning != "":
                 parts.append(Text(a.warning, CAPTION).max_width(480))
             if a.note != "":

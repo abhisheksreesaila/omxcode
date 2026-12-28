@@ -156,3 +156,4 @@ One line per rule that prevents a mistake that happened.
 - A GTK check's picture (MOJOUI_SHOT, `shot:`) leaves out dialogs and popovers on the test display, where they are windows of their own: grab the display (tests/test_publish.py) (S1, 2026-12-28).
 - A process that opens files someone else can write takes limits before it starts (memory, time, file size, only its own folder: `mojoui/hosts/bagjail.py`), and its test feeds it the file nobody records: a week in 500 bytes, a pipe, a 200 GB sparse file, a name of 140,000 characters (security audit, 2026-12-28).
 - A function that opens a path by its type never opens one that can name another path (a story, a playlist, a manifest) unless the host chose it: it can name itself (audit H2, 2026-12-28).
+- A child process ended by a signal its parent did not send is not a failed input: before writing a permanent "failed", ask who ended it, and test a stop in the middle of the work (Neon on S2, 2026-12-28).

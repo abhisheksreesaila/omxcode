@@ -70,6 +70,17 @@ def main() raises:
         sleep(0.01)
     assert_true(p.checked == "http://127.0.0.1:1" and p.answer.error != "", "a failed publish keeps its check, to try again")
     _ = p.view()
+    # a check still running when the dialog is closed and opened for another file: its answer says nothing about that one
+    p.begin(omx, "one")
+    _ = p.event(Event(100, "127.0.0.1:1", 0))
+    _ = p.event(Event(102, "", 0))
+    assert_true(p.busy(), "asking about one")
+    _ = p.event(Event(105, "", 0))
+    p.begin(omx, "two")
+    while not p.poll():
+        sleep(0.01)
+    assert_true(p.checked == "" and p.answer.error == "", "the first file's answer is the second's: " + p.answer.error)
+    _ = p.event(Event(101, "a-key", 0))
     # over plain http: a public address is refused, a private one asks first (nothing is sent before: test_publish_plain.py counts)
     p.begin(omx, "one")
     _ = p.event(Event(100, "http://8.8.8.8", 0))
@@ -94,6 +105,25 @@ def main() raises:
         while not p.poll():
             sleep(0.01)
         assert_equal(p.checked, near, "checked once the person agreed: " + p.answer.error)
+        assert_equal(len(p.answer.matched), 2, "a folder counts once")
+        assert_equal(p.answer.folders[0], "clips")
+        var said = String("")
+        for n in p.view().nodes:
+            said += n.text + "\n"
+        assert_true(said.find("every file it points at (2)") > 0 and said.find("can read everything in this folder: clips") > 0, said)
+        # (Check, Cancel, the dialog open for another file: a good answer to the first lets nothing be published for the second)
+        _ = p.event(Event(102, "", 0))
+        assert_true(p.busy(), "asking again")
+        p.begin(omx, "two")
+        while not p.poll():
+            sleep(0.01)
+        assert_equal(p.checked, "", "the first file's check is the second's")
+        _ = p.event(Event(102, "", 0))  # (asks about the network again; agreed; checked)
+        while not p.poll():
+            sleep(0.01)
+        _ = p.event(Event(106, "", 0))
+        while not p.poll():
+            sleep(0.01)
         _ = p.event(Event(103, "", 0))
         while not p.poll():
             sleep(0.01)

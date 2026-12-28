@@ -21,7 +21,7 @@ class Server(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         got.append((self.path, self.headers["Content-Type"], body))
-        answer = {"ok": True, "matched_refs": [], "missing_refs": []} if self.path.endswith("/check") else {"url": "/s/../api/shares"}
+        answer = {"ok": True, "matched_refs": ["runs.csv", "clips"], "matched_dirs": ["clips"], "missing_refs": []} if self.path.endswith("/check") else {"url": "/s/../api/shares"}
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(answer).encode())
@@ -46,8 +46,8 @@ for line in p.stdout:
         asked = True
         assert got == [], f"sent before the person agreed: {got}"
 assert p.wait(60) == 0 and asked
-assert [g[0].split("?")[0] for g in got] == ["/api/publish/check", "/api/publish"], [g[0] for g in got]
+assert [g[0].split("?")[0] for g in got] == ["/api/publish/check"] * 3 + ["/api/publish"], [g[0] for g in got]
 assert got[0][1] == "application/json" and json.loads(got[0][2]) == {"refs": ["runs.csv", "clips/a b.mp4"]}, got[0]
-assert got[1][2].startswith(b"PAR1")
+assert got[3][2].startswith(b"PAR1")
 shutil.rmtree(omx.parent)
 print("publish-plain: ok")

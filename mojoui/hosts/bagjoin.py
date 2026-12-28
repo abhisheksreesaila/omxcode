@@ -11,6 +11,7 @@ from pathlib import Path
 
 TABLES = ("runs.csv", "moments.csv", "stops.csv", "skipped.csv")
 PLACES = ("bag_dir", "bag_file")  # their columns holding a path
+LAST = ("t_ns", "bag_file")  # moments.csv ends with these, after every topic's columns (mojoui.fleet)
 MAX_COLUMNS = 4096  # of one table, all the bags' topics together
 FIELD_MAX = 4 << 20  # characters in one cell
 
@@ -42,6 +43,8 @@ def join_tables(parts, out, data):
     root = data.rstrip("/") + "/"
     for table in TABLES if not bad else ():
         columns = dict.fromkeys(c for k in range(len(parts)) for c in heads[k, table])
+        if table == "moments.csv":  # (a later bag's own topics go before them too, as in a folder read whole)
+            columns = [c for c in columns if c not in LAST] + [c for c in LAST if c in columns]
         with open(out / table, "w", newline="", encoding="utf-8") as g:
             w = csv.DictWriter(g, list(columns), restval="", lineterminator="\n")
             w.writeheader()

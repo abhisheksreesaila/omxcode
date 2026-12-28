@@ -2,7 +2,7 @@
 of NavWareSet (CC BY 4.0, ~/.cache/omxcode/bags, scripts/fetch_bags.py) and a real server, its data folder read-only.
 
     scripts/build.sh omxplorer web && scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
-    pixi run python tests/test_bagwatch.py [inside|links|joined|sqlite|server]     (none: all; each is on its own, so they can run side by side)
+    pixi run python tests/test_bagwatch.py [inside|links|joined|sqlite|copying|stopped|server]     (none: all; each is on its own, so they can run side by side)
 """
 import csv
 import json
@@ -106,6 +106,7 @@ def test_joined_like_one_read(td):
     folder = td / "bags"
     for name, b in bags.items():
         shutil.copytree(b, folder / name)
+    subprocess.run([ROOT / ".pixi/envs/bagcheck/bin/python", "-I", ROOT / "tests/attack_bag.py", "good", folder / "tiny.mcap"], check=True)  # (a topic of its own)
     whole = td / "whole"
     subprocess.run([READER, "whole", folder, whole], check=True, env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
     w = bagwatch.BagWatcher(td, td.parent / (td.name + "-state"), ["bags"], READER, 0.0)
@@ -113,6 +114,7 @@ def test_joined_like_one_read(td):
     fleet = w.watches["bags"].current()
     for t in bagwatch.TABLES:
         want = [{k: v.removeprefix(str(td) + "/") if k in ("bag_dir", "bag_file") else v for k, v in r.items()} for r in rows(whole / t)]
+        assert (fleet / t).open().readline() == (whole / t).open().readline(), f"{t}: its columns in another order"
         assert rows(fleet / t) == want and want, t  # (the server's tables name each file under the data folder, never the server's path)
     assert json.loads((fleet / "story.json").read_text()) == json.loads((whole / "story.json").read_text().replace(str(folder), "bags"))
     shutil.rmtree(w.root.parent)
@@ -151,7 +153,94 @@ def test_sqlite_bags(td):
     assert set(before) == {"bags", "bags/wal_1", "bags/wal_1/wal_1_0.db3", "bags/open_1", "bags/open_1/open_1_0.db3",
                            "bags/open_1/open_1_0.db3-wal", "bags/open_1/open_1_0.db3-shm"}
     assert {k: v for k, v in tree(data).items() if "wal_1" in k} == {k: v for k, v in before.items() if "wal_1" in k}
+    # an empty -wal (rosbag2 leaves one), in a run and beside a loose file: read, in a folder that can be written, and nothing made there
+    data = td / "empty"
+    for f in ("run_1/run_1_0.db3", "loose.db3", "open.db3"):
+        (data / "bags" / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(td / "data/bags/wal_1/wal_1_0.db3", data / "bags" / f)
+        (data / "bags" / f"{f}-wal").write_bytes(b"x" * 64 if f == "open.db3" else b"")
+    os.mkfifo(data / "bags/pipe.db3-wal")
+    shutil.copy(data / "bags/loose.db3", data / "bags/pipe.db3")
+    before = tree(data)
+    w = bagwatch.BagWatcher(data, td / "state2", ["bags"], READER, 0.0)
+    w.watches["bags"].look()
+    by = {b["bag"]: b for b in w.watches["bags"].report()["bags"]}
+    assert all(by[b]["status"] == "ok" and by[b]["messages_read"] == 20 for b in ("run_1", "loose.db3")), by
+    assert by["open.db3"]["status"] == "failed" and "wasn't closed" in by["open.db3"]["error"], by["open.db3"]
+    assert by["pipe.db3"]["status"] == "failed" and "not a regular file" in by["pipe.db3"]["error"], by["pipe.db3"]
+    for b in ("bags/run_1", "bags/loose.db3"):  # (and the reader asked straight, without the jail that would stop it)
+        assert subprocess.run([READER, "read", data / "bags", data / b, td / ("o-" + b.replace("/", "-"))]).returncode == 0
+    assert tree(data) == before, sorted(set(tree(data)) ^ set(before))
     print("bagwatch-sqlite: ok")
+
+
+def test_still_copying(td):
+    """A bag that is changing again keeps its last read, and the report counts it as not read this time."""
+    data = td / "data"
+    for name in ("one", "two"):
+        shutil.copytree(make_bags()["jackal_25"], td / name)
+    shutil.copytree(td / "one", data / "bags/one")
+    w = bagwatch.BagWatcher(data, td / "state", ["bags"], READER, 0.0)
+    x = w.watches["bags"]
+    x.look()
+    w.stable_s = 0.5
+    shutil.copytree(td / "two", data / "bags/two")
+    x.scan()
+    time.sleep(0.6)
+    os.utime(next((data / "bags/one").iterdir()))
+    x.look()
+    r = x.report()
+    assert {b["bag"]: b["unchanged"] for b in r["bags"]} == {"one": True, "two": False} and r["bags_skipped_unchanged"] == 1, r
+    print("bagwatch-copying: ok")
+
+
+def children(pid):
+    """The bag reader's process under pid, or None."""
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit():
+            try:
+                if int((d / "stat").read_text().rsplit(")", 1)[1].split()[1]) == pid and (d / "comm").read_text().strip() == "fleet_ingest" and b"\0read\0" in (d / "cmdline").read_bytes():
+                    return int(d.name)
+            except (OSError, IndexError):
+                pass
+
+
+def test_stopped_while_reading(td):
+    """The server told to stop while a bag is read (SIGTERM to it; to it and all it started, as Ctrl+C and systemd do): that bag
+    isn't blamed, and is read when the server is back."""
+    data, state = td / "data", td / "state"
+    (data / "bags").mkdir(parents=True)
+    state.mkdir()
+    first = data / "bags/r0.mcap"
+    shutil.copy(SLICES / "navwareset_15.slice.mcap", first)
+    for k in range(1, 4):  # (180 MB each: long enough to be caught reading)
+        os.link(first, data / f"bags/r{k}.mcap")
+    for group in (False, True):
+        server = Server(data, state, stable="1")
+        try:
+            end, reader = time.monotonic() + 30, None
+            while reader is None and time.monotonic() < end:
+                reader = children(server.p.pid)
+            assert reader, "no reader was seen"
+            os.kill(reader, signal.SIGSTOP)  # (held, so the server is told to stop while it reads)
+            time.sleep(0.3)
+            (os.killpg if group else os.kill)(server.p.pid, signal.SIGTERM)
+            if group:
+                os.kill(reader, signal.SIGCONT)
+            server.p.wait(15)
+        finally:
+            if server.p.poll() is None:
+                server.stop(signal.SIGKILL)
+        assert not Path(f"/proc/{reader}").exists(), "the reader outlived the server"
+        kept = [json.loads(f.read_text()) for f in (state / "fleets/.bags/bags").glob("*/result.json")]
+        assert not [r for r in kept if r["status"] == "failed"], (group, kept)
+    server = Server(data, state, stable="1")
+    try:
+        until("the bags are read after all", lambda: server.fleet()["ok"] + server.fleet()["partial"] == 4)
+        assert server.fleet()["failed"] == 0
+    finally:
+        server.stop(signal.SIGKILL)
+    print("bagwatch-stopped: ok")
 
 
 class Server:
@@ -362,7 +451,7 @@ def browser(server, shots):
 if __name__ == "__main__":
     shots = WORK / "shots"
     shots.mkdir(parents=True, exist_ok=True)
-    tests = {"inside": test_watches_stay_inside, "links": test_links_are_refused, "joined": test_joined_like_one_read, "sqlite": test_sqlite_bags, "server": lambda td: test_on_the_server(td, shots)}
+    tests = {"inside": test_watches_stay_inside, "links": test_links_are_refused, "joined": test_joined_like_one_read, "sqlite": test_sqlite_bags, "copying": test_still_copying, "stopped": test_stopped_while_reading, "server": lambda td: test_on_the_server(td, shots)}
     for name in sys.argv[1:] or tests:
         with tempfile.TemporaryDirectory(dir=WORK) as td:
             tests[name](Path(td))

@@ -295,6 +295,10 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   **Limits left:** without Landlock (a Linux before 5.13, some containers) the reader can read the server's other files, and the server says so
   as it starts; UDP isn't blocked, only TCP (Linux 6.7 on); a bag with thousands of topics or a day of 10 Hz moments may hit the 2 GB a table;
   many bad bags still take their turn, up to 15 minutes each.
+- **Neon's review (12-28), fixed:** a stop while reading leaves the bag for next time (`tests/test_bagwatch.py stopped`: SIGTERM to the server, and to it and its
+  reader); nothing written beside a `.db3` with an empty `-wal`, loose ones looked at too (`sqlite`); a bag still being copied counts as unchanged
+  (`copying`); joined columns in `read_fleet`'s order (`joined`). D-12056, D-12057. **Kept:** two versions of a fleet, so a tab whose fleet is two versions
+  old and hasn't read a table yet has to open it again.
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
 - **Status:** `done` (not reviewed yet)
@@ -310,6 +314,8 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - **Found on the way:** an unset environment variable reached GTK as text without an end (`environment()`, tests/test_environment.mojo).
 - **Security audit, fixed (12-28):** M4, M5, L5: D-12053 to D-12055; `tests/test_publish_plain.py` (counted where it arrives: nothing before the
   yes, names only from Check), `tests/test_agent_person_only.py`, and in `tests/test_publish.py` an agent attached to the running GTK app.
+- **Neon's review, fixed (12-28):** no publish tool in omxplorer's own agent session either; a matched folder counts once and is named as what the link
+  gives away; an answer about a file the dialog was open for before is dropped (D-12058).
 - **Known limits:** http:// only on Linux (https needs Flare in the build), so a server on the public internet can't be published to from the
   Linux app: the dialog says to use scripts/omx-publish; never run on a Mac; the .omx carries the desktop's
   absolute paths to the server, as `scripts/omx-publish` always did; the link opens at row 1 with the Sidecar (the video) closed:

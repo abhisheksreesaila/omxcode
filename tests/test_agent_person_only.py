@@ -3,6 +3,7 @@ tagged, nothing in it, not a menu item; and the web host's agent link refuses th
 
     pixi run python tests/test_agent_person_only.py      # prints "agent_person_only: ok"
 """
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -13,6 +14,7 @@ import agent  # noqa: E402
 import web  # noqa: E402
 from test_agent_secret import node, serve  # noqa: E402
 
+MODULE = ROOT / "build/omxplorer/web"
 DIALOG, ITEM, MENU, MENUBAR = agent.DIALOG, agent.ITEM, agent.MENU, agent.MENUBAR
 
 
@@ -42,7 +44,28 @@ def main():
     assert 'Dialog "Publish to server" (only the person at the screen can use it)' in screen and "publish-check" not in screen, screen
     assert web.person_only(FakeHost.nodes) == {3, 4, 5, 6, 7}
     srv.shutdown()
+    if MODULE.joinpath("mojoui_app.so").exists():
+        in_the_app()
     print("agent_person_only: ok")
+
+
+def in_the_app():
+    """omxplorer in the agent's own session, a sheet open and the dialog on the screen (opened as a person's click would)."""
+    os.environ.update(OMX_CONFIG=tempfile.mkdtemp(), OMX_DOCUMENTS=tempfile.mkdtemp(), OMX_STARTER="", CUDA_VISIBLE_DEVICES="")
+    os.environ.pop("MOJOUI_PY_HOSTED", None)  # (importing web.py set it: a hosted app has no Publish at all)
+    app = agent.Host(MODULE)
+    for step in ("new-blank-sheet", "file-new-blank-sheet", "blank-sheet", "create"):
+        if app.action(step):
+            app.call(step, {})
+    assert app.action("file-save"), [a.name for a in app.actions]
+    item = next(i for i, n in enumerate(app.nodes) if n["text"].startswith("Publish to server"))
+    app.mod.event(app.handle, item, 0, "", 0)
+    app.reload()
+    assert any(n["kind"] == DIALOG and n["text"] == "Publish to server" for n in app.nodes), "the dialog isn't on the screen"
+    assert {"publish-server", "publish-key", "publish-check"} <= {n["name"] for n in app.nodes}
+    names = [t["name"] for t in app.tools()]
+    assert not [n for n in names if "publish" in n or n == "close-dialog"], names
+    print("agent_person_only: omxplorer's own dialog: ok |", len(names), "tools, none of them publish's")
 
 
 main()

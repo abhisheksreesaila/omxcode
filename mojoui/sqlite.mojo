@@ -30,7 +30,7 @@
 # copy, no statement) and it isn't inside a transaction (its file's writer lock): one in use is never closed (D-6018).
 
 from std.ffi import external_call, c_int, c_char
-from std.os.path import exists
+from std.os.path import exists, getsize
 from std.sys import CompilationTarget
 from std.memory import Pointer, ArcPointer
 from std.memory.alloc import alloc, Layout, unsafe_alloc
@@ -322,14 +322,14 @@ struct Database(Copyable, Movable):
     def __init__(out self, path: String, busy_ms: Int = 5000, read_only: Bool = False, finished: Bool = False) raises:
         """read_only: a file someone else made (a ROS 2 bag): opened read-only, never created, its schema untrusted, no
         writes (query_only). finished (with read_only): nobody writes to the file any more, so SQLite makes nothing beside
-        it: a file left in WAL mode opens in a folder that can't be written (SQLite's immutable=1). With a -wal file still
-        beside it the option is ignored, or that file's rows would be missing."""
+        it: a file left in WAL mode opens in a folder that can't be written (SQLite's immutable=1). With a -wal file
+        that holds anything beside it the option is ignored, or that file's rows would be missing."""
         self.lib = _Lib.load()
         self.path = path
         self.db = 0
         var p = path
         var out = List[Int](length=1, fill=0)
-        var uri = read_only and finished and not exists(path + "-wal")
+        var uri = read_only and finished and (not exists(path + "-wal") or getsize(path + "-wal") == 0)
         if uri:
             p = "file:" + path.replace("%", "%25").replace("?", "%3f").replace("#", "%23") + "?immutable=1"
         var f = _fn[def(Int, Int, c_int, Int) thin abi("C") -> c_int](self.lib.open_v2)
