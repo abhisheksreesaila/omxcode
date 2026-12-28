@@ -26,7 +26,7 @@ from std.math import sqrt, isnan
 from std.os import listdir, makedirs
 from std.os.path import isdir, exists
 from omxcore import Table, SharedTable, JobCtl, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
-from mojoui.bag import Bag, BagTable, BAG_INT, BAG_FLOAT, BAG_TEXT
+from mojoui.bag import Bag, BagTable, inside_folder, BAG_INT, BAG_FLOAT, BAG_TEXT
 from mojoui.sheet import Sheet
 from mojoui import libc
 from mojoui.json import json_string
@@ -208,15 +208,9 @@ def _is_bag(path: String) -> Bool:
 
 
 def _absolute(path: String) -> String:
-    """path from the root (links kept as they're spelled), without a trailing slash."""
-    var p = String(path.rstrip("/"))
-    if p.startswith("/") or path.startswith("/"):
-        return p
-    while p.startswith("./"):
-        var rest = String(p[byte=2:])
-        p = rest^
-    var here = libc.realpath(".")
-    return here if p == "" or p == "." else here + "/" + p
+    """path from the root, without links, "." or ".." (as given when there's no such path: reading it says so)."""
+    var real = libc.realpath(path)
+    return real if real != "" else path
 
 
 def bag_folders(folder: String) -> List[String]:
@@ -313,7 +307,7 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     for k in range(len(bag.topics)):
         ref tp = bag.topics[k]
         run.messages += tp.count
-        if tp.is_camera() and not (tp.name in run.cameras):
+        if tp.is_camera() and tp.unread == "" and not (tp.name in run.cameras):
             run.cameras.append(tp.name)
         var why = tp.unread
         if why == "" and _is_joined(tp.type, tp.name):
@@ -435,7 +429,8 @@ def _put(mut t: Table, c: Int, v: Float64, places: Int) raises:
 
 def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     """Every bag in folder, read and joined (see the header). A bag that doesn't read is skipped and said in problems."""
-    var paths = bag_folders(_absolute(folder))
+    var root = _absolute(folder)
+    var paths = bag_folders(root)
     if len(paths) == 0:
         raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)")
     var f = Fleet(String(folder.rstrip("/")))
@@ -443,9 +438,11 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     var data = List[_RunData]()
     for p in paths:
         try:
+            if p != root and not isdir(p) and not inside_folder(p, root):  # (a loose file: a folder's own are bag_splits')
+                raise Error("a link to a file outside the folder: not read")
             data.append(_read_run(p, f.problems))
         except e:
-            f.problems.append(p + ": " + String(e))
+            f.problems.append(String(e) if p in String(e) else p + ": " + String(e))
         ctl.advance(1)
     if len(data) == 0:
         raise Error("no bag in " + folder + " could be read: " + "; ".join(f.problems))

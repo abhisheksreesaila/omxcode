@@ -3,16 +3,23 @@
     .pixi/envs/bagcheck/bin/python -I tests/split_bags.py [BAGS] [OUT]     (build/bags, build/bags-split)
 
 From NavWareSet scene 15 (CC BY 4.0, scripts/fetch_bags.py), every message byte for byte, the same files every run:
-  whole/nav15       the unsplit file (a link)
+  whole/nav15       the unsplit file
   split/nav15       cut by time into 4 files (zstd, lz4 and stored chunks), then an empty one, as a recorder leaves; each
                     file numbers its channels its own way; metadata.yaml lists them
   bare/nav15        the small topics in 12 files and no metadata.yaml: nav15_2 must read before nav15_10
   renamed/a         listed out of name order in metadata.yaml (z.mcap, then b.mcap), and a stray file it doesn't list
-  odd/odd           made up: a topic each in XCDR2, with a wstring, in an unknown encoding, with a message cut short, and
+  odd/odd           made up: a topic each in XCDR2, with a wstring, in an unknown encoding, with a message cut short, a camera in protobuf, and
                     one good one on two channels
+  db3/nav15         navwareset_15_sqlite (scripts/fetch_bags.py) cut by time into 3 .db3 files, with a metadata.yaml
+                    rosbags' own Reader takes
+  bad/<case>/b      bags that must fail and say which file: metadata.yaml entries that leave the folder (up, abs, sub), a
+                    link out of it (link, bare_link, meta_link), a listed file that isn't there (missing, stale), damaged
+                    splits (cut, chunk, db3); bad/loose holds a loose link out of the folder. outside/ is what they point at
 """
 import os
+import re
 import shutil
+import sqlite3
 import struct
 import sys
 from pathlib import Path
@@ -75,14 +82,78 @@ def odd(path):
         ws = w.register_channel("/wide", "cdr", wide, {})
         fb = w.register_channel("/blob", "flatbuffer", blob, {})
         sh = w.register_channel("/short", "cdr", string, {})
+        cam = w.register_channel("/cam", "protobuf", w.register_schema("sensor_msgs/msg/CompressedImage", "protobuf", b"\x01"), {})
         t = 1_700_000_000_123_456_789
         for i in range(4):
             w.add_message(a if i % 2 == 0 else b, t + i, good(b"m%d" % i), t + i, i)
             w.add_message(x, t + i, b"\x00\x07" + good(b"two")[2:], t + i, i)
             w.add_message(ws, t + i, b"\x00\x01\x00\x00" + bytes(8), t + i, i)
             w.add_message(fb, t + i, b"\x01\x02", t + i, i)
+            w.add_message(cam, t + i, b"\x01", t + i, i)
             w.add_message(sh, t + i, good(b"ok") if i < 3 else good(b"cut")[:-2], t + i, i)
         w.finish()
+
+
+def db3(src, out):
+    """src's one .db3 as 3 files by time, its metadata.yaml listing them."""
+    whole = next(src.glob("*.db3"))
+    out.mkdir(parents=True)
+    with sqlite3.connect(whole) as c:
+        a, b = c.execute("SELECT min(timestamp), max(timestamp) FROM messages").fetchone()
+    step = (b - a) // 3 + 1
+    names, files = [], []
+    for i in range(3):
+        names.append(f"nav15_{i}.db3")
+        shutil.copyfile(whole, out / names[-1])
+        c = sqlite3.connect(out / names[-1])
+        c.execute("DELETE FROM messages WHERE timestamp < ? OR timestamp >= ?", (a + i * step, a + (i + 1) * step))
+        c.commit()
+        n, t0, t1 = c.execute("SELECT count(*), min(timestamp), max(timestamp) FROM messages").fetchone()
+        c.execute("VACUUM")
+        c.close()
+        files.append((names[-1], n, t0, t1))
+    text = (src / "metadata.yaml").read_text()
+    text = re.sub(r"(relative_file_paths:\n)(\s*)- .*\n", lambda m: m[1] + "".join(f"{m[2]}- {n}\n" for n in names), text)
+    (out / "metadata.yaml").write_text(text)
+
+
+def bad(out, good, more):
+    """The bags that must not read; good, more: two small splits."""
+    outside = out / "outside"
+    outside.mkdir()
+    shutil.copyfile(good, outside / "secret_0.mcap")
+    metadata(outside, ["b_0.mcap"])
+
+    def bag(case, listed, *files):
+        d = out / "bad" / case / "b"
+        d.mkdir(parents=True)
+        for name, src in files:
+            shutil.copyfile(src, d / name)
+        if listed:
+            metadata(d, listed)
+        return d
+
+    secret = (outside / "secret_0.mcap").resolve()
+    bag("up", ["b_0.mcap", "../../../outside/secret_0.mcap"], ("b_0.mcap", good))
+    bag("abs", [str(secret)], ("secret_0.mcap", good))
+    bag("sub", ["b/b_0.mcap"], ("b_0.mcap", good))
+    os.symlink(secret, bag("link", ["b_0.mcap", "b_1.mcap"], ("b_0.mcap", good)) / "b_1.mcap")
+    os.symlink(secret, bag("bare_link", [], ("b_0.mcap", good)) / "b_1.mcap")
+    os.symlink((outside / "metadata.yaml").resolve(), bag("meta_link", [], ("b_0.mcap", good)) / "metadata.yaml")
+    bag("missing", ["b_0.mcap", "b_1.mcap"], ("b_0.mcap", good))
+    bag("stale", ["old_0.mcap"], ("stray.mcap", good))
+    d = bag("cut", ["b_0.mcap", "b_1.mcap"], ("b_0.mcap", good), ("b_1.mcap", more))
+    data = (d / "b_1.mcap").read_bytes()
+    (d / "b_1.mcap").write_bytes(data[: len(data) // 2])
+    d = bag("chunk", ["b_0.mcap", "b_1.mcap"], ("b_0.mcap", good), ("b_1.mcap", more))
+    data = bytearray((d / "b_1.mcap").read_bytes())  # (its summary whole: it opens, and fails when its chunk is read)
+    data[len(data) // 4 : len(data) // 4 + 64] = b"\xff" * 64
+    (d / "b_1.mcap").write_bytes(data)
+    d = bag("db3", ["b_0.db3"])
+    (d / "b_0.db3").write_bytes(b"not a database, though its name says so. " * 40)
+    (out / "bad/loose").mkdir()
+    shutil.copyfile(good, out / "bad/loose/run.mcap")
+    os.symlink(secret, out / "bad/loose/escape.mcap")
 
 
 def main():
@@ -92,7 +163,9 @@ def main():
     for d in ("whole/nav15", "split/nav15", "bare/nav15", "renamed/a", "odd/odd"):
         shutil.rmtree(out / d, ignore_errors=True)
         (out / d).mkdir(parents=True)
-    os.symlink(src, out / "whole/nav15/nav15_0.mcap")
+    for d in ("db3", "bad", "outside"):
+        shutil.rmtree(out / d, ignore_errors=True)
+    shutil.copyfile(src, out / "whole/nav15/nav15_0.mcap")
     metadata(out / "whole/nav15", ["nav15_0.mcap"])
     with open(src, "rb") as f:
         rows = list(make_reader(f).iter_messages(log_time_order=False))
@@ -108,8 +181,10 @@ def main():
     write(out / "renamed/a/z.mcap", first, COMP[0])
     write(out / "renamed/a/b.mcap", last, COMP[0])
     write(out / "renamed/a/stray.mcap", last, COMP[0])
-    metadata(out / "renamed/a", ["'a/z.mcap'", "b.mcap"])
+    metadata(out / "renamed/a", ["'z.mcap'", "b.mcap"])
     odd(out / "odd/odd/odd_0.mcap")
+    db3(bags / "navwareset_15_sqlite", out / "db3/nav15")
+    bad(out, out / "renamed/a/z.mcap", out / "renamed/a/b.mcap")
     print(f"SPLIT_BAGS: {len(rows)} messages in 4 files + 1 empty, {len(small)} in 12, in {out}")
 
 
