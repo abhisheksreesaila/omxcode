@@ -5,6 +5,10 @@
 #   moments  every run at 10 Hz, every topic joined on time (each topic's last message at or before the moment):
 #            run, robot, time_s (the bag's clock), t (seconds into the run), speed, turn_rate, x, y, moved_m, person_m,
 #            then each topic's number fields as <topic>.<field> (empty where a run lacks that topic),
+#            (only while something is recorded: where nothing is for over GAP_S, 5 s, there are no moments from the last
+#            message to the next one, and a stop doesn't run across; a moment after a gap holds a topic's value from before
+#            it until that topic speaks again; "recorded" counts topics that aren't joined, a camera's too, by the file's
+#            own index: an .mcap written without message indexes says only each chunk's first and last time)
 #            then t_ns (the moment's exact time on the bag's log clock) and bag_file (the split file holding it, absolute)
 #   stops    one row per half-second a robot stood still (speed under 0.05 m/s): run, robot, t, stopped_for, moved_m,
 #            person_m, turn_rate, time_s — the rows a person labels to teach Learn (mojoui.learn) why robots stop,
@@ -32,7 +36,10 @@ from mojoui import libc
 from mojoui.json import json_string
 
 comptime HZ = 10  # moments a second
+comptime GAP_S = 5  # nothing recorded for longer: no moments there
 comptime STILL = 0.05  # m/s: under this a robot stands still
+comptime LONGEST_S = 24 * 3600  # one run's most: a bag claiming more is refused (a wrong clock, or a file made to fill the memory)
+comptime SKIPPED_SAID = 100  # topics named in a run's "skipped" (the skipped table has every one)
 comptime STOP_ROWS = 5  # a stop row: this many moments (half a second) standing still
 
 
@@ -83,8 +90,10 @@ struct Run(Copyable, Movable):
 
     def skipped_text(self) -> String:
         var out = String("")
-        for s in self.skipped:
-            out += ("; " if out != "" else "") + s.topic + " (" + s.reason + ")"
+        for k in range(min(len(self.skipped), SKIPPED_SAID)):
+            out += ("; " if out != "" else "") + self.skipped[k].topic + " (" + self.skipped[k].reason + ")"
+        if len(self.skipped) > SKIPPED_SAID:
+            out += "; and " + String(len(self.skipped) - SKIPPED_SAID) + " more"
         return out
 
 
@@ -286,6 +295,18 @@ def _asof(t: BagTable, c: Int, times: List[Int]) -> List[Float64]:
     return out^
 
 
+def _mark[T: Intable & ImplicitlyCopyable](mut recorded: List[Bool], times: List[T], start: Int, end: Int, step: Int):
+    for x in times:
+        var t = Int(x)
+        if start <= t <= end:
+            recorded[min((t - start + step - 1) // step, len(recorded) - 1)] = True
+
+
+def _after_gap(times: List[Int], j: Int) -> Bool:
+    """Moment j isn't the one right after j - 1: nothing was recorded between them."""
+    return j > 0 and times[j] - times[j - 1] > 1_000_000_000 // HZ
+
+
 def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     var whole = String(path.rstrip("/"))
     var base = String(whole[byte = whole.rfind("/") + 1 :])
@@ -295,6 +316,10 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     elif is_db3(base):
         name = String(base[byte = : base.byte_length() - 4])
     var bag = Bag.open(path)
+    var length = bag.end_ns - bag.start_ns  # (both 0 or more: Bag.open)
+    if length > LONGEST_S * 1_000_000_000:
+        var tenths = (length + 359_999_999_999) // 360_000_000_000  # (rounded up: never "24.0 hours, more than 24")
+        raise Error(path + " covers " + String(tenths // 10) + "." + String(tenths % 10) + " hours from its first message to its last, more than the 24 hours one run may (a message with a wrong time? else record it in parts)")
     var run = Run(name, path)
     run.start_ns = bag.start_ns
     run.end_ns = bag.end_ns
@@ -329,11 +354,24 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
         if tb.note == "":
             d.tables.append(tb^)
     var step = 1_000_000_000 // HZ
-    var t = bag.start_ns
-    while t <= bag.end_ns:
+    var recorded = List[Bool](length=length // step + 1, fill=False)  # the first moment at or after a message
+    _mark(recorded, bag.times(GAP_S * 1_000_000_000), bag.start_ns, bag.end_ns, step)
+    for i in range(len(d.tables)):
+        _mark(recorded, d.tables[i].ints[d.tables[i].slot[0]], bag.start_ns, bag.end_ns, step)
+    var gap_from = 0
+    var gap_to = 0
+    for k in range(len(recorded)):  # (counted, not added up: the last step can't run past what a time holds)
+        if not recorded[k]:
+            if gap_to < k:  # (the next one recorded)
+                gap_from = k - 1
+                gap_to = k
+                while gap_to < len(recorded) and not recorded[gap_to]:
+                    gap_to += 1
+            if gap_to - gap_from > GAP_S * HZ:
+                continue
+        var t = bag.start_ns + k * step
         d.times.append(t)
         d.files.append(bag.file_at(t))
-        t += step
     var n = len(d.times)
     # (the motion: Odometry, else a Twist command; the place: Odometry, else telemetry JSON, else an AMCL pose)
     var have_speed = False
@@ -397,6 +435,8 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     # (stops: stretches of standing still at least STOP_ROWS moments long)
     var still = 0
     for j in range(n):
+        if _after_gap(d.times, j):
+            still = 0
         if not isnan(d.speed[j]) and d.speed[j] < STILL:
             still += 1
             if still == STOP_ROWS:
@@ -433,6 +473,16 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     var paths = bag_folders(root)
     if len(paths) == 0:
         raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)")
+    var f = read_bags(folder, paths, ctl)
+    if len(f.runs) == 0:
+        raise Error("no bag in " + folder + " could be read: " + "; ".join(f.problems))
+    return f^
+
+
+def read_bags(folder: String, paths: List[String], ctl: JobCtl = JobCtl()) raises -> Fleet:
+    """These bags of folder as a fleet (the server's watch reads one at a time: hosts/fleet_ingest_main.mojo). None
+    readable: a fleet of no runs, the reasons in problems."""
+    var root = _absolute(folder)
     var f = Fleet(String(folder.rstrip("/")))
     ctl.add_total(len(paths))
     var data = List[_RunData]()
@@ -444,8 +494,6 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
         except e:
             f.problems.append(String(e) if p in String(e) else p + ": " + String(e))
         ctl.advance(1)
-    if len(data) == 0:
-        raise Error("no bag in " + folder + " could be read: " + "; ".join(f.problems))
     # (the union of the runs' topic fields, in first-seen order)
     var names = List[String]()
     for di in range(len(data)):
@@ -550,6 +598,8 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
             where.append(found)
         var still = 0
         for j in range(n):
+            if _after_gap(d.times, j):
+                still = 0
             mt.append_text(m_run, d.run.name)
             mt.append_text(m_robot, d.run.robot)
             mt.append(m_time, _dec(Float64(d.times[j]) / 1e9, 3))

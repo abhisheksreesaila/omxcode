@@ -363,6 +363,50 @@ struct View(Copyable, Movable):
         self.nodes[0].justify_items = how
         return self^
 
+    def person_only(self, node: Int) -> Bool:
+        """node is, or is inside, a view tagged person-only-…: a yes only a person gives. An agent gets no tool for it
+        (hosts/agent.py), and a host's agent link refuses it."""
+        return 0 <= node < len(self.nodes) and self._persons()[node]
+
+    def _persons(self) -> List[Bool]:
+        """Which nodes are, or are inside, a view tagged person-only-…"""
+        var out = List[Bool](length=len(self.nodes), fill=False)
+        var todo = List[Int]()
+        for i in range(len(self.nodes)):
+            if self.nodes[i].name.startswith("person-only"):
+                todo.append(i)
+        while len(todo) > 0:
+            var i = todo.pop()
+            if not out[i]:
+                out[i] = True
+                todo.extend(self.nodes[i].children.copy())
+        return out^
+
+    def person_dialog(self) -> Bool:
+        """A dialog tagged person-only-… is open: until the person has answered it, an agent changes nothing (what the
+        person is about to agree to must not change under them)."""
+        for n in self.nodes:
+            if n.kind == DIALOG and n.name.startswith("person-only"):
+                return True
+        return False
+
+    def for_agent(self) -> View:
+        """The view as an agent may see it, node for node: a secret field's contents as dots, the clipboard's as none,
+        and nothing of what is inside a person-only view (its title says that it's there)."""
+        var out = self.copy()
+        var persons = self._persons()
+        for i in range(len(out.nodes)):
+            ref n = self.nodes[i]
+            if persons[i] and not n.name.startswith("person-only"):
+                var blank = Node(n.kind, "", 0)
+                blank.children = n.children.copy()
+                out.nodes[i] = blank^
+            elif n.kind == CLIPBOARD:  # (a share's link, a copied cell: the person's)
+                out.nodes[i].text = ""
+            elif n.kind == FIELD and n.style == FIELD_SECRET:
+                out.nodes[i].text = "•" * n.text.count_codepoints()
+        return out^
+
     def tag(var self, name: String) -> View:
         """Names the view, for tests and accessibility."""
         self.nodes[0].name = name

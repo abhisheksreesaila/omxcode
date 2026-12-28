@@ -51,6 +51,7 @@ struct Request(Copyable, Movable):
     var stream_end: Int  # -1: one reply; else a stream, and this is the message its end comes back as
     var stream_max_bytes: Int  # a stream ends with an error past these (Request.limit)
     var stream_max_ms: Int
+    var address: UInt32  # http:// only: the IPv4 address to connect to (0: look the host up); see Request.at
     var cancels: Bool  # not a request: Http.cancel(id) asking the runtime to stop request `id`
 
     def __init__(out self, msg: Int, method: String, url: String, body: String = ""):
@@ -67,6 +68,7 @@ struct Request(Copyable, Movable):
         self.stream_end = -1
         self.stream_max_bytes = MAX_STREAM_BYTES
         self.stream_max_ms = MAX_STREAM_MS
+        self.address = 0
         self.cancels = False
 
     @staticmethod
@@ -88,6 +90,12 @@ struct Request(Copyable, Movable):
         (a key never sits in the app's state or its views). Unset: the header isn't sent."""
         self.env_names.append(name)
         self.env_vars.append(variable)
+        return self^
+
+    def at(var self, address: UInt32) -> Self:
+        """Connect to this address (http_socket.ipv4's), whatever the host's name says by then: for one that was looked up
+        and judged first. The socket transport only."""
+        self.address = address
         return self^
 
     def timeout(var self, ms: Int) -> Self:

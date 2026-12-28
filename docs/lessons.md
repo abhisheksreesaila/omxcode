@@ -150,5 +150,22 @@ One line per rule that prevents a mistake that happened.
 - Before calling live traffic a loop, watch past the clip's end: a playing clip refreshes its readouts ten times a second by design (2026-12-17).
 - An empty name is no name: GTK's popover matched its empty anchor to any untagged view, one inside itself, and recursed until it crashed. A lookup by tag returns nothing for "" (2026-12-17, F-008).
 - `.pixi` symlinked into a worktree: `pixi run -e <env>` sees a new path and relinks the shared env in place (R1 did it to bagcheck). In such a worktree call `.pixi/envs/<env>/bin/python` directly (2026-12-28).
-- Take `~/.cache/omx-build.lock` in one place: a wrapper that locks inside a script that locks waits for itself and stops every build on the machine (R1, 2026-12-28).
+- Take `~/.cache/omx-build.lock` in one place: a wrapper that locks inside a script that locks waits for itself and stops every build on the machine; `lslocks` names the holder (R1, 2026-12-28).
 - A test's old program is deleted before its rebuild: after a failed or stopped build the old one still prints "ok" (R1, 2026-12-28).
+- An environment variable for a C call comes from `mojoui.shared.environment`, never `getenv` straight: Mojo 1.1's default has no NUL at its end, and GTK showed the memory after it (S1, 2026-12-28).
+- A GTK check's picture (MOJOUI_SHOT, `shot:`) leaves out dialogs and popovers on the test display, where they are windows of their own: grab the display (tests/test_publish.py) (S1, 2026-12-28).
+- A process that opens files someone else can write takes limits before it starts (memory, time, file size, only its own folder: `mojoui/hosts/bagjail.py`), and its test feeds it the file nobody records: a week in 500 bytes, a pipe, a 200 GB sparse file, a name of 140,000 characters (security audit, 2026-12-28).
+- A function that opens a path by its type never opens one that can name another path (a story, a playlist, a manifest) unless the host chose it: it can name itself (audit H2, 2026-12-28).
+- A child process ended by a signal its parent did not send is not a failed input: before writing a permanent "failed", ask who ended it, and test a stop in the middle of the work (Neon on S2, 2026-12-28).
+- A limit on each input isn't a limit on their sum: for anything joined, loaded or kept, cap the whole as well, and test it with many inputs that each pass (security audit round 2, 2026-12-28).
+- What a person agreed to is a content (a hash), not a path: the file at the path can be another one by the time it is sent (audit M5, 2026-12-28).
+- What a file takes in memory can't be told from its size, its cells or its header: read it once in a capped process and use what that took; a check that estimates is a check to get round (security audit round 3, 2026-12-28).
+- An image that copies files by name breaks at start when a module gains an import: start the program from only the image's files in a test (tests/test_image_files.py; Neon on S2, 2026-12-28).
+- A checker's failure is an answer ("no"), never a measurement of 0: refuse on every exit code but success (Neon on S2, 2026-12-28).
+- A mapped file that others can write is a crash they can cause: read a copy of your own, or don't map it (audit round 4 on S2, 2026-12-28).
+- A check must take the same path as what it checks: measure a file by opening it as the app does, everything it carries included (audit round 4 on S2, 2026-12-28).
+- When something starts to load later, a test that says "X is not on the page" passes on the empty page: wait for the content first (S2, 2026-12-28).
+- A feature that fails for another reason is not a feature that is closed: say no on purpose, with a test, before the accident is repaired (audit round 5 on S2, 2026-12-28).
+- A check inside a loop of reads goes by a threshold that only grows (`if done >= next`), never `done % step == 0`: one short read and it never runs again (Neon on S2, 2026-12-28).
+- A rule against other people's input is asked only where other people are (`mojoui.shared.away()`): on a person's own computer the same rule takes their own files away. Test both sides (S2, 2026-12-28).
+- A file's size, times and inode don't prove its bytes are the same (a shared mapping changes them unseen): a safety check is remembered by content, or done again; only a "no" may be kept by them (audit round 6 on S2, 2026-12-28).

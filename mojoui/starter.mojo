@@ -198,6 +198,11 @@ struct Starter(Copyable, Movable):
             s.welcome = Welcome(j.text(j.get(w, "headline")), j.text(j.get(w, "body")), j.text(j.get(w, "cta"), "Start"), j.text(j.get(w, "skip"), "Skip"))
         if s.title == "" or s.sheet == "":
             raise Error("story.json names no title or sheet")
+        for k in range(len(s.tables) + 1):  # (nothing else is a table; a story naming a story would open itself for ever)
+            var name = s.sheet if k == 0 else s.tables[k - 1]
+            var low = name.lower()
+            if not (low.endswith(".csv") or low.endswith(".tsv") or low.endswith(".parquet")):
+                raise Error("story.json names a table that isn't a .csv, .tsv or .parquet file: " + name)
         for name in s.files():
             if name.startswith("/") or name.find("..") >= 0:
                 raise Error("story.json names a file outside its folder: " + name)

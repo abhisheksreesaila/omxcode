@@ -337,10 +337,8 @@ def validate_omx_file(path, max_bytes=DEFAULT_MAX_OMX_BYTES, timeout_s=10.0):
     cmd = [sys.executable, "-c", _VALIDATOR_SNIPPET, str(p)]
     if shutil.which("prlimit"):
         cmd = ["prlimit", "--as=4294967296", "--cpu=8", "--"] + cmd
-    elif os.environ.get("OMX_REQUIRE_PRLIMIT") == "1":
+    else:  # (never without its limits; the server itself doesn't start without prlimit)
         return {"ok": False, "error": "prlimit not installed (required for .omx validation)", "refs": []}
-    else:
-        print("WARNING: prlimit not found; running .omx validator without OS memory/CPU rlimits", flush=True)
     val_env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", "/tmp"),
@@ -723,7 +721,7 @@ def _free_loopback_port() -> int:
 # Strict allowlist of parent environment variables forwarded to the isolated share worker
 _WORKER_ENV_ALLOWLIST = (
     "PATH", "HOME", "LANG", "LC_ALL", "TZ", "LD_LIBRARY_PATH", "TMPDIR",
-    "OMXCODE_UPLOADS", "OMX_CONFIG", "MOJOUI_VALIDATE",
+    "OMXCODE_UPLOADS", "OMX_CONFIG", "MOJOUI_VALIDATE", "OMX_TABLE_MEMORY", "OMX_PRIVATE_DIR", "OMX_JAIL", "OMX_JAIL_PYTHON", "OMX_OPEN_MAX", "OMX_DISK_LEAVES",
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
 )
 

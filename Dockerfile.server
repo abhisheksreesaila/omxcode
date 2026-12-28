@@ -6,6 +6,7 @@
 #   docker build -f Dockerfile.server -t omxplorer-server .
 # Run (CPU or --gpus all):
 #   docker run --rm -p 8080:8080 -v /path/to/data:/data:ro -v omx-state:/state omxplorer-server
+# Watch folders of ROS 2 bags under /data (one a line): -e OMX_WATCH=bags
 
 FROM ghcr.io/prefix-dev/pixi:0.80.0 AS build
 WORKDIR /app
@@ -17,7 +18,8 @@ COPY pixi.toml pixi.lock ./
 RUN pixi install --locked -e default
 COPY . .
 RUN pixi run bash scripts/build.sh omxplorer web \
-    && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate
+    && pixi run bash scripts/mxbuild.sh hosts/validate_main.mojo -o build/omxplorer/web/validate \
+    && pixi run bash scripts/mxbuild.sh hosts/fleet_ingest_main.mojo -o build/omxplorer/web/fleet_ingest
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates util-linux \

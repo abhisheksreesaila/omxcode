@@ -76,7 +76,7 @@ from mojoui.datagrid import (DataGrid, GRID_SELECTED, GRID_COLUMN, GRID_EDIT, GR
                              GRID_TYPED, GRID_CLEAR, GRID_CANCEL, GRID_COMMIT)
 from mojoui.sheet import Sheet, placeholder_sheet, blank_table, INT, FLOAT, DECIMAL, TEXT, DATE, BOOL
 from omxcore import Table
-from mojoui.shared import environment, make_dir
+from mojoui.shared import away as shared_away, environment, make_dir
 from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
 from mojoui.csvio import read_table, shared_import, empty_import, CsvImport, CsvColumn, kind_name
 from mojoui.omxfile import (
@@ -118,10 +118,12 @@ from mojoui.models import frame_models
 from mojoui.scriptpanel import ScriptPanel, SP_RUN, SP_EXPORT, SP_OPEN, SP_CLOSED
 from mojoui.script import is_script
 from mojoui.recipe import Recipe, RecipeJob, read_recipe, next_recipe_folder
-from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, pace, stopped, Job, JOB_RUNNING, JOB_DONE
+from mojoui.tableroom import server_tables
+from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, OpenedDocument, DocumentJob, document_job, JobCtl, pace, stopped, Job, JOB_RUNNING, JOB_DONE
 from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
 from mojoui.plugins import find_plugins
+from mojoui.publish import PublishPanel
 from mojoui.fleetjobs import FleetOpened, FleetCamera, NotRead, fleet_job, camera_file, bag_argument, is_bag_path, not_read, not_read_words
 from mojoui.handoff import BagColumns, BagMoment, RowsExported, moment_at, in_file, foxglove_line, rerun_line, path_line, export_job
 from mojoui.robotsearch import RobotSearch, ROBOT_MSGS
@@ -378,6 +380,8 @@ comptime HAND_OFF = 8269  # a table title bar's Hand off: its popover opens or c
 comptime NOT_READ = 8330  # the bottom bar's "2 topics not read": the list opens or closes
 comptime ROW_MENU_CLOSE = 8331
 comptime QB_MSG = 8270  # + 0..47 (QueryBook: QB_MESSAGES = 48)
+comptime PUBLISH_OPEN = 8340  # File > Publish to server…: saves, then asks the server (desktop only)
+comptime PUBLISH_MSG = 8342  # mojoui.publish: PUBLISH_MESSAGES (8342–8349)
 comptime SIDECAR_W = 390
 comptime SIDECAR_BOTTOM_H = 260
 comptime ROBOT_MSG = 8000  # the Robot search page (mojoui.robotsearch: ROBOT_MSGS from here)
@@ -563,6 +567,7 @@ struct Main(App):
     var col_started: Int
     var col_orphans: List[Job[ColumnFigures]]  # column jobs cancelled for a newer column, their threads not yet stopped
     var opening: Optional[Job[Opened]]  # a big file being read (its path in `source` once it lands)
+    var opening_doc: Optional[Job[OpenedDocument]]  # … or a document (a server's: elsewhere it's read at once)
     var opening_path: String
     var trace: Bool  # MOJOUI_TRACE: the jobs say what they do (for scripts/check)
     var links: Links  # the sheet's links: made by a person (a column dragged onto a card) or an agent, never by the app
@@ -587,6 +592,7 @@ struct Main(App):
     var row_menu_x: Int
     var row_menu_y: Int
     var rows_job: Optional[Job[RowsExported]]  # Export rows, running
+    var pub: PublishPanel  # Publish to server… (mojoui.publish)
     var starter: Starter  # the starter the Start screen offers (OMX_STARTER; none: no folder)
     var story: StarterPanel  # mojoui.starterpanel: Start card, Story inspector, and the walkthrough
     var story_run: String  # the run the story's per-run question last answered for (its log card)
@@ -767,6 +773,7 @@ struct Main(App):
         self.col_started = 0
         self.col_orphans = List[Job[ColumnFigures]]()
         self.opening = None
+        self.opening_doc = None
         self.opening_path = ""
         self.trace = environment("MOJOUI_TRACE") != ""
         self.links = Links(LINKS_MSG)
@@ -791,6 +798,7 @@ struct Main(App):
         self.row_menu_x = 0
         self.row_menu_y = 0
         self.rows_job = None
+        self.pub = PublishPanel(PUBLISH_MSG)
         self.starter = Starter()
         if environment("OMX_STARTER") != "":
             try:
@@ -973,63 +981,18 @@ struct Main(App):
             self.open_fleet(path)
             self.version += 1
             return
-        if path.endswith(".omx"):
+        if path.lower().endswith(".omx"):
+            var body = DocumentJob(path, environment("OMX_DATA_DIR"), not self.public and not self.has_allowed_paths, self.has_allowed_paths, self.allowed_paths)
+            if server_tables():  # (measured first, which takes a moment: in a job, so everybody else's pages go on)
+                self.stop_opening()
+                self.opening_doc = document_job(body^)
+                self.opening_path = path
+                self.say(Activity.running("Opening " + file_name(path), 0.0, ""))
+                self.version += 1
+                return
             try:
-                var objects = List[SheetObject]()
-                var tiles = List[ReportTile]()
-                var filter = ReportFilter(-1, 0)
-                var tab_names = List[String]()
-                var canvas = List[Int]()
-                var inv = Investigation()
-                var data_dir = environment("OMX_DATA_DIR")
-                var frame = open_investigation(
-                    path, inv, objects, tiles, filter, tab_names, canvas, data_dir, True,
-                    (not self.public and not self.has_allowed_paths), self.has_allowed_paths, self.allowed_paths,
-                )
-                self.use_table(frame^)
-                self.doc_path = path
-                self.ref_only_source = inv.source_ref if inv.ref_only else String("")
-                var orig = resolve_data_path(inv.source_ref, data_dir) if (data_dir != "" and inv.source_ref != "") else String("")
-                if orig == "" and not self.public and inv.source_abs != "":
-                    orig = inv.source_abs
-                if orig != "" and self.path_allowed(orig) and file_exists(orig):
-                    self.data_source = orig
-                else:
-                    self.data_source = path
-                self.source = path
-                self.name = file_stem(path)
-                remember(APP, path, self.recent)
-                self.to_sheet()
-                # Clear stale docs and links from any prior open so re-opening never duplicates them
-                self.docs = List[DocumentSet]()
-                self.doc_feeds = List[FolderFeed]()
-                self.doc_opening = None
-                self.doc_opening_path = ""
-                self.links = Links(LINKS_MSG)
-                if len(tab_names) > 0 and tab_names[0] != "":  # (the tabs' names as saved)
-                    self.sheet_name = tab_names[0]
-                if len(tab_names) > 1 and tab_names[1] != "":
-                    self.report_name = tab_names[1]
-                self.objects = objects^  # the sheet's charts and pivots, and the Report, as they were saved
-                self.tiles = tiles^
-                self.board_tiles = BoardTiles(TILE_MIN_W, TILE_MIN_H)
-                self.fb = FreeBoard(FREE_MIN_W, FREE_MIN_H)
-                self.free = len(canvas) >= 6  # (goal 78: a free canvas as it was saved; an older file opens tiled, as before)
-                if self.free:
-                    self.fb.set_zoom(canvas[0])
-                    self.table_x = canvas[1]
-                    self.table_y = canvas[2]
-                    self.table_w = canvas[3]
-                    self.table_h_set = canvas[4]
-                    self.table_touched = canvas[5] != 0
-                    self.fb.seen = self.card_tags()
-                self.filter = filter^
-                self.begin_restore(inv^, data_dir)
-                self.refresh()
-                var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
-                if len(self.restore_missing) > 0:
-                    msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
-                self.message = msg
+                var doc = body.run(JobCtl())
+                self.document_landed(path, doc)
             except e:
                 self.message = String(e)
             self.version += 1
@@ -1061,7 +1024,7 @@ struct Main(App):
             bytes = file_size(path)
         except:
             pass
-        if bytes >= BIG_FILE:  # (read in a job: the window stays live, the island shows how far it is)
+        if bytes >= BIG_FILE or server_tables():  # (read in a job: the window stays live, the island shows how far it is)
             self.stop_opening()  # (a file still being read gives way to this one)
             self.opening = open_job(path)
             self.opening_path = path
@@ -1086,6 +1049,54 @@ struct Main(App):
             self.message = String(e)
             self.say(Activity.error("Couldn't open " + file_name(path), "it isn't a table"))  # (stays until it's seen: the reason is in the status bar)
         self.version += 1
+
+    def document_landed(mut self, path: String, mut doc: OpenedDocument) raises:
+        """An omxplorer document that was read takes over: its table, its cards and Report, and what it names is opened in turn."""
+        var data_dir = environment("OMX_DATA_DIR")
+        self.use_table(doc.take_sheet())
+        self.doc_path = path
+        self.ref_only_source = doc.inv.source_ref if doc.inv.ref_only else String("")
+        var orig = resolve_data_path(doc.inv.source_ref, data_dir) if (data_dir != "" and doc.inv.source_ref != "") else String("")
+        if orig == "" and not self.public and doc.inv.source_abs != "":
+            orig = doc.inv.source_abs
+        if orig != "" and self.path_allowed(orig) and file_exists(orig):
+            self.data_source = orig
+        else:
+            self.data_source = path
+        self.source = path
+        self.name = file_stem(path)
+        remember(APP, path, self.recent)
+        self.to_sheet()
+        # Clear stale docs and links from any prior open so re-opening never duplicates them
+        self.docs = List[DocumentSet]()
+        self.doc_feeds = List[FolderFeed]()
+        self.doc_opening = None
+        self.doc_opening_path = ""
+        self.links = Links(LINKS_MSG)
+        if len(doc.tab_names) > 0 and doc.tab_names[0] != "":  # (the tabs' names as saved)
+            self.sheet_name = doc.tab_names[0]
+        if len(doc.tab_names) > 1 and doc.tab_names[1] != "":
+            self.report_name = doc.tab_names[1]
+        self.objects = doc.objects.copy()  # the sheet's charts and pivots, and the Report, as they were saved
+        self.tiles = doc.tiles.copy()
+        self.board_tiles = BoardTiles(TILE_MIN_W, TILE_MIN_H)
+        self.fb = FreeBoard(FREE_MIN_W, FREE_MIN_H)
+        self.free = len(doc.canvas) >= 6  # (goal 78: a free canvas as it was saved; an older file opens tiled, as before)
+        if self.free:
+            self.fb.set_zoom(doc.canvas[0])
+            self.table_x = doc.canvas[1]
+            self.table_y = doc.canvas[2]
+            self.table_w = doc.canvas[3]
+            self.table_h_set = doc.canvas[4]
+            self.table_touched = doc.canvas[5] != 0
+            self.fb.seen = self.card_tags()
+        self.filter = doc.filter.copy()
+        self.begin_restore(doc.take_investigation(), data_dir)
+        self.refresh()
+        var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
+        if len(self.restore_missing) > 0:
+            msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
+        self.message = msg
 
     def open_media(mut self, path: String, card_w: Int = 0):
         """A video or picture as a card on the sheet: beside the table on a sheet of its own (a blank one, made now), below
@@ -1251,9 +1262,22 @@ struct Main(App):
         return False
 
     def open_document(mut self, path: String):
-        """App.open_document: open a .omx investigation or data file directly in this session."""
-        if path != "" and self.path_allowed(path):
+        """App.open_document: open a .omx investigation or data file directly in this session, or a fleet the server read (its
+        story.json, S2). Only the host asks here, by a name it looked up: a story.json a person uploads or picks is a file
+        like any other (open_path), so nobody's file sets off a story."""
+        if path == "" or not self.path_allowed(path):
+            return
+        if not path.endswith("/story.json"):
             self.open_path(path)
+            return
+        try:
+            self.starter = Starter.read(String(path[byte = : path.byte_length() - 11]))
+            self.fleet_cams = List[FleetCamera]()
+            self.fleet_hero = ""
+            self.start_story()  # (each of its files is asked for by path again)
+        except e:
+            self.message = String(e)
+            self.version += 1
 
     def set_allowed_paths(mut self, paths_json: String):
         """App.set_allowed_paths: restrict external file reads in this session to a JSON list of canonical paths."""
@@ -1340,6 +1364,10 @@ struct Main(App):
                 self.restore_missing.append(ref_t.source_ref if ref_t.source_ref != "" else ref_t.name)
                 self.advance_restore()
         self.version += 1
+        self.story_table_over(path)
+
+    def story_table_over(mut self, path: String):
+        """One of the starter's tables was read, or couldn't be: the next one's turn, then the rest of the story."""
         if self.story.phase == STORY_TABLES:
             for t in self.starter.tables:
                 if path == self.starter.path(t):
@@ -1376,7 +1404,9 @@ struct Main(App):
     def take_table_work(mut self):
         """What the table jobs finished (a file's card, a query's answer, an export): placed now, on the UI thread."""
         self.take_index()
+        var reading = self.work.inserting()
         var f = self.work.take_file()
+        var landed = Bool(f)
         if f:
             self.table_landed(f.take())
         elif self.restore_table_active and not Bool(self.work.file):
@@ -1411,6 +1441,10 @@ struct Main(App):
                 self.script.said = self.work.problem
             self.message = self.work.problem
             self.say(Activity.error("Couldn't finish", self.work.problem))
+            if reading != "" and self.work.inserting() == "" and not landed:
+                if self.story.phase == STORY_TABLES:
+                    self.story.refused.append(self.work.problem.copy())
+                self.story_table_over(reading)
             self.work.problem = ""
             self.version += 1
         if not self.restore_table_active and not Bool(self.work.file) and (len(self.restore_tables) > 0 or len(self.restore_docs) > 0):
@@ -4798,7 +4832,7 @@ struct Main(App):
 
     def away(self) -> Bool:
         """The person is at another machine than the app: the public copy, or a team's server."""
-        return self.public or environment("OMX_SERVER") == "1"
+        return self.public or shared_away()  # (mojoui.shared: MOJOUI_PUBLIC=1 or OMX_SERVER=1, one definition)
 
     def open_fleet(mut self, path: String):
         if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
@@ -5290,6 +5324,11 @@ struct Main(App):
             _ = self.opening.value().wait()
             self.opening = None
             self.opening_path = ""
+        if self.opening_doc:
+            self.opening_doc.value().cancel()
+            _ = self.opening_doc.value().wait()
+            self.opening_doc = None
+            self.opening_path = ""
 
     def hold(mut self, cref: Int):
         """Chart `cref` keeps showing what it shows now (faded) until its new numbers land (the first hold wins: a second
@@ -5305,6 +5344,30 @@ struct Main(App):
             if h[0] == cref:
                 return h[1].copy()
         return None
+
+    def can_publish(self) -> Bool:
+        """The desktop app only: in a browser the request would leave from the server, to wherever a visitor says."""
+        return not self.public and not self.has_allowed_paths and environment("MOJOUI_PY_HOSTED") == ""
+
+    def open_publish(mut self):
+        """File > Publish to server…: what's published is the file Save writes, so it saves first."""
+        if not self.can_publish():
+            return
+        var before = self.doc_path
+        self.doc_path = ""
+        self.update(Event(SAVE, "", 0))
+        if self.doc_path == "":  # (it couldn't save: the message says why)
+            self.doc_path = before
+            return
+        self.pub.begin(self.doc_path, file_stem(self.doc_path))
+        self.version += 1
+
+    def take_link(mut self):
+        if self.pub.copied != "":
+            self.clip_text = self.pub.copied
+            self.clip_version += 1
+            self.pub.copied = ""
+            self.message = "Share link copied"
 
     def let_go(mut self, cref: Int):
         var kept = List[Tuple[Int, SheetObject]]()
@@ -5323,6 +5386,9 @@ struct Main(App):
             self.poll_fleet()
         if self.rows_job:
             self.poll_rows()
+        if self.pub.poll():
+            self.take_link()
+            self.version += 1
         if self.robot.busy() or (self.screen == ROBOT_SCREEN and self.robot.playing()):  # (off its screen, a playing clip draws nothing)
             if self.robot.poll(now_ns(), self.robot_w()):
                 self.version += 1
@@ -5351,8 +5417,20 @@ struct Main(App):
                         print("JOB: landed open " + file_name(path) + " " + fixed(ms, 1) + " ms")
                     self.say(Activity.done(file_name(path), grouped(self.frame.rows()) + " rows ready · " + fixed(ms / 1000.0, 1) + " s"))
                 except e:
+                    self.message = String(e)
                     self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
                 self.version += 1
+        if self.opening_doc and self.opening_doc.value().poll() != JOB_RUNNING:
+            var job = self.opening_doc.take()
+            var path = self.opening_path
+            try:
+                var doc = job.result()
+                self.document_landed(path, doc)
+                self.say(Activity.done(file_name(path), grouped(self.frame.rows()) + " rows ready"))
+            except e:
+                self.message = String(e)
+                self.say(Activity.error("Couldn't open " + file_name(path), String(e)))
+            self.version += 1
         var shown = self.video.progress(self.media)  # (mojoui.videocard: the card's percent follows; the island says it)
         if shown[0] >= 0:
             self.island.progress(shown[0], shown[1], self.font, now_ns())
@@ -6236,6 +6314,11 @@ struct Main(App):
             except e:
                 self.message = "Couldn't save: " + String(e)
             self.version += 1
+        elif m == PUBLISH_OPEN:
+            self.open_publish()
+        elif self.pub.event(event):
+            self.take_link()
+            self.version += 1
         elif m == INSERT_PIVOT and self.pivot_source() != "" and len(self.objects) < MAX_OBJECTS:
             self.insert_card_pivot(self.pivot_source())
         elif m == INSERT_CHART or m == INSERT_PIVOT:
@@ -6941,9 +7024,9 @@ struct Main(App):
         side.append(Button("Start", NO_MSG, SUBTLE, icon="file").fill().align(START))  # (rows read from their leading edge, one icon set)
         side.append(Button("New blank sheet", BLANK, SUBTLE, icon="grid").fill().align(START))
         side.append(FilePicker("Open file…", PICK, style=SUBTLE, icon="open", accept=self.open_types()).fill().align(START))
-        side.append(FilePicker("Robot search…", ROBOT_PICK, style=SUBTLE, icon="search", accept=".parquet").fill().align(START).tag("robot-search")
-                    .tooltip("A pool of robot episodes (an omxcore moments index): tap a clip, get every episode like it"))
-        if not self.away():
+        if not self.away():  # (mojoui.robotsearch refuses a visitor's pool; open_fleet refuses on the public copy and a team's server)
+            side.append(FilePicker("Robot search…", ROBOT_PICK, style=SUBTLE, icon="search", accept=".parquet").fill().align(START).tag("robot-search")
+                        .tooltip("A pool of robot episodes (an omxcore moments index): tap a clip, get every episode like it"))
             side.append(FilePicker("Open robot bags…", FLEET_PICK, style=SUBTLE, icon="route", accept="folder").fill().align(START).tag("open-bags")
                         .tooltip("A folder of ROS 2 bags (MCAP or sqlite3): one row per run, every topic joined on time, the cameras as videos"))
         side.append(FilePicker("Table", PICK_TABLE, style=SUBTLE, icon="table", accept=".csv,.tsv,.txt,.parquet").fill().align(START).tooltip("A CSV or Parquet file as a table card on a new sheet (read in the background)").tag("insert-table"))
@@ -7010,7 +7093,7 @@ struct Main(App):
             self.message = "That pool isn't part of this shared investigation"
             self.version += 1
             return
-        self.robot.open(path)
+        self.robot.open(path)  # (it says so when it won't: a visitor's pool)
         self.screen = ROBOT_SCREEN
         self.version += 1
 
@@ -7094,7 +7177,8 @@ struct Main(App):
         var menus: List[View] = [
             Menu("File", [Item("New blank sheet", BLANK, icon="grid", shortcut="Ctrl+N"), Item("Open…", BACK, icon="open", shortcut="Ctrl+O", disabled=not on_sheet),
                           Separator(), Item("Save", SAVE, icon="save", shortcut="Ctrl+S", disabled=not edits),
-                          Item("Export CSV", EXPORT_CSV, icon="download", disabled=not on_sheet), Separator(),
+                          Item("Export CSV", EXPORT_CSV, icon="download", disabled=not on_sheet),
+                          Item("Publish to server…", PUBLISH_OPEN, icon="upload", disabled=not edits or not self.can_publish()).tag("person-only-publish"), Separator(),
                           Item("Settings…", SETTINGS, icon="gear", shortcut="Ctrl+,")]),
             Menu("Edit", [Item("Undo", UNDO, icon="undo", shortcut="Ctrl+Z", disabled=not on_sheet), Separator(),
                           Item("Copy", COPY, icon="copy", shortcut="Ctrl+C", disabled=not on_sheet or self.sheet_tab != 0), Separator(),  # (a streamed file's formats can be undone)
@@ -7144,7 +7228,7 @@ struct Main(App):
     def island_views(self) -> List[View]:
         """The status island at the bar's far end: the document, the GPU and what's happening, in one place (D-255)."""
         var t = now_ns()
-        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or Bool(self.rows_job) or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
+        var moving = self.island.wants_frames(t) or self.charts.busy() or Bool(self.col_job) or Bool(self.opening) or Bool(self.opening_doc) or len(self.col_orphans) > 0 or Bool(self.video.analyzing) or Bool(self.video.reeling) or self.work.busy() or Bool(self.comparing) or Bool(self.packing) or Bool(self.doc_opening) or self.docs_busy() or Bool(self.log_index_job) or self.addm.busy() or Bool(self.fleet_job) or Bool(self.rows_job) or self.pub.busy() or (self.screen == ROBOT_SCREEN and (self.robot.busy() or self.robot.playing()))
         var says = self.island.now.lead + (" · " + self.island.now.text if self.island.now.text != "" else String(""))
         var island: List[View] = [IslandView(ISLAND_CANVAS, self.island_v, ISLAND_TAP, ISLAND_FRAME if moving else NO_MSG).tooltip(says)]  # (the document, the GPU and what's happening, in one place: D-255)
         if self.starter.has_tour() and self.story.phase == STORY_READY and self.win_w >= 900:  # (always in sight: the way back to the story)
@@ -7258,6 +7342,8 @@ struct Main(App):
         if self.addm.open:  # (Add a model: paste, the line before any download, progress, the answer, run on all)
             out.append(Dialog("Add a model", VStack(self.addm.view(find_plugins(), self.frame.rows(), 0), spacing=12).fill().align(START),
                               on_close=ADD_MODEL_MSG + 7, width=640))
+        if self.pub.open:
+            out.append(self.pub.view())
         if self.settings_open:
             out.append(Dialog("Settings", VStack(
                 Text("Appearance", HEADLINE), Text("Liquid theme — Dark by default.", CAPTION),

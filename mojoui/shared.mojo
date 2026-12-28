@@ -144,7 +144,18 @@ def floored(x: Float64) -> Float64:
 
 def environment(name: String, default: String = "") -> String:
     """An environment variable (apps import this rather than std.os, so they stay platform-free)."""
-    return getenv(name, default)
+    var got = getenv(name, default)
+    # A buffer of its own: Mojo 1.1's getenv hands its default (and a "" constant) back as static text that says it ends in a
+    # NUL and doesn't, so an unset variable given to GTK showed the words next to it in memory (S1; tests/test_environment.mojo).
+    var out = String(capacity_bytes=got.byte_length() + 1)
+    out += got
+    return out^
+
+
+def away() -> Bool:
+    """Other people share this app (the public copy and its share links, or a team's server): what they open isn't the
+    owner's own choice, and this machine's folders aren't theirs."""
+    return environment("MOJOUI_PUBLIC") == "1" or environment("OMX_SERVER") == "1"
 
 
 def arguments() -> List[String]:
@@ -244,6 +255,41 @@ def make_dir(path: String):
         var p = at
         _ = Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), UInt32(0o777))  # (the umask takes its bits off, as std.os.makedirs)
         _ = p  # (keep-alive: its bytes were read by address)
+
+
+def memory_free() -> Int:
+    """Memory that can still be taken (Linux: MemAvailable, or what the cgroup's limit leaves when that's less); -1 where it
+    can't be read."""
+    var free = -1
+    try:
+        with open("/proc/meminfo", "r") as f:
+            for line in f.read().split("\n"):
+                if line.startswith("MemAvailable:"):
+                    free = Int(line.split()[1]) * 1024
+        var held = cgroup_free("/sys/fs/cgroup")
+        if held >= 0:
+            free = min(free, held)
+    except:
+        pass
+    return free
+
+
+def cgroup_free(folder: String) raises -> Int:
+    """What a cgroup's limit leaves (-1: it has none). The files it has read are counted in memory.current, but the system
+    takes that memory back when it's asked for: not used."""
+    var limit: String
+    with open(folder + "/memory.max", "r") as f:
+        limit = String(f.read().strip())
+    if limit == "max":
+        return -1
+    var used: Int
+    with open(folder + "/memory.current", "r") as f:
+        used = Int(f.read().strip())
+    with open(folder + "/memory.stat", "r") as f:
+        for line in f.read().split("\n"):
+            if line.startswith("inactive_file "):
+                used -= Int(line.split()[1])
+    return max(Int(limit) - max(used, 0), 0)
 
 
 def memory_bytes() -> Int:

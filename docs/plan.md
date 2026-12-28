@@ -203,6 +203,10 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
 - `skipped.csv` (new, beside runs.csv): run, topic, type, encoding, reason, messages.
 - `read_fleet(folder, ctl)` + `Fleet.write(out_dir)`: out_dir is the caller's; nothing writes into the bag folder
   unless the caller asks (the desktop's Open bags may keep `<folder>/fleet`; the server never does).
+- **A server's fleet differs:** `bag_dir` and `bag_file` are relative to the server's data folder (D-12051), such as
+  `bags/walk_1/walk_1_0.mcap`. For R2's copy lines on a server fleet: join the value with `OMX_DATA_DIR` when it doesn't start
+  with "/" (`handoff.safe_path` takes only absolute paths, so until then it offers no line there), or show it as it is, since a
+  server's path is no use on the visitor's machine. On a share link never join it.
 
 ## Tickets
 
@@ -272,7 +276,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   - Left: the fleet is written to `<folder>/fleet`, so a read-only bag folder doesn't open
 
 ### S2 · The server reads new bags on its own (`scripts/omxplorer-server`, `mojoui/hosts/web.py`, a headless ingest tool)
-- **Status:** `todo`
+- **Status:** `done` (2026-12-28, branch omx-s2-server; not reviewed yet)
 - **Goal:** `omxplorer-server --data D --watch bags` (repeatable): a headless ingest (a small Mojo program on
   `read_fleet` + `Fleet.write`, one bag folder at a time, ≤ 6 cores, CPU only) runs for each new or changed bag
   folder under D/bags once its files are stable for 10 s (ignoring *.part, *.tmp). Output to
@@ -283,14 +287,79 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   stdout. The server's data drawer gets a Fleets section (one line per watch: "bags · 58 ok · 2 partial · 0 failed
   · 06:14") that opens the fleet.
 - **Checks:**
-  - [ ] a test: drop a bag folder (copied in slowly, with a .part file first) → ingested once; touched nothing →
+  - [x] a test: drop a bag folder (copied in slowly, with a .part file first) → ingested once; touched nothing →
         skipped; a bad bag → failed with its error, others still ok; `--data` mounted or chmod'ed read-only
-  - [ ] on the running server (headless Chromium): the Fleets line appears and opens the fleet; screenshot
-  - [ ] tests/test_server_mode.py and tests/test_shares.py still pass
+  - [x] on the running server (headless Chromium): the Fleets line appears and opens the fleet; screenshot
+  - [x] tests/test_server_mode.py and tests/test_shares.py still pass
+- **Proof** (R1 merged in, CPU only, two real NavWareSet slices, the first in two splits):
+  - `pixi run python tests/test_bagwatch.py`: inside, joined, sqlite, server all pass. On the running server: each split
+    copied over 4 s as a `.part`; one ingest (`splits_read` 2, `skipped_topics` from skipped.csv: two protobuf topics);
+    then a broken bag beside a good one: 1 failed, 1 partial, 1 unchanged; after a restart 3 unchanged, no new version;
+    `--data` chmod a-w and its tree the same before and after. Bags read one at a time equal the folder read whole, row for row
+  - with the default 10 s: a 190 MB bag began reading 10.0 s after the server was up; the server killed (SIGKILL) while
+    reading left no reader and no half fleet; restarted, it read the bag in 0.4 s
+  - headless Chromium: docs/img/server-fleets-line.png (the drawer's line and what wasn't read), docs/img/server-fleet-open.png
+  - tests/test_server_mode.py and tests/test_shares.py pass
+- **Known limits:** no camera videos on the server (D-12038); an investigation saved from a fleet keeps small tables
+  inside the .omx, but its big `moments` table points at a version that is deleted after two newer ones; the drawer
+  loads when it's opened, it doesn't refresh itself; Dockerfile.server builds the reader but the image wasn't built.
+- **Links (coordinator, 12-28):** a run folder, bag file or metadata.yaml under a watched folder that is a link is never read: it's
+  reported failed ("link outside the watched folder"; one that stays inside: "a link: not read"). `tests/test_bagwatch.py links`, `server`.
+- **Security audit (Opus, 12-28: 2 high, 5 medium, 5 low), fixed:** each attack is a test that worked on the code before:
+  `tests/test_bag_attacks.py` (spans, sizes, files, swap, names, jail, room, log, story). D-12047 to D-12052.
+  **Limits left:** without Landlock (a Linux before 5.13, some containers) the reader can read the server's other files, and the server says so
+  as it starts; many bad bags still take their turn, up to 5 minutes each.
+- **Neon's review (12-28), fixed:** a stop while reading leaves the bag for next time (`tests/test_bagwatch.py stopped`: SIGTERM to the server, and to it and its
+  reader); nothing written beside a `.db3` with an empty `-wal`, loose ones looked at too (`sqlite`); a bag still being copied counts as unchanged
+  (`copying`); joined columns in `read_fleet`'s order (`joined`). D-12056, D-12057. **Kept:** two versions of a fleet, so a tab whose fleet is two versions
+  old and hasn't read a table yet has to open it again.
+- **Security audit, round 2, fixed (12-28):** a fleet has a size and moments only where something was recorded (D-12059, D-12060: `tests/test_bag_attacks.py
+  gaps fleet heavy many`), folders take turns and back off (`turns`, D-12061), a tab opens no table the server hasn't the memory for (`open`), `--watch` starts on a 2 GB machine (`small`, D-12065), no sockets, chmod or signals in the jail (`jail`, D-12066).
+- **Security audit, round 3, and Neon's notes, fixed (12-28):** every table, CSV, Parquet or `.omx`, is measured in a process of its own before a tab opens it,
+  loads in progress count together (`tests/test_bag_attacks.py tables open`, `tests/test_table_limit.mojo`, D-12067, D-12068); the join counts memory and
+  keeps the fleet's own bags first (`heavy newcomers`, D-12069); a folder's share of the disk (`disk`, D-12070); no signal by any call, no other process's
+  limits (`jail`); a warning at the start where there is no system-call filter; a chunk's own message times (`gaps`, D-12071).
+  **Limits left:** the share links' process counts its loads apart from the server's; what open tables go on holding is only seen in the free memory the
+  next one is held to; a bag's memory is looked at five times a second, so one can
+  hold more for that long; on a processor other than x86-64 and arm64 there is no system-call filter (said as the server starts). Run the server as a user of its own, with
+  nothing else in its home and no desktop session's bus: what the jail doesn't stop, that does.
+- **Neon's review of round 3, fixed (12-28):** the public copy starts from only its image's files (`tests/test_image_files.py`, D-12072); a big `.omx` or Parquet read
+  a row group at a time opens under a small limit, one oversized group doesn't, and a file the measure couldn't read is refused with its reason
+  (`tests/test_table_limit.mojo`, D-12073, D-12074); a lowered limit makes the fleet anew and every bag left out is tried again (`tests/test_bag_attacks.py restart`, D-12075).
+- **Security audit, round 4, fixed (12-28):** a server reads its own copy of each table (`tests/test_bag_attacks.py cut`, D-12076), measures an `.omx` with all it
+  describes and opens it in a job (`described`, D-12077, D-12078), runs its checker in the jail (`checker`, D-12079); no signal by fcntl, no other process's
+  scheduling (`jail`, D-12080); runs.csv in a fleet's memory (`runs`, D-12081). H2 (robot bags opened in the server) is fixed on the integration branch.
+  **Limits left:** tables kept inside an `.omx` are made on the page's thread (16 MB of
+  description at most); a document describing more than that opens on a desktop only.
+- **Security audit, round 5, fixed (12-28):** no robot search on a team's server, and in the public copy a pool's dataset is opened from the Hugging Face cache only (a desktop opens any folder, D-12089)
+  (`tests/test_robot_away.py`, D-12082, D-12083); no server without prlimit (`tests/test_shares.py`, D-12084); a copy always leaves 1 GB free (`tests/test_table_limit.mojo`, D-12085).
+- **Review (Neon) on round 4, fixed (12-28):** a file that grows while it's copied leaves the disk its room, and a cancel is heard whatever the
+  reads give; nobody's copy reaches another tab's checker; the copies' folder is cut from answers (`tests/test_private_copy.py`, `checker` in
+  `tests/test_bag_attacks.py`, D-12087, D-12088).
+- **Security audit, round 6, fixed (12-28):** every private copy is measured, whatever the file's times say (`tests/test_table_limit.mojo`, D-12090);
+  in the public copy robot search exports nothing and opens only its own pool (`tests/test_robot_away.py`, `tests/test_robotsearch.mojo`, D-12091; a cloned copy
+  keeps the disk's room and the largest file too (Neon; `clone` in `tests/test_private_copy.py`, D-12092).
 
 ### S1 · (stretch) Publish from the desktop (`examples/omxplorer/app.mojo`, `mojoui/http.mojo` client)
-- **Status:** `todo`
+- **Status:** `done` (not reviewed yet)
 - **Goal:** "Publish to server…": server URL + team key (key in the system keyring via mojoui.secrets), the
   server's `/api/publish/check` result shown (matched / missing), then `/api/publish`, the link shown and copied.
 - **Checks:** against a local `omxplorer-server`: publish the failed-shirt investigation from the desktop, open
   the link in headless Chromium.
+- **Proof:** `tests/test_publish.py --starter …/robot-lean`: "S1 PUBLISH TESTS PASSED". The failed-shirt investigation (63,344
+  runs, F00118) from the GTK app to a local `omxplorer-server`: a wrong key refused in words, "Missing: clips/F00118.mp4" while the
+  server lacks it, nothing published by a check; then, with the key from a keyring of the test's own, published, the link copied
+  and opened in Chromium without a sign-in: the runs, the sensor log, the failed run's video. The key is in no file or output.
+  `tests/test_publish.mojo`: addresses, late, stale and failed answers. `docs/img/publish-{missing,link,shared}.png`.
+- **Found on the way:** an unset environment variable reached GTK as text without an end (`environment()`, tests/test_environment.mojo).
+- **Security audit, fixed (12-28):** M4, M5, L5: D-12053 to D-12055; `tests/test_publish_plain.py` (counted where it arrives: nothing before the
+  yes, names only from Check), `tests/test_agent_person_only.py`, and in `tests/test_publish.py` an agent attached to the running GTK app.
+- **Neon's review, fixed (12-28):** no publish tool in omxplorer's own agent session either; a matched folder counts once and is named as what the link
+  gives away; an answer about a file the dialog was open for before is dropped (D-12058).
+- **Security audit, round 2, fixed (12-28):** what was checked is what is sent, an attached agent changes nothing and sees nothing typed while the dialog is
+  open (D-12063: `tests/test_publish.py`, `test_publish_plain.py`, `test_agent_person_only.py`), the address judged is the one connected to (D-12064), brackets
+  nested 200,000 deep are a 400. **Limit left:** Apple's own networking looks the name up itself, so there the address isn't pinned.
+- **Known limits:** http:// only on Linux (https needs Flare in the build), so a server on the public internet can't be published to from the
+  Linux app: the dialog says to use scripts/omx-publish; never run on a Mac; the .omx carries the desktop's
+  absolute paths to the server, as `scripts/omx-publish` always did; the link opens at row 1 with the Sidecar (the video) closed:
+  an .omx doesn't keep the selection.

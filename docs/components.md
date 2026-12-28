@@ -210,6 +210,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | Microphone | `mojoui.audio: Microphone().start(), read(since), level(); 16 kHz mono on its own thread` | ✅ | ✅ | ❌ | 🔨 | ❌ | — |
 | Speech model in process | `mojoui.speech: SpeechModel().transcribe(samples), SpeechStream feed/poll (whisper-large-v3-turbo, GPU)` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
 | Dictation (hold to talk, words at the caret) | `mojoui.dictation: PressToTalk press/release -> TALK_START / TALK_STOP (450 ms hold); DictationText.hear(e) -> Put(commit, preedit); Dictation(source, engine).start() / tick() / stop(); word_errors(); use_python_env()` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
+| Publish panel | `mojoui.publish: PublishPanel(base).begin(path, title) / event / poll / view (server address + team key from the keyring, Check: what the server has and lacks, then Publish: a share link)` | ✅ | — | ❌ | 🔨 | ❌ | 🔨 |
 | Secret store | `mojoui.secrets: SecretStore(service[, keychain]).save(account, value) / load / has / forget (libsecret's secret-tool; the keychain's security; stdin/stdout pipes, never argv or a file)` | ✅ | ❌ | ❌ | ✅ | ❌ | — |
 | AI settings and brain calls | `mojoui.aisettings: AiSettings load/save/validate (the web's ai-settings.json and words); save_settings(s, folder, key); BrainCall.start(s, system, user).poll() -> ASK_DONE/ASK_FAILED (claude -p; OpenAI-compatible, Azure and local through curl, the key on stdin); $MOJOUI_BRAIN_REPLAY` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
 | Jam brain (map edits) | `mojoui.jam: JAM_SYSTEM, jam_prompt(map, said, waiting), parse_jam(reply, map) -> JamEdits (add_branch / react / ghost, refused whole in the web's words), apply_jam, answer_ghost, start_jam, is_jam` | ✅ | ❌ | ❌ | 🔨 | ❌ | — |
@@ -267,6 +268,11 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - Dictation (hold to talk, words at the caret) (Android): not built.
 - Dictation (hold to talk, words at the caret) (Mac (AppKit)): goal 82 M5: Apple's on-device recogniser (mojoui.applespeech); tests/test_dictation's rules run on the M4 and pnote's mic asks macOS; recognition waits for Speech Recognition permission (the owner's click).
 - Dictation (hold to talk, words at the caret) (iPhone (UIKit)): not built.
+- Publish panel (Linux (GTK)): tests/test_publish.py: the failed-shirt investigation from the desktop to a local omxplorer Server, the link opened in Chromium; http:// only there (https needs Flare).
+- Publish panel (Web): a desktop app's own: on a server the request would leave from the server.
+- Publish panel (Android): not built.
+- Publish panel (Mac (AppKit)): never built there.
+- Publish panel (iPhone (UIKit)): not built.
 - Secret store (Linux (GTK)): tests/test_secrets: round trip, replace, forget, a refused value's message without it (GNOME Keyring).
 - Secret store (Web): not built.
 - Secret store (Android): not built.

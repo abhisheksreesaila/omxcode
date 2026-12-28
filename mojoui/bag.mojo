@@ -39,6 +39,7 @@
 from std.ffi import external_call, c_int, c_char
 from std.memory import Pointer, bitcast
 from std.os import listdir
+from std.sys.info import CompilationTarget
 from std.os.path import isdir, exists, getsize
 from mojoui.sqlite import Database
 from mojoui.avi import MjpegAvi
@@ -793,6 +794,9 @@ struct _Chunk(Copyable, Movable):
     var offset: Int  # the Chunk record's start in the file
     var length: Int  # the whole record
     var channels: List[Int]  # the channel ids it holds (empty: unknown)
+    var start_ns: Int  # its first and last message's times, as the index has them
+    var end_ns: Int
+    var index_length: Int  # its message index, right after it (0: none)
 
 
 trait BagVisitor:
@@ -943,6 +947,27 @@ def metadata_files(text: String) -> List[String]:
     return out^
 
 
+comptime METADATA_MAX = 1_000_000  # bytes of a metadata.yaml (a real one: tens of KB)
+comptime TOPICS_MAX = 2000  # in one bag
+comptime NAME_MAX = 512  # characters in a topic's name, type or encoding (ROS's own topic names: 256 at most)
+comptime _DAMAGED = "damaged, or not a robot's recording"
+
+
+def _metadata_text(path: String) raises -> String:
+    _plain(path)
+    var b = _File(path).read(0, METADATA_MAX + 1)
+    if len(b) > METADATA_MAX:
+        raise Error(path + " is over 1 MB: " + _DAMAGED)
+    return String(StringSlice(unsafe_from_utf8=Span(b)))
+
+
+def _plain(path: String) raises:
+    """path is a plain file (a pipe would be waited on for ever, a device read without end)."""
+    var mode = libc.file_mode(path)
+    if mode >= 0 and mode & 0xF000 != 0x8000:
+        raise Error(path + ": not a regular file (a folder, a pipe, a socket or a device)")
+
+
 def inside_folder(file: String, folder: String) -> Bool:
     """file, its links followed, is in folder (its links followed too)."""
     var root = libc.realpath(folder)
@@ -974,7 +999,7 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
     var metadata = base + "/metadata.yaml"
     if listed:
         _stay_inside(metadata, folder)
-        names = metadata_files(open(metadata, "r").read())
+        names = metadata_files(_metadata_text(metadata))
         if len(names) == 0:
             raise Error(metadata + " lists no files (relative_file_paths)")
         for n in names:
@@ -1039,6 +1064,7 @@ struct Bag(Movable):
         for file in files:
             if not exists(file):
                 raise Error(file + ": no such file")
+            _plain(file)
             try:
                 bag._join(_open_sqlite(file) if is_db3(file) else _open_mcap(file))
             except e:
@@ -1052,6 +1078,8 @@ struct Bag(Movable):
         """One more file: its channels join the bag's topics, its times the bag's clock."""
         f.bytes = Int(getsize(f.path))
         if f.messages() > 0:  # (an empty last split has no times)
+            if f.start_ns < 0 or f.end_ns < f.start_ns:  # (an MCAP time past 2^63 reads as negative)
+                raise Error("its messages end before they begin, or have times past the year 2262: " + _DAMAGED)
             var first = True
             for g in self.files:
                 first = first and g.messages() == 0
@@ -1067,6 +1095,10 @@ struct Bag(Movable):
                     break
             if k < 0:
                 k = len(self.topics)
+                if k >= TOPICS_MAX:
+                    raise Error("more than 2,000 topics: " + _DAMAGED)
+                if max(tp.name.byte_length(), tp.type.byte_length(), tp.encoding.byte_length(), tp.schema_encoding.byte_length()) > NAME_MAX:
+                    raise Error("a topic whose name, type or encoding is over " + String(NAME_MAX) + " characters: " + _DAMAGED)
                 self.topics.append(tp.copy())
             else:
                 self.topics[k].count += tp.count
@@ -1092,6 +1124,42 @@ struct Bag(Movable):
             if f.end_ns >= t_ns and (spans < 0 or f.start_ns >= self.files[spans].start_ns):
                 spans = i
         return self.files[max(spans if spans >= 0 else before, 0)].path
+
+    def times(self, close_ns: Int = 0) -> List[Int]:
+        """When the files' own index says something was recorded, without reading a message: each .mcap chunk's first and
+        last time (nothing for a file without an index) and, for one longer than `close_ns`, its messages' too, to a tenth
+        of a second (when the file has message indexes, as recorders write them); every message's in a .db3. Not sorted."""
+        var out: List[Int] = [self.start_ns, self.end_ns]
+        for f in self.files:
+            for c in f.chunks:
+                out.append(c.start_ns)
+                out.append(c.end_ns)
+                if c.end_ns - c.start_ns > close_ns and c.index_length > 0:
+                    try:
+                        var b = _read_at(f.path, c.offset + c.length, c.index_length)
+                        var p = 0
+                        while p + 9 + 6 <= len(b) and b[p] == 0x07:  # (a Message Index: channel, bytes, then time and offset each)
+                            var n = u64le(b, p + 1)
+                            if n < 6 or n > len(b) - p - 9:
+                                break
+                            var last = -1
+                            for k in range((n - 6) // 16):
+                                var t = u64le(b, p + 15 + k * 16)
+                                if t // 100_000_000 != last:
+                                    last = t // 100_000_000
+                                    out.append(t)
+                            p += 9 + n
+                    except:  # (its first and last time are what there is)
+                        pass
+            if f.format == "sqlite3":
+                try:
+                    var db = Database(f.path, read_only=True, finished=True)
+                    var q = db.prepare("SELECT timestamp FROM messages")
+                    while q.step():
+                        out.append(q.int(0))
+                except:  # (tables() says what's wrong with it)
+                    pass
+        return out^
 
     def find(self, topic: String) -> Int:
         for i in range(len(self.topics)):
@@ -1291,7 +1359,11 @@ struct _File(Movable):
     def __init__(out self, path: String) raises:
         self.path = path
         var p = path
-        self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().unsafe_ptr()), c_int(0))
+        # (never waiting: a pipe put where the file was would hold open() until someone writes to it)
+        var flags = 0x4
+        comptime if CompilationTarget.is_linux():
+            flags = 0x800
+        self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().unsafe_ptr()), c_int(flags))
         _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if Int(self.fd) < 0:
             raise Error(path + ": can't be opened")
@@ -1367,9 +1439,13 @@ def _open_mcap(path: String) raises -> BagFile:
                 while q.p < q.end:
                     ids.append(q.u16(s))
                     _ = q.u64(s)
+                r.p = q.p
+                var index = r.u64(s)
                 if off < 8 or length < 9 or length > size or off > size - length:
                     raise Error(path + ": a damaged chunk index (a chunk outside the file)")
-                bag.chunks.append(_Chunk(off, length, ids^))
+                if index < 0 or index > size - off - length:
+                    index = 0
+                bag.chunks.append(_Chunk(off, length, ids^, t0, t1, index))
                 if bag.start_ns == 0 or t0 < bag.start_ns:
                     bag.start_ns = t0
                 bag.end_ns = max(bag.end_ns, t1)
@@ -1624,7 +1700,7 @@ def _scan_mcap[V: BagVisitor](bag: BagFile, wanted: List[Bool], mut v: V) raises
 
 def _open_sqlite(path: String) raises -> BagFile:
     var bag = BagFile(path, "sqlite3")
-    var db = Database(path, read_only=True)
+    var db = Database(path, read_only=True, finished=True)
     var tables = 0
     var kinds = db.prepare("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('topics', 'messages')")
     while kinds.step():
@@ -1653,7 +1729,7 @@ def _open_sqlite(path: String) raises -> BagFile:
 
 
 def _scan_sqlite[V: BagVisitor](bag: BagFile, wanted: List[Bool], mut v: V) raises:
-    var db = Database(bag.path, read_only=True)
+    var db = Database(bag.path, read_only=True, finished=True)
     for k in range(len(bag.topics)):
         if not wanted[k]:
             continue

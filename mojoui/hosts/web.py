@@ -1910,6 +1910,15 @@ SERVER_BAR_JS = r"""
     const toggleBtn = document.getElementById('mojoui-server-toggle');
     const closeBtn = document.getElementById('mojoui-server-close');
     const getSid = () => (document.getElementById('mojoui-root') || {}).dataset?.sid || '';
+    async function openItem(scope, path) {
+      const s = getSid(); if (!s) return;
+      const resp = await fetch(`/api/open/${encodeURIComponent(s)}`, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope, path }),
+      });
+      if (resp.ok && drawer) drawer.hidden = true;
+    }
     async function loadFiles() {
       if (!listEl) return;
       listEl.textContent = 'Loading…';
@@ -1931,18 +1940,28 @@ SERVER_BAR_JS = r"""
             const b = document.createElement('button');
             b.type = 'button'; b.className = 'mojoui-srv-item';
             b.textContent = it.path;
-            b.addEventListener('click', async () => {
-              const s = getSid(); if (!s) return;
-              const resp = await fetch(`/api/open/${encodeURIComponent(s)}`, {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ scope, path: it.path }),
-              });
-              if (resp.ok && drawer) drawer.hidden = true;
-            });
+            b.addEventListener('click', () => openItem(scope, it.path));
             listEl.appendChild(b);
           }
         };
+        const addFleets = (fleets) => {  // (watched folders of bags: a line each, and what wasn't read under it)
+          const div = (cls, text) => { const e = document.createElement('div'); e.className = cls; e.textContent = text; listEl.appendChild(e); };
+          div('mojoui-srv-head', 'Fleets');
+          for (const f of fleets) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'mojoui-srv-item mojoui-srv-fleet'; b.disabled = !f.ready;
+            const at = f.finished_at ? new Date(f.finished_at) : null;
+            const time = at && at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            const day = at && at.toDateString() !== new Date().toDateString() ? at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' : '';
+            b.textContent = [f.name, ...(at ? [`${f.ok} ok`, `${f.partial} partial`, `${f.failed} failed`, day + time] : f.reading ? [] : ['no bags read yet']),
+                             ...(f.reading ? [`reading ${f.reading}`] : [])].join(' · ');
+            b.addEventListener('click', () => openItem('fleets', f.name));
+            listEl.appendChild(b);
+            for (const p of f.problems) div('mojoui-srv-note', p);
+            if (f.more_problems) div('mojoui-srv-note', `and ${f.more_problems} more`);
+          }
+        };
+        if (d.fleets) addFleets(d.fleets);
         addSection('Investigations (.omx)', d.investigations, 'investigations');
         addSection('Data Folder', d.data, 'data');
       } catch { listEl.textContent = 'Could not load server files.'; }
@@ -2736,6 +2755,20 @@ TABLE_TYPES = (".csv", ".tsv", ".txt", ".parquet")
 VIDEO_TYPES = (".mp4", ".mov", ".m4v", ".webm")
 
 
+def try_checker(checker, folder):
+    """A server's table checker reads a small table under its limits, or SystemExit: nobody's tables are opened unchecked."""
+    import subprocess
+    file, out = Path(folder) / "try.csv", Path(folder) / "try"
+    file.write_text("a,b\n1,2\n")
+    out.mkdir()
+    r = subprocess.run([sys.executable, "-I", os.environ["OMX_JAIL"], "--check", str(out), checker, str(file), str(256 << 10), "table"],
+                       capture_output=True, text=True, timeout=120)
+    shutil_rmtree(out)
+    file.unlink()
+    if "1 rows, 2 columns" not in r.stdout:
+        raise SystemExit(f"omxplorer server: the table checker doesn't run under its limits: {(r.stdout + r.stderr).strip()[-300:] or r.returncode}")
+
+
 def check_upload(path, validator):
     """Public mode: a visitor's file is read before the app opens it, where a crash ends only the check (goal 62 M7): a
     table by `validator` (the app's own reader in a process of its own, hosts/validate_main.mojo), held to 4 GB and 60 s
@@ -2945,6 +2978,32 @@ def safe_resolve_under(base_dir, rel):
     return Path(real_target)
 
 
+def person_only(nodes):
+    """The nodes in or under a view tagged person-only-… (View.person_only): a yes only a person gives."""
+    todo, out = [i for i, n in enumerate(nodes) if n["name"].startswith("person-only")], set()
+    while todo:
+        i = todo.pop()
+        if i not in out:
+            out.add(i)
+            todo.extend(nodes[i]["children"])
+    return out
+
+
+def for_agent(nodes):
+    """View.for_agent: a secret field's contents as dots, the clipboard empty, and nothing of what is inside a person-only view."""
+    hidden = person_only(nodes)
+    out = []
+    for i, n in enumerate(nodes):
+        if i in hidden and not n["name"].startswith("person-only"):
+            n = {k: n[k] if k in ("kind", "children") else type(v)() for k, v in n.items()}
+        elif n["kind"] == CLIPBOARD:  # (a share's link, a copied cell: the person's)
+            n = {**n, "text": ""}
+        elif n["kind"] == FIELD and n["style"] == 1:  # FIELD_SECRET
+            n = {**n, "text": "•" * len(n["text"])}
+        out.append(n)
+    return out
+
+
 def list_safe_files(base_dir, max_depth=4, max_items=500, only_ext=None):
     """List files strictly contained under `base_dir` (skipping symlinks that escape realpath). Returns relative paths only."""
     if not base_dir:
@@ -2982,6 +3041,7 @@ def list_safe_files(base_dir, max_depth=4, max_items=500, only_ext=None):
             except (OSError, ValueError):
                 continue
             rel = fn if rel_root == "." else os.path.join(rel_root, fn).replace(os.sep, "/")
+            rel = rel.encode("utf-8", "surrogateescape").decode("utf-8", "replace")  # (a name that isn't UTF-8 can't be sent as it is)
             out.append({"path": rel, "size": st.st_size, "mtime": int(st.st_mtime), "kind": _kind(fn)})
             if len(out) >= max_items:
                 return out
@@ -2993,10 +3053,10 @@ def make_app(module_dir):
         raise SystemExit(f"mojoui web: MOJOUI_PUBLIC is 1 (the public copy) or 0, not {PUBLIC_SETTING!r}: set one")
     if SERVER_SETTING not in ("", "0", "1"):
         raise SystemExit(f"mojoui web: OMX_SERVER is 1 (server mode) or 0, not {SERVER_SETTING!r}: set one")
-    if PUBLIC:
+    if PUBLIC or SERVER:
         import shutil as _sh
-        if not _sh.which("prlimit"):  # (each upload is read in a process held by prlimit: without it, no limits at all)
-            raise SystemExit("mojoui web: the public copy reads visitors' files in a process held by prlimit (util-linux), "
+        if not _sh.which("prlimit"):  # (each upload, and each document shared, is read in a process held by prlimit: without it, no limits at all)
+            raise SystemExit(f"mojoui web: the {'public copy' if PUBLIC else 'server'} reads other people's files in a process held by prlimit (util-linux), "
                              "and there's none on PATH: install util-linux")
     if DEV and not debug_build(module_dir):  # (the dev server's endpoints never run on a release build, D-678)
         raise SystemExit(f"mojoui web: MOJOUI_DEV=1 needs a debug build ({module_dir} is a release build: "
@@ -3068,6 +3128,7 @@ def make_app(module_dir):
     inv_dir = None
     share_store = None
     share_worker = None
+    bag_watch = None
     share_sids = OrderedDict()  # sh_sid -> share_id (active proxied share sessions in SERVER mode)
     share_sids_lock = threading.Lock()
 
@@ -3128,8 +3189,24 @@ def make_app(module_dir):
         return None, release, 0
 
     if SERVER:
+        import bagjail  # (a server's own: the public copy starts without them)
+        import bagwatch
+
+        # (what one table may take, in every tab and on the share links: mojoui.tableroom; an eighth of the memory, so a few people can)
+        if not os.environ.get("OMX_TABLE_MEMORY"):  # (set to nothing: the limit still holds)
+            os.environ["OMX_TABLE_MEMORY"] = str(max(256 << 20, min(8 << 30, bagjail.memory() // 8)))
+        checker = os.environ.setdefault("MOJOUI_VALIDATE", str((Path(module_dir) / "validate").resolve()))
+        if not os.access(checker, os.X_OK):
+            raise SystemExit(f"omxplorer server: no table checker at {checker} (tables are measured by it before they are opened): "
+                             f"scripts/mxbuild.sh hosts/validate_main.mojo -o {checker}")
         state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
         share_state_dir = state_root.resolve() if os.environ.get("OMX_STATE_DIR") else (state_root / "omxplorer-server").resolve()
+        # (a table is read from the server's own copy, checked by a program that can reach nothing else: mojoui.tableroom)
+        private = share_state_dir / "opening"
+        shutil_rmtree(private)  # (what a server that was stopped left)
+        private.mkdir(parents=True, mode=0o700)
+        os.environ.update(OMX_PRIVATE_DIR=str(private), OMX_JAIL=os.path.abspath(bagjail.__file__), OMX_JAIL_PYTHON=sys.executable)
+        try_checker(checker, private)
         inv_raw = os.environ.get("OMX_INVESTIGATIONS_DIR") or os.environ.get("OMX_DOCUMENTS")
         if inv_raw:
             inv_dir = Path(inv_raw).resolve()
@@ -3139,13 +3216,18 @@ def make_app(module_dir):
             inv_dir.mkdir(parents=True, exist_ok=True)
         share_store = shares.ShareStore(share_state_dir)
         share_worker = shares.ShareWorkerManager(__file__, module_dir, share_state_dir, share_store.shares_dir, data_dir)
+        bag_watch = bagwatch.from_environment(data_dir, share_state_dir, module_dir)  # (OMX_WATCH: folders of bags that become fleets)
+        if bag_watch is not None:
+            bag_watch.start()
+            app.state.on_stop = bag_watch.stop
+            print("mojoui web: watching " + ", ".join(w.rel for w in bag_watch.watches.values()) + f" for ROS 2 bags; fleets in {bag_watch.root}", flush=True)
 
     app.add_middleware(SecurityHeaders)
     if PUBLIC:
         app.add_middleware(BodyLimit, big=upload_limit() + (1 << 20), gate=lambda path, length: upload_gate(path, length), alive=lambda sid: sid in sessions)
         app.add_middleware(SessionRequests, alive=lambda sid: sid in sessions)
         roots = [Path(module_dir).resolve(), Path(__file__).resolve().parents[2], Path.home(), uploads_base().parent]
-        for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG", "OMX_DATA_DIR", "OMX_STATE_DIR", "OMX_SHARES_DIR"):
+        for name in ("OMX_STARTER", "OMX_DOCUMENTS", "OMX_CONFIG", "OMX_DATA_DIR", "OMX_STATE_DIR", "OMX_SHARES_DIR", "OMX_PRIVATE_DIR"):
             if os.environ.get(name):
                 roots += [Path(os.environ[name]), Path(os.environ[name]).resolve()]
         app.add_middleware(Scrub, roots=roots)
@@ -3369,6 +3451,7 @@ def make_app(module_dir):
             return JSONResponse({
                 "data": list_safe_files(data_dir) if data_dir else [],
                 "investigations": list_safe_files(inv_dir, only_ext=".omx") if inv_dir else [],
+                **({"fleets": bag_watch.lines()} if bag_watch else {}),
             }, headers={"Cache-Control": "no-store"})
 
         async def api_open(req):
@@ -3391,15 +3474,20 @@ def make_app(module_dir):
             except UnicodeEncodeError:
                 return JSONResponse({"error": "invalid encoding"}, status_code=400)
             rel = rel.strip()
-            parts = [p for p in rel.split("/") if p]
-            if not parts or any(p.startswith(".") for p in parts):
-                return JSONResponse({"error": "path not allowed"}, status_code=404)
-            base = inv_dir if scope_kind == "investigations" else data_dir
-            resolved = safe_resolve_under(base, rel)
-            if resolved is None or not resolved.is_file():
-                return JSONResponse({"error": "path not allowed or not found"}, status_code=404)
-            if not resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
-                return JSONResponse({"error": "file type not allowed"}, status_code=400)
+            if scope_kind == "fleets":  # (a watch's name, looked up among the watches: no path is made from it)
+                resolved = bag_watch.story(rel) if bag_watch else None
+                if resolved is None:
+                    return JSONResponse({"error": "no such fleet"}, status_code=404)
+            else:
+                parts = [p for p in rel.split("/") if p]
+                if not parts or any(p.startswith(".") for p in parts):
+                    return JSONResponse({"error": "path not allowed"}, status_code=404)
+                base = inv_dir if scope_kind == "investigations" else data_dir
+                resolved = safe_resolve_under(base, rel)
+                if resolved is None or not resolved.is_file():
+                    return JSONResponse({"error": "path not allowed or not found"}, status_code=404)
+                if not resolved.name.lower().endswith(OPEN_ALLOWED_EXTS):
+                    return JSONResponse({"error": "file type not allowed"}, status_code=400)
             if not hasattr(mod, "open_path"):
                 return JSONResponse({"error": "app does not support open_path"}, status_code=501)
 
@@ -3476,6 +3564,8 @@ def make_app(module_dir):
             revoked_n = await share_worker.revoke_share(share_id)
             return JSONResponse({"ok": True, "id": share_id, "revoked_sessions": max(0, revoked_n)}, headers={"Cache-Control": "no-store"})
 
+        SHARE_WARNING = "Anyone with the share link can explore this snapshot and download a copy (including embedded table rows)."
+
         async def _save_temp_omx(req):
             """Stream request body directly to a private 0600 temp file (zero full-body RAM buffering)."""
             import tempfile
@@ -3504,9 +3594,32 @@ def make_app(module_dir):
                     pass
                 raise
 
+        async def _check_names(req):
+            """The check without the file (JSON {"refs": [paths]}, what the desktop app sends): only which of the names the
+            data folder has, so nothing of an investigation leaves before its person says Publish."""
+            import anyio
+            from starlette.responses import JSONResponse
+            raw = b""
+            async for chunk in req.stream():
+                raw += chunk
+                if len(raw) > 4 << 20:
+                    return JSONResponse({"ok": False, "error": "too many files"}, status_code=413)
+            try:
+                refs = json.loads(raw)["refs"]
+                ok = isinstance(refs, list) and len(refs) <= shares.MAX_REFS and all(isinstance(r, str) and r.encode() is not None for r in refs)
+            except (ValueError, KeyError, TypeError, RecursionError):  # (the last: brackets nested deeper than Python goes)
+                ok = False
+            if not ok:
+                return JSONResponse({"ok": False, "error": f"expected refs: at most {shares.MAX_REFS} names"}, status_code=400)
+            matched, missing, _, matched_dirs = await anyio.to_thread.run_sync(shares.check_refs_against_data_dir, list(dict.fromkeys(refs)), data_dir)
+            return JSONResponse({"ok": True, "matched_refs": matched, "matched_dirs": matched_dirs, "missing_refs": missing, "warning": SHARE_WARNING},
+                                headers={"Cache-Control": "no-store"})
+
         async def api_publish_check(req):
             import anyio
             from starlette.responses import JSONResponse
+            if req.headers.get("content-type", "").split(";")[0].strip() == "application/json":
+                return await _check_names(req)
             tmp, err, err_code = await _save_temp_omx(req)
             if err:
                 return JSONResponse({"ok": False, "error": err}, status_code=err_code)
@@ -3529,7 +3642,7 @@ def make_app(module_dir):
                         "matched_refs": matched,
                         "matched_dirs": matched_dirs,
                         "missing_refs": missing,
-                        "warning": "Anyone with the share link can explore this snapshot and download a copy (including embedded table rows).",
+                        "warning": SHARE_WARNING,
                     }
                 res = await anyio.to_thread.run_sync(_check)
             finally:
@@ -4313,6 +4426,8 @@ def make_app(module_dir):
 
     def close_all():
         """The server is stopping: every live session's App.closing (a pending save), then its handle goes."""
+        if bag_watch is not None:
+            bag_watch.stop()
         if share_worker is not None:
             share_worker.stop()
         with sessions_lock:
@@ -4454,13 +4569,15 @@ def make_app(module_dir):
                 with s.lock:
                     mod.hosted(s.handle, docs_folder, PUBLIC)
                     if SERVER and hasattr(mod, "set_allowed_paths"):
-                        # Confine team sessions strictly to OMX_DATA_DIR, OMX_INVESTIGATIONS_DIR, and this tab's own uploads
+                        # Confine team sessions strictly to OMX_DATA_DIR, OMX_INVESTIGATIONS_DIR, this tab's own uploads and the fleets
                         roots_allow = []
                         if data_dir:
                             roots_allow.append(os.path.realpath(str(data_dir)).rstrip("/") + "/")
                         if inv_dir:
                             roots_allow.append(os.path.realpath(str(inv_dir)).rstrip("/") + "/")
                         roots_allow.append(os.path.realpath(str(file_folder(sid, "uploads"))).rstrip("/") + "/")
+                        if bag_watch:
+                            roots_allow.append(str(bag_watch.root / ".versions") + "/")  # (the fleets only: not the state folder, which holds the key)
                         mod.set_allowed_paths(s.handle, json.dumps(roots_allow))
                     if SERVER and hasattr(mod, "open_path"):
                         req_open = req.query_params.get("open", "").strip()
@@ -4523,6 +4640,8 @@ def make_app(module_dir):
                     ".mojoui-srv-head{margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#a1a1aa}"
                     ".mojoui-srv-item{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e4e4e7;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px}"
                     ".mojoui-srv-item:hover{background:rgba(245,158,11,.16);color:#fef3c7}"
+                    ".mojoui-srv-item:disabled{color:#a1a1aa;cursor:default;background:transparent}"
+                    ".mojoui-srv-note{color:#a1a1aa;font-size:11px;padding:0 7px 3px 16px;overflow-wrap:anywhere}"
                     ".mojoui-srv-empty{color:#71717a;font-size:12px;padding:3px 7px}"
                 )
                 srv_bar = (
@@ -5202,11 +5321,16 @@ def make_app(module_dir):
                 nodes = json.loads(mod.view(h))
                 keys = {(n["hint"], n["value"]) for n in nodes if n["kind"] == WEBCOMP}
                 s.widget_facts = {k: v for k, v in s.widget_facts.items() if k in keys}
-                return {"ok": True, "title": mod.title(h), "design": mod.theme(h).split("\x1f")[0], "nodes": nodes,
+                return {"ok": True, "title": mod.title(h), "design": mod.theme(h).split("\x1f")[0], "nodes": for_agent(nodes),
                         "widgets": list(s.widget_facts.values()), "busy": has_changes(s) or s.busy_sent != s.busy}
+            shown = json.loads(mod.view(h))
+            if what in ("event", "gesture", "key", "set") and any(m["kind"] == DIALOG and m["name"].startswith("person-only") for m in shown):
+                return {"ok": False, "error": "a dialog only a person can answer is open"}
             n = int(op.get("node", -1))
             if what in ("event", "gesture", "key", "describe", "rows") and not 0 <= n < len(s.nodes):
                 return {"ok": False, "error": f"no node {n} on the screen"}
+            if what in ("event", "gesture", "key", "describe", "rows") and n in person_only(shown):
+                return {"ok": False, "error": "only a person can do that"}
             if what == "describe":
                 return {"ok": True, "text": mod.describe(h, n, int(op.get("first", 0)), int(op.get("count", 0)))}
             if what == "rows":
@@ -5468,7 +5592,9 @@ def make_app(module_dir):
         try:
             # (public: its own folder, so a same-name upload can't overwrite or delete an accepted one and its check reads
             # exactly what the app opens; a desktop's own uploads keep their place, as tests/test_web_files.py reads it)
-            folder = file_folder(sid) / uuid.uuid4().hex[:12] if PUBLIC else file_folder(sid)
+            # (a server's the same: a second file of the name went over the first one while it was being read)
+            own = PUBLIC or SERVER
+            folder = file_folder(sid) / uuid.uuid4().hex[:12] if own else file_folder(sid)
             folder.mkdir(exist_ok=True)
             path = folder / name
             with open(path, "wb") as out:
@@ -5481,7 +5607,7 @@ def make_app(module_dir):
             forget_files(sid)
             return ""
         if size > limit:
-            shutil_rmtree(folder) if PUBLIC else path.unlink(missing_ok=True)
+            shutil_rmtree(folder) if own else path.unlink(missing_ok=True)
             return over_cap(name, cap) if cap and limit < upload_limit() else too_big(name, limit)
         if PUBLIC:
             import anyio
@@ -5818,6 +5944,19 @@ if __name__ == "__main__":
     print(f"mojoui web: http://{host}:{port}/", flush=True)
     # timeout_graceful_shutdown: a page's /wait is held while the tab lives; a stop (Ctrl+C, a platform's redeploy)
     # waits at most 3 s for answers in flight instead of for every tab to close
-    uvicorn.run(make_app(module_dir), host=host, port=port, log_level="warning", timeout_graceful_shutdown=3, proxy_headers=False,
+    app = make_app(module_dir)
+
+    class Uvicorn(uvicorn.Server):
+        def handle_exit(self, sig, frame):  # (told to stop: the bag being read is let go now, not after the answers in flight)
+            getattr(app.state, "on_stop", lambda: None)()
+            super().handle_exit(sig, frame)
+
+    server = Uvicorn(uvicorn.Config(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3, proxy_headers=False,
                 limit_concurrency=2048 if PUBLIC else None, timeout_keep_alive=20 if PUBLIC else 75,
-                http=deadline_protocol() if PUBLIC else "auto")  # (round 5: idle and slow connections are dropped, not counted)
+                http=deadline_protocol() if PUBLIC else "auto"))  # (round 5: idle and slow connections are dropped, not counted)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:  # (as uvicorn.run: it couldn't start)
+        raise SystemExit(3)

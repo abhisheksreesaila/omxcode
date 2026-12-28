@@ -337,9 +337,12 @@ def pthread_setspecific(key: Int, value: Int) -> Int:
 
 # files by address (mojoui.log): std's FileDescriptor and Flare declare write() their own ways, so these are looked up ---
 
-def open_read(var path: String) -> Int:
-    """The file opened for reading (O_RDONLY | O_CLOEXEC): the fd, or -1."""
+def open_read(var path: String, waits: Bool = True) -> Int:
+    """The file opened for reading (O_RDONLY | O_CLOEXEC): the fd, or -1. Without `waits`, a pipe nobody writes to is
+    opened too (O_NONBLOCK) instead of holding the caller."""
     var flags = 0x1000000 if _darwin() else 0x80000
+    if not waits:
+        flags |= 0x4 if _darwin() else 0x800
     var f = _sym("open")
     var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[]
     var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(flags)))
@@ -384,6 +387,39 @@ def open_append(var path: String) -> Int:
     return fd
 
 
+def open_new(var path: String) -> Int:
+    """A file that wasn't there, made (mode 0600) and opened for writing in one step (O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC),
+    so no program started meanwhile inherits it: the fd, or -1. Not on a Mac (-1): see open_append for its variadic mode."""
+    if _darwin():
+        return -1
+    var f = _sym("open")
+    var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int, c_uint) thin abi("C") -> c_int]()[]
+    var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(0x1 | 0x40 | 0x80 | 0x80000), c_uint(0o600)))
+    _ = path.byte_length()
+    return fd
+
+
+def clone_file(src: Int, dst: Int) -> Bool:
+    """`dst` (an empty file) made the same as `src` without copying it (Linux FICLONE: btrfs, XFS); False: this disk can't."""
+    if not _linux_libc():
+        return False
+    var f = _sym("ioctl")
+    return Int(Pointer(to=f).unsafe_bitcast[def(c_int, UInt64, c_int) thin abi("C") -> c_int]()[](c_int(dst), UInt64(0x40049409), c_int(src))) == 0
+
+
+def disk_free(var path: String) -> Int:
+    """Bytes a user may still write on the disk `path` is on; -1: it can't say (or not a 64-bit Linux)."""
+    if not _linux_libc():
+        return -1
+    var buf = List[UInt64](length=32, fill=0)  # (struct statvfs: f_bsize, f_frsize, f_blocks, f_bfree, f_bavail)
+    var f = _sym("statvfs")
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())))
+    _ = path.byte_length()
+    var out = Int(buf[1]) * Int(buf[4]) if rc == 0 else -1
+    _ = len(buf)
+    return out
+
+
 def flock(fd: Int, op: Int) -> Int:
     """An advisory lock on an open file, the kernel's: it goes when the last descriptor of that open closes, however the
     process ends. op: 1 shared, 2 exclusive, 8 unlock, + 4 don't wait. 0: taken."""
@@ -417,6 +453,12 @@ def file_size(fd: Int) -> Int:
     """lseek(fd, 0, SEEK_END): the file's size (an O_APPEND fd writes there anyway)."""
     var f = _sym("lseek")
     return Int(Pointer(to=f).unsafe_bitcast[def(c_int, Int64, c_int) thin abi("C") -> Int64]()[](c_int(fd), 0, c_int(2)))
+
+
+def lseek(fd: Int, to: Int) -> Int:
+    """The next read or write of an open file starts at byte `to`."""
+    var f = _sym("lseek")
+    return Int(Pointer(to=f).unsafe_bitcast[def(c_int, Int64, c_int) thin abi("C") -> Int64]()[](c_int(fd), Int64(to), c_int(0)))
 
 
 def cpu_count() -> Int:
@@ -505,6 +547,15 @@ def raise_nofile() -> Int:
     var rc = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(7 if _linux_libc() else 8), Int(lim.unsafe_ptr()))
     _ = len(lim)
     return want if Int(rc) == 0 else have[0]
+
+
+def limit(which: Int, most: Int):
+    """This process's own limit (setrlimit; Linux's numbers: 0 processor seconds, 9 address space), soft and hard."""
+    var lim = List[UInt64](length=2, fill=UInt64(most))
+    var f = _sym("setrlimit")
+    if f != 0:
+        _ = Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(which), Int(lim.unsafe_ptr()))
+    _ = len(lim)
 
 
 # the program itself ---------------------------------------------------------------------------------------------------
