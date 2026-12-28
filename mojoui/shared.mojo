@@ -152,6 +152,12 @@ def environment(name: String, default: String = "") -> String:
     return out^
 
 
+def away() -> Bool:
+    """Other people share this app (the public copy and its share links, or a team's server): what they open isn't the
+    owner's own choice, and this machine's folders aren't theirs."""
+    return environment("MOJOUI_PUBLIC") == "1" or environment("OMX_SERVER") == "1"
+
+
 def arguments() -> List[String]:
     """The command line's words, the program's own name first (apps import this rather than std.sys, D-767)."""
     var out = List[String]()

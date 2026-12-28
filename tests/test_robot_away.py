@@ -1,8 +1,9 @@
 """Robot search where many people share the app (audit round 5, 1). The public copy keeps it for the pool it was started with
 (OMX_ROBOT_POOL): it opens, a tap finds the episodes like it. A team's server and its share links have none, said plainly.
-A pool names its datasets, and whoever made it chose the names: a folder outside the Hugging Face cache is never opened.
+A pool names its datasets, and whoever made it chose the names: there a folder outside the Hugging Face cache is never opened.
+On your own computer (no server) it is: that's where robotics people keep their datasets.
 
-    scripts/build.sh omxplorer web && CUDA_VISIBLE_DEVICES= .pixi/envs/default/bin/python tests/test_robot_away.py STARTER [public|named|upload|server|worker]
+    scripts/build.sh omxplorer web && CUDA_VISIBLE_DEVICES= .pixi/envs/default/bin/python tests/test_robot_away.py STARTER [public|named|desktop|upload|server|worker]
 Needs omxcore's index (G71_INDEX) and lerobot/svla_so100_sorting in the Hugging Face cache."""
 import contextlib
 import os
@@ -20,6 +21,7 @@ sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "scripts")]
 INDEX = Path(os.environ.get("G71_INDEX", Path.home() / "Projects/mxframe/build/robotics/index.parquet"))
 SET = "lerobot/svla_so100_sorting"
 CACHE = Path(os.environ.get("HF_HUB_CACHE") or Path(os.environ.get("HF_HOME") or Path.home() / ".cache/huggingface") / "hub")
+DAV1D = Path(os.environ.get("DAV1D", Path.home() / "Projects/mxframe/plugins/dav1d/build"))  # (this machine's processor decodes the clips' AV1)
 KEY = "a-key-for-the-robot-test-only"
 
 
@@ -94,18 +96,54 @@ def test_public(td, starter):
         print("  public: " + next(line for line in text.splitlines() if " ms" in line))
 
 
+def local_set(folder):
+    """The dataset as whole files of its own, outside the cache (the engine itself refuses links that lead out of a dataset)."""
+    real = next((CACHE / ("datasets--" + SET.replace("/", "--")) / "snapshots").iterdir())
+    for f in real.rglob("*"):
+        if f.is_file():
+            (folder / f.relative_to(real)).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(f, folder / f.relative_to(real))
+    return folder
+
+
+def pictures(g):
+    """How many clips have a real picture (one not decoded is one flat colour)."""
+    return g.evaluate("""[...document.querySelectorAll('img')].filter(i => {
+        if (!i.complete || i.naturalWidth < 200) return false;
+        const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+        const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+        const seen = new Set(new Uint32Array(x.getImageData(0, 0, c.width, c.height).data.buffer));
+        return seen.size > 1000;
+    }).length""")
+
+
 def test_named(td, starter):
     """The name is a folder somebody can write to: everything in it would be mapped as it is."""
-    evil = td / "evil"
-    real = next((CACHE / ("datasets--" + SET.replace("/", "--")) / "snapshots").iterdir())
-    for f in real.rglob("*"):  # (whole files of its own: the engine itself refuses links that lead out of a dataset)
-        if f.is_file():
-            (evil / f.relative_to(real)).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(f, evil / f.relative_to(real))
-    with served(td, MOJOUI_PUBLIC=1, OMX_STARTER=starter, OMX_ROBOT_POOL=pool(td / "pool.parquet", str(evil))) as (url, p), page(url) as g:
+    mine = pool(td / "pool.parquet", str(local_set(td / "evil")))
+    with served(td, MOJOUI_PUBLIC=1, OMX_STARTER=starter, OMX_ROBOT_POOL=mine, OMXCORE_PLUGIN_PATH=DAV1D) as (url, p), page(url) as g:
         says(g, "8 episodes")
-        text = says(g, "Hugging Face cache", "OMX_E_NO_GPU")  # (the second: it was opened, and its video looked at)
-        assert "OMX_E_NO_GPU" not in text and "Hugging Face cache" in text, "a folder the pool named was opened: " + text[-600:]
+        text = says(g, "Hugging Face cache")
+        assert "OMX_E_NO_GPU" not in text and pictures(g) == 0, "a folder the pool named was opened: " + text[-600:]
+
+
+def test_desktop(td, starter):
+    """On your own computer a pool names your folders, wherever you keep them: its clips show, and its picks export."""
+    if not (DAV1D / "libomx_dav1d.so").is_file():
+        raise SystemExit(f"needs the engine's CPU decoder: bash plugins/dav1d/build.sh in omxcore's repo ({DAV1D})")
+    mine = pool(td / "pool.parquet", str(local_set(td / "my-robot")))
+    with served(td, OMX_ROBOT_POOL=mine, OMXCORE_PLUGIN_PATH=DAV1D) as (url, p), page(url) as g:
+        says(g, "8 episodes")
+        end = time.monotonic() + 40
+        while pictures(g) == 0 and time.monotonic() < end:
+            time.sleep(0.2)
+        assert pictures(g) > 0 and "Hugging Face cache" not in g.inner_text("body"), "no clips: " + g.inner_text("body")[-600:]
+        shown = pictures(g)
+        g.get_by_text("Pick", exact=True).first.click()
+        g.get_by_text("Export (1)").first.click()
+        said = says(g, "Exported 1 episode", "Export failed")
+        videos = list((td / "omxplorer-exports").rglob("*.mp4"))
+        assert "Export failed" not in said and videos, said[-600:]
+        print(f"  desktop: {shown} clip pictures from a folder outside the cache; 1 episode exported with {len(videos)} videos")
 
 
 def test_upload(td, starter):

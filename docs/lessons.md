@@ -167,3 +167,4 @@ One line per rule that prevents a mistake that happened.
 - When something starts to load later, a test that says "X is not on the page" passes on the empty page: wait for the content first (S2, 2026-12-28).
 - A feature that fails for another reason is not a feature that is closed: say no on purpose, with a test, before the accident is repaired (audit round 5 on S2, 2026-12-28).
 - A check inside a loop of reads goes by a threshold that only grows (`if done >= next`), never `done % step == 0`: one short read and it never runs again (Neon on S2, 2026-12-28).
+- A rule against other people's input is asked only where other people are (`mojoui.shared.away()`): on a person's own computer the same rule takes their own files away. Test both sides (S2, 2026-12-28).

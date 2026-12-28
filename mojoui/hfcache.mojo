@@ -5,6 +5,7 @@
 from std.os import getenv
 from std.os.path import isdir
 from mojoui import libc
+from mojoui.shared import away
 
 
 def hf_hub_cache() -> String:
@@ -20,9 +21,11 @@ def hf_hub_cache() -> String:
 
 def hf_snapshot(repo: String, kind: String = "datasets") raises -> String:
     """The folder of `repo`'s refs/main snapshot ("lerobot/libero" -> .../datasets--lerobot--libero/snapshots/<sha>); a
-    folder is one already only inside the cache: whoever wrote the name (a pool of episodes from someone else) doesn't choose
-    which of this machine's folders are opened."""
+    path that is already a folder is returned as it is, but where others share the app only inside the cache: there, whoever
+    wrote the name (a pool of episodes from someone else) doesn't choose which of this machine's folders are opened."""
     if isdir(repo):
+        if not away():
+            return repo
         var root = libc.realpath(hf_hub_cache())
         var real = libc.realpath(repo)
         if root != "" and real.startswith(String(root.rstrip("/")) + "/"):

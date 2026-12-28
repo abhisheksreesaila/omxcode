@@ -39,7 +39,8 @@ def opened(path: String) -> String:
 
 
 def main() raises:
-    # a dataset's name is somebody else's word: a folder is opened only inside the Hugging Face cache (audit round 5, 1)
+    # a pool names its datasets: where others share the app a folder is opened only inside the Hugging Face cache (audit
+    # round 5, 1); on your own computer it's your folder, wherever you keep it
     makedirs("build/s2/limit/hub/datasets--a--b/snapshots/1", exist_ok=True)
     makedirs("build/s2/limit/hub/datasets--a--b/refs", exist_ok=True)
     makedirs("build/s2/limit/hub-not/a", exist_ok=True)
@@ -47,13 +48,19 @@ def main() raises:
     _ = setenv("HF_HUB_CACHE", "build/s2/limit/hub")
     assert_true(hf_snapshot("a/b").endswith("datasets--a--b/snapshots/1"))
     assert_true(hf_snapshot("build/s2/limit/hub/datasets--a--b/snapshots/1").endswith("hub/datasets--a--b/snapshots/1"))
-    for name in ["/etc", "build/s2/limit/hub-not/a", "build/s2/limit/hub/../hub-not/a", ".", "/"]:
-        var got = String("")
-        try:
-            got = hf_snapshot(name)
-        except e:
-            assert_true(String(e).find("isn't in the Hugging Face cache") > 0, String(e))
-        assert_equal(got, "")
+    assert_equal(hf_snapshot("build/s2/limit/hub-not/a"), "build/s2/limit/hub-not/a")
+    for who in ["MOJOUI_PUBLIC", "OMX_SERVER"]:
+        _ = setenv(who, "1")
+        assert_true(hf_snapshot("a/b").endswith("datasets--a--b/snapshots/1"))
+        assert_true(hf_snapshot("build/s2/limit/hub/datasets--a--b/snapshots/1").endswith("hub/datasets--a--b/snapshots/1"))
+        for name in ["/etc", "build/s2/limit/hub-not/a", "build/s2/limit/hub/../hub-not/a", ".", "/"]:
+            var got = String("")
+            try:
+                got = hf_snapshot(name)
+            except e:
+                assert_true(String(e).find("isn't in the Hugging Face cache") > 0, String(e))
+            assert_equal(got, "", who)
+        _ = unsetenv(who)
     ensure_shared()
     makedirs("build/s2/limit", exist_ok=True)
     var path = String("build/s2/limit/limit.csv")

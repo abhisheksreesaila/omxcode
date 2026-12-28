@@ -316,7 +316,7 @@ Persona rounds: /mnt/data/robotics-persona-1228/round1-neon.md, round2-neon.md (
   scheduling (`jail`, D-12080); runs.csv in a fleet's memory (`runs`, D-12081). H2 (robot bags opened in the server) is fixed on the integration branch.
   **Limits left:** tables kept inside an `.omx` are made on the page's thread (16 MB of
   description at most); a document describing more than that opens on a desktop only.
-- **Security audit, round 5, fixed (12-28):** no robot search on a team's server, and a pool's dataset is opened from the Hugging Face cache only
+- **Security audit, round 5, fixed (12-28):** no robot search on a team's server, and in the public copy a pool's dataset is opened from the Hugging Face cache only (a desktop opens any folder, D-12089)
   (`tests/test_robot_away.py`, D-12082, D-12083); no server without prlimit (`tests/test_shares.py`, D-12084); a copy always leaves 1 GB free (`tests/test_table_limit.mojo`, D-12085).
 - **Review (Neon) on round 4, fixed (12-28):** a file that grows while it's copied leaves the disk its room, and a cancel is heard whatever the
   reads give; nobody's copy reaches another tab's checker; the copies' folder is cut from answers (`tests/test_private_copy.py`, `checker` in
