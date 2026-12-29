@@ -24,6 +24,8 @@ def main() raises:
         assert_equal(media_span(odd).file, odd)
         assert_true(media_span(odd).whole(), odd)
     assert_true(is_video_file("a/file_000.mp4#t=10.9,21.6"))
+    for t in [(0.0, 1e300), (-1.0, 2.0), (3.0, 3.0), (0.0, 1e9)]:  # (times no video has: no part, and never a number that overflowed)
+        assert_equal(with_span("a.mp4", t[0], t[1]), "a.mp4")
     print("mediaspan names: ok")
 
     var tmp = String(argv()[1])
@@ -53,6 +55,15 @@ def main() raises:
     except e:
         said = String(e)
     assert_equal(said, "VideoSource: " + path + " ends before 20.0 s")
+    # a list of other files named .mp4: as a part (a dataset's cell) it isn't followed
+    with open(tmp + "/list.mp4", "w") as f:
+        f.write("ffconcat version 1.0\nfile ten.mp4\n")
+    var refused = String("")
+    try:
+        _ = VideoSource(tmp + "/list.mp4#t=0,1")
+    except e:
+        refused = String(e)
+    assert_true("not a video" in refused, "a playlist was read: " + refused)
     print("mediaspan frames: ok")
 
     var p = Player(path + "#t=2,5")

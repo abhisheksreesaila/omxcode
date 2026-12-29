@@ -23,17 +23,20 @@
 
 from std.collections import Dict
 from std.os import listdir
-from std.os.path import isdir, isfile
+from std.memory import Pointer
+from std.os.path import isdir
 from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, parquet_columns, write_parquet, TEXT as MX_TEXT,
                      INT as MX_INT, BOOL as MX_BOOL, FLOAT as MX_FLOAT, VECTOR as MX_VECTOR)
+from omxcore.parquet import LV_TEXT, _Mapped, _VecState, _file_size, _finish_vector, _open_file, _plan_columns, _read_footer, _read_vector_chunk
 from omxcore.robot.readers.lerobot import video_relpath
+from omxcore.thrift import ThriftReader
 from mojoui import libc
 from mojoui.charts import grouped
 from mojoui.clipcut import cache_home
 from mojoui.files import file_name
 from mojoui.hash import sha256_hex
-from mojoui.json import Json, json_string
-from mojoui.mediaspan import with_span
+from mojoui.json import Json, json_string, J_ARRAY, J_BOOL
+from mojoui.mediaspan import with_span, LAST_S
 from mojoui.shared import make_dir
 from mojoui.numformat import ColumnFormat, NUMBER
 from mojoui.sheet import FLOAT, Sheet
@@ -175,12 +178,60 @@ def says_any(column: String, words: List[String]) -> String:
 # ---------------------------------------------------------------------------------------------------------------- the folder
 
 
+comptime INFO_MOST = 16 << 20  # bytes of meta/info.json (a real one is a few KB)
+comptime EPISODES_MOST = 512 << 20  # of a v2 dataset's episodes.jsonl (DROID's 95,658 take about 20 MB) …
+comptime STATS_MOST = 1 << 30  # … and of its episodes_stats.jsonl
+comptime NUMBER_MOST = 1 << 31  # a chunk's or a file's number is under this
+comptime WIDTH_MOST = 12  # a path template writes a number at most this wide
+comptime TEMPLATE_MOST = 512  # bytes of a path template, and of a camera's name
+
+
+def _is_own(root: String, path: String) -> Bool:
+    """A regular file of the dataset at `root` (a real path), links followed: one that leads out of it isn't, except to where the
+    Hugging Face cache keeps the same dataset's files (<datasets--name>/snapshots/<commit> is all links into its own blobs)."""
+    if libc.file_mode(path) & 0o170000 != 0o100000:
+        return False
+    var real = libc.realpath(path)
+    if real.startswith(root + "/"):
+        return True
+    var cut = root.rfind("/snapshots/")
+    if cut < 0 or root.find("/", cut + 11) >= 0:
+        return False
+    var repo = String(root[byte=:cut])
+    return file_name(repo).startswith("datasets--") and real.startswith(repo + "/blobs/")
+
+
+def _own_text(root: String, name: String, most: Int) raises -> String:
+    """A text file of the dataset, whole; raises when it isn't its own (_is_own) or holds more than `most` bytes."""
+    var path = root + "/" + name
+    if not _is_own(root, path):
+        raise Error(name + " isn't a file of this dataset")
+    var fd = libc.open_read(path, waits=False)
+    if fd < 0:
+        raise Error("can't read " + path)
+    var n = libc.file_size(fd)
+    if n < 0 or n > most:
+        _ = libc.close(fd)
+        raise Error(name + " is larger than " + String(most >> 20) + " MB")
+    _ = libc.lseek(fd, 0)
+    var b = List[UInt8](length=n, fill=0)
+    var done = 0
+    while done < n:
+        var got = libc.read_fd(fd, Int(b.unsafe_ptr()) + done, n - done)
+        if got <= 0:
+            break
+        done += got
+    _ = libc.close(fd)
+    return String(from_utf8_lossy=Span(b)[:done])
+
+
 def is_lerobot(folder: String) -> Bool:
     """A LeRobot dataset's folder: meta/info.json names a codebase_version (read_lerobot says which ones it reads)."""
-    if not isdir(folder) or not isfile(folder + "/meta/info.json"):
+    var root = libc.realpath(folder)
+    if root == "" or not isdir(root):
         return False
     try:
-        var j = Json.parse(open(folder + "/meta/info.json", "r").read())
+        var j = Json.parse(_own_text(root, "meta/info.json", INFO_MOST))
         return j.text(j.get(0, "codebase_version")) != ""
     except:
         return False
@@ -195,8 +246,8 @@ def lerobot_out(folder: String) -> String:
     return cache_home() + "/lerobot/" + file_name(real) + "-" + String(sha256_hex(real)[byte=:8])
 
 
-def _parquets(dir: String, mut out: List[String], depth: Int = 0):
-    """The Parquet files under dir by name (chunk-000/file-000.parquet); a folder that is a link isn't followed out of it."""
+def _parquets(root: String, dir: String, mut out: List[String], depth: Int = 0):
+    """The dataset's own Parquet files under dir by name (chunk-000/file-000.parquet); a folder that is a link isn't followed."""
     var names = List[String]()
     try:
         for n in listdir(dir):
@@ -206,10 +257,10 @@ def _parquets(dir: String, mut out: List[String], depth: Int = 0):
     sort(names)
     for n in names:
         var p = dir + "/" + n
-        if n.endswith(".parquet") and isfile(p):
+        if n.endswith(".parquet") and _is_own(root, p):
             out.append(p)
         elif depth < 4 and isdir(p) and libc.realpath(p) == libc.realpath(dir) + "/" + n:
-            _parquets(p, out, depth + 1)
+            _parquets(root, p, out, depth + 1)
 
 
 def _features(j: Json) -> List[Feature]:
@@ -256,6 +307,8 @@ def _short(camera: String) -> String:
 def _tasks_by_index(folder: String) -> Dict[Int, String]:
     """meta/tasks.parquet: task_index → its words (the text column's name differs between writers)."""
     var out = Dict[Int, String]()
+    if not _is_own(folder, folder + "/meta/tasks.parquet"):
+        return out^
     try:
         var t = _read(folder + "/meta/tasks.parquet", parquet_columns(folder + "/meta/tasks.parquet"))
         var c = -1
@@ -278,25 +331,79 @@ struct _Part(Movable):
 
     var plain: Table  # episode_index, length, where its frames and clips are
     var stats: Table
-    var tasks: Table  # `tasks`, or `task`, or stats/task_index/min; no columns: none of them
+    var tasks: List[Table]  # `tasks`, `task`, stats/task_index/min, one column each: an episode's words are the first's that has some
     var extra: Table  # the dataset's own columns
 
     def __init__(out self):
         self.plain = Table.empty()
         self.stats = Table.empty()
-        self.tasks = Table.empty()
+        self.tasks = List[Table]()
         self.extra = Table.empty()
 
 
-def _read_tasks(path: String, have: List[String]) -> Table:
-    """The file's task column: `tasks` when every episode has one, else the flat `task`, else the lowest task_index."""
+def _some_words(path: String, name: String) raises -> Table:
+    """A column of lists of one string a row as TEXT, a row whose list is empty as NULL. omxcore's own read_parquet refuses the whole
+    column for one such row; its page reader takes an empty list for a NULL one when the level that tells them apart is one higher."""
+    var file = _open_file(path)
+    var n = _file_size(file, path)
+    if n < 12:
+        raise Error(path + " isn't a Parquet file")
+    var map = _Mapped(file._get_raw_fd(), 0, n, path)
+    var tail = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=map.data + n - 8)
+    var length = 0
+    for i in range(4):
+        length |= Int(tail.unsafe_offset(i)[]) << (8 * i)
+    if length <= 0 or length > n - 12:
+        raise Error(path + " isn't a Parquet file")
+    var r = ThriftReader(map.data + n - 8 - length, length)
+    var footer = _read_footer(r)
+    var plan = _plan_columns(path, footer.leaves, List[String](), List[Int](), [name], True)
+    if len(plan.nested) != 1 or plan.nested[0].vtype != LV_TEXT:
+        raise Error(name + " isn't a list of strings")
+    var column = plan.nested[0].copy()
+    column.def_at_rep += 1
+    var state = _VecState()
+    var t = Table.empty()
+    _ = t.add_column(name, MX_TEXT)
+    for g in range(len(footer.groups)):
+        if column.chunk >= len(footer.groups[g]):
+            raise Error(path + " is damaged")
+        _ = _read_vector_chunk(map.data, n, footer.groups[g][column.chunk], column, t.cols[0], state)
+    _finish_vector(t.cols[0], column, state)
+    map.release()
+    _ = file^
+    t.check()
+    return t^
+
+
+def _read_tasks(path: String, have: List[String], rows: Int) -> List[Table]:
+    """Where the file's episodes say their task: `tasks`, then (while a row still has none) the flat `task`, then the lowest
+    task_index. A column that can't be read (several tasks an episode) is left out."""
+    var out = List[Table]()
     for name in ["tasks", "task", "stats/task_index/min"]:
-        if name in have:
+        if not (name in have):
+            continue
+        try:
+            var t: Table
             try:
-                return _read(path, [name])
-            except:  # (several tasks an episode, or a list of nothing: the next one says it)
-                pass
-    return Table.empty()
+                t = _read(path, [name])
+            except e:
+                if name != "tasks":
+                    raise e^
+                t = _some_words(path, name)
+            if t.rows() != rows:
+                continue
+            var all = True
+            for r in range(rows):
+                if t.is_null(0, r):
+                    all = False
+                    break
+            out.append(t^)
+            if all:
+                break
+        except:
+            pass
+    return out^
 
 
 def _real(t: Table, c: Int, r: Int) -> Float64:
@@ -308,8 +415,13 @@ def _real(t: Table, c: Int, r: Int) -> Float64:
     return t.get_float(c, r) if t.kind(c) == MX_FLOAT else Float64(Int(t.get(c, r)))
 
 
+def _finite(v: Float64) -> Bool:
+    return v - v == 0.0
+
+
 def _put_real(mut t: Table, c: Int, v: Float64) raises:
-    if v != v:
+    """v, or NULL when it's no number (NaN, or a statistic written as infinity)."""
+    if not _finite(v):
         t.append_null(c)
     else:
         t.append_float(c, v)
@@ -326,14 +438,45 @@ struct _Camera(Copyable, Movable):
         self.files = Dict[Int, String]()
 
 
+def _in_dataset(template: String, key: String, chunk: Int, file: Int) raises -> String:
+    """omxcore's video_relpath (a template filled in; raises when it leaves the dataset), for a template from somebody else's
+    info.json: a number a million digits wide is refused before it is written."""
+    if template.byte_length() > TEMPLATE_MOST or key.byte_length() > TEMPLATE_MOST:
+        raise Error("a path in info.json is too long")
+    var parts = template.split("{")
+    for i in range(1, len(parts)):
+        var field = String(parts[i])
+        var end = field.find("}")
+        var colon = field.find(":")
+        if end < 0 or colon < 0 or colon > end:
+            continue  # (no width: video_relpath says what else is wrong)
+        var width = String(field[byte = colon + 1 : end]).removesuffix("d")
+        var ok = 1 <= width.byte_length() <= 3
+        for b in width.as_bytes():
+            ok = ok and 48 <= Int(b) <= 57
+        if not ok or Int(width) > WIDTH_MOST:
+            raise Error("a path in info.json writes a number more than " + String(WIDTH_MOST) + " digits wide")
+    return video_relpath(template, key, chunk, file)
+
+
+def _number(t: Table, c: Int, r: Int) -> Int:
+    """A chunk's or a file's number; -1 when there's none, or it can't be one."""
+    if c < 0 or t.is_null(c, r):
+        return -1
+    var v = Int(t.get(c, r))
+    return v if 0 <= v < NUMBER_MOST else -1
+
+
 def _placed(folder: String, template: String, key: String, chunk: Int, file: Int, mut kept: Dict[Int, String]) raises -> String:
     """A file of the dataset by its numbers (kept: a few files hold thousands of episodes). Raises for a template that
-    leaves the folder."""
+    leaves the folder, and for a number no file has (which could be taken for another's)."""
+    if not (0 <= chunk < NUMBER_MOST and 0 <= file < NUMBER_MOST):
+        raise Error("no file has the number " + String(chunk) + " / " + String(file))
     var at = (chunk << 32) | file
     var found = kept.get(at)
     if found:
         return found.value()
-    var p = folder + "/" + video_relpath(template, key, chunk, file)
+    var p = folder + "/" + _in_dataset(template, key, chunk, file)
     kept[at] = p
     return p
 
@@ -347,7 +490,7 @@ def _v2_columns(root: String, features: List[Feature]) -> List[String]:
     """What a v2 dataset has of the columns v3 keeps in meta/episodes: a video a camera and an episode, and the statistics of each
     feature when it writes them per episode (v2.1's episodes_stats.jsonl)."""
     var out: List[String] = ["episode_index", "length", "tasks"]
-    var stats = isfile(root + "/meta/episodes_stats.jsonl")
+    var stats = _is_own(root, root + "/meta/episodes_stats.jsonl")
     for f in features:
         if f.dtype == "video":
             out.append("videos/" + f.name + "/from_timestamp")
@@ -358,14 +501,13 @@ def _v2_columns(root: String, features: List[Feature]) -> List[String]:
 
 
 def _first_number(j: Json, stats: Int, feature: String, part: String) -> Float64:
-    """stats[feature][part][0], a boolean as 0 or 1; NaN when it isn't there."""
-    var a = j.get(j.get(stats, feature), part) if stats >= 0 and feature != "" and j.get(stats, feature) >= 0 else -1
-    if a < 0 or j.size(a) == 0:
-        return Float64(0) / Float64(0)
-    var v = j.at(a, 0)
-    if j.size(v) > 0:
+    """stats[feature][part], or the first of its list; a boolean as 0 or 1; NaN when it isn't there or isn't a number."""
+    var v = j.get(j.get(stats, feature), part) if stats >= 0 and feature != "" and j.get(stats, feature) >= 0 else -1
+    while j.kind(v) == J_ARRAY:
         v = j.at(v, 0)
-    return j.real(v, 1.0 if j.flag(v) else 0.0)
+    if j.kind(v) == J_BOOL:
+        return 1.0 if j.flag(v) else 0.0
+    return j.real(v, Float64(0) / Float64(0))
 
 
 def _v2_part(root: String, chunk: Int, success: String, gripper: String, mut skipped: List[SkippedFeature], ctl: JobCtl) raises -> _Part:
@@ -375,9 +517,10 @@ def _v2_part(root: String, chunk: Int, success: String, gripper: String, mut ski
     var n = p.plain.add_column("length", MX_INT)
     var dc = p.plain.add_column("data/chunk_index", MX_INT)
     var df = p.plain.add_column("data/file_index", MX_INT)
-    var task = p.tasks.add_column("tasks", MX_TEXT)
+    var words = Table.empty()
+    var task = words.add_column("tasks", MX_TEXT)
     var row_of = Dict[Int, Int]()
-    var text = open(root + "/meta/episodes.jsonl", "r").read()
+    var text = _own_text(root, "meta/episodes.jsonl", EPISODES_MOST)
     for line in text.splitlines():
         if String(line).strip() == "":
             continue
@@ -400,16 +543,21 @@ def _v2_part(root: String, chunk: Int, success: String, gripper: String, mut ski
         var said = String("")
         for i in range(j.size(tasks) if tasks >= 0 else 0):
             said += ("|" if i > 0 else "") + j.text(j.at(tasks, i))
-        p.tasks.append_text(task, said)
+        words.append_text(task, said)
     p.plain.check()
-    p.tasks.check()
+    words.check()
+    p.tasks.append(words^)
     if success == "" and gripper == "":
         return p^
     var nan = Float64(0) / Float64(0)
     var won = List[Float64](length=p.plain.rows(), fill=nan)
     var low = List[Float64](length=p.plain.rows(), fill=nan)
     var high = List[Float64](length=p.plain.rows(), fill=nan)
-    text = open(root + "/meta/episodes_stats.jsonl", "r").read()
+    try:
+        text = _own_text(root, "meta/episodes_stats.jsonl", STATS_MOST)
+    except e:
+        text = ""
+        skipped.append(SkippedFeature("episodes_stats.jsonl", "meta/episodes_stats.jsonl", String(e) + ": success and the gripper's columns are empty"))
     for line in text.splitlines():
         if String(line).strip() == "":
             continue
@@ -456,7 +604,9 @@ def episode_series(data_file: String, episode: Int) raises -> TimeSeries:
     var root = dataset_of(data_file)
     if root == "":
         raise Error(file_name(data_file) + " isn't in a LeRobot dataset")
-    var j = Json.parse(open(root + "/meta/info.json", "r").read())
+    if not _is_own(libc.realpath(root), data_file):
+        raise Error(file_name(data_file) + " isn't a file of this dataset")
+    var j = Json.parse(_own_text(libc.realpath(root), "meta/info.json", INFO_MOST))
     var names = gripper_features(_features(j))
     if len(names) == 0:
         return TimeSeries(List[Float64]())
@@ -468,7 +618,7 @@ def episode_series(data_file: String, episode: Int) raises -> TimeSeries:
     var rows = List[Int]()
     var times = List[Float64]()
     for r in range(t.rows()):
-        if not t.is_null(ep, r) and Int(t.get(ep, r)) == episode and not t.is_null(at, r):
+        if not t.is_null(ep, r) and Int(t.get(ep, r)) == episode and _finite(_real(t, at, r)):
             rows.append(r)
             times.append(_real(t, at, r))
     var out = TimeSeries(times^)
@@ -493,7 +643,7 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
     var out = LeRobotFleet(root)
     var j: Json
     try:
-        j = Json.parse(open(root + "/meta/info.json", "r").read())
+        j = Json.parse(_own_text(root, "meta/info.json", INFO_MOST))
     except e:
         raise Error(root + " isn't a LeRobot dataset: meta/info.json: " + String(e))
     var version = j.text(j.get(0, "codebase_version"))
@@ -502,7 +652,7 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         raise Error(root + " is a LeRobot " + version + " dataset: v2 and v3 open here")
     out.version = version
     out.fps = j.real(j.get(0, "fps"))
-    if not out.fps > 0.0:
+    if not (0.0 < out.fps < 1e6):
         raise Error(root + "/meta/info.json has no frame rate (fps)")
     out.robot = j.text(j.get(0, "robot_type"))
     var data_path = j.text(j.get(0, "data_path"), "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet")
@@ -514,10 +664,10 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
     var files = List[String]()
     if v2:
         files.append(root + "/meta/episodes.jsonl")
-        if not isfile(files[0]):
+        if not _is_own(root, files[0]):
             raise Error(root + " has no meta/episodes.jsonl: nothing says which episodes it holds")
     else:
-        _parquets(root + "/meta/episodes", files)
+        _parquets(root, root + "/meta/episodes", files)
         if len(files) == 0:
             raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds")
     ctl.add_total(len(files))
@@ -564,8 +714,13 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         var p = _Part()
         p.plain = _read(files[k], _present(plain, have))
         if len(stats) > 0:
-            p.stats = _read(files[k], _present(stats, have))
-        p.tasks = _read_tasks(files[k], have)
+            try:
+                p.stats = _read(files[k], _present(stats, have))
+            except e:  # (an episode without them, in a file of thousands: the episodes still open)
+                out.skipped.append(SkippedFeature(file_name(files[k]) + "'s statistics", "meta/episodes", String(e)))
+        p.tasks = _read_tasks(files[k], have, p.plain.rows())
+        if len(p.tasks) == 0 and ("tasks" in have or "task" in have):
+            out.skipped.append(SkippedFeature(file_name(files[k]) + "'s tasks", "meta/episodes", "its lists of tasks can't be read"))
         if k == 0:  # (one at a time: a column of a kind the engine has none for is named, the others stay)
             var kept = List[String]()
             for name in extras:
@@ -605,7 +760,7 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
     var cams = List[_Camera]()
     for key in keys:
         try:
-            _ = video_relpath(video_path, key, 0, 0)
+            _ = _in_dataset(video_path, key, 0, 0)
             var name = _free_name(t, _short(key))
             cams.append(_Camera(key, t.add_column(name, MX_TEXT)))
             out.cameras.append(name)
@@ -615,6 +770,7 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
     var data_files = Dict[Int, String]()
     var by_index = Dict[Int, String]()
     var by_index_read = False
+    var lost = List[Int](length=len(cams) + 1, fill=0)  # episodes whose file has no possible number, a camera each, then data
     var low = Float64.MAX
     var high = -Float64.MAX
     for k in range(len(parts)):
@@ -626,11 +782,10 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         var s_won = p.stats.index("stats/" + out.success + "/mean")
         var s_min = p.stats.index("stats/" + out.gripper + "/min")
         var s_max = p.stats.index("stats/" + out.gripper + "/max")
-        var has_task = p.tasks.columns() > 0
-        var task_text = has_task and p.tasks.kind(0) == MX_TEXT
-        if has_task and not task_text and not by_index_read:
-            by_index = _tasks_by_index(root)
-            by_index_read = True
+        for i in range(len(p.tasks)):
+            if p.tasks[i].kind(0) != MX_TEXT and not by_index_read:
+                by_index = _tasks_by_index(root)
+                by_index_read = True
         var at = List[Tuple[Int, Int, Int, Int]]()
         for cam in cams:
             if v2:  # (the whole file is the episode's)
@@ -646,19 +801,24 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
             if p.plain.is_null(e_ep, r):
                 raise Error(files[k] + ": row " + String(r) + " has no episode_index")
             t.append(c_episode, p.plain.get(e_ep, r))
-            if not has_task or p.tasks.is_null(0, r):
+            var said = False
+            for i in range(len(p.tasks)):
+                ref w = p.tasks[i]
+                if said or w.is_null(0, r):
+                    continue
+                if w.kind(0) == MX_TEXT:
+                    t.append_text(c_task, w.text_of(0, Int(w.get(0, r))))
+                    said = True
+                elif 0.0 <= _real(w, 0, r) < LAST_S:
+                    var words = by_index.get(Int(_real(w, 0, r)))
+                    if words:
+                        t.append_text(c_task, words.value())
+                        said = True
+            if not said:
                 t.append_null(c_task)
-            elif task_text:
-                t.append_text(c_task, p.tasks.text_of(0, Int(p.tasks.get(0, r))))
-            else:
-                var words = by_index.get(Int(_real(p.tasks, 0, r)))
-                if words:
-                    t.append_text(c_task, words.value())
-                else:
-                    t.append_null(c_task)
             if c_success >= 0:
                 var won = _real(p.stats, s_won, r)
-                if won != won:
+                if not _finite(won):
                     t.append_null(c_success)
                 else:
                     t.append(c_success, Int64(1 if won > 0.0 else 0))
@@ -674,9 +834,9 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
                 _put_real(t, c_min, a)
                 _put_real(t, c_max, b)
                 _put_real(t, c_range, b - a)
-                if a < low:
+                if _finite(a) and a < low:
                     low = a
-                if b > high:
+                if _finite(b) and b > high:
                     high = b
             for i in range(len(x_names)):
                 var x = x_at[i]
@@ -691,18 +851,28 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
             for i in range(len(cams)):
                 var start = _real(p.plain, at[i][2], r)
                 var end = _real(p.plain, at[i][3], r)
-                if at[i][0] < 0 or at[i][1] < 0 or p.plain.is_null(at[i][0], r) or p.plain.is_null(at[i][1], r) or not (v2 or end > start >= 0.0):
+                var chunk = _number(p.plain, at[i][0], r)
+                var file = _number(p.plain, at[i][1], r)
+                if chunk < 0 or file < 0 or not (v2 or 0.0 <= start < end < LAST_S):
                     t.append_null(cams[i].column)
+                    lost[i] += 1
                     continue
                 var key = cams[i].key
-                var clip = _placed(root, video_path, key, Int(p.plain.get(at[i][0], r)), Int(p.plain.get(at[i][1], r)), cams[i].files)
+                var clip = _placed(root, video_path, key, chunk, file, cams[i].files)
                 t.append_text(cams[i].column, clip if v2 else with_span(clip, start, end))
-            if e_chunk < 0 or e_file < 0 or p.plain.is_null(e_chunk, r) or p.plain.is_null(e_file, r):
+            var chunk = _number(p.plain, e_chunk, r)
+            var file = _number(p.plain, e_file, r)
+            if chunk < 0 or file < 0:
                 t.append_null(c_data)
+                lost[len(cams)] += 1
             else:
-                t.append_text(c_data, _placed(root, data_path, "", Int(p.plain.get(e_chunk, r)), Int(p.plain.get(e_file, r)), data_files))
+                t.append_text(c_data, _placed(root, data_path, "", chunk, file, data_files))
     t.check()
-    if high > low:
+    for i in range(len(lost)):
+        if lost[i] > 0:
+            out.skipped.append(SkippedFeature(cams[i].key if i < len(cams) else String("data_file"), "meta/episodes", grouped(lost[i]) + (" episode doesn't" if lost[i] == 1 else " episodes don't")
+                                              + " say which file, or which part of it, in numbers a file can have"))
+    if 0.0 < high - low < 1e15:
         out.tiny = _three_digits((high - low) * TINY)
     out.episodes = t^.share()
 
