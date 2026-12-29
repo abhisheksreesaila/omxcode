@@ -12,6 +12,7 @@ from mojoui.charts import fixed
 from mojoui.clipcut import begin_cut, can_cut, clip_path, clips_dir, kept_clip
 from mojoui.clock import now_ns
 from mojoui.csvio import read_table
+from mojoui.hfdataset import hub_home
 from mojoui.episodelist import EpisodeColumns, delete_command, delete_config, list_job
 from mojoui.fleetjobs import watch_job
 from mojoui.files import keep_under
@@ -82,6 +83,9 @@ def bound() raises:
         many.append(i)
     assert_equal(delete_command("/d", many), "")
     assert_equal(delete_command("/d", many, "/x/l.json"), "lerobot-edit-dataset --config_path '/x/l.json'")
+    var hub = hub_home() + "/lab--small/" + "0123456789" * 4  # (opened by its link: named by its Hub name; its folder here holds parts of files)
+    assert_equal(delete_command(hub, [3, 5]), "lerobot-edit-dataset --repo_id 'lab/small' --new_repo_id 'local/small_kept' --operation.type delete_episodes --operation.episode_indices '[3, 5]'")
+    assert_equal(delete_config(hub, [3]), '{"repo_id": "lab/small", "new_repo_id": "local/small_kept",\n "operation": {"type": "delete_episodes", "episode_indices": [3]}}\n')
     makedirs(clips_dir(), exist_ok=True)
     for i in range(3):
         with open(clips_dir() + "/old" + String(i) + ".mp4", "w") as f:

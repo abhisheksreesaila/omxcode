@@ -4,6 +4,20 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-28: A LeRobot dataset opens from a link (robotics round 2, L2; branch omx-l2-hflink, on L1 at 2034e9bb)
+- **Setup.** `omxplorer hf://lerobot/droid_1.0.1`, or its https://huggingface.co address (command line, `OMX_OPEN`). Linux x86-64, CPU only, headless, the real Hub from a home connection. New: `mojoui/rangefetch.mojo` (parts of remote files by range, with the system's curl), `mojoui/hfdataset.mojo` (a link, its commit, the footers and columns of its Parquet files), `mojoui/lerobothub.mojo` (what an episode table needs; a picked episode's gripper and clip address).
+- **Worked (measured).**
+  - From an empty cache: 95,658 rows, 11.5 MB in 53 requests of the 701 MB of `meta/episodes`; first rows 2.5 s after it's asked for with the cache on the SSD, 3.4 to 3.7 s on the USB disk. Again: nothing asked, 0.7 s on the SSD.
+  - Every value equals pyarrow's reading of the local copy, on the folder fetched from the real Hub (12 columns, 95,658 rows; the same 172 answers to "never closed").
+  - Episode 18124 (8.9 s out of a 457 MB file, wrist camera) and 4185 play, with their gripper, 1.5 to 2.4 s after the pick; again 7 to 14 ms.
+  - Stop keeps what came: a run stopped at 3.7 MB went on with the other 9.2. A public copy and a team's server refuse, and the Hub is never asked (GTK and the browser).
+  - The watched picture is about 580 points wide in a 1920 window (it was about 120).
+- **Broke, and fixed.**
+  - curl's options belong to one transfer: only the last file of a batch followed its redirect, and the others were saved as the redirect's text.
+  - The first live open took 6.7 s: 130 flushes to a USB disk, one a piece. Once a round now: 1.7 to 2.7 s.
+- **Means.** A dataset can be looked at before anyone downloads it: 1.6 % of its episode list, and a clip at a time.
+- **Not done.** No place to paste a link in the window (Open… is a file dialog). Videos of private or gated datasets (ffmpeg isn't given the token; their tables open with HF_TOKEN). On a slow disk a second open takes 2 to 3.5 s: the table's file in the cache is written again. The total in the progress grows once, when the footers have said how large the columns are. Mac not run. **Next small step:** Z1, an "Open in omxplorer" link.
+
 ## 2026-12-28: A LeRobot dataset opens as a fleet (robotics round 2, L1; branch omx-l1-lerobot, from 01c2739c)
 - **Setup.** `omxplorer /path/to/dataset`, Open… or Open robot bags… on a folder with `meta/info.json` (v3.x; v2.0 and v2.1 too). Linux x86-64, CPU only, headless; DROID 1.0.1's tables (95,658 episodes, `/mnt/data`, no videos here), droid720 (53,282 episodes, some videos), vifailback (v2.1, 5,202 episodes). New: `mojoui/lerobotfleet.mojo` (the episodes from `meta/episodes` alone), `mojoui/clipcut.mojo` (a part of a video cut into a clip in the cache), `mojoui/episodelist.mojo` (keep / drop lists).
 - **Worked (measured).**

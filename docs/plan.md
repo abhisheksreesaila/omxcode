@@ -393,13 +393,18 @@ video at `~/data/robot-scout/droid720*`.
   of the droid720 subset plays its camera at the moment; counts match a pyarrow reading of the same files; GTK + web tests headless.
 
 ### L2 · Open from a link (`hf://owner/name`, the dataset's huggingface.co URL) (`mojoui/hf.mojo`, `mojoui/lerobotfleet.mojo`)
-- **Status:** `todo` (after L1)
+- **Status:** `review` (branch omx-l2-hflink)
 - **Goal:** only `meta/info.json`, `meta/tasks.parquet` and the needed columns of `meta/episodes` are fetched (Parquet footer, then
   those column chunks by HTTP range, into the Hugging Face cache layout so `hf_snapshot` finds them); then L1 opens it. A watched
   episode fetches its clip; a question needing frames fetches those data files, with progress and cancel. Public repos need nothing;
   HF_TOKEN by name when set. Refused where others share the app (`away()`), as robot search's pool is.
 - **Checks:** `omxplorer hf://lerobot/droid_1.0.1` from an empty cache: 95,658 rows, time to first rows and bytes fetched printed (goal
   under 10 s, under ~100 MB); a second open is local; a fake hub (MOJOUI_HF_BASE) for the test.
+- **Proof** (CPU only, headless):
+  - [x] `omxplorer hf://lerobot/droid_1.0.1`, empty cache (`tests/test_hfdataset_app.py live`): 95,658 rows, first rows 2.5 s (SSD) to 3.7 s (USB disk), 11.5 MB in 53 requests; again 0 bytes, 0.7 s (SSD).
+  - [x] values equal to pyarrow's on the local copy; stop and resume, token, bad links, templates, sizes and servers (`tests/test_hfdataset.py`, a fake hub).
+  - [x] episodes 18124 and 4185 play from the Hub with their gripper, 1.5 to 2.4 s; refused away, GTK and web (`tests/test_hfdataset_app.py fake`, `web`).
+  - Changed from the plan: the files go in omxplorer's own cache, not the Hugging Face one (D-12120); no question reads frames yet, so nothing but a picked episode fetches data files.
 
 ### Z1 · "Open in omxplorer" links and a fresh download (`scripts/package.sh`, the Linux install, `hosts/linux_main.mojo`)
 - **Status:** `todo`

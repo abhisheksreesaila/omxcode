@@ -2,6 +2,7 @@
 display, CPU only.
 
   pixi run python tests/test_hfdataset_app.py fake [binary] [shots]             a stand-in Hub on this machine (tests/fake_hub.py)
+  pixi run python tests/test_hfdataset_app.py web                               the browser build: on this machine it opens, as a public copy or a team's server it refuses
   pixi run python tests/test_hfdataset_app.py live LINK EPISODES [binary] [shots]   the real one: `live hf://lerobot/droid_1.0.1 18124,4185`
 
 fake: the table opens, a picked episode's clip and gripper come from the Hub, an open can be stopped and goes on, a copy others share
@@ -128,6 +129,28 @@ def fake(binary, tmp, shots):
         hub.close()
 
 
+def web(tmp):
+    from test_robot_away import KEY, page, says, served
+    make_small(tmp / "small")
+    hub = FakeHub({"lab/small": tmp / "small"})
+    try:
+        for name, env, key in (("desktop", {}, ""), ("public", {"MOJOUI_PUBLIC": 1}, ""), ("server", {"OMX_SERVER": 1, "OMX_ACCESS_KEY": KEY, "OMX_DATA_DIR": tmp / "data", "OMX_STATE_DIR": tmp / "state"}, KEY)):
+            td = tmp / name
+            td.mkdir()
+            (tmp / "data").mkdir(exist_ok=True)
+            hub.reset()
+            with served(td, OMX_OPEN="hf://lab/small", MOJOUI_HF_BASE=hub.url, XDG_CACHE_HOME=td / "cache", **env) as (url, _), page(url, key) as g:
+                if name == "desktop":
+                    says(g, "Pick a row to watch its episode")
+                    assert hub.asked and "lab/small" in g.inner_text("body")
+                else:
+                    says(g, "This copy doesn't open datasets from a link")
+                    assert not hub.asked and not (td / "cache/omxplorer/hub").exists(), hub.asked
+            print(f"web-{name}: ok", flush=True)
+    finally:
+        hub.close()
+
+
 def live(binary, link, episodes, tmp, shots):
     app = open_link(binary, link, tmp)
     try:
@@ -171,7 +194,10 @@ def main():
     for d in (".", "2", "MOJOUI_PUBLIC", "OMX_SERVER", "bad"):
         (tmp / d / "docs").mkdir(parents=True)
     try:
-        fake(binary, tmp, shots) if mode == "fake" else live(binary, link, episodes, tmp, shots)
+        if mode == "live":
+            live(binary, link, episodes, tmp, shots)
+        else:
+            fake(binary, tmp, shots) if mode == "fake" else web(tmp)
     finally:
         shutil.rmtree(tmp)
     print("hfdataset app", mode + ": ok")
