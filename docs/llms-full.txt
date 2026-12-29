@@ -278,6 +278,7 @@ You need x86-64 Linux with GTK 4 and libadwaita 1.7+, [pixi](https://pixi.sh), a
 git clone https://github.com/abhisheksreesaila/omxcode && cd omxcode
 scripts/setup                                  # the env, omxplorer, the robot demo data, the models
 scripts/omxplorer.sh build/demo/fleet.csv      # omxplorer, native window, with 2,000 robot episodes
+scripts/omxplorer.sh hf://lerobot/droid_1.0.1  # … or a robot dataset on Hugging Face: only its table is fetched
 scripts/omxplorer.sh web                       # the same app at http://127.0.0.1:5001
 ```
 

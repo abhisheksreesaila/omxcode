@@ -186,3 +186,5 @@ One line per rule that prevents a mistake that happened.
 - A program's exit code is read, for each job when it does several (curl's `%{exitcode}`): "200" and the right number of bytes can be a body cut off at the bound (L2's review, 2026-12-28).
 - A rule by file endings has the endings nobody thought of: ask the file's first bytes, or forbid the thing altogether (image2, L2's review, 2026-12-28).
 - Never `rm -rf` anything, not even a scratch path or `/dev/null`: the owner forbids it; leave temp files in build/ or ask (a developer ran `rm -rf /dev/null` in L1, 2026-12-28; harmless, still against the rule).
+- A parser tested with its name given by hand doesn't test the name the app gives it (`APP` was `omxcode`, the scheme `omxplorer`): one case goes through the built app (Z1, 2026-12-28).
+- "95,658 rows" in the title isn't rows on the screen: before a picture proves a table, wait for its first paint and count its light pixels (Z1, 2026-12-28).

@@ -4,6 +4,21 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-28: "Open in omxplorer", and a package a stranger can install (robotics round 2, Z1; branch omx-z1-links, from 260a5001)
+- **Setup.** Start has a field, "Open a dataset link or folder". A web page can open the app with `omxplorer://open?hf=owner/name` (and `&episode=n`): `mojoui/applink.mojo` reads it, the Linux install registers it. `docs/open/` is the page a README's badge leads to (not deployed). Linux x86-64, CPU only, headless.
+- **Worked (measured).**
+  - The package: 14,581,336 bytes, sha256 `020f29c8cbe819749f945154d803a9bcbe41fdcfa5aefb4918bad1037c28e311`. Installed into an empty HOME, the desktop's own tools (gio, xdg-mime) give `omxplorer://` links to it.
+  - The installed program, real Hub, empty cache: `omxplorer://open?hf=lerobot/droid_100` shows 100 episodes, first rows 0.9 s after it was asked for (0.1 MB); `hf://lerobot/droid_1.0.1` 95,658 in 3.3 s (11.5 MB, 53 requests). Every library it had open was its own or the system's.
+  - It needs glibc 2.35, GTK 4.14 and libadwaita 1.5 (its newest symbols): what Ubuntu 24.04 and Fedora 40 have. Neither was tried.
+  - 76 links that aren't the one form are refused by `tests/test_applink.mojo`; five of them through the app, the stand-in Hub never asked.
+- **Broke, and fixed.**
+  - The first build took every omxplorer:// link for nothing: the app's settings name is `omxcode`, and it was used as the scheme. The parser's own test gave the scheme by hand and passed; the app's test found it.
+  - `Icon("link")` isn't one of the icons and drew the placeholder; the refusal stood at the bottom of the page, far from the field. Seen on the first screenshot.
+  - The Mojo compiler (`mojo --version` says 1.2.0) segfaulted twice in a row on the Linux build of one version of the source, after its warnings; the web build of the same source passed. One branch fewer in `start_screen` and it built. Not explained.
+  - The launcher's `%f` drops a link: `%u` now, so a CSV from a file manager comes as `file:///…` and is read as its path.
+- **Means.** From a dataset's page to its episodes in two clicks and a few seconds, once the app is installed.
+- **Not done.** The page and the package aren't published (the owner's yes). The package now on the release doesn't know these links: upload it first, then the page. A real click in a browser wasn't tried (it would open a window on the owner's screen): gio and xdg-mime were asked instead. On a Mac no link opens the app. GPU path of the package not run.
+
 ## 2026-12-28: What the Hub may say, and two windows at once (L2's review by Neon, round 1; branch omx-l2-hflink)
 - **Setup.** Seven findings on 142895ef, each with a check that was seen failing on that commit's own code (`tests/test_hfdataset.py`: refused, greedy, together; `test_hfdataset.mojo`: spans, greedy, stale; `tests/test_lerobot_hostile.py`).
 - **Broke, and fixed.**

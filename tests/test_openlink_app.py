@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
@@ -168,10 +169,15 @@ def installed(tarball, tmp, shots):
             assert rows == least, rows
             ms, got = ready(app, rows)
             pid = subprocess.run(["pgrep", "-f", f"^{binary} "], capture_output=True, text=True).stdout.split()[0]
-            theirs = sorted({x.split()[-1] for x in Path(f"/proc/{pid}/maps").read_text().splitlines() if ".so" in x and "/" in x} )
+            theirs = sorted({x.split()[-1] for x in Path(f"/proc/{pid}/maps").read_text().splitlines() if re.search(r"/[^/ ]+\.so(\.[\d.]+)?$", x)})  # (what it opened later too, not only what ldd sees)
+            assert len(theirs) > 20, theirs
             strange = [x for x in theirs if not x.startswith((str(home), "/usr/lib/", "/lib"))]
             assert not strange, strange
+            time.sleep(2)  # (the table's first picture)
             shot(app, shots / f"6-installed-{k}.png")
+            table = Image.open(shots / f"6-installed-{k}.png").convert("L").crop((80, 170, 1560, 900))  # (its cells)
+            ink = sum(table.histogram()[140:])
+            assert ink > 5_000, f"no rows to see: {ink} light pixels"
             print(f"{word}: ok ({rows:,} episodes, first rows {ms} ms after it was asked for; {got}; every library its own or the system's)", flush=True)
         finally:
             app.close()

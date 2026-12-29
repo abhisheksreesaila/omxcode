@@ -16,7 +16,9 @@ ICON_SVG="docs/design/brand/logo-1-icon.svg"  # (D-254: Lens · bars; green, D-4
 mkdir -p dist
 # what the launcher entry and README say, per app: comment|categories|mime types|how to run it
 case "$EX" in
-  omxplorer) META="Tables, charts and 100 million rows, written once in Mojo|Office;Spreadsheet;|text/csv;|./$EX            (or ./$EX path/to/file.csv)
+  omxplorer) META="Tables, charts and 100 million rows, written once in Mojo|Office;Spreadsheet;|text/csv;x-scheme-handler/omxplorer;|./$EX            (or ./$EX path/to/file.csv)
+A robot dataset on Hugging Face, without downloading it:   ./$EX hf://lerobot/droid_1.0.1
+(or paste its link on the Start screen; a LeRobot folder or ROS 2 bags on this machine: ./$EX /path/to/folder)
 Queries use an NVIDIA GPU when the driver is there, the CPU otherwise." ;;
   sketch) META="Pressure ink with pan and zoom, written once in Mojo|Graphics;||./$EX" ;;
   jot) META="Notes in a SQLite file, searched as you type, written once in Mojo|Office;Utility;||./$EX
@@ -41,6 +43,8 @@ Your notes are in ~/.local/share/pnote/notes.db (on a Mac: ~/Library/Application
   todo) META="A to-do list in the platform's own controls, written once in Mojo|Utility;||./$EX" ;;
   *) META="Written once in Mojo|Utility;||./$EX" ;;
 esac
+# programs of the system an app starts, and what for (the installer names the ones that aren't there)
+case "$EX" in omxplorer) TOOLS="curl ffmpeg"; USES="curl (7.75 or newer: datasets from Hugging Face) and ffmpeg (with ffprobe: videos)" ;; *) TOOLS=""; USES="" ;; esac
 # where an app keeps what a person makes, under HOME, besides ~/.local/share/<app> and ~/.config/<app> (the installer keeps off all of them)
 case "$EX" in omxconsole) DATA=".mxc" ;; saas) DATA=".local/share/saas-data .config/omxcode" ;; omxplorer) DATA="Documents/omxplorer" ;; *) DATA="" ;; esac
 notice() {  # notice <template> <app bundle's name on a Mac>: this app's own: its name, and only the libraries it carries
@@ -128,15 +132,17 @@ NOTE
   # install.sh: the program in a folder that holds the program and nothing else, a manifest of what it put there, and
   # nothing ever removed that isn't in a manifest it wrote (review 6, P1: the one before removed ~/.local/share/<app>, where
   # pnote keeps a person's notes). scripts/install_test.sh proves it in a scratch HOME.
-  sed -e "s|@EX@|$EX|g" -e "s|@COMMENT@|$COMMENT|g" -e "s|@CATS@|$CATS|g" -e "s|@MIME@|$MIME|g" -e "s|@DATA@|$DATA|g" linux/install.sh.in > "$out/install.sh"
+  sed -e "s|@EX@|$EX|g" -e "s|@COMMENT@|$COMMENT|g" -e "s|@CATS@|$CATS|g" -e "s|@MIME@|$MIME|g" -e "s|@DATA@|$DATA|g" -e "s|@TOOLS@|$TOOLS|g" linux/install.sh.in > "$out/install.sh"
   chmod +x "$out/install.sh"
+  links=""; case "$MIME" in *x-scheme-handler/*) links="Links:         once installed, an \"Open in $EX\" link on a web page starts it: $EX://open?hf=owner/name (only that form)"$'\n' ;; esac
   cat > "$out/README.txt" <<EOF
 $EX for Linux (x86_64)
 Run it here:   $RUN
                (from any folder but ~/.local/share/$EX and ~/.config/$EX: those are for what you make with it)
 ${NOTE:+$NOTE
+}${USES:+From your system, not in this package: $USES.
 }Install it:    ./install.sh     (the program in ~/.local/lib/$EX, a launcher entry, ~/.local/bin/$EX)
-Update it:     the newer package's ./install.sh
+${links}Update it:     the newer package's ./install.sh
 Remove it:     $EX-uninstall    (the program only: what you made with it stays where it is)
 Built for a recent Linux with GTK 4 and libadwaita$(readelf -d "$bin" 2>/dev/null | grep -q webkit || [[ "$EX" == widgets ]] && echo ", plus WebKitGTK 6.0") (Ubuntu 24.04 or Fedora 40 should do; not yet tried on either).
 Licences: LICENSE.txt (MIT, $EX's own code); NOTICE.txt (the bundled libraries); licenses/OFL-*.txt (the fonts, SIL OFL 1.1).

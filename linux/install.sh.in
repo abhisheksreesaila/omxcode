@@ -61,8 +61,10 @@ linked() {  # a link among the folders from <root> down to <relative path>'s, th
 quoted() {  # a program's path in an Exec line (Desktop Entry Specification: in double quotes, \ " ` $ escaped, that once more as a string value is, % doubled)
   printf '"%s"' "$(sed -e 's/\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e 's/`/\\\\`/g' -e 's/\$/\\\\$/g' -e 's/%/%%/g' <<< "$1")"
 }
-entry() {  # the launcher entry with this Exec
-  printf '[Desktop Entry]\nType=Application\nName=@EX@\nComment=@COMMENT@\nExec=%s %%f\nIcon=@EX@\nTerminal=false\nCategories=@CATS@\nMimeType=@MIME@\n' "$1"
+entry() {  # entry <Exec's program> [before]: the launcher entry with it; before: as the installers wrote it that knew no links
+  local mime="@MIME@" word="%f"
+  case "$mime" in *x-scheme-handler/*) if [ "${2:-}" = before ]; then mime="${mime%%x-scheme-handler/*}"; else word="%u"; fi ;; esac  # (a link is a URL: %u)
+  printf '[Desktop Entry]\nType=Application\nName=@EX@\nComment=@COMMENT@\nExec=%s %s\nIcon=@EX@\nTerminal=false\nCategories=@CATS@\nMimeType=%s\n' "$1" "$word" "$mime"
 }
 old_uninstaller() {  # what the installer of before wrote, word for word (1: with its line about omxc; 0: from before that line)
   printf '#!/usr/bin/env bash\n%s "%s" "%s" "%s" "%s" "%s"\n' 'rm -rf' "$old" "$bin/@EX@" "$HOME/$desk" "$HOME/$icon" "$HOME/$un"
@@ -153,6 +155,7 @@ while IFS= read -r l; do
   rm -f -- "${root:?}/${f:?}"
   if [ "$root" = "$dest" ]; then d="$(dirname "$f")"; while [ "$d" != . ] && [ "$d" != / ]; do rmdir -- "${dest:?}/${d:?}" 2>/dev/null || break; d="$(dirname "$d")"; done; fi
 done <<< "$list"
+case "@MIME@" in *x-scheme-handler/*) update-desktop-database -q "$HOME/.local/share/applications" 2> /dev/null || true ;; esac
 rm -f -- "${dest:?}/.manifest"
 rmdir -- "${dest:?}" 2>/dev/null || echo "$dest holds files that aren't what the installer wrote: left there"
 [ -z "$left" ] || echo "changed since it was installed, left there:$left"
@@ -162,7 +165,7 @@ chmod 644 "$work/desk"; chmod 755 "$work/un"
 put_desk=1; put_icon=1
 if there "$HOME/$desk"; then  # (an entry changed, or made by hand, is the person's, whatever it starts)
   if [ -L "$HOME/$desk" ] || [ ! -f "$HOME/$desk" ]; then put_desk=0
-  elif ! ours "$HOME/$desk" "~/$desk" && ! cmp -s -- "$work/desk" "$HOME/$desk" && ! cmp -s -- <(entry "$old/@EX@") "$HOME/$desk"; then put_desk=0; fi
+  elif ! ours "$HOME/$desk" "~/$desk" && ! cmp -s -- "$work/desk" "$HOME/$desk" && ! cmp -s -- <(entry "$old/@EX@" before) "$HOME/$desk"; then put_desk=0; fi
 fi
 if there "$HOME/$icon"; then
   if [ -L "$HOME/$icon" ] || [ ! -f "$HOME/$icon" ]; then put_icon=0
@@ -186,6 +189,10 @@ while IFS= read -r l; do m="${l%% *}"; f="${l#* }"; mkdir -p "$(dirname "$dest/$
 if [ "$put_icon" = 1 ]; then put "$here/@EX@.png" "$HOME/$icon" 644; else say "$HOME/$icon isn't what this program's installer wrote: it is left as it is"; fi
 if [ "$put_desk" = 1 ]; then put "$work/desk" "$HOME/$desk" 644; else say "$HOME/$desk isn't what this program's installer wrote: it is left as it is (the program is $dest/@EX@)"; fi
 put "$work/un" "$HOME/$un" 755
+# @EX@:// links: the desktop finds an entry's MimeType in the cache this tool writes beside the entries (nothing outside that folder)
+case "@MIME@" in *x-scheme-handler/*)
+  if [ "$put_desk" = 1 ] && ! update-desktop-database -q "$HOME/$(dirname "$desk")" 2> /dev/null; then say "links that open @EX@ need update-desktop-database (package desktop-file-utils): install it, then run this again"; fi ;;
+esac
 for n in @EX@ omxc; do if grep -qxF "$n" <<< "$files"; then ln -sfn -- "$dest/$n" "$bin/$n"; fi; done  # (omxc: omxconsole's command line for agents, D-6502)
 # what only the one before had goes: in its list, and still as it was written
 while IFS= read -r l; do
@@ -222,4 +229,5 @@ if [ -f "$old/@EX@" ] && [ ! -L "$old" ]; then
   was="a program is in $old too"; [ "$by_old" = 0 ] || was="an older program is still in $old"
   if [ "$put_desk" = 1 ]; then say "$was (left as it is): your app launcher and $bin/@EX@ start the one in $dest"; else say "$was (left as it is): the launcher entry may start it; $bin/@EX@ starts the one in $dest"; fi
 fi
+for c in @TOOLS@; do command -v "$c" > /dev/null 2>&1 || say "@EX@ uses '$c' from the system and it isn't here: install it with your package manager (README.txt says what for)"; done
 if [ "$put_desk" = 1 ]; then say "done. Open it from your app launcher, or run: @EX@"; else say "done. Run: @EX@"; fi

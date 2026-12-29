@@ -419,9 +419,9 @@ video at `~/data/robot-scout/droid720*`.
   - Changed from the plan: the files go in omxplorer's own cache, not the Hugging Face one (D-12120); no question reads frames yet, so nothing but a picked episode fetches data files.
 
 ### Z1 · "Open in omxplorer" links and a fresh download (`scripts/package.sh`, the Linux install, `hosts/linux_main.mojo`)
-- **Status:** `todo`
-- **Goal:** the Linux install registers `omxplorer://` (x-scheme-handler); `omxplorer://open?hf=lerobot/droid_1.0.1` (and `?path=`) opens
-  as L2/L1 do; a link with anything else is refused in words. A badge snippet for READMEs / dataset cards. The package rebuilt with
+- **Status:** `in review` (branch omx-z1-links; not uploaded, not deployed: both need the owner's yes)
+- **Goal:** the Linux install registers `omxplorer://` (x-scheme-handler); `omxplorer://open?hf=lerobot/droid_1.0.1` opens as L2 does
+  (`?path=` was dropped: a page must not choose a folder, D-12150); a link with anything else is refused in words. A badge snippet for READMEs / dataset cards. The package rebuilt with
   round 1 + 2; Mac build on the M4. **Upload to the release needs the owner's yes.**
 - **Checks:** a clean user account installs the tarball, `xdg-open 'omxplorer://open?hf=lerobot/droid_100'` opens it; package_test.py.
 

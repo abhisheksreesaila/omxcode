@@ -19,7 +19,7 @@ def package(d, v):
         (d / f).write_text(t)
     (d / "app").chmod(0o755)
     s = T
-    for k, x in {"EX": "app", "COMMENT": "An app", "CATS": "Utility;", "MIME": "", "DATA": ".apphome/files"}.items():
+    for k, x in {"EX": "app", "COMMENT": "An app", "CATS": "Utility;", "MIME": "", "TOOLS": "", "DATA": ".apphome/files"}.items():
         s = s.replace(f"@{k}@", x)
     (d / "install.sh").write_text(s)
     (d / "install.sh").chmod(0o755)
