@@ -77,7 +77,7 @@ from mojoui.datagrid import (DataGrid, GRID_SELECTED, GRID_COLUMN, GRID_EDIT, GR
 from mojoui.sheet import Sheet, placeholder_sheet, blank_table, INT, FLOAT, DECIMAL, TEXT, DATE, BOOL
 from omxcore import Table
 from mojoui.shared import away as shared_away, environment, make_dir
-from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
+from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, local_path, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
 from mojoui.csvio import read_table, shared_import, empty_import, CsvImport, CsvColumn, kind_name
 from mojoui.omxfile import (
     save_omx, open_document, save_investigation, open_investigation,
@@ -126,6 +126,7 @@ from mojoui.plugins import find_plugins
 from mojoui.publish import PublishPanel
 from mojoui.fleetjobs import FleetOpened, FleetCamera, NotRead, EpisodeWatched, watch_job, fleet_job, camera_file, bag_argument, is_bag_path, not_read, not_read_words
 from mojoui.handoff import BagColumns, BagMoment, RowsExported, moment_at, in_file, foxglove_line, rerun_line, path_line, export_job
+from mojoui.applink import app_link, is_app_link, link_argument
 from mojoui.hfdataset import dataset_link, hub_file, is_hub_link
 from mojoui.lerobothub import clip_source
 from mojoui.rangefetch import megabytes
@@ -386,6 +387,8 @@ comptime EXPORT_ROWS = 8268  # … or the rows on screen as Parquet with a windo
 comptime LABEL_EPISODES = 8360  # a LeRobot dataset's episodes: Label and learn, on the sheet (robotics round 2, L1)
 comptime COPY_LEROBOT = 8361  # … the lerobot-edit-dataset line that leaves the dropped ones out
 comptime FLEET_STOP = 8363  # a dataset on its way from the Hub: stop (what came is kept, robotics round 2, L2)
+comptime LINK_TEXT = 8364  # Start: the dataset link or folder being typed (robotics round 2, Z1) …
+comptime LINK_OPEN = 8365  # … its Open, or Return
 comptime EXPORT_EPISODES = 8362  # … the keep / drop list as Parquet and CSV
 comptime GRIPPER_CARD = "gripper"  # the picked episode's gripper line
 comptime HAND_OFF = 8269  # a table title bar's Hand off: its popover opens or closes
@@ -415,6 +418,7 @@ comptime MAX_OBJECTS = 40  # per sheet, and tiles per report (canvas ids 10…49
 comptime TABLE_H = 400  # the table's height once objects share the sheet
 
 comptime OMX_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="24" height="24"><g transform="translate(6 6) scale(.97)"><defs><clipPath id="L1c"><circle cx="42.0" cy="42.0" r="20.5"/></clipPath></defs><circle cx="42.0" cy="42.0" r="25.0" fill="none" stroke="#f59e0b" stroke-width="9.0"/><g clip-path="url(#L1c)"><rect x="28.5" y="47" width="7.5" height="60" rx="2" fill="#f59e0b"/><rect x="38.3" y="37.5" width="7.5" height="60" rx="2" fill="#f59e0b"/><rect x="48" y="28" width="7.5" height="60" rx="2" fill="#f59e0b"/></g><line x1="59.68" y1="59.68" x2="80" y2="80" stroke="#f59e0b" stroke-width="12" stroke-linecap="round"/></g></svg>'  # logo 1, Tungsten Amber lens over bars
+comptime LINKS = "omxplorer"  # the scheme web pages open it by (omxplorer://open?hf=…, mojoui.applink; linux/install.sh.in registers it)
 comptime APP = "omxcode"  # (settings live in ~/.config/omxcode; ~/.config/omxapp's are adopted, D-285)
 comptime W = 1440  # the window (Stitch's artboards; the web check's viewport)
 comptime INSPECTOR_W = 300
@@ -460,6 +464,8 @@ struct Main(App):
     var restore_sidecar_tab: Int
     var restore_data_dir: String
     var restore_missing: List[String]  # missing referenced files recorded during open
+    var link_text: String  # Start's "Open a dataset link or folder", as typed
+    var episode_asked: Int  # the episode the link being opened names (-1: none)
     var followed_row: Int  # the sheet's row last followed through the links (-1 none)
     var followed_links: Int  # links.changed when it was followed (a link made or removed: the row is followed again)
     var log_index: Optional[KeyIndex]  # a long log's key index (mojoui.logindex), built in a job the first time it's sliced
@@ -867,8 +873,12 @@ struct Main(App):
         self.marked = List[Int]()
         self.report_source = 0
         self.version = 1
+        self.link_text = ""
+        self.episode_asked = -1
         var auto_open = environment("OMX_OPEN")  # a file to open straight away: OMX_OPEN (scripts/omxplorer.sh), or
-        if auto_open == "":  # the command line's (`omxplorer path/to/file.csv`, the launcher entry's %f)
+        if auto_open == "":  # (an "Open in omxplorer" link, from a web page: the desktop hands it over as a word)
+            auto_open = link_argument(LINKS)
+        if auto_open == "":  # the command line's (`omxplorer path/to/file.csv`, the launcher entry's %u)
             auto_open = file_argument([".csv", ".parquet", ".omx"])
         if auto_open == "":  # (or bags: `omxplorer /data/bags`, a rosbag2 folder, an .mcap or a .db3)
             auto_open = bag_argument()
@@ -1000,6 +1010,9 @@ struct Main(App):
             if file_exists(docs):
                 self.open_path(docs)
                 return
+        if is_app_link(path, LINKS):  # (a web page's words: a dataset's name and nothing else, mojoui.applink)
+            self.open_app_link(path)
+            return
         if is_hub_link(path):  # (a dataset on the Hugging Face Hub, by its link: no file of this machine)
             self.open_fleet(path)
             self.version += 1
@@ -5083,6 +5096,49 @@ struct Main(App):
         """The person is at another machine than the app: the public copy, or a team's server."""
         return self.public or shared_away()  # (mojoui.shared: MOJOUI_PUBLIC=1 or OMX_SERVER=1, one definition)
 
+    def open_app_link(mut self, link: String):
+        """An omxplorer:// link: its dataset on the Hub, and the episode it names picked once the table is there."""
+        try:
+            var l = app_link(link, LINKS)
+            self.open_fleet("hf://" + l.repo)
+            if self.fleet_job and self.fleet_path == "hf://" + l.repo:
+                self.episode_asked = l.episode
+        except e:
+            self.message = "That link doesn't open: " + String(e)
+        self.version += 1
+
+    def open_typed(mut self):
+        """Start's field: a dataset's link (hf://, its huggingface.co address, omxplorer://) or a folder or file here."""
+        var text = String(self.link_text.strip())
+        if text == "":
+            return
+        if self.away():  # (the field isn't on the page there; a crafted message opens nothing)
+            self.message = "This copy doesn't open links or folders: use omxplorer on your own machine"
+            self.version += 1
+            return
+        var path = local_path(text)
+        if is_app_link(path, LINKS) or is_hub_link(path) or is_bag_path(path) or file_exists(path):
+            self.open_path(path)
+            return
+        self.message = "Nothing opens there: a dataset is hf://owner/name or its huggingface.co address; a folder or a file is its full path on this machine"
+        self.version += 1
+
+    def pick_asked_episode(mut self):
+        """The episode a link named, picked as a tap on its row would (its video and gripper show)."""
+        var n = self.episode_asked
+        self.episode_asked = -1
+        var c = self.frame.index("episode")
+        if n < 0 or c < 0:
+            return
+        for r in range(self.frame.rows()):
+            if self.frame.plain_text(c, r) == String(n):
+                self.grid.select(r, 0)
+                self.grid.reveal_cell(r, 0, self.frame)
+                self.select_cell(r, 0)
+                self.follow_sheet_row()
+                return
+        self.message = "This dataset has no episode " + String(n)
+
     def open_fleet(mut self, path: String):
         if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
             self.message = "This copy doesn't open datasets from a link: use omxplorer on your own machine" if is_hub_link(path) else "This copy doesn't open bags: use omxplorer on the machine that has them"
@@ -5105,6 +5161,7 @@ struct Main(App):
             self.message = "Still reading " + self.fleet_path
             return
         self.fleet_path = path
+        self.episode_asked = -1
         self.fleet_data = path if far or is_lerobot(path) else String("")
         self.fleet_far = "asking Hugging Face" if far else String("")
         self.message = "" if far else self.message
@@ -5215,6 +5272,7 @@ struct Main(App):
             for u in self.unread:
                 print("FLEET: not read " + u.topic + " (" + u.reason + ")", flush=True)
             print("FLEET: ready · " + String(self.frame.rows()) + " episodes of " + self.fleet_data, flush=True)
+        self.pick_asked_episode()
 
     def unread_words(self) -> String:
         """"2 topics not read" while the fleet they are from is open ("": everything was read)."""
@@ -6400,6 +6458,10 @@ struct Main(App):
             var path = event.text if m == PICK else (self.recent[m - RECENT] if m - RECENT < len(self.recent) else String(""))
             if path != "":
                 self.open_path(path)
+        elif m == LINK_TEXT:
+            self.link_text = event.text
+        elif m == LINK_OPEN:
+            self.open_typed()
         elif m == SAMPLE:
             self.open_sample()
         elif m == BLANK:
@@ -7545,11 +7607,18 @@ struct Main(App):
             top.append(self.story.start_card(self.starter))
         top.append(Text("Open a file", HEADLINE))
         top.append(drop^)
+        if not self.away():  # (a link or a folder is this machine's to open: open_typed refuses elsewhere)
+            top.append(Text("Open a dataset link or folder", HEADLINE))
+            top.append(Card(HStack(Icon("external-link", 28),
+                                   TextField(self.link_text, "hf://owner/name, a huggingface.co/datasets/… address, or a folder on this machine", on_change=LINK_TEXT, on_submit=LINK_OPEN)
+                                   .grow().tag("open-link").label("Open a dataset link or folder"),
+                                   Button("Open", LINK_OPEN, SUBTLE).tag("open-link-go"), spacing=16).fill().align(CENTER), spacing=0).fill())
+        if self.message != "":  # (why it didn't open, beside what was asked)
+            top.append(Text(self.message, CAPTION).tone(TONE_WARN).tag("start-said"))
         top.append(Text("Recent", HEADLINE))
         top.append(Card(VStack(recent^, spacing=8).fill(), spacing=8).fill())
         top.append(Text("Try a sample", HEADLINE))
         top.append(samples^)
-        top.append(Text(self.message, CAPTION).tone(TONE_WARN) if self.message != "" else Spacer())
         var main = VStack(top^, spacing=16).grow().align(START)
         var body = HStack(sidebar, main, spacing=24).padding(24, 32).fill().grow().align(STRETCH)
         var parts = List[View]()
