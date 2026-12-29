@@ -998,7 +998,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | `Segmented` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | kitchen, expenses, lens, analytics, mxstudio, omxplorer, themes, kit, media |
 | `Radio` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | kitchen, kit |
 | `DatePicker` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses |
-| `ProgressBar` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery, todo, expenses, themes, jot, keeper |
+| `ProgressBar` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gallery, todo, expenses, omxplorer, themes, jot, keeper |
 | `Image` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery |
 | `Icon` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | kitchen, expenses, omxplorer, console, keeper, ribbon |
 | `Alert` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses |
@@ -1597,6 +1597,9 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Motion JPEG AVI writer (JPEGs into a video, not re-encoded)` | `mojoui/avi.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `A fleet of bags (runs, every topic joined on time at 10 Hz, stops, story.json; read off the UI thread)` | `mojoui/fleet.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `A LeRobot dataset as a fleet (v3 and v2: a row an episode from its list alone, what isn't read named, an episode's gripper line on demand)` | `mojoui/lerobotfleet.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `Parts of remote files by HTTP range (the system's curl; joined and side by side; sparse files at true offsets; a record of what came, so a second read asks nothing and a stopped one goes on)` | `mojoui/rangefetch.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `A dataset on the Hugging Face Hub (a link checked, its commit pinned, the footers and columns of its Parquet files only)` | `mojoui/hfdataset.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `A LeRobot dataset from a link (what its table needs; a picked episode's gripper columns, and its clip's address)` | `mojoui/lerobothub.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `A part of a video: played where it lies (file.mp4#t=from,to) or cut into a small clip in the cache (a path or an address)` | `mojoui/clipcut.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Episodes to keep and drop: Parquet, CSV and lerobot-edit-dataset's own line` | `mojoui/episodelist.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Hand-off from a row that knows its bag (a Foxglove or Rerun line for the split file and the exact time, shell-quoted; the rows on screen as Parquet with a windows.json for a dataloader)` | `mojoui/handoff.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
@@ -1642,12 +1645,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 272 | 16 | 8 |
-| Web | 209 | 53 | 34 |
-| Android | 31 | 151 | 114 |
-| Mac (AppKit) | 22 | 225 | 49 |
-| iPhone (UIKit) | 30 | 183 | 83 |
-| Agent (MCP) | 71 | 81 | 144 |
+| Linux (GTK) | 275 | 16 | 8 |
+| Web | 212 | 53 | 34 |
+| Android | 31 | 154 | 114 |
+| Mac (AppKit) | 22 | 228 | 49 |
+| iPhone (UIKit) | 30 | 186 | 83 |
+| Agent (MCP) | 75 | 80 | 144 |
 
 ## Inside one app, not components yet (the debt)
 

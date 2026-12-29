@@ -173,3 +173,5 @@ One line per rule that prevents a mistake that happened.
 - A worktree whose `.pixi` is a symlink builds with a stand-in `pixi` on PATH that runs the shared default env's tools (`pixi run X` → X with that env's bin first), so nothing relinks the shared env (merge, 2026-12-28).
 - A card that follows a picked row is cleared on every way out of the pick, "nothing of it is here" included, or it shows the last row's data under the new row's name (the gripper line, L1, 2026-12-28).
 - A new column kind (FLOAT) is asked for at every place that switches on the kind (format, alignment, Learn, chart axis), with one test value a person would notice (0.1234), not found one by one on screenshots (L1, 2026-12-28).
+- curl's options (-L, --fail, --proto, a header) belong to one transfer: in a `-K` file with `next` between transfers each block repeats them, or only the last one obeys and a redirect's body is saved as the file (L2, 2026-12-28).
+- A new file format on disk is flushed once a round, not once a piece: the first live run on the USB disk is what shows it (L2, 2026-12-28).

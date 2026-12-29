@@ -19,6 +19,7 @@ from mojoui.charts import grouped
 from mojoui.clock import now_ns, wall_seconds
 from mojoui.files import file_name
 from mojoui.handoff import RowsExported, export_name, safe_path, shell_quote
+from mojoui.hfdataset import hub_file
 from mojoui.json import json_string
 from mojoui.learn import learned_name
 from mojoui.shared import make_dir
@@ -131,12 +132,20 @@ def delete_command(root: String, episodes: List[Int], config: String = "") -> St
     var which = _indices(episodes)
     if which.byte_length() > LINE_MOST:
         return ""
+    var hub = hub_file(root)
+    if hub:  # (opened by its link: here are parts of its files only, so LeRobot gets the dataset itself, by its name)
+        return ("lerobot-edit-dataset --repo_id " + shell_quote(hub.value().repo) + " --new_repo_id " + shell_quote(_repo(hub.value().repo) + "_kept")
+                + " --operation.type delete_episodes --operation.episode_indices " + shell_quote(which))
     return ("lerobot-edit-dataset --repo_id " + shell_quote(_repo(root)) + " --root " + shell_quote(root) + " --new_repo_id " + shell_quote(_repo(root) + "_kept") + " --new_root "
             + shell_quote(root + "_kept") + " --operation.type delete_episodes --operation.episode_indices " + shell_quote(which))
 
 
 def delete_config(root: String, episodes: List[Int]) -> String:
     """The same as a JSON file for --config_path."""
+    var hub = hub_file(root)
+    if hub:
+        return ("{\"repo_id\": " + json_string(hub.value().repo) + ", \"new_repo_id\": " + json_string(_repo(hub.value().repo) + "_kept")
+                + ",\n \"operation\": {\"type\": \"delete_episodes\", \"episode_indices\": " + _indices(episodes) + "}}\n")
     return ("{\"repo_id\": " + json_string(_repo(root)) + ", \"root\": " + json_string(root) + ", \"new_repo_id\": " + json_string(_repo(root) + "_kept") + ", \"new_root\": "
             + json_string(root + "_kept") + ",\n \"operation\": {\"type\": \"delete_episodes\", \"episode_indices\": " + _indices(episodes) + "}}\n")
 

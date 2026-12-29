@@ -53,8 +53,8 @@ def pick(app, tag, row):
     """Picks a row and waits for its episode: (episode, clip or "no video", ms, gripper frames, channels)."""
     at = here(app)
     app.call(tag, gesture="set", value=row)
-    m = logged(app, r"WATCH: episode (\d+) (\S+(?: video)?) in ([\d.]+) ms; gripper (\d+) frames, (\d+) channels", after=at)
-    return int(m[1]), m[2], float(m[3]), int(m[4]), int(m[5])
+    m = logged(app, r"WATCH: episode (\d+) (\S+(?: video)?) in ([\d.,]+) ms; gripper (\d+) frames, (\d+) channels", after=at)
+    return int(m[1]), m[2], float(m[3].replace(",", "")), int(m[4]), int(m[5])
 
 
 def opened(app, rows):

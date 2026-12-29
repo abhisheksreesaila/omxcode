@@ -121,7 +121,7 @@ def begin_cut(source: String) raises -> ClipCut:
     var stem = String(path[byte = : path.byte_length() - 4]) + "-" + String(libc.getpid()) + "-" + String(now_ns())
     var argv: List[String] = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error"]
     if is_address(s.file):
-        argv.extend(["-protocol_whitelist", "http,https,tls,tcp", "-rw_timeout", "20000000"])  # (a stalled server ends the cut: 20 s)
+        argv.extend(["-protocol_whitelist", "https,tls,tcp" if s.file.startswith("https://") else "http,https,tls,tcp", "-rw_timeout", "20000000"])  # (a stalled server ends the cut: 20 s)
     else:
         argv.extend(["-protocol_whitelist", "file"])
     # (a hair before the part's first picture: a time written to the microsecond may fall just after it)

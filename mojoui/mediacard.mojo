@@ -181,6 +181,11 @@ struct MediaCard(Movable):
         var inner = max(width - CHROME_W, 1) * size[1] // max(size[0], 1)
         return inner + (CHROME_H if self.kind == OBJ_VIDEO else STILL_CHROME_H)
 
+    def width_for(self, height: Int) -> Int:
+        """height_for the other way round: how wide the card is when it is `height` points tall and its picture fills it."""
+        var size = self.media_size()
+        return max(height - (CHROME_H if self.kind == OBJ_VIDEO else STILL_CHROME_H), 1) * size[0] // max(size[1], 1) + CHROME_W
+
     def title(self) -> String:
         return self.name if self.name != "" else file_name(self.path)
 

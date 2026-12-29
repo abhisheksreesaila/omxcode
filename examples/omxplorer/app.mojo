@@ -63,7 +63,7 @@ def skin_theme(design: Int, accent: UInt32, dark: Bool = False) -> Theme:
 def appearance_of(name: String) -> Int:
     """settings.txt's appearance back to LIGHT, DARK or SYSTEM (dark when unset: omxplorer's default, D-1241)."""
     return LIGHT if name == "light" else (SYSTEM if name == "system" else DARK)
-from mojoui.view import SECONDARY
+from mojoui.view import SECONDARY, ProgressBar
 from mojoui.charts import grouped, fixed
 from mojoui.numformat import fixed as numfixed, pow10
 
@@ -90,7 +90,7 @@ from mojoui.numformat import (ColumnFormat, format_number, AUTO, NUMBER, CURRENC
 from mojoui.inspector import Inspector, Section, Row, Stepper, StatCards, NavRow, InspectorPage
 from mojoui.sheetchrome import Tool, FormulaBar, StatusBar, Tab, BottomTabs, AppBar
 from mojoui.ribbon import Ribbon, RibbonTab, RibbonGroup, RibbonTool, ribbon_tab, ribbon_group, ribbon_tool, ribbon_picker, ribbon_toggle, RIBBON_HEAD_H, RIBBON_BAND_H, RIBBON_BAND_COMPACT_H
-from mojoui.sidecar import Sidecar, SidecarState, draw_sidecar_handle, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM, SC_VIDEO, SC_SIGNALS, SC_DOCS, SC_CHARTS
+from mojoui.sidecar import Sidecar, SidecarState, watched_width, TRACK_LEAST, draw_sidecar_handle, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM, SC_VIDEO, SC_SIGNALS, SC_DOCS, SC_CHARTS
 from mojoui.querybook import QueryBook, SavedQuery, QB_SELECT, QB_NEW, QB_NAME, QB_SQL, QB_ASK, QB_RUN, QB_PROMOTE, QB_SNAPSHOT, QB_TO_REPORT, QB_DELETE, QB_RESIZE_SIDE, QB_RESIZE_SPLIT, QB_MESSAGES
 from mojoui.cellstyle import (CellStyle, BOLD, ITALIC, UNDERLINE, STRIKE, INK_MASK, FILL_MASK, ALIGN_MASK, ink_bits, fill_bits, align_bits,
                               AUTO_ALIGN, ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT, SWATCH_NAMES, swatch_name)
@@ -126,6 +126,9 @@ from mojoui.plugins import find_plugins
 from mojoui.publish import PublishPanel
 from mojoui.fleetjobs import FleetOpened, FleetCamera, NotRead, EpisodeWatched, watch_job, fleet_job, camera_file, bag_argument, is_bag_path, not_read, not_read_words
 from mojoui.handoff import BagColumns, BagMoment, RowsExported, moment_at, in_file, foxglove_line, rerun_line, path_line, export_job
+from mojoui.hfdataset import dataset_link, hub_file, is_hub_link
+from mojoui.lerobothub import clip_source
+from mojoui.rangefetch import megabytes
 from mojoui.lerobotfleet import is_lerobot, dataset_of, episode_formats, EPISODES_FILE
 from mojoui.episodelist import EpisodeColumns, VERDICT, KEEP, DROP, listed, drops, delete_command, list_job
 from mojoui.clipcut import kept_clip
@@ -382,6 +385,7 @@ comptime COPY_BAG_PATH = 8267
 comptime EXPORT_ROWS = 8268  # … or the rows on screen as Parquet with a windows.json
 comptime LABEL_EPISODES = 8360  # a LeRobot dataset's episodes: Label and learn, on the sheet (robotics round 2, L1)
 comptime COPY_LEROBOT = 8361  # … the lerobot-edit-dataset line that leaves the dropped ones out
+comptime FLEET_STOP = 8363  # a dataset on its way from the Hub: stop (what came is kept, robotics round 2, L2)
 comptime EXPORT_EPISODES = 8362  # … the keep / drop list as Parquet and CSV
 comptime GRIPPER_CARD = "gripper"  # the picked episode's gripper line
 comptime HAND_OFF = 8269  # a table title bar's Hand off: its popover opens or closes
@@ -593,6 +597,9 @@ struct Main(App):
     var fleet_cams: List[FleetCamera]  # the fleet's cameras as videos; the story's hero run's open as cards once it's ready
     var fleet_hero: String
     var fleet_problems: List[String]  # bags and files it couldn't read, in the reader's words
+    var fleet_fetched: String  # … what came for the one open
+    var fleet_share: Int  # … percent of it
+    var fleet_far: String  # … it comes from the Hub: how far it is, in words ("": it lies here)
     var fleet_data: String  # … a LeRobot dataset's folder ("": bags)
     var fleet_unread: List[NotRead]  # … its features that aren't in the table
     var fleet_t0: Int  # when it was asked for (the trace says how long until its first rows)
@@ -805,6 +812,9 @@ struct Main(App):
         self.fleet_cams = List[FleetCamera]()
         self.fleet_hero = ""
         self.fleet_problems = List[String]()
+        self.fleet_far = ""
+        self.fleet_share = 0
+        self.fleet_fetched = ""
         self.fleet_data = ""
         self.fleet_unread = List[NotRead]()
         self.fleet_t0 = 0
@@ -990,6 +1000,10 @@ struct Main(App):
             if file_exists(docs):
                 self.open_path(docs)
                 return
+        if is_hub_link(path):  # (a dataset on the Hugging Face Hub, by its link: no file of this machine)
+            self.open_fleet(path)
+            self.version += 1
+            return
         if not self.path_allowed(path):
             self.message = "That file isn't part of this shared investigation"
             self.version += 1
@@ -2919,10 +2933,11 @@ struct Main(App):
         except:
             pass
         var frames = self.frames_of(sel, episode) if episode >= 0 else String("")
-        if frames != "" and not file_exists(frames):
+        if frames != "" and not file_exists(frames) and not hub_file(frames):
             frames = ""
         var here = is_video_file(path) and file_exists(span.file)
-        var part = path if here and not span.whole() else String("")
+        var far = String("") if here or not is_video_file(path) else clip_source(path)  # (a dataset opened by its link: the same part, at the Hub)
+        var part = path if here and not span.whole() else far
         if part == "" and frames == "":
             if episode < 0 or not self.is_dataset():
                 return ""
@@ -2943,7 +2958,7 @@ struct Main(App):
             self.tracks.cards[g].note = "opening episode " + id
         if part != "":
             if at >= 0 and kept_clip(part) == "":
-                self.media.set_empty(at, "Opening episode " + id + "…", "Its part of " + file_name(span.file) + " is being cut into a clip")
+                self.media.set_empty(at, "Opening episode " + id + "…", "Its part of " + file_name(span.file) + (" is coming from Hugging Face" if far != "" else " is being cut into a clip"))
             return "episode " + id
         if here:
             return ""  # (a file of its own: it plays as it is, the gripper follows)
@@ -2965,6 +2980,7 @@ struct Main(App):
         self.version += 1
         try:
             var w = job.result()
+            var tall = self.grid_h()
             var cards = len(self.media) + len(self.tracks)
             if w.clip != "":
                 var card = String(self.watch_card)
@@ -2973,6 +2989,13 @@ struct Main(App):
                     self.message = self.watch_card + " plays episode " + String(w.episode) if w.episode >= 0 else said
                 if w.problem != "" and self.trace:
                     print("WATCH: not cut, playing it where it lies: " + w.problem, flush=True)
+            elif w.problem != "":  # (from the Hub: nothing here to play instead)
+                self.message = "Couldn't fetch episode " + String(w.episode) + "'s video: " + w.problem
+                for k in range(len(self.media)):
+                    if self.media.cards[k].title() == self.watch_card:
+                        self.media.set_empty(k, "Couldn't fetch episode " + String(w.episode) + "'s video", w.problem)
+                if self.trace:
+                    print("WATCH: no clip: " + w.problem, flush=True)
             var g = self.tracks.find(GRIPPER_CARD)
             if len(w.series.names) > 0 and w.series.rows() > 0:
                 var v = -1
@@ -2988,6 +3011,9 @@ struct Main(App):
                 if not self.sidecar.is_open() and not self.sidecar.user_closed:
                     self.sidecar.dock = DOCK_BOTTOM  # (under the table: the questions keep the page's side)
                 self.sidecar_auto_open(SC_VIDEO)
+            if w.clip != "" and self.sidecar_bottom_active() and self.sidecar.make_room(self.win_w, self.win_h) and self.trace:
+                print("SIDECAR: " + String(self.sidecar.height) + " tall for " + self.watch_card, flush=True)
+            self.keep_row_seen(tall - self.grid_h())
             if w.series_problem != "":
                 self.message = "Couldn't read episode " + String(w.episode) + "'s frames: " + w.series_problem
             if self.trace:
@@ -2995,6 +3021,20 @@ struct Main(App):
                       + String(w.series.rows()) + " frames, " + String(len(w.series.names)) + " channels in " + fixed(w.series_ms, 1) + " ms", flush=True)
         except e:
             self.message = "Couldn't open the episode: " + String(e)
+
+    def keep_row_seen(mut self, lost: Int):
+        """The table just became `lost` points shorter (the Sidecar opened or grew under it): the picked row stays in sight."""
+        if lost <= 0:
+            return
+        var k = self.shown_card()
+        if k >= 0:
+            ref t = self.tables.cards[k]
+            t.grid.size = (t.grid.size[0], max(t.grid.size[1] - Float64(lost), 60.0))  # (the next paint says the same)
+            if t.grid.cur_row >= 0:
+                t.grid.reveal_cell(t.grid.cur_row, max(t.grid.cur_col, 0), t.sheet)
+        elif self.grid.cur_row >= 0:
+            self.grid.size = (self.grid.size[0], max(self.grid.size[1] - Float64(lost), 60.0))
+            self.grid.reveal_cell(self.grid.cur_row, max(self.grid.cur_col, 0), self.frame)
 
     def lanes_place(mut self, v: Int) -> Tuple[Int, Int, Int, Int]:
         """Where a log's new lanes go (x, y, w, h): beside video card v, in the space left of the page; without one, a free place."""
@@ -5017,10 +5057,19 @@ struct Main(App):
 
     def open_fleet(mut self, path: String):
         if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
-            self.message = "This copy doesn't open bags: use omxplorer on the machine that has them"
+            self.message = "This copy doesn't open datasets from a link: use omxplorer on your own machine" if is_hub_link(path) else "This copy doesn't open bags: use omxplorer on the machine that has them"
             self.version += 1
             return
-        if not self.path_allowed(path):
+        var far = is_hub_link(path)
+        var repo = String("")
+        if far:
+            try:
+                repo = dataset_link(path).repo
+            except e:
+                self.message = "That link doesn't open: " + String(e)
+                self.version += 1
+                return
+        if not far and not self.path_allowed(path):
             self.message = "That folder isn't part of this shared investigation"
             self.version += 1
             return
@@ -5028,10 +5077,14 @@ struct Main(App):
             self.message = "Still reading " + self.fleet_path
             return
         self.fleet_path = path
-        self.fleet_data = path if is_lerobot(path) else String("")
+        self.fleet_data = path if far or is_lerobot(path) else String("")
+        self.fleet_far = "asking Hugging Face" if far else String("")
+        self.message = "" if far else self.message
         self.fleet_t0 = now_ns()
         self.fleet_job = fleet_job(path)
-        if self.fleet_data != "":
+        if far:
+            self.say(Activity.running("Fetching " + repo, 0.0, "its table, no video"))
+        elif self.fleet_data != "":
             self.say(Activity.running("Reading the episodes of " + file_name(path), 0.0, "its list of episodes, no video"))
         else:
             self.say(Activity.running("Reading the bags in " + file_name(path), 0.0, "every topic of every run"))
@@ -5043,6 +5096,14 @@ struct Main(App):
         if state == JOB_RUNNING:
             var p = self.fleet_job.value().progress()
             var share = Float64(p.done) / Float64(p.total) if p.total > 0 else 0.0
+            if self.fleet_far != "":  # (from the Hub: its steps are bytes)
+                var said = megabytes(p.done) + " of " + megabytes(p.total) if p.total > 0 else String("asking Hugging Face")
+                if said != self.fleet_far:
+                    self.fleet_far = said
+                    self.fleet_share = Int(min(share, 1.0) * 100)
+                    self.version += 1
+                self.island.progress(min(share, 1.0), said, self.font, now_ns())
+                return
             self.island.progress(min(share, 1.0), String(Int(min(share, 1.0) * 100)) + ("% · reading episodes" if self.fleet_data != "" else "% · reading bags"), self.font, now_ns())
             return
         var job = self.fleet_job.take()
@@ -5052,14 +5113,19 @@ struct Main(App):
             self.fleet_hero = f.hero
             self.fleet_problems = f.problems.copy()
             self.fleet_data = f.dataset
+            self.fleet_far = ""
+            self.fleet_fetched = f.fetched
             self.fleet_unread = f.unread.copy()
             for p in f.problems:
                 print("FLEET: problem " + p, flush=True)
             if self.trace:
                 print("FLEET: read " + String(f.runs) + (" episodes" if f.dataset != "" else " runs, " + String(len(f.cameras)) + " cameras") + " in " + fixed(f.ms / 1000.0, 1) + " s; story " + f.out, flush=True)
+            if self.trace and f.fetched != "":
+                print("FLEET: fetched " + f.fetched, flush=True)
             self.starter = Starter.read(f.out)
             self.start_story()
         except e:
+            self.fleet_far = ""
             self.say(Activity.error("Couldn't read the dataset" if self.fleet_data != "" else "Couldn't read the bags", String(e)))
             self.message = String(e)
             if self.fleet_data == "":
@@ -5067,6 +5133,26 @@ struct Main(App):
             if self.trace:
                 print("FLEET: failed " + String(e), flush=True)
         self.version += 1
+
+    def stop_fleet(mut self):
+        """Stop, on a dataset coming from the Hub: what was fetched stays, so the same link goes on from there."""
+        if not self.fleet_job or self.fleet_far == "":
+            return
+        var job = self.fleet_job.take()
+        job.cancel()
+        _ = job.wait()  # (curl stops within milliseconds)
+        self.message = "Stopped. Open " + self.fleet_path + " again to go on from there"
+        self.say(Activity.error("Stopped", "what came is kept"))
+        self.fleet_far = ""
+        self.fleet_data = ""
+        self.version += 1
+        if self.trace:
+            print("FLEET: stopped", flush=True)
+
+    def dataset_title(self, root: String) -> String:
+        """What a dataset's folder is called: its name on the Hub (it lies here under its commit), else the folder's."""
+        var at = hub_file(root)
+        return at.value().repo if at else file_name(root)
 
     def fleet_ready(mut self):
         """A fleet's story is open (its hero run's cameras are cards, each linked by time to the moments: a moment picked
@@ -5096,7 +5182,7 @@ struct Main(App):
         episode_formats(self.frame)
         self.grid.redraw()
         var missing = self.unread_words()
-        self.message = "Pick a row to watch its episode" + (" · " + missing + ": see why at the bottom right" if missing != "" else String(""))
+        self.message = "Pick a row to watch its episode" + (" · " + missing + ": see why at the bottom right" if missing != "" else String("")) + (" · " + self.fleet_fetched if self.fleet_fetched != "" else String(""))
         if self.trace:
             for u in self.unread:
                 print("FLEET: not read " + u.topic + " (" + u.reason + ")", flush=True)
@@ -5235,7 +5321,7 @@ struct Main(App):
                 if line != "":
                     self.clip_text = line
                     self.clip_version += 1
-                    self.message = "Copied lerobot-edit-dataset without " + grouped(len(gone)) + (" episode" if len(gone) == 1 else " episodes") + ": it writes " + file_name(root) + "_kept, and leaves " + file_name(root) + " as it is"
+                    self.message = "Copied lerobot-edit-dataset without " + grouped(len(gone)) + (" episode" if len(gone) == 1 else " episodes") + ": it writes " + file_name(self.dataset_title(root)) + "_kept, and leaves " + self.dataset_title(root) + " as it is" + (" (LeRobot downloads the dataset first)" if hub_file(root) else "")
                     return
             except e:
                 self.message = String(e)
@@ -5913,6 +5999,9 @@ struct Main(App):
                 self.query_said = self.work.problem
                 self.say(Activity.error("Stopped", self.work.problem))
                 self.version += 1
+            return
+        if m == FLEET_STOP:
+            self.stop_fleet()
             return
         if m == FLEET_PICK:
             self.open_fleet(event.text)
@@ -7409,6 +7498,12 @@ struct Main(App):
             cards.append(Card(Text("Taxi trips", HEADLINE), Text("100M rows · a GPU workout (docs/scale.md)", CAPTION), Spacer(), Text("Coming with MX frame", CAPTION), spacing=8).width(330).height(150))
         var samples = HStack(cards^, spacing=16)
         var top = List[View]()
+        if self.fleet_job and self.fleet_far != "":
+            top.append(Card(HStack(Icon("download", 28),
+                                   VStack(Text("Fetching " + self.fleet_path, HEADLINE),
+                                          Text("Only what its table needs, no video · " + self.fleet_far, CAPTION).tag("fetch-said"),
+                                          ProgressBar(self.fleet_share).fill().label("Fetching the dataset"), spacing=6).grow().align(START),
+                                   Button("Stop", FLEET_STOP, SUBTLE).tag("fetch-stop"), spacing=16).fill().align(CENTER), spacing=0).fill().tag("fetching"))
         if self.starter.has():  # (a starter: its story first, mojoui.starterpanel)
             top.append(Text("Try the story", HEADLINE))
             top.append(self.story.start_card(self.starter))
@@ -8217,16 +8312,21 @@ struct Main(App):
         var items = List[View]()
         var horizontal = self.sidecar.dock == DOCK_BOTTOM
         if active_id == SC_VIDEO:
+            var tall = max(120, self.sidecar.height - 60)
+            var room = self.win_w - (INSPECTOR_W + 1 if self.inspector_open else 0) - 16
+            var taken = 0
             for k in range(len(self.media)):
                 var mv = self.media.view(k).fill()
-                if horizontal:
-                    items.append(mv^.width(340).height(max(120, self.sidecar.height - 60)))
-                else:
-                    items.append(mv^.height(240))
+                if horizontal:  # (as wide as its picture is at this height: a taller Sidecar is a larger picture)
+                    var w = watched_width(self.media.cards[k].width_for(tall), room, len(self.media), len(self.tracks))
+                    taken += w + 10
+                    items.append(mv^.width(w).height(tall))
+                else:  # (one camera at its own shape; several, a strip each)
+                    items.append(mv^.height(max(240, self.media.cards[k].height_for(self.sidecar.width - 28)) if len(self.media) == 1 else 240))
             for k in range(len(self.tracks)):
                 var tv = self.tracks.view(k, self.version * 100003 + self.track_frame(k)).fill()
                 if horizontal:
-                    items.append(tv^.width(420).height(max(120, self.sidecar.height - 60)))
+                    items.append(tv^.width(max(TRACK_LEAST, (room - taken) // len(self.tracks) - 10)).height(max(120, self.sidecar.height - 60)))
                 else:
                     items.append(tv^.height(210))
         elif active_id == SC_DOCS:
