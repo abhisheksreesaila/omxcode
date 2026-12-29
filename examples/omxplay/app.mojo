@@ -242,6 +242,38 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
             var t = String(s[byte = 7:])
             s = t^
             stripped = True
+        elif s.startswith("so "):
+            var t = String(s[byte = 3:])
+            s = t^
+            stripped = True
+        elif s.startswith("uh "):
+            var t = String(s[byte = 3:])
+            s = t^
+            stripped = True
+        elif s.startswith("um "):
+            var t = String(s[byte = 3:])
+            s = t^
+            stripped = True
+        elif s.startswith("well "):
+            var t = String(s[byte = 5:])
+            s = t^
+            stripped = True
+        elif s.startswith("if you're listening to me "):
+            var t = String(s[byte = 26:])
+            s = t^
+            stripped = True
+        elif s.startswith("if you are listening to me "):
+            var t = String(s[byte = 27:])
+            s = t^
+            stripped = True
+        elif s.startswith("if you're listening "):
+            var t = String(s[byte = 20:])
+            s = t^
+            stripped = True
+        elif s.startswith("if you are listening "):
+            var t = String(s[byte = 21:])
+            s = t^
+            stripped = True
 
     if s.startswith("omx") or s.startswith("omex") or s.startswith("onks") or s.startswith("omks"):
         return True
@@ -263,20 +295,74 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
         or s.startswith("go to ")
         or s.startswith("visit ")
         or s.startswith("navigate ")
-        or s.startswith("stop")
-        or s.startswith("cancel")
-        or s.startswith("halt")
-        or s.startswith("abort")
-        or s.startswith("freeze")
-        or s.startswith("approve")
-        or s.startswith("submit")
+        or s == "stop"
+        or s.startswith("stop ")
+        or s == "cancel"
+        or s.startswith("cancel ")
+        or s == "halt"
+        or s.startswith("halt ")
+        or s == "abort"
+        or s.startswith("abort ")
+        or s == "freeze"
+        or s.startswith("freeze ")
+        or s == "approve"
+        or s.startswith("approve ")
+        or s == "submit"
+        or s.startswith("submit ")
         or s.startswith("send ")
-        or s.startswith("confirm")
+        or s == "confirm"
+        or s.startswith("confirm ")
         or s.startswith("close ")
         or s.startswith("wipe ")
         or s.startswith("take over")
         or s.startswith("resume")
     ):
+        return True
+    # Direct assistant pings (short utterances only so long dictation is ignored)
+    if s.byte_length() <= 140 and (
+        s.find("are you listening") >= 0
+        or s.find("are you there") >= 0
+        or s.find("can you hear me") >= 0
+        or s.find("do you hear me") >= 0
+        or s.find("are you going to reply") >= 0
+        or s.find("are you gonna reply") >= 0
+        or s.find("will you reply") >= 0
+        or s.find("what can you do") >= 0
+    ):
+        return True
+    # Natural live-lookup starters, excluding form/Airlock context words
+    var has_lookup_starter = (
+        s.startswith("can i get ")
+        or s.startswith("could i get ")
+        or s.startswith("get me ")
+        or s.startswith("get the ")
+        or s.startswith("get a ")
+        or s.startswith("what is ")
+        or s.startswith("what's ")
+        or s.startswith("whats ")
+        or s.startswith("who won ")
+        or s.startswith("score of ")
+    )
+    var has_lookup_topic = (
+        s.find("score") >= 0
+        or s.find("weather") >= 0
+        or s.find("forecast") >= 0
+        or s.find("stock") >= 0
+        or s.find("news") >= 0
+        or s.find("flight") >= 0
+        or s.find("match") >= 0
+        or s.find("game") >= 0
+        or s.find("result") >= 0
+        or s.find("won ") >= 0
+    )
+    var has_form_word = (
+        s.find("field") >= 0
+        or s.find("form") >= 0
+        or s.find("application") >= 0
+        or s.find("draft") >= 0
+        or s.find("manifest") >= 0
+    )
+    if has_lookup_starter and has_lookup_topic and not has_form_word:
         return True
     return False
 
@@ -581,7 +667,7 @@ struct Main(App):
     def _stop_everything(mut self, reason: String):
         self.loop.stop_speaking()
         self.loop.end_reply()
-        self.stopped_by_user = True
+        var had_session = self.pill_state != STATE_LISTEN or self.busy or self.approval_hash != ""
         self.busy = False
         self.submitting = False
         self.typing = False
@@ -589,11 +675,18 @@ struct Main(App):
         self.presence.mode(ORB_LISTEN)
         self.presence.drive(1.0)
         self.presence.poke()
-        self.mode_label = "STOPPED · AIRLOCK PAUSED"
-        self.caption = reason
-        self.work_step_label = "Paused by user"
-        self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", reason)
-        self._send_post(GOT_INTERRUPT, "/api/interrupt", "{}", 5_000)
+        if had_session:
+            self.stopped_by_user = True
+            self.mode_label = "STOPPED · AIRLOCK PAUSED"
+            self.caption = reason
+            self.work_step_label = "Paused by user"
+            self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", reason)
+            self._send_post(GOT_INTERRUPT, "/api/interrupt", "{}", 5_000)
+        else:
+            if self.alert_kind == ALERT_STOP:
+                self._clear_alert()
+            self.mode_label = "LISTENING · LOCAL VOICE"
+            self.caption = "Stopped — ready when you are."
 
     def _parse_manifest_json(mut self, raw: String, root_key: String) -> Bool:
         try:
@@ -657,7 +750,13 @@ struct Main(App):
         self.mode_label = "LISTENING · ROUTING"
         self.caption = '"' + clean + '"'
         var answering = self.pill_state == STATE_AIRLOCK and self.missing_field != ""
-        var body = '{"text":' + json_string(clean) + ',"answering_field":' + ("true" if answering else "false") + "}"
+        var has_form = self.form_url != ""
+        var body = (
+            '{"text":' + json_string(clean)
+            + ',"answering_field":' + ("true" if answering else "false")
+            + ',"has_form_url":' + ("true" if has_form else "false")
+            + "}"
+        )
         self._send_post(GOT_INTENT, "/api/intent", body, 15_000)
 
     def _tick_voice(mut self):
@@ -908,6 +1007,10 @@ struct Main(App):
                 elif self.pill_state == STATE_AIRLOCK:
                     self.caption = 'Heard "' + self.heard + '" — Approve & Submit, Take Over, or Close & Wipe.'
                     self.loop.end_reply()
+                elif intent == "browser_task" and self.pill_state == STATE_LISTEN and self.form_url == "":
+                    self.mode_label = "LISTENING · LOCAL VOICE"
+                    self.caption = "Tap the form icon to open a URL in Airlock."
+                    self._speak("Tap the form icon and paste a form URL so I can draft it in Airlock.")
                 else:
                     self.caption = "Heard: " + self.heard
                     self.loop.end_reply()
@@ -1021,11 +1124,18 @@ struct Main(App):
                     if len(self.rows) == 0:
                         _ = self._parse_manifest_json(event.text, "")
                 elif event.name == "interrupted":
+                    var had_session = self.pill_state != STATE_LISTEN or self.busy or self.approval_hash != ""
                     self.busy = False
                     self.submitting = False
-                    self.mode_label = "STOPPED · AIRLOCK PAUSED"
-                    self.caption = "Interrupted by user."
-                    self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", "Interrupted by user.")
+                    if had_session:
+                        self.mode_label = "STOPPED · AIRLOCK PAUSED"
+                        self.caption = "Interrupted by user."
+                        self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", "Interrupted by user.")
+                    else:
+                        if self.alert_kind == ALERT_STOP:
+                            self._clear_alert()
+                        self.mode_label = "LISTENING · LOCAL VOICE"
+                        self.caption = "Stopped — ready when you are."
                 elif event.name == "wiped":
                     self.submitted_ok = False
                     self.submit_unconfirmed = False
