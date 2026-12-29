@@ -184,6 +184,64 @@ def _extract_status(raw: String) -> String:
     return String("")
 
 
+def _is_actionable_mic_utterance(text: String) -> Bool:
+    """Filter casual ambient room chatter while resting in STATE_LISTEN.
+    Typed commands (SEND_SAY) and speech during STATE_WORK / STATE_AIRLOCK bypass this filter."""
+    var s = String(text.lower().strip())
+    while s != "" and (s.startswith(",") or s.startswith(".") or s.startswith("!") or s.startswith("?") or s.startswith("-") or s.startswith(" ")):
+        var tail = String(s[byte = 1:])
+        s = tail^
+    if s == "":
+        return False
+    # Wake prefixes
+    if (
+        s.startswith("omx")
+        or s.startswith("hey omx")
+        or s.startswith("hi omx")
+        or s.startswith("ok omx")
+        or s.startswith("okay omx")
+        or s.startswith("omex")
+        or s.startswith("hey omex")
+    ):
+        return True
+    # Direct command / search / control verbs
+    if (
+        s.startswith("open ")
+        or s.startswith("open,")
+        or s.startswith("launch ")
+        or s.startswith("start ")
+        or s.startswith("switch ")
+        or s.startswith("focus ")
+        or s.startswith("search ")
+        or s.startswith("google ")
+        or s.startswith("look up ")
+        or s.startswith("check ")
+        or s.startswith("fill ")
+        or s.startswith("draft ")
+        or s.startswith("go to ")
+        or s.startswith("visit ")
+        or s.startswith("navigate ")
+        or s.startswith("stop")
+        or s.startswith("cancel")
+        or s.startswith("halt")
+        or s.startswith("abort")
+        or s.startswith("freeze")
+        or s.startswith("approve")
+        or s.startswith("submit")
+        or s.startswith("send ")
+        or s.startswith("confirm")
+        or s.startswith("close ")
+        or s.startswith("wipe ")
+        or s.startswith("take over")
+        or s.startswith("resume")
+        or s.startswith("can you ")
+        or s.startswith("could you ")
+        or s.startswith("please ")
+    ):
+        return True
+    return False
+
+
 def _kind_tile(icon: String, hue: Int) -> View:
     var role = String("stage-kind") if hue < 1 or hue > 6 else "stage-kind-" + String(hue)
     return (
@@ -590,8 +648,11 @@ struct Main(App):
                     if self.busy or self.pill_state == STATE_WORK:
                         self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
                 elif e.kind == HEARD:
-                    print("OMXPLAY HEARD: " + e.text, flush=True)
-                    self._handle_utterance(e.text)
+                    if self.pill_state == STATE_LISTEN and not self.busy and not _is_actionable_mic_utterance(e.text):
+                        self.loop.end_reply()
+                    else:
+                        print("OMXPLAY HEARD: " + e.text, flush=True)
+                        self._handle_utterance(e.text)
 
             var st = self.loop.state()
             if st == LOOP_HEARING:
@@ -723,6 +784,19 @@ struct Main(App):
                 self.caption = "Engine error: " + event.error
                 self._set_alert(ALERT_ERROR, "ENGINE ERROR", event.error)
                 self.loop.end_reply()
+                return
+            if event.number != 200:
+                var err_spoken = String("")
+                try:
+                    var ej = Json.parse(event.text)
+                    if ej.get(0, "spoken") >= 0:
+                        err_spoken = ej.text(ej.get(0, "spoken"))
+                except:
+                    pass
+                var err_msg = err_spoken if err_spoken != "" else _extract_error_msg(event.text, "Command failed.")
+                self.mode_label = "COMMAND FAILED"
+                self.caption = err_msg
+                self._speak(err_msg)
                 return
             try:
                 var j = Json.parse(event.text)
@@ -986,7 +1060,7 @@ struct Main(App):
         var chat = StageChat(
             orb_view^,
             self.draft_text,
-            'Type command or answer…' if self.typing else 'Say "open omxplorer" or tap form icon…',
+            'Type command or answer…' if self.typing else 'Say "open omxplorer", "search …", or tap form icon…',
             on_change=DRAFT_CHANGED,
             on_submit=SEND_SAY,
             on_mic=TOGGLE_MUTE,
@@ -997,7 +1071,7 @@ struct Main(App):
             mic_icon="mic-off" if self.muted else "mic",
         )
         body_items.append(
-            HStack(chat^, spacing=0).align(CENTER).padding(6, 8).height(64).fill().tag("stage-bar")
+            HStack(chat^.grow(), spacing=0).align(CENTER).padding(6, 8).height(64).fill().tag("stage-bar")
         )
 
         # Always-visible wrapping status banner for stop, safety refusal, unconfirmed send, and error states

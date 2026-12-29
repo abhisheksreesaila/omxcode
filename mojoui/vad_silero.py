@@ -31,9 +31,18 @@ def from_address(addr, n):
 
 
 class Endpointer:
-    def __init__(self, start_frames=2, end_frames=12, barge_frames=5, preroll_frames=10, on=0.5, off=0.35):
+    def __init__(self, start_frames=2, end_frames=None, barge_frames=5, preroll_frames=10, on=0.5, off=0.35):
+        import os
         import torch
         from silero_vad import load_silero_vad
+
+        if end_frames is None:
+            raw_end = os.environ.get("MOJOUI_VAD_END_FRAMES", "").strip()
+            try:
+                parsed_end = int(raw_end) if raw_end else 12
+            except ValueError:
+                parsed_end = 12
+            end_frames = parsed_end if 6 <= parsed_end <= 90 else 12
 
         self.torch = torch
         self.start_frames, self.end_frames, self.barge_frames = start_frames, end_frames, barge_frames
