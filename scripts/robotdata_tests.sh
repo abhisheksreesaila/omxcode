@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks of robot datasets (mojoui.lerobotfleet, clipcut, episodelist, rangefetch, hfdataset, lerobothub) that need neither the
+# The checks of robot datasets (mojoui.lerobotfleet, clipcut, episodelist, rangefetch, hfdataset, lerobothub, applink) that need neither the
 # network nor a built app: hostile datasets, LeRobot v2.1, and a link opened from a Hub on this machine (tests/fake_hub.py).
 #   scripts/robotdata_tests.sh [hostile] [hub]      (both; ffmpeg, openssl and curl from the system)
 # Their programs are built when a source is newer: one at a time, under the machine's build lock.
@@ -18,6 +18,8 @@ for what in "${@:-hostile hub}"; do
   for name in $what; do
     case "$name" in
       hostile)
+        built test_applink  # (a link a web page wrote)
+        "$out/test_applink"
         built test_lerobotfleet
         built test_episodewatch
         pixi run python -I tests/test_lerobot_hostile.py "$out/test_lerobotfleet" "$out/test_episodewatch"

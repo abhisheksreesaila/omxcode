@@ -29,7 +29,7 @@ from mojoui.uijobs import start_ui_job
 from mojoui.fleet import read_fleet
 from mojoui.bag import Bag, camera_video, is_bag_file
 from mojoui.clock import now_ns
-from mojoui.files import file_stem, file_exists, file_name
+from mojoui.files import file_stem, file_exists, file_name, local_path
 from mojoui.shared import arguments
 from mojoui.sheet import Sheet
 from std.os import makedirs
@@ -79,8 +79,9 @@ def bag_argument_in(words: List[String]) -> String:
         if w.endswith(".py") or file_name(w).startswith("python"):
             return ""
     for i in range(1, len(words)):
-        if not words[i].startswith("-") and (is_hub_link(words[i]) or is_bag_path(words[i])):
-            return words[i]
+        var path = local_path(words[i])
+        if not path.startswith("-") and (is_hub_link(path) or is_bag_path(path)):
+            return path
     return ""
 
 

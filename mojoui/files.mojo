@@ -35,14 +35,48 @@ def file_exists(path: String) -> Bool:
         return isfile(path)
 
 
+def _hex(b: UInt8) -> Int:
+    var c = Int(b)
+    if 48 <= c <= 57:
+        return c - 48
+    c |= 32
+    return c - 87 if 97 <= c <= 102 else -1
+
+
+def local_path(text: String) -> String:
+    """The path a person or the desktop means: file:///a%20b (a launcher entry's %u, a file pasted from a file manager) and ~/a as full
+    paths; anything else as it is (a file: address of another machine, or one that isn't well formed, too)."""
+    if text.startswith("~/"):
+        return environment("HOME", "~") + String(text[byte=1:])
+    var at = 7 if text.startswith("file:///") else (16 if text.startswith("file://localhost/") else -1)
+    if at < 0:
+        return text
+    var b = text.as_bytes()
+    var out = List[UInt8]()
+    var i = at
+    while i < len(b):
+        if b[i] == 37:  # %
+            var hi = _hex(b[i + 1]) if i + 2 < len(b) else -1
+            var lo = _hex(b[i + 2]) if i + 2 < len(b) else -1
+            if hi < 0 or lo < 0 or hi * 16 + lo == 0:
+                return text
+            out.append(UInt8(hi * 16 + lo))
+            i += 3
+        else:
+            out.append(b[i])
+            i += 1
+    return String(unsafe_from_utf8=out)
+
+
 def file_argument_in(words: List[String], suffixes: List[String]) -> String:
     """The first of `words` after the program's own name (words[0]) that ends in one of `suffixes` (any case) and names
-    a file, or "". A Python host's own words (mojoui/hosts/web.py, its build folder) never match."""
+    a file (a launcher's file:// address too), or "". A Python host's own words (mojoui/hosts/web.py, its build folder) never match."""
     for i in range(1, len(words)):
-        var low = words[i].lower()
+        var path = local_path(words[i])
+        var low = path.lower()
         for s in suffixes:
-            if low.endswith(s.lower()) and file_exists(words[i]):
-                return words[i]
+            if low.endswith(s.lower()) and file_exists(path):
+                return path
     return ""
 
 
