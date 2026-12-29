@@ -54,6 +54,12 @@ with sync_playwright() as pw:
         page.locator("summary").click()
         assert page.evaluate("document.documentElement.scrollWidth") <= width, "wider than the window"
         page.screenshot(path=SHOTS / f"{shot}.png", full_page=True)
+    plain = browser.new_context(java_script_enabled=False).new_page()  # (no script: the name can't be read, the download still can be had)
+    plain.route("https://**", lambda r: r.abort())
+    plain.goto(PAGE + "?hf=lerobot/droid_1.0.1", wait_until="domcontentloaded")
+    link = plain.locator("noscript a:visible")
+    assert link.count() == 1 and link.get_attribute("href") == page.locator(".download").get_attribute("href"), "no download without a script"
+    print("no script: ok")
     assert not errors, errors
     browser.close()
 print("open page: ok")
