@@ -5,9 +5,11 @@ folder by range and counts what it sends.
 
 From an empty cache: the table equals the one the local folder gives, value by value; what crossed is a small share; a second open asks
 nothing; a stopped one goes on where it was; a token isn't seen by `ps` nor by another host; every bad dataset is refused in words."""
+import http.server
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -79,6 +81,8 @@ def run(tmp, hub, data, binary, small):
         return {k: v.replace(",", "") if k == "FETCHED" else v for k, _, v in (x.partition(" ") for x in p.stdout.splitlines())}
 
     print(subprocess.run([binary, "links"], capture_output=True, text=True, env=env, check=True).stdout.strip())
+    print(subprocess.run([binary, "links"], capture_output=True, text=True, env={k: v for k, v in env.items() if k != "MOJOUI_HF_BASE"}, check=True).stdout.strip(), "(the real Hub's addresses too)")
+    redirects(tmp, small, binary, env)
     print(subprocess.run([binary, "spans"], capture_output=True, text=True, env=env, check=True).stdout.strip())
 
     # from an empty cache: the same table as the folder on the disk gives
@@ -179,6 +183,58 @@ def run(tmp, hub, data, binary, small):
     bad(tmp, hub, call, kept)
 
 
+def redirects(tmp, small, binary, env):
+    """ffmpeg over https follows a redirect to https (as the Hub's), never one to plain http; a certificate nobody trusts ends it."""
+    video = (small / "videos/observation.images.top/chunk-000/file-000.mp4").read_bytes()
+    asked = []
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            asked.append((self.server.kind, self.path))
+            if self.path != "/v.mp4":
+                self.send_response(302)
+                self.send_header("Location", {"/https": f"https://localhost:{tls.server_port}/v.mp4", "/http": f"http://localhost:{plain.server_port}/v.mp4"}[self.path.removesuffix(".mp4")])
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            a = int(self.headers["Range"].removeprefix("bytes=").split("-")[0]) if "Range" in self.headers else 0
+            self.send_response(206 if "Range" in self.headers else 200)
+            self.send_header("Content-Range", f"bytes {a}-{len(video) - 1}/{len(video)}")
+            self.send_header("Content-Length", str(len(video) - a))
+            self.end_headers()
+            self.wfile.write(video[a:])
+
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", tmp / "key.pem", "-out", tmp / "cert.pem"],
+                   check=True, capture_output=True)
+    tls, plain = (http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) for _ in range(2))
+    tls.kind, plain.kind = "https", "http"
+    tls.handle_error = lambda *_: None
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    c.load_cert_chain(tmp / "cert.pem", tmp / "key.pem")
+    tls.socket = c.wrap_socket(tls.socket, server_side=True)
+    for s in (tls, plain):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+
+    def cut(name, **more):
+        asked.clear()
+        p = subprocess.run([binary, "cut", f"https://localhost:{tls.server_port}/{name}.mp4#t=1,2"], capture_output=True, text=True, timeout=60, env={**{k: v for k, v in env.items() if k != "MOJOUI_HF_BASE"}, **more})
+        return p.returncode == 0 and "CLIP /" in p.stdout, p.stdout + p.stderr
+
+    trust = {"SSL_CERT_FILE": str(tmp / "cert.pem")}
+    ok, said = cut("https", **trust)
+    assert ok and ("https", "/v.mp4") in asked, (said, asked)
+    ok, said = cut("http", **trust)
+    assert not ok and asked and all(kind == "https" for kind, _ in asked), (said, asked)
+    ok, said = cut("v")
+    assert not ok and not asked, (said, asked)
+    for s in (tls, plain):
+        s.shutdown()
+        s.server_close()
+    print("redirects: ok (https to https plays; https to http isn't followed; a certificate nobody trusts isn't either)")
+
+
 def bad(tmp, hub, call, kept):
     """What a dataset, or its server, may try."""
     def refused(name, words, build=None, **info):
@@ -193,7 +249,8 @@ def bad(tmp, hub, call, kept):
     up = "../../../../../../tmp/x-{file_index}.mp4"
     for name, info in {"up": {"video_path": up}, "root": {"video_path": "/etc/{video_key}.mp4"}, "web": {"video_path": "file:///etc/passwd"}, "web2": {"video_path": "videos/http://evil/{file_index}"},
                        "data-up": {"data_path": "data/../../{file_index}.parquet"}, "over": {"data_path": "meta/info.json"}, "record": {"data_path": "fetched.txt"},
-                       "key": {"features": {"../../../x": {"dtype": "video", "shape": [1]}}}, "field": {"video_path": "videos/{evil}.mp4"}}.items():
+                       "key": {"features": {"../../../x": {"dtype": "video", "shape": [1]}}}, "field": {"video_path": "videos/{evil}.mp4"},
+                       "wide": {"data_path": "data/{file_index:0999999999d}.parquet"}}.items():
         refused(name, "isn't a path inside it", **info)
     refused("not-lerobot", "isn't a LeRobot dataset", build=tmp / "far")
     old = tmp / "v1"

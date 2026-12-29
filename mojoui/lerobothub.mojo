@@ -8,13 +8,12 @@
 #   clip_source(cell)                                          # the episode's video, where it can be cut from: a file here, or its address on the Hub
 
 from omxcore import JobCtl, parquet_columns
-from omxcore.robot.readers.lerobot import video_relpath
 from mojoui.clock import now_ns
 from mojoui.clipcut import LONGEST_S
 from mojoui.files import file_exists
 from mojoui.hfdataset import HubDataset, dataset_link, hub_file
 from mojoui.json import Json
-from mojoui.lerobotfleet import _features, _v3_names, dataset_of, gripper_features
+from mojoui.lerobotfleet import _features, _in_dataset, _v3_names, dataset_of, gripper_features
 from mojoui.mediaspan import media_span, with_span
 
 comptime INFO = "meta/info.json"
@@ -61,7 +60,7 @@ def check_paths(info: Json) raises:
             if bad or (key == "video_path" and f.dtype != "video"):
                 continue
             try:
-                var made = video_relpath(template, f.name, 0, 0)
+                var made = _in_dataset(template, f.name, 0, 0)  # (a number a million digits wide is refused before it's written)
                 bad = "/" not in made or made.startswith("/") or made.startswith("meta/") or made.byte_length() > 1000
             except:
                 bad = True

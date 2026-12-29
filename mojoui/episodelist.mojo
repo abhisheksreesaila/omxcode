@@ -122,32 +122,40 @@ def _repo(root: String) -> String:
     return out
 
 
+def dataset_folder(root: String) -> String:
+    """The dataset's folder as a command may name it, without a slash at its end; "" when there's none, or no line may hold it."""
+    var r = String(root.rstrip("/"))
+    return r if safe_path(r) else String("")
+
+
 def delete_command(root: String, episodes: List[Int], config: String = "") -> String:
     """The line that writes <root>_kept, the dataset without `episodes` ("" for no episodes, a path no line may hold, or a list too
     long for a line when there's no `config`: the JSON file list_job wrote for it)."""
-    if len(episodes) == 0 or not safe_path(root):
+    var at = dataset_folder(root)
+    if len(episodes) == 0 or at == "":
         return ""
     if config != "":
         return "lerobot-edit-dataset --config_path " + shell_quote(config) if safe_path(config) else String("")
     var which = _indices(episodes)
     if which.byte_length() > LINE_MOST:
         return ""
-    var hub = hub_file(root)
+    var hub = hub_file(at)
     if hub:  # (opened by its link: here are parts of its files only, so LeRobot gets the dataset itself, by its name)
         return ("lerobot-edit-dataset --repo_id " + shell_quote(hub.value().repo) + " --new_repo_id " + shell_quote(_repo(hub.value().repo) + "_kept")
                 + " --operation.type delete_episodes --operation.episode_indices " + shell_quote(which))
-    return ("lerobot-edit-dataset --repo_id " + shell_quote(_repo(root)) + " --root " + shell_quote(root) + " --new_repo_id " + shell_quote(_repo(root) + "_kept") + " --new_root "
-            + shell_quote(root + "_kept") + " --operation.type delete_episodes --operation.episode_indices " + shell_quote(which))
+    return ("lerobot-edit-dataset --repo_id " + shell_quote(_repo(at)) + " --root " + shell_quote(at) + " --new_repo_id " + shell_quote(_repo(at) + "_kept") + " --new_root "
+            + shell_quote(at + "_kept") + " --operation.type delete_episodes --operation.episode_indices " + shell_quote(which))
 
 
 def delete_config(root: String, episodes: List[Int]) -> String:
     """The same as a JSON file for --config_path."""
-    var hub = hub_file(root)
+    var at = dataset_folder(root)
+    var hub = hub_file(at)
     if hub:
         return ("{\"repo_id\": " + json_string(hub.value().repo) + ", \"new_repo_id\": " + json_string(_repo(hub.value().repo) + "_kept")
                 + ",\n \"operation\": {\"type\": \"delete_episodes\", \"episode_indices\": " + _indices(episodes) + "}}\n")
-    return ("{\"repo_id\": " + json_string(_repo(root)) + ", \"root\": " + json_string(root) + ", \"new_repo_id\": " + json_string(_repo(root) + "_kept") + ", \"new_root\": "
-            + json_string(root + "_kept") + ",\n \"operation\": {\"type\": \"delete_episodes\", \"episode_indices\": " + _indices(episodes) + "}}\n")
+    return ("{\"repo_id\": " + json_string(_repo(at)) + ", \"root\": " + json_string(at) + ", \"new_repo_id\": " + json_string(_repo(at) + "_kept") + ", \"new_root\": "
+            + json_string(at + "_kept") + ",\n \"operation\": {\"type\": \"delete_episodes\", \"episode_indices\": " + _indices(episodes) + "}}\n")
 
 
 def counted(l: List[Listed]) -> String:
@@ -206,7 +214,7 @@ struct ListJob(JobBody):
         Sheet(t^.share(), False).write_csv(base + ".csv")
         var gone = drops(l)
         var line = delete_command(self.root, gone)
-        if line == "" and len(gone) > 0 and self.root != "":  # (too long for a line: the JSON the same program reads)
+        if line == "" and len(gone) > 0 and dataset_folder(self.root) != "":  # (too long for a line: the JSON the same program reads)
             with open(base + ".json", "w") as f:
                 f.write(delete_config(self.root, gone))
             line = delete_command(self.root, gone, base + ".json")

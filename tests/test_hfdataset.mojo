@@ -1,13 +1,15 @@
 # mojoui.hfdataset, mojoui.rangefetch, mojoui.lerobothub (robotics round 2, L2): a LeRobot dataset opened from a link with only what its
 # episodes table needs. Driven by tests/test_hfdataset.py, against a stand-in Hub that counts what it sends (or the real one).
 #   scripts/mxbuild.sh tests/test_hfdataset.mojo -o build/l2/test_hfdataset
-#   test_hfdataset links | spans | open LINK [OUT] | stop LINK BYTES | watch LINK EPISODE CAMERA
+#   test_hfdataset links | spans | open LINK [OUT] | stop LINK BYTES | watch LINK EPISODE CAMERA | cut PART
 from std.os.path import isfile
 from std.sys import argv
 from std.testing import assert_equal, assert_true
 from omxcore import JOB_RUNNING, JOB_CANCELLED
 from mojoui import libc
 from mojoui.charts import fixed
+from mojoui.clipcut import begin_cut, can_cut
+from mojoui.shared import environment
 from mojoui.fleetjobs import fleet_job, watch_job, bag_argument_in
 from mojoui.hfdataset import dataset_link, hub_file, hub_home, is_hub_link
 from mojoui.lerobothub import clip_source, fetch_lerobot
@@ -52,6 +54,12 @@ def links() raises:
     assert_equal(clip_source("/nowhere/a.mp4#t=1,2"), "")
     assert_true(clip_source(hub_home() + "/a--b/" + sha + "/v/a.mp4#t=1,2").endswith("/" + sha + "/v/a.mp4#t=1,2"))
     assert_true(clip_source(hub_home() + "/a--b/" + sha + "/v/a.mp4").endswith("/v/a.mp4#t=0,1800"))
+    if environment("MOJOUI_HF_BASE") == "":  # (the real Hub's addresses are cut, whatever a file is called; the same ones over plain http aren't)
+        for name in ["v/a.mp4", "v/a b.mp4", "v/a\tb\r\nc.mp4", "v/é#1?x=2.mp4"]:
+            var part = clip_source(hub_home() + "/a--b/" + sha + "/" + name + "#t=1,2")
+            assert_true(part == "" or (part.startswith("https://huggingface.co/datasets/a/b/resolve/") and can_cut(part)), part)
+        assert_true(can_cut(clip_source(hub_home() + "/a--b/" + sha + "/v/a b.mp4#t=1,2")))
+        assert_true(not can_cut("http://huggingface.co/datasets/a/b/resolve/" + sha + "/v/a.mp4#t=1,2") and not can_cut("http://127.0.0.1/a.mp4#t=1,2"))
     assert_equal(bag_argument_in(["omxplorer", "hf://a/b"]), "hf://a/b")
     assert_equal(bag_argument_in(["web.py", "hf://a/b"]), "")
     print("links: ok")
@@ -129,5 +137,8 @@ def main() raises:
         open_link(String(a[2]), String(a[3]) if len(a) > 3 else String(""))
     elif mode == "stop":
         stop(String(a[2]), Int(String(a[3])))
+    elif mode == "cut":
+        var c = begin_cut(String(a[2]))
+        print("CLIP", c.finish())
     else:
         watch(String(a[2]), Int(String(a[3])), String(a[4]))

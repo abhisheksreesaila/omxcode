@@ -7,6 +7,10 @@
 #   with_span("a/file_000.mp4", 10.9, 21.6)               # the path back (microseconds, no zeros at the end)
 
 comptime SPAN_MARK = "#t="
+comptime LAST_S = 1e9  # a time past this is no video's
+# What a part may be read as (ffmpeg's -format_whitelist): containers that hold their own pictures. A playlist (HLS, ffconcat)
+# named .mp4 would make ffmpeg open the other files and addresses it lists.
+comptime PART_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
 
 
 @fieldwise_init
@@ -30,7 +34,7 @@ def media_span(path: String) -> MediaSpan:
         if len(words) == 1 or len(words) == 2:
             var start = Float64(String(words[0]))
             var end = Float64(String(words[1])) if len(words) == 2 else -1.0
-            if start >= 0.0 and start < 1e9 and (len(words) == 1 or (end > start and end < 1e9)):
+            if start >= 0.0 and start < LAST_S and (len(words) == 1 or (end > start and end < LAST_S)):
                 return MediaSpan(String(path[byte=:at]), start, end)
     except:
         pass
@@ -49,4 +53,7 @@ def _seconds(v: Float64) -> String:
 
 
 def with_span(file: String, start: Float64, end: Float64) -> String:
+    """The path of a part; the file's own when the times are no part (backwards, past LAST_S, not numbers)."""
+    if not (0.0 <= start < end < LAST_S):
+        return file
     return file + SPAN_MARK + _seconds(start) + "," + _seconds(end)

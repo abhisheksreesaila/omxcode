@@ -119,6 +119,7 @@ def main():
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ranges)
         web.folder = data
         threading.Thread(target=web.serve_forever, daemon=True).start()
+        env["MOJOUI_HF_BASE"] = f"http://127.0.0.1:{web.server_port}"  # (plain http: a test's own server only)
         far = meta.slice(30, 1).to_pylist()[0]
         said, _ = run("watch", f"http://127.0.0.1:{web.server_port}/{rel}#t={far[f'videos/{cam}/from_timestamp']},{far[f'videos/{cam}/to_timestamp']}", "", 0)
         s, _ = probe(said["CLIP"].split()[0])

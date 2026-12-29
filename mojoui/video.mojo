@@ -19,7 +19,7 @@ from std.ffi import external_call
 from std.sys import CompilationTarget
 from std.memory import Pointer
 from mojoui.avmedia import AvReader, AvInfo, av_probe, av_picture, is_still
-from mojoui.mediaspan import MediaSpan, media_span
+from mojoui.mediaspan import MediaSpan, media_span, PART_FORMATS
 from mojoui.pixelcap import check_pixels
 
 
@@ -115,6 +115,11 @@ def file_exists(path: String) -> Bool:
     return _file_exists(path)
 
 
+def _formats(span: MediaSpan) -> String:
+    """A part comes from a table's cell: only a real container is read as one (mojoui.mediaspan.PART_FORMATS)."""
+    return "" if span.whole() else "-format_whitelist " + PART_FORMATS + " "
+
+
 struct VideoSource(Movable):
     """A video file as RGBA frames. Sequential next() is the fast path; seek() restarts the decoder at a time."""
     var path: String
@@ -166,7 +171,7 @@ struct VideoSource(Movable):
                 self._keep(span)
             return
         var probe = _run_text(
-            "ffprobe -v error -protocol_whitelist file -select_streams v:0 -of flat -show_entries "
+            "ffprobe -v error -protocol_whitelist file " + _formats(span) + "-select_streams v:0 -of flat -show_entries "
             + "stream=width,height,avg_frame_rate,r_frame_rate,nb_frames,duration:format=duration -i "
             + _quote(self._file) + " < /dev/null 2>/dev/null"
         )
@@ -275,7 +280,7 @@ struct VideoSource(Movable):
         if at > 0:
             seek = "-ss " + String(t) + " "
         var cmd = (
-            "ffmpeg -v error -nostdin -protocol_whitelist file " + seek + "-i " + _quote(self._file)
+            "ffmpeg -v error -nostdin -protocol_whitelist file " + _formats(media_span(self.path)) + seek + "-i " + _quote(self._file)
             + " -an -sn -fps_mode passthrough -f rawvideo -pix_fmt rgba - 2>/dev/null"
         )
         self._fp = _popen(cmd)

@@ -6,6 +6,7 @@ from std.os.path import getsize, isdir, isfile
 from std.sys import CompilationTarget, is_defined
 from std.os import listdir, stat
 from mojoui.shared import environment, make_dir, arguments, serial
+from mojoui.mediaspan import media_span
 from mojoui.libc import file_identity, chmod, unlink, rename, open_append, open_read, fsync, write_fd, close, getpid, clock_gettime, flock
 
 
@@ -226,7 +227,7 @@ def media_path_ok(path: String, own: List[String]) -> Bool:
     on the server played it, or cut it into a pack)."""
     if environment("MOJOUI_PUBLIC") != "1":
         return True
-    var p = String(path.strip())
+    var p = media_span(String(path.strip())).file  # (a part of a video, "a.mp4#t=1,2", is judged by its file)
     if p == "" or p.find("..") >= 0:
         return p == ""
     var starter = String(environment("OMX_STARTER").rstrip("/"))
@@ -423,9 +424,9 @@ def age_s(path: String) -> Int:
         return -1
 
 
-def keep_under(dir: String, suffix: String, most_bytes: Int) -> Int:
-    """A cache folder's files ending in `suffix` held to most_bytes together: the ones changed longest ago go first. How
-    many went."""
+def keep_under(dir: String, suffix: String, most_bytes: Int, keep: String = "") -> Int:
+    """A cache folder's files ending in `suffix` held to most_bytes together: the ones changed longest ago go first, `keep`
+    (a path: the file just made) never. How many went."""
     var paths = List[String]()
     var sizes = List[Int]()
     var ages = List[Int]()
@@ -435,11 +436,15 @@ def keep_under(dir: String, suffix: String, most_bytes: Int) -> Int:
             var f = String(name)
             if not f.endswith(suffix):
                 continue
-            var st = stat(dir + "/" + f)
-            paths.append(dir + "/" + f)
-            sizes.append(Int(st.st_size))
-            ages.append(Int(st.st_mtimespec.as_nanoseconds()))
-            total += Int(st.st_size)
+            try:  # (one that went meanwhile, or a link to nowhere: the others still count)
+                var st = stat(dir + "/" + f)
+                total += Int(st.st_size)
+                if dir + "/" + f != keep:
+                    paths.append(dir + "/" + f)
+                    sizes.append(Int(st.st_size))
+                    ages.append(Int(st.st_mtimespec.as_nanoseconds()))
+            except:
+                pass
     except:
         pass
     var gone = 0
