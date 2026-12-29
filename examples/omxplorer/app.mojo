@@ -1005,18 +1005,18 @@ struct Main(App):
         """A CSV or Parquet file → the Import step (its columns as read; a Parquet file too big for memory is streamed,
         D-184); an .omx document → straight to its sheet; a video or picture → a card on the sheet (a new one when none is
         open). A bare file name is looked up in the documents folder (OMX_DOCUMENTS), where Save puts documents."""
-        if not path.startswith("/") and path.find("/") < 0 and not file_exists(path):
-            var docs = self.documents() + "/" + path
-            if file_exists(docs):
-                self.open_path(docs)
-                return
-        if is_app_link(path, LINKS):  # (a web page's words: a dataset's name and nothing else, mojoui.applink)
+        if is_app_link(path, LINKS):  # (a web page's words, so before any file is looked for: a dataset's name and nothing else, mojoui.applink)
             self.open_app_link(path)
             return
         if is_hub_link(path):  # (a dataset on the Hugging Face Hub, by its link: no file of this machine)
             self.open_fleet(path)
             self.version += 1
             return
+        if not path.startswith("/") and path.find("/") < 0 and not file_exists(path):
+            var docs = self.documents() + "/" + path
+            if file_exists(docs):
+                self.open_path(docs)
+                return
         if not self.path_allowed(path):
             self.message = "That file isn't part of this shared investigation"
             self.version += 1
@@ -5100,9 +5100,7 @@ struct Main(App):
         """An omxplorer:// link: its dataset on the Hub, and the episode it names picked once the table is there."""
         try:
             var l = app_link(link, LINKS)
-            self.open_fleet("hf://" + l.repo)
-            if self.fleet_job and self.fleet_path == "hf://" + l.repo:
-                self.episode_asked = l.episode
+            self.open_fleet("hf://" + l.repo, l.episode)
         except e:
             self.message = "That link doesn't open: " + String(e)
         self.version += 1
@@ -5139,7 +5137,8 @@ struct Main(App):
                 return
         self.message = "This dataset has no episode " + String(n)
 
-    def open_fleet(mut self, path: String):
+    def open_fleet(mut self, path: String, episode: Int = -1):
+        """Reads the fleet or dataset at `path` in a job; `episode` is picked once its table is there (-1: none)."""
         if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
             self.message = "This copy doesn't open datasets from a link: use omxplorer on your own machine" if is_hub_link(path) else "This copy doesn't open bags: use omxplorer on the machine that has them"
             self.version += 1
@@ -5161,7 +5160,7 @@ struct Main(App):
             self.message = "Still reading " + self.fleet_path
             return
         self.fleet_path = path
-        self.episode_asked = -1
+        self.episode_asked = episode  # (this job's: a link refused above leaves the one being read its own)
         self.fleet_data = path if far or is_lerobot(path) else String("")
         self.fleet_far = "asking Hugging Face" if far else String("")
         self.message = "" if far else self.message
@@ -5211,6 +5210,7 @@ struct Main(App):
             self.start_story()
         except e:
             self.fleet_far = ""
+            self.episode_asked = -1
             self.say(Activity.error("Couldn't read the dataset" if self.fleet_data != "" else "Couldn't read the bags", String(e)))
             self.message = String(e)
             if self.fleet_data == "":
@@ -5230,6 +5230,7 @@ struct Main(App):
         self.say(Activity.error("Stopped", "what came is kept"))
         self.fleet_far = ""
         self.fleet_data = ""
+        self.episode_asked = -1
         self.version += 1
         if self.trace:
             print("FLEET: stopped", flush=True)

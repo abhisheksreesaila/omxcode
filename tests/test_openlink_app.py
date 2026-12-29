@@ -3,6 +3,8 @@ private headless display, CPU only.
 
   pixi run python tests/test_openlink_app.py paste [binary] [shots]     Start's field: hf://, the huggingface.co address, a folder, what it refuses
   pixi run python tests/test_openlink_app.py link [binary] [shots]      omxplorer:// on the command line: opened, an episode picked, refused, away
+  pixi run python tests/test_openlink_app.py names [binary] [shots]     … a file here has the link's name; a dataset is called python_… or ….py
+  pixi run python tests/test_openlink_app.py again [binary] [shots]     … a second link while the first is on its way; one that failed or was stopped
   pixi run python tests/test_openlink_app.py web [shots]                the browser build: the field here; not on a public copy or a team's server
   pixi run python tests/test_openlink_app.py installed TARBALL [shots]  the package as a stranger gets it, with the real Hub (network): an empty
                                                                         HOME, install.sh, its launcher entry, then the program it put there"""
@@ -111,6 +113,83 @@ def link(binary, tmp, shots):
         hub.close()
 
 
+def opened(binary, tmp, name, word, hub, **env):
+    """The app started with `word`, a file of a link's own name where Save puts documents."""
+    docs = tmp / name / "docs"
+    docs.mkdir(parents=True)
+    (docs / "omxplorer:secret.csv").write_text("salary,name\n1,nobody\n")
+    return open_link(binary, word, tmp / name, MOJOUI_HF_BASE=hub.url, **env)
+
+
+def names(binary, tmp, shots):
+    make_small(tmp / "small")
+    hub = FakeHub({name: tmp / "small" for name in ("lab/python_demo", "lab/foo.py", "lab/table.csv")})
+    wrong = []
+    try:
+        app = opened(binary, tmp, "file", "omxplorer:secret.csv", hub)  # (a web page may write this link)
+        try:
+            said(app, "That link doesn't open: ", timeout=8)
+            words = " ".join(texts_on_screen(app))
+            assert "salary" not in words and "secret" not in words and not hub.asked, words
+            print("a file of the link's name: ok (never opened)", flush=True)
+        except AssertionError as e:
+            wrong.append(f"file: {e}")
+        finally:
+            app.close()
+        for k, word in enumerate(("omxplorer://open?hf=lab/python_demo", "omxplorer://open?hf=lab/foo.py", "omxplorer://open?hf=lab/table.csv", "hf://lab/python_demo", "hf://lab/foo.py")):
+            app = opened(binary, tmp, f"name{k}", word, hub)
+            try:
+                logged(app, r"FLEET: ready · 3", timeout=8)
+                print(f"{word}: ok", flush=True)
+            except AssertionError as e:
+                wrong.append(f"{word}: {str(e)[:200]}")
+            finally:
+                app.close()
+    finally:
+        hub.close()
+    assert not wrong, "\n".join(wrong)
+
+
+def again(binary, tmp, shots):
+    make_small(tmp / "small")
+    hub = FakeHub({"lab/small": tmp / "small"})
+    wrong = []
+    try:
+        hub.delay = 60.0  # (the first link stays on its way until hub.slow is set)
+        app = opened(binary, tmp, "second", "omxplorer://open?hf=lab/small&episode=1", hub)
+        try:
+            app.until("fetch-stop")
+            typed(app, "omxplorer://open?hf=lab/small&episode=2")
+            said(app, "Still reading hf://lab/small")
+            hub.slow.set()
+            ready(app, 3)
+            got = logged(app, r"WATCH: episode (\d+) (\S+) in")[1]
+            wrong += [f"the refused link's episode: {got}"] if got != "1" else []
+        finally:
+            app.close()
+        print("second link: read", flush=True)
+        starter = next((tmp / "second/cache/omxplorer/lerobot").glob("*/episodes.parquet")).parent
+        for how in ("failed", "stopped"):  # (the link opens no table: the next table, the starter's here, has no episode asked of it)
+            hub.slow.clear()
+            app = opened(binary, tmp, how, f"omxplorer://open?hf=lab/{'small' if how == 'stopped' else 'missing'}&episode=2", hub, OMX_STARTER=str(starter))
+            try:
+                if how == "stopped":
+                    app.until("fetch-stop")
+                    app.call("fetch-stop")
+                logged(app, "FLEET: " + how)
+                app.call("story-start", pause=0.5)
+                logged(app, r"STORY: ready")
+                time.sleep(1.5)
+                if re.search(r"WATCH: episode 2 ", Path(app.log.name).read_text()) or any("episode 2" in t for t in texts_on_screen(app)):
+                    wrong.append(f"the {how} link's episode was picked in the next table")
+            finally:
+                app.close()
+            print(f"{how} link: read", flush=True)
+    finally:
+        hub.close()
+    assert not wrong, "\n".join(wrong)
+
+
 def web(tmp, shots):
     from test_robot_away import KEY, page, says, served
     make_small(tmp / "small")
@@ -194,7 +273,7 @@ def main():
     for d in ("a", "b", "folder", "file-address", "home", "hf", "app-link", "MOJOUI_PUBLIC", "OMX_SERVER", *(f"bad{k}" for k in range(len(BAD)))):
         if mode in ("paste", "link"):
             (tmp / d / "docs").mkdir(parents=True)
-    {"paste": lambda: paste(target, tmp, shots), "link": lambda: link(target, tmp, shots), "web": lambda: web(tmp, shots), "installed": lambda: installed(target, tmp, shots)}[mode]()
+    {"paste": lambda: paste(target, tmp, shots), "link": lambda: link(target, tmp, shots), "names": lambda: names(target, tmp, shots), "again": lambda: again(target, tmp, shots), "web": lambda: web(tmp, shots), "installed": lambda: installed(target, tmp, shots)}[mode]()
     print("openlink app", mode + ": ok")
 
 

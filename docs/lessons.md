@@ -188,3 +188,5 @@ One line per rule that prevents a mistake that happened.
 - Never `rm -rf` anything, not even a scratch path or `/dev/null`: the owner forbids it; leave temp files in build/ or ask (a developer ran `rm -rf /dev/null` in L1, 2026-12-28; harmless, still against the rule).
 - A parser tested with its name given by hand doesn't test the name the app gives it (`APP` was `omxcode`, the scheme `omxplorer`): one case goes through the built app (Z1, 2026-12-28).
 - "95,658 rows" in the title isn't rows on the screen: before a picture proves a table, wait for its first paint and count its light pixels (Z1, 2026-12-28).
+- "Decided first" is tested with something there to find: the slashless link had a test, but no file of that name lay in Documents, so the lookup before the check wasn't seen (Neon on Z1, 2026-12-29).
+- Two GUI tests started in the same moment can take the same free display number (`scripts/headless.py` looks, then starts), and the first to end takes the other's window with it: run them one after the other (Z1, 2026-12-29).
