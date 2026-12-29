@@ -29,7 +29,7 @@ from mojoui.uijobs import start_ui_job
 from mojoui.fleet import read_fleet
 from mojoui.bag import Bag, camera_video, is_bag_file
 from mojoui.clock import now_ns
-from mojoui.files import file_stem, file_exists, file_name, local_path
+from mojoui.files import python_host, file_stem, file_exists, local_path
 from mojoui.shared import arguments
 from mojoui.sheet import Sheet
 from std.os import makedirs
@@ -75,9 +75,8 @@ def is_bag_path(path: String) -> Bool:
 def bag_argument_in(words: List[String]) -> String:
     """The first of `words` after the program's own name that is a folder, an .mcap or a .db3 there is, or a link to a dataset, or "". Never on a
     Python host (web.py, agent.py: their words are their own folders, a server's among them; OMX_OPEN names bags there)."""
-    for w in words:
-        if w.endswith(".py") or file_name(w).startswith("python"):
-            return ""
+    if python_host(words):
+        return ""
     for i in range(1, len(words)):
         var path = local_path(words[i])
         if not path.startswith("-") and (is_hub_link(path) or is_bag_path(path)):

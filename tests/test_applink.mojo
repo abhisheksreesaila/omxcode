@@ -61,4 +61,9 @@ def main() raises:
     assert_equal(link_argument_in(["omxplorer", "/data", "Omxplorer://open?hf=a/b"], "omxplorer"), "Omxplorer://open?hf=a/b")
     assert_equal(link_argument_in(["omxplorer", "/data/a.csv"], "omxplorer"), "")
     assert_equal(link_argument_in(["omxplorer://open?hf=a/b"], "omxplorer"), "", "the program's own name")
+    # a Python host is known by the program's own name; a dataset may be called anything
+    for w in ["omxplorer://open?hf=lab/python_demo", "omxplorer://open?hf=python/x", "omxplorer://open?hf=lab/foo.py"]:
+        assert_equal(link_argument_in(["/opt/omxplorer", w], "omxplorer"), w)
+        assert_equal(link_argument_in(["/env/bin/python3.12", "web.py", w], "omxplorer"), "", "a Python host's words are its own")
+        assert_equal(link_argument_in(["mojoui/hosts/web.py", w], "omxplorer"), "")
     print("applink: ok (", len(refused), "refused )")

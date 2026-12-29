@@ -43,6 +43,6 @@ def main() raises:
     assert_equal(local_path("file://localhost/a%20b"), "/a b")
     assert_equal(local_path("file:///a%20"), "/a ")
     assert_equal(local_path("~/a"), environment("HOME") + "/a")
-    for same in ["file://other/a", "file:///a%2", "file:///a%zz", "file:///a%00b", "file:a", "/a%20b", "~a", "hf://a/b", ""]:
+    for same in ["file://other/a", "file:///a%2", "file:///a%zz", "file:///a%00b", "file:///a%ff", "file:///%C3", "file:///%c3%28", "file:///%ed%a0%80", "file:///%f5%80%80%80", "file:a", "/a%20b", "~a", "hf://a/b", ""]:
         assert_equal(local_path(String(same)), String(same))
     print("file_argument: ok")

@@ -7,7 +7,7 @@
 #   if is_app_link(word, "omxplorer"): …             # it's this app's, good or bad: never look for a file of that name
 #   var l = app_link(word, "omxplorer")              # raises, or l.repo ("lerobot/droid_100") and l.episode (-1: none)
 
-from mojoui.files import file_name
+from mojoui.files import python_host
 from mojoui.hfdataset import dataset_link
 from mojoui.shared import arguments
 
@@ -71,9 +71,8 @@ def app_link(text: String, scheme: String) raises -> AppLink:
 
 def link_argument_in(words: List[String], scheme: String) -> String:
     """The first of `words` after the program's own name in the app's scheme, or "". Never on a Python host (its words are its own)."""
-    for w in words:
-        if w.endswith(".py") or file_name(w).startswith("python"):
-            return ""
+    if python_host(words):
+        return ""
     for i in range(1, len(words)):
         if is_app_link(words[i], scheme):
             return words[i]

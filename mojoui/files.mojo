@@ -45,7 +45,7 @@ def _hex(b: UInt8) -> Int:
 
 def local_path(text: String) -> String:
     """The path a person or the desktop means: file:///a%20b (a launcher entry's %u, a file pasted from a file manager) and ~/a as full
-    paths; anything else as it is (a file: address of another machine, or one that isn't well formed, too)."""
+    paths; anything else as it is (a file: address of another machine, or one that isn't well formed or isn't UTF-8, too)."""
     if text.startswith("~/"):
         return environment("HOME", "~") + String(text[byte=1:])
     var at = 7 if text.startswith("file:///") else (16 if text.startswith("file://localhost/") else -1)
@@ -65,7 +65,16 @@ def local_path(text: String) -> String:
         else:
             out.append(b[i])
             i += 1
-    return String(unsafe_from_utf8=out)
+    try:
+        return String(from_utf8=Span(out))
+    except:
+        return text
+
+
+def python_host(words: List[String]) -> Bool:
+    """Whether a command line is a Python host's (web.py, agent.py), whose words are its own folders and flags: the program's own
+    name says so (words[0]). The words after it don't: a dataset or a folder may be called python_demo or foo.py."""
+    return len(words) > 0 and (words[0].endswith(".py") or file_name(words[0]).startswith("python"))
 
 
 def file_argument_in(words: List[String], suffixes: List[String]) -> String:
