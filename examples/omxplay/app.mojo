@@ -187,27 +187,66 @@ def _extract_status(raw: String) -> String:
 def _is_actionable_mic_utterance(text: String) -> Bool:
     """Filter casual ambient room chatter while resting in STATE_LISTEN.
     Typed commands (SEND_SAY) and speech during STATE_WORK / STATE_AIRLOCK bypass this filter."""
-    var s = String(text.lower().strip())
-    while s != "" and (s.startswith(",") or s.startswith(".") or s.startswith("!") or s.startswith("?") or s.startswith("-") or s.startswith(" ")):
-        var tail = String(s[byte = 1:])
-        s = tail^
+    var low = text.lower()
+    var buf = List[UInt8](capacity=low.byte_length())
+    var prev_space = True
+    for b in low.as_bytes():
+        var c = Int(b)
+        var is_punct = (c == 44 or c == 46 or c == 33 or c == 63 or c == 45 or c == 58 or c == 59 or c == 32 or c == 9 or c == 10 or c == 13)
+        if is_punct:
+            if not prev_space:
+                buf.append(UInt8(32))
+                prev_space = True
+        else:
+            buf.append(b)
+            prev_space = False
+    if len(buf) > 0 and buf[len(buf) - 1] == UInt8(32):
+        _ = buf.pop()
+    var s = String(unsafe_from_utf8=buf)
     if s == "":
         return False
-    # Wake prefixes
-    if (
-        s.startswith("omx")
-        or s.startswith("hey omx")
-        or s.startswith("hi omx")
-        or s.startswith("ok omx")
-        or s.startswith("okay omx")
-        or s.startswith("omex")
-        or s.startswith("hey omex")
-    ):
+
+    # Strip polite / wake lead-ins repeatedly so "Okay, open...", "Hey, omx, open...", "Would you open..." all match
+    var stripped = True
+    while stripped:
+        stripped = False
+        if s.startswith("hey "):
+            var t = String(s[byte = 4:])
+            s = t^
+            stripped = True
+        elif s.startswith("hi "):
+            var t = String(s[byte = 3:])
+            s = t^
+            stripped = True
+        elif s.startswith("okay "):
+            var t = String(s[byte = 5:])
+            s = t^
+            stripped = True
+        elif s.startswith("ok "):
+            var t = String(s[byte = 3:])
+            s = t^
+            stripped = True
+        elif s.startswith("can you "):
+            var t = String(s[byte = 8:])
+            s = t^
+            stripped = True
+        elif s.startswith("could you "):
+            var t = String(s[byte = 10:])
+            s = t^
+            stripped = True
+        elif s.startswith("would you "):
+            var t = String(s[byte = 10:])
+            s = t^
+            stripped = True
+        elif s.startswith("please "):
+            var t = String(s[byte = 7:])
+            s = t^
+            stripped = True
+
+    if s.startswith("omx") or s.startswith("omex") or s.startswith("onks") or s.startswith("omks"):
         return True
-    # Direct command / search / control verbs
     if (
         s.startswith("open ")
-        or s.startswith("open,")
         or s.startswith("launch ")
         or s.startswith("start ")
         or s.startswith("switch ")
@@ -218,6 +257,9 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
         or s.startswith("check ")
         or s.startswith("fill ")
         or s.startswith("draft ")
+        or s.startswith("run ")
+        or s.startswith("show me ")
+        or s.startswith("find ")
         or s.startswith("go to ")
         or s.startswith("visit ")
         or s.startswith("navigate ")
@@ -234,9 +276,6 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
         or s.startswith("wipe ")
         or s.startswith("take over")
         or s.startswith("resume")
-        or s.startswith("can you ")
-        or s.startswith("could you ")
-        or s.startswith("please ")
     ):
         return True
     return False
@@ -617,7 +656,8 @@ struct Main(App):
         self.presence.mode(ORB_THINK)
         self.mode_label = "LISTENING · ROUTING"
         self.caption = '"' + clean + '"'
-        var body = '{"text":' + json_string(clean) + "}"
+        var answering = self.pill_state == STATE_AIRLOCK and self.missing_field != ""
+        var body = '{"text":' + json_string(clean) + ',"answering_field":' + ("true" if answering else "false") + "}"
         self._send_post(GOT_INTENT, "/api/intent", body, 15_000)
 
     def _tick_voice(mut self):
@@ -649,6 +689,7 @@ struct Main(App):
                         self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
                 elif e.kind == HEARD:
                     if self.pill_state == STATE_LISTEN and not self.busy and not _is_actionable_mic_utterance(e.text):
+                        print("OMXPLAY IGNORED (ambient): " + e.text, flush=True)
                         self.loop.end_reply()
                     else:
                         print("OMXPLAY HEARD: " + e.text, flush=True)
