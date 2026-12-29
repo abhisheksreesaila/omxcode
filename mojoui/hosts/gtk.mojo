@@ -984,6 +984,8 @@ struct GtkHost[A: App](Movable):
     var new_layouts: Int  # text laid out for the first time, and how long that took (ns): the replay's own trace
     var new_layout_ns: Int
     var dialog: Int  # the open alert dialog, if any
+    var want_w: Int  # last App.window_size() applied to the GTK window
+    var want_h: Int
     var popovers: List[Int]  # context-menu popovers parented to anchors (unparented at the next rebuild)
     var popups: List[Int]  # popovers to pop up once the new screen is in the window
     var shortcut_keys: Int  # the window's key controller: menu shortcuts (Ctrl+S) from anywhere
@@ -1204,6 +1206,8 @@ struct GtkHost[A: App](Movable):
         self.pending = Diff(False, List[Patch]())
         self.has_pending = False
         self.dialog = 0
+        self.want_w = 0
+        self.want_h = 0
         self.popovers = List[Int]()
         self.popups = List[Int]()
         self.shortcut_keys = 0
@@ -3513,6 +3517,16 @@ struct GtkHost[A: App](Movable):
             print("MORPH: " + String(self.morph_count) + " fade " + String(self.morph_ms) + " ms ran " + String(ran) + " ms, " + String(len(self.morph_frames))
                   + " frames, longest frame gap " + one_decimal(Float32(Float64(worst) / 1000.0)) + " ms, snapshot " + one_decimal(Float32(Float64(self.morph_begin_ns) / 1e6)) + " ms", flush=True)
 
+    def sync_window_size(mut self):
+        """Resize the GTK window when App.window_size() changes dynamically (no-op for static apps or MOJOUI_WINDOW)."""
+        if self.window == 0 or self.content_w == 0 or getenv("MOJOUI_WINDOW") != "":
+            return
+        var want = self.rt.app.window_size()
+        if want[0] > 0 and want[1] > 0 and (want[0] != self.want_w or want[1] != self.want_h):
+            self.want_w = want[0]
+            self.want_h = want[1]
+            external_call["gtk_window_set_default_size", NoneType](self.window, c_int(want[0]), c_int(want[1]))
+
     def apply(mut self, d: Diff, self_addr: Int):
         var morph = self.rt.take_transition()
         if morph > 0 and self.morph_overlay != 0 and animations_enabled() and getenv("MOJOUI_MORPH") != "0":
@@ -3521,6 +3535,7 @@ struct GtkHost[A: App](Movable):
         self.schedule_effects(self_addr)  # (every event comes through here: what it asked for gets its poll)
         self.send_commands(self_addr)  # (and the widget commands it asked for go to their pages)
         self.apply_design(self_addr)
+        self.sync_window_size()
         self.theme_webviews()  # (a new theme reaches the widgets' pages even when no view changed)
         self.copy_if_asked()
         self.open_if_asked()
@@ -10829,6 +10844,8 @@ def on_activate[A: App](gapp: Int, host_addr: Int) abi("C"):
         size = (to_int(wh[0]), to_int(wh[1]))
     external_call["gtk_window_set_default_size", NoneType](host[].window, c_int(size[0]), c_int(size[1]))
     host[].window_w = size[0]
+    host[].want_w = size[0]
+    host[].want_h = size[1]
     startup_mark("window made")
     host[].rt.app.resize(size[0], size[1])  # (its real size follows once the window is laid out: App.resize again)
     var styles = external_call["adw_style_manager_get_default", Int]()

@@ -1,9 +1,12 @@
-# omxplay (built in omxcode): native Mojo Liquid Pill with local VoiceLoop + The Airlock.
+# omxplay (built in omxcode): Option B · Dynamic Airlock Island.
 #
-# Morphs across three clean omxqua states:
-#   1. Listening    : Living Liquid Orb + live transcript + instant voice OS commands ("open omxplorer")
-#   2. Working Live : Progress bar, live step narration, instant barge-in (<200 ms), Take Over, Stop (Esc)
-#   3. Airlock Gate : Scrollable Manifest of EVERY field + source chips + SHA-256 hash lock before Submit
+# Native Mojo floating Island with local VoiceLoop + The Airlock:
+#   1. Resting Island : Living Liquid Orb <-> Omx Spirit mascot, zero exposed text boxes,
+#                       instant voice OS commands ("open omxplorer"), hidden Form Popover.
+#   2. Working Live   : Elevated progress card, live step narration, instant barge-in (<200 ms),
+#                       Take Over, global Stop (Esc).
+#   3. Airlock Gate   : Scrollable Manifest with colored StageRow icon tiles + SHA-256 emerald
+#                       badge lock before Submit.
 #
 # Authenticates every local 127.0.0.1 request with X-Omxplay-Token (from OMXPLAY_TOKEN or
 # ~/.config/omxplay/server.token).
@@ -22,24 +25,30 @@ from mojoui import (
     TextField,
     ProgressBar,
     Scroll,
-    Divider,
     MenuBar,
     Menu,
     Item,
-    TITLE,
-    HEADLINE,
     CAPTION,
     PROMINENT,
-    PLAIN,
 )
-from mojoui.view import Card, CARD, CARD_GOOD, CARD_WARN, SPACE_S, SPACE_M
 from mojoui.canvas import Surface
+from mojoui.chip import badge_role, Pill, BADGE_OK, BADGE_WARN, BADGE_PLAIN
 from mojoui.effects import Every
 from mojoui.http import Http, Request
 from mojoui.json import Json, json_string
-from mojoui.orb import Orb, OrbView, ORB_IDLE, ORB_LISTEN, ORB_THINK, ORB_SPEAK
+from mojoui.mascot import (
+    Presence,
+    PRESENCE_ORB,
+    PRESENCE_MASCOT,
+    MASCOT_HYPE,
+    mascot_pack_dir,
+)
+from mojoui.orb import ORB_IDLE, ORB_LISTEN, ORB_THINK, ORB_SPEAK
 from mojoui.shared import environment
+from mojoui.stage import StageChat, StageTool, StageRow, StagePill, StageNote
+from mojoui.table import capitals
 from mojoui.theme import Theme
+from mojoui.view import Canvas, Icon, Spacer, CENTER, START, TAP, HOVER, ICON_ONLY, SPACE_S
 from mojoui.voiceloop import (
     VoiceLoop,
     HEARD,
@@ -51,7 +60,7 @@ from mojoui.voiceloop import (
     LOOP_THINKING,
     LOOP_SPEAKING,
 )
-from themes.omxqua import omxqua
+from themes.omxqua import omxqua_counter, counter_palette
 
 comptime ORB_CANVAS = 1
 comptime TICK = 1
@@ -65,6 +74,12 @@ comptime TOGGLE_COOP = 8
 comptime APPROVE_SUBMIT = 9
 comptime CLOSE_WIPE = 10
 comptime TOGGLE_MUTE = 11
+comptime TOGGLE_TYPING = 12
+comptime TOGGLE_FORM_POP = 13
+comptime CLOSE_FORM_POP = 14
+comptime TOGGLE_PRESENCE = 15
+comptime TOGGLE_THEME = 16
+comptime PRESENCE_GESTURE = 17
 comptime GOT_HEALTH = 20
 comptime GOT_INTENT = 21
 comptime GOT_START = 22
@@ -81,6 +96,12 @@ comptime STATE_WORK = 1
 comptime STATE_AIRLOCK = 2
 
 
+def _build_theme(dark: Bool) -> Theme:
+    # Always use the palette's own WCAG-tuned violet series[0] so accent_ink stays paired.
+    var accent = counter_palette(dark).series[0]
+    return omxqua_counter(dark, accent)
+
+
 def _load_token() -> String:
     var env_tok = environment("OMXPLAY_TOKEN")
     if env_tok != "":
@@ -95,20 +116,71 @@ def _load_token() -> String:
     return String("")
 
 
-def _source_chip(kind: String, ref_str: String) -> String:
+def _row_icon(kind: String) -> String:
     if kind == "vault":
-        return "[Vault · " + (ref_str if ref_str != "" else "0600") + "]"
+        return "lock"
     if kind == "folder":
-        return "[" + (ref_str if ref_str != "" else "Folder") + "]"
+        return "file-text"
     if kind == "voice":
-        return "[Voice · live]"
+        return "mic"
     if kind == "missing":
-        return "[Needs answer]"
+        return "triangle-alert"
     if kind == "hidden":
-        return "[Hidden input]"
+        return "key-round"
+    return "file"
+
+
+def _row_hue(kind: String) -> Int:
+    if kind == "vault":
+        return 1
+    if kind == "hidden":
+        return 2
+    if kind == "folder":
+        return 3
+    if kind == "voice":
+        return 4
+    if kind == "missing":
+        return 5
+    return 0
+
+
+def _dot_role(tone: Int) -> String:
+    if tone == BADGE_OK:
+        return "dot-ok"
+    if tone == BADGE_WARN:
+        return "dot-warn"
+    return "dot"
+
+
+def _section_head(icon: String, text: String) -> View:
+    return HStack(
+        Icon(icon, 14),
+        Text(capitals(text)).grow().tag("stage-label-text"),
+        spacing=6,
+    ).align(CENTER).tag("stage-label")
+
+
+def _status_badge(text: String, tone: Int) -> View:
+    var inner = List[View]()
+    inner.append(VStack(spacing=0).width(6).height(6).tag(_dot_role(tone)))
+    inner.append(Text(text))
+    return HStack(HStack(inner^, spacing=5).align(CENTER).tag(badge_role(tone)), spacing=0)
+
+
+def _source_tag(kind: String, ref_str: String) -> String:
+    if kind == "vault":
+        return "Vault · " + (ref_str if ref_str != "" else "0600")
+    if kind == "folder":
+        return ref_str if ref_str != "" else "Folder"
+    if kind == "voice":
+        return "Voice · live"
+    if kind == "missing":
+        return "Needs answer"
+    if kind == "hidden":
+        return "Hidden input"
     if ref_str != "":
-        return "[" + kind + ":" + ref_str + "]"
-    return "[" + kind + "]"
+        return kind + " · " + ref_str
+    return kind
 
 
 @fieldwise_init
@@ -117,14 +189,16 @@ struct ManifestRow(Copyable, Movable):
     var label: String
     var value: String
     var source_kind: String
-    var source_chip: String
+    var source_ref: String
 
 
 struct Main(App):
     comptime HTTP = True
     var http: Http
     var themed: Theme
-    var orb: Orb
+    var dark: Bool
+    var theme_pinned: Bool
+    var presence: Presence
     var loop: VoiceLoop
     var api_base: String
     var token: String
@@ -132,6 +206,10 @@ struct Main(App):
     var voice_ready: Bool
     var voice_disabled: Bool
     var muted: Bool
+    var typing: Bool
+    var form_pop_open: Bool
+    var connected: Bool
+    var submitted_ok: Bool
     var coop: Bool
     var busy: Bool
     var stopped_by_user: Bool
@@ -147,8 +225,6 @@ struct Main(App):
     var form_action: String
     var missing_field: String
     var missing_question: String
-    var receipt_line: String
-    var network_badge: String
     var rows: List[ManifestRow]
     var sse_connected: Bool
     var sse_retry_ticks: Int
@@ -157,9 +233,20 @@ struct Main(App):
 
     def __init__(out self):
         self.http = Http()
-        self.themed = omxqua(True)
-        self.orb = Orb()
-        self.orb.mode(ORB_IDLE)
+        var env_theme = environment("OMXPLAY_THEME")
+        self.dark = env_theme != "light"
+        self.theme_pinned = env_theme != ""
+        self.themed = _build_theme(self.dark)
+        self.presence = Presence()
+        self.presence.mode(ORB_IDLE)
+        var pack = mascot_pack_dir("OMXPLAY_MASCOT", "omx")
+        if pack != "":
+            try:
+                self.presence.load_mascot(pack)
+                if environment("OMXPLAY_PRESENCE") == "mascot":
+                    _ = self.presence.show(PRESENCE_MASCOT)
+            except:
+                pass
         var voice_off = environment("OMXPLAY_NO_VOICE") == "1"
         self.loop = VoiceLoop()
         self.voice_disabled = voice_off
@@ -171,6 +258,10 @@ struct Main(App):
         self.pill_state = STATE_LISTEN
         self.voice_ready = False
         self.muted = voice_off
+        self.typing = False
+        self.form_pop_open = False
+        self.connected = False
+        self.submitted_ok = False
         self.coop = False
         self.busy = False
         self.stopped_by_user = False
@@ -180,14 +271,12 @@ struct Main(App):
         self.form_url = environment("OMXPLAY_URL", "")
         self.founder_folder = environment("OMXPLAY_FOLDER", "")
         self.mode_label = "LISTENING · LOADING LOCAL VOICE…" if not voice_off else "LISTENING · TEXT MODE"
-        self.caption = 'Say "open omxplorer" or enter a funding form URL to start the Airlock.'
+        self.caption = 'Say "open omxplorer" or tap form icon…'
         self.heard = ""
         self.approval_hash = ""
         self.form_action = ""
         self.missing_field = ""
         self.missing_question = ""
-        self.receipt_line = "Waiting for local engine on " + self.api_base
-        self.network_badge = "Airlock: 127.0.0.1 only · /dev/shm RAM"
         self.rows = List[ManifestRow]()
         self.sse_connected = False
         self.sse_retry_ticks = 0
@@ -200,10 +289,18 @@ struct Main(App):
         return "omxplay"
 
     def window_size(self) -> Tuple[Int, Int]:
-        return (680, 620)
+        if self.pill_state == STATE_AIRLOCK:
+            return (560, 668)
+        if self.pill_state == STATE_WORK:
+            return (560, 316)
+        if self.form_pop_open:
+            return (560, 326)
+        return (560, 156)
 
     def appearance(mut self, dark: Bool):
-        self.themed = omxqua(dark)
+        if not self.theme_pinned:
+            self.dark = dark
+            self.themed = _build_theme(self.dark)
 
     def theme(self) -> Theme:
         return self.themed.copy()
@@ -218,7 +315,7 @@ struct Main(App):
 
     def draw(mut self, canvas: Int, mut surface: Surface):
         if canvas == ORB_CANVAS:
-            self.orb.draw(surface, self.themed.palette)
+            self.presence.draw(surface, self.themed.palette)
 
     def _refresh_token(mut self):
         var t = _load_token()
@@ -268,8 +365,11 @@ struct Main(App):
         self.loop.end_reply()
         self.stopped_by_user = True
         self.busy = False
-        self.orb.mode(ORB_LISTEN)
-        self.orb.drive(1.0)
+        self.typing = False
+        self.form_pop_open = False
+        self.presence.mode(ORB_LISTEN)
+        self.presence.drive(1.0)
+        self.presence.poke()
         self.mode_label = "STOPPED · AIRLOCK PAUSED"
         self.caption = reason
         self.work_step_label = "Paused by user"
@@ -298,7 +398,7 @@ struct Main(App):
                     var val = j.text(j.get(it, "value")) if j.get(it, "value") >= 0 else String("")
                     var sk = j.text(j.get(it, "source_kind")) if j.get(it, "source_kind") >= 0 else String("")
                     var sr = j.text(j.get(it, "source_ref")) if j.get(it, "source_ref") >= 0 else String("")
-                    self.rows.append(ManifestRow(fid, lbl, val, sk, _source_chip(sk, sr)))
+                    self.rows.append(ManifestRow(fid, lbl, val, sk, sr))
             var mq = j.get(mnode, "missing_questions")
             self.missing_field = ""
             self.missing_question = ""
@@ -316,7 +416,7 @@ struct Main(App):
             else:
                 var short_h = String(self.approval_hash[byte = :12]) if self.approval_hash.byte_length() > 12 else self.approval_hash
                 self.mode_label = "AIRLOCK GATE · SHA-256 " + short_h
-                self.caption = "Review all " + String(len(self.rows)) + " fields below, then approve to submit."
+                self.caption = "Review " + String(len(self.rows)) + " fields, then approve to submit."
             return True
         except:
             self.pill_state = STATE_LISTEN
@@ -331,17 +431,13 @@ struct Main(App):
         self.heard = clean
         # Always classify through /api/intent FIRST so commands like "Stop.", "Send it",
         # or "open omxplorer" are never accidentally typed into a missing form field.
-        self.orb.mode(ORB_THINK)
+        self.presence.mode(ORB_THINK)
         self.mode_label = "LISTENING · ROUTING"
         self.caption = '"' + clean + '"'
         var body = '{"text":' + json_string(clean) + "}"
         self._send_post(GOT_INTENT, "/api/intent", body, 15_000)
 
     def _tick_voice(mut self):
-        self.loop.muted = self.muted
-        if self.voice_disabled:
-            self.loop.hold = True
-
         # Reconnect SSE stream with bounded backoff (handles 10-min MAX_STREAM_MS cleanly)
         if not self.sse_connected and self.token != "":
             self.sse_retry_ticks += 1
@@ -349,37 +445,45 @@ struct Main(App):
                 self._connect_sse()
                 self.sse_backoff_ticks = min(self.sse_backoff_ticks * 2, 330)
 
-        for ref e in self.loop.tick():
-            if e.kind == READY:
-                self.voice_ready = True
-                if self.pill_state == STATE_LISTEN:
-                    self.mode_label = "LISTENING · LOCAL VOICE READY"
-                print("OMXPLAY READY: gpu=" + self.loop.gpu(), flush=True)
-            elif e.kind == FAILED:
-                self.mode_label = "TEXT MODE (voice unavailable)"
-                self.caption = e.text
-            elif e.kind == BARGED or e.kind == STARTED:
-                # Instant barge-in jiggle + stop TTS + interrupt running work
-                self.loop.stop_speaking()
-                self.orb.mode(ORB_LISTEN)
-                self.orb.drive(1.0)
-                if self.busy or self.pill_state == STATE_WORK:
-                    self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
-            elif e.kind == HEARD:
-                print("OMXPLAY HEARD: " + e.text, flush=True)
-                self._handle_utterance(e.text)
+        if not self.voice_disabled:
+            self.loop.muted = self.muted
+            for ref e in self.loop.tick():
+                if e.kind == READY:
+                    self.voice_ready = True
+                    if self.pill_state == STATE_LISTEN:
+                        self.mode_label = "LISTENING · LOCAL VOICE READY"
+                    print("OMXPLAY READY: gpu=" + self.loop.gpu(), flush=True)
+                elif e.kind == FAILED:
+                    self.mode_label = "TEXT MODE (voice unavailable)"
+                    self.caption = e.text
+                elif e.kind == BARGED or e.kind == STARTED:
+                    # Instant barge-in jiggle + stop TTS + interrupt running work
+                    self.loop.stop_speaking()
+                    self.presence.mode(ORB_LISTEN)
+                    self.presence.drive(1.0)
+                    self.presence.poke()
+                    if self.busy or self.pill_state == STATE_WORK:
+                        self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
+                elif e.kind == HEARD:
+                    print("OMXPLAY HEARD: " + e.text, flush=True)
+                    self._handle_utterance(e.text)
 
-        var st = self.loop.state()
-        if st == LOOP_HEARING:
-            self.orb.mode(ORB_LISTEN)
-            self.orb.drive(self.loop.level() * 5.0)
-        elif st == LOOP_SPEAKING:
-            self.orb.mode(ORB_SPEAK)
-            self.orb.drive(self.loop.level() * 4.0)
-        elif st == LOOP_THINKING or self.busy:
-            self.orb.mode(ORB_THINK)
+            var st = self.loop.state()
+            if st == LOOP_HEARING:
+                self.presence.mode(ORB_LISTEN)
+                self.presence.drive(self.loop.level() * 5.0)
+            elif st == LOOP_SPEAKING:
+                self.presence.mode(ORB_SPEAK)
+                self.presence.drive(self.loop.level() * 4.0)
+            elif st == LOOP_THINKING or self.busy:
+                self.presence.mode(ORB_THINK)
+            elif self.presence.mascot.current() != MASCOT_HYPE:
+                self.presence.mode(ORB_IDLE)
         else:
-            self.orb.mode(ORB_IDLE)
+            if self.busy:
+                self.presence.mode(ORB_THINK)
+            elif self.presence.mascot.current() != MASCOT_HYPE:
+                self.presence.mode(ORB_IDLE)
 
     def update(mut self, event: Event):
         if event.message == TICK:
@@ -390,6 +494,29 @@ struct Main(App):
             self.form_url = event.text
         elif event.message == FOLDER_CHANGED:
             self.founder_folder = event.text
+        elif event.message == TOGGLE_TYPING:
+            self.typing = not self.typing
+        elif event.message == TOGGLE_FORM_POP:
+            self.form_pop_open = not self.form_pop_open
+        elif event.message == CLOSE_FORM_POP:
+            self.form_pop_open = False
+        elif event.message == TOGGLE_PRESENCE:
+            if self.presence.has_mascot():
+                _ = self.presence.toggle()
+        elif event.message == TOGGLE_THEME:
+            self.dark = not self.dark
+            self.theme_pinned = True
+            self.themed = _build_theme(self.dark)
+        elif event.message == PRESENCE_GESTURE:
+            if event.number == TAP:
+                self.presence.poke()
+                if self.presence.kind == PRESENCE_ORB:
+                    self.presence.drive(0.95)
+            elif event.number == HOVER:
+                if event.x < 0 or event.y < 0:
+                    self.presence.look(0.0, 0.0, 0.0)
+                else:
+                    self.presence.look((event.x - 26.0) / 26.0, (event.y - 26.0) / 26.0, 0.75)
         elif event.message == TOGGLE_MUTE:
             self.muted = not self.muted
             self.loop.muted = self.muted
@@ -401,12 +528,14 @@ struct Main(App):
             self.draft_text = ""
             self._handle_utterance(t)
         elif event.message == START_FORM and self.form_url != "" and not self.busy:
+            self.form_pop_open = False
             self.stopped_by_user = False
+            self.submitted_ok = False
             self.busy = True
             self.pill_state = STATE_WORK
             self.work_progress = 20
             self.work_step_label = "Opening RAM-only Chromium & distilling fields…"
-            self.orb.mode(ORB_THINK)
+            self.presence.mode(ORB_THINK)
             self.mode_label = "WORKING LIVE · AIRLOCK DRAFTING"
             self.caption = "Reading form fields locally without triggering autosave…"
             var body = (
@@ -424,17 +553,19 @@ struct Main(App):
             self._send_post(GOT_COOP, "/api/coop", body, 5_000)
         elif event.message == APPROVE_SUBMIT and self.approval_hash != "" and not self.busy:
             self.stopped_by_user = False
+            self.submitted_ok = False
             self.busy = True
             self.pill_state = STATE_WORK
             self.work_progress = 85
             self.work_step_label = "Resolving Vault at DOM boundary & verifying outgoing wire body…"
-            self.orb.mode(ORB_THINK)
+            self.presence.mode(ORB_THINK)
             self.mode_label = "WORKING LIVE · VERIFYING SHA-256 & SUBMITTING"
             var body = '{"approval_hash":' + json_string(self.approval_hash) + ',"click_submit":true}'
             self._send_post(GOT_APPROVE, "/api/approve", body, 30_000)
         elif event.message == CLOSE_WIPE:
             self.loop.stop_speaking()
             self.busy = False
+            self.submitted_ok = False
             self.pill_state = STATE_LISTEN
             self.approval_hash = ""
             self.form_action = ""
@@ -444,9 +575,9 @@ struct Main(App):
             self._send_post(GOT_CLOSE, "/api/session/close", "{}", 10_000)
         elif event.message == GOT_HEALTH:
             if event.error != "" or event.number != 200:
-                self.receipt_line = "Waiting for local engine on " + self.api_base + " (launch with `omxplay`)"
+                self.connected = False
             else:
-                self.receipt_line = "Connected (token-verified 127.0.0.1) · 100% local loopback"
+                self.connected = True
                 self._connect_sse()
         elif event.message == GOT_INTENT:
             self.busy = False
@@ -463,6 +594,7 @@ struct Main(App):
                     self._speak("Stopped.")
                 elif intent == "approve" and self.approval_hash != "":
                     self.stopped_by_user = False
+                    self.submitted_ok = False
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 85
@@ -478,22 +610,24 @@ struct Main(App):
                         + ',"value":' + json_string(self.heard) + "}"
                     )
                     self.stopped_by_user = False
+                    self.submitted_ok = False
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 75
                     self.work_step_label = "Updating " + self.missing_field + " & recomputing SHA-256…"
                     self.mode_label = "WORKING LIVE · UPDATING DRAFT"
                     self.caption = 'Applying "' + self.heard + '" to ' + self.missing_field + "…"
-                    self.orb.mode(ORB_THINK)
+                    self.presence.mode(ORB_THINK)
                     self._send_post(GOT_STEER, "/api/steer", body, 15_000)
                     self.loop.end_reply()
                 elif spoken != "":
                     self.mode_label = "DONE · " + intent.upper()
                     self.caption = spoken
-                    self.orb.drive(0.9)
+                    self.presence.drive(0.9)
                     self._speak(spoken)
                 elif intent == "browser_task" and self.pill_state == STATE_LISTEN and self.form_url != "":
                     self.stopped_by_user = False
+                    self.submitted_ok = False
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 20
@@ -508,7 +642,7 @@ struct Main(App):
                     self._send_post(GOT_START, "/api/session/start", body, 60_000)
                     self.loop.end_reply()
                 elif self.pill_state == STATE_AIRLOCK:
-                    self.caption = 'Heard "' + self.heard + '" — click Approve & Submit, Take Over, or Close & Wipe.'
+                    self.caption = 'Heard "' + self.heard + '" — Approve & Submit, Take Over, or Close & Wipe.'
                     self.loop.end_reply()
                 else:
                     self.caption = "Heard: " + self.heard
@@ -549,6 +683,7 @@ struct Main(App):
         elif event.message == GOT_STEER:
             self.busy = False
             if event.number == 200:
+                self.submitted_ok = False
                 if self._parse_manifest_json(event.text, "manifest"):
                     self._speak("Draft updated. Ready for your confirmation.")
             else:
@@ -557,10 +692,13 @@ struct Main(App):
         elif event.message == GOT_APPROVE:
             self.busy = False
             if event.number == 200:
+                self.submitted_ok = True
                 self.pill_state = STATE_AIRLOCK
                 self.mode_label = "SUBMITTED · WIRE HASH VERIFIED"
-                self.caption = "Submitted exact approved bytes. Click Close & Wipe to erase RAM & VRAM."
-                self.orb.drive(1.0)
+                self.caption = "Submitted exact approved bytes. Close & Wipe to erase RAM."
+                self.presence.mode(MASCOT_HYPE)
+                self.presence.poke()
+                self.presence.drive(1.0)
                 self._speak("Submitted cleanly. Matches your approved manifest.")
             else:
                 self.pill_state = STATE_AIRLOCK
@@ -575,13 +713,13 @@ struct Main(App):
                 self.caption = reason
                 self._speak("I paused submission: " + reason)
         elif event.message == GOT_CLOSE:
+            self.submitted_ok = False
             self.mode_label = "WIPED · 0 B RETAINED"
-            self.caption = "Browser closed, /dev/shm wiped to 0 bytes, slot KV erased."
-            self.receipt_line = "Verified ZDR wipe: 0 B /dev/shm · 0 KV tok"
-            self.network_badge = "Airlock closed · 0 B residual"
+            self.caption = "Wiped to 0 B · RAM & VRAM erased."
             self._speak("All clean. Zero bytes left behind.")
         elif event.message == SSE_EVENT:
             self.sse_backoff_ticks = 33
+            self.connected = True
             try:
                 var j = Json.parse(event.text)
                 if j.get(0, "event_id") >= 0:
@@ -605,6 +743,7 @@ struct Main(App):
                     self.mode_label = "STOPPED · AIRLOCK PAUSED"
                     self.caption = "Interrupted by user."
                 elif event.name == "wiped":
+                    self.submitted_ok = False
                     self.pill_state = STATE_LISTEN
                     self.mode_label = "WIPED · 0 B RETAINED"
             except:
@@ -613,124 +752,163 @@ struct Main(App):
             self.sse_connected = False
 
     def view(self) -> View:
-        var mute_lbl = "Unmute Mic" if self.muted else "Mute Mic"
         var coop_lbl = "Resume Airlock" if self.coop else "Take Over"
-
         var body_items = List[View]()
-        # Hidden menu lends global Escape panic-stop shortcut anywhere in the pill
+
+        # Hidden menu lends global Escape panic-stop shortcut anywhere in the Island
         body_items.append(
             MenuBar([Menu("Airlock", [Item("Stop", STOP_NOW, shortcut="Escape")])]).hidden()
         )
 
-        # Header: Living Liquid Orb + live state + network/ZDR badge
-        body_items.append(
-            HStack(
-                OrbView(ORB_CANVAS, self.orb.version(), big=False),
-                VStack(
-                    Text(self.mode_label, style=CAPTION),
-                    Text(self.caption, style=HEADLINE),
-                    Text(self.receipt_line + "  ·  " + self.network_badge, style=CAPTION),
-                    spacing=4,
-                ).fill(),
-                spacing=SPACE_M,
-            ).fill()
-        )
-        body_items.append(Divider())
+        # 1. Slim top micro-strip: live trust badge + compact presence & theme icon pills
+        var badge_text = String("127.0.0.1 · 0 B out")
+        var badge_tone = BADGE_OK
+        if not self.connected:
+            badge_text = "Connecting 127.0.0.1…"
+            badge_tone = BADGE_PLAIN
+        elif self.submitted_ok:
+            badge_text = "Wire Verified · 0 leaks"
+            badge_tone = BADGE_OK
+        elif self.stopped_by_user or self.missing_field != "" or self.coop:
+            badge_text = "Airlock Paused"
+            badge_tone = BADGE_WARN
 
-        if self.pill_state == STATE_WORK:
-            # State 2: Working Live — progress bar, live step narration, Co-Op, panic stop
-            body_items.append(
-                Card(
-                    VStack(
-                        Text("Working Live (0 bytes sent to portal yet)", style=HEADLINE),
-                        ProgressBar(self.work_progress).fill(),
-                        Text(self.work_step_label, style=CAPTION),
-                        HStack(
-                            Button(coop_lbl, on_tap=TOGGLE_COOP),
-                            Button("Stop (Esc)", on_tap=STOP_NOW, style=PROMINENT),
-                            spacing=SPACE_S,
-                        ),
-                        spacing=SPACE_S,
-                    ).fill(),
+        var top_items = List[View]()
+        top_items.append(_status_badge(badge_text, badge_tone))
+        top_items.append(Spacer())
+        if self.presence.has_mascot():
+            var p_label = "Orb" if self.presence.kind == PRESENCE_MASCOT else "Spirit"
+            top_items.append(StagePill("sparkles", p_label, TOGGLE_PRESENCE, compact=True))
+        top_items.append(
+            StagePill("sun" if self.dark else "moon", "Light" if self.dark else "Dark", TOGGLE_THEME, compact=True)
+        )
+        body_items.append(HStack(top_items^, spacing=SPACE_S).align(CENTER).fill())
+
+        # 2. Main Floating Island Bar (64pt pill, ZERO exposed textboxes at rest)
+        var orb_view = (
+            Canvas(ORB_CANVAS, self.presence.version(), on_gesture=PRESENCE_GESTURE, hover=True)
+            .see_through()
+            .width(52)
+            .height(52)
+            .tag("orb-small")
+            .tooltip("Tap to bounce · switch Orb/Spirit in top bar")
+        )
+        var tools = List[View]()
+        tools.append(StageTool("Close keyboard" if self.typing else "Type command", TOGGLE_TYPING, "keyboard"))
+        tools.append(
+            HStack(
+                StageTool("Open form in Airlock", TOGGLE_FORM_POP, "external-link"),
+                spacing=0,
+            ).tag("airlock-form-btn")
+        )
+        if self.busy or self.pill_state != STATE_LISTEN:
+            tools.append(StageTool("Stop (Esc)", STOP_NOW, "square"))
+
+        var chat = StageChat(
+            orb_view^,
+            self.draft_text,
+            'Type command or answer…' if self.typing else 'Say "open omxplorer" or tap form icon…',
+            on_change=DRAFT_CHANGED,
+            on_submit=SEND_SAY,
+            on_mic=TOGGLE_MUTE,
+            subtitle=self.caption,
+            field=self.typing,
+            tools=tools^,
+            mic="Unmute Mic" if self.muted else "Mute Mic",
+            mic_icon="mic-off" if self.muted else "mic",
+        )
+        body_items.append(
+            HStack(chat^, spacing=0).align(CENTER).padding(6, 8).height(64).fill().tag("stage-bar")
+        )
+
+        # 3. Unfolded Form Setup Drawer (only mounted when form trigger is tapped)
+        if self.form_pop_open and self.pill_state == STATE_LISTEN:
+            var drawer = VStack(
+                HStack(
+                    _section_head("external-link", "Open Form in Airlock").grow(),
+                    Button("Close", CLOSE_FORM_POP, ICON_ONLY, "x"),
                     spacing=SPACE_S,
-                    tone=CARD,
-                ).fill()
-            )
-            body_items.append(Divider())
+                ).align(CENTER).fill(),
+                Text("Zero bytes sent until you approve the SHA-256 manifest.", style=CAPTION),
+                TextField(
+                    self.form_url,
+                    placeholder="Funding / grant form URL (https://…)",
+                    on_change=URL_CHANGED,
+                    on_submit=START_FORM,
+                    on_cancel=CLOSE_FORM_POP,
+                ).fill(),
+                TextField(
+                    self.founder_folder,
+                    placeholder="Founder Folder path (optional)",
+                    on_change=FOLDER_CHANGED,
+                    on_submit=START_FORM,
+                    on_cancel=CLOSE_FORM_POP,
+                ).fill(),
+                HStack(
+                    Button("Open in Airlock", on_tap=START_FORM, style=PROMINENT).disabled(self.busy or self.form_url == ""),
+                    Button("Cancel", on_tap=CLOSE_FORM_POP),
+                    spacing=SPACE_S,
+                ),
+                spacing=SPACE_S,
+            ).align(START).fill().tag("stage-card")
+            body_items.append(drawer^)
+
+        # 4. State 2 · Working Live OR State 3 · Airlock Gate (bloomed cleanly below the Island)
+        if self.pill_state == STATE_WORK:
+            var work_card = VStack(
+                HStack(
+                    _section_head("zap", "Working Live").grow(),
+                    _status_badge("0 B sent", BADGE_OK),
+                    spacing=SPACE_S,
+                ).align(CENTER).fill(),
+                ProgressBar(self.work_progress).fill(),
+                Text(self.work_step_label, style=CAPTION),
+                HStack(
+                    Button(coop_lbl, on_tap=TOGGLE_COOP),
+                    Button("Stop (Esc)", on_tap=STOP_NOW, style=PROMINENT),
+                    spacing=SPACE_S,
+                ),
+                spacing=SPACE_S,
+            ).align(START).fill().tag("stage-card")
+            body_items.append(work_card^)
         elif self.pill_state == STATE_AIRLOCK:
-            # State 3: Airlock Gate — scrollable list of ALL outgoing fields + source chips
-            var gate_title = "Airlock Manifest (" + String(len(self.rows)) + " fields · exact outgoing bytes)"
+            var short_h = String(self.approval_hash[byte = :10]) if self.approval_hash.byte_length() > 10 else self.approval_hash
             var manifest_rows = List[View]()
             for i in range(len(self.rows)):
                 ref r = self.rows[i]
-                var display_val = r.value if r.value != "" else "(missing — answer below)"
-                var line = r.label + "  ->  " + display_val + "   " + r.source_chip
-                manifest_rows.append(Text(line, style=CAPTION))
+                var src = _source_tag(r.source_kind, r.source_ref)
+                var val_txt = (r.value + "  ·  " + src) if r.value != "" else "Needs voice answer"
+                manifest_rows.append(
+                    StageRow(_row_icon(r.source_kind), r.label, val_txt, hue=_row_hue(r.source_kind))
+                )
             if self.form_action != "":
-                manifest_rows.append(Text("Target action: " + self.form_action, style=CAPTION))
+                manifest_rows.append(StageNote("Target action: " + self.form_action))
 
-            var gate_tone = CARD_WARN if self.missing_field != "" else CARD_GOOD
-            body_items.append(
-                Card(
-                    VStack(
-                        Text(gate_title, style=HEADLINE),
-                        Scroll(VStack(manifest_rows^, spacing=4).fill(), height=175).fill(),
-                        HStack(
-                            Button("Approve & Submit", on_tap=APPROVE_SUBMIT, style=PROMINENT).disabled(self.missing_field != "" or self.coop),
-                            Button(coop_lbl, on_tap=TOGGLE_COOP),
-                            Button("Close & Wipe", on_tap=CLOSE_WIPE),
-                            spacing=SPACE_S,
-                        ),
-                        spacing=SPACE_S,
-                    ).fill(),
+            var gate_items = List[View]()
+            gate_items.append(
+                HStack(
+                    _section_head("lock", "Airlock Gate"),
+                    Pill(String(len(self.rows)) + " fields"),
+                    Spacer(),
+                    _status_badge("SHA-256 " + short_h, BADGE_WARN if self.missing_field != "" else BADGE_OK),
                     spacing=SPACE_S,
-                    tone=gate_tone,
-                ).fill()
+                ).align(CENTER).fill()
             )
-            body_items.append(Divider())
-
-        # Voice / Text command bar (Enter sends, Escape triggers panic stop)
-        body_items.append(
-            TextField(
-                self.draft_text,
-                placeholder='Speak or type: "open omxplorer", "$12,000/mo", "send it"...',
-                on_change=DRAFT_CHANGED,
-                on_submit=SEND_SAY,
-                on_cancel=STOP_NOW,
-            ).fill()
-        )
-        body_items.append(
-            HStack(
-                Button("Send", on_tap=SEND_SAY, style=PROMINENT),
-                Button("Stop (Esc)", on_tap=STOP_NOW),
-                Button(mute_lbl, on_tap=TOGGLE_MUTE, style=PLAIN),
-                spacing=SPACE_S,
+            if self.missing_question != "":
+                gate_items.append(Text(self.missing_question, style=CAPTION))
+            gate_items.append(
+                Scroll(VStack(manifest_rows^, spacing=6).fill(), height=362).fill()
             )
-        )
-        body_items.append(Divider())
-
-        # Airlock session launcher inputs
-        body_items.append(
-            TextField(
-                self.form_url,
-                placeholder="Funding / grant form URL (https://...)",
-                on_change=URL_CHANGED,
-                on_cancel=STOP_NOW,
-            ).fill()
-        )
-        body_items.append(
-            TextField(
-                self.founder_folder,
-                placeholder="Founder Folder path (e.g. ~/Documents/founder)",
-                on_change=FOLDER_CHANGED,
-                on_cancel=STOP_NOW,
-            ).fill()
-        )
-        body_items.append(
-            HStack(
-                Button("Open in Airlock", on_tap=START_FORM, style=PROMINENT).disabled(self.busy or self.form_url == ""),
-                spacing=SPACE_S,
+            gate_items.append(
+                HStack(
+                    Button("Approve & Submit", on_tap=APPROVE_SUBMIT, style=PROMINENT, icon="check").disabled(self.missing_field != "" or self.coop),
+                    Button(coop_lbl, on_tap=TOGGLE_COOP),
+                    Button("Close & Wipe", on_tap=CLOSE_WIPE, icon="trash-2"),
+                    spacing=SPACE_S,
+                )
             )
-        )
+            body_items.append(
+                VStack(gate_items^, spacing=SPACE_S).align(START).padding(12, 14).fill().tag("stage-panel")
+            )
 
-        return Card(VStack(body_items^, spacing=SPACE_S), spacing=SPACE_M).fill()
+        return VStack(body_items^, spacing=10).padding(12, 16).fill()
