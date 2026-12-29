@@ -393,7 +393,7 @@ video at `~/data/robot-scout/droid720*`.
   "Label and learn is broken": not found (learn_sheet is generic); the developer checks by running it.
 
 ### L1 · A LeRobot v3 folder opens as a fleet, tables first (`mojoui/lerobotfleet.mojo`, `examples/omxplorer/app.mojo` open_path)
-- **Status:** `todo`
+- **Status:** `done` (2026-12-28; Neon: NEEDS WORK ×2 → fixed; final pass with L2 on 6747401a; merged into omxplorer-robotics-r1)
 - **Goal:** `omxplorer /path/to/dataset`, Open… and Open robot bags… on a LeRobot v3 folder (meta/info.json with
   codebase_version v3.x) open it as a fleet: one row per episode from `meta/episodes/*.parquet` only (episode, task, success when the
   dataset has one, length, seconds, gripper min/max/range, building/collector/date when present, the camera clip refs), named columns
@@ -403,13 +403,20 @@ video at `~/data/robot-scout/droid720*`.
   of the droid720 subset plays its camera at the moment; counts match a pyarrow reading of the same files; GTK + web tests headless.
 
 ### L2 · Open from a link (`hf://owner/name`, the dataset's huggingface.co URL) (`mojoui/hf.mojo`, `mojoui/lerobotfleet.mojo`)
-- **Status:** `todo` (after L1)
+- **Status:** `done` (2026-12-28; Neon: NEEDS WORK on 142895ef (7 findings) → fixed 6747401a → PASS; merged into omxplorer-robotics-r1. Real Hub: 95,658 rows in 3.4 s from 11.5 MB / 53 requests; clips of 18124 and 4185 in ~2 s, then ~10 ms)
 - **Goal:** only `meta/info.json`, `meta/tasks.parquet` and the needed columns of `meta/episodes` are fetched (Parquet footer, then
   those column chunks by HTTP range, into the Hugging Face cache layout so `hf_snapshot` finds them); then L1 opens it. A watched
   episode fetches its clip; a question needing frames fetches those data files, with progress and cancel. Public repos need nothing;
   HF_TOKEN by name when set. Refused where others share the app (`away()`), as robot search's pool is.
 - **Checks:** `omxplorer hf://lerobot/droid_1.0.1` from an empty cache: 95,658 rows, time to first rows and bytes fetched printed (goal
   under 10 s, under ~100 MB); a second open is local; a fake hub (MOJOUI_HF_BASE) for the test.
+- **Proof** (CPU only, headless):
+  - [x] `omxplorer hf://lerobot/droid_1.0.1`, empty cache (`tests/test_hfdataset_app.py live`): 95,658 rows, first rows 2.5 s (SSD) to 3.7 s (USB disk), 11.5 MB in 53 requests; again 0 bytes, 0.7 s (SSD).
+  - [x] values equal to pyarrow's on the local copy; stop and resume, token, bad links, templates, sizes and servers (`tests/test_hfdataset.py`, a fake hub).
+  - [x] episodes 18124 and 4185 play from the Hub with their gripper, 1.5 to 2.4 s; refused away, GTK and web (`tests/test_hfdataset_app.py fake`, `web`).
+  - [x] L1's second review round on this branch (D-12131 to D-12136): tiny ranges, playlists called .mp4, a team's server, a NULL task, links out of the dataset, redirects to other hosts; each seen failing first (`tests/test_lerobot_hostile.py`, `test_lerobot_away.py`, `test_hfdataset.py`).
+  - [x] L2's own review, round 1 (D-12137 to D-12141): lengths and sums before a file is made, curl's exit code, no file patterns, row groups, two windows, paths without features, full pages of a listing; each seen failing first (`tests/test_hfdataset.py`).
+  - Changed from the plan: the files go in omxplorer's own cache, not the Hugging Face one (D-12120); no question reads frames yet, so nothing but a picked episode fetches data files.
 
 ### Z1 · "Open in omxplorer" links and a fresh download (`scripts/package.sh`, the Linux install, `hosts/linux_main.mojo`)
 - **Status:** `todo`
@@ -430,6 +437,14 @@ video at `~/data/robot-scout/droid720*`.
   flagged episodes (~100, a few MB each), on the "look closer" question, within the public copy's limits. The cover page's button
   goes there; the download is the next step.
 - **Checks:** the staged copy locally in headless Chromium: rows, the question, a flagged episode plays; the image size and memory on Railway's plan.
+
+### V2 · A second clip in the same web video card can stay blank (`mojoui/hosts/web.py` picture stream)
+- **Status:** `todo` (found during L1; main's 12-23 build does it too, whole files and parts; repro steps in EXPERIMENTS.md's L1 fix entry)
+- **Goal:** on the web, playing another file in a video card shows its pictures every time; suspected: the picture stream keeps feeding the old canvas after a rebuild (unproven).
+
+**Review leftovers (Neon, LOW, non-blocking):** a picture whose name has pattern characters is read by its magic bytes, but TIFF and animated
+WebP aren't among them, so such names fail to open (normal names work); `check_paths` accepts a dot-prefixed `data_path` (`.lock/a.parquet`),
+refused later at the first watched episode instead of at open.
 
 ### C1 · (after the release) Colab
 - **Status:** `todo`

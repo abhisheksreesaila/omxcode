@@ -390,6 +390,12 @@ COMPOSITES = [
     ("ROS 2 bags (MCAP with zstd/lz4 chunks, rosbag2 sqlite3, CDR from the file's own schemas, JSON channels; topics as tables; cameras as videos)", "mojoui/bag.mojo", [], "Bag.open("),
     ("Motion JPEG AVI writer (JPEGs into a video, not re-encoded)", "mojoui/avi.mojo", [], "MjpegAvi("),
     ("A fleet of bags (runs, every topic joined on time at 10 Hz, stops, story.json; read off the UI thread)", "mojoui/fleet.mojo", [], "read_fleet("),
+    ("A LeRobot dataset as a fleet (v3 and v2: a row an episode from its list alone, what isn't read named, an episode's gripper line on demand)", "mojoui/lerobotfleet.mojo", [], "read_lerobot("),
+    ("Parts of remote files by HTTP range (the system's curl; joined and side by side; sparse files at true offsets; a record of what came, so a second read asks nothing and a stopped one goes on)", "mojoui/rangefetch.mojo", [], "RangeStore("),
+    ("A dataset on the Hugging Face Hub (a link checked, its commit pinned, the footers and columns of its Parquet files only)", "mojoui/hfdataset.mojo", [], "HubDataset("),
+    ("A LeRobot dataset from a link (what its table needs; a picked episode's gripper columns, and its clip's address)", "mojoui/lerobothub.mojo", [], "fetch_lerobot("),
+    ("A part of a video: played where it lies (file.mp4#t=from,to) or cut into a small clip in the cache (a path or an address)", "mojoui/clipcut.mojo", [], "begin_cut("),
+    ("Episodes to keep and drop: Parquet, CSV and lerobot-edit-dataset's own line", "mojoui/episodelist.mojo", [], "list_job("),
     ("Hand-off from a row that knows its bag (a Foxglove or Rerun line for the split file and the exact time, shell-quoted; the rows on screen as Parquet with a windows.json for a dataloader)", "mojoui/handoff.mojo", [], "moment_at("),
     # links (goal 41)
     ("Links (explicit key, time and place links between cards; match counts; the JOIN a key link implies; a selection followed to each linked card's react hook; the link, unlink and links agent tools; the inspector's Links panel: Unlink, time offsets)", "mojoui/links.mojo", ["Button", "TextField", "Dropdown", "Text", "VStack"], "Links("),

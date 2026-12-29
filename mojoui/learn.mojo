@@ -17,7 +17,7 @@
 from std.time import perf_counter_ns
 from omxcore import Table, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT, DATE as MX_DATE, BOOL as MX_BOOL
 from mojoui.app import Event
-from mojoui.sheet import Sheet, TEXT as SHEET_TEXT, DECIMAL as SHEET_DECIMAL
+from mojoui.sheet import Sheet, TEXT as SHEET_TEXT, DECIMAL as SHEET_DECIMAL, FLOAT as SHEET_FLOAT
 from mojoui.tree import Features, DecisionTree, HeldOut, learn_tree, held_out
 from mojoui.view import (View, Text, Button, TextField, TextArea, VStack, HStack, Spacer, CAPTION, HEADLINE, PROMINENT, SUBTLE,
                          CENTER, START, TONE_ACCENT, TONE_WARN)
@@ -58,7 +58,7 @@ def _skipped(name: String, label: String) -> Bool:
         return True
     if n == "t" or n == "t_ns" or n.endswith("_ns") or n == "time" or n == "timestamp" or n == "id" or n.endswith("_id"):
         return True
-    return n == "frame" or n == "row" or n == "episode" or n == "run" or n == "item" or n == "bag_file"
+    return n == "frame" or n == "row" or n == "episode" or n == "run" or n == "item" or n.endswith("_file")
 
 
 def features_of(sheet: Sheet, label: String) -> Features:
@@ -88,7 +88,10 @@ def features_of(sheet: Sheet, label: String) -> Features:
             var v = List[Float64](capacity=n)
             var nan = Float64(0) / Float64(0)
             for r in range(n):
-                v.append(nan if sheet.is_null(c, r) else Float64(sheet.value(c, r)) / div)
+                if sheet.is_null(c, r):
+                    v.append(nan)
+                else:  # (a FLOAT cell is its float64's bits: mojoui.sheet)
+                    v.append(Float64(from_bits=UInt64(sheet.value(c, r))) if kind == SHEET_FLOAT else Float64(sheet.value(c, r)) / div)
             f.add_number(name, v^)
     return f^
 
@@ -120,8 +123,9 @@ struct Learned(Movable):
         return t^
 
 
-def copy_table(t: Table, drop: List[String]) raises -> Table:
-    """t's columns but the ones named in drop, values and nulls as they are (text by word)."""
+def copy_table(t: Table, drop: List[String], blank: String = "", after: String = "") raises -> Table:
+    """t's columns but the ones named in drop, values and nulls as they are (text by word); `blank`: an empty text column of that
+    name right after the column `after`."""
     var out = Table.empty()
     for c in range(t.columns()):
         if t.name(c) in drop:
@@ -140,16 +144,24 @@ def copy_table(t: Table, drop: List[String]) raises -> Table:
                 out.append(d, codes[Int(t.get(c, r))])
             else:
                 out.append(d, t.get(c, r))
+        if blank != "" and t.name(c) == after:
+            var b = out.add_column(blank, MX_TEXT)
+            for _ in range(t.rows()):
+                out.append_null(b)
     return out^
 
 
-def with_label_column(sheet: Sheet, label: String) raises -> Table:
-    """The sheet's table (its edits in) and an empty text column `label` at the end."""
+def with_label_column(sheet: Sheet, label: String, after: String = "") raises -> Table:
+    """The sheet's table (its edits in) and an empty text column `label`: right after the column `after`, or at the end."""
     if label == "":
         raise Error("Name the label column first (for example: cause)")
     if sheet.index(label) >= 0:
         raise Error("There's already a column " + label + ": pick another name, or label in that one")
     var base = sheet.frame.bake()
+    if after != "" and base.index(after) >= 0:
+        var placed = copy_table(base, List[String](), label, after)
+        placed.check()
+        return placed^
     var t = copy_table(base, List[String]())
     var c = t.add_column(label, MX_TEXT)
     for _ in range(t.rows()):

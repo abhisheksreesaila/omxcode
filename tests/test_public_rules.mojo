@@ -327,6 +327,11 @@ def round6(folder: String) raises:
     assert_false(media_path_ok("/tmp/omx/uploads/abcd/clip.mp4", own))
     public(False)
     assert_true(media_path_ok("/home/someone/secret.mp4", own))  # (a desktop: anywhere)
+    _ = setenv("OMX_SERVER", "1", True)  # (a team's server is other people's too: L1's review, round 2)
+    assert_false(media_path_ok("/home/someone/secret.mp4", own), "a team's server: a path outside the starter played")
+    assert_false(media_path_ok("/home/someone/secret.mp4#t=0,1", own), "a team's server: a part of a video outside the starter played")
+    assert_true(media_path_ok("/data/robot/clips/F00118.mp4#t=0,1", own) and media_path_ok("/tmp/omx/uploads/abc/x/clip.mp4", own))
+    _ = setenv("OMX_SERVER", "", True)
     print("round 6: ok (two 1,023-word lists refused at +" + String(grew) + " MB; export names stay in their folder; videos only from the starter and the visitor's folders)")
 
 

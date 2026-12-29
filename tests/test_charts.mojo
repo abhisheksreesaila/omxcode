@@ -24,6 +24,11 @@ def main() raises:
     assert_equal(nice_max(87.0), 100.0)
     assert_equal(axis_money(500_000_000), "$5M")
     assert_equal(axis_money(250_000_000), "$2.5M")
+    var axis = LineChart(["a", "b"], [0.0, 0.8]).numbers(False)  # (a gripper's 0 to 1 used to read 0, 0, 0, 1, 1)
+    assert_equal(axis.axis_label(0.25), "0.25")
+    assert_equal(axis.axis_label(0.1 * 3), "0.3")
+    assert_equal(axis.axis_label(0.0), "0")
+    assert_equal(axis.axis_label(2_500_000.0), "2.5M")
     assert_equal(nice_max(212.0), 250.0)
     var font = Font()
     var k = 1.6

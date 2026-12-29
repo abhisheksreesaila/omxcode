@@ -27,7 +27,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 | `Segmented` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | kitchen, expenses, lens, analytics, mxstudio, omxplorer, themes, kit, media |
 | `Radio` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | kitchen, kit |
 | `DatePicker` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses |
-| `ProgressBar` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery, todo, expenses, themes, jot, keeper |
+| `ProgressBar` | ✅ | ✅ | ✅ | 🔨 | 🔨 | ✅ | gallery, todo, expenses, omxplorer, themes, jot, keeper |
 | `Image` | ✅ | ✅ | ✅ | 🔨 | 🔨 | 🔨 | gallery |
 | `Icon` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | kitchen, expenses, omxplorer, console, keeper, ribbon |
 | `Alert` | ✅ | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | kitchen, expenses |
@@ -555,7 +555,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Open document gate and save outbox (held edits by window, its invariants in the docstring; a document that wasn't read whole is never edited, saved or kept; edits that couldn't be written are held on disk until they land; review 3)` | `mojoui/docstore.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Canvas document (a JSON Canvas board that keeps what it was read with: unedited nodes, edges and members are written back as their own text; the progressive open)` | `mojoui/canvassource.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `JSON edits in place (members of a JSON text changed, every other byte kept)` | `mojoui/jsonedit.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
-| `Private files (0600 in a 0700 folder, in place in one step, leftovers cleaned, a cache folder held to a size)` | `mojoui/files.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
+| `Private files (0600 in a 0700 folder, in place in one step, leftovers cleaned, a cache folder held to a size)` | `mojoui/files.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer, pnote |
 | `Kept views (a tiled layer's last picture on disk, shown as the document opens; read ahead on a job thread)` | `mojoui/viewsnap.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Glyph warm-up (the glyphs drawn last time, readied on idle ticks)` | `mojoui/glyphwarm.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Screen warm-up (the next screen's text readied on idle ticks)` | `mojoui/scenewarm.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
@@ -625,6 +625,12 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `ROS 2 bags (MCAP with zstd/lz4 chunks, rosbag2 sqlite3, CDR from the file's own schemas, JSON channels; topics as tables; cameras as videos)` | `mojoui/bag.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Motion JPEG AVI writer (JPEGs into a video, not re-encoded)` | `mojoui/avi.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `A fleet of bags (runs, every topic joined on time at 10 Hz, stops, story.json; read off the UI thread)` | `mojoui/fleet.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `A LeRobot dataset as a fleet (v3 and v2: a row an episode from its list alone, what isn't read named, an episode's gripper line on demand)` | `mojoui/lerobotfleet.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `Parts of remote files by HTTP range (the system's curl; joined and side by side; sparse files at true offsets; a record of what came, so a second read asks nothing and a stopped one goes on)` | `mojoui/rangefetch.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `A dataset on the Hugging Face Hub (a link checked, its commit pinned, the footers and columns of its Parquet files only)` | `mojoui/hfdataset.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `A LeRobot dataset from a link (what its table needs; a picked episode's gripper columns, and its clip's address)` | `mojoui/lerobothub.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `A part of a video: played where it lies (file.mp4#t=from,to) or cut into a small clip in the cache (a path or an address)` | `mojoui/clipcut.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
+| `Episodes to keep and drop: Parquet, CSV and lerobot-edit-dataset's own line` | `mojoui/episodelist.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Hand-off from a row that knows its bag (a Foxglove or Rerun line for the split file and the exact time, shell-quoted; the rows on screen as Parquet with a windows.json for a dataloader)` | `mojoui/handoff.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Links (explicit key, time and place links between cards; match counts; the JOIN a key link implies; a selection followed to each linked card's react hook; the link, unlink and links agent tools; the inspector's Links panel: Unlink, time offsets)` | `mojoui/links.mojo` | Button, TextField, Dropdown, Text, VStack | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
 | `Inspection tables (places as a table, two inspections compared from their tables, the next flight plan, map marks)` | `mojoui/inspection_tables.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer |
@@ -668,12 +674,12 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
-| Linux (GTK) | 269 | 16 | 8 |
-| Web | 206 | 53 | 34 |
-| Android | 31 | 148 | 114 |
-| Mac (AppKit) | 22 | 222 | 49 |
-| iPhone (UIKit) | 30 | 180 | 83 |
-| Agent (MCP) | 68 | 81 | 144 |
+| Linux (GTK) | 275 | 16 | 8 |
+| Web | 213 | 52 | 34 |
+| Android | 31 | 154 | 114 |
+| Mac (AppKit) | 22 | 228 | 49 |
+| iPhone (UIKit) | 30 | 186 | 83 |
+| Agent (MCP) | 76 | 79 | 144 |
 
 ## Inside one app, not components yet (the debt)
 

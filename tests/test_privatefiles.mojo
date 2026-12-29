@@ -1,6 +1,7 @@
 # mojoui.files' private files (review 3, MUST 7): readable by this user alone whatever the umask, in place in one step or
 # not at all, no temporary left when a write fails, names no two processes share, leftovers cleaned by age, a cache folder
 # held to a size with the oldest going first. `privatefiles: ok`.
+from std.ffi import external_call
 from std.os import stat, listdir, getenv
 from std.testing import assert_true, assert_equal
 from std.time import sleep
@@ -72,5 +73,10 @@ def main() raises:
     assert_equal(keep_under(dir, ".snap", 3500), 2, "the two oldest")
     var left = names(dir)
     assert_true("n0.snap" not in left and "n1.snap" not in left and "n4.snap" in left and "x.txt" in left, "the oldest went, others untouched")
-    assert_equal(keep_under(dir, ".snap", 0), 3)
+    var links = String("cd '") + dir + "' && for i in 1 2 3 4 5 6 7 8; do ln -s nowhere a$i.snap; done"  # (links to nowhere: the others still count)
+    _ = external_call["system", Int32](links.as_c_string_span())
+    assert_equal(keep_under(dir, ".snap", 2500), 1, "one bad entry doesn't end the scan")
+    assert_equal(keep_under(dir, ".snap", 0, dir + "/n3.snap"), 1, "the file just made stays, whatever its size")
+    assert_true("n3.snap" in names(dir))
+    assert_equal(keep_under(dir, ".snap", 0), 1)
     print("privatefiles: ok")

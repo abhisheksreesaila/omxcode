@@ -234,6 +234,8 @@ struct RowsExported(Movable):
     var windows_path: String
     var rows: Int
     var windows: Int  # rows with a place in a bag; the others are in the table only
+    var said: String  # what was written, when it isn't rows and windows (mojoui.episodelist: "172 dropped, 12 kept")
+    var line: String  # a command that uses it ("": none)
     var ms: Float64
 
     def __init__(out self, folder: String, path: String, windows_path: String, rows: Int, windows: Int):
@@ -242,6 +244,8 @@ struct RowsExported(Movable):
         self.windows_path = windows_path
         self.rows = rows
         self.windows = windows
+        self.said = ""
+        self.line = ""
         self.ms = 0.0
 
 

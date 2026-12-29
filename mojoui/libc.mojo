@@ -387,6 +387,14 @@ def open_append(var path: String) -> Int:
     return fd
 
 
+def open_write(var path: String) -> Int:
+    """A file that is there, opened for writing where lseek says (O_WRONLY | O_CLOEXEC; nothing of it is cut): the fd, or -1."""
+    var f = _sym("open")
+    var fd = Int(Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), c_int(0x1 | (0x1000000 if _darwin() else 0x80000))))
+    _ = path.byte_length()
+    return fd
+
+
 def open_new(var path: String) -> Int:
     """A file that wasn't there, made (mode 0600) and opened for writing in one step (O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC),
     so no program started meanwhile inherits it: the fd, or -1. Not on a Mac (-1): see open_append for its variadic mode."""

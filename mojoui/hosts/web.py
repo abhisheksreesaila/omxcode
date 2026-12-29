@@ -2753,6 +2753,7 @@ def folder_bytes(folder):
 
 TABLE_TYPES = (".csv", ".tsv", ".txt", ".parquet")
 VIDEO_TYPES = (".mp4", ".mov", ".m4v", ".webm")
+VIDEO_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"  # what a file of those may be read as (mojoui.mediaspan.PART_FORMATS, the same words)
 
 
 def try_checker(checker, folder):
@@ -2786,7 +2787,7 @@ def check_upload(path, validator):
         cmd, why = [validator, str(path)], "it couldn't be read as a table"
     elif kind in VIDEO_TYPES:
         # (its first picture decoded, not just its header read: a truncated clip's header can be whole)
-        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file", "-i", str(path),  # (files only: no
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS, "-i", str(path),  # (that file only: no list of others, no
                "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"]  # manifest may send it to a URL; as mojoui.video plays them)
         why = "it isn't a video this copy can play"
     else:

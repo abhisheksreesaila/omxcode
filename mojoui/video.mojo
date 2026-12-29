@@ -7,6 +7,7 @@
 #   v.seek(12.5)                                    # accurate: the next next() is the frame shown at 12.5 s
 #   var f = v.read(150)                             # frame 150 (sequential when it is the next one, a seek otherwise)
 #   scene.image(px, v.width, v.height, x, y, w, h)  # or Image(px, v.width, v.height), or a canvas Surface
+#   VideoSource("file_000.mp4#t=10.9,21.6")         # a part of a file (mojoui.mediaspan): its own frame 0, length and end
 #
 # How: ffprobe tells the size, rate and length once; frames come from ONE long-lived `ffmpeg ... -f rawvideo -pix_fmt rgba -`
 # process read through a pipe (libc popen/fread, so it works the same on Linux and Mac); a seek closes the pipe and starts
@@ -18,6 +19,7 @@ from std.ffi import external_call
 from std.sys import CompilationTarget
 from std.memory import Pointer
 from mojoui.avmedia import AvReader, AvInfo, av_probe, av_picture, is_still
+from mojoui.mediaspan import MediaSpan, media_span, reads_as
 from mojoui.pixelcap import check_pixels
 
 
@@ -72,7 +74,7 @@ def _run_text(cmd: String) -> String:
 
 
 def _file_exists(path: String) -> Bool:
-    var c = path
+    var c = media_span(path).file
     var mode = String("rb")
     var fp = external_call["fopen", Int](c.as_c_string_span(), mode.as_c_string_span())
     if fp == 0:
@@ -121,6 +123,8 @@ struct VideoSource(Movable):
     var fps: Float64
     var frames: Int  # frame count (the container's, or duration x fps when it doesn't say)
     var duration: Float64  # seconds
+    var _file: String  # the file itself (path without its "#t=…")
+    var _first: Int  # the file's frame that is this video's frame 0 (a part of a file starts later)
     var _fp: Int  # the open pipe (0: none)
     var _at: Int  # index of the frame next() returns
     var _av: AvReader  # a Mac's decoder (mojoui.avmedia: no ffmpeg there); closed: none
@@ -128,6 +132,9 @@ struct VideoSource(Movable):
 
     def __init__(out self, path: String) raises:
         self.path = path
+        var span = media_span(path)
+        self._file = span.file
+        self._first = 0
         self.width = 0
         self.height = 0
         self.fps = 0.0
@@ -140,8 +147,8 @@ struct VideoSource(Movable):
         if not _file_exists(path):
             raise Error("VideoSource: no such file: " + path)
         comptime if CompilationTarget.is_macos():  # (a Mac has no ffmpeg: AVFoundation and ImageIO, goal 58)
-            if is_still(path):
-                var pic = av_picture(path)  # (checks the size before it draws: mojoui.pixelcap)
+            if is_still(self._file):
+                var pic = av_picture(self._file)  # (checks the size before it draws: mojoui.pixelcap)
                 self._still = pic[0].copy()
                 self.width = pic[1]
                 self.height = pic[2]
@@ -149,18 +156,19 @@ struct VideoSource(Movable):
                 self.frames = 1
                 self.duration = 1.0
             else:
-                var a = av_probe(path)
+                var a = av_probe(self._file)
                 check_pixels(a.width, a.height, "VideoSource")  # (before any frame is allocated: a pixel bomb)
                 self.width = a.width
                 self.height = a.height
                 self.fps = a.fps
                 self.frames = a.frames
                 self.duration = a.duration
+                self._keep(span)
             return
         var probe = _run_text(
-            "ffprobe -v error -protocol_whitelist file -select_streams v:0 -of flat -show_entries "
+            "ffprobe -v error " + reads_as(span) + "-select_streams v:0 -of flat -show_entries "
             + "stream=width,height,avg_frame_rate,r_frame_rate,nb_frames,duration:format=duration -i "
-            + _quote(path) + " < /dev/null 2>/dev/null"
+            + _quote(self._file) + " < /dev/null 2>/dev/null"
         )
         var rate = String("")
         var rate_r = String("")
@@ -199,6 +207,7 @@ struct VideoSource(Movable):
         self.frames = Int(nb) if nb > 0 else Int(self.duration * self.fps + 0.5)
         if self.duration <= 0:
             self.duration = Float64(self.frames) / self.fps
+        self._keep(span)
 
     def __init__(out self, info: VideoInfo) raises:
         """A decoder for a video already probed (`info` from another VideoSource or a FrameFeed): no ffprobe."""
@@ -206,6 +215,9 @@ struct VideoSource(Movable):
             raise Error("VideoSource: the video's size and rate aren't known yet: " + info.path)
         check_pixels(info.width, info.height, "VideoSource")
         self.path = info.path
+        var span = media_span(info.path)
+        self._file = span.file
+        self._first = Int(span.start * info.fps + 0.5)
         self.width = info.width
         self.height = info.height
         self.fps = info.fps
@@ -216,8 +228,19 @@ struct VideoSource(Movable):
         self._av = AvReader.none()
         self._still = List[UInt32]()
         comptime if CompilationTarget.is_macos():
-            if is_still(self.path):
-                self._still = av_picture(self.path)[0].copy()
+            if is_still(self._file):
+                self._still = av_picture(self._file)[0].copy()
+
+    def _keep(mut self, span: MediaSpan) raises:
+        """The part of the file `span` names is the video: its first frame, how many, how long."""
+        if span.whole():
+            return
+        self._first = Int(span.start * self.fps + 0.5)
+        var last = min(Int(span.end * self.fps + 0.5), self.frames) if span.end >= 0 else self.frames
+        if last <= self._first:
+            raise Error("VideoSource: " + span.file + " ends before " + String(span.start) + " s")
+        self.frames = last - self._first
+        self.duration = Float64(self.frames) / self.fps
 
     def info(self) -> VideoInfo:
         return VideoInfo(self.path, self.width, self.height, self.fps, self.frames, self.duration)
@@ -242,16 +265,17 @@ struct VideoSource(Movable):
         self._stop()
         comptime if CompilationTarget.is_macos():
             if len(self._still) == 0:
-                self._av = AvReader(self.path, AvInfo(self.width, self.height, self.fps, self.frames, self.duration), frame)
+                self._av = AvReader(self._file, AvInfo(self.width, self.height, self.fps, self.frames, self.duration), self._first + frame)
             self._at = frame
             return
         # Half a frame early: whatever the container's timestamps round to, frame n is the first one at or after this time.
-        var t = max((Float64(frame) - 0.5) / self.fps, 0.0)
+        var at = self._first + frame  # (in the file)
+        var t = max((Float64(at) - 0.5) / self.fps, 0.0)
         var seek = String("")
-        if frame > 0:
+        if at > 0:
             seek = "-ss " + String(t) + " "
         var cmd = (
-            "ffmpeg -v error -nostdin -protocol_whitelist file " + seek + "-i " + _quote(self.path)
+            "ffmpeg -v error -nostdin " + reads_as(media_span(self.path)) + seek + "-i " + _quote(self._file)
             + " -an -sn -fps_mode passthrough -f rawvideo -pix_fmt rgba - 2>/dev/null"
         )
         self._fp = _popen(cmd)
@@ -266,6 +290,13 @@ struct VideoSource(Movable):
         comptime if CompilationTarget.is_macos():
             self._av.close()
 
+    def _over(mut self) -> Bool:
+        """A part of a file is over at its own last frame: the file goes on."""
+        if self._file == self.path or self._at < self.frames:
+            return False
+        self._stop()
+        return True
+
     def _mac_next(mut self, addr: Int) raises -> Bool:
         """A Mac's next frame into width × height UInt32s at addr: the still's one frame, or the reader's next."""
         if len(self._still) > 0:
@@ -276,6 +307,8 @@ struct VideoSource(Movable):
                 dst.unsafe_offset(i)[] = self._still[i]
             self._at = 1
             return True
+        if self._over():
+            return False
         if not self._av.open():
             if self._at >= self.frames:  # (at the end: False, as ffmpeg's pipe gives; a reader past the end won't start)
                 return False
@@ -292,6 +325,8 @@ struct VideoSource(Movable):
             if len(pixels) != self.frame_len():
                 pixels = List[UInt32](length=self.frame_len(), fill=0)
             return self._mac_next(Int(pixels.unsafe_ptr()))
+        if self._over():
+            return False
         if self._fp == 0:
             self._start(self._at)
         if len(pixels) != self.frame_len():
@@ -309,6 +344,8 @@ struct VideoSource(Movable):
         copies from); False at the end of the video."""
         comptime if CompilationTarget.is_macos():
             return self._mac_next(addr)
+        if self._over():
+            return False
         if self._fp == 0:
             self._start(self._at)
         var want = self.frame_len() * 4

@@ -22,6 +22,7 @@ pixi run python tests/test_shared_slots.py || exit 1  # (framework mojoui.shared
 pixi run python tests/test_web_mid_rebuild_click.py || exit 1  # (tagged Button click survives background rebuild; double-click stays ignored)
 pixi run python tests/test_web_spotlight.py || exit 1  # (a walkthrough's lit views can be pressed, its dark ones can't; the card beside them)
 pixi run python tests/test_web_shared_lock.py || exit 1  # (the GPU-machine session lock never re-runs init_shared per tab, D-12096)
+scripts/robotdata_tests.sh hostile hub || exit 1  # (LeRobot datasets: hostile ones, v2.1, a link opened from a Hub on this machine; ffmpeg, no network, D-12130)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 pixi run python scripts/test_m1.py || exit 1  # (FX/job wake isolation, keep-alive reuse, stale retry, 1xx skip, O(N) chunked, warm pool)
 pixi run python tests/test_web_html_parity.py || exit 1  # (30-kind Mojo HTML parity, security checks, partial/patch, 0 view() hot path)
