@@ -4,6 +4,17 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-29: The link's review (Z1, Neon round 1; branch omx-z1-links)
+- **Setup.** Five findings on bf9207c5, each with a check seen failing on that commit's code first (`tests/test_openlink_app.py names` and `again`, `test_applink`, `test_fleetopen`, `test_file_argument`, `test_open_page.py`). Linux x86-64, CPU only, headless.
+- **Broke, and fixed.**
+  - `omxplorer:secret.csv` opened a file of that name in Documents: the lookup of bare names came before the check for a link. Links are decided first (D-12158).
+  - A second link while the first was being read changed which episode the first one showed; a failed link's episode was picked in the next table. The episode belongs to the job now (D-12159).
+  - A dataset called `python_demo` or `foo.py` made its link vanish: every word of the command line was asked whether it was Python's. Only the program's own name is.
+  - A `file://` address whose bytes aren't UTF-8 became a broken text; it stays as it was written. The page without JavaScript had no download link.
+- **Worked (measured).** The package: 14,580,489 bytes, sha256 `d929a6cc60f2cd4283d2b104ebb65f3011c94b299a7a1dfe94438cddbb02b66a` (the one of 2026-12-28 is replaced). Installed from the tarball into an empty HOME, real Hub: 100 and 95,658 episodes.
+- **Means, about time.** First rows took 8.2 s and 14 s on this run, not 0.9 and 3.3: the test's HOME is on the USB disk, which other builds kept busy (one small flush took 1 s there, 8 ms on the SSD). Yesterday's program was as slow (8.1 s); on a free disk the new one shows droid_100 in 0.7 s. curl took 0.7 s of the 8.
+- **Not done.** As below: no real click in a browser, no Ubuntu or Fedora, no GPU path, no Mac; nothing uploaded or published.
+
 ## 2026-12-28: "Open in omxplorer", and a package a stranger can install (robotics round 2, Z1; branch omx-z1-links, from 260a5001)
 - **Setup.** Start has a field, "Open a dataset link or folder". A web page can open the app with `omxplorer://open?hf=owner/name` (and `&episode=n`): `mojoui/applink.mojo` reads it, the Linux install registers it. `docs/open/` is the page a README's badge leads to (not deployed). Linux x86-64, CPU only, headless.
 - **Worked (measured).**
