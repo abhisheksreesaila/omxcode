@@ -182,3 +182,6 @@ One line per rule that prevents a mistake that happened.
 - A guard on a number read from a file has both ends, and a loop that multiplies towards a bound is given a number that reaches it: test with 1e-307 and 5e-324, not only inf (L1's review, round 2, 2026-12-28).
 - A stand-in server answers as the real one does (HEAD, redirects to another host), or the code is tested against a server nobody has (L2, 2026-12-28).
 - What a view was last painted at isn't changed to plan a scroll: put it back, or the click that comes before the next paint misses (`keep_row_seen`; tests/test_lerobot_away.py found it, 2026-12-28).
+- A limit is checked before the first thing it should prevent (a file made, a list filled, a request sent), and what was made for a request that is then refused goes: look at the disk after each refusal in the test, by apparent size too (L2's review, 2026-12-28).
+- A program's exit code is read, for each job when it does several (curl's `%{exitcode}`): "200" and the right number of bytes can be a body cut off at the bound (L2's review, 2026-12-28).
+- A rule by file endings has the endings nobody thought of: ask the file's first bytes, or forbid the thing altogether (image2, L2's review, 2026-12-28).

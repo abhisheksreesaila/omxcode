@@ -555,7 +555,7 @@ A composite is only as far along on a platform as the least-proven piece it's ma
 | `Open document gate and save outbox (held edits by window, its invariants in the docstring; a document that wasn't read whole is never edited, saved or kept; edits that couldn't be written are held on disk until they land; review 3)` | `mojoui/docstore.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Canvas document (a JSON Canvas board that keeps what it was read with: unedited nodes, edges and members are written back as their own text; the progressive open)` | `mojoui/canvassource.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `JSON edits in place (members of a JSON text changed, every other byte kept)` | `mojoui/jsonedit.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
-| `Private files (0600 in a 0700 folder, in place in one step, leftovers cleaned, a cache folder held to a size)` | `mojoui/files.mojo` |  | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
+| `Private files (0600 in a 0700 folder, in place in one step, leftovers cleaned, a cache folder held to a size)` | `mojoui/files.mojo` |  | ✅ | ✅ | 🔨 | 🔨 | 🔨 | ✅ | omxplorer, pnote |
 | `Kept views (a tiled layer's last picture on disk, shown as the document opens; read ahead on a job thread)` | `mojoui/viewsnap.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Glyph warm-up (the glyphs drawn last time, readied on idle ticks)` | `mojoui/glyphwarm.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
 | `Screen warm-up (the next screen's text readied on idle ticks)` | `mojoui/scenewarm.mojo` | Canvas | ✅ | 🔨 | 🔨 | 🔨 | 🔨 | 🔨 | pnote |
@@ -675,11 +675,11 @@ Each is a `WebComponent` (above) with its own bundle; a cell is the WebComponent
 | Platform | ✅ | 🔨 | ❌ |
 |---|---|---|---|
 | Linux (GTK) | 275 | 16 | 8 |
-| Web | 212 | 53 | 34 |
+| Web | 213 | 52 | 34 |
 | Android | 31 | 154 | 114 |
 | Mac (AppKit) | 22 | 228 | 49 |
 | iPhone (UIKit) | 30 | 186 | 83 |
-| Agent (MCP) | 75 | 80 | 144 |
+| Agent (MCP) | 76 | 79 | 144 |
 
 ## Inside one app, not components yet (the debt)
 

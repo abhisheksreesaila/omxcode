@@ -21,7 +21,7 @@ from omxcore.parquet import _read_footer, _subtree_end
 from omxcore.thrift import ThriftReader
 from mojoui import libc
 from mojoui.clipcut import cache_home
-from mojoui.files import private_dir
+from mojoui.files import private_write
 from mojoui.http import uri_component
 from mojoui.json import Json
 from mojoui.rangefetch import RangeStore, Source, encoded, inside
@@ -33,6 +33,7 @@ comptime TAIL = 320 << 10  # a Parquet file's end, asked for before its footer's
 comptime MOST_FILES = 1000  # the Hub's own page of a listing
 comptime MOST_LISTING = 4 << 20
 comptime MOST_FOOTER = 64 << 20
+comptime MOST_GROUPS = 20_000  # a Parquet file's row groups (a LeRobot file has one, or one an episode)
 
 
 @fieldwise_init
@@ -196,8 +197,8 @@ struct HubDataset(Movable):
             if not _commit(self.sha):
                 raise Error("Hugging Face: " + link.repo + " has no commit")
             if link.revision == "" or link.revision == "main":
-                with open(top + "/main", "w") as f:
-                    f.write(self.sha)
+                if not private_write(top + "/main", self.sha):
+                    raise Error("can't write in " + top)
         self.folder = top + "/" + self.sha
         self.store = RangeStore(self.folder)
         self.store.requests += asked.requests
@@ -228,13 +229,12 @@ struct HubDataset(Movable):
             text = open(kept, "r").read()
         else:
             text = self.store.text(self._source(), self._api("tree") + "/" + encoded(under) + "?recursive=true&limit=" + String(MOST_FILES), MOST_LISTING, ctl)
-        self._sizes(Json.parse(text), under + "/")
-        if len(self.listed) >= MOST_FILES:
-            raise Error("Hugging Face: " + self.repo + " has " + String(MOST_FILES) + " files or more in " + under + "/: that isn't read")
-        if not isfile(kept):
-            with open(kept + ".part", "w") as f:
-                f.write(text)
-            _ = libc.rename(kept + ".part", kept)
+        var j = Json.parse(text)
+        if j.size(0) >= MOST_FILES:  # (a full page, folders counted as the Hub counts them: there may be a next one)
+            raise Error("Hugging Face: " + self.repo + " has " + String(MOST_FILES) + " files and folders or more in " + under + "/: that isn't read")
+        self._sizes(j, under + "/")
+        if not isfile(kept) and not private_write(kept, text):
+            raise Error("can't write in " + self.folder)
 
     def _sizes(mut self, j: Json, under: String) raises:
         for i in range(j.size(0)):
@@ -287,7 +287,7 @@ struct HubDataset(Movable):
             raise Error("Hugging Face: " + self.repo + "'s " + file + " isn't a Parquet file")
         return (n - 8 - length, length)
 
-    def want_columns(mut self, file: String, columns: List[String]) raises:
+    def want_columns(mut self, file: String, columns: List[String], ctl: JobCtl = JobCtl()) raises:
         """The bytes of these columns of a Parquet file whose footer is here (a name it hasn't is passed over). They are the ones
         omxcore's read_parquet(path, columns) reads: the same parser says where they are."""
         var at = self._footer_at(file)
@@ -305,6 +305,9 @@ struct HubDataset(Movable):
                     wanted.append(yes)
             i = end
         self.store.want(file, 0, 4)  # (its first four bytes: a reader looks at them)
+        ctl.check()
+        if len(footer.groups) > MOST_GROUPS:
+            raise Error("Hugging Face: " + self.repo + "'s " + file + " is in " + String(len(footer.groups)) + " row groups: more than " + String(MOST_GROUPS) + " aren't read")
         for ref group in footer.groups:
             if len(group) != len(wanted):
                 raise Error("Hugging Face: " + self.repo + "'s " + file + " has a row group that isn't like its columns")

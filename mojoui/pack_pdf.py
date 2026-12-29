@@ -18,10 +18,21 @@ import os
 import subprocess
 import sys
 
-# What a video may be read as, and nothing it names is opened (mojoui.mediaspan.FILE_FORMATS, the same words: tests/test_lerobot_hostile.py)
-READS_AS = ["-protocol_whitelist", "file", "-format_whitelist",
-            "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,ogg,flv,asf,mxf,mpeg,mpegts,mpegvideo,h264,hevc,mjpeg,gif,apng,image2,png_pipe,jpeg_pipe,webp_pipe,webp_anim,"
-            "gif_pipe,bmp_pipe,tiff_pipe,jpegxl_pipe,jpegxl_anim,qoi_pipe"]
+FILE_FORMATS = ("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,ogg,flv,asf,mxf,mpeg,mpegts,mpegvideo,h264,hevc,mjpeg,gif,apng,png_pipe,jpeg_pipe,webp_pipe,webp_anim,"
+                "gif_pipe,bmp_pipe,tiff_pipe,jpegxl_pipe,jpegxl_anim,qoi_pipe")  # (mojoui.mediaspan's; tests/test_lerobot_hostile.py compares them)
+
+
+def reads_as(path):
+    """ffmpeg's and ffprobe's words before -i: what a file may be read as, and nothing beyond itself is opened (as mojoui.mediaspan.reads_as)."""
+    try:
+        with open(path, "rb") as f:
+            b = f.read(12)
+    except OSError:
+        b = b""
+    kind = ("jpeg_pipe" if b[:3] == b"\xff\xd8\xff" else "png_pipe" if b[:4] == b"\x89PNG" else "webp_pipe" if b[:4] == b"RIFF" and b[8:] == b"WEBP"
+            else "bmp_pipe" if b[:2] == b"BM" else "gif" if b[:4] == b"GIF8" else "")
+    told = kind and (kind == "jpeg_pipe" or any(c in str(path) for c in "%*?[{"))
+    return ["-protocol_whitelist", "file", "-format_whitelist", FILE_FORMATS] + (["-f", kind] if told else [])
 
 
 def png_data(img):
@@ -65,7 +76,7 @@ def video_frame(block, colour):
     from PIL import Image
 
     t = max(float(block.get("t", 0)), 0.0)
-    r = subprocess.run(["ffmpeg", "-v", "error", *READS_AS, "-ss", f"{t:.3f}", "-i", block["path"], "-frames:v", "1", "-f", "image2pipe",
+    r = subprocess.run(["ffmpeg", "-v", "error", *reads_as(block["path"]), "-ss", f"{t:.3f}", "-i", block["path"], "-frames:v", "1", "-f", "image2pipe",
                         "-vcodec", "png", "-"], capture_output=True)
     if r.returncode or not r.stdout:
         raise RuntimeError(f"ffmpeg couldn't take the frame at {t:.3f} s of {block['path']}: {r.stderr.decode()[-300:]}")

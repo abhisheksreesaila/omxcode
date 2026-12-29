@@ -8,6 +8,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -281,6 +282,25 @@ def case_whole_file_playlists(tmp):
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", tmp / "secret.mp4", "-frames:v", "3", tmp / "shot%03d.jpg"], check=True)
     (tmp / "shot%03d.jpg").write_bytes(b"not a picture")  # (a name that is a pattern: the files it would match aren't read for it)
     assert opens(tmp / "shot%03d.jpg").startswith("NOT OPENED")
+    for ext in ["jpg", "jpeg", "ppm", "pgm", "pbm", "tga", "dpx", "jp2", "jxl", "qoi", "sgi", "pcx", "exr", "png", "bmp", "webp", "gif", "tif", "mp4"]:  # (whatever kind ffmpeg knows: siblings by a pattern aren't read)
+        made = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", tmp / "secret.mp4", "-frames:v", "3", "-f", "image2", tmp / f"row%03d.{ext}"], capture_output=True).returncode == 0
+        (tmp / f"row%03d.{ext}").write_bytes(b"not a picture, just a name")
+        assert opens(tmp / f"row%03d.{ext}").startswith("NOT OPENED"), (ext, made)
+        for name, reads in python_readers().items():
+            assert not reads(tmp / f"row%03d.{ext}"), (name, ext, made)
+
+
+def python_readers():
+    """pack_pdf.py's and plugin_py.py's own ways to a video's first picture: whether they get one."""
+    out = {}
+    for name in ["pack_pdf", "plugin_py"]:
+        words = {}
+        source = (ROOT / f"mojoui/{name}.py").read_text()
+        found = re.search(r"^FILE_FORMATS = .*?^    return .*?\n", source, re.S | re.M)
+        exec(found.group(0), words)
+        reads_as = words["reads_as"]
+        out[name] = lambda path, reads_as=reads_as: len(subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *reads_as(str(path)), "-i", path, "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True).stdout) > 0
+    return out
 
 
 def case_python_reads_the_same(tmp):
@@ -290,12 +310,13 @@ def case_python_reads_the_same(tmp):
     part, more = ("".join(re.findall(r'"([^"]*)"', x)) for x in (part, more))
     for name in ["pack_pdf.py", "plugin_py.py"]:
         found = {}
-        exec(re.search(r"^READS_AS = \[.*?\]\n", (ROOT / "mojoui" / name).read_text(), re.S | re.M).group(0), found)
-        assert found["READS_AS"] == ["-protocol_whitelist", "file", "-format_whitelist", part + more], name
+        exec(re.search(r"^FILE_FORMATS = .*?^    return .*?\n", (ROOT / "mojoui" / name).read_text(), re.S | re.M).group(0), found)
+        assert found["FILE_FORMATS"] == part + more and "image2" not in part + more, name
+        assert found["reads_as"]("a.mp4") == ["-protocol_whitelist", "file", "-format_whitelist", part + more], name
     assert f'VIDEO_FORMATS = "{part}"' in (ROOT / "mojoui/hosts/web.py").read_text()
     text = "".join((ROOT / f).read_text() for f in ["mojoui/pack_pdf.py", "mojoui/plugin_py.py", "mojoui/hosts/web.py"])
     for call in re.findall(r'\["ff(?:mpeg|probe)", .*?"-i"', text, re.S):
-        assert "READS_AS" in call or "VIDEO_FORMATS" in call or "rawvideo" in call, call
+        assert "reads_as(" in call or "VIDEO_FORMATS" in call or "rawvideo" in call, call
 
 
 def case_every_kind_opens(tmp):
@@ -308,6 +329,11 @@ def case_every_kind_opens(tmp):
         film(plain, "-frames:v", "1", "-pix_fmt", {".jpg": "yuvj420p", ".jpeg": "yuvj420p", ".gif": "rgb8", ".bmp": "bgr24", ".png": "rgb24"}.get(plain.suffix, "yuv420p"))
         plain.rename(tmp / name)
         assert opens(tmp / name).startswith("OPENED 64 64"), (name, opens(tmp / name))
+        for reader, reads in python_readers().items():
+            assert reads(tmp / name), (reader, name)
+    for real, called in [("a.png", "c.jpg"), ("a.webp", "d.jpg"), ("a.jpg", "e.png"), ("50%.jpg", "f")]:  # (what is in it counts, not what it's called)
+        shutil.copy(tmp / real, tmp / called)
+        assert opens(tmp / called).startswith("OPENED 64 64"), (called, opens(tmp / called))
 
 
 def case_address_with_a_line_break(tmp):

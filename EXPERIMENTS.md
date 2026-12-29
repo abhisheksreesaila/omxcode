@@ -4,6 +4,19 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-28: What the Hub may say, and two windows at once (L2's review by Neon, round 1; branch omx-l2-hflink)
+- **Setup.** Seven findings on 142895ef, each with a check that was seen failing on that commit's own code (`tests/test_hfdataset.py`: refused, greedy, together; `test_hfdataset.mojo`: spans, greedy, stale; `tests/test_lerobot_hostile.py`).
+- **Broke, and fixed.**
+  - A listing that said 5 TB left a 5 TB file of holes behind. Lengths, sums, pieces, row groups and the disk are checked before a file is made (D-12137).
+  - A body with no length, cut off at the bound, counted as whole. curl's exit code decides now (D-12138).
+  - `a%03d.ppm` still read its siblings, and a pack's PDF and a plugin did for `.jpg` too. image2 is gone (D-12140).
+  - 40,000 row groups, last first, kept the reader busy for more than 25 s, and Stop took 22. It's refused in 2.2 s, most of it the download; 400,000 parts are put in order in well under 2 s.
+  - Two windows opening DROID asked for everything twice (208 requests for 104) and could cut each other's files. One fetches, the other finds it there (D-12139).
+  - Paths in a dataset without features weren't checked, and a listing of folders hid its next page (D-12141).
+- **Worked (measured).** The real Hub as before: 95,658 rows, 11,502,925 bytes in 53 requests, 3.1 to 4.0 s outside the app with builds running; first rows in the app 3.4 s after it's asked for, on the USB disk; again nothing asked, 8 ms and 2.6 s. Episode 18124 plays from the Hub in 2.0 s, 4185 in 1.8 s, again 10 to 15 ms. `scripts/robotdata_tests.sh`: hostile 16 s beside other checks, hub 46 s alone, neither with the network. Linux and web rebuilt; every check of L1 and L2 passes.
+- **Means.** The worst a dataset can do is be refused, in words, with nothing left on the disk but its small files.
+- **Not done.** An open that waits for another window's fetch doesn't say that it's waiting: its progress stands still. curl before 7.75 (2021) isn't supported. Mac not run.
+
 ## 2026-12-28: L1's review fixes joined with the link, and its second round (branch omx-l2-hflink; merge 7592449b of omx-l1-lerobot 08492509)
 - **Setup.** Neon's second review of L1, fixed where L1 and L2 meet. Every fix has a check that was seen failing on the code before it (`tests/test_lerobot_hostile.py`, `tests/test_lerobot_away.py`, `tests/test_hfdataset.py`, `tests/test_public_rules.mojo`, `tests/test_web_public.py`'s upload check). Linux x86-64, CPU only, headless.
 - **Broke, and fixed.**

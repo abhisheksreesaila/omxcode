@@ -5,6 +5,7 @@ folder by range and counts what it sends.
 
 From an empty cache: the table equals the one the local folder gives, value by value; what crossed is a small share; a second open asks
 nothing; a stopped one goes on where it was; a token isn't seen by `ps` nor by another host; every bad dataset is refused in words."""
+import fcntl
 import http.server
 import json
 import os
@@ -83,7 +84,7 @@ def run(tmp, hub, data, binary, small):
     print(subprocess.run([binary, "links"], capture_output=True, text=True, env=env, check=True).stdout.strip())
     print(subprocess.run([binary, "links"], capture_output=True, text=True, env={k: v for k, v in env.items() if k != "MOJOUI_HF_BASE"}, check=True).stdout.strip(), "(the real Hub's addresses too)")
     redirects(tmp, small, binary, env)
-    print(subprocess.run([binary, "spans"], capture_output=True, text=True, env=env, check=True).stdout.strip())
+    print(subprocess.run([binary, "spans"], capture_output=True, text=True, env=env, check=True, timeout=30).stdout.strip())
 
     # from an empty cache: the same table as the folder on the disk gives
     hub.reset()
@@ -181,6 +182,100 @@ def run(tmp, hub, data, binary, small):
     print("token: ok (sent to the Hub, not to where it redirects; in no command line, in no file)")
 
     bad(tmp, hub, call, kept)
+    greedy(tmp, hub, call, kept)
+    together(tmp, hub, call, kept, binary, env)
+
+
+def greedy(tmp, hub, call, kept):
+    """A server that says too much, or sends too much: refused in words, and nothing of it stays."""
+    make_small(tmp / "greedy")
+    hub.folders["lab/greedy"] = tmp / "greedy"
+    table = "file-000.parquet"
+
+    def left():
+        """The longest file kept, holes included; temporary files gone."""
+        assert not list(kept.rglob(".fetch-*")) and not list(kept.rglob("*.part")) and not list(kept.rglob("*.tmp-*"))
+        return max([f.stat().st_size for f in (kept / "lab--greedy").rglob("*") if f.is_file()], default=0)
+
+    for claim in [5 * 10**12, 100 * 10**9, 5 * 10**9]:
+        hub.claims = {table: claim}
+        said = call("open", "hf://lab/greedy", fails=True)
+        assert "GB" in said and left() < 1_000_000, (claim, said[-300:], left())
+        shutil.rmtree(kept / "lab--greedy")
+    hub.claims = {table: 3 * 10**9}  # (long for what it is, and not for a file: it opens)
+    assert call("open", "hf://lab/greedy")["EPISODES"] == "3"
+    shutil.rmtree(kept / "lab--greedy")
+    hub.claims = {}
+    size = (tmp / "greedy/meta/info.json").stat().st_size
+    hub.listing = [{"type": "file", "path": "meta/info.json", "size": size}] + [{"type": "file", "path": f"meta/episodes/{i:03d}.parquet", "size": 3 * 10**9} for i in range(40)]
+    said = call("open", "hf://lab/greedy", fails=True)
+    assert "120.0 GB" in said and left() < 1_000_000, (said[-300:], left())
+    shutil.rmtree(kept / "lab--greedy")
+    hub.listing = [{"type": "directory", "path": f"meta/d{i}", "size": 0} for i in range(400)] + [{"type": "file", "path": f"meta/{i}", "size": 1} for i in range(600)]
+    said = call("open", "hf://lab/greedy", fails=True)
+    assert "1000 files" in said, said[-300:]  # (the Hub's page counts folders too: there may be a next one)
+    hub.listing = None
+
+    # more bytes than were asked for, in chunks that say no length
+    hub.chunked = ("/meta/info.json", b"{" + b" " * 5000)
+    said = call("open", "hf://lab/greedy", fails=True)
+    record = kept / "lab--greedy" / SHA / "fetched.txt"
+    assert "more than was asked for" in said and "info.json" not in "".join(x for x in (record.read_text().splitlines(True) if record.exists() else []) if x.startswith("here")), said[-300:]
+    hub.chunked = ("/tree/", b"[" + b" " * (5 << 20) + b"]")
+    shutil.rmtree(kept / "lab--greedy")
+    said = call("open", "hf://lab/greedy", fails=True)
+    assert "more than was asked for" in said and not list(kept.rglob("lab--greedy/*/listed-*")), said[-300:]
+    hub.chunked = None
+    hub.once = ("/meta/info.json", 503)  # (once busy, then well: curl asks again)
+    assert call("open", "hf://lab/greedy")["EPISODES"] == "3"
+    call("greedy", hub.url, tmp / "store")
+    f = tmp / "greedy/meta/episodes/chunk-000/file-000.parquet"  # (a footer made to be slow: a row group a row)
+    row = pq.read_table(f).slice(0, 1).select(["episode_index", "length"])
+    with pq.ParquetWriter(f, row.schema) as w:
+        for _ in range(20_001):
+            w.write_table(row)
+    shutil.rmtree(kept / "lab--greedy")
+    t0 = time.monotonic()
+    said = call("open", "hf://lab/greedy", fails=True)
+    assert "20001 row groups" in said and time.monotonic() - t0 < 5, (said[-300:], time.monotonic() - t0)
+    print("greedy: ok (sizes, sums, folders in a listing, bodies without a length; nothing of them is kept)")
+
+
+def together(tmp, hub, call, kept, binary, env):
+    """Two windows on one dataset: one fetches at a time, the other finds what it brought; every byte noted as here is the Hub's."""
+    folder = kept / "lab--droid" / SHA
+    if (kept / "lab--droid").exists():
+        shutil.rmtree(kept / "lab--droid")
+    hub.reset()
+    call("open", "hf://lab/droid")
+    alone = len(hub.asked)
+    shutil.rmtree(kept / "lab--droid")
+    hub.reset()
+    both = [subprocess.Popen([binary, "open", "hf://lab/droid"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env) for _ in range(2)]
+    said = [p.communicate(timeout=60)[0] for p in both]
+    assert all(p.returncode == 0 for p in both) and all("EPISODES 95658" in s for s in said), said
+    assert len(hub.asked) < alone * 1.3 + 8, (len(hub.asked), alone)
+    n = 0
+    for w in (x.split(" ", 3) for x in (folder / "fetched.txt").read_text().splitlines()):
+        if w[0] == "here":
+            a, b = int(w[1]), int(w[2])
+            with open(folder / w[3], "rb") as x, open(hub.folders["lab/droid"] / w[3], "rb") as y:
+                x.seek(a), y.seek(a)
+                assert x.read(b - a) == y.read(b - a), w
+            n += b - a
+    # a window that is fetching: the other waits for it, and stops waiting when it's told to
+    shutil.rmtree(folder)
+    folder.mkdir()
+    with open(folder / ".lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        p = subprocess.Popen([binary, "open", "hf://lab/droid"], stdout=subprocess.PIPE, text=True, env=env)
+        time.sleep(1)
+        assert p.poll() is None and not (folder / "fetched.txt").exists(), "it wrote while another window was fetching"
+    assert "EPISODES 95658" in p.communicate(timeout=60)[0]
+    shutil.rmtree(kept / "lab--droid")
+    assert call("open", "hf://lab/small", MOJOUI_NO_FLOCK="1", XDG_CACHE_HOME=str(tmp / "nolocks"))["EPISODES"] == "3"  # (a disk without locks)
+    call("stale", hub.url, tmp / "stale")
+    print(f"together: ok (two at once: {len(said)} open, {n / 1e6:.1f} MB noted, each equal to the Hub's; one waits for the other)")
 
 
 def redirects(tmp, small, binary, env):
@@ -268,6 +363,7 @@ def bad(tmp, hub, call, kept):
     for name, info in {"up": {"video_path": up}, "root": {"video_path": "/etc/{video_key}.mp4"}, "web": {"video_path": "file:///etc/passwd"}, "web2": {"video_path": "videos/http://evil/{file_index}"},
                        "data-up": {"data_path": "data/../../{file_index}.parquet"}, "over": {"data_path": "meta/info.json"}, "record": {"data_path": "fetched.txt"},
                        "key": {"features": {"../../../x": {"dtype": "video", "shape": [1]}}}, "field": {"video_path": "videos/{evil}.mp4"},
+                       "no-features": {"features": {}, "data_path": "../../etc/passwd"}, "no-features2": {"features": {}, "data_path": "fetched.txt"}, "no-video": {"features": {}, "video_path": up},
                        "wide": {"data_path": "data/{file_index:0999999999d}.parquet"}}.items():
         refused(name, "isn't a path inside it", **info)
     refused("not-lerobot", "isn't a LeRobot dataset", build=tmp / "far")
@@ -281,7 +377,7 @@ def bad(tmp, hub, call, kept):
     hub.listing = [{"type": "file", "path": "meta/info.json", "size": 50}, {"type": "file", "path": "meta/episodes/a.parquet", "size": -4}]
     refused("negative", "has no size")
     hub.listing = [{"type": "file", "path": f"meta/{i}", "size": 1} for i in range(1000)]
-    refused("many", "1000 files or more")
+    refused("many", "1000 files")
     hub.listing = None
     junk = tmp / "junk"
     make_small(junk)

@@ -1,7 +1,7 @@
 # mojoui.hfdataset, mojoui.rangefetch, mojoui.lerobothub (robotics round 2, L2): a LeRobot dataset opened from a link with only what its
 # episodes table needs. Driven by tests/test_hfdataset.py, against a stand-in Hub that counts what it sends (or the real one).
 #   scripts/mxbuild.sh tests/test_hfdataset.mojo -o build/l2/test_hfdataset
-#   test_hfdataset links | spans | open LINK [OUT] | stop LINK BYTES | watch LINK EPISODE CAMERA | cut PART
+#   test_hfdataset links | spans | open LINK [OUT] | stop LINK BYTES | watch LINK EPISODE CAMERA | cut PART | greedy HUB FOLDER | stale HUB FOLDER
 from std.os.path import isfile
 from std.sys import argv
 from std.testing import assert_equal, assert_true
@@ -14,7 +14,8 @@ from mojoui.fleetjobs import fleet_job, watch_job, bag_argument_in
 from mojoui.hfdataset import dataset_link, hub_file, hub_home, is_hub_link
 from mojoui.lerobothub import clip_source, fetch_lerobot
 from mojoui.lerobotfleet import read_lerobot
-from mojoui.rangefetch import Span, joined, missing, inside, megabytes
+from mojoui.clock import now_ns
+from mojoui.rangefetch import RangeStore, Source, Span, joined, missing, inside, megabytes
 
 
 def refused(text: String, words: String) raises:
@@ -92,7 +93,59 @@ def spans() raises:
         assert_true(not inside(p), p)
     assert_true(inside("meta/episodes/chunk-000/file-000.parquet"))
     assert_equal(megabytes(8_449_000) + " " + megabytes(1_800_000_000_000), "8.4 MB 1800.0 GB")
+    # as many as a footer made to be slow can hold, last first: in order at once
+    var many = List[Span]()
+    for i in range(400_000, 0, -1):
+        many.append(Span(i * 100, i * 100 + 50))
+    var t0 = now_ns()
+    var all = joined(many)
+    var none = missing(all, all)
+    assert_true(len(all) == 400_000 and all[0].lo == 100 and len(none) == 0 and now_ns() - t0 < 2_000_000_000, "slow: " + String((now_ns() - t0) // 1_000_000) + " ms")
     print("spans: ok")
+
+
+def _lab(hub: String) -> Source:
+    return Source(hub + "/datasets/lab/small/resolve/0123456789abcdef0123456789abcdef01234567/", "", "the Hub")
+
+
+def greedy(hub: String, folder: String) raises:
+    """A fetch in more pieces than anybody needs is refused before a file is made or a server asked."""
+    var s = RangeStore(folder)
+    s.expect("a/b.bin", 3_000_000_000)
+    for i in range(10_000):
+        s.want("a/b.bin", i * 200_000, i * 200_000 + 10)
+    try:
+        s.fetch(_lab(hub))
+        raise Error("fetched")
+    except e:
+        assert_true("pieces" in String(e), String(e))
+    assert_true(not isfile(folder + "/a/b.bin") and s.requests == 0)
+
+
+def stale(hub: String, folder: String) raises:
+    """What another window brought, or somebody deleted, since this one looked."""
+    var file = String("videos/observation.images.top/chunk-000/file-000.mp4")
+    var mine = RangeStore(folder)
+    var theirs = RangeStore(folder)
+    theirs.expect(file, 50_000)
+    mine.expect(file, 50_000)
+    theirs.want(file, 0, 100)
+    theirs.fetch(_lab(hub))
+    mine.want(file, 0, 100)
+    mine.fetch(_lab(hub))
+    assert_equal(mine.requests, 0)  # (here already: the other window's)
+    assert_equal(len(mine.part(file, 0, 100)), 100)
+    assert_equal(libc.unlink(folder + "/" + file), 0)
+    var again = RangeStore(folder)
+    again.expect(file, 50_000)
+    again.want(file, 0, 10)
+    again.fetch(_lab(hub))
+    var last = RangeStore(folder)
+    try:
+        _ = last.part(file, 50, 100)
+        assert_true(False, "a hole read as the file's bytes")
+    except e:
+        assert_true("aren't here yet" in String(e), String(e))
 
 
 def open_link(link: String, dest: String) raises:
@@ -154,5 +207,9 @@ def main() raises:
     elif mode == "cut":
         var c = begin_cut(String(a[2]))
         print("CLIP", c.finish())
+    elif mode == "greedy":
+        greedy(String(a[2]), String(a[3]))
+    elif mode == "stale":
+        stale(String(a[2]), String(a[3]))
     else:
         watch(String(a[2]), Int(String(a[3])), String(a[4]))

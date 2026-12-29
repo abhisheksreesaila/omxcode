@@ -405,6 +405,7 @@ video at `~/data/robot-scout/droid720*`.
   - [x] values equal to pyarrow's on the local copy; stop and resume, token, bad links, templates, sizes and servers (`tests/test_hfdataset.py`, a fake hub).
   - [x] episodes 18124 and 4185 play from the Hub with their gripper, 1.5 to 2.4 s; refused away, GTK and web (`tests/test_hfdataset_app.py fake`, `web`).
   - [x] L1's second review round on this branch (D-12131 to D-12136): tiny ranges, playlists called .mp4, a team's server, a NULL task, links out of the dataset, redirects to other hosts; each seen failing first (`tests/test_lerobot_hostile.py`, `test_lerobot_away.py`, `test_hfdataset.py`).
+  - [x] L2's own review, round 1 (D-12137 to D-12141): lengths and sums before a file is made, curl's exit code, no file patterns, row groups, two windows, paths without features, full pages of a listing; each seen failing first (`tests/test_hfdataset.py`).
   - Changed from the plan: the files go in omxplorer's own cache, not the Hugging Face one (D-12120); no question reads frames yet, so nothing but a picked episode fetches data files.
 
 ### Z1 · "Open in omxplorer" links and a fresh download (`scripts/package.sh`, the Linux install, `hosts/linux_main.mojo`)

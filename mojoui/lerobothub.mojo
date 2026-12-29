@@ -56,11 +56,15 @@ def check_paths(info: Json) raises:
         var bad = "://" in template
         if v2:
             template = _v3_names(template)
+        var names: List[String] = ["camera"]  # (a dataset without a camera, or a feature, says where its files are all the same)
         for f in _features(info):
-            if bad or (key == "video_path" and f.dtype != "video"):
-                continue
+            if f.dtype == "video":
+                names.append(f.name)
+        for name in names:
+            if bad:
+                break
             try:
-                var made = _in_dataset(template, f.name, 0, 0)  # (a number a million digits wide is refused before it's written)
+                var made = _in_dataset(template, name, 0, 0)  # (a number a million digits wide is refused before it's written)
                 bad = "/" not in made or made.startswith("/") or made.startswith("meta/") or made.byte_length() > 1000
             except:
                 bad = True
@@ -95,7 +99,7 @@ def fetch_lerobot(link: String, ctl: JobCtl = JobCtl()) raises -> Fetched:
     var info = Json.parse(open(d.folder + "/" + INFO, "r").read())
     check_paths(info)
     for f in tables:
-        d.want_columns(f, episode_columns(info, parquet_columns(d.folder + "/" + f)))
+        d.want_columns(f, episode_columns(info, parquet_columns(d.folder + "/" + f)), ctl)
     d.fetch(ctl)
     return Fetched(d.folder, d.repo, d.store.bytes, d.store.requests, Float64(now_ns() - t0) / 1e6)
 
@@ -114,7 +118,7 @@ def fetch_gripper(data_file: String, ctl: JobCtl = JobCtl()) raises:
     ref name = at.value().name
     d.find(name, ctl)
     d.footers([name], ctl)
-    d.want_columns(name, want)
+    d.want_columns(name, want, ctl)
     d.fetch(ctl)
 
 
