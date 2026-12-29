@@ -22,6 +22,11 @@ import time
 import urllib.parse
 import urllib.request
 
+# What a video may be read as, and nothing it names is opened (mojoui.mediaspan.FILE_FORMATS, the same words: tests/test_lerobot_hostile.py)
+READS_AS = ["-protocol_whitelist", "file", "-format_whitelist",
+            "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,ogg,flv,asf,mxf,mpeg,mpegts,mpegvideo,h264,hevc,mjpeg,gif,apng,image2,png_pipe,jpeg_pipe,webp_pipe,webp_anim,"
+            "gif_pipe,bmp_pipe,tiff_pipe,jpegxl_pipe,jpegxl_anim,qoi_pipe"]
+
 HUB = os.environ.get("MOJOUI_HF_BASE", "https://huggingface.co")
 LIMIT_BYTES = 2_000_000_000  # (goal 68: models over 2 GB are out of bounds)
 JOBS = {}  # key → {"state": running|done|failed|cancelled, "done", "total", "error", "result"}
@@ -496,7 +501,7 @@ def run_video(folder, path, every, queries="", threshold=0.5):
     import numpy as np
     from PIL import Image
 
-    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", *READS_AS, "-select_streams", "v:0", "-count_packets", "-show_entries",
                                        "stream=width,height,r_frame_rate,nb_read_packets", "-of", "json", path],
                                       capture_output=True, text=True, check=True).stdout)["streams"][0]
     w, h, n = int(probe["width"]), int(probe["height"]), int(probe["nb_read_packets"])
@@ -507,7 +512,7 @@ def run_video(folder, path, every, queries="", threshold=0.5):
     def run(j):
         j["total"] = n
         rows = []
-        p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+        p = subprocess.Popen(["ffmpeg", "-v", "error", *READS_AS, "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
         try:
             for f in range(n):
                 raw = p.stdout.read(w * h * 3)

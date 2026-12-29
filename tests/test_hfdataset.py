@@ -184,7 +184,8 @@ def run(tmp, hub, data, binary, small):
 
 
 def redirects(tmp, small, binary, env):
-    """ffmpeg over https follows a redirect to https (as the Hub's), never one to plain http; a certificate nobody trusts ends it."""
+    """A clip over https follows a redirect on the same server (the Hub's own storage: test_hfdataset.mojo's leads), never one to
+    plain http, to another host, or on and on, whether the server says so at once or only to ffmpeg; a certificate nobody trusts ends it."""
     video = (small / "videos/observation.images.top/chunk-000/file-000.mp4").read_bytes()
     asked = []
 
@@ -192,11 +193,23 @@ def redirects(tmp, small, binary, env):
         def log_message(self, *_):
             pass
 
+        def do_HEAD(self):
+            self.answer(True)
+
         def do_GET(self):
-            asked.append((self.server.kind, self.path))
+            self.answer(False)
+
+        def answer(self, head):
+            asked.append((self.server.kind, self.headers["Host"].split(":")[0], self.path))
+            if self.path == "/late.mp4" and head:  # (it shows where it leads only to the one who fetches)
+                self.send_response(200)
+                self.send_header("Content-Length", "9")
+                return self.end_headers()
             if self.path != "/v.mp4":
+                other = f"https://127.0.0.1:{tls.server_port}/v.mp4"
                 self.send_response(302)
-                self.send_header("Location", {"/https": f"https://localhost:{tls.server_port}/v.mp4", "/http": f"http://localhost:{plain.server_port}/v.mp4"}[self.path.removesuffix(".mp4")])
+                self.send_header("Location", {"/https": f"https://localhost:{tls.server_port}/v.mp4", "/http": f"http://localhost:{plain.server_port}/v.mp4", "/twice": "/https.mp4", "/round": "/round.mp4",
+                                              "/other": other, "/late": other, "/user": f"https://localhost:{tls.server_port}@127.0.0.1:{tls.server_port}/v.mp4"}[self.path.removesuffix(".mp4")])
                 self.send_header("Content-Length", "0")
                 return self.end_headers()
             a = int(self.headers["Range"].removeprefix("bytes=").split("-")[0]) if "Range" in self.headers else 0
@@ -204,9 +217,10 @@ def redirects(tmp, small, binary, env):
             self.send_header("Content-Range", f"bytes {a}-{len(video) - 1}/{len(video)}")
             self.send_header("Content-Length", str(len(video) - a))
             self.end_headers()
-            self.wfile.write(video[a:])
+            if not head:
+                self.wfile.write(video[a:])
 
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", tmp / "key.pem", "-out", tmp / "cert.pem"],
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", tmp / "key.pem", "-out", tmp / "cert.pem"],
                    check=True, capture_output=True)
     tls, plain = (http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) for _ in range(2))
     tls.kind, plain.kind = "https", "http"
@@ -224,15 +238,19 @@ def redirects(tmp, small, binary, env):
 
     trust = {"SSL_CERT_FILE": str(tmp / "cert.pem")}
     ok, said = cut("https", **trust)
-    assert ok and ("https", "/v.mp4") in asked, (said, asked)
-    ok, said = cut("http", **trust)
-    assert not ok and asked and all(kind == "https" for kind, _ in asked), (said, asked)
+    assert ok and ("https", "localhost", "/v.mp4") in asked, (said, asked)
+    ok, said = cut("twice", **trust)
+    assert ok, (said, asked)
+    for bad in ["http", "other", "late", "user", "round"]:
+        ok, said = cut(bad, **trust)
+        assert not ok and asked and all(a[:2] == ("https", "localhost") and a[2] != "/v.mp4" for a in asked), (bad, said, asked)
+        assert bad != "other" or "isn't its own" in said, said
     ok, said = cut("v")
     assert not ok and not asked, (said, asked)
     for s in (tls, plain):
         s.shutdown()
         s.server_close()
-    print("redirects: ok (https to https plays; https to http isn't followed; a certificate nobody trusts isn't either)")
+    print("redirects: ok (on the same server plays; to plain http, to another host, or on and on isn't followed; a certificate nobody trusts isn't either)")
 
 
 def bad(tmp, hub, call, kept):

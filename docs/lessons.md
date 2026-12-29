@@ -178,3 +178,7 @@ One line per rule that prevents a mistake that happened.
 - curl's options (-L, --fail, --proto, a header) belong to one transfer: in a `-K` file with `next` between transfers each block repeats them, or only the last one obeys and a redirect's body is saved as the file (L2, 2026-12-28).
 - A new file format on disk is flushed once a round, not once a piece: the first live run on the USB disk is what shows it (L2, 2026-12-28).
 - A test program that clears a cache is run with XDG_CACHE_HOME of its own, by hand too: `test_episodewatch bound` empties the clips folder it finds (L2, 2026-12-28).
+- Every program that opens a file (ffmpeg, ffprobe, in Python too) is told which formats it may read, whole files as well as parts: `grep '"ff' mojoui` when one is found without (L1's review, round 2, 2026-12-28).
+- A guard on a number read from a file has both ends, and a loop that multiplies towards a bound is given a number that reaches it: test with 1e-307 and 5e-324, not only inf (L1's review, round 2, 2026-12-28).
+- A stand-in server answers as the real one does (HEAD, redirects to another host), or the code is tested against a server nobody has (L2, 2026-12-28).
+- What a view was last painted at isn't changed to plan a scroll: put it back, or the click that comes before the next paint misses (`keep_row_seen`; tests/test_lerobot_away.py found it, 2026-12-28).

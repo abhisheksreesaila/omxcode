@@ -267,7 +267,7 @@ struct WatchJob(JobBody):
         out.clip = kept_clip(self.part) if self.part != "" else String("")
         if self.part != "" and out.clip == "":
             try:
-                var cut = begin_cut(self.part)
+                var cut = begin_cut(self.part, ctl)
                 self._frames(out, ctl)
                 out.clip = cut.finish(ctl)
             except e:

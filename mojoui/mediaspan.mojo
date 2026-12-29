@@ -11,6 +11,20 @@ comptime LAST_S = 1e9  # a time past this is no video's
 # What a part may be read as (ffmpeg's -format_whitelist): containers that hold their own pictures. A playlist (HLS, ffconcat)
 # named .mp4 would make ffmpeg open the other files and addresses it lists.
 comptime PART_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+# … and a whole file: those, the older containers a person may have, and pictures. Never a list of other files (concat, hls, dash,
+# imf), a picture that may name others (svg), or a script (avisynth): what a file is called says nothing of what is in it.
+comptime FILE_FORMATS = PART_FORMATS + (",avi,ogg,flv,asf,mxf,mpeg,mpegts,mpegvideo,h264,hevc,mjpeg,gif,apng,image2,png_pipe,jpeg_pipe,webp_pipe,webp_anim,"
+                                        "gif_pipe,bmp_pipe,tiff_pipe,jpegxl_pipe,jpegxl_anim,qoi_pipe")
+
+
+def reads_as(span: MediaSpan) -> String:
+    """ffmpeg's (and ffprobe's) words for a file on this machine, before its -i: what it may be, and nothing beyond itself is opened. A
+    still named "a%03d.jpg" or "b*.png" is that one file, not a pattern for others."""
+    var pattern = span.file.find("%") >= 0 or span.file.find("*") >= 0 or span.file.find("?") >= 0 or span.file.find("[") >= 0 or span.file.find("{") >= 0
+    var still = False
+    for ext in [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif", ".tif", ".tiff"]:
+        still = still or span.file.lower().endswith(ext)
+    return "-protocol_whitelist file -format_whitelist " + (FILE_FORMATS if span.whole() else PART_FORMATS) + " " + ("-f image2 -pattern_type none " if still and pattern else "")
 
 
 @fieldwise_init

@@ -8,7 +8,7 @@ from std.testing import assert_equal, assert_true
 from omxcore import JOB_RUNNING, JOB_CANCELLED
 from mojoui import libc
 from mojoui.charts import fixed
-from mojoui.clipcut import begin_cut, can_cut
+from mojoui.clipcut import begin_cut, can_cut, may_lead
 from mojoui.shared import environment
 from mojoui.fleetjobs import fleet_job, watch_job, bag_argument_in
 from mojoui.hfdataset import dataset_link, hub_file, hub_home, is_hub_link
@@ -62,7 +62,21 @@ def links() raises:
         assert_true(not can_cut("http://huggingface.co/datasets/a/b/resolve/" + sha + "/v/a.mp4#t=1,2") and not can_cut("http://127.0.0.1/a.mp4#t=1,2"))
     assert_equal(bag_argument_in(["omxplorer", "hf://a/b"]), "hf://a/b")
     assert_equal(bag_argument_in(["web.py", "hf://a/b"]), "")
+    leads()
     print("links: ok")
+
+
+def leads() raises:
+    """Where an address may send a clip's ffmpeg: its own server; from the Hub, the Hub's others."""
+    var hub = String("https://huggingface.co/datasets/a/b/resolve/x/v.mp4")
+    for to in ["https://huggingface.co/api/resolve-cache/v", "https://HuggingFace.co/v", "https://us.aws.cdn.hf.co/xet-bridge-us/x?X=1&y=2", "https://cdn-lfs.huggingface.co/x", "https://cas-bridge.xethub.hf.co/x"]:
+        assert_true(may_lead(hub, to), to)
+    for to in ["http://huggingface.co/v", "http://us.aws.cdn.hf.co/x", "https://evil.com/v", "https://evilhf.co/v", "https://hf.co.evil.com/v", "https://evil.com/.hf.co", "https://evil.com?.hf.co", "https://evil.com#.hf.co",
+               "https://evil.com\\.hf.co/v", "https://x.hf.co@evil.com/v", "https://evil.com:443@x.hf.co/v", "https://x.hf.co:8443/v", "https://huggingface.co:8443/v", "https://127.0.0.1/v", "https://[::1]/v",
+               "https://169.254.169.254/latest", "https:///v", "https://.hf.co/v", "file:///etc/passwd", "/v", ""]:
+        assert_true(not may_lead(hub, to), to)
+    assert_true(may_lead("https://x.org/a.mp4", "https://x.org/b.mp4") and not may_lead("https://x.org/a.mp4", "https://cdn.hf.co/b.mp4") and not may_lead("https://x.org/a.mp4", "https://x.org:444/b.mp4"))
+    assert_true(not may_lead("https://huggingface.co.evil.com/a.mp4", "https://cdn.hf.co/b.mp4"))
 
 
 def spans() raises:

@@ -24,7 +24,8 @@ class _Hub(http.server.BaseHTTPRequestHandler):
             self.send_header(k.replace("_", "-"), v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def json(self, what):
         self.answer(200, json.dumps(what).encode(), Content_Type="application/json")
@@ -35,6 +36,8 @@ class _Hub(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.route(None)
+
+    do_HEAD = do_GET  # (the same answer without its body)
 
     def route(self, paths):
         hub = self.server.hub
@@ -77,6 +80,8 @@ class _Hub(http.server.BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(b - a + 1))
         self.end_headers()
+        if self.command == "HEAD":
+            return
         with open(f, "rb") as h:
             h.seek(a)
             left = b - a + 1

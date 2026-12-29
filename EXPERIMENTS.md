@@ -4,6 +4,19 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-28: L1's review fixes joined with the link, and its second round (branch omx-l2-hflink; merge 7592449b of omx-l1-lerobot 08492509)
+- **Setup.** Neon's second review of L1, fixed where L1 and L2 meet. Every fix has a check that was seen failing on the code before it (`tests/test_lerobot_hostile.py`, `tests/test_lerobot_away.py`, `tests/test_hfdataset.py`, `tests/test_public_rules.mojo`, `tests/test_web_public.py`'s upload check). Linux x86-64, CPU only, headless.
+- **Broke, and fixed.**
+  - A gripper that moved 1e-307 in a whole dataset put the reader in a loop without an end (100 % CPU). Both ends of the range are checked now, and of the frame rate (D-12135).
+  - A whole file called .mp4 that is an ffconcat or HLS list played the file it lists, on the public copy too. ffmpeg and ffprobe are told what a file may be, in the app, in the upload's check, in a pack's PDF and in a plugin's model (D-12132). mp4, mov, m4v, mkv, webm, avi, png, jpg, bmp, webp and gif open as before.
+  - ffmpeg followed a redirect to any https host. An address is looked up first, one redirect at a time: the same server, or from huggingface.co to its own hosts; ffmpeg follows none (D-12131).
+  - On a team's server without a list of its own, a cell could name a video anywhere on that machine (D-12134). One NULL task cost every episode of its file its task (D-12136). A `meta/episodes` that is a link out of the dataset was walked.
+  - The merge's own: after a clip grew the Sidecar, the next click missed the table until it was painted again. L1's test found it on the merge.
+  - A test of a cancelled pick failed now and then: it timed the first flush of a brand-new cache folder (`fsync` on a busy USB disk, up to 1.9 s, once in a machine's life), not the cancel. The folder is there before the clock starts.
+- **Worked (measured).** A clip from the real Hub with its address looked up first and redirects off: episode 18124 in 1.5 s (1.7 s in the app), 4185 in 1.6 s, again 4 to 12 ms. DROID's list from an empty cache as before: 95,658 rows, 11.5 MB in 53 requests, first rows 3.4 s on the USB disk. Every check of L1 and L2 passes on the merged branch: hostile datasets, v2.1, the fake Hub, away in four modes, the robot apps and their web copies, robot search away in six modes, the fleet, the video checks on goal 39's footage.
+- **Means.** A dataset or a link from a stranger reads its own files and its own server, and nothing else.
+- **Not done.** An ffmpeg without `-max_redirects` may still follow a redirect that the last server gives only to it (https only). Mac not run. The whole of `scripts/check` not run on this branch.
+
 ## 2026-12-28: A LeRobot dataset opens from a link (robotics round 2, L2; branch omx-l2-hflink, on L1 at 2034e9bb)
 - **Setup.** `omxplorer hf://lerobot/droid_1.0.1`, or its https://huggingface.co address (command line, `OMX_OPEN`). Linux x86-64, CPU only, headless, the real Hub from a home connection. New: `mojoui/rangefetch.mojo` (parts of remote files by range, with the system's curl), `mojoui/hfdataset.mojo` (a link, its commit, the footers and columns of its Parquet files), `mojoui/lerobothub.mojo` (what an episode table needs; a picked episode's gripper and clip address).
 - **Worked (measured).**

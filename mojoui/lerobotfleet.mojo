@@ -190,6 +190,8 @@ comptime EPISODES_MOST = 512 << 20  # of a v2 dataset's episodes.jsonl (DROID's 
 comptime STATS_MOST = 1 << 30  # … and of its episodes_stats.jsonl
 comptime NUMBER_MOST = 1 << 31  # a chunk's or a file's number is under this
 comptime WIDTH_MOST = 12  # a path template writes a number at most this wide
+comptime FPS_LEAST = 0.1  # frames a second a robot's recording has
+comptime FPS_MOST = 10_000.0
 comptime TEMPLATE_MOST = 512  # bytes of a path template, and of a camera's name
 
 
@@ -199,6 +201,8 @@ def _is_own(root: String, path: String) -> Bool:
     if libc.file_mode(path) & 0o170000 != 0o100000:
         return False
     var real = libc.realpath(path)
+    if root == "" or real == "":  # (nothing there, or gone since: nobody's)
+        return False
     if real.startswith(root + "/"):
         return True
     var cut = root.rfind("/snapshots/")
@@ -254,7 +258,10 @@ def lerobot_out(folder: String) -> String:
 
 
 def _parquets(root: String, dir: String, mut out: List[String], depth: Int = 0):
-    """The dataset's own Parquet files under dir by name (chunk-000/file-000.parquet); a folder that is a link isn't followed."""
+    """The dataset's own Parquet files under dir by name (chunk-000/file-000.parquet). A folder that is a link isn't followed, and
+    `dir` itself is walked only where it lies in the dataset."""
+    if root == "" or not libc.realpath(dir).startswith(root + "/"):
+        return
     var names = List[String]()
     try:
         for n in listdir(dir):
@@ -349,8 +356,9 @@ struct _Part(Movable):
 
 
 def _some_words(path: String, name: String) raises -> Table:
-    """A column of lists of one string a row as TEXT, a row whose list is empty as NULL. omxcore's own read_parquet refuses the whole
-    column for one such row; its page reader takes an empty list for a NULL one when the level that tells them apart is one higher."""
+    """A column of lists of one string a row as TEXT, a row whose list is empty, or holds a NULL, as NULL. omxcore's own read_parquet
+    refuses the whole column for one such row; its page reader takes any row that comes to less than a string for a NULL one when the
+    level that tells them apart is above every level there is. (A raise on the way lets go of the file too: _Mapped's destructor.)"""
     var file = _open_file(path)
     var n = _file_size(file, path)
     if n < 12:
@@ -368,7 +376,7 @@ def _some_words(path: String, name: String) raises -> Table:
     if len(plan.nested) != 1 or plan.nested[0].vtype != LV_TEXT:
         raise Error(name + " isn't a list of strings")
     var column = plan.nested[0].copy()
-    column.def_at_rep += 1
+    column.def_at_rep = column.max_def + 1
     var state = _VecState()
     var t = Table.empty()
     _ = t.add_column(name, MX_TEXT)
@@ -659,8 +667,8 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         raise Error(root + " is a LeRobot " + version + " dataset: v2 and v3 open here")
     out.version = version
     out.fps = j.real(j.get(0, "fps"))
-    if not (0.0 < out.fps < 1e6):
-        raise Error(root + "/meta/info.json has no frame rate (fps)")
+    if not (FPS_LEAST <= out.fps <= FPS_MOST):  # (seconds are frames over this: they stay numbers)
+        raise Error(root + "/meta/info.json has no frame rate (fps) from 0.1 to 10,000")
     out.robot = j.text(j.get(0, "robot_type"))
     var data_path = j.text(j.get(0, "data_path"), "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet")
     var video_path = j.text(j.get(0, "video_path"))
@@ -879,7 +887,7 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         if lost[i] > 0:
             out.skipped.append(SkippedFeature(cams[i].key if i < len(cams) else String("data_file"), "meta/episodes", grouped(lost[i]) + (" episode doesn't" if lost[i] == 1 else " episodes don't")
                                               + " say which file, or which part of it, in numbers a file can have"))
-    if 0.0 < high - low < 1e15:
+    if 1e-12 < high - low < 1e15:  # (less isn't a gripper that moved: no rule, and no episode is called still for it)
         out.tiny = _three_digits((high - low) * TINY)
     out.episodes = t^.share()
 
@@ -908,7 +916,10 @@ def _free_name(t: Table, name: String) -> String:
 
 
 def _three_digits(v: Float64) -> Float64:
-    """v rounded to three digits (0.1, 8.53): a rule a person can read."""
+    """v rounded to three digits (0.1, 8.53): a rule a person can read. A number past what a power of ten can bring to three digits
+    (or none at all) stays as it is."""
+    if not (1e-300 < v < 1e300):
+        return v
     var p = 1.0
     while v * p < 100.0:
         p *= 10.0

@@ -2,7 +2,7 @@
 # (mojoui.lerobotfleet.episode_series), and the keep / drop list with LeRobot's own command (mojoui.episodelist). Driven, and its numbers
 # checked, by tests/test_episodewatch.py (ffprobe, pyarrow, a web server that counts what it sends, LeRobot itself).
 #   scripts/mxbuild.sh tests/test_episodewatch.mojo -o build/l1/test_episodewatch
-#   test_episodewatch watch PART DATA_FILE EPISODE | cancel PART | list SHEET.csv FOLDER ROOT | bound
+#   test_episodewatch watch PART DATA_FILE EPISODE | cancel PART | list SHEET.csv FOLDER ROOT | bound | open FILE
 from std.ffi import external_call
 from std.os import listdir, makedirs
 from std.sys import argv
@@ -16,8 +16,9 @@ from mojoui.csvio import read_table
 from mojoui.episodelist import EpisodeColumns, dataset_folder, delete_command, delete_config, list_job
 from mojoui.hfdataset import hub_home
 from mojoui.fleetjobs import watch_job
-from mojoui.files import file_exists, file_size, keep_under
+from mojoui.files import file_exists, file_size, keep_under, private_dir
 from mojoui.sheet import Sheet
+from mojoui.video import VideoSource
 
 
 def watch(part: String, data_file: String, episode: Int) raises:
@@ -44,6 +45,7 @@ def watch(part: String, data_file: String, episode: Int) raises:
 
 def cancel(part: String) raises:
     """A row passed by: its cut stops, and leaves nothing behind."""
+    assert_true(private_dir(clips_dir()))  # (the first time ever, the new folder waits for the disk itself: seconds on a busy USB disk)
     var job = watch_job(part, "", 0)
     _ = libc.poll(0, 0, 30)
     var t0 = now_ns()
@@ -119,7 +121,7 @@ def capped(video: String) raises:
         f.write("x" * 2000)
     var said = String()
     try:
-        var c = begin_cut(video, 100_000)
+        var c = begin_cut(video, most=100_000)
         _ = c.finish()
     except e:
         said = String(e)
@@ -133,6 +135,17 @@ def capped(video: String) raises:
     print("capped: ok")
 
 
+def open_whole(path: String) raises:
+    """A file as a player opens it, its first picture decoded."""
+    try:
+        var v = VideoSource(path)
+        var first = v.next()
+        assert_equal(len(first), v.width * v.height)
+        print("OPENED", v.width, v.height, v.frames)
+    except e:
+        print("NOT OPENED", e)
+
+
 def main() raises:
     var a = argv()
     var mode = String(a[1])
@@ -144,5 +157,7 @@ def main() raises:
         listing(String(a[2]), String(a[3]), String(a[4]))
     elif mode == "capped":
         capped(String(a[2]))
+    elif mode == "open":
+        open_whole(String(a[2]))
     else:
         bound()

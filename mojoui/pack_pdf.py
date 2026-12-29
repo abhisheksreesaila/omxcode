@@ -18,6 +18,11 @@ import os
 import subprocess
 import sys
 
+# What a video may be read as, and nothing it names is opened (mojoui.mediaspan.FILE_FORMATS, the same words: tests/test_lerobot_hostile.py)
+READS_AS = ["-protocol_whitelist", "file", "-format_whitelist",
+            "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,ogg,flv,asf,mxf,mpeg,mpegts,mpegvideo,h264,hevc,mjpeg,gif,apng,image2,png_pipe,jpeg_pipe,webp_pipe,webp_anim,"
+            "gif_pipe,bmp_pipe,tiff_pipe,jpegxl_pipe,jpegxl_anim,qoi_pipe"]
+
 
 def png_data(img):
     buf = io.BytesIO()
@@ -60,7 +65,7 @@ def video_frame(block, colour):
     from PIL import Image
 
     t = max(float(block.get("t", 0)), 0.0)
-    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", block["path"], "-frames:v", "1", "-f", "image2pipe",
+    r = subprocess.run(["ffmpeg", "-v", "error", *READS_AS, "-ss", f"{t:.3f}", "-i", block["path"], "-frames:v", "1", "-f", "image2pipe",
                         "-vcodec", "png", "-"], capture_output=True)
     if r.returncode or not r.stdout:
         raise RuntimeError(f"ffmpeg couldn't take the frame at {t:.3f} s of {block['path']}: {r.stderr.decode()[-300:]}")

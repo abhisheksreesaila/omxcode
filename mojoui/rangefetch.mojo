@@ -93,7 +93,7 @@ def missing(wanted: List[Span], here: List[Span]) -> List[Span]:
     return out^
 
 
-def _quoted(s: String) raises -> String:
+def curl_quoted(s: String) raises -> String:
     """A value in curl's config file."""
     for b in s.as_bytes():
         if b < 32 or b == 127:
@@ -423,16 +423,16 @@ def _transfer(source: Source, address: String, index: Int, temp: String, most: I
     """One transfer of curl's config. Every option is said again for each: curl forgets them at `next`, the ones that keep it on https too."""
     var schemes = "=https" if source.base.startswith("https://") else "=http,https"
     var c = String("next\n") if after else String("")
-    c += "url = " + _quoted(address) + "\nlocation\nfail\nmax-redirs = 5\nproto = \"" + schemes + "\"\nproto-redir = \"" + schemes + "\"\n"
+    c += "url = " + curl_quoted(address) + "\nlocation\nfail\nmax-redirs = 5\nproto = \"" + schemes + "\"\nproto-redir = \"" + schemes + "\"\n"
     c += "connect-timeout = 10\nspeed-limit = 1\nspeed-time = 20\nmax-time = 900\nretry = 2\nretry-max-time = 30\n"
-    c += "max-filesize = " + String(most) + "\noutput = " + _quoted(temp + "/" + String(index)) + "\n"
+    c += "max-filesize = " + String(most) + "\noutput = " + curl_quoted(temp + "/" + String(index)) + "\n"
     c += "write-out = \"%{stderr}ENDED " + String(index) + " %{response_code} %{size_download}\\n\"\n"
     if span != "":
         c += "range = \"" + span + "\"\n"
     if form != "":
-        c += "data-raw = " + _quoted(form) + "\n"
+        c += "data-raw = " + curl_quoted(form) + "\n"
     if source.token != "":
-        c += "header = " + _quoted("Authorization: Bearer " + source.token) + "\n"
+        c += "header = " + curl_quoted("Authorization: Bearer " + source.token) + "\n"
     return c
 
 

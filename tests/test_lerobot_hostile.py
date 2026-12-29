@@ -3,9 +3,12 @@ and pipes in its meta/ and its videos. Nothing hangs, nothing outside the datase
 
     pixi run python -I tests/test_lerobot_hostile.py [FLEET BINARY] [WATCH BINARY] [case …]
     (tests/test_lerobotfleet.mojo and tests/test_episodewatch.mojo built; every case runs, those that fail are listed)"""
+import ctypes
 import http.server
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -159,6 +162,65 @@ def case_v21_numbers(tmp):
     assert t["gripper_range"] == [0.5, None, 0.75, None] and t["success"] == [True, None, False, None], t
 
 
+def case_tiny_range(tmp):
+    """A gripper that moved less than any number can be rounded by: no "hardly moved" rule, and no loop without an end (round 2)."""
+    for i, most in enumerate([1e-307, 5e-324, 1e-14]):
+        t, _ = read(v21(tmp / f"a{i}", [{GRIP: {"min": [0.0], "max": [most]}, "next.success": {"mean": [1.0]}}] * 2))
+        assert t["gripper_range"] == [most] * 2, t
+        t, said = read(v3(tmp / f"b{i}", **{f"stats/{GRIP}/min": pa.array([0.0] * 4), f"stats/{GRIP}/max": pa.array([most] * 4), "stats/next.success/mean": pa.array([1.0] * 4)}))
+        assert len(t["episode"]) == 4 and "ANSWER never_closed 0 rows" in said, said
+
+
+def case_frame_rate(tmp):
+    for i, fps in enumerate([1e-300, 0.01, 0, -30, 20_000, 1e308]):
+        _, said = read(v3(tmp / f"a{i}", {"fps": fps}), ok=False)
+        assert "frame rate" in said, said
+    for i, fps in enumerate([0.5, 29.97, 1000]):
+        t, _ = read(v3(tmp / f"b{i}", {"fps": fps}))
+        assert abs(t["seconds"][0] - 10 / fps) < 1e-9, t["seconds"]
+
+
+def case_task_that_is_null(tmp):
+    """A list whose one task is NULL costs its own row, not the file's."""
+    t, _ = read(v3(tmp / "a", tasks=pa.array([["Put"], [None], [], ["Pick"]], pa.list_(pa.string()))))
+    assert t["task"] == ["Put", None, None, "Pick"], t["task"]
+    t, _ = read(v3(tmp / "b", tasks=pa.array([[None], None, ["Open"], [None]], pa.list_(pa.string())), task=["x", "y", "z", None]))
+    assert t["task"] == ["x", "y", "Open", None], t["task"]
+
+
+def opened(folder):
+    """Whether anyone listed `folder` since this was called (inotify): a function to ask."""
+    c = ctypes.CDLL(None, use_errno=True)
+    fd = c.inotify_init1(os.O_NONBLOCK)
+    assert fd >= 0 and c.inotify_add_watch(fd, os.fsencode(folder), 0x20) >= 0  # IN_OPEN
+
+    def ask():
+        try:
+            return bool(os.read(fd, 4096))
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    return ask
+
+
+def case_linked_folder(tmp):
+    """meta/episodes (or a chunk's folder in it) that is a link out of the dataset isn't walked."""
+    other = v3(tmp / "other")
+    for name in ["meta/episodes", "meta/episodes/chunk-000"]:
+        d = v3(tmp / name.replace("/", "-"))
+        (d / name).rename(d / "gone")
+        (d / name).symlink_to(other / name)
+        listed = opened(other / name)
+        read(d, ok=False)
+        assert not listed(), name + ": the folder outside was listed"
+    d = v3(tmp / "within")  # (a link that stays inside is the dataset's own business)
+    (d / "meta/episodes").rename(d / "kept")
+    (d / "meta/episodes").symlink_to(d / "kept")
+    assert len(read(d)[0]["episode"]) == 4
+
+
 # ------------------------------------------------------------------------------------------------------------------- videos
 
 
@@ -166,6 +228,12 @@ def watch(tmp, part):
     p = subprocess.run([WATCH, "watch", part, "", "0"], capture_output=True, text=True, env={**os.environ, "XDG_CACHE_HOME": str(tmp / "cache"), "MOJOUI_HF_BASE": part[: part.find("/", 8)] if part.startswith("http:") else ""}, timeout=60)  # (plain http: a test's own server only)
     line = next((x for x in p.stdout.splitlines() if x.startswith("CLIP ")), p.stdout + p.stderr)
     return line, list((tmp / "cache/omxplorer/clips").glob("*"))
+
+
+def opens(path):
+    """What a player makes of a file: "OPENED width height frames", its first picture decoded."""
+    p = subprocess.run([WATCH, "open", path], capture_output=True, text=True, timeout=30)
+    return next((x for x in p.stdout.splitlines() if "OPENED" in x), p.stdout + p.stderr)
 
 
 def film(path, *how):
@@ -200,6 +268,48 @@ def case_playlists(tmp):
     assert "/evil.mp4" in asked, line
 
 
+def case_whole_file_playlists(tmp):
+    """A whole file (LeRobot v2's, or one a visitor uploads) is a video or a picture of its own, never a list of others, whatever its name."""
+    film(tmp / "secret.mp4", "-c:v", "libx264")
+    film(tmp / "secret.ts", "-f", "mpegts")
+    lists = {"concat": "ffconcat version 1.0\nfile secret.mp4\n", "hls": "#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:2,\nsecret.ts\n#EXT-X-ENDLIST\n"}
+    for name, text in lists.items():
+        for ext in ["mp4", "webm", "avi", "png", "jpg"]:
+            (tmp / f"{name}.{ext}").write_text(text)
+            said = opens(tmp / f"{name}.{ext}")
+            assert said.startswith("NOT OPENED"), (name, ext, said)
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", tmp / "secret.mp4", "-frames:v", "3", tmp / "shot%03d.jpg"], check=True)
+    (tmp / "shot%03d.jpg").write_bytes(b"not a picture")  # (a name that is a pattern: the files it would match aren't read for it)
+    assert opens(tmp / "shot%03d.jpg").startswith("NOT OPENED")
+
+
+def case_python_reads_the_same(tmp):
+    """The Python beside the app (a pack's PDF, a plugin's model, an upload's check) takes a video as the app does."""
+    said = (ROOT / "mojoui/mediaspan.mojo").read_text()
+    part, more = (re.search(name + r" = (?:PART_FORMATS \+ )?(.*?)\n(?:#|\n)", said, re.S).group(1) for name in ["comptime PART_FORMATS", "comptime FILE_FORMATS"])
+    part, more = ("".join(re.findall(r'"([^"]*)"', x)) for x in (part, more))
+    for name in ["pack_pdf.py", "plugin_py.py"]:
+        found = {}
+        exec(re.search(r"^READS_AS = \[.*?\]\n", (ROOT / "mojoui" / name).read_text(), re.S | re.M).group(0), found)
+        assert found["READS_AS"] == ["-protocol_whitelist", "file", "-format_whitelist", part + more], name
+    assert f'VIDEO_FORMATS = "{part}"' in (ROOT / "mojoui/hosts/web.py").read_text()
+    text = "".join((ROOT / f).read_text() for f in ["mojoui/pack_pdf.py", "mojoui/plugin_py.py", "mojoui/hosts/web.py"])
+    for call in re.findall(r'\["ff(?:mpeg|probe)", .*?"-i"', text, re.S):
+        assert "READS_AS" in call or "VIDEO_FORMATS" in call or "rawvideo" in call, call
+
+
+def case_every_kind_opens(tmp):
+    """What the app takes as a video or a picture still opens, a name with a % in it too."""
+    for name, how in {"a.mp4": ["-c:v", "libx264"], "a.mov": ["-c:v", "libx264"], "a.m4v": ["-c:v", "libx264"], "a.mkv": ["-c:v", "libx264"], "a.webm": ["-c:v", "libvpx"], "a.avi": ["-c:v", "mpeg4"]}.items():
+        film(tmp / name, *how)
+        assert opens(tmp / name) == "OPENED 64 64 20", (name, opens(tmp / name))
+    for name in ["a.png", "a.jpg", "a.jpeg", "a.bmp", "a.webp", "a.gif", "50%.jpg", "%03d.png", "a%d.jpg", "b*.webp"]:
+        plain = tmp / ("plain" + Path(name).suffix)
+        film(plain, "-frames:v", "1", "-pix_fmt", {".jpg": "yuvj420p", ".jpeg": "yuvj420p", ".gif": "rgb8", ".bmp": "bgr24", ".png": "rgb24"}.get(plain.suffix, "yuv420p"))
+        plain.rename(tmp / name)
+        assert opens(tmp / name).startswith("OPENED 64 64"), (name, opens(tmp / name))
+
+
 def case_address_with_a_line_break(tmp):
     asked = []
 
@@ -217,6 +327,15 @@ def case_address_with_a_line_break(tmp):
         line, _ = watch(tmp, f"http://127.0.0.1:{web.server_port}/{bad}#t=0,1")
         assert not asked, (bad, asked)
     web.shutdown()
+
+
+def case_stalled_server(tmp):
+    """A row passed by while its server says nothing: the look-up stops at once too."""
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        base = f"http://127.0.0.1:{s.getsockname()[1]}"
+        p = subprocess.run([WATCH, "cancel", base + "/a.mp4#t=0,1"], capture_output=True, text=True, timeout=30, env={**os.environ, "XDG_CACHE_HOME": str(tmp / "cache"), "MOJOUI_HF_BASE": base})
+        assert "CANCELLED" in p.stdout, p.stdout + p.stderr
+        assert not list((tmp / "cache/omxplorer/clips").glob("*"))
 
 
 def case_good_containers(tmp):
