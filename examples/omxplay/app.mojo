@@ -206,6 +206,18 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
     if s == "":
         return False
 
+    # Check direct listening/reply pings BEFORE stripping polite prefixes like "can you "
+    if s.byte_length() <= 140 and (
+        s.find("are you listening") >= 0
+        or s.find("are you there") >= 0
+        or s.find("can you hear me") >= 0
+        or s.find("do you hear me") >= 0
+        or s.find("are you going to reply") >= 0
+        or s.find("are you gonna reply") >= 0
+        or s.find("will you reply") >= 0
+    ):
+        return True
+
     # Strip polite / wake lead-ins repeatedly so "Okay, open...", "Hey, omx, open...", "Would you open..." all match
     var stripped = True
     while stripped:
@@ -318,17 +330,8 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
         or s.startswith("resume")
     ):
         return True
-    # Direct assistant pings (short utterances only so long dictation is ignored)
-    if s.byte_length() <= 140 and (
-        s.find("are you listening") >= 0
-        or s.find("are you there") >= 0
-        or s.find("can you hear me") >= 0
-        or s.find("do you hear me") >= 0
-        or s.find("are you going to reply") >= 0
-        or s.find("are you gonna reply") >= 0
-        or s.find("will you reply") >= 0
-        or s.find("what can you do") >= 0
-    ):
+    # Anchored capability ping (after stripping wake/conversational lead-ins)
+    if s.startswith("what can you do"):
         return True
     # Natural live-lookup starters, excluding form/Airlock context words
     var has_lookup_starter = (
@@ -352,7 +355,8 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
         or s.find("flight") >= 0
         or s.find("match") >= 0
         or s.find("game") >= 0
-        or s.find("result") >= 0
+        or s.find("match result") >= 0
+        or s.find("game result") >= 0
         or s.find("won ") >= 0
     )
     var has_form_word = (
@@ -681,12 +685,13 @@ struct Main(App):
             self.caption = reason
             self.work_step_label = "Paused by user"
             self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", reason)
-            self._send_post(GOT_INTERRUPT, "/api/interrupt", "{}", 5_000)
         else:
             if self.alert_kind == ALERT_STOP:
                 self._clear_alert()
             self.mode_label = "LISTENING · LOCAL VOICE"
             self.caption = "Stopped — ready when you are."
+        # Always forward interrupt so an orphaned server-side draft after a timeout still halts
+        self._send_post(GOT_INTERRUPT, "/api/interrupt", "{}", 5_000)
 
     def _parse_manifest_json(mut self, raw: String, root_key: String) -> Bool:
         try:
@@ -1131,9 +1136,7 @@ struct Main(App):
                         self.mode_label = "STOPPED · AIRLOCK PAUSED"
                         self.caption = "Interrupted by user."
                         self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", "Interrupted by user.")
-                    else:
-                        if self.alert_kind == ALERT_STOP:
-                            self._clear_alert()
+                    elif self.alert_kind != ALERT_STOP:
                         self.mode_label = "LISTENING · LOCAL VOICE"
                         self.caption = "Stopped — ready when you are."
                 elif event.name == "wiped":
