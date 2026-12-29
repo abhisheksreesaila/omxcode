@@ -32,7 +32,7 @@ from mojoui import (
     PROMINENT,
 )
 from mojoui.canvas import Surface
-from mojoui.chip import badge_role, Pill, BADGE_OK, BADGE_WARN, BADGE_PLAIN
+from mojoui.chip import badge_role, Pill, BADGE_OK, BADGE_WARN, BADGE_BAD, BADGE_PLAIN
 from mojoui.effects import Every
 from mojoui.http import Http, Request
 from mojoui.json import Json, json_string
@@ -45,7 +45,7 @@ from mojoui.mascot import (
 )
 from mojoui.orb import ORB_IDLE, ORB_LISTEN, ORB_THINK, ORB_SPEAK
 from mojoui.shared import environment
-from mojoui.stage import StageChat, StageTool, StageRow, StagePill, StageNote
+from mojoui.stage import StageChat, StageTool, StagePill, StageNote
 from mojoui.table import capitals
 from mojoui.theme import Theme
 from mojoui.view import Canvas, Icon, Spacer, CENTER, START, TAP, HOVER, ICON_ONLY, SPACE_S
@@ -80,6 +80,7 @@ comptime CLOSE_FORM_POP = 14
 comptime TOGGLE_PRESENCE = 15
 comptime TOGGLE_THEME = 16
 comptime PRESENCE_GESTURE = 17
+comptime CLEAR_ALERT = 18
 comptime GOT_HEALTH = 20
 comptime GOT_INTENT = 21
 comptime GOT_START = 22
@@ -94,6 +95,10 @@ comptime SSE_END = 29
 comptime STATE_LISTEN = 0
 comptime STATE_WORK = 1
 comptime STATE_AIRLOCK = 2
+
+comptime ALERT_NONE = 0
+comptime ALERT_STOP = 1
+comptime ALERT_ERROR = 2
 
 
 def _build_theme(dark: Bool) -> Theme:
@@ -149,7 +154,90 @@ def _dot_role(tone: Int) -> String:
         return "dot-ok"
     if tone == BADGE_WARN:
         return "dot-warn"
+    if tone == BADGE_BAD:
+        return "dot-bad"
     return "dot"
+
+
+def _extract_error_msg(raw: String, fallback: String) -> String:
+    try:
+        var j = Json.parse(raw)
+        if j.get(0, "error") >= 0:
+            var msg = j.text(j.get(0, "error"))
+            if msg != "":
+                return msg
+    except:
+        pass
+    if fallback != "":
+        return fallback
+    return raw
+
+
+def _kind_tile(icon: String, hue: Int) -> View:
+    var role = String("stage-kind") if hue < 1 or hue > 6 else "stage-kind-" + String(hue)
+    return (
+        HStack(Icon(icon, 12).tag("stage-glyph"), spacing=0)
+        .align(CENTER)
+        .justify(CENTER)
+        .width(20)
+        .height(20)
+        .tag(role)
+    )
+
+
+def _manifest_row(r: ManifestRow) -> View:
+    var icon = _row_icon(r.source_kind)
+    var hue = _row_hue(r.source_kind)
+    var src = _source_tag(r.source_kind, r.source_ref)
+    if r.value == "":
+        return (
+            HStack(
+                _kind_tile(icon, hue),
+                Text(r.label).tag("stage-row-head"),
+                Spacer(),
+                Text("Needs voice answer", style=CAPTION),
+                spacing=10,
+            )
+            .align(CENTER)
+            .fill()
+            .tag("stage-row")
+        )
+    var is_short = (
+        r.value.find("\n") < 0
+        and r.label.byte_length() <= 22
+        and (r.value.byte_length() + src.byte_length()) <= 34
+    )
+    if is_short:
+        # Wrapping-safe CAPTION (never stage-row-note, which forces one_line=True ellipsis).
+        return (
+            HStack(
+                _kind_tile(icon, hue),
+                Text(r.label).tag("stage-row-head"),
+                Spacer(),
+                Text(r.value + "  ·  " + src, style=CAPTION),
+                spacing=10,
+            )
+            .align(CENTER)
+            .fill()
+            .tag("stage-row")
+        )
+    return (
+        VStack(
+            HStack(
+                _kind_tile(icon, hue),
+                Text(r.label).grow().tag("stage-row-head"),
+                Pill(src),
+                spacing=8,
+            )
+            .align(CENTER)
+            .fill(),
+            Text(r.value),
+            spacing=6,
+        )
+        .align(START)
+        .fill()
+        .tag("stage-card")
+    )
 
 
 def _section_head(icon: String, text: String) -> View:
@@ -210,6 +298,10 @@ struct Main(App):
     var form_pop_open: Bool
     var connected: Bool
     var submitted_ok: Bool
+    var submitting: Bool
+    var alert_kind: Int
+    var alert_title: String
+    var alert_detail: String
     var coop: Bool
     var busy: Bool
     var stopped_by_user: Bool
@@ -262,6 +354,10 @@ struct Main(App):
         self.form_pop_open = False
         self.connected = False
         self.submitted_ok = False
+        self.submitting = False
+        self.alert_kind = ALERT_NONE
+        self.alert_title = ""
+        self.alert_detail = ""
         self.coop = False
         self.busy = False
         self.stopped_by_user = False
@@ -289,13 +385,14 @@ struct Main(App):
         return "omxplay"
 
     def window_size(self) -> Tuple[Int, Int]:
+        var alert_h = 116 if self.alert_kind != ALERT_NONE else 0
         if self.pill_state == STATE_AIRLOCK:
-            return (560, 668)
+            return (560, 668 + alert_h)
         if self.pill_state == STATE_WORK:
-            return (560, 316)
+            return (560, 316 + alert_h)
         if self.form_pop_open:
-            return (560, 326)
-        return (560, 156)
+            return (560, 344 + alert_h)
+        return (560, 156 + alert_h)
 
     def appearance(mut self, dark: Bool):
         if not self.theme_pinned:
@@ -360,11 +457,22 @@ struct Main(App):
         self.loop.say(text)
         self.loop.end_reply()
 
+    def _set_alert(mut self, kind: Int, title: String, detail: String):
+        self.alert_kind = kind
+        self.alert_title = title
+        self.alert_detail = detail
+
+    def _clear_alert(mut self):
+        self.alert_kind = ALERT_NONE
+        self.alert_title = ""
+        self.alert_detail = ""
+
     def _stop_everything(mut self, reason: String):
         self.loop.stop_speaking()
         self.loop.end_reply()
         self.stopped_by_user = True
         self.busy = False
+        self.submitting = False
         self.typing = False
         self.form_pop_open = False
         self.presence.mode(ORB_LISTEN)
@@ -373,6 +481,7 @@ struct Main(App):
         self.mode_label = "STOPPED · AIRLOCK PAUSED"
         self.caption = reason
         self.work_step_label = "Paused by user"
+        self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", reason)
         self._send_post(GOT_INTERRUPT, "/api/interrupt", "{}", 5_000)
 
     def _parse_manifest_json(mut self, raw: String, root_key: String) -> Bool:
@@ -408,6 +517,7 @@ struct Main(App):
                     self.missing_field = j.text(j.get(first, "field_id"))
                 if j.get(first, "question") >= 0:
                     self.missing_question = j.text(j.get(first, "question"))
+            self.form_pop_open = False
             self.pill_state = STATE_AIRLOCK
             self.work_progress = 100
             if self.missing_question != "":
@@ -422,6 +532,7 @@ struct Main(App):
             self.pill_state = STATE_LISTEN
             self.mode_label = "MANIFEST PARSE ERROR"
             self.caption = "Could not parse manifest from local engine."
+            self._set_alert(ALERT_ERROR, "MANIFEST PARSE ERROR", "Could not parse manifest from local engine.")
             return False
 
     def _handle_utterance(mut self, text: String):
@@ -497,9 +608,12 @@ struct Main(App):
         elif event.message == TOGGLE_TYPING:
             self.typing = not self.typing
         elif event.message == TOGGLE_FORM_POP:
-            self.form_pop_open = not self.form_pop_open
+            if self.pill_state == STATE_LISTEN:
+                self.form_pop_open = not self.form_pop_open
         elif event.message == CLOSE_FORM_POP:
             self.form_pop_open = False
+        elif event.message == CLEAR_ALERT:
+            self._clear_alert()
         elif event.message == TOGGLE_PRESENCE:
             if self.presence.has_mascot():
                 _ = self.presence.toggle()
@@ -531,6 +645,8 @@ struct Main(App):
             self.form_pop_open = False
             self.stopped_by_user = False
             self.submitted_ok = False
+            self.submitting = False
+            self._clear_alert()
             self.busy = True
             self.pill_state = STATE_WORK
             self.work_progress = 20
@@ -551,9 +667,11 @@ struct Main(App):
             self.coop = not self.coop
             var body = '{"enabled":' + ("true" if self.coop else "false") + "}"
             self._send_post(GOT_COOP, "/api/coop", body, 5_000)
-        elif event.message == APPROVE_SUBMIT and self.approval_hash != "" and not self.busy:
+        elif event.message == APPROVE_SUBMIT and self.approval_hash != "" and not self.busy and not self.submitted_ok:
             self.stopped_by_user = False
             self.submitted_ok = False
+            self.submitting = True
+            self._clear_alert()
             self.busy = True
             self.pill_state = STATE_WORK
             self.work_progress = 85
@@ -565,7 +683,10 @@ struct Main(App):
         elif event.message == CLOSE_WIPE:
             self.loop.stop_speaking()
             self.busy = False
+            self.submitting = False
             self.submitted_ok = False
+            self.form_pop_open = False
+            self._clear_alert()
             self.pill_state = STATE_LISTEN
             self.approval_hash = ""
             self.form_action = ""
@@ -583,6 +704,7 @@ struct Main(App):
             self.busy = False
             if event.error != "":
                 self.caption = "Engine error: " + event.error
+                self._set_alert(ALERT_ERROR, "ENGINE ERROR", event.error)
                 self.loop.end_reply()
                 return
             try:
@@ -592,9 +714,11 @@ struct Main(App):
                 if intent == "stop":
                     self._stop_everything("Stopped.")
                     self._speak("Stopped.")
-                elif intent == "approve" and self.approval_hash != "":
+                elif intent == "approve" and self.approval_hash != "" and not self.submitted_ok:
                     self.stopped_by_user = False
                     self.submitted_ok = False
+                    self.submitting = True
+                    self._clear_alert()
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 85
@@ -611,6 +735,8 @@ struct Main(App):
                     )
                     self.stopped_by_user = False
                     self.submitted_ok = False
+                    self.submitting = False
+                    self._clear_alert()
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 75
@@ -628,6 +754,8 @@ struct Main(App):
                 elif intent == "browser_task" and self.pill_state == STATE_LISTEN and self.form_url != "":
                     self.stopped_by_user = False
                     self.submitted_ok = False
+                    self.submitting = False
+                    self._clear_alert()
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 20
@@ -652,27 +780,29 @@ struct Main(App):
                 self.loop.end_reply()
         elif event.message == GOT_START:
             self.busy = False
+            self.submitting = False
             if event.error != "" or event.number != 200:
                 var status_str = String("")
-                var err_msg = event.error if event.error != "" else event.text
+                var err_msg = _extract_error_msg(event.text, event.error)
                 try:
                     var j = Json.parse(event.text)
                     if j.get(0, "status") >= 0:
                         status_str = j.text(j.get(0, "status"))
-                    if j.get(0, "error") >= 0:
-                        err_msg = j.text(j.get(0, "error"))
                 except:
                     pass
                 self.pill_state = STATE_LISTEN
                 if self.stopped_by_user or status_str == "interrupted":
                     self.mode_label = "STOPPED · AIRLOCK PAUSED"
                     self.caption = "Halted immediately. Zero unapproved writes or clicks."
+                    self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", "Halted immediately. Zero unapproved writes or clicks.")
                 else:
                     self.mode_label = "AIRLOCK ERROR"
                     self.caption = err_msg
+                    self._set_alert(ALERT_ERROR, "AIRLOCK ERROR", err_msg)
                 self.loop.end_reply()
             else:
                 if self._parse_manifest_json(event.text, "manifest"):
+                    self._clear_alert()
                     if self.missing_question != "":
                         var q = self.missing_question
                         self._speak(q)
@@ -682,17 +812,24 @@ struct Main(App):
                     self.loop.end_reply()
         elif event.message == GOT_STEER:
             self.busy = False
+            self.submitting = False
             if event.number == 200:
                 self.submitted_ok = False
                 if self._parse_manifest_json(event.text, "manifest"):
+                    self._clear_alert()
                     self._speak("Draft updated. Ready for your confirmation.")
             else:
                 self.pill_state = STATE_AIRLOCK
-                self.caption = event.text
+                var steer_err = _extract_error_msg(event.text, event.error)
+                self.mode_label = "STEER ERROR"
+                self.caption = steer_err
+                self._set_alert(ALERT_ERROR, "STEER ERROR", steer_err)
         elif event.message == GOT_APPROVE:
             self.busy = False
+            self.submitting = False
             if event.number == 200:
                 self.submitted_ok = True
+                self._clear_alert()
                 self.pill_state = STATE_AIRLOCK
                 self.mode_label = "SUBMITTED · WIRE HASH VERIFIED"
                 self.caption = "Submitted exact approved bytes. Close & Wipe to erase RAM."
@@ -702,18 +839,16 @@ struct Main(App):
                 self._speak("Submitted cleanly. Matches your approved manifest.")
             else:
                 self.pill_state = STATE_AIRLOCK
-                var reason = event.text
-                try:
-                    var j = Json.parse(event.text)
-                    if j.get(0, "error") >= 0:
-                        reason = j.text(j.get(0, "error"))
-                except:
-                    pass
+                var reason = _extract_error_msg(event.text, event.error)
                 self.mode_label = "SUBMISSION REFUSED (SAFETY)"
                 self.caption = reason
+                self._set_alert(ALERT_ERROR, "SUBMISSION REFUSED (SAFETY)", reason)
                 self._speak("I paused submission: " + reason)
         elif event.message == GOT_CLOSE:
             self.submitted_ok = False
+            self.submitting = False
+            self.form_pop_open = False
+            self._clear_alert()
             self.mode_label = "WIPED · 0 B RETAINED"
             self.caption = "Wiped to 0 B · RAM & VRAM erased."
             self._speak("All clean. Zero bytes left behind.")
@@ -740,10 +875,15 @@ struct Main(App):
                         _ = self._parse_manifest_json(event.text, "")
                 elif event.name == "interrupted":
                     self.busy = False
+                    self.submitting = False
                     self.mode_label = "STOPPED · AIRLOCK PAUSED"
                     self.caption = "Interrupted by user."
+                    self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", "Interrupted by user.")
                 elif event.name == "wiped":
                     self.submitted_ok = False
+                    self.submitting = False
+                    self.form_pop_open = False
+                    self._clear_alert()
                     self.pill_state = STATE_LISTEN
                     self.mode_label = "WIPED · 0 B RETAINED"
             except:
@@ -766,12 +906,15 @@ struct Main(App):
         if not self.connected:
             badge_text = "Connecting 127.0.0.1…"
             badge_tone = BADGE_PLAIN
+        elif self.alert_kind == ALERT_ERROR:
+            badge_text = "Safety Refusal · Blocked" if self.alert_title.find("REFUSED") >= 0 else "Airlock Error"
+            badge_tone = BADGE_BAD
+        elif self.alert_kind == ALERT_STOP or self.missing_field != "" or self.coop:
+            badge_text = "Airlock Paused"
+            badge_tone = BADGE_WARN
         elif self.submitted_ok:
             badge_text = "Wire Verified · 0 leaks"
             badge_tone = BADGE_OK
-        elif self.stopped_by_user or self.missing_field != "" or self.coop:
-            badge_text = "Airlock Paused"
-            badge_tone = BADGE_WARN
 
         var top_items = List[View]()
         top_items.append(_status_badge(badge_text, badge_tone))
@@ -821,6 +964,21 @@ struct Main(App):
             HStack(chat^, spacing=0).align(CENTER).padding(6, 8).height(64).fill().tag("stage-bar")
         )
 
+        # Always-visible wrapping status banner for stop, safety refusal, and error states
+        if self.alert_kind != ALERT_NONE:
+            var is_err = self.alert_kind == ALERT_ERROR
+            var alert_card = VStack(
+                HStack(
+                    _section_head("triangle-alert" if is_err else "square", self.alert_title).grow(),
+                    _status_badge("Blocked" if is_err else "Paused", BADGE_BAD if is_err else BADGE_WARN),
+                    Button("Dismiss", CLEAR_ALERT, ICON_ONLY, "x"),
+                    spacing=SPACE_S,
+                ).align(CENTER).fill(),
+                Text(self.alert_detail),
+                spacing=SPACE_S,
+            ).align(START).fill().tag("stage-card")
+            body_items.append(alert_card^)
+
         # 3. Unfolded Form Setup Drawer (only mounted when form trigger is tapped)
         if self.form_pop_open and self.pill_state == STATE_LISTEN:
             var drawer = VStack(
@@ -858,7 +1016,7 @@ struct Main(App):
             var work_card = VStack(
                 HStack(
                     _section_head("zap", "Working Live").grow(),
-                    _status_badge("0 B sent", BADGE_OK),
+                    _status_badge("Verifying wire…" if self.submitting else "0 B sent", BADGE_WARN if self.submitting else BADGE_OK),
                     spacing=SPACE_S,
                 ).align(CENTER).fill(),
                 ProgressBar(self.work_progress).fill(),
@@ -876,11 +1034,7 @@ struct Main(App):
             var manifest_rows = List[View]()
             for i in range(len(self.rows)):
                 ref r = self.rows[i]
-                var src = _source_tag(r.source_kind, r.source_ref)
-                var val_txt = (r.value + "  ·  " + src) if r.value != "" else "Needs voice answer"
-                manifest_rows.append(
-                    StageRow(_row_icon(r.source_kind), r.label, val_txt, hue=_row_hue(r.source_kind))
-                )
+                manifest_rows.append(_manifest_row(r))
             if self.form_action != "":
                 manifest_rows.append(StageNote("Target action: " + self.form_action))
 
@@ -899,9 +1053,10 @@ struct Main(App):
             gate_items.append(
                 Scroll(VStack(manifest_rows^, spacing=6).fill(), height=362).fill()
             )
+            var approve_lbl = "Submitted" if self.submitted_ok else "Approve & Submit"
             gate_items.append(
                 HStack(
-                    Button("Approve & Submit", on_tap=APPROVE_SUBMIT, style=PROMINENT, icon="check").disabled(self.missing_field != "" or self.coop),
+                    Button(approve_lbl, on_tap=APPROVE_SUBMIT, style=PROMINENT, icon="check").disabled(self.missing_field != "" or self.coop or self.submitted_ok),
                     Button(coop_lbl, on_tap=TOGGLE_COOP),
                     Button("Close & Wipe", on_tap=CLOSE_WIPE, icon="trash-2"),
                     spacing=SPACE_S,
