@@ -25,7 +25,8 @@ for what in "${@:-hostile hub}"; do
       hub)
         if [[ ! -f "$droid/meta/info.json" ]]; then echo "hfdataset: NOT RUN: needs DROID 1.0.1's tables in $droid (DROID_TABLES)"; continue; fi
         built test_hfdataset
-        pixi run python tests/test_hfdataset.py "$droid" "$out/test_hfdataset" ;;
+        built test_lerobotfleet
+        pixi run python tests/test_hfdataset.py "$droid" "$out/test_hfdataset" "$out/test_lerobotfleet" ;;
       *) echo "hostile or hub, not $name"; exit 2 ;;
     esac
   done

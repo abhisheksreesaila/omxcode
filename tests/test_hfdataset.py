@@ -33,13 +33,14 @@ TOKEN = "hf_test-only-not-a-key"
 def main():
     data = Path(sys.argv[1] if len(sys.argv) > 1 else "/mnt/data/datasets/droid_1.0.1").resolve()
     binary = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "build/l2/test_hfdataset").resolve()
+    fleet = Path(sys.argv[3] if len(sys.argv) > 3 else binary.parent / "test_lerobotfleet").resolve()  # (built beside it: scripts/robotdata_tests.sh)
     (ROOT / "build").mkdir(exist_ok=True)
     tmp = Path(tempfile.mkdtemp(dir=ROOT / "build", prefix="hf-"))
     small, big = tmp / "small", data
     make_small(small)
     hub = FakeHub({"lab/droid": big, "lab/small": small})
     try:
-        run(tmp, hub, data, binary, small)
+        run(tmp, hub, data, binary, small, fleet)
     finally:
         hub.close()
         shutil.rmtree(tmp)
@@ -69,7 +70,7 @@ def make_small(folder, **info):
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=10:duration=6", "-c:v", "libx264", "-g", "5", "-pix_fmt", "yuv420p", folder / "videos/observation.images.top/chunk-000/file-000.mp4"], check=True)
 
 
-def run(tmp, hub, data, binary, small):
+def run(tmp, hub, data, binary, small, fleet):
     env = {**os.environ, "MOJOUI_HF_BASE": hub.url, "XDG_CACHE_HOME": str(tmp / "cache")}
     env.pop("HF_TOKEN", None)
     kept = tmp / "cache/omxplorer/hub"
@@ -96,7 +97,7 @@ def run(tmp, hub, data, binary, small):
     assert len(hub.asked) < 120, len(hub.asked)
     here = tmp / "here"
     here.mkdir()
-    near = subprocess.run([ROOT / "build/l1/test_lerobotfleet", "read", data, here], capture_output=True, text=True, env=env, timeout=60)
+    near = subprocess.run([fleet, "read", data, here], capture_output=True, text=True, env=env, timeout=60)
     assert near.returncode == 0, near.stderr
     a, b = pq.read_table(tmp / "far/episodes.parquet"), pq.read_table(here / "episodes.parquet")
     assert a.column_names == b.column_names and a.num_rows == b.num_rows == int(said["EPISODES"])
