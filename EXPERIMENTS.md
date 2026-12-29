@@ -4,6 +4,23 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-28: A LeRobot dataset opens as a fleet (robotics round 2, L1; branch omx-l1-lerobot, from 01c2739c)
+- **Setup.** `omxplorer /path/to/dataset`, Open… or Open robot bags… on a folder with `meta/info.json` (v3.x; v2.0 and v2.1 too). Linux x86-64, CPU only, headless; DROID 1.0.1's tables (95,658 episodes, `/mnt/data`, no videos here), droid720 (53,282 episodes, some videos), vifailback (v2.1, 5,202 episodes). New: `mojoui/lerobotfleet.mojo` (the episodes from `meta/episodes` alone), `mojoui/clipcut.mojo` (a part of a video cut into a clip in the cache), `mojoui/episodelist.mojo` (keep / drop lists).
+- **Worked (measured).**
+  - DROID opens to 95,658 rows, first rows 575 to 616 ms after it's asked for in the app. Outside it: read 373 ms warm, 1,450 ms with the files out of the page cache (then 50 ms to write the table, 110 ms to open it).
+  - Every value of every column is equal to pyarrow's reading (`tests/test_lerobotfleet.py`), and the question is too: 172 successes told to put, take, pick… whose gripper moved less than 0.1 (86 under 0.05), about 0.4 s.
+  - A picked episode of droid720 plays its own clip from 0 with its gripper line about 0.5 s after the pick (ffmpeg on two threads), 3 ms the second time. Over http the cut read 19.5 of the file's 208 MB (L2).
+  - Label and learn: 6 labels, 53,282 rows filled in 134 ms; the list exports as Parquet and CSV; the copied `lerobot-edit-dataset` line was run for real on a small dataset (lerobot 0.7.0) and left the original alone.
+- **Broke, and fixed.**
+  - A list of booleans (`stats/…/max` of a success flag) can't be read by omxcore: the mean, a list of one number, says the same (D-12102).
+  - Learn read FLOAT columns as their bits ("-4.621e+18 ≤ reach"); number formats did nothing on FLOAT columns; a 0-to-1 axis read 0, 0, 0, 1, 1 (D-12106, D-12109).
+  - The first pick put the video where the questions were, with no way back: it opens under the table now (D-12108).
+  - On the web the gripper card's header wrapped into its chart (long channel names): the pair reads Measured and Told now.
+  - The Mojo 1.1 compiler segfaulted once on the Linux build after its warnings (the web build of the same code had passed): the same command again.
+  - An episode with neither video nor frames here kept the last episode's gripper on screen: it's taken away, and said.
+- **Means.** The same door, wording and "not read" list serve bags and datasets. What only the frames know (DROID's building, collector_id, date, every signal) is named, not read: that would be 27.6 M frames at open.
+- **Not done.** A question over the frames themselves; a gripper line for grippers that aren't a one-value feature named so; Mac, iPhone and Android not run. **Next small step:** L2, the same folder function from a Hugging Face link.
+
 ## 2026-12-23: Foundational speed pass M0–M6 final sweep (main, at 77fb1254)
 - **Setup.** Re-ran `scripts/bench_framework.py`, `tests/test_web_html_parity.py`, regression checks, and 5-target `hello` builds on clean `main` (`77fb1254`) on Linux x86-64 (CPU only; Mac/iOS/Android cross-built only, not timed on device). The M3 (`omxqua()` dispatch), M4 (`get_shared` / `Look.surface`), M5 (headless GTK 4.24 traces), and M6 (438-node `AgentChat`) micro-profiles are recorded in their own entries immediately below and were not re-timed separately at `77fb1254`.
 - **Measured (`scripts/bench_framework.py --rebuild` and `tests/test_web_html_parity.py`).**

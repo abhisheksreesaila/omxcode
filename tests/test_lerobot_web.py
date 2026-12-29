@@ -1,5 +1,5 @@
-"""A LeRobot dataset in the browser (robotics round 2, L1): OMX_OPEN names its folder, the episodes open, a picked row's clip plays from 0
-in a <video>, its length the episode's. Headless Chromium, CPU only.
+"""A LeRobot dataset in the browser (robotics round 2, L1): OMX_OPEN names its folder, the episodes open, a picked row's clip plays, its length the episode's,
+its gripper beside it. Headless Chromium, CPU only.
     pixi run python tests/test_lerobot_web.py DATASET [shots dir]      DATASET: with videos here (droid720)"""
 import os
 import signal
@@ -48,20 +48,21 @@ def main():
                     page.get_by_text(f"{table.height:,} rows").first.wait_for()
                     print(f"web-open: ok ({table.height:,} episodes)", flush=True)
                     page.locator("[data-tag=grid]").click(position={"x": 200, "y": 30 + 26 * 4 + 13})  # (the fifth row: episode 4)
-                    page.locator("video").first.wait_for(timeout=20_000)
+                    page.get_by_text("plays episode 4").first.wait_for(timeout=20_000)
                     want = table["seconds"][4]
-                    for _ in range(100):
-                        got = page.evaluate("() => { const v = document.querySelector('video'); return v ? [v.duration, v.currentTime, v.videoWidth, v.error && v.error.message, v.currentSrc] : null; }")
-                        if got and got[0] and got[2]:
-                            break
-                        page.wait_for_timeout(100)
-                    page.wait_for_timeout(700)
+                    picture = page.locator("[data-tag=video]").first
+                    seen = [picture.screenshot() for _ in range(3) if not page.wait_for_timeout(700)]  # (the host paints the frames: no <video> to ask)
+                    assert len({hash(s) for s in seen}) == 3, "the picture doesn't move"
+                    page.locator("[data-tag=gripper-chart]").wait_for()
                     page.screenshot(path=str(shots / "web-1-watch.png"))
-                    assert got and got[2] and abs(got[0] - want) < 0.1, (got, want)
+                    length = f"episode 4 · {int(want) // 60}:{int(want) % 60:02d}"
+                    page.get_by_text(length).first.wait_for(timeout=5_000)
+                    close, card = page.locator("[data-tag=close-log-gripper]").bounding_box(), page.locator("[data-tag=gripper-chart]").bounding_box()
+                    assert close["y"] + close["height"] <= card["y"] + 1, f"the gripper's header runs into its chart: {close} {card}"
                     clips = list(Path(tmp, "cache/omxplorer/clips").glob("*.mp4"))
                     assert len(clips) == 1, clips
                     page.get_by_text("plays episode 4").first.wait_for()
-                    print(f"web-watch: ok (a video of {got[0]:.2f} s, {got[2]} pixels wide; the episode is {want:.2f} s)", flush=True)
+                    print(f"web-watch: ok ({length}, its picture moves, its gripper beside it)", flush=True)
                 except BaseException:
                     page.screenshot(path=str(shots / "web-failed.png"))
                     raise

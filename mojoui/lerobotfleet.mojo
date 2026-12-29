@@ -446,6 +446,10 @@ def dataset_of(path: String) -> String:
     return ""
 
 
+comptime MEASURED = "measured"
+comptime TOLD = "told"
+
+
 def episode_series(data_file: String, episode: Int) raises -> TimeSeries:
     """The gripper of one episode over its own time (from 0): what the robot measured, and what it was told, from the frames in
     `data_file` (a data_file cell). Reads those columns of that one file. No columns when the dataset names no gripper."""
@@ -476,6 +480,8 @@ def episode_series(data_file: String, episode: Int) raises -> TimeSeries:
         for r in rows:
             v.append(_real(t, c, r))
         out.add(String(name.removeprefix("observation.")), v^)
+    if len(out.names) == 2 and not out.names[0].startswith("action") and out.names[1].startswith("action"):
+        out.names = [MEASURED, TOLD]  # (the usual pair, in words that fit a card called "gripper")
     return out^
 
 

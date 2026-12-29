@@ -111,9 +111,9 @@ def main():
         t = t.filter(pc.equal(t["episode_index"], ep))
         assert [float(x) for x in said["TIMES"].split()] == [float(x) for x in t["timestamp"].to_pylist()] and len(t) == frames
         for _, name, *v in channels:
-            col = name if name in t.column_names else "observation." + name
+            col = next(c for c in t.column_names[2:] if c.startswith("action") == (name == "told")) if len(channels) == 2 else name if name in t.column_names else "observation." + name
             assert [float(x) for x in v] == [float(x) for x in t[col].to_pylist()], name
-        assert channels[0][1].endswith("gripper_position") and not channels[0][1].startswith("action"), channels[0][1]
+        assert [c[1] for c in channels] == ["measured", "told"], [c[1] for c in channels]
         print(f"gripper: ok ({len(channels)} channels, {frames} frames equal to pyarrow's, {said['SERIES'].split()[1]} ms)")
 
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ranges)
