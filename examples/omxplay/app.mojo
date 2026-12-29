@@ -134,6 +134,7 @@ struct Main(App):
     var muted: Bool
     var coop: Bool
     var busy: Bool
+    var stopped_by_user: Bool
     var work_progress: Int
     var work_step_label: String
     var draft_text: String
@@ -172,6 +173,7 @@ struct Main(App):
         self.muted = voice_off
         self.coop = False
         self.busy = False
+        self.stopped_by_user = False
         self.work_progress = 15
         self.work_step_label = "Idle"
         self.draft_text = ""
@@ -256,12 +258,15 @@ struct Main(App):
 
     def _speak(mut self, text: String):
         if text == "" or self.muted or self.voice_disabled:
+            self.loop.end_reply()
             return
         self.loop.say(text)
         self.loop.end_reply()
 
     def _stop_everything(mut self, reason: String):
         self.loop.stop_speaking()
+        self.loop.end_reply()
+        self.stopped_by_user = True
         self.busy = False
         self.orb.mode(ORB_LISTEN)
         self.orb.drive(1.0)
@@ -396,6 +401,7 @@ struct Main(App):
             self.draft_text = ""
             self._handle_utterance(t)
         elif event.message == START_FORM and self.form_url != "" and not self.busy:
+            self.stopped_by_user = False
             self.busy = True
             self.pill_state = STATE_WORK
             self.work_progress = 20
@@ -417,6 +423,7 @@ struct Main(App):
             var body = '{"enabled":' + ("true" if self.coop else "false") + "}"
             self._send_post(GOT_COOP, "/api/coop", body, 5_000)
         elif event.message == APPROVE_SUBMIT and self.approval_hash != "" and not self.busy:
+            self.stopped_by_user = False
             self.busy = True
             self.pill_state = STATE_WORK
             self.work_progress = 85
@@ -439,12 +446,13 @@ struct Main(App):
             if event.error != "" or event.number != 200:
                 self.receipt_line = "Waiting for local engine on " + self.api_base + " (launch with `omxplay`)"
             else:
-                self.receipt_line = "Connected (token-verified 127.0.0.1) · LLM & Voice offline"
+                self.receipt_line = "Connected (token-verified 127.0.0.1) · 100% local loopback"
                 self._connect_sse()
         elif event.message == GOT_INTENT:
             self.busy = False
             if event.error != "":
                 self.caption = "Engine error: " + event.error
+                self.loop.end_reply()
                 return
             try:
                 var j = Json.parse(event.text)
@@ -454,6 +462,7 @@ struct Main(App):
                     self._stop_everything("Stopped.")
                     self._speak("Stopped.")
                 elif intent == "approve" and self.approval_hash != "":
+                    self.stopped_by_user = False
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 85
@@ -461,12 +470,14 @@ struct Main(App):
                     self.mode_label = "WORKING LIVE · VERIFYING & SUBMITTING"
                     var body = '{"approval_hash":' + json_string(self.approval_hash) + ',"click_submit":true}'
                     self._send_post(GOT_APPROVE, "/api/approve", body, 30_000)
+                    self.loop.end_reply()
                 elif intent == "browser_task" and self.pill_state == STATE_AIRLOCK and self.missing_field != "":
                     # Only steer the missing field after intent routing confirmed it is not stop/approve/open
                     var body = (
                         '{"field_id":' + json_string(self.missing_field)
                         + ',"value":' + json_string(self.heard) + "}"
                     )
+                    self.stopped_by_user = False
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 75
@@ -475,12 +486,14 @@ struct Main(App):
                     self.caption = 'Applying "' + self.heard + '" to ' + self.missing_field + "…"
                     self.orb.mode(ORB_THINK)
                     self._send_post(GOT_STEER, "/api/steer", body, 15_000)
+                    self.loop.end_reply()
                 elif spoken != "":
                     self.mode_label = "DONE · " + intent.upper()
                     self.caption = spoken
                     self.orb.drive(0.9)
                     self._speak(spoken)
-                elif intent == "browser_task" and self.form_url != "":
+                elif intent == "browser_task" and self.pill_state == STATE_LISTEN and self.form_url != "":
+                    self.stopped_by_user = False
                     self.busy = True
                     self.pill_state = STATE_WORK
                     self.work_progress = 20
@@ -493,16 +506,37 @@ struct Main(App):
                         + ',"headless":false}'
                     )
                     self._send_post(GOT_START, "/api/session/start", body, 60_000)
+                    self.loop.end_reply()
+                elif self.pill_state == STATE_AIRLOCK:
+                    self.caption = 'Heard "' + self.heard + '" — click Approve & Submit, Take Over, or Close & Wipe.'
+                    self.loop.end_reply()
                 else:
                     self.caption = "Heard: " + self.heard
+                    self.loop.end_reply()
             except:
                 self.caption = event.text
+                self.loop.end_reply()
         elif event.message == GOT_START:
             self.busy = False
             if event.error != "" or event.number != 200:
+                var status_str = String("")
+                var err_msg = event.error if event.error != "" else event.text
+                try:
+                    var j = Json.parse(event.text)
+                    if j.get(0, "status") >= 0:
+                        status_str = j.text(j.get(0, "status"))
+                    if j.get(0, "error") >= 0:
+                        err_msg = j.text(j.get(0, "error"))
+                except:
+                    pass
                 self.pill_state = STATE_LISTEN
-                self.mode_label = "AIRLOCK ERROR"
-                self.caption = event.error if event.error != "" else event.text
+                if self.stopped_by_user or status_str == "interrupted":
+                    self.mode_label = "STOPPED · AIRLOCK PAUSED"
+                    self.caption = "Halted immediately. Zero unapproved writes or clicks."
+                else:
+                    self.mode_label = "AIRLOCK ERROR"
+                    self.caption = err_msg
+                self.loop.end_reply()
             else:
                 if self._parse_manifest_json(event.text, "manifest"):
                     if self.missing_question != "":
@@ -510,6 +544,8 @@ struct Main(App):
                         self._speak(q)
                     else:
                         self._speak("Manifest ready. Review the fields and confirm when you want me to submit.")
+                else:
+                    self.loop.end_reply()
         elif event.message == GOT_STEER:
             self.busy = False
             if event.number == 200:
@@ -552,6 +588,7 @@ struct Main(App):
                     self.last_event_id = String(j.number(j.get(0, "event_id")))
                 if event.name == "step":
                     self.pill_state = STATE_WORK
+                    self.mode_label = "WORKING LIVE · AIRLOCK DRAFTING"
                     if self.work_progress < 80:
                         self.work_progress += 15
                     if j.get(0, "spoken") >= 0:
@@ -561,7 +598,8 @@ struct Main(App):
                     if j.get(0, "spoken") >= 0:
                         self.caption = j.text(j.get(0, "spoken"))
                 elif event.name == "manifest":
-                    _ = self._parse_manifest_json(event.text, "")
+                    if len(self.rows) == 0:
+                        _ = self._parse_manifest_json(event.text, "")
                 elif event.name == "interrupted":
                     self.busy = False
                     self.mode_label = "STOPPED · AIRLOCK PAUSED"
