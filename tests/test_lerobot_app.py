@@ -58,7 +58,7 @@ def pick(app, tag, row):
 
 
 def opened(app, rows):
-    m = logged(app, r"FLEET: first rows \((\d+)\) (\d+) ms")
+    m = logged(app, r"FLEET: first rows \((\d+)\) ([\d,]+) ms")
     assert int(m[1]) == rows, m[0]
     logged(app, r"FLEET: ready · " + str(rows))
     said(app, f"{rows:,} rows")
