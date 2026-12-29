@@ -1,0 +1,234 @@
+"""A LeRobot dataset opened from a link (mojoui.lerobothub, robotics round 2, L2), against a stand-in Hub (tests/fake_hub.py) that serves a
+folder by range and counts what it sends.
+
+    .pixi/envs/default/bin/python tests/test_hfdataset.py [DATASET] [binary]     DATASET: DROID 1.0.1's tables (default /mnt/data/datasets/droid_1.0.1)
+
+From an empty cache: the table equals the one the local folder gives, value by value; what crossed is a small share; a second open asks
+nothing; a stopped one goes on where it was; a token isn't seen by `ps` nor by another host; every bad dataset is refused in words."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from fake_hub import SHA, FakeHub  # noqa: E402
+
+TOKEN = "hf_test-only-not-a-key"
+
+
+def main():
+    data = Path(sys.argv[1] if len(sys.argv) > 1 else "/mnt/data/datasets/droid_1.0.1").resolve()
+    binary = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "build/l2/test_hfdataset").resolve()
+    (ROOT / "build").mkdir(exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(dir=ROOT / "build", prefix="hf-"))
+    small, big = tmp / "small", data
+    make_small(small)
+    hub = FakeHub({"lab/droid": big, "lab/small": small})
+    try:
+        run(tmp, hub, data, binary, small)
+    finally:
+        hub.close()
+        shutil.rmtree(tmp)
+    print("hfdataset: ok")
+
+
+def make_small(folder, **info):
+    """Three episodes, two of them with a gripper that closes; one camera; a video of six seconds."""
+    noise = np.random.default_rng(1)  # (columns nobody asks for, which don't pack)
+    (folder / "meta/episodes/chunk-000").mkdir(parents=True)
+    (folder / "data/chunk-000").mkdir(parents=True)
+    (folder / "videos/observation.images.top/chunk-000").mkdir(parents=True)
+    f32 = {"dtype": "float32", "shape": [1], "names": None}
+    said = {"codebase_version": "v3.0", "robot_type": "arm", "fps": 10, "total_episodes": 3, "data_path": "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
+            "video_path": "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4",
+            "features": {"observation.images.top": {"dtype": "video", "shape": [96, 128, 3]}, "observation.gripper_position": f32, "action.gripper_position": f32}} | info
+    (folder / "meta/info.json").write_text(json.dumps(said))
+    cam = "videos/observation.images.top/"
+    pq.write_table(pa.table({
+        "episode_index": [0, 1, 2], "length": [20, 20, 20], "tasks": [["put it away"], ["open the drawer"], ["take the cup"]], "building": ["A", "B", None],
+        "data/chunk_index": [0, 0, 0], "data/file_index": [0, 0, 0], cam + "chunk_index": [0, 0, 0], cam + "file_index": [0, 0, 0], cam + "from_timestamp": [0.0, 2.0, 4.0], cam + "to_timestamp": [2.0, 4.0, 6.0],
+        "stats/observation.gripper_position/min": [[0.0], [0.0], [0.5]], "stats/observation.gripper_position/max": [[0.9], [0.8], [0.5]],
+        "stats/other/mean": [noise.random(60_000).tolist() for _ in range(3)]}), folder / "meta/episodes/chunk-000/file-000.parquet")
+    n = 60
+    pq.write_table(pa.table({"episode_index": [i // 20 for i in range(n)], "timestamp": pa.array([(i % 20) / 10 for i in range(n)], pa.float32()), "observation.gripper_position": pa.array([i / n for i in range(n)], pa.float32()),
+                             "action.gripper_position": pa.array([i / n / 2 for i in range(n)], pa.float32()), "state": [noise.random(3_000).tolist() for _ in range(n)]}), folder / "data/chunk-000/file-000.parquet")
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=10:duration=6", "-c:v", "libx264", "-g", "5", "-pix_fmt", "yuv420p", folder / "videos/observation.images.top/chunk-000/file-000.mp4"], check=True)
+
+
+def run(tmp, hub, data, binary, small):
+    env = {**os.environ, "MOJOUI_HF_BASE": hub.url, "XDG_CACHE_HOME": str(tmp / "cache")}
+    env.pop("HF_TOKEN", None)
+    kept = tmp / "cache/omxplorer/hub"
+
+    def call(*words, fails=False, **more):
+        p = subprocess.run([binary, *map(str, words)], capture_output=True, text=True, env={**env, **more}, timeout=60)
+        assert (p.returncode != 0) == fails, p.stdout[-1500:] + p.stderr[-1500:]
+        if fails:
+            return p.stdout + p.stderr
+        return {k: v.replace(",", "") if k == "FETCHED" else v for k, _, v in (x.partition(" ") for x in p.stdout.splitlines())}
+
+    print(subprocess.run([binary, "links"], capture_output=True, text=True, env=env, check=True).stdout.strip())
+    print(subprocess.run([binary, "spans"], capture_output=True, text=True, env=env, check=True).stdout.strip())
+
+    # from an empty cache: the same table as the folder on the disk gives
+    hub.reset()
+    said = call("open", "hf://lab/droid", tmp / "far")
+    whole = sum(f.stat().st_size for f in (data / "meta/episodes").rglob("*.parquet"))
+    got, asked, ms = said["FETCHED"].split()
+    assert said["NAME"] == "lab/droid" and Path(said["FOLDER"]) == (kept / "lab--droid" / SHA).resolve(), said
+    assert abs(hub.sent - int(got)) < 20_000 and hub.sent < 12_000_000 and whole > 50 * hub.sent, (hub.sent, got, whole)
+    assert len(hub.asked) < 120, len(hub.asked)
+    here = tmp / "here"
+    here.mkdir()
+    near = subprocess.run([ROOT / "build/l1/test_lerobotfleet", "read", data, here], capture_output=True, text=True, env=env, timeout=60)
+    assert near.returncode == 0, near.stderr
+    a, b = pq.read_table(tmp / "far/episodes.parquet"), pq.read_table(here / "episodes.parquet")
+    assert a.column_names == b.column_names and a.num_rows == b.num_rows == int(said["EPISODES"])
+    for c in a.column_names:
+        x, y = a[c].combine_chunks(), b[c].combine_chunks()
+        if pa.types.is_string(x.type) or pa.types.is_dictionary(x.type) or pa.types.is_large_string(x.type):
+            x, y = x.cast(pa.string()), pc.replace_substring(y.cast(pa.string()), str(data) + "/", said["FOLDER"] + "/")
+        assert x.equals(y), c
+    print(f"open: ok ({a.num_rows:,} episodes, {len(a.column_names)} columns equal to the local folder's; {hub.sent / 1e6:.1f} of {whole / 1e6:.0f} MB in {asked} requests, {float(ms):.0f} ms)")
+
+    hub.reset()
+    said = call("open", "https://huggingface.co/datasets/lab/droid/tree/main/meta")
+    assert hub.asked == [] and said["FETCHED"].startswith("0 0 ") and int(said["EPISODES"]) == a.num_rows, (hub.asked, said)
+    print(f"again: ok (nothing asked, {float(said['FETCHED'].split()[2]):.0f} ms)")
+    call("open", "hf://lab/droid@main")
+    assert hub.asked == ["/api/datasets/lab/droid/revision/main"], hub.asked
+    print("newest: ok (@main asks for the commit, and nothing else when it's the same)")
+
+    # stopped half way: nothing broken is kept, and the rest is all that's asked for
+    shutil.rmtree(kept)
+    hub.delay = 0.03
+    hub.reset()
+    said = call("stop", "hf://lab/droid", 4_000_000)
+    assert said["STOPPED"].startswith("True"), said
+    time.sleep(0.3)
+    first = hub.sent
+    folder = kept / "lab--droid" / SHA
+    kept_already = sum(int(w[2]) - int(w[1]) for w in (x.split() for x in (folder / "fetched.txt").read_text().splitlines()) if w[0] == "here")
+    assert not list(kept.rglob(".fetch-*")) and 0 < kept_already < first + 1, (kept_already, first)
+    with open(folder / "fetched.txt", "a") as f:  # (and the power went in the middle of a line)
+        f.write("here 0 99999")
+    hub.delay = 0.0
+    hub.reset()
+    said = call("open", "hf://lab/droid", tmp / "far2")
+    assert pq.read_table(tmp / "far2/episodes.parquet").equals(a) and "FETCHED" in said
+    assert hub.sent + kept_already < 12_000_000 and int(said["FETCHED"].split()[0]) < int(got) - kept_already + 200_000, (hub.sent, kept_already, got)
+    print(f"stopped: ok (at {first / 1e6:.1f} MB sent, {kept_already / 1e6:.1f} MB kept; the next open fetched {hub.sent / 1e6:.1f} MB)")
+    held = next(folder.rglob("*.parquet"))
+    held.unlink()  # (a file someone deleted comes again)
+    hub.reset()
+    call("open", "hf://lab/droid", tmp / "far3")
+    assert pq.read_table(tmp / "far3/episodes.parquet").equals(a) and 0 < hub.sent < 3_000_000
+    print("deleted: ok")
+
+    # a picked episode: its part of the video, and its gripper
+    hub.reset()
+    p = subprocess.run([binary, "watch", "hf://lab/small", "1", "top"], capture_output=True, text=True, env=env, timeout=60)
+    lines = [x.split() for x in p.stdout.splitlines()]
+    clip = next(x for x in lines if x[0] == "CLIP")
+    frames = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", clip[1]], capture_output=True, text=True).stdout.strip()
+    assert frames == "20" and clip[1].startswith(str(tmp / "cache/omxplorer/clips/")), (p.stdout, frames)
+    told = {x[1]: [float(v) for v in x[2:]] for x in lines if x[0] == "CHANNEL"}
+    t = pq.read_table(small / "data/chunk-000/file-000.parquet").slice(20, 20)
+    assert told == {"measured": t["observation.gripper_position"].to_pylist(), "told": t["action.gripper_position"].to_pylist()}, told
+    shard = small / "data/chunk-000/file-000.parquet"
+    assert hub.sent < shard.stat().st_size, (hub.sent, shard.stat().st_size)
+    print(f"watch: ok (20 pictures, 2 gripper lines equal to pyarrow's; clip {float(clip[2].replace(",", "")):.0f} ms)")
+
+    # a token: to the Hub alone, and never on a command line
+    shutil.rmtree(kept / "lab--small")
+    hub.reset()
+    hub.delay = 0.05
+    seen = []
+
+    def look():
+        while not done.is_set():
+            for c in Path("/proc").glob("[0-9]*/cmdline"):
+                try:
+                    seen.append(c.read_bytes())
+                except OSError:
+                    pass
+
+    done = threading.Event()
+    eye = threading.Thread(target=look)
+    eye.start()
+    call("open", "hf://lab/small", HF_TOKEN=TOKEN)
+    done.set()
+    eye.join()
+    hub.delay = 0.0
+    assert any(c.startswith(b"curl\0") for c in seen) and not any(TOKEN.encode() in c for c in seen)
+    assert all((auth == f"Bearer {TOKEN}") == (not path.startswith("/cdn/")) for path, auth in hub.auth) and any(p.startswith("/cdn/") for p, _ in hub.auth), hub.auth
+    assert not any(TOKEN.encode() in f.read_bytes() for f in kept.rglob("*") if f.is_file() and f.stat().st_size < 1 << 20)
+    print("token: ok (sent to the Hub, not to where it redirects; in no command line, in no file)")
+
+    bad(tmp, hub, call, kept)
+
+
+def bad(tmp, hub, call, kept):
+    """What a dataset, or its server, may try."""
+    def refused(name, words, build=None, **info):
+        if build is None:
+            build = tmp / name
+            make_small(build, **info)
+        hub.folders["lab/" + name] = build
+        said = call("open", "hf://lab/" + name, fails=True)
+        assert words in said, (name, said)
+        return said
+
+    up = "../../../../../../tmp/x-{file_index}.mp4"
+    for name, info in {"up": {"video_path": up}, "root": {"video_path": "/etc/{video_key}.mp4"}, "web": {"video_path": "file:///etc/passwd"}, "web2": {"video_path": "videos/http://evil/{file_index}"},
+                       "data-up": {"data_path": "data/../../{file_index}.parquet"}, "over": {"data_path": "meta/info.json"}, "record": {"data_path": "fetched.txt"},
+                       "key": {"features": {"../../../x": {"dtype": "video", "shape": [1]}}}, "field": {"video_path": "videos/{evil}.mp4"}}.items():
+        refused(name, "isn't a path inside it", **info)
+    refused("not-lerobot", "isn't a LeRobot dataset", build=tmp / "far")
+    old = tmp / "v1"
+    make_small(old, codebase_version="v1.6")
+    refused("v1", "v2 and v3 open here", build=old)
+    hub.listing = [{"type": "file", "path": "meta/../../../x", "size": 5}]
+    refused("listing", "leaves its folder")
+    hub.listing = [{"type": "file", "path": "meta/info.json", "size": 5 << 30}, {"type": "file", "path": "meta/episodes/a.parquet", "size": 100}]
+    refused("huge", "too big for what it should be")
+    hub.listing = [{"type": "file", "path": "meta/info.json", "size": 50}, {"type": "file", "path": "meta/episodes/a.parquet", "size": -4}]
+    refused("negative", "has no size")
+    hub.listing = [{"type": "file", "path": f"meta/{i}", "size": 1} for i in range(1000)]
+    refused("many", "1000 files or more")
+    hub.listing = None
+    junk = tmp / "junk"
+    make_small(junk)
+    (junk / "meta/episodes/chunk-000/file-000.parquet").write_bytes(b"PAR1" + os.urandom(4000) + b"\xff\xff\xff\x7fPAR1")
+    refused("junk", "isn't a Parquet file", build=junk)
+    hub.no_ranges = True  # (a server that answers a range with the whole file)
+    fat = tmp / "fat"
+    make_small(fat)
+    refused("fat", "more than was asked for", build=fat)
+    hub.no_ranges = False
+    for code, words in {404: "no such thing", 403: "private", 429: "too many requests"}.items():
+        hub.refuse = ("/tree/", code)
+        refused(f"code{code}", words)
+    hub.refuse = None
+    assert "isn't there, or it's private" in call("open", "hf://lab/nobody", fails=True)
+    for away in ({"MOJOUI_PUBLIC": "1"}, {"OMX_SERVER": "1"}):
+        hub.reset()
+        assert "on your own machine" in call("open", "hf://lab/small", fails=True, **away) and hub.asked == []
+    assert "Hugging Face: curl: (" in call("open", "hf://lab/gone", fails=True, MOJOUI_HF_BASE="http://127.0.0.1:9")
+    assert not list(kept.rglob(".fetch-*")) and not Path("/tmp/x-0.mp4").exists()
+    print("refused: ok (paths out of the dataset, listings, sizes, junk, a server without ranges, no such dataset, a shared copy, no network)")
+
+
+if __name__ == "__main__":
+    main()

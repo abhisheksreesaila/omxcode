@@ -11,12 +11,19 @@
 # A LeRobot dataset's folder (mojoui.lerobotfleet) opens by the same job, as its episodes: f.dataset, f.unread (its features that
 # aren't in the table). Nothing goes in its folder: f.out is in the cache. A picked episode is a job of its own:
 #
+# A link to a dataset on the Hugging Face Hub (hf://owner/name, or its address: mojoui.lerobothub) opens by the same job: what the table
+# needs is fetched first (f.fetched says how much), and a picked episode's part and gripper come from there too.
+#
 #   var w = watch_job(part, data_file, 812)  # Job[EpisodeWatched]: the part of the video cut into a clip (mojoui.clipcut), and the
 #                                            # gripper over the episode; poll it, or cancel it when another row is picked
 
 from omxcore import Job, JobBody, JobCtl
-from mojoui.clipcut import begin_cut, kept_clip
+from mojoui.charts import fixed
+from mojoui.clipcut import begin_cut, is_address, kept_clip
 from mojoui.lerobotfleet import episode_series, is_lerobot, lerobot_out, read_lerobot
+from mojoui.hfdataset import is_hub_link
+from mojoui.lerobothub import fetch_gripper, fetch_lerobot
+from mojoui.rangefetch import megabytes
 from mojoui.timeseries import TimeSeries
 from mojoui.uijobs import start_ui_job
 from mojoui.fleet import read_fleet
@@ -45,10 +52,12 @@ struct FleetOpened(Movable):
     var problems: List[String]
     var dataset: String  # a LeRobot dataset's folder ("": bags)
     var unread: List[NotRead]  # what of the dataset isn't in the table (bags say it in their runs: not_read)
+    var fetched: String  # what came from the Hub ("": the dataset lies here): "9.1 MB from Hugging Face in 1.9 s"
     var ms: Float64
 
     def __init__(out self, out_dir: String):
         self.out = out_dir
+        self.fetched = ""
         self.dataset = ""
         self.unread = List[NotRead]()
         self.runs = 0
@@ -64,13 +73,13 @@ def is_bag_path(path: String) -> Bool:
 
 
 def bag_argument_in(words: List[String]) -> String:
-    """The first of `words` after the program's own name that is a folder, an .mcap or a .db3 there is, or "". Never on a
+    """The first of `words` after the program's own name that is a folder, an .mcap or a .db3 there is, or a link to a dataset, or "". Never on a
     Python host (web.py, agent.py: their words are their own folders, a server's among them; OMX_OPEN names bags there)."""
     for w in words:
         if w.endswith(".py") or file_name(w).startswith("python"):
             return ""
     for i in range(1, len(words)):
-        if not words[i].startswith("-") and is_bag_path(words[i]):
+        if not words[i].startswith("-") and (is_hub_link(words[i]) or is_bag_path(words[i])):
             return words[i]
     return ""
 
@@ -169,6 +178,11 @@ struct FleetJob(JobBody):
 
     def run(mut self, ctl: JobCtl) raises -> FleetOpened:
         var t0 = now_ns()
+        if is_hub_link(self.folder):
+            var got = fetch_lerobot(self.folder, ctl)
+            var out = _dataset(got.folder, t0, ctl)
+            out.fetched = megabytes(got.bytes) + " from Hugging Face in " + fixed(got.ms / 1000.0, 1) + " s (" + String(got.requests) + " requests)"
+            return out^
         if is_lerobot(self.folder):
             return _dataset(self.folder, t0, ctl)
         var f = read_fleet(self.folder, ctl)
@@ -254,23 +268,24 @@ struct WatchJob(JobBody):
         if self.part != "" and out.clip == "":
             try:
                 var cut = begin_cut(self.part)
-                self._frames(out)
+                self._frames(out, ctl)
                 out.clip = cut.finish(ctl)
             except e:
                 ctl.check()  # (cancelled: nothing to show)
-                out.clip = self.part
+                out.clip = self.part if not is_address(self.part) else String("")  # (a player opens files, not addresses)
                 out.problem = String(e)
         if len(out.series.names) == 0 and out.series_problem == "":
-            self._frames(out)
+            self._frames(out, ctl)
         out.clip_ms = Float64(now_ns() - t0) / 1e6
         ctl.check()
         return out^
 
-    def _frames(self, mut out: EpisodeWatched):
+    def _frames(self, mut out: EpisodeWatched, ctl: JobCtl):
         if self.data_file == "" or out.series_ms > 0.0:
             return
         var t0 = now_ns()
         try:
+            fetch_gripper(self.data_file, ctl)
             out.series = episode_series(self.data_file, self.episode)
         except e:
             out.series_problem = String(e)

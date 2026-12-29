@@ -4,6 +4,7 @@ story's questions answered by both (robotics round 2, L1).
     pixi run python -I tests/test_lerobotfleet.py DATASET [binary] [--cold]     (the binary: tests/test_lerobotfleet.mojo built)
 
 --cold: the dataset's files leave the page cache first, so the time is the disk's too. Nothing may change in DATASET."""
+import json
 import os
 import re
 import subprocess
@@ -78,7 +79,7 @@ def main():
     if "uuid" in names:
         assert ours["uuid"].combine_chunks().cast(pa.string()).equals(t["uuid"].combine_chunks().cast(pa.string()))
         checked.append("uuid")
-    sep = "-" if (data / "data/chunk-000/file-000.parquet").exists() else "_"
+    sep = "-" if "/file-{" in json.loads((data / "meta/info.json").read_text())["data_path"] else "_"
     for cam in cams:
         short = cam.split(".")[-1]
         rows = zip(*[t[f"videos/{cam}/{k}"].to_pylist() for k in ("chunk_index", "file_index", "from_timestamp", "to_timestamp")])

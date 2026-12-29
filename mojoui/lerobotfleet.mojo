@@ -32,6 +32,7 @@ from mojoui.charts import grouped
 from mojoui.clipcut import cache_home
 from mojoui.files import file_name
 from mojoui.hash import sha256_hex
+from mojoui.hfdataset import hub_file
 from mojoui.json import Json, json_string
 from mojoui.mediaspan import with_span
 from mojoui.shared import make_dir
@@ -88,7 +89,9 @@ struct LeRobotFleet(Movable):
         self.skipped = List[SkippedFeature]()
 
     def name(self) -> String:
-        return file_name(self.folder)
+        """The folder's name; for one kept from the Hugging Face Hub (mojoui.hfdataset), the dataset's own: owner/name."""
+        var hub = hub_file(self.folder)
+        return hub.value().repo if hub else file_name(self.folder)
 
     def write(self, dest: String) raises:
         """episodes.parquet, skipped.csv and story.json in dest (made if missing)."""
@@ -131,10 +134,14 @@ struct LeRobotFleet(Movable):
 
     def story(self) -> String:
         """The starter (mojoui.starter) that opens the episodes: the sheet, its questions, and the first camera's column playing in a card."""
+        var hub = hub_file(self.folder)
+        var read = String(" dataset, read where it lies: its list of episodes only. Nothing is written into its folder.")
+        if hub:
+            read = " dataset on Hugging Face, at commit " + String(hub.value().sha[byte=:7]) + ": its list of episodes was fetched, and nothing else. A picked episode's video comes when you pick it."
         var s = String("{\n  \"title\": ") + json_string(self.name() + ": " + grouped(self.episodes.rows()) + " robot episodes") + ",\n"
         s += "  \"start\": \"Open the episodes\",\n"
-        s += "  \"lead\": " + json_string("Every episode of " + self.folder + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task" + (", how it ended" if self.success != "" else "") + (", how far the gripper moved" if self.gripper != "" else "") + ", how long it took. Pick a row to watch it.") + ",\n"
-        s += "  \"credit\": " + json_string("A LeRobot " + self.version + " dataset, read where it lies: its list of episodes only. Nothing is written into its folder.") + ",\n"
+        s += "  \"lead\": " + json_string("Every episode of " + (self.name() if hub else self.folder) + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task" + (", how it ended" if self.success != "" else "") + (", how far the gripper moved" if self.gripper != "" else "") + ", how long it took. Pick a row to watch it.") + ",\n"
+        s += "  \"credit\": " + json_string("A LeRobot " + self.version + read) + ",\n"
         s += "  \"license\": \"as the dataset's own (see its README)\",\n  \"source\": " + json_string(self.folder) + ",\n"
         s += "  \"sheet\": " + json_string(EPISODES_FILE) + ",\n  \"tables\": [],\n"
         s += "  \"links\": [" + (json_string("episodes." + self.cameras[0] + " = camera.file") if len(self.cameras) > 0 else String("")) + "],\n"
