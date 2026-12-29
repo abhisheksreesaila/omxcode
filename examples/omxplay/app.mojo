@@ -99,6 +99,7 @@ comptime STATE_AIRLOCK = 2
 comptime ALERT_NONE = 0
 comptime ALERT_STOP = 1
 comptime ALERT_ERROR = 2
+comptime ALERT_WARN = 3
 
 
 def _build_theme(dark: Bool) -> Theme:
@@ -173,6 +174,16 @@ def _extract_error_msg(raw: String, fallback: String) -> String:
     return raw
 
 
+def _extract_status(raw: String) -> String:
+    try:
+        var j = Json.parse(raw)
+        if j.get(0, "status") >= 0:
+            return j.text(j.get(0, "status"))
+    except:
+        pass
+    return String("")
+
+
 def _kind_tile(icon: String, hue: Int) -> View:
     var role = String("stage-kind") if hue < 1 or hue > 6 else "stage-kind-" + String(hue)
     return (
@@ -225,7 +236,8 @@ def _manifest_row(r: ManifestRow) -> View:
         VStack(
             HStack(
                 _kind_tile(icon, hue),
-                Text(r.label).grow().tag("stage-row-head"),
+                Text(r.label).tag("stage-row-head"),
+                Spacer(),
                 Pill(src),
                 spacing=8,
             )
@@ -298,6 +310,7 @@ struct Main(App):
     var form_pop_open: Bool
     var connected: Bool
     var submitted_ok: Bool
+    var submit_unconfirmed: Bool
     var submitting: Bool
     var alert_kind: Int
     var alert_title: String
@@ -354,6 +367,7 @@ struct Main(App):
         self.form_pop_open = False
         self.connected = False
         self.submitted_ok = False
+        self.submit_unconfirmed = False
         self.submitting = False
         self.alert_kind = ALERT_NONE
         self.alert_title = ""
@@ -645,6 +659,7 @@ struct Main(App):
             self.form_pop_open = False
             self.stopped_by_user = False
             self.submitted_ok = False
+            self.submit_unconfirmed = False
             self.submitting = False
             self._clear_alert()
             self.busy = True
@@ -667,9 +682,10 @@ struct Main(App):
             self.coop = not self.coop
             var body = '{"enabled":' + ("true" if self.coop else "false") + "}"
             self._send_post(GOT_COOP, "/api/coop", body, 5_000)
-        elif event.message == APPROVE_SUBMIT and self.approval_hash != "" and not self.busy and not self.submitted_ok:
+        elif event.message == APPROVE_SUBMIT and self.approval_hash != "" and not self.busy and not self.submitted_ok and not self.submit_unconfirmed:
             self.stopped_by_user = False
             self.submitted_ok = False
+            self.submit_unconfirmed = False
             self.submitting = True
             self._clear_alert()
             self.busy = True
@@ -685,6 +701,7 @@ struct Main(App):
             self.busy = False
             self.submitting = False
             self.submitted_ok = False
+            self.submit_unconfirmed = False
             self.form_pop_open = False
             self._clear_alert()
             self.pill_state = STATE_LISTEN
@@ -714,9 +731,10 @@ struct Main(App):
                 if intent == "stop":
                     self._stop_everything("Stopped.")
                     self._speak("Stopped.")
-                elif intent == "approve" and self.approval_hash != "" and not self.submitted_ok:
+                elif intent == "approve" and self.approval_hash != "" and not self.submitted_ok and not self.submit_unconfirmed:
                     self.stopped_by_user = False
                     self.submitted_ok = False
+                    self.submit_unconfirmed = False
                     self.submitting = True
                     self._clear_alert()
                     self.busy = True
@@ -735,6 +753,7 @@ struct Main(App):
                     )
                     self.stopped_by_user = False
                     self.submitted_ok = False
+                    self.submit_unconfirmed = False
                     self.submitting = False
                     self._clear_alert()
                     self.busy = True
@@ -747,6 +766,7 @@ struct Main(App):
                     self._send_post(GOT_STEER, "/api/steer", body, 15_000)
                     self.loop.end_reply()
                 elif spoken != "":
+                    self._clear_alert()
                     self.mode_label = "DONE · " + intent.upper()
                     self.caption = spoken
                     self.presence.drive(0.9)
@@ -754,6 +774,7 @@ struct Main(App):
                 elif intent == "browser_task" and self.pill_state == STATE_LISTEN and self.form_url != "":
                     self.stopped_by_user = False
                     self.submitted_ok = False
+                    self.submit_unconfirmed = False
                     self.submitting = False
                     self._clear_alert()
                     self.busy = True
@@ -815,6 +836,7 @@ struct Main(App):
             self.submitting = False
             if event.number == 200:
                 self.submitted_ok = False
+                self.submit_unconfirmed = False
                 if self._parse_manifest_json(event.text, "manifest"):
                     self._clear_alert()
                     self._speak("Draft updated. Ready for your confirmation.")
@@ -829,6 +851,7 @@ struct Main(App):
             self.submitting = False
             if event.number == 200:
                 self.submitted_ok = True
+                self.submit_unconfirmed = False
                 self._clear_alert()
                 self.pill_state = STATE_AIRLOCK
                 self.mode_label = "SUBMITTED · WIRE HASH VERIFIED"
@@ -839,13 +862,22 @@ struct Main(App):
                 self._speak("Submitted cleanly. Matches your approved manifest.")
             else:
                 self.pill_state = STATE_AIRLOCK
+                var st = _extract_status(event.text)
                 var reason = _extract_error_msg(event.text, event.error)
-                self.mode_label = "SUBMISSION REFUSED (SAFETY)"
-                self.caption = reason
-                self._set_alert(ALERT_ERROR, "SUBMISSION REFUSED (SAFETY)", reason)
-                self._speak("I paused submission: " + reason)
+                if st == "submitted_unconfirmed":
+                    self.submit_unconfirmed = True
+                    self.mode_label = "SENT · UNCONFIRMED"
+                    self.caption = reason
+                    self._set_alert(ALERT_WARN, "SENT · UNCONFIRMED, CHECK PORTAL", reason)
+                    self._speak("Submission went out, but the portal did not confirm. Please check the portal.")
+                else:
+                    self.mode_label = "SUBMISSION REFUSED (SAFETY)"
+                    self.caption = reason
+                    self._set_alert(ALERT_ERROR, "SUBMISSION REFUSED (SAFETY)", reason)
+                    self._speak("I paused submission: " + reason)
         elif event.message == GOT_CLOSE:
             self.submitted_ok = False
+            self.submit_unconfirmed = False
             self.submitting = False
             self.form_pop_open = False
             self._clear_alert()
@@ -881,6 +913,7 @@ struct Main(App):
                     self._set_alert(ALERT_STOP, "STOPPED · AIRLOCK PAUSED", "Interrupted by user.")
                 elif event.name == "wiped":
                     self.submitted_ok = False
+                    self.submit_unconfirmed = False
                     self.submitting = False
                     self.form_pop_open = False
                     self._clear_alert()
@@ -909,6 +942,9 @@ struct Main(App):
         elif self.alert_kind == ALERT_ERROR:
             badge_text = "Safety Refusal · Blocked" if self.alert_title.find("REFUSED") >= 0 else "Airlock Error"
             badge_tone = BADGE_BAD
+        elif self.alert_kind == ALERT_WARN:
+            badge_text = "Sent · Unconfirmed"
+            badge_tone = BADGE_WARN
         elif self.alert_kind == ALERT_STOP or self.missing_field != "" or self.coop:
             badge_text = "Airlock Paused"
             badge_tone = BADGE_WARN
@@ -964,13 +1000,17 @@ struct Main(App):
             HStack(chat^, spacing=0).align(CENTER).padding(6, 8).height(64).fill().tag("stage-bar")
         )
 
-        # Always-visible wrapping status banner for stop, safety refusal, and error states
+        # Always-visible wrapping status banner for stop, safety refusal, unconfirmed send, and error states
         if self.alert_kind != ALERT_NONE:
             var is_err = self.alert_kind == ALERT_ERROR
+            var is_warn = self.alert_kind == ALERT_WARN
+            var alert_icon = "triangle-alert" if (is_err or is_warn) else "square"
+            var alert_pill = "Blocked" if is_err else ("Unconfirmed" if is_warn else "Paused")
+            var alert_tone = BADGE_BAD if is_err else BADGE_WARN
             var alert_card = VStack(
                 HStack(
-                    _section_head("triangle-alert" if is_err else "square", self.alert_title).grow(),
-                    _status_badge("Blocked" if is_err else "Paused", BADGE_BAD if is_err else BADGE_WARN),
+                    _section_head(alert_icon, self.alert_title).grow(),
+                    _status_badge(alert_pill, alert_tone),
                     Button("Dismiss", CLEAR_ALERT, ICON_ONLY, "x"),
                     spacing=SPACE_S,
                 ).align(CENTER).fill(),
@@ -1053,10 +1093,10 @@ struct Main(App):
             gate_items.append(
                 Scroll(VStack(manifest_rows^, spacing=6).fill(), height=362).fill()
             )
-            var approve_lbl = "Submitted" if self.submitted_ok else "Approve & Submit"
+            var approve_lbl = "Submitted" if self.submitted_ok else ("Sent · Check Portal" if self.submit_unconfirmed else "Approve & Submit")
             gate_items.append(
                 HStack(
-                    Button(approve_lbl, on_tap=APPROVE_SUBMIT, style=PROMINENT, icon="check").disabled(self.missing_field != "" or self.coop or self.submitted_ok),
+                    Button(approve_lbl, on_tap=APPROVE_SUBMIT, style=PROMINENT, icon="check").disabled(self.missing_field != "" or self.coop or self.submitted_ok or self.submit_unconfirmed),
                     Button(coop_lbl, on_tap=TOGGLE_COOP),
                     Button("Close & Wipe", on_tap=CLOSE_WIPE, icon="trash-2"),
                     spacing=SPACE_S,
