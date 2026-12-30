@@ -1012,7 +1012,7 @@ struct Main(App):
             self.open_fleet(path)
             self.version += 1
             return
-        if not path.startswith("/") and path.find("/") < 0 and not file_exists(path):
+        if not path.startswith("/") and path.find("/").or_else(-1) < 0 and not file_exists(path):
             var docs = self.documents() + "/" + path
             if file_exists(docs):
                 self.open_path(docs)
@@ -1283,9 +1283,9 @@ struct Main(App):
         if not self.has_allowed_paths:
             return True
         var p = String(path.strip())
-        if p == "" or p.find("\x00") >= 0:
+        if p == "" or p.find("\x00").or_else(-1) >= 0:
             return False
-        if p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0:
+        if p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../").or_else(-1) >= 0:
             return False
         var file = media_span(p).file  # (a part of a video, "a.mp4#t=1,2", is judged by its file: the whole name is no file's)
         if file != p:
@@ -1346,7 +1346,7 @@ struct Main(App):
             var j = Json.parse(paths_json)
             for k in range(j.size(0)):
                 var p = String(j.text(j.at(0, k)).strip())
-                if p != "" and p.find("\x00") < 0 and not (p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0):
+                if p != "" and p.find("\x00").or_else(-1) < 0 and not (p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../").or_else(-1) >= 0):
                     self.allowed_paths.append(p^)
         except:
             pass
@@ -2332,7 +2332,7 @@ struct Main(App):
             self.know_tables()
             for i in range(len(self.starter.links)):
                 var tc = self.starter.links[i]
-                if tc.find(".file") >= 0:
+                if tc.find(".file").or_else(-1) >= 0:
                     self.ensure_link(tc)
             for s_idx in range(idx + 1):
                 for l_idx in range(len(self.starter.steps[s_idx].links)):
@@ -2538,7 +2538,7 @@ struct Main(App):
         var doc_prefix = sql_name(file_stem(self.starter.documents)) + "." if self.starter.documents != "" else String("")
         for i in range(len(self.starter.links)):
             var tc = self.starter.links[i]
-            if doc_prefix == "" or tc.find(doc_prefix) < 0 or len(self.docs) > 0:
+            if doc_prefix == "" or tc.find(doc_prefix).or_else(-1) < 0 or len(self.docs) > 0:
                 self.ensure_link(tc)
         for s_idx in range(len(self.starter.steps)):
             for l_idx in range(len(self.starter.steps[s_idx].links)):
@@ -2818,7 +2818,7 @@ struct Main(App):
         var t = self.tables.find(table)
         if t >= 0 and self.tables.cards[t].source != "":
             src = self.tables.cards[t].source
-        var cut = src.rfind("/")
+        var cut = src.rfind("/").or_else(-1)
         return self.confined((String(src[byte=0:cut + 1]) if cut >= 0 else String("")) + path)
 
     def confined(self, path: String) -> String:
@@ -3555,7 +3555,7 @@ struct Main(App):
                     h = c.h
                 var t = self.tables.add(name, a.take_sheet(), x, y, w, h, self.font, self.pal)
                 var said = analyzer_names()[a.analyzer]
-                var paren = said.find(" (")
+                var paren = said.find(" (").or_else(-1)
                 self.tables.cards[t].note = String(said[byte=:paren]) if paren > 0 else said  # (the analyzer, short: one line in the title bar)
                 if a.analyzer == INSPECTION:
                     self.mark_track(path, place_marks(self.tables.cards[t].sheet))
@@ -3698,7 +3698,7 @@ struct Main(App):
             var had = String(self.script.text.strip())
             if had == "" or had.startswith("rows = SELECT * FROM "):  # (empty, or only the window's own start)
                 self.script.set_text(text)
-            elif self.script.text.find(text) < 0:  # (a person's script stays: the paste goes below it)
+            elif self.script.text.find(text).or_else(-1) < 0:  # (a person's script stays: the paste goes below it)
                 self.script.set_text(had + "\n\n" + text)
             self.offer_script()
             self.run_script()
@@ -3760,7 +3760,7 @@ struct Main(App):
         var heads = List[Float64]()
         for k in range(len(self.media.cards)):
             ref c = self.media.cards[k]
-            if c.kind == OBJ_VIDEO and c.player and v.find(sql_name(c.title())) >= 0:
+            if c.kind == OBJ_VIDEO and c.player and v.find(sql_name(c.title())).or_else(-1) >= 0:
                 heads.append(c.player.value().state.t())
         var fns = materialize[VIDEO_FUNCTIONS]()
         for f in frame_models():
@@ -3828,7 +3828,7 @@ struct Main(App):
         var sec = self.script.applied_section()  # (what the script applied a function to: its clip)
         if sec:
             var v = self.script_videos()
-            var at = v.find(sec.value()[0])
+            var at = v.find(sec.value()[0]).or_else(-1)
             if at >= 0:
                 video = v.paths[at]
                 from_s = sec.value()[1]

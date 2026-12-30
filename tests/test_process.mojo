@@ -26,7 +26,7 @@ def main() raises:
     _ = libc.poll(0, 0, 300)
     check(p.running(), "the child isn't running")
     var text = file_tail(log)
-    check(text.find("hello 42") >= 0 and text.find("oops") >= 0, "the log: " + text)
+    check(text.find("hello 42").or_else(-1) >= 0 and text.find("oops").or_else(-1) >= 0, "the log: " + text)
     check(p.stop(2000) == 128 + 15, "SIGTERM'd: " + String(p.code))
     print("START: pid " + String(p.pid) + ", env and both streams in the log; stopped by SIGTERM")
     # health: the M2 server
@@ -45,7 +45,7 @@ def main() raises:
     # a crash
     var c = Process.start(["sh", "-c", "echo dying now; exit 3"], DIR + "/proc-crash-" + tag + ".log")
     check(not c.wait_healthy("http://127.0.0.1:9/", 3000), "a crashing child reported healthy")
-    check(c.exit_code() == 3 and c.log_tail().find("dying now") >= 0, "crash: " + String(c.exit_code()) + " " + c.log_tail())
+    check(c.exit_code() == 3 and c.log_tail().find("dying now").or_else(-1) >= 0, "crash: " + String(c.exit_code()) + " " + c.log_tail())
     print("CRASH: exit 3, the log's tail says why")
     # SIGTERM ignored → SIGKILL after the grace; a group with children
     var marker = "6" + tag  # (sleep's argument: seconds, unique to this run)

@@ -111,7 +111,7 @@ def main() raises:
         assert_true(count_near(px, pal.series[i], 14) > 40, "series colour " + String(i) + " drawn")
     assert_true(count_near(px, pal.warn, 30) > 50, "the limit line")
     var said = tc.describe(5.0)
-    assert_true(said.find("Joint velocity") >= 0 and said.find("Gripper 0.6") >= 0 and said.find("closed at 2.67 s") >= 0, said)
+    assert_true(said.find("Joint velocity").or_else(-1) >= 0 and said.find("Gripper 0.6").or_else(-1) >= 0 and said.find("closed at 2.67 s").or_else(-1) >= 0, said)
     var png = encode_png(px, w, h)
     with open("build/telemetry-chart.png", "w") as f:  # (to look at)
         f.write_bytes(Span(png))

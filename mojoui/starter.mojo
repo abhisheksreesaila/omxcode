@@ -204,7 +204,7 @@ struct Starter(Copyable, Movable):
             if not (low.endswith(".csv") or low.endswith(".tsv") or low.endswith(".parquet")):
                 raise Error("story.json names a table that isn't a .csv, .tsv or .parquet file: " + name)
         for name in s.files():
-            if name.startswith("/") or name.find("..") >= 0:
+            if name.startswith("/") or name.find("..").or_else(-1) >= 0:
                 raise Error("story.json names a file outside its folder: " + name)
         return s^
 

@@ -56,7 +56,7 @@ def _w(words: Int, k: Int) -> _P:
 
 
 def _folder_and_name(path: String) -> Tuple[String, String]:
-    var slash = path.rfind("/")
+    var slash = path.rfind("/").or_else(-1)
     if slash < 0:
         return (String("."), path)
     if slash == 0:
@@ -68,7 +68,7 @@ def _spec_pairs(words: Int) -> List[Tuple[String, String]]:
     var out = List[Tuple[String, String]]()
     var spec = _from_c(Int(_A.load(_w(words, F_SPEC))))
     for line in spec.split("\n"):
-        var tab = String(line).find("\t")
+        var tab = String(line).find("\t").or_else(-1)
         if tab > 0:
             out.append((String(String(line)[byte=:tab]), String(String(line)[byte = tab + 1 :])))
     return out^
@@ -99,7 +99,7 @@ def _watch_linux(words: Int) raises:
     var wds = List[Int]()  # each pair's folder's watch
     for ref p in pairs:
         var dir = p[0]
-        var wd = Int(_c[c_int]("inotify_add_watch", c_int(fd), Int(dir.as_c_string_span().unsafe_ptr()), UInt32(_MASK)))
+        var wd = Int(_c[c_int]("inotify_add_watch", c_int(fd), Int(dir.as_c_string_span().ptr()), UInt32(_MASK)))
         _ = dir.byte_length()
         if wd < 0:
             _A.store(_w(words, F_ERR), Int64(_errno()))
@@ -182,7 +182,7 @@ def _identity(path: String) -> Int:
     """The file's inode (-1: not there): what tells a file put in its place from the one that was."""
     var st = List[Int](length=24, fill=0)  # struct stat (64-bit inodes): st_ino at byte 8
     var p = path
-    var rc = Int(_c[c_int]("stat", Int(p.as_c_string_span().unsafe_ptr()), Int(st.unsafe_ptr())))
+    var rc = Int(_c[c_int]("stat", Int(p.as_c_string_span().ptr()), Int(st.unsafe_ptr())))
     _ = p.byte_length()
     var ino = st[1] if rc == 0 else -1
     _ = len(st)
@@ -204,7 +204,7 @@ def _kev(kq: Int, fd: Int, fflags: Int, udata: Int) -> Bool:
 
 def _open_evt(path: String) -> Int:
     var p = path
-    var fd = Int(_c[c_int]("open", Int(p.as_c_string_span().unsafe_ptr()), c_int(_O_EVTONLY)))
+    var fd = Int(_c[c_int]("open", Int(p.as_c_string_span().ptr()), c_int(_O_EVTONLY)))
     _ = p.byte_length()
     return fd
 
@@ -294,7 +294,7 @@ def real_path(path: String) -> String:
     """The path with its links resolved (realpath); the path itself when it can't be."""
     var buf = List[UInt8](length=4096, fill=0)
     var p = path
-    var r = _c[Int]("realpath", Int(p.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr()))
+    var r = _c[Int]("realpath", Int(p.as_c_string_span().ptr()), Int(buf.unsafe_ptr()))
     _ = p.byte_length()
     if r == 0:
         return path

@@ -1,36 +1,27 @@
-"""Reactor handle for an HTTP/1.1 connection upgraded to WebSocket.
-
-The unified reactor migrates a ``KIND_H1`` connection here once its 101
-has flushed. The handle owns the socket and a
-:class:`flare.ws.server_reactor.WsSession`: readable edges append to the
-session's inbox and run it to completion of whatever events the bytes
-make, writable edges drain its outbox. The handler copy it owns is told
-about the end of the connection exactly once, whichever path ends it --
-closing handshake, protocol violation, peer drop, idle timeout, or server
-drain -- because :func:`_ws_conn_free_addr` does it before freeing.
-"""
+"""Reactor handle for an HTTP/1.1 connection upgraded to WebSocket."""
 
 from std.collections import Dict
 from std.ffi import ErrNo, c_int, c_size_t, get_errno
-from std.memory import Pointer
+from std.memory import Pointer, unsafe_memcpy
 
 from flare.net import RawSocket, SocketAddr
 from flare.net._libc import AF_INET, MSG_NOSIGNAL, SOCK_STREAM, _recv, _send
 from flare.runtime import INTEREST_READ, INTEREST_WRITE, Reactor, TimerWheel
 from flare.runtime.pool import Pool
 from flare.tcp import TcpStream
-from flare.ws.client import WsMessage
+from flare.ws.client import WsMessage, _WS_MSG_INLINE_CAP
 from flare.ws.frame import WsCloseCode
 from flare.ws.protocol import WS_EVENT_MESSAGE
 from flare.ws.server_reactor import WsReactorHooks, WsSession
 
+from ._reactor.fd_map import FdMap
+from ._reactor.idle_deadline import IdleDeadline
 from ._reactor.keepalive_scan import StepResult
 from ._reactor.lifecycle import _conn_free_addr, _conn_ptr_from_int
 from ._reactor.tagged_dispatch import KIND_WS, _addr, _pack
 
 comptime _READ_CHUNK: Int = 16 * 1024
 comptime _READ_PER_EDGE: Int = 256 * 1024
-"""Bytes one readable edge takes from a connection before yielding."""
 
 
 struct WsConnHandle(Movable):
@@ -39,13 +30,11 @@ struct WsConnHandle(Movable):
     var hooks: WsReactorHooks
     var handler_addr: Int
     var close_code: Int
-    """Code the session ended with; 1006 until a closing handshake or a
-    violation sets one."""
     var notified: Bool
     var peer_gone: Bool
     var last_interest: Int
-    var armed_at_ms: UInt64
-    """When the idle timer was last scheduled (wheel time)."""
+    var send_in_flight: Bool
+    var idle: IdleDeadline
 
     def __init__(
         out self,
@@ -66,7 +55,8 @@ struct WsConnHandle(Movable):
         self.notified = False
         self.peer_gone = False
         self.last_interest = INTEREST_READ
-        self.armed_at_ms = 0
+        self.send_in_flight = False
+        self.idle = IdleDeadline()
 
     def fd(self) -> c_int:
         return self._stream._socket.fd
@@ -80,9 +70,98 @@ struct WsConnHandle(Movable):
         return self._pump()
 
     def _fail_handler(mut self):
-        """A handler that raised ends the session with 1011."""
         self.session.proto.close(WsCloseCode.INTERNAL_ERROR)
         self.close_code = Int(WsCloseCode.INTERNAL_ERROR)
+
+    def on_readable_from_buf(
+        mut self, data: Span[UInt8, _], flush_now: Bool = True
+    ) -> StepResult:
+        """Process pre-received WebSocket bytes (io_uring path)."""
+        if len(data) > 0:
+            self.session.proto.inbox.extend(data)
+        self._pump_inner()
+        if flush_now:
+            return self._step()
+        return self._step_no_flush()
+
+    def on_readable_from_mut_buf(
+        mut self,
+        buf: Pointer[UInt8, MutAnyOrigin],
+        buf_len: Int,
+        flush_now: Bool = True,
+    ) -> StepResult:
+        """Zero-copy fast path for mutable ``io_uring`` provided recv buffers.
+
+        When ``inbox`` is empty, unmasks and dispatches complete unfragmented
+        TEXT/BINARY frames directly out of ``buf`` without copying into
+        ``inbox``. Any trailing partial or control frame spills into ``inbox``
+        and falls through to :meth:`_pump_inner`.
+        """
+        if (
+            len(self.session.proto.inbox) == 0
+            and self.session.proto._in_pos == 0
+            and buf_len > 0
+        ):
+            var pos = 0
+            var is_text = False
+            var off = 0
+            var plen = 0
+            var need_pump = False
+            while pos < buf_len:
+                var st = self.session.proto.try_next_unfrag_in_buf(
+                    buf, buf_len, pos, is_text, off, plen
+                )
+                if st == 1:
+                    var msg: WsMessage
+                    if plen <= _WS_MSG_INLINE_CAP:
+                        msg = WsMessage._from_inline(
+                            is_text,
+                            buf.unsafe_offset(off),
+                            plen,
+                        )
+                    else:
+                        var payload = List[UInt8](capacity=plen)
+                        payload.resize(unsafe_uninit_length=plen)
+                        unsafe_memcpy(
+                            dest=payload.unsafe_ptr(),
+                            src=buf.unsafe_offset(off),
+                            count=plen,
+                        )
+                        msg = WsMessage._take_payload(is_text, payload^)
+                    try:
+                        self.hooks.msg_thunk(
+                            self.handler_addr, self.session, msg^
+                        )
+                    except:
+                        self._fail_handler()
+                        break
+                    continue
+                if st == 3:
+                    self.close_code = Int(WsCloseCode.INVALID_PAYLOAD)
+                    break
+                if st == 2:
+                    need_pump = True
+                break
+            if pos < buf_len and not self.session.proto.finished():
+                self.session.proto.inbox.extend(
+                    Span[UInt8, _](
+                        unsafe_ptr=buf.unsafe_offset(pos),
+                        length=buf_len - pos,
+                    )
+                )
+                if need_pump:
+                    self._pump_inner()
+            if flush_now:
+                return self._step()
+            return self._step_no_flush()
+        if buf_len > 0:
+            self.session.proto.inbox.extend(
+                Span[UInt8, _](unsafe_ptr=buf, length=buf_len)
+            )
+        self._pump_inner()
+        if flush_now:
+            return self._step()
+        return self._step_no_flush()
 
     def on_readable(mut self) -> StepResult:
         var taken = 0
@@ -119,7 +198,49 @@ struct WsConnHandle(Movable):
         return self._step()
 
     def _pump(mut self) -> StepResult:
+        self._pump_inner()
+        return self._step()
+
+    def _pump_inner(mut self):
+        var is_text = False
+        var off = 0
+        var plen = 0
         while True:
+            var st = self.session.proto.try_next_unfrag_message(
+                is_text, off, plen
+            )
+            if st == 1:
+                var msg: WsMessage
+                if plen <= _WS_MSG_INLINE_CAP:
+                    msg = WsMessage._from_inline(
+                        is_text,
+                        self.session.proto.inbox.unsafe_ptr().unsafe_offset(
+                            off
+                        ),
+                        plen,
+                    )
+                else:
+                    var payload = List[UInt8](capacity=plen)
+                    payload.resize(unsafe_uninit_length=plen)
+                    unsafe_memcpy(
+                        dest=payload.unsafe_ptr(),
+                        src=self.session.proto.inbox.unsafe_ptr().unsafe_offset(
+                            off
+                        ),
+                        count=plen,
+                    )
+                    msg = WsMessage._take_payload(is_text, payload^)
+                try:
+                    self.hooks.msg_thunk(self.handler_addr, self.session, msg^)
+                except:
+                    self._fail_handler()
+                    break
+                continue
+            if st == 0:
+                break
+            if st == 3:
+                self.close_code = Int(WsCloseCode.INVALID_PAYLOAD)
+                break
             var next = self.session.proto.next_event()
             if not next:
                 break
@@ -127,18 +248,17 @@ struct WsConnHandle(Movable):
             if ev.kind != WS_EVENT_MESSAGE:
                 self.close_code = ev.code
                 break
-            var msg = WsMessage(
-                String(unsafe_from_utf8=ev.payload)
-            ) if ev.is_text else WsMessage(ev.payload)
+            var payload = List[UInt8]()
+            swap(payload, ev.payload)
+            var msg = WsMessage._take_payload(ev.is_text, payload^)
             try:
                 self.hooks.msg_thunk(self.handler_addr, self.session, msg^)
             except:
                 self._fail_handler()
                 break
-        return self._step()
+        self.session.proto.compact_inbox()
 
     def _flush(mut self) -> Bool:
-        """Send what the socket takes; False on a hard send error."""
         ref out = self.session.proto.outbox
         var fd = self.fd()
         var sent = 0
@@ -165,13 +285,14 @@ struct WsConnHandle(Movable):
     def _step(mut self) -> StepResult:
         if not self._flush():
             return StepResult(done=True)
+        return self._step_no_flush()
+
+    def _step_no_flush(mut self) -> StepResult:
         ref proto = self.session.proto
         var pending = len(proto.outbox) > 0
         var over = proto.close_sent or proto.finished()
         if self.peer_gone or (over and not pending):
             return StepResult(done=True)
-        # Re-armed on every step, closing or not: a peer that neither
-        # sends nor drains what it was sent is dropped once it expires.
         return StepResult(
             want_read=proto.wants_input() and not over,
             want_write=pending,
@@ -209,7 +330,7 @@ def _apply_step_ws(
     step: StepResult,
     mut reactor: Reactor,
     mut wheel: TimerWheel,
-    mut timers: Dict[Int, UInt64],
+    mut timers: FdMap[UInt64],
     h: Pointer[WsConnHandle, MutUntrackedOrigin],
 ) raises:
     var interest: Int = 0
@@ -224,20 +345,10 @@ def _apply_step_ws(
         except:
             pass
     if step.idle_timeout_ms > 0:
-        # Re-armed only once the deadline has moved by an eighth of the
-        # timeout (at most a second): the timer never fires later than
-        # the timeout after the last activity, at most that much
-        # earlier, and a busy connection no longer cancels and
-        # schedules a timer per message.
-        var now = wheel.now_ms()
-        var slack = UInt64(min(step.idle_timeout_ms // 8, 1000))
-        var old = timers.get(fd)
-        if old and now - h[].armed_at_ms <= slack:
-            return
-        if old:
-            _ = wheel.cancel(old.value())
-        timers[fd] = wheel.schedule(step.idle_timeout_ms, UInt64(fd))
-        h[].armed_at_ms = now
+        if h[].idle.extend(wheel.now_ms(), step.idle_timeout_ms):
+            if fd in timers:
+                _ = wheel.cancel(timers[fd])
+            timers[fd] = wheel.schedule(step.idle_timeout_ms, UInt64(fd))
 
 
 def _drive_ws(
@@ -246,9 +357,8 @@ def _drive_ws(
     is_readable: Bool,
     mut reactor: Reactor,
     mut wheel: TimerWheel,
-    mut timers: Dict[Int, UInt64],
+    mut timers: FdMap[UInt64],
 ) -> Bool:
-    """One reactor event for a WebSocket connection; True when done."""
     var h = _ws_conn_ptr_from_int(addr)
     var step: StepResult
     if is_readable:
@@ -266,14 +376,13 @@ def _drive_ws(
 def _migrate_h1_to_ws(
     fd: Int,
     hooks: WsReactorHooks,
-    mut conns: Dict[Int, Int],
+    mut conns: FdMap[Int],
     mut reactor: Reactor,
     mut wheel: TimerWheel,
-    mut timers: Dict[Int, UInt64],
+    mut timers: FdMap[UInt64],
 ) raises -> Bool:
-    """Swap ``conns[fd]`` from the h1 handle that sent the 101 to a
-    ``WsConnHandle`` and run its first step. True when the connection is
-    already done (the caller cleans up, or found it gone)."""
+    """Swap ``conns[fd]`` from the h1 handle that sent the 101 to a ``WsConnHandle`` and run its first step.
+    """
     if fd not in conns:
         return True
     var h1_addr = _addr(conns[fd])

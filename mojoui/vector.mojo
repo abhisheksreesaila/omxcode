@@ -92,14 +92,14 @@ def _attr(tag: String, name: String) -> String:
     """The value of ` name="…"` (or '…') in one tag, "" when it isn't there."""
     for q in [String('="'), String("='")]:
         var key = " " + name + q
-        var at = tag.find(key)
+        var at = tag.find(key).or_else(-1)
         if at < 0:
             key = "\n" + name + q
-            at = tag.find(key)
+            at = tag.find(key).or_else(-1)
         if at >= 0:
             var start = at + key.byte_length()
             var quote = String('"') if q == '="' else String("'")
-            var end = tag.find(quote, start)
+            var end = tag.find(quote, start).or_else(-1)
             if end > start:
                 return String(tag[byte=start:end])
             return ""
@@ -425,15 +425,15 @@ def parse_svg(svg: String) -> Vector:
     var width_d = 1.0
     var pos = 0
     while True:
-        var lt = svg.find("<", pos)
+        var lt = svg.find("<", pos).or_else(-1)
         if lt < 0:
             break
-        var gt = svg.find(">", lt)
+        var gt = svg.find(">", lt).or_else(-1)
         if gt < 0:
             break
         var tag = String(svg[byte=lt:gt])
         pos = gt + 1
-        var sp = tag.find(" ")
+        var sp = tag.find(" ").or_else(-1)
         var name = String(tag[byte=1:sp]) if sp > 0 else String(tag[byte=1:])
         if name == "svg":
             var vb = _attr(tag, "viewBox")

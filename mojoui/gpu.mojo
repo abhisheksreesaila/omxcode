@@ -31,7 +31,7 @@ comptime PixelFn = def(Int, Int, Int, Int, Params) thin -> UInt32
 # (GPU kernels still take UnsafePointer in MAX 26.6; the deprecation warning is expected.)
 # (Params goes in as four scalars and is rebuilt here: Metal fails to compile a kernel that reads a SIMD argument, modular/modular#7490,
 # "Failed to create compute pipeline state", seen on GitHub's Mac with ci/mac/pixelprobe.mojo, D-5311.)
-def _pixels_kernel[f: PixelFn](dst: UnsafePointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, p0: Float32, p1: Float32, p2: Float32, p3: Float32):
+def _pixels_kernel[f: PixelFn](dst: Pointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, p0: Float32, p1: Float32, p2: Float32, p3: Float32):
     var p = Params(p0, p1, p2, p3)
     var w = Int(w32)
     var h = Int(h32)
@@ -41,7 +41,7 @@ def _pixels_kernel[f: PixelFn](dst: UnsafePointer[UInt32, MutAnyOrigin], w32: In
         dst.unsafe_offset(y * w + x)[] = f(x, y, w, h, p)
 
 
-def _pixels_bgra_kernel[f: PixelFn](dst: UnsafePointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, row32: Int32, p0: Float32, p1: Float32, p2: Float32, p3: Float32):
+def _pixels_bgra_kernel[f: PixelFn](dst: Pointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, row32: Int32, p0: Float32, p1: Float32, p2: Float32, p3: Float32):
     """The same, into an IOSurface (the Mac, D-5311): rows of `row` pixels, bytes B, G, R, A."""
     var p = Params(p0, p1, p2, p3)
     var w = Int(w32)
@@ -56,12 +56,12 @@ def _pixels_bgra_kernel[f: PixelFn](dst: UnsafePointer[UInt32, MutAnyOrigin], w3
 # A pixel function that also reads the app's own data on the GPU (Gpu.set_data: textures, data cubes, lookup tables,
 # packed however the app likes), with eight knobs:
 #   def shade(x: Int, y: Int, width: Int, height: Int, k: Knobs, data: UnsafePointer[UInt32, MutAnyOrigin]) -> UInt32
-comptime DataPixelFn = def(Int, Int, Int, Int, SIMD[DType.float32, 8], UnsafePointer[UInt32, MutAnyOrigin]) thin -> UInt32
+comptime DataPixelFn = def(Int, Int, Int, Int, SIMD[DType.float32, 8], Pointer[UInt32, MutAnyOrigin]) thin -> UInt32
 
 
 # (the knobs go in as eight scalars, for Metal: see _pixels_kernel)
 def _data_pixels_kernel[f: DataPixelFn](
-    dst: UnsafePointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, row32: Int32, bgra: Int32, data: UnsafePointer[UInt32, MutAnyOrigin],
+    dst: Pointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, row32: Int32, bgra: Int32, data: Pointer[UInt32, MutAnyOrigin],
     k0: Float32, k1: Float32, k2: Float32, k3: Float32, k4: Float32, k5: Float32, k6: Float32, k7: Float32,
 ):
     """Rows of `row` pixels; bgra != 0: bytes B, G, R, A (the Mac's IOSurface)."""
@@ -90,7 +90,7 @@ struct Gpu(Movable):
     crashes rather than raising, so `available` must be checked (render() does).
     """
 
-    var ctx: Optional[DeviceContext]
+    var ctx: Optional[DeviceContext[]]
     var name: String
     var device: Int  # the CUDA device number (-1: none)
     var picture: Optional[DeviceBuffer[DType.uint32]]  # draw(): the canvas's picture on the GPU (grows, kept)
@@ -206,8 +206,8 @@ struct Gpu(Movable):
         comptime if MAC_GPU:  # the Mac: straight into the IOSurface the host shows (one memory: no copy at all)
             if self.ctx and surface.shared_address != 0 and not self.shared_failed:
                 try:
-                    ref ctx = self.ctx.value()
                     var at = self._wrap(surface)
+                    ref ctx = self.ctx.value()
                     ctx.enqueue_function[_pixels_bgra_kernel[f]](
                         self.wrapped[at].unsafe_ptr(), Int32(w), Int32(h), Int32(surface.shared_row), p[0], p[1], p[2], p[3],
                         grid_dim=(ceildiv(w, 16), ceildiv(h, 16)), block_dim=(16, 16),
@@ -240,7 +240,7 @@ struct Gpu(Movable):
                         self.handed += 1
                         self.milliseconds = Float64(now_ns() - t0) / 1e6
                         return
-                    var dst = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
+                    var dst = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
                     ctx.enqueue_copy(dst_ptr=dst, src_buf=buf)
                     ctx.synchronize()
                     self.read_back += 1
@@ -277,10 +277,10 @@ struct Gpu(Movable):
                     self.ctx = None
                     self.name = "no GPU (it failed: " + String(e) + ")"
 
-    def _data_ptr(self) -> UnsafePointer[UInt32, MutAnyOrigin]:
+    def _data_ptr(self) -> Pointer[UInt32, MutAnyOrigin]:
         if self.data:
-            return UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(self.data.value().unsafe_ptr()))
-        return UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(self.data_host.unsafe_ptr()))
+            return Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(self.data.value().unsafe_ptr()))
+        return Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(self.data_host.unsafe_ptr()))
 
     def draw_with[f: DataPixelFn](mut self, mut surface: Surface, k: SIMD[DType.float32, 8]):
         """draw(), for a pixel function that also reads set_data()'s data, with eight knobs. The same three paths: into
@@ -296,8 +296,8 @@ struct Gpu(Movable):
         comptime if MAC_GPU:
             if self.ctx and self.data and surface.shared_address != 0 and not self.shared_failed:
                 try:
-                    ref ctx = self.ctx.value()
                     var at = self._wrap(surface)
+                    ref ctx = self.ctx.value()
                     ctx.enqueue_function[_data_pixels_kernel[f]](
                         self.wrapped[at].unsafe_ptr(), Int32(w), Int32(h), Int32(surface.shared_row), Int32(1), self._data_ptr(),
                         k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7],
@@ -332,7 +332,7 @@ struct Gpu(Movable):
                         self.handed += 1
                         self.milliseconds = Float64(now_ns() - t0) / 1e6
                         return
-                    var dst = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
+                    var dst = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
                     ctx.enqueue_copy(dst_ptr=dst, src_buf=buf)
                     ctx.synchronize()
                     self.read_back += 1
@@ -432,7 +432,7 @@ comptime ColourFn = def(UInt32, Knobs) thin -> UInt32
 
 
 def _bin_kernel[f: PlaceFn](
-    pts: UnsafePointer[Float32, MutAnyOrigin], n: Int32, counts: UnsafePointer[UInt32, MutAnyOrigin],
+    pts: Pointer[Float32, MutAnyOrigin], n: Int32, counts: Pointer[UInt32, MutAnyOrigin],
     w32: Int32, h32: Int32, k: Knobs,
 ):
     # Grid-stride loop: each thread takes many points, then adds its totals once.
@@ -458,7 +458,7 @@ def _bin_kernel[f: PlaceFn](
 
 
 def _shade_kernel[g: ColourFn](
-    counts: UnsafePointer[UInt32, MutAnyOrigin], dst: UnsafePointer[UInt32, MutAnyOrigin], total: Int32, k: Knobs,
+    counts: Pointer[UInt32, MutAnyOrigin], dst: Pointer[UInt32, MutAnyOrigin], total: Int32, k: Knobs,
 ):
     var i = Int(global_idx.x)
     if i < Int(total):
@@ -473,7 +473,7 @@ comptime RECHECK = 120
 comptime GLOW_ONE = Float32(1024)  # splat(): fixed point for added light (whole numbers, so GPU and CPU agree)
 
 
-def _step_kernel[f: StepFn](pts: UnsafePointer[Float32, MutAnyOrigin], n: Int32, k: Knobs):
+def _step_kernel[f: StepFn](pts: Pointer[Float32, MutAnyOrigin], n: Int32, k: Knobs):
     var i = Int(global_idx.x)
     if i < Int(n):
         var at = pts.unsafe_offset(4 * i)
@@ -485,7 +485,7 @@ def _glow(t: SIMD[DType.float32, 4]) -> SIMD[DType.uint32, 4]:
 
 
 def _splat_kernel[f: PlaceFn, g: TintFn](
-    pts: UnsafePointer[Float32, MutAnyOrigin], n: Int32, light: UnsafePointer[UInt32, MutAnyOrigin],
+    pts: Pointer[Float32, MutAnyOrigin], n: Int32, light: Pointer[UInt32, MutAnyOrigin],
     w32: Int32, h32: Int32, k: Knobs,
 ):
     var i = Int(global_idx.x)
@@ -514,7 +514,7 @@ def _light_rgba(r: UInt32, g: UInt32, b: UInt32) -> UInt32:
 
 
 def _splat2_kernel[f: PlaceFn, g: TintFn](
-    pts: UnsafePointer[Float32, MutAnyOrigin], n: Int32, light: UnsafePointer[UInt32, MutAnyOrigin],
+    pts: Pointer[Float32, MutAnyOrigin], n: Int32, light: Pointer[UInt32, MutAnyOrigin],
     w32: Int32, h32: Int32, k: Knobs,
 ):
     """The same light with two atomics a point instead of three (goal 36b M6c): four words a pixel, red and green
@@ -531,7 +531,7 @@ def _splat2_kernel[f: PlaceFn, g: TintFn](
             var add = _glow(g(p, k))
             var px = light.unsafe_offset(4 * at)
             if add[0] > 0 or add[1] > 0:
-                var rg = px.bitcast[UInt64]()
+                var rg = px.unsafe_bitcast[UInt64]()
                 var now = Atomic.load[ordering=Ordering.RELAXED](rg)
                 var r_add = UInt64(add[0]) if UInt32(now & 0xFFFFFFFF) < one else UInt64(0)
                 var g_add = UInt64(add[1]) if UInt32(now >> 32) < one else UInt64(0)
@@ -542,7 +542,7 @@ def _splat2_kernel[f: PlaceFn, g: TintFn](
                 _ = Atomic.fetch_add[ordering=Ordering.RELAXED](px + 2, add[2])
 
 
-def _resolve_kernel(light: UnsafePointer[UInt32, MutAnyOrigin], dst: UnsafePointer[UInt32, MutAnyOrigin], total: Int32, words: Int32):
+def _resolve_kernel(light: Pointer[UInt32, MutAnyOrigin], dst: Pointer[UInt32, MutAnyOrigin], total: Int32, words: Int32):
     """words: the light's words a pixel (3: one per channel; 4: the packed form, red and green first)."""
     var i = Int(global_idx.x)
     if i < Int(total):
@@ -551,7 +551,7 @@ def _resolve_kernel(light: UnsafePointer[UInt32, MutAnyOrigin], dst: UnsafePoint
 
 
 def _project_kernel[f: PlaceFn, g: TintFn](
-    pts: UnsafePointer[Float32, MutAnyOrigin], n: Int32, verts: UnsafePointer[UInt32, MutAnyOrigin],
+    pts: Pointer[Float32, MutAnyOrigin], n: Int32, verts: Pointer[UInt32, MutAnyOrigin],
     w32: Int32, h32: Int32, k: Knobs, pairs: Int32,
 ):
     """One vertex a point for the GPU's blending (mojoui.present): its pixel (f; -1: none) and its light (g, in the
@@ -798,7 +798,7 @@ struct PointCloud(Movable):
                         self.handed += 1
                         self.milliseconds += Float64(now_ns() - t0) / 1e6
                         return
-                    var dst = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
+                    var dst = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
                     ctx.enqueue_copy(dst_ptr=dst, src_buf=image)
                     ctx.synchronize()
                     self.read_back += 1
@@ -939,7 +939,7 @@ struct PointCloud(Movable):
             try:
                 ref ctx = self.gpu.ctx.value()
                 ctx.enqueue_function[_project_kernel[f, g]](
-                    self.device.value().unsafe_ptr(), Int32(self.count), UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=verts),
+                    self.device.value().unsafe_ptr(), Int32(self.count), Pointer[UInt32, MutAnyOrigin](unsafe_from_address=verts),
                     Int32(w), Int32(h), k, Int32(1 if lines else 0), grid_dim=ceildiv(self.count, 256), block_dim=256,
                 )
                 ctx.synchronize()  # (GL must not start on vertices CUDA is still writing: the driver would stall, D-746)
@@ -1080,7 +1080,7 @@ struct PointCloud(Movable):
                         if self.blend_choice == 0 and surface.gpu_painter != 0 and len(self.trial_ns) < TRIAL_FRAMES:
                             self.trial_ns.append(Int(t1 - t0))
                         return
-                    var dst = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
+                    var dst = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=surface.address)
                     ctx.enqueue_copy(dst_ptr=dst, src_buf=image)
                     ctx.synchronize()
                     self.read_back += 1
@@ -1138,11 +1138,11 @@ comptime SHARED_GROUPS = 128  # up to this many groups are added up per block in
 
 
 def _group_kernel[g: GroupFn, a: AmountFn](
-    rows: UnsafePointer[Int32, MutAnyOrigin], n: Int32, acc: UnsafePointer[UInt64, MutAnyOrigin], groups: Int32, f: Filter,
+    rows: Pointer[Int32, MutAnyOrigin], n: Int32, acc: Pointer[UInt64, MutAnyOrigin], groups: Int32, f: Filter,
 ):
     # Each block adds into its own totals in shared memory (fast, little contention), then adds
     # those into the global totals once: few groups no longer means millions of atomics on one address.
-    var local = stack_allocation[2 * SHARED_GROUPS, UInt64, address_space=AddressSpace.SHARED]()
+    var local = stack_allocation[2 * SHARED_GROUPS, UInt64, address_space=AddressSpace.shared]()
     var shared = Int(groups) <= SHARED_GROUPS
     var t = Int(thread_idx.x)
     var k = t

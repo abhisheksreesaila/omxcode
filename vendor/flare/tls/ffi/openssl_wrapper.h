@@ -79,6 +79,7 @@ int flare_ssl_write(flare_ssl_t ssl, const uint8_t* buf, int len);
 #define FLARE_SSL_IO_CLOSED     (-3)  /* peer close_notify (clean EOF) */
 #define FLARE_SSL_IO_FATAL      (-4)
 #define FLARE_SSL_IO_EOF_UNCLEAN (-5)  /* EOF with no close_notify (blocking read) */
+#define FLARE_SSL_IO_EMPTY      (-6)  /* mem-BIO rbio empty and !SSL_has_pending */
 
 /**
  * Non-blocking ``SSL_read``. Returns the number of plaintext bytes
@@ -90,6 +91,25 @@ int flare_ssl_write(flare_ssl_t ssl, const uint8_t* buf, int len);
  * renegotiation / key update), hence WANT_WRITE is possible here.
  */
 int flare_ssl_read_ex(flare_ssl_t ssl, uint8_t* buf, int len);
+
+/**
+ * Decrypted application bytes already buffered inside ``SSL`` and
+ * readable without touching the socket (``SSL_pending``). A reactor
+ * read loop uses it to tell "the record layer is dry" from "this read
+ * stopped short of a whole record": only the former means an empty
+ * socket can wait for a readiness edge without stranding plaintext.
+ */
+int flare_ssl_pending(flare_ssl_t ssl);
+
+/**
+ * Whether a further ``SSL_read`` can return plaintext without touching
+ * the socket: buffered processed data or a complete record already read
+ * from the fd (``SSL_pending`` covers only the former). Returns 0 when
+ * nothing is buffered -- which includes the case where the socket itself
+ * holds unread ciphertext -- and for a null handle. Reads no socket and
+ * touches no error queue.
+ */
+int flare_ssl_has_pending(flare_ssl_t ssl);
 
 /**
  * Non-blocking ``SSL_write``. Returns the number of plaintext bytes
@@ -295,6 +315,111 @@ int flare_ssl_ctx_set_verify_client_cert(
 flare_ssl_t flare_ssl_new_accept(flare_ssl_ctx_t ctx, int fd);
 
 /**
+ * Create an ``SSL`` for an accepted server-side connection backed by
+ * OpenSSL memory BIOs (``BIO_s_mem``) instead of a socket fd, so an
+ * async ``io_uring`` loop can feed received ciphertext via
+ * ``flare_ssl_rbio_write`` and drain encrypted output via
+ * ``flare_ssl_wbio_pending`` / ``flare_ssl_wbio_read``.
+ *
+ * Uses the exact same ``SSL_CTX`` policy (TLS 1.2+/1.3, AEAD ciphers,
+ * ALPN, SNI, mTLS, ticket settings) as ``flare_ssl_new_accept``.
+ *
+ * @return Opaque handle; NULL on failure.
+ */
+flare_ssl_t flare_ssl_new_accept_mem(flare_ssl_ctx_t ctx);
+
+/** Feed ``len`` ciphertext bytes from the network into the SSL's read BIO. */
+int flare_ssl_rbio_write(flare_ssl_t ssl, const uint8_t* buf, int len);
+
+/**
+ * Attach a borrowed read-only ciphertext slice directly to the SSL's read BIO
+ * for zero-copy ``SSL_read`` / ``SSL_do_handshake``. Must be paired with
+ * ``flare_ssl_rbio_finish_ext`` before ``buf`` is recycled or freed.
+ */
+void flare_ssl_rbio_set_ext(flare_ssl_t ssl, const uint8_t* buf, int len);
+
+/**
+ * Detach the borrowed ciphertext slice attached by ``flare_ssl_rbio_set_ext``,
+ * spilling any unconsumed partial-record tail into the BIO's internal buffer.
+ */
+int flare_ssl_rbio_finish_ext(flare_ssl_t ssl);
+
+/** Return number of ciphertext bytes buffered in the SSL's write BIO. */
+int flare_ssl_wbio_pending(flare_ssl_t ssl);
+
+/** Drain up to ``len`` ciphertext bytes from the SSL's write BIO into ``buf``. */
+int flare_ssl_wbio_read(flare_ssl_t ssl, uint8_t* buf, int len);
+
+/**
+ * Flush all ciphertext currently in ``wbio`` directly to ``fd`` using
+ * non-blocking ``send(MSG_NOSIGNAL | MSG_DONTWAIT)`` with zero extra copies.
+ *
+ * @return 0 if all ciphertext was sent (wbio is now empty),
+ *         >0 number of unsent ciphertext bytes remaining in wbio after EAGAIN,
+ *         -1 on fatal socket error.
+ */
+int flare_ssl_wbio_flush_fd(flare_ssl_t ssl, int fd);
+
+/**
+ * Encrypt ``len`` plaintext bytes via ``SSL_write`` into ``wbio`` and, if
+ * ``allow_inline`` is non-zero, immediately flush ``wbio`` to ``fd``.
+ *
+ * @return 0 if all ciphertext was flushed (or wbio is empty),
+ *         >0 number of ciphertext bytes remaining in wbio,
+ *         -1 on fatal SSL or socket error.
+ */
+int flare_ssl_write_flush(
+    flare_ssl_t ssl, int fd, const uint8_t* buf, int len, int allow_inline
+);
+
+/**
+ * Encrypt a two-piece response (``hdr`` + ``body``) coalescing ``hdr`` with
+ * the leading bytes of ``body`` into the first 16 KiB TLS record (avoiding an
+ * extra record/AEAD init and avoiding copying ``body`` into an intermediate
+ * response buffer), then optionally flush ``wbio`` inline to ``fd``.
+ */
+int flare_ssl_write2_flush(
+    flare_ssl_t ssl,
+    int fd,
+    const uint8_t* hdr,
+    int hdr_len,
+    const uint8_t* body,
+    int body_len,
+    int allow_inline
+);
+
+/**
+ * Fast memory-BIO ``SSL_read``: returns ``FLARE_SSL_IO_EMPTY`` in O(1)
+ * without touching ``SSL_read`` when ``FlareReadBio`` has no unread
+ * ciphertext and ``SSL_has_pending(ssl) == 0``.
+ */
+int flare_ssl_read_raw_mem(flare_ssl_t ssl, uint8_t* buf, int len);
+
+/**
+ * Fused ``rbio_set_ext`` + ``SSL_read`` + conditional ``rbio_finish_ext``.
+ *
+ * Attaches ``in_buf[0..in_len)`` to ``FlareReadBio`` and executes one
+ * ``SSL_read`` into ``out_buf[0..out_cap)``.
+ *
+ * - If ``n > 0`` and no unread bytes remain in ``in_buf``, spill, or OpenSSL's
+ *   internal record buffer: detaches ``in_buf``, sets ``*more_out = 0``, and
+ *   returns ``n`` (caller needs neither a follow-up read nor ``rbio_finish_ext``).
+ * - If ``n > 0`` and more bytes remain: leaves ``in_buf`` attached, sets
+ *   ``*more_out = 1``, and returns ``n`` (caller MUST call ``rbio_finish_ext``
+ *   before ``in_buf`` is invalidated).
+ * - If ``n <= 0``: spills any unconsumed tail of ``in_buf``, detaches it,
+ *   sets ``*more_out = 0``, and returns the ``FLARE_SSL_IO_*`` classification.
+ */
+int flare_ssl_rbio_read_ext(
+    flare_ssl_t ssl,
+    const uint8_t* in_buf,
+    int in_len,
+    uint8_t* out_buf,
+    int out_cap,
+    int* more_out
+);
+
+/**
  * Drive ``SSL_accept`` (server side) or ``SSL_connect`` (client
  * side, equivalent to ``flare_ssl_connect``) one step.
  *
@@ -479,6 +604,19 @@ int flare_hmac_sha256(const uint8_t* key, size_t key_len,
 int flare_hmac_sha256_verify(const uint8_t* key, size_t key_len,
                               const uint8_t* msg, size_t msg_len,
                               const uint8_t* mac_32);
+
+/* ── SHA-256 and PBKDF2-HMAC-SHA256 (SCRAM-SHA-256, RFC 5802 / 7677) ───── */
+
+/** SHA-256(data) into out_32. @return 0 on success, -1 on failure. */
+int flare_sha256(const uint8_t* data, size_t len, uint8_t* out_32);
+
+/**
+ * PBKDF2-HMAC-SHA256(pass, salt, iterations) with a 32-byte output
+ * (SCRAM's Hi()). @return 0 on success, -1 on failure (iterations < 1).
+ */
+int flare_pbkdf2_hmac_sha256(const uint8_t* pass, size_t pass_len,
+                             const uint8_t* salt, size_t salt_len,
+                             int iterations, uint8_t* out_32);
 
 /* ── QUIC AEAD (RFC 9001 §5.3) ──────────────────────────────────────────── */
 

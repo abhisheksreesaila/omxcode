@@ -257,7 +257,7 @@ def main() raises:
             var t: String
             with open(dir + "/" + String(name), "r") as f:
                 t = f.read()
-            if t.find('"nodes"') < 0:
+            if t.find('"nodes"').or_else(-1) < 0:
                 continue
             check(t, String(name))
             files += 1

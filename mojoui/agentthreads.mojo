@@ -140,7 +140,7 @@ def damaged(why: String) -> Bool:
     SQLITE_CORRUPT "database disk image is malformed", or a file claiming our schema without its table), not because it
     was busy (another app instance writing: "database is locked"), unreadable for now (I/O, permissions, a full disk) or
     out of memory: only a damaged file may be moved aside (review round 1)."""
-    return why.find("file is not a database") >= 0 or why.find("malformed") >= 0 or why.find("no such table") >= 0
+    return why.find("file is not a database").or_else(-1) >= 0 or why.find("malformed").or_else(-1) >= 0 or why.find("no such table").or_else(-1) >= 0
 
 
 struct ThreadStore(Movable):
@@ -163,7 +163,7 @@ struct ThreadStore(Movable):
         self.path = path
         self.db = None
         self.problem = ""
-        var slash = path.rfind("/")
+        var slash = path.rfind("/").or_else(-1)
         if slash > 0:
             make_dir(String(path[byte=:slash]))
         try:

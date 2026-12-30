@@ -27,7 +27,7 @@ def load(path: String) -> ObjectLayer:
     try:
         var f = open(path, "r")
         var t = f.read()
-        f.close()
+        f^.close()
         var l = import_json_canvas(t)
         l.set_connector_gap(6)
         return l^
@@ -270,7 +270,7 @@ def main() raises:
     try:
         var f = open("build/g79/race/note-stress.json", "r")
         text = f.read()
-        f.close()
+        f^.close()
     except:
         print("   (no build/g79/race/note-stress.json: the open-slices case needs M6's race notes; skipped)")
     if text != "":

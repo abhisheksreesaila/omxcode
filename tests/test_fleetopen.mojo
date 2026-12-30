@@ -22,13 +22,13 @@ def words(*ws: String) -> List[String]:
 
 
 def touch(path: String) raises:
-    makedirs(path[byte = : path.rfind("/")], exist_ok=True)
+    makedirs(path[byte = : path.rfind("/").or_else(-1)], exist_ok=True)
     with open(path, "w") as f:
         f.write("x")
 
 
 def copy(a: String, b: String) raises:
-    makedirs(b[byte = : b.rfind("/")], exist_ok=True)
+    makedirs(b[byte = : b.rfind("/").or_else(-1)], exist_ok=True)
     with open(a, "r") as f:
         var bytes = f.read_bytes()
         with open(b, "w") as g:

@@ -55,7 +55,7 @@ struct Main(App):
         try:
             var f = open(getenv("G81_LOG"), "a")
             f.write(String(event.message) + "\t" + text + "\t" + String(event.number) + "\t" + String(Int(event.dx)) + "\t" + String(Int(event.dy)) + "\n")
-            f.close()
+            f^.close()
         except:
             print("no log")
         var m = event.message

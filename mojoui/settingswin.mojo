@@ -282,7 +282,7 @@ struct SettingsForm(Movable):
         if hit == "":
             return ""
         var name = String(hit[byte = 9:])  # (after "settings.")
-        var at = name.find("@")  # (a name drawn twice this frame: Boxes adds @2)
+        var at = name.find("@").or_else(-1)  # (a name drawn twice this frame: Boxes adds @2)
         if at >= 0:
             var _cut3 = String(name[byte = 0:at])
             name = _cut3^
@@ -298,7 +298,7 @@ struct SettingsForm(Movable):
         _ = self.done()
         if name.startswith("choice:"):
             var rest = String(name[byte = 7:])
-            var c = rest.rfind(":")
+            var c = rest.rfind(":").or_else(-1)
             var k = self.row(String(rest[byte = 0:c]))
             try:
                 self.rows[k].chosen = Int(String(rest[byte = c + 1 :]))

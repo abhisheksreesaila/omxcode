@@ -36,7 +36,7 @@ def hex_rgba(text: String, fallback: UInt32) -> UInt32:
         return fallback
     var v = 0
     for c in t.codepoint_slices():
-        var o = ord(c)
+        var o = Int(c.as_bytes()[0])
         var d: Int
         if 48 <= o <= 57:
             d = o - 48

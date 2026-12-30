@@ -184,7 +184,7 @@ def main() raises:
     try:
         var br = c.post(base + "/body", big)
         refused = br.status == 413 or br.status == 400
-        expect(br.text().find('"bytes"') < 0, "the app saw a body over the cap")
+        expect(br.text().find('"bytes"').or_else(-1) < 0, "the app saw a body over the cap")
     except:
         refused = True  # (Flare may close the connection mid-upload instead)
     expect(refused, "a body over 1 MB reached the app")

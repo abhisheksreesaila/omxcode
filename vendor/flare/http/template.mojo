@@ -1,136 +1,26 @@
-"""Tiny tag-based template engine.
-
-Askama-shape minimal subset. Supports the five tags that
-cover ~95% of HTML / email / config templating use:
-
-* ``{{ name }}`` -- variable substitution (HTML-escaped by
-  default; ``{{ name | safe }}`` opts out).
-* ``{% if name %}...{% endif %}`` -- boolean conditional;
-  ``name`` is truthy iff non-empty (matches Jinja2 semantics
-  for ``string`` truthiness which is the most-common-by-far
-  use).
-* ``{% for x in name %}...{% endfor %}`` -- loop over a
-  list-typed context value; each iteration shadows ``x`` for
-  the body.
-* ``{% block <name> %}...{% endblock %}`` -- named region with
-  default content. Child templates override matching blocks
-  via the ``extends`` mechanism below.
-* ``{% extends "<parent>" %}`` -- declares this template a
-  child of ``<parent>``. Must be the first non-whitespace tag.
-  Render through :func:`Template.render_extending(ctx, parent)`
-  so the renderer walks the parent's surrounding markup and
-  pulls block content from the child.
-
-Out of scope (potential future additions):
-
-- Filters beyond ``| safe`` (``| upper``, ``| length``, etc.).
-- ``{% else %}`` branches.
-- Whitespace control flags (``{%- ... -%}``).
-- Macros / includes.
-- Multi-level inheritance (parent extending grandparent).
-
-Type model:
-
-The context is a ``Context`` struct with two flat maps —
-``strings: Dict[String, String]`` for ``{{ var }}`` /
-conditional truthiness, ``lists: Dict[String, List[String]]``
-for ``{% for %}`` iteration. The render pass walks the parsed
-tree and resolves names against the strings map first, then
-the lists map (for ``{% if %}``: a non-empty list is also
-truthy). Loop variables are pushed onto the strings map for
-the duration of one iteration via a frame stack.
-
-Why a parsed tree and not a single string-walk:
-
-- ``{% for %}`` requires knowing where the matching ``{% endfor %}``
-  is so we can re-render the body N times.
-- ``{% if %}`` requires the same for skipping a false branch.
-- The parser runs once per :func:`Template.compile` and the
-  parsed tree is cached on the ``Template`` struct, so the
-  per-render cost is just the tree walk + variable lookups.
-- A future block-inheritance upgrade would be a tree-rewrite,
-  not a re-parse.
-
-Performance:
-
-The tree walk is O(N) in the size of the rendered output plus
-the number of variable lookups. Variable lookups are O(1)
-``Dict`` hits. HTML escape is a single-pass byte loop allocating
-one growing buffer. There is no pre-rendered "compiled function"
-shape (askama / sailfish do this with codegen at compile time);
-flare's reactor latency budget is dominated by network IO not
-template render, so the engine keeps the parser-tree-walker
-simple.
-
-Error handling:
-
-Both :func:`Template.compile` and :func:`Template.render`
-raise the typed :class:`TemplateError` (enumerated; one
-``_variant`` field, comptime aliases per condition). Callers
-can pattern-match on the variant to distinguish a parse error
-from a runtime-rendering error from an unbound-name error,
-without ``String(e)`` parsing.
-
-```mojo
-from flare.http.template import Template, TemplateContext, TemplateError
-
-try:
-    var t = Template.compile("{{ name }")
-except e:
-    if e == TemplateError.UNTERMINATED_VAR:
-        print("forgot to close {{:", e.detail)
-```
-"""
+"""Tiny tag-based template engine."""
 
 from std.format import Writable, Writer
+from std.memory import unsafe_memcpy
 
-from .request import Request
 from .proto.utf8 import utf8_lossy_string
 
+# TODO(2026-12-11 split this module below the 1000-line bar): the parser
+# and renderer both need ``TemplateError`` / ``TemplateNode`` /
+# ``TemplateContext`` and ``Template`` needs both, so no split here is
+# acyclic at the current API shape.
 
-# ── TemplateError ──────────────────────────────────────────────────────────
+# Hard caps. The public ``Template.MAX_*`` fields alias these so the
+# parser and renderer (which cannot forward-reference the struct) read
+# the same numbers the caller sees.
+comptime _MAX_SOURCE_BYTES: Int = 1 << 20
+comptime _MAX_NESTING_DEPTH: Int = 64
+comptime _MAX_OUTPUT_BYTES: Int = 1 << 20
 
 
 @fieldwise_init
 struct TemplateError(Copyable, Equatable, ImplicitlyCopyable, Writable):
-    """Typed error raised by :func:`Template.compile` /
-    :func:`Template.render`.
-
-    Enumerated (``_variant`` Int field) with ``comptime``
-    aliases per condition. Equatable so callers can pattern-
-    match with ``e == TemplateError.UNTERMINATED_VAR`` etc. The
-    ``detail`` field carries human-readable extra context (the
-    offending tag name, the unbound variable name, the malformed
-    raw text, ...) — empty when the variant is self-explanatory.
-
-    Variants:
-
-    - ``UNTERMINATED_VAR`` — ``{{ ... }}`` opener without a
-      matching ``}}`` close.
-    - ``UNTERMINATED_TAG`` — ``{% ... %}`` opener without a
-      matching ``%}`` close (or a ``{% endtag %}`` whose ``%}``
-      ran off the end of source).
-    - ``UNKNOWN_FILTER`` — unsupported filter after ``|`` in
-      ``{{ name | filter }}``. Only ``| safe`` is accepted.
-    - ``EMPTY_VAR`` — ``{{ }}`` or ``{{ | safe }}`` with no
-      variable name.
-    - ``EMPTY_TAG`` — ``{% %}`` with no tokens.
-    - ``MALFORMED_IF`` — ``{% if %}`` not exactly one operand
-      after ``if``.
-    - ``MALFORMED_FOR`` — ``{% for X in Y %}`` shape violated.
-      ``detail`` carries the raw token list.
-    - ``UNMATCHED_END`` — ``{% endif %}`` / ``{% endfor %}``
-      seen at the top level (no matching opener). ``detail``
-      carries the unmatched tag head.
-    - ``UNKNOWN_TAG`` — unrecognised control tag in ``{% ... %}``.
-      ``detail`` carries the tag head.
-    - ``UNBOUND_VARIABLE`` — ``{{ name }}`` for a name not in
-      ``ctx.strings``. ``detail`` carries the variable name.
-    - ``UNBOUND_ITERABLE`` — ``{% for x in name %}`` for a name
-      not in ``ctx.lists``. ``detail`` carries the variable name.
-    - ``UNKNOWN_NODE`` — internal: parsed tree contained a node
-      kind the renderer doesn't handle. Should be unreachable
-      unless ``TemplateNode.kind`` was constructed by hand.
+    """Typed error raised by :func:`Template.compile` / :func:`Template.render`.
     """
 
     var _variant: Int
@@ -148,14 +38,28 @@ struct TemplateError(Copyable, Equatable, ImplicitlyCopyable, Writable):
     comptime UNBOUND_VARIABLE = TemplateError(_variant=10, detail=String(""))
     comptime UNBOUND_ITERABLE = TemplateError(_variant=11, detail=String(""))
     comptime UNKNOWN_NODE = TemplateError(_variant=12, detail=String(""))
+    comptime UNKNOWN_FIELD = TemplateError(_variant=13, detail=String(""))
+    comptime TEMPLATE_TOO_LARGE = TemplateError(_variant=14, detail=String(""))
+    comptime NESTING_TOO_DEEP = TemplateError(_variant=15, detail=String(""))
+    comptime OUTPUT_TOO_LARGE = TemplateError(_variant=16, detail=String(""))
 
     def __eq__(self, other: TemplateError) -> Bool:
-        """Compare on the ``_variant`` tag only — ``detail`` is
-        human-readable context, not part of the identity."""
+        """Compare on the ``_variant`` tag only — ``detail`` is human-readable context, not part of the identity.
+        """
         return self._variant == other._variant
 
     def __ne__(self, other: TemplateError) -> Bool:
         return self._variant != other._variant
+
+    @staticmethod
+    def unknown_field(detail: String) -> TemplateError:
+        """Construct an ``UNKNOWN_FIELD`` error with human-readable ``detail``.
+        """
+        return TemplateError(_variant=13, detail=detail)
+
+    def with_detail(self, detail: String) -> TemplateError:
+        """Return a copy of this error variant with ``detail`` attached."""
+        return TemplateError(_variant=self._variant, detail=detail)
 
     def variant_name(self) -> String:
         if self._variant == 1:
@@ -182,6 +86,14 @@ struct TemplateError(Copyable, Equatable, ImplicitlyCopyable, Writable):
             return String("UNBOUND_ITERABLE")
         elif self._variant == 12:
             return String("UNKNOWN_NODE")
+        elif self._variant == 13:
+            return String("UNKNOWN_FIELD")
+        elif self._variant == 14:
+            return String("TEMPLATE_TOO_LARGE")
+        elif self._variant == 15:
+            return String("NESTING_TOO_DEEP")
+        elif self._variant == 16:
+            return String("OUTPUT_TOO_LARGE")
         return String("UNKNOWN")
 
     def write_to[W: Writer](self, mut writer: W):
@@ -190,47 +102,144 @@ struct TemplateError(Copyable, Equatable, ImplicitlyCopyable, Writable):
             writer.write(": ", self.detail)
 
 
-# ── HTML escape ─────────────────────────────────────────────────────────────
+comptime _ESC_AMP = String("&amp;")
+comptime _ESC_LT = String("&lt;")
+comptime _ESC_GT = String("&gt;")
+comptime _ESC_QUOT = String("&quot;")
+comptime _ESC_APOS = String("&#x27;")
+
+
+@always_inline
+def _escapable(b: UInt8) -> Bool:
+    """True for the five HTML-significant bytes (OWASP XSS rule #1/#2): ``& < > " '``.
+    """
+    return b == 0x26 or b == 0x3C or b == 0x3E or b == 0x22 or b == 0x27
+
+
+@always_inline
+def _append_span_fast(
+    bytes: Span[UInt8, _], mut out: List[UInt8], mut remaining: Int
+) -> Bool:
+    var n = len(bytes)
+    if n > remaining:
+        return False
+    if n > 0:
+        var start = len(out)
+        out.resize(unsafe_uninit_length=start + n)
+        unsafe_memcpy(
+            dest=out.unsafe_ptr().unsafe_offset(start),
+            src=bytes.unsafe_ptr(),
+            count=n,
+        )
+        remaining -= n
+    return True
+
+
+def _append_raw(
+    value: String, mut out: List[UInt8], mut remaining: Int
+) -> Bool:
+    return _append_span_fast(value.as_bytes(), out, remaining)
+
+
+def _append_escaped_span(
+    bytes: Span[UInt8, _], mut out: List[UInt8], mut remaining: Int
+) -> Bool:
+    """Append ``bytes`` HTML-escaped using SIMD-32/16 scanning for the five
+    OWASP XSS bytes ``& < > " '``."""
+    var n = len(bytes)
+    if n == 0:
+        return True
+    var p = bytes.unsafe_ptr()
+    var v_amp = SIMD[DType.uint8, 32](0x26)
+    var v_lt = SIMD[DType.uint8, 32](0x3C)
+    var v_gt = SIMD[DType.uint8, 32](0x3E)
+    var v_quot = SIMD[DType.uint8, 32](0x22)
+    var v_apos = SIMD[DType.uint8, 32](0x27)
+    var v16_amp = SIMD[DType.uint8, 16](0x26)
+    var v16_lt = SIMD[DType.uint8, 16](0x3C)
+    var v16_gt = SIMD[DType.uint8, 16](0x3E)
+    var v16_quot = SIMD[DType.uint8, 16](0x22)
+    var v16_apos = SIMD[DType.uint8, 16](0x27)
+    var i = 0
+    while i < n:
+        var run_start = i
+        while i + 32 <= n:
+            var chunk = p.unsafe_load[width=32, alignment=1](i)
+            var hit = (
+                chunk.eq(v_amp)
+                | chunk.eq(v_lt)
+                | chunk.eq(v_gt)
+                | chunk.eq(v_quot)
+                | chunk.eq(v_apos)
+            )
+            if hit.reduce_or():
+                break
+            i += 32
+        if i + 16 <= n:
+            var c16 = p.unsafe_load[width=16, alignment=1](i)
+            var h16 = (
+                c16.eq(v16_amp)
+                | c16.eq(v16_lt)
+                | c16.eq(v16_gt)
+                | c16.eq(v16_quot)
+                | c16.eq(v16_apos)
+            )
+            if not h16.reduce_or():
+                i += 16
+        while i < n and not _escapable(p[unsafe_offset=i]):
+            i += 1
+        if i > run_start:
+            var run_len = i - run_start
+            if run_len > remaining:
+                return False
+            var start = len(out)
+            out.resize(unsafe_uninit_length=start + run_len)
+            unsafe_memcpy(
+                dest=out.unsafe_ptr().unsafe_offset(start),
+                src=p.unsafe_offset(run_start),
+                count=run_len,
+            )
+            remaining -= run_len
+        if i < n:
+            var b = p[unsafe_offset=i]
+            var ok: Bool
+            if b == 0x26:
+                ok = _append_raw(_ESC_AMP, out, remaining)
+            elif b == 0x3C:
+                ok = _append_raw(_ESC_LT, out, remaining)
+            elif b == 0x3E:
+                ok = _append_raw(_ESC_GT, out, remaining)
+            elif b == 0x22:
+                ok = _append_raw(_ESC_QUOT, out, remaining)
+            else:
+                ok = _append_raw(_ESC_APOS, out, remaining)
+            if not ok:
+                return False
+            i += 1
+    return True
+
+
+def _append_escaped(
+    value: String, mut out: List[UInt8], mut remaining: Int
+) -> Bool:
+    """Append ``value`` HTML-escaped, scanning it in bulk with SIMD-32."""
+    return _append_escaped_span(value.as_bytes(), out, remaining)
+
+
+def html_escape_into(value: Span[UInt8, _], mut out: List[UInt8]):
+    """Append ``value`` HTML-escaped directly into ``out`` using SIMD-32."""
+    var remaining = len(value) * 6 + 1
+    _ = _append_escaped_span(value, out, remaining)
 
 
 def html_escape(s: String) -> String:
-    """Escape ``s`` for safe inclusion in HTML body text or
-    attribute values, per OWASP XSS Prevention Cheat Sheet rule
-    #1 (body) + rule #2 (attribute). Replaces the five
-    HTML-significant bytes.
-
-    - ``&`` → ``&amp;``
-    - ``<`` → ``&lt;``
-    - ``>`` → ``&gt;``
-    - ``"`` → ``&quot;``
-    - ``'`` → ``&#x27;``
+    """Escape ``s`` for safe inclusion in HTML body text or attribute values, per OWASP XSS Prevention Cheat Sheet rule
     """
-    var n = s.byte_length()
-    if n == 0:
-        return String("")
-    # Built as bytes: ``chr(b)`` of a UTF-8 byte >= 0x80 is the code
-    # point U+00XX, so every non-ASCII character came out double-encoded
-    # ("é" rendered as "Ã©").
-    var out = List[UInt8](capacity=n + 8)
-    var p = s.unsafe_ptr()
-    for i in range(n):
-        var b = Int(p[unsafe_offset=i])
-        if b == ord("&"):
-            out.extend(String("&amp;").as_bytes())
-        elif b == ord("<"):
-            out.extend(String("&lt;").as_bytes())
-        elif b == ord(">"):
-            out.extend(String("&gt;").as_bytes())
-        elif b == ord('"'):
-            out.extend(String("&quot;").as_bytes())
-        elif b == ord("'"):
-            out.extend(String("&#x27;").as_bytes())
-        else:
-            out.append(UInt8(b))
+    var out = List[UInt8](capacity=s.byte_length() + 8)
+    # Worst case is six output bytes per input byte (``&#x27;``).
+    var remaining = s.byte_length() * 6 + 1
+    _ = _append_escaped(s, out, remaining)
     return String(unsafe_from_utf8=Span[UInt8, _](out))
-
-
-# ── Node types ──────────────────────────────────────────────────────────────
 
 
 comptime _NODE_TEXT: Int = 0
@@ -239,37 +248,11 @@ comptime _NODE_VAR_SAFE: Int = 2
 comptime _NODE_IF: Int = 3
 comptime _NODE_FOR: Int = 4
 comptime _NODE_BLOCK: Int = 5
-"""``{% block <name> %}...{% endblock %}`` placeholder.
-``name`` is the block name; ``children`` is the *default*
-content used when no child template overrides it. Renderers
-walking a parent's tree consult the active child template's
-``blocks`` map first and fall back to ``children`` when the
-child did not override the block."""
 
 
 @fieldwise_init
 struct TemplateNode(Copyable, Deinitable):
-    """Single node in the parsed template tree.
-
-    ``kind`` is one of the ``_NODE_*`` constants above. The other
-    fields are populated per-kind:
-
-    - ``_NODE_TEXT``: ``text`` holds the raw bytes; everything
-      else is empty.
-    - ``_NODE_VAR``: ``name`` holds the variable name (HTML-
-      escaped on render); everything else empty.
-    - ``_NODE_VAR_SAFE``: ``name`` holds the variable name
-      (rendered verbatim); everything else empty.
-    - ``_NODE_IF``: ``name`` is the truthy-test variable;
-      ``children`` is the body to render if truthy.
-    - ``_NODE_FOR``: ``loop_var`` is the per-iteration name,
-      ``name`` is the iterable variable, ``children`` is the
-      body rendered once per element.
-    - ``_NODE_BLOCK``: ``name`` is the block name; ``children``
-      is the default content. Renderers swap ``children`` for
-      a child template's override when the same name is found
-      in :attr:`Template.blocks`.
-    """
+    """Single node in the parsed template tree."""
 
     var kind: Int
     var text: String
@@ -278,34 +261,36 @@ struct TemplateNode(Copyable, Deinitable):
     var children: List[TemplateNode]
 
     def __deinit__(deinit self):
-        # Explicit (no-op) deinit breaks the self-referential
-        # `List[TemplateNode]` field's `Deinitable` completeness check;
-        # fields are still destroyed automatically after this runs.
         pass
 
 
-# ── Context ────────────────────────────────────────────────────────────────
+@fieldwise_init
+struct TemplateRecord(Copyable):
+    """One row of named string fields, iterated by ``{% for f in rows %}`` and read with ``{{ f.field }}`` /
+    """
+
+    var fields: Dict[String, String]
+
+    def __init__(out self):
+        self.fields = Dict[String, String]()
+
+    def set(mut self, name: String, value: String):
+        """Add or overwrite a field on this row."""
+        self.fields[name.copy()] = value.copy()
 
 
 @fieldwise_init
 struct TemplateContext(Copyable, Defaultable):
-    """Variable bag for :func:`Template.render`.
-
-    Two flat maps:
-
-    - ``strings`` — name → value for ``{{ var }}`` substitution
-      and ``{% if var %}`` truthiness.
-    - ``lists`` — name → ``List[String]`` for ``{% for x in
-      var %}`` iteration. A non-empty list is also truthy
-      under ``{% if %}``.
-    """
+    """Variable bag for :func:`Template.render`."""
 
     var strings: Dict[String, String]
     var lists: Dict[String, List[String]]
+    var records: Dict[String, List[TemplateRecord]]
 
     def __init__(out self):
         self.strings = Dict[String, String]()
         self.lists = Dict[String, List[String]]()
+        self.records = Dict[String, List[TemplateRecord]]()
 
     def set(mut self, name: String, value: String):
         """Add or overwrite a string-typed binding."""
@@ -315,26 +300,51 @@ struct TemplateContext(Copyable, Defaultable):
         """Add or overwrite a list-typed binding."""
         self.lists[name.copy()] = value.copy()
 
+    def set_records(mut self, name: String, rows: List[TemplateRecord]):
+        """Add or overwrite a record-list binding (the rows are copied into the context, matching :meth:`set_list`).
+        """
+        self.records[name.copy()] = rows.copy()
 
-# ── Internal: typed-error wrappers around Dict access ──────────────────────
-#
-# ``Dict[String, T].__getitem__`` raises ``DictKeyError[String]`` (typed).
-# Inside a function declared ``raises TemplateError``, calling that
-# directly fails to compile per the Mojo doc § "Don't mix error
-# types in a single try block". Every Dict access goes through one
-# of these two wrappers, both of which absorb the DictKeyError and
-# either return the value (if the key was checked first via
-# ``__contains__``) or convert to a TemplateError.UNKNOWN_NODE
-# internal error.
+    def _record_rows(
+        self, iterable: String
+    ) raises TemplateError -> ref[self] List[TemplateRecord]:
+        try:
+            return Pointer(to=self.records[iterable]).unsafe_origin_cast[
+                origin_of(self)
+            ]()[]
+        except _e:
+            raise TemplateError(_variant=11, detail=iterable.copy())
+
+    def _record_count(self, iterable: String) raises TemplateError -> Int:
+        ref rows = self._record_rows(iterable)
+        return len(rows)
+
+    def _record_has_field(
+        self, iterable: String, index: Int, field: String
+    ) raises TemplateError -> Bool:
+        ref rows = self._record_rows(iterable)
+        if index < 0 or index >= len(rows):
+            raise TemplateError(
+                _variant=12, detail=String("record index out of range")
+            )
+        return rows[index].fields.__contains__(field)
+
+    def _record_field_ref(
+        self, iterable: String, index: Int, field: String
+    ) raises TemplateError -> ref[self] String:
+        try:
+            return Pointer(
+                to=self.records[iterable][index].fields[field]
+            ).unsafe_origin_cast[origin_of(self)]()[]
+        except _e:
+            raise TemplateError(
+                _variant=12, detail=String("internal: record field read failed")
+            )
 
 
 def _dict_get_blocks(
     d: Dict[String, List[TemplateNode]], name: String
 ) raises TemplateError -> List[TemplateNode]:
-    """Look up a block override list after a ``__contains__``
-    check. Mirrors :func:`_dict_get_string` for the inheritance
-    map; absorbs Mojo's typed ``DictKeyError`` and re-raises as
-    ``UNKNOWN_NODE`` on internal-state corruption."""
     try:
         return d[name].copy()
     except _e:
@@ -349,10 +359,6 @@ def _dict_get_blocks(
 def _dict_get_string(
     d: Dict[String, String], name: String
 ) raises TemplateError -> String:
-    """Look up a string from ``d`` after a ``__contains__`` check.
-    The contains-check guarantees the access succeeds; the
-    try/except absorbs Mojo's typed ``DictKeyError`` to keep
-    callers' typed-error signature monomorphic."""
     try:
         return d[name].copy()
     except _e:
@@ -375,18 +381,16 @@ def _dict_get_list(
 
 
 def _dict_set_string(mut d: Dict[String, String], name: String, value: String):
-    """``Dict[String, String].__setitem__`` is non-raising; this
-    helper exists for symmetry with ``_dict_get_string`` so renderer
-    call sites read uniformly."""
+    """``Dict[String, String].__setitem__`` is non-raising; this helper exists for symmetry with ``_dict_get_string`` so renderer
+    """
     d[name.copy()] = value.copy()
 
 
 def _dict_pop_string(
     mut d: Dict[String, String], name: String
 ) raises TemplateError:
-    """``Dict.pop`` raises ``DictKeyError`` on miss; the renderer
-    only calls this after the corresponding ``__setitem__`` so a
-    miss would be an internal bug."""
+    """``Dict.pop`` raises ``DictKeyError`` on miss; the renderer only calls this after the corresponding ``__setitem__`` so a
+    """
     try:
         _ = d.pop(name)
     except _e:
@@ -396,23 +400,15 @@ def _dict_pop_string(
         )
 
 
-# ── Parser ─────────────────────────────────────────────────────────────────
-
-
 def _parse_segment(
-    src: String, mut pos: Int, until_tags: List[String]
+    src: String, mut pos: Int, until_tags: List[String], depth: Int
 ) raises TemplateError -> List[TemplateNode]:
-    """Parse template body from ``pos`` until one of
-    ``until_tags`` is encountered. Returns the parsed nodes;
-    leaves ``pos`` pointing at the first byte of the matched
-    end tag (or ``len(src)`` if EOF).
-
-    ``until_tags`` is the set of opener-block-end tag-names this
-    parse may legitimately stop on (e.g. ``["endif"]`` for
-    inside an ``{% if %}`` body, or ``[]`` for the top level).
-    Any control tag whose name is not in ``until_tags`` is
-    treated as a fresh nested control block.
+    """Parse template body from ``pos`` until one of ``until_tags`` is encountered.
     """
+    if depth > _MAX_NESTING_DEPTH:
+        raise TemplateError(
+            _variant=15, detail=String("depth ") + String(depth)
+        )
     var out = List[TemplateNode]()
     var n = src.byte_length()
     var p = src.unsafe_ptr()
@@ -515,7 +511,9 @@ def _parse_segment(
                         detail=String("expected one operand, got ")
                         + String(len(tokens) - 1),
                     )
-                var children = _parse_segment(src, pos, _list("endif"))
+                var children = _parse_segment(
+                    src, pos, _list("endif"), depth + 1
+                )
                 pos = _skip_tag(src, pos)
                 out.append(
                     TemplateNode(
@@ -531,7 +529,9 @@ def _parse_segment(
                     raise TemplateError(_variant=7, detail=raw^)
                 var loop_v = tokens[1].copy()
                 var iter_n = tokens[3].copy()
-                var children = _parse_segment(src, pos, _list("endfor"))
+                var children = _parse_segment(
+                    src, pos, _list("endfor"), depth + 1
+                )
                 pos = _skip_tag(src, pos)
                 out.append(
                     TemplateNode(
@@ -543,10 +543,6 @@ def _parse_segment(
                     )
                 )
             elif head == String("block"):
-                # ``{% block <name> %}...{% endblock %}`` -- one
-                # operand (the block name); the body is the
-                # default content rendered when no child template
-                # overrides this block.
                 if len(tokens) != 2:
                     raise TemplateError(
                         _variant=6,
@@ -554,7 +550,9 @@ def _parse_segment(
                         + String(len(tokens) - 1),
                     )
                 var block_name = tokens[1].copy()
-                var children = _parse_segment(src, pos, _list("endblock"))
+                var children = _parse_segment(
+                    src, pos, _list("endblock"), depth + 1
+                )
                 pos = _skip_tag(src, pos)
                 out.append(
                     TemplateNode(
@@ -577,8 +575,8 @@ def _parse_segment(
 
 
 def _list(s: String) -> List[String]:
-    """Build a single-element ``List[String]`` literal — Mojo's
-    list-literal-from-comprehension story isn't consistent yet."""
+    """Build a single-element ``List[String]`` literal — Mojo's list-literal-from-comprehension story isn't consistent yet.
+    """
     var out = List[String]()
     out.append(s)
     return out^
@@ -619,7 +617,6 @@ def _find_byte(s: String, target: Int) -> Int:
 
 
 def _slice(s: String, start: Int, end: Int) -> String:
-    """Byte slice of ``s``; lossy only if the cut falls mid-character."""
     return utf8_lossy_string(s.as_bytes()[start:end])
 
 
@@ -671,9 +668,8 @@ def _split_ws(s: String) -> List[String]:
 
 
 def _skip_tag(src: String, pos: Int) raises TemplateError -> Int:
-    """Given ``pos`` pointing at the start of a ``{% TAG %}``
-    end tag (validated by ``_parse_segment``), return the byte
-    position immediately after ``%}``."""
+    """Given ``pos`` pointing at the start of a ``{% TAG %}`` end tag (validated by ``_parse_segment``), return the byte
+    """
     var close = _find_close(src, pos + 2, "%}")
     if close < 0:
         raise TemplateError(
@@ -683,87 +679,238 @@ def _skip_tag(src: String, pos: Int) raises TemplateError -> Int:
     return close + 2
 
 
-# ── Renderer ───────────────────────────────────────────────────────────────
+def _contains_str(names: List[String], name: String) -> Bool:
+    for i in range(len(names)):
+        if names[i] == name:
+            return True
+    return False
 
 
-def _render_nodes(
+def _validate_fields(
+    mut nodes: List[TemplateNode], declared: List[String]
+) raises TemplateError:
+    """Rewrite dotted expressions into a base + field pair and reject any field not declared to :func:`Template.compile`.
+    """
+    for i in range(len(nodes)):
+        ref node = nodes[i]
+        if (
+            node.kind == _NODE_VAR
+            or node.kind == _NODE_VAR_SAFE
+            or node.kind == _NODE_IF
+        ):
+            var dot = _find_byte(node.name, ord("."))
+            if dot >= 0:
+                var base = _slice(node.name, 0, dot)
+                var field = _slice(node.name, dot + 1, node.name.byte_length())
+                if (
+                    base.byte_length() == 0
+                    or field.byte_length() == 0
+                    or not _contains_str(declared, field)
+                ):
+                    raise TemplateError(_variant=13, detail=field.copy())
+                node.name = base^
+                node.loop_var = field^
+        if (
+            node.kind == _NODE_IF
+            or node.kind == _NODE_FOR
+            or node.kind == _NODE_BLOCK
+        ):
+            _validate_fields(node.children, declared)
+
+
+@fieldwise_init
+struct _RecordFrames:
+    """Active record-loop frames, innermost last."""
+
+    var names: List[String]
+    var iterables: List[String]
+    var indices: List[Int]
+
+    def __init__(out self):
+        self.names = List[String]()
+        self.iterables = List[String]()
+        self.indices = List[Int]()
+
+    def truncate(mut self, depth: Int):
+        """Drop every frame at or past ``depth`` (restores the frame state a loop found on entry, on success and on error).
+        """
+        self.names.shrink(depth)
+        self.iterables.shrink(depth)
+        self.indices.shrink(depth)
+
+
+def _record_frame_index(frames: _RecordFrames, name: String) -> Int:
+    var i = len(frames.names) - 1
+    while i >= 0:
+        if frames.names[i] == name:
+            return i
+        i -= 1
+    return -1
+
+
+def _emit_record_field(
+    ctx: TemplateContext,
+    frames: _RecordFrames,
+    base: String,
+    field: String,
+    safe: Bool,
+    mut out: List[UInt8],
+    mut remaining: Int,
+) raises TemplateError:
+    var fi = _record_frame_index(frames, base)
+    if fi < 0:
+        raise TemplateError(_variant=10, detail=base.copy())
+    ref iterable = frames.iterables[fi]
+    var index = frames.indices[fi]
+    if not ctx._record_has_field(iterable, index, field):
+        return
+    var ok: Bool
+    if safe:
+        ref value = ctx._record_field_ref(iterable, index, field)
+        ok = _append_raw(value, out, remaining)
+    else:
+        ref value = ctx._record_field_ref(iterable, index, field)
+        ok = _append_escaped(value, out, remaining)
+    if not ok:
+        raise TemplateError(_variant=16, detail=String(""))
+
+
+def _record_field_truthy(
+    ctx: TemplateContext, frames: _RecordFrames, base: String, field: String
+) raises TemplateError -> Bool:
+    var fi = _record_frame_index(frames, base)
+    if fi < 0:
+        raise TemplateError(_variant=10, detail=base.copy())
+    ref iterable = frames.iterables[fi]
+    var index = frames.indices[fi]
+    if not ctx._record_has_field(iterable, index, field):
+        return False
+    ref value = ctx._record_field_ref(iterable, index, field)
+    return value.byte_length() > 0
+
+
+def _render_nodes_into(
     nodes: List[TemplateNode],
     mut ctx: TemplateContext,
     child_blocks: Dict[String, List[TemplateNode]],
-) raises TemplateError -> String:
-    var out = String(capacity_bytes=256)
+    mut out: List[UInt8],
+    mut remaining: Int,
+    mut frames: _RecordFrames,
+) raises TemplateError:
     for i in range(len(nodes)):
-        var node = nodes[i].copy()
+        ref node = nodes[i]
         if node.kind == _NODE_TEXT:
-            out += node.text
+            if not _append_raw(node.text, out, remaining):
+                raise TemplateError(_variant=16, detail=String(""))
         elif node.kind == _NODE_VAR:
-            out += html_escape(_lookup_string(ctx, node.name))
+            if node.loop_var.byte_length() > 0:
+                _emit_record_field(
+                    ctx, frames, node.name, node.loop_var, False, out, remaining
+                )
+            else:
+                var value = _lookup_string(ctx, node.name)
+                if not _append_escaped(value, out, remaining):
+                    raise TemplateError(_variant=16, detail=String(""))
         elif node.kind == _NODE_VAR_SAFE:
-            out += _lookup_string(ctx, node.name)
+            if node.loop_var.byte_length() > 0:
+                _emit_record_field(
+                    ctx, frames, node.name, node.loop_var, True, out, remaining
+                )
+            else:
+                var value = _lookup_string(ctx, node.name)
+                if not _append_raw(value, out, remaining):
+                    raise TemplateError(_variant=16, detail=String(""))
         elif node.kind == _NODE_IF:
-            if _truthy(ctx, node.name):
-                out += _render_nodes(node.children, ctx, child_blocks)
+            var yes: Bool
+            if node.loop_var.byte_length() > 0:
+                yes = _record_field_truthy(
+                    ctx, frames, node.name, node.loop_var
+                )
+            else:
+                yes = _truthy(ctx, node.name)
+            if yes:
+                _render_nodes_into(
+                    node.children, ctx, child_blocks, out, remaining, frames
+                )
         elif node.kind == _NODE_FOR:
-            if not ctx.lists.__contains__(node.name):
+            if ctx.records.__contains__(node.name):
+                var count = ctx._record_count(node.name)
+                var depth0 = len(frames.names)
+                frames.names.append(node.loop_var.copy())
+                frames.iterables.append(node.name.copy())
+                frames.indices.append(0)
+                try:
+                    for k in range(count):
+                        frames.indices[depth0] = k
+                        _render_nodes_into(
+                            node.children,
+                            ctx,
+                            child_blocks,
+                            out,
+                            remaining,
+                            frames,
+                        )
+                except e:
+                    frames.truncate(depth0)
+                    raise e
+                frames.truncate(depth0)
+            elif ctx.lists.__contains__(node.name):
+                var seq = _dict_get_list(ctx.lists, node.name)
+                for k in range(len(seq)):
+                    var prior_present = ctx.strings.__contains__(node.loop_var)
+                    var prior_value = String("")
+                    if prior_present:
+                        prior_value = _dict_get_string(
+                            ctx.strings, node.loop_var
+                        )
+                    _dict_set_string(ctx.strings, node.loop_var, seq[k])
+                    try:
+                        _render_nodes_into(
+                            node.children,
+                            ctx,
+                            child_blocks,
+                            out,
+                            remaining,
+                            frames,
+                        )
+                    except e:
+                        if prior_present:
+                            _dict_set_string(
+                                ctx.strings, node.loop_var, prior_value
+                            )
+                        else:
+                            _dict_pop_string(ctx.strings, node.loop_var)
+                        raise e
+                    if prior_present:
+                        _dict_set_string(
+                            ctx.strings, node.loop_var, prior_value
+                        )
+                    else:
+                        _dict_pop_string(ctx.strings, node.loop_var)
+            else:
                 raise TemplateError(_variant=11, detail=node.name.copy())
-            var seq = _dict_get_list(ctx.lists, node.name)
-            for k in range(len(seq)):
-                var prior_present = ctx.strings.__contains__(node.loop_var)
-                var prior_value = String("")
-                if prior_present:
-                    prior_value = _dict_get_string(ctx.strings, node.loop_var)
-                _dict_set_string(ctx.strings, node.loop_var, seq[k])
-                out += _render_nodes(node.children, ctx, child_blocks)
-                if prior_present:
-                    _dict_set_string(ctx.strings, node.loop_var, prior_value)
-                else:
-                    _dict_pop_string(ctx.strings, node.loop_var)
         elif node.kind == _NODE_BLOCK:
-            # ``_NODE_BLOCK``: render the child's override if
-            # present, else fall back to the block's default
-            # content (its own ``children``). The block placeholder
-            # name resolution is single-pass; we deliberately do
-            # not recurse into child-of-child overrides because
-            # the inheritance model is single-level (per the
-            # struct docstring).
             if child_blocks.__contains__(node.name):
-                # Render the child's override with an *empty*
-                # blocks map so any block tags nested inside the
-                # override resolve to their own defaults instead
-                # of looping back into the child registry.
                 var override = _dict_get_blocks(child_blocks, node.name)
                 var empty = Dict[String, List[TemplateNode]]()
-                out += _render_nodes(override, ctx, empty)
+                _render_nodes_into(override, ctx, empty, out, remaining, frames)
             else:
                 var empty2 = Dict[String, List[TemplateNode]]()
-                out += _render_nodes(node.children, ctx, empty2)
+                _render_nodes_into(
+                    node.children, ctx, empty2, out, remaining, frames
+                )
         else:
             raise TemplateError(
                 _variant=12,
                 detail=String("kind=") + String(node.kind),
             )
-    return out^
-
-
-# ── Inheritance helpers ───────────────────────────────────────────
 
 
 def _detect_extends(src: String, mut pos: Int) raises TemplateError -> String:
-    """Look for a leading ``{% extends "<name>" %}`` tag. If
-    found, advance ``pos`` past it and return the parent
-    template name (the bare token without quotes). If absent,
-    return the empty string and leave ``pos`` at zero.
-
-    The tag is only honoured when it is the first non-whitespace
-    content in the source -- this matches Jinja2's contract and
-    keeps the inheritance dispatch one-shot.
-    """
-    # Skip leading whitespace bytes only; any actual content
-    # (non-whitespace literal text) means no extends.
     var n = src.byte_length()
     var scan = 0
     while scan < n:
-        var b = ord(_slice(src, scan, scan + 1))
+        var b = Int(src.as_bytes()[scan])
         if b != 0x20 and b != 0x09 and b != 0x0A and b != 0x0D:
             break
         scan += 1
@@ -789,11 +936,6 @@ def _detect_extends(src: String, mut pos: Int) raises TemplateError -> String:
             + String(len(tokens) - 1),
         )
     var target = tokens[1].copy()
-    # Strip surrounding quotes if present (``"name"`` -> ``name``);
-    # both single and double quotes are accepted to match common
-    # editor / linter expectations. Mismatched quotes are left as
-    # part of the name (the caller's registry lookup will fail
-    # with a clearer error than a parser-level guess).
     var tlen = target.byte_length()
     if tlen >= 2:
         var first = _slice(target, 0, 1)
@@ -810,14 +952,7 @@ def _collect_blocks(
     nodes: List[TemplateNode],
     mut out: Dict[String, List[TemplateNode]],
 ):
-    """Walk a parsed tree and populate ``out`` with every
-    ``{% block %}`` definition encountered (top-level + nested).
-
-    Used at compile-time to build :attr:`Template.blocks`. Nested
-    blocks are flattened into the same map by name; a duplicate
-    name silently overwrites the earlier definition. Authors
-    relying on duplicate-block detection should lint at the
-    template-authoring layer, not at parse-time.
+    """Walk a parsed tree and populate ``out`` with every ``{% block %}`` definition encountered (top-level + nested).
     """
     for i in range(len(nodes)):
         var node = nodes[i].copy()
@@ -837,8 +972,8 @@ def _lookup_string(
 
 
 def _truthy(ctx: TemplateContext, name: String) raises TemplateError -> Bool:
-    """Truthiness rule: a string is truthy iff non-empty; a
-    list is truthy iff len > 0; an unbound name is False."""
+    """Truthiness rule: a string is truthy iff non-empty; a list is truthy iff len > 0; an unbound name is False.
+    """
     if ctx.strings.__contains__(name):
         return _dict_get_string(ctx.strings, name).byte_length() > 0
     if ctx.lists.__contains__(name):
@@ -846,136 +981,375 @@ def _truthy(ctx: TemplateContext, name: String) raises TemplateError -> Bool:
     return False
 
 
-# ── Template ───────────────────────────────────────────────────────────────
+struct TemplateFieldWriter[o: MutOrigin]:
+    """Auto-escaping byte sink handed to :trait:`TemplateRows` by
+    :meth:`Template.render_rows_into`."""
+
+    var out: Pointer[List[UInt8], Self.o]
+    var remaining: Int
+    var safe: Bool
+
+    @always_inline
+    def __init__(
+        out self,
+        out_ptr: Pointer[List[UInt8], Self.o],
+        remaining: Int,
+        safe: Bool,
+    ):
+        self.out = out_ptr
+        self.remaining = remaining
+        self.safe = safe
+
+    @always_inline
+    def write_bytes(mut self, bytes: Span[UInt8, _]) raises TemplateError:
+        """Append ``bytes``, HTML-escaped unless the template used ``| safe``.
+        """
+        if self.safe:
+            if not _append_span_fast(bytes, self.out[], self.remaining):
+                raise TemplateError(_variant=16, detail=String(""))
+        else:
+            if not _append_escaped_span(bytes, self.out[], self.remaining):
+                raise TemplateError(_variant=16, detail=String(""))
+
+    @always_inline
+    def write_str(mut self, s: StringSpan) raises TemplateError:
+        """Append ``s``, HTML-escaped unless the template used ``| safe``."""
+        self.write_bytes(s.as_bytes())
+
+    @always_inline
+    def write_str(mut self, s: String) raises TemplateError:
+        """Append ``s``, HTML-escaped unless the template used ``| safe``."""
+        self.write_bytes(s.as_bytes())
+
+    @always_inline
+    def write_int(mut self, value: Int) raises TemplateError:
+        """Append decimal ``value`` (digits and ``-`` never need HTML escaping).
+        """
+        var buf = Array[UInt8, 24](fill=0)
+        var pos = 24
+        var v = value
+        var neg = v < 0
+        if neg:
+            v = -v
+        if v == 0:
+            pos -= 1
+            buf[pos] = UInt8(48)
+        else:
+            while v > 0:
+                pos -= 1
+                buf[pos] = UInt8(48 + (v % 10))
+                v //= 10
+        if neg:
+            pos -= 1
+            buf[pos] = UInt8(45)
+        var n = 24 - pos
+        if n > self.remaining:
+            raise TemplateError(_variant=16, detail=String(""))
+        var start = len(self.out[])
+        self.out[].resize(unsafe_uninit_length=start + n)
+        var dst = self.out[].unsafe_ptr().unsafe_offset(start)
+        for i in range(n):
+            dst[unsafe_offset=i] = buf[pos + i]
+        self.remaining -= n
+
+
+trait TemplateRows:
+    """Zero-copy typed row provider for :meth:`Template.render_rows_into`."""
+
+    def row_count(self) -> Int:
+        ...
+
+    def write_field[
+        o: MutOrigin
+    ](
+        self,
+        row: Int,
+        field: String,
+        mut writer: TemplateFieldWriter[o],
+    ) raises TemplateError:
+        ...
+
+
+def _render_nodes_rows[
+    R: TemplateRows
+](
+    nodes: List[TemplateNode],
+    iterable: String,
+    rows: R,
+    loop_var: String,
+    row_idx: Int,
+    mut out: List[UInt8],
+    mut remaining: Int,
+) raises TemplateError:
+    for i in range(len(nodes)):
+        ref node = nodes[i]
+        if node.kind == _NODE_TEXT:
+            if not _append_raw(node.text, out, remaining):
+                raise TemplateError(_variant=16, detail=String(""))
+        elif node.kind == _NODE_VAR or node.kind == _NODE_VAR_SAFE:
+            if (
+                row_idx >= 0
+                and node.loop_var.byte_length() > 0
+                and node.name == loop_var
+            ):
+                var w = TemplateFieldWriter(
+                    Pointer(to=out),
+                    remaining,
+                    node.kind == _NODE_VAR_SAFE,
+                )
+                rows.write_field(row_idx, node.loop_var, w)
+                remaining = w.remaining
+            else:
+                raise TemplateError(_variant=10, detail=node.name.copy())
+        elif node.kind == _NODE_FOR:
+            if node.name != iterable:
+                raise TemplateError(_variant=11, detail=node.name.copy())
+            var count = rows.row_count()
+            for k in range(count):
+                _render_nodes_rows(
+                    node.children,
+                    iterable,
+                    rows,
+                    node.loop_var,
+                    k,
+                    out,
+                    remaining,
+                )
+        else:
+            raise TemplateError(
+                _variant=12,
+                detail=String("kind=") + String(node.kind),
+            )
+
+
+@fieldwise_init
+struct _RowsPlan(Copyable):
+    """Pre-compiled flat loop plan for single-``FOR`` ``render_rows_into`` templates.
+
+    Stores static prefix/suffix bytes and alternating per-row literal byte
+    segments + field names so rendering ``N`` rows avoids recursive AST walks
+    and repeated ``List[UInt8]`` reallocations while preserving full HTML
+    auto-escaping and output-size bounds.
+    """
+
+    var valid: Bool
+    var iterable: String
+    var prefix: List[UInt8]
+    var suffix: List[UInt8]
+    var row_lits: List[List[UInt8]]
+    var row_fields: List[String]
+    var row_safe: List[Bool]
+    var row_lit_total: Int
+
+    @staticmethod
+    def empty() -> _RowsPlan:
+        return _RowsPlan(
+            False,
+            String(""),
+            List[UInt8](),
+            List[UInt8](),
+            List[List[UInt8]](),
+            List[String](),
+            List[Bool](),
+            0,
+        )
+
+
+def _compile_rows_plan(nodes: List[TemplateNode]) -> _RowsPlan:
+    """Compile a flat loop plan if ``nodes`` is ``TEXT* FOR(TEXT|VAR)* TEXT*``.
+    """
+    var prefix = List[UInt8]()
+    var suffix = List[UInt8]()
+    var seen_for = False
+    var for_idx = -1
+    for i in range(len(nodes)):
+        ref node = nodes[i]
+        if node.kind == _NODE_TEXT:
+            if not seen_for:
+                prefix.extend(node.text.as_bytes())
+            else:
+                suffix.extend(node.text.as_bytes())
+        elif node.kind == _NODE_FOR and not seen_for:
+            seen_for = True
+            for_idx = i
+        else:
+            return _RowsPlan.empty()
+    if not seen_for:
+        return _RowsPlan.empty()
+
+    ref loop = nodes[for_idx]
+    var row_lits = List[List[UInt8]]()
+    var row_fields = List[String]()
+    var row_safe = List[Bool]()
+    var cur_lit = List[UInt8]()
+    var lit_total = 0
+    for j in range(len(loop.children)):
+        ref child = loop.children[j]
+        if child.kind == _NODE_TEXT:
+            var cb = child.text.as_bytes()
+            cur_lit.extend(cb)
+            lit_total += len(cb)
+        elif (
+            (child.kind == _NODE_VAR or child.kind == _NODE_VAR_SAFE)
+            and child.loop_var.byte_length() > 0
+            and child.name == loop.loop_var
+        ):
+            row_lits.append(cur_lit^)
+            cur_lit = List[UInt8]()
+            row_fields.append(child.loop_var.copy())
+            row_safe.append(child.kind == _NODE_VAR_SAFE)
+        else:
+            return _RowsPlan.empty()
+    row_lits.append(cur_lit^)
+    return _RowsPlan(
+        True,
+        loop.name.copy(),
+        prefix^,
+        suffix^,
+        row_lits^,
+        row_fields^,
+        row_safe^,
+        lit_total,
+    )
+
+
+def _render_rows_plan[
+    R: TemplateRows
+](
+    plan: _RowsPlan,
+    rows: R,
+    mut out: List[UInt8],
+    mut remaining: Int,
+) raises TemplateError:
+    var count = rows.row_count()
+    var est = (
+        len(out)
+        + len(plan.prefix)
+        + len(plan.suffix)
+        + count * (plan.row_lit_total + 56)
+    )
+    var cap_hint = (
+        est if est < _MAX_OUTPUT_BYTES + 4096 else _MAX_OUTPUT_BYTES + 4096
+    )
+    if out.capacity() < cap_hint:
+        out.reserve(cap_hint)
+    if not _append_span_fast(Span[UInt8, _](plan.prefix), out, remaining):
+        raise TemplateError(_variant=16, detail=String(""))
+    var n_fields = len(plan.row_fields)
+    var w = TemplateFieldWriter(Pointer(to=out), remaining, False)
+    for k in range(count):
+        for s in range(n_fields):
+            ref lit = plan.row_lits[s]
+            if len(lit) > 0:
+                if not _append_span_fast(
+                    Span[UInt8, _](lit), w.out[], w.remaining
+                ):
+                    raise TemplateError(_variant=16, detail=String(""))
+            w.safe = plan.row_safe[s]
+            rows.write_field(k, plan.row_fields[s], w)
+        ref tail = plan.row_lits[n_fields]
+        if len(tail) > 0:
+            if not _append_span_fast(
+                Span[UInt8, _](tail), w.out[], w.remaining
+            ):
+                raise TemplateError(_variant=16, detail=String(""))
+    remaining = w.remaining
+    if not _append_span_fast(Span[UInt8, _](plan.suffix), out, remaining):
+        raise TemplateError(_variant=16, detail=String(""))
 
 
 @fieldwise_init
 struct Template(Copyable):
-    """Compiled template ready to render against a
-    :class:`TemplateContext`.
+    """Compiled template ready to render against a :class:`TemplateContext`."""
 
-    Use :func:`Template.compile` to parse source bytes once;
-    re-render on every request via :func:`Template.render`. The
-    compile step is O(N) in source length; the render step is
-    O(M) in output length (one pass over the parsed tree, one
-    HTML-escape pass per ``{{ var }}``).
-
-    Inheritance support:
-
-    - ``{% extends "<name>" %}`` as the *first* non-whitespace
-      tag marks this template as a child of another. The parsed
-      ``extends_target`` field holds the parent's name.
-    - ``{% block <name> %}...{% endblock %}`` defines a named
-      region. The block's body is the default content; child
-      templates override it by declaring a same-named block.
-    - Render with inheritance via :func:`render_extending` --
-      pass the parent template alongside the context. The
-      renderer walks the parent's tree; each ``_NODE_BLOCK``
-      pulls its content from the child's :attr:`blocks` map if
-      a matching name exists, otherwise renders the parent's
-      default.
-
-    Inheritance is single-level: the parent is not itself
-    expected to extend a grandparent. Transitive extends adds
-    code without buying enough use-case coverage to justify
-    the complexity.
-    """
+    comptime MAX_SOURCE_BYTES = _MAX_SOURCE_BYTES
+    comptime MAX_NESTING_DEPTH = _MAX_NESTING_DEPTH
+    comptime MAX_OUTPUT_BYTES = _MAX_OUTPUT_BYTES
 
     var nodes: List[TemplateNode]
-    """Top-level parse tree. Always present even for child
-    templates that ``extend`` -- a child's nodes still contain
-    its own block definitions for resolution against the
-    parent's placeholders."""
 
     var extends_target: String
-    """Name of the parent template if ``{% extends "..." %}``
-    was present, else the empty string. Look-up is the caller's
-    responsibility (file system, in-memory registry, etc.) --
-    the engine intentionally has no path resolver."""
 
     var blocks: Dict[String, List[TemplateNode]]
-    """Named-block override map. Populated at compile-time from
-    each ``{% block <name> %}`` encountered. When this template
-    is the *child* in an extends relationship, the renderer
-    consults this map first before falling back to the parent's
-    block defaults."""
+
+    var _rows_plan: _RowsPlan
 
     @staticmethod
-    def compile(src: String) raises TemplateError -> Template:
-        """Parse ``src`` into a render-ready :class:`Template`.
-
-        Raises :class:`TemplateError` (variant indicates which):
-
-        - ``UNTERMINATED_VAR`` -- unterminated ``{{...}}``
-        - ``UNTERMINATED_TAG`` -- unterminated ``{%...%}``
-        - ``UNMATCHED_END`` -- unmatched ``{% endif %}`` /
-          ``{% endfor %}`` / ``{% endblock %}``
-        - ``EMPTY_VAR`` -- empty variable name in ``{{...}}``
-        - ``EMPTY_TAG`` -- empty ``{% %}``
-        - ``UNKNOWN_FILTER`` -- only ``| safe`` is accepted
-        - ``MALFORMED_IF`` -- wrong operand count
-        - ``MALFORMED_FOR`` -- ``{% for X in Y %}`` shape violated
-        - ``MALFORMED_EXTENDS`` -- ``{% extends X %}`` shape
-          violated (also raised when ``extends`` is not the
-          first non-whitespace tag).
-        - ``UNKNOWN_TAG`` -- unrecognised tag head
-        """
+    def compile(
+        src: String, fields: List[String] = List[String]()
+    ) raises TemplateError -> Template:
+        """Parse ``src`` into a render-ready :class:`Template`."""
+        if src.byte_length() > _MAX_SOURCE_BYTES:
+            raise TemplateError(
+                _variant=14,
+                detail=String("source bytes ") + String(src.byte_length()),
+            )
         var pos = 0
         var extends_target: String
         extends_target = _detect_extends(src, pos)
-        # If extends was detected, ``pos`` advanced past the
-        # ``{% extends %}`` tag inside the helper.
-        var nodes = _parse_segment(src, pos, List[String]())
+        var nodes = _parse_segment(src, pos, List[String](), 0)
+        _validate_fields(nodes, fields)
         var blocks = Dict[String, List[TemplateNode]]()
         _collect_blocks(nodes, blocks)
-        return Template(nodes^, extends_target^, blocks^)
+        var rows_plan = _compile_rows_plan(nodes)
+        return Template(nodes^, extends_target^, blocks^, rows_plan^)
 
     def render(self, mut ctx: TemplateContext) raises TemplateError -> String:
-        """Walk the parsed tree against ``ctx``, returning the
-        rendered output as a ``String``.
-
-        ``ctx`` is taken by mutable borrow because the renderer
-        scratches the strings map for ``{% for %}`` loop-variable
-        shadowing and restoration. After ``render`` returns,
-        ``ctx`` is left exactly as it was before the call.
-
-        For child templates that ``{% extends %}`` a parent,
-        use :func:`render_extending` instead -- a child rendered
-        through this method emits its block defaults only, the
-        parent's surrounding markup is *not* consulted.
-
-        Raises :class:`TemplateError` (variant indicates which):
-
-        - ``UNBOUND_VARIABLE`` -- ``{{ name }}`` for a name not
-          in ``ctx.strings``.
-        - ``UNBOUND_ITERABLE`` -- ``{% for x in name %}`` for a
-          name not in ``ctx.lists``.
-        - ``UNKNOWN_NODE`` -- internal: parsed tree contained a
-          node kind the renderer doesn't handle.
+        """Walk the parsed tree against ``ctx``, returning the rendered output as a ``String``.
         """
         var empty = Dict[String, List[TemplateNode]]()
-        return _render_nodes(self.nodes, ctx, empty)
+        var out = List[UInt8]()
+        var remaining = _MAX_OUTPUT_BYTES
+        var frames = _RecordFrames()
+        _render_nodes_into(self.nodes, ctx, empty, out, remaining, frames)
+        return String(unsafe_from_utf8=Span[UInt8, _](out))
+
+    def render_into(
+        self, mut ctx: TemplateContext, mut out: List[UInt8]
+    ) raises TemplateError:
+        """Append the rendered page to the caller-owned ``out``."""
+        var start = len(out)
+        try:
+            var empty = Dict[String, List[TemplateNode]]()
+            var remaining = _MAX_OUTPUT_BYTES
+            var frames = _RecordFrames()
+            _render_nodes_into(self.nodes, ctx, empty, out, remaining, frames)
+        except e:
+            out.shrink(start)
+            raise e
+
+    def render_rows_into[
+        R: TemplateRows
+    ](
+        self,
+        iterable: String,
+        rows: R,
+        mut out: List[UInt8],
+    ) raises TemplateError:
+        """Render this template against a zero-copy :trait:`TemplateRows`
+        provider, appending auto-escaped HTML directly into ``out``."""
+        var start = len(out)
+        try:
+            var remaining = _MAX_OUTPUT_BYTES
+            if self._rows_plan.valid and self._rows_plan.iterable == iterable:
+                _render_rows_plan(self._rows_plan, rows, out, remaining)
+            else:
+                _render_nodes_rows(
+                    self.nodes, iterable, rows, String(""), -1, out, remaining
+                )
+        except e:
+            out.shrink(start)
+            raise e
 
     def render_extending(
         self, mut ctx: TemplateContext, parent: Template
     ) raises TemplateError -> String:
-        """Render this child template against the parent's
-        surrounding markup. The renderer walks ``parent.nodes``;
-        each ``{% block X %}`` placeholder is satisfied by
-        ``self.blocks[X]`` when present, otherwise by the
-        parent's default content.
-
-        Args:
-            ctx: Template variable bag (mutable borrow; restored
-                across loop / block frames).
-            parent: The compiled parent template. Typically
-                loaded by name via the caller's registry; the
-                engine has no built-in resolver.
-
-        Returns:
-            The rendered output.
-
-        Raises:
-            TemplateError: Same conditions as :func:`render`.
+        """Render this child template against the parent's surrounding markup.
         """
-        return _render_nodes(parent.nodes, ctx, self.blocks)
+        var out = List[UInt8]()
+        var remaining = _MAX_OUTPUT_BYTES
+        var frames = _RecordFrames()
+        _render_nodes_into(
+            parent.nodes, ctx, self.blocks, out, remaining, frames
+        )
+        return String(unsafe_from_utf8=Span[UInt8, _](out))

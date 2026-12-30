@@ -711,7 +711,7 @@ struct CanvasLoad(Movable):
                     src.edges_end = self.members[self.edges_m].end
                 src.text = self.text
                 src.ok = True
-                if self.edges_m < 0 and self.text.find('"edges"') >= 0:  # (an "edges" the skim has no place for: null, a number)
+                if self.edges_m < 0 and self.text.find('"edges"').or_else(-1) >= 0:  # (an "edges" the skim has no place for: null, a number)
                     var whole = CanvasSource.of(self.text)
                     whole.id = self.src_id
                     src = whole^

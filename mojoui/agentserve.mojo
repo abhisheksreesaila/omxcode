@@ -21,11 +21,11 @@ def _local_host(h: String) -> Bool:
     """Whether `h` ("localhost:8765", "127.0.0.1", "[::1]:80") names this machine."""
     var cut = h.byte_length()
     if h.startswith("["):
-        var e = h.find("]")
+        var e = h.find("]").or_else(-1)
         if e >= 0:
             cut = e + 1
     else:
-        var c = h.find(":")
+        var c = h.find(":").or_else(-1)
         if c >= 0:
             cut = c
     var name = String(h[byte = :cut])
@@ -35,11 +35,11 @@ def _local_host(h: String) -> Bool:
 def _local_origin(o: String) -> Bool:
     if o == "":
         return True
-    var s = o.find("://")
+    var s = o.find("://").or_else(-1)
     if s < 0:
         return False
     var rest = String(o[byte = s + 3 :])
-    var slash = rest.find("/")
+    var slash = rest.find("/").or_else(-1)
     return _local_host(String(rest[byte = :slash]) if slash >= 0 else rest)
 
 
@@ -112,7 +112,7 @@ struct AgentService[R: ToolRunner](Service):
         if not self.allow_remote:
             if not _local_host(req.header("host")) or not _local_origin(req.header("origin")):
                 return Reply.error(403, "only a local page may start a run", "not_local")
-        if req.header("content-type").find("json") < 0:
+        if req.header("content-type").find("json").or_else(-1) < 0:
             return Reply.error(415, "POST a RunAgentInput as application/json", "bad_content_type")
         if self.live != 0:
             var last = Pipe.at(self.live)

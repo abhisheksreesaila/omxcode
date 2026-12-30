@@ -232,10 +232,10 @@ def drop_note(mut db: Database, id: Int, revision: Int = -1, open_only: Bool = F
     for table in ["note_embeddings", "mindmap_reminders", "agent_edits"]:
         before.append(Followup("DELETE FROM " + String(table) + " WHERE note_id = ?", [int_arg(id)]))
     before.append(Followup("UPDATE x_posts SET note_id = NULL WHERE note_id = ?", [int_arg(id)]))
-    var guard = String(" AND revision = " + String(revision)) if revision >= 0 else String("")
+    var only_if = String(" AND revision = " + String(revision)) if revision >= 0 else String("")
     if open_only:
-        guard += " AND IFNULL(secure, 0) = 0"
-    return drop_row(db, "notes", "id", id, before, guard)
+        only_if += " AND IFNULL(secure, 0) = 0"
+    return drop_row(db, "notes", "id", id, before, only_if)
 
 
 def set_note_icon(mut db: Database, id: Int, revision: Int, emoji: String, tint: Int) -> SaveResult:

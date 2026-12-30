@@ -115,7 +115,7 @@ struct Zone(Copyable, Movable):
     @staticmethod
     def valid_name(name: String) -> Bool:
         """An IANA name: letters, digits, '/', '_', '-', '+', no '.' segments or leading '/' (it becomes a path)."""
-        if name == "" or name.byte_length() > 64 or name.startswith("/") or name.find("..") >= 0:
+        if name == "" or name.byte_length() > 64 or name.startswith("/") or name.find("..").or_else(-1) >= 0:
             return False
         for b in name.as_bytes():
             var c = Int(b)
@@ -361,7 +361,7 @@ def _field(text: String, lo: Int, hi: Int, names: List[String]) raises -> List[B
     for part in text.split(","):
         var p = String(part).lower()
         var step = 1
-        var slash = p.find("/")
+        var slash = p.find("/").or_else(-1)
         if slash >= 0:
             step = atol(String(p[byte = slash + 1 :]))
             var head = String(p[byte = : slash])
@@ -371,7 +371,7 @@ def _field(text: String, lo: Int, hi: Int, names: List[String]) raises -> List[B
         var a = lo
         var b = hi
         if p != "*":
-            var dash = p.find("-")
+            var dash = p.find("-").or_else(-1)
             a = _value(String(p) if dash < 0 else String(p[byte = : dash]), names)
             b = a if dash < 0 else _value(String(p[byte = dash + 1 :]), names)
             if slash >= 0 and dash < 0:
@@ -468,7 +468,7 @@ def words_to_cron(t: String) raises -> String:
     var hh = 0
     var mm = 0
     var last = parts[len(parts) - 1]
-    var colon = last.find(":")
+    var colon = last.find(":").or_else(-1)
     if colon > 0:
         hh = atol(String(last[byte = : colon]))
         mm = atol(String(last[byte = colon + 1 :]))

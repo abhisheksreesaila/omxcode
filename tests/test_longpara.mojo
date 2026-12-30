@@ -145,9 +145,11 @@ def wrapping() raises:
         var w = 60.0 + Float64(r.next(600))
         var t = some_text(r, r.next(1200))
         if turn % 5 == 0:
-            t = "## " + t
+            var t_new = "## " + t
+            t = t_new^
         if turn % 7 == 0:
-            t = "- [ ] " + t
+            var t_new = "- [ ] " + t
+            t = t_new^
         if turn % 11 == 0:
             t = String("").join([String(c) for c in t.codepoint_slices() if String(c) != " "])
         var s = sheet(t, w)

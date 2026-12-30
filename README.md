@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/licence-MIT-1d1d21?labelColor=0b0b0d"></a>
-  <img alt="Mojo 1.2" src="https://img.shields.io/badge/Mojo-1.2-1d1d21?labelColor=0b0b0d">
+  <img alt="Mojo 1.3" src="https://img.shields.io/badge/Mojo-1.3-1d1d21?labelColor=0b0b0d">
   <img alt="Linux · Web · Android · Mac · iPhone · Agent" src="https://img.shields.io/badge/hosts-Linux%20%C2%B7%20Web%20%C2%B7%20Android%20%C2%B7%20Mac%20%C2%B7%20iPhone%20%C2%B7%20Agent-1d1d21?labelColor=0b0b0d">
   <img alt="Public alpha" src="https://img.shields.io/badge/status-public%20alpha-1d1d21?labelColor=0b0b0d">
   <a href="https://abhisheksreesaila.github.io/omxcode/"><img alt="Website" src="https://img.shields.io/badge/website-omxcode-1d1d21?labelColor=0b0b0d"></a>

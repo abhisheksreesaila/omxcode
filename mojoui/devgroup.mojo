@@ -129,7 +129,7 @@ def _warp_sum(v: Int64) -> Int64:
 
 
 @always_inline
-def _add(shared: Bool, local: Pointer[Int64, MutUntrackedOrigin, address_space=AddressSpace.SHARED], acc: UnsafePointer[Int64, MutAnyOrigin], k: Int, v: Int64):
+def _add(shared: Bool, local: Pointer[Int64, MutUntrackedOrigin, address_space=AddressSpace.shared], acc: Pointer[Int64, MutAnyOrigin], k: Int, v: Int64):
     if shared:
         _ = Atomic.fetch_add[ordering=Ordering.RELAXED](local + k, v)
     else:
@@ -137,7 +137,7 @@ def _add(shared: Bool, local: Pointer[Int64, MutUntrackedOrigin, address_space=A
 
 
 @always_inline
-def _eval(spec: Pointer[Int64, MutUntrackedOrigin, address_space=AddressSpace.SHARED], at: Int, n: Int, i: Int) -> Int64:
+def _eval(spec: Pointer[Int64, MutUntrackedOrigin, address_space=AddressSpace.shared], at: Int, n: Int, i: Int) -> Int64:
     """Program spec[at : at + 2n] for row i (OP_COL's arg is the column's device address), the stack in four registers."""
     var s0: Int64 = 0
     var s1: Int64 = 0
@@ -148,7 +148,7 @@ def _eval(spec: Pointer[Int64, MutUntrackedOrigin, address_space=AddressSpace.SH
         var op = Int(spec[at + 2 * k])
         var arg = spec[at + 2 * k + 1]
         if op <= OP_COL:
-            var v = arg if op == OP_LIT else UnsafePointer[Int64, MutAnyOrigin](unsafe_from_address=Int(arg))[unsafe_offset=i]
+            var v = arg if op == OP_LIT else Pointer[Int64, MutAnyOrigin](unsafe_from_address=Int(arg))[unsafe_offset=i]
             if sp == 0:
                 s0 = v
             elif sp == 1:
@@ -173,13 +173,13 @@ def _eval(spec: Pointer[Int64, MutUntrackedOrigin, address_space=AddressSpace.SH
 
 
 def _group_kernel(
-    gspec: UnsafePointer[Int64, MutAnyOrigin], nspec: Int64, start: Int64, end: Int64, acc: UnsafePointer[Int64, MutAnyOrigin],
+    gspec: Pointer[Int64, MutAnyOrigin], nspec: Int64, start: Int64, end: Int64, acc: Pointer[Int64, MutAnyOrigin],
     slots: Int64,
 ):
     """spec: nranges, nsets, then per range (data, validity or 0, lo, hi), then per set: groups, its first slot, nsums,
     the key (length, pairs), each sum (length, pairs). acc: per set, per group, the count then each sum."""
-    var local = stack_allocation[SHARED_SLOTS, Int64, address_space=AddressSpace.SHARED]()
-    var spec = stack_allocation[MAX_SPEC, Int64, address_space=AddressSpace.SHARED]()
+    var local = stack_allocation[SHARED_SLOTS, Int64, address_space=AddressSpace.shared]()
+    var spec = stack_allocation[MAX_SPEC, Int64, address_space=AddressSpace.shared]()
     var shared = Int(slots) <= SHARED_SLOTS
     var t = Int(thread_idx.x)
     var k = t
@@ -203,12 +203,12 @@ def _group_kernel(
         var keep = i < Int(end)
         var row = i if keep else Int(start)  # (a lane past the end reads a real row and adds nothing)
         for f in range(nranges):  # (no early exit: every lane of a warp does the same reads)
-            var data = UnsafePointer[Int64, MutAnyOrigin](unsafe_from_address=Int(spec[2 + 4 * f]))
+            var data = Pointer[Int64, MutAnyOrigin](unsafe_from_address=Int(spec[2 + 4 * f]))
             var v = data[unsafe_offset=row]
             keep = keep and v >= spec[2 + 4 * f + 2] and v <= spec[2 + 4 * f + 3]
             var va = Int(spec[2 + 4 * f + 1])
             if va != 0:
-                var bits = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=va)
+                var bits = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=va)
                 keep = keep and (bits[unsafe_offset=row >> 3] >> UInt8(row & 7)) & 1 != 0
         if vote[DType.uint32](keep) != UInt32(0):
             var at = sets_at
@@ -297,7 +297,7 @@ def _program(dt: DeviceTable, e: DevExpr, mut spec: List[Int64]) raises:
 
 
 def group_rows(
-    ctx: DeviceContext, dt: DeviceTable, ranges: List[ColumnRange], key: DevExpr, groups: Int, sums: List[DevExpr],
+    ctx: DeviceContext[], dt: DeviceTable, ranges: List[ColumnRange], key: DevExpr, groups: Int, sums: List[DevExpr],
     rows: RowSlice = RowSlice.everything(), scratch: GpuScratch = GpuScratch(),
 ) raises -> DevGroups:
     """Per group (key's value, 0 … groups − 1): how many rows match every range, and each `sums` expression summed over
@@ -309,7 +309,7 @@ def group_rows(
 
 
 def group_sets(
-    ctx: DeviceContext, dt: DeviceTable, ranges: List[ColumnRange], sets: List[GroupSet],
+    ctx: DeviceContext[], dt: DeviceTable, ranges: List[ColumnRange], sets: List[GroupSet],
     rows: RowSlice = RowSlice.everything(), scratch: GpuScratch = GpuScratch(),
 ) raises -> List[DevGroups]:
     """Each set's group-by (as group_rows) over the same rows matching every range, in one pass over `rows`. Each

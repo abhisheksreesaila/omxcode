@@ -382,7 +382,7 @@ struct RangeStore(Movable):
         var path = self.folder + "/" + file
         if isfile(path) and getsize(path) == size:
             return False
-        make_dir(String(path[byte = : path.rfind("/")]))
+        make_dir(String(path[byte = : path.rfind("/").or_else(-1)]))
         var new = temp + "/new"
         with open(new, "w") as f:
             f.write("")

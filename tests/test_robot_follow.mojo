@@ -153,7 +153,7 @@ def main() raises:
     var m = last_off_mark(grouped, "episode", "E1007", ix)
     assert_true(abs(m[0] - 97.0 / 15.0) < 1e-6 and m[1] == 797 and abs(m[2] - 99.0 / 15.0) < 1e-6, "open at row 797")
     var words = row_words(grouped, 797)
-    assert_true(words.find("joint_vel_1 0.97") >= 0 and words.find("gripper 0") >= 0, words)
+    assert_true(words.find("joint_vel_1 0.97").or_else(-1) >= 0 and words.find("gripper 0").or_else(-1) >= 0, words)
     print("moment: ok")
 
     # card: a multichannel log shows lanes; a spec table's names set its lanes' limits; marks land on the lanes

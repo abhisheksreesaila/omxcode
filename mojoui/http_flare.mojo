@@ -81,7 +81,7 @@ def _failure(e: Error, req: Request) -> String:
         where = _where(Url.parse(req.url))
     except:
         pass
-    if text.find("Timeout") >= 0 or text.find("timed out") >= 0:
+    if text.find("Timeout").or_else(-1) >= 0 or text.find("timed out").or_else(-1) >= 0:
         return "timed out after " + String(req.timeout_ms) + " ms waiting for " + where
     return text + " (" + where + ")"
 
@@ -231,7 +231,7 @@ def redirected(req: Request, location: String) raises -> Request:
         to = origin + location
     else:
         var dir = base.target.split("?")[0]
-        to = origin + String(dir[byte=:dir.rfind("/") + 1]) + location
+        to = origin + String(dir[byte=:dir.rfind("/").or_else(-1) + 1]) + location
     var out = req.copy()
     out.url = to
     var next = Url.parse(to)

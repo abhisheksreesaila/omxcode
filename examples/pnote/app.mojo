@@ -351,14 +351,14 @@ struct Main(App):
             elif scene == "canvas" and imp != "":
                 var f = open(imp, "r")
                 var json = f.read()
-                f.close()
-                var l = import_json_canvas(json) if json.find('"nodes"') >= 0 and json.find('"objects"') < 0 else import_fabric(json, self.font)
+                f^.close()
+                var l = import_json_canvas(json) if json.find('"nodes"').or_else(-1) >= 0 and json.find('"objects"').or_else(-1) < 0 else import_fabric(json, self.font)
                 self.new_note(CANVAS, l.save_text())
                 self.tool = T_HAND
             elif imp != "":
                 var f = open(imp, "r")
                 var json = f.read()
-                f.close()
+                f^.close()
                 var l = import_fabric(json, self.font)
                 self.new_note(CANVAS, l.save_text())
                 self.tool = T_HAND
@@ -556,7 +556,7 @@ struct Main(App):
             for i in range(self.layer.count()):
                 ref o = self.layer.objs[i]
                 if (o.kind == TEXT or o.kind == STICKY) and String(o.text.strip()) != "":
-                    var nl = o.text.find("\n")
+                    var nl = o.text.find("\n").or_else(-1)
                     return String(o.text[byte=:nl]) if nl > 0 else o.text
             return "Untitled canvas"
         return self.map.text_of(0) if self.map.nodes() > 0 else "Untitled map"
@@ -917,7 +917,7 @@ struct Main(App):
         var out = List[Int]()
         var q = self.palette_text.lower()
         for i in range(len(self.rows)):
-            if q == "" or self.rows[i].title.lower().find(q) >= 0:
+            if q == "" or self.rows[i].title.lower().find(q).or_else(-1) >= 0:
                 out.append(i)
         return out^
 

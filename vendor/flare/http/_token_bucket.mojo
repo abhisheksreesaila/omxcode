@@ -1,0 +1,79 @@
+"""Token-bucket decision kernel of ``PerClientRateLimit`` (pure, sans-I/O; plain ``Int`` in and out)."""
+
+comptime TABLE_HIT: Int = 0
+comptime TABLE_INSERT: Int = 1
+comptime TABLE_EVICT_INSERT: Int = 2
+comptime TABLE_REFUSE: Int = 3
+
+
+@always_inline
+def bucket_refill(
+    rate: Int, burst: Int, tokens: Int, last: Int, now: Int
+) -> Tuple[Int, Int]:
+    """Credit the refill accrued between ``last`` and ``now``."""
+    var elapsed = now - last
+    if elapsed < 0:
+        elapsed = 0
+    var max_elapsed = (burst * 1000 * 1_000_000) // rate + 1
+    if elapsed > max_elapsed:
+        elapsed = max_elapsed
+    # milli-tokens accrued: elapsed_ns * rate / 1e6 (1 token = 1000 milli).
+    var refill = (elapsed * rate) // 1_000_000
+    var new_last = last
+    if refill > 0:
+        new_last += (refill * 1_000_000) // rate
+    var cap = burst * 1000
+    var new_tokens = tokens + refill
+    if new_tokens >= cap:
+        new_tokens = cap
+        new_last = now
+    return (new_tokens, new_last)
+
+
+@always_inline
+def bucket_step(
+    rate: Int, burst: Int, tokens: Int, last: Int, now: Int
+) -> Tuple[Int, Int, Bool]:
+    """Refill, then spend one token if there is one."""
+    var r = bucket_refill(rate, burst, tokens, last, now)
+    var new_tokens = r[0]
+    var allow = new_tokens >= 1000
+    if allow:
+        new_tokens -= 1000
+    return (new_tokens, r[1], allow)
+
+
+@always_inline
+def bucket_is_full(
+    rate: Int, burst: Int, tokens: Int, last: Int, now: Int
+) -> Bool:
+    """Whether the refill at ``now`` reaches the capacity."""
+    return bucket_refill(rate, burst, tokens, last, now)[0] >= burst * 1000
+
+
+@always_inline
+def retry_after_s(rate: Int, tokens: Int, last: Int, now: Int) -> Int:
+    """Whole seconds, rounded up and at least 1, until a bucket that was just refilled to ``(tokens, last)`` at ``now`` holds one token.
+    """
+    var need = 1000 - tokens
+    if need <= 0:
+        return 1
+    # Each milli-token takes 1e6 / rate ns; ``need * 1e6 <= 1e9``.
+    var ready = last + (need * 1_000_000 + rate - 1) // rate
+    var wait = ready - now
+    var s = (wait + 999_999_999) // 1_000_000_000
+    return s if s >= 1 else 1
+
+
+@always_inline
+def table_decide(
+    found: Bool, entries: Int, max_keys: Int, head_full: Bool
+) -> Int:
+    """What the bounded bucket table does for one request."""
+    if found:
+        return TABLE_HIT
+    if entries < max_keys:
+        return TABLE_INSERT
+    if entries > 0 and head_full:
+        return TABLE_EVICT_INSERT
+    return TABLE_REFUSE

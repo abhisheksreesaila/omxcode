@@ -1,29 +1,6 @@
-"""Sans-I/O WebSocket server protocol core (RFC 6455).
+"""Sans-I/O WebSocket server protocol core (RFC 6455)."""
 
-``WsProtocol`` takes the bytes a client sent and hands back complete
-messages and the bytes to send in reply. Every carrier -- HTTP/1.1 on
-the reactor, HTTP/2 and HTTP/3 tunnels -- drives the same state machine,
-so they enforce the same rules:
-
-- client frames must be masked (1002, sec 5.1);
-- a frame's declared length is checked against the cap before its
-  payload is buffered, and a reassembled message against the same cap
-  before each fragment is appended (1009);
-- a CONTINUATION needs a message to continue, and a new data frame may
-  not start inside one (1002, sec 5.4);
-- a text message must be UTF-8 as a whole (1007, sec 8.1);
-- a PING is answered with a PONG; a PONG is ignored (sec 5.5.2-5.5.3);
-- a CLOSE is answered once, echoing a valid code and replacing an
-  invalid body with 1002 (sec 5.5.1, 7.4.1), and nothing is sent after
-  a CLOSE;
-- the queue of bytes waiting for the peer is bounded: past
-  ``max_outbox`` the connection fails with 1008 rather than buffer
-  without limit for a client that does not read.
-
-A protocol violation does not raise. The core queues the CLOSE the RFC
-calls for and reports a ``WS_EVENT_CLOSED`` event carrying that code;
-the carrier flushes ``outbox`` and drops the connection.
-"""
+from std.memory import unsafe_memcpy, unsafe_memmove
 
 from .frame import (
     DEFAULT_MAX_FRAME_BYTES,
@@ -31,7 +8,10 @@ from .frame import (
     WsCloseCode,
     WsFrame,
     WsOpcode,
+    _append_frame_header,
     _is_valid_utf8,
+    _unmask_and_check_utf8_in_place,
+    _unmask_in_place,
     ws_frame_length,
 )
 
@@ -39,16 +19,9 @@ comptime WS_EVENT_MESSAGE: Int = 1
 comptime WS_EVENT_CLOSED: Int = 2
 
 comptime DEFAULT_MAX_OUTBOX_BYTES: Int = 4 * 1024 * 1024
-"""Bytes a connection may hold for a peer that is not reading."""
 
 
 def _valid_close_code(code: Int) -> Bool:
-    """Whether ``code`` may appear in a received CLOSE frame.
-
-    RFC 6455 sec 7.4.1 defines 1000-1003 and 1007-1011, the IANA registry
-    adds 1012-1014, and 3000-4999 are for libraries and applications. The
-    reserved 1004, 1005, 1006 and 1015 must never be sent on the wire.
-    """
     return (
         (code >= 1000 and code <= 1003)
         or (code >= 1007 and code <= 1014)
@@ -57,13 +30,6 @@ def _valid_close_code(code: Int) -> Bool:
 
 
 def _close_reply_payload(body: List[UInt8]) -> List[UInt8]:
-    """The body of the CLOSE that answers a received CLOSE with ``body``.
-
-    An empty body is echoed empty and a valid one echoes its status code
-    (RFC 6455 sec 5.5.1). A 1-byte body, an invalid code or a reason that
-    is not UTF-8 is a protocol error (sec 7.1.7, 7.4.1) and is answered
-    with 1002.
-    """
     var out = List[UInt8]()
     if len(body) == 0:
         return out^
@@ -89,14 +55,9 @@ struct WsEvent(Copyable, Movable):
     """A complete message, or the end of the session."""
 
     var kind: Int
-    """``WS_EVENT_MESSAGE`` or ``WS_EVENT_CLOSED``."""
     var is_text: Bool
-    """For a message: TEXT (validated UTF-8) rather than BINARY."""
     var payload: List[UInt8]
-    """For a message: the reassembled payload."""
     var code: Int
-    """For a close: the code the session ended with (1005 when the peer
-    sent none)."""
 
     def __init__(
         out self, kind: Int, is_text: Bool, var payload: List[UInt8], code: Int
@@ -111,16 +72,10 @@ struct WsProtocol(Copyable, Movable):
     """One server-side WebSocket session, without I/O."""
 
     var inbox: List[UInt8]
-    """Received bytes; those from ``_in_pos`` on are not decoded yet.
-    Carriers append to it."""
     var _in_pos: Int
     var outbox: List[UInt8]
-    """Encoded frames waiting to be sent. Carriers send from the front
-    and call ``consumed``."""
     var max_message: Int
-    """Largest frame payload, and largest reassembled message."""
     var max_outbox: Int
-    """Largest ``outbox`` before the session fails with 1008."""
     var close_sent: Bool
     var close_received: Bool
     var failed: Bool
@@ -148,28 +103,69 @@ struct WsProtocol(Copyable, Movable):
         return self.failed or self.close_received
 
     def wants_input(self) -> Bool:
-        """Whether reading more is useful: the session is live and the
-        peer is draining what it was sent."""
+        """Whether reading more is useful: the session is live and the peer is draining what it was sent.
+        """
         return not self.finished() and len(self.outbox) <= self.max_outbox // 2
 
     def consumed(mut self, n: Int):
         """Drop the first ``n`` bytes of ``outbox`` once they are sent."""
-        if n >= len(self.outbox):
-            self.outbox.clear()
+        if n <= 0:
             return
-        var rest = List[UInt8](capacity=len(self.outbox) - n)
-        rest.extend(Span[UInt8, _](self.outbox)[n : len(self.outbox)])
-        self.outbox = rest^
+        var total = len(self.outbox)
+        if n >= total:
+            if self.outbox.capacity() > 65536:
+                self.outbox = List[UInt8]()
+            else:
+                self.outbox.clear()
+            return
+        var keep = total - n
+        var p = self.outbox.unsafe_ptr()
+        unsafe_memmove(
+            dest=p,
+            src=p.unsafe_offset(n).unsafe_origin_cast[MutAnyOrigin](),
+            count=keep,
+        )
+        self.outbox.shrink(keep)
+
+    def compact_inbox(mut self):
+        """Reclaim consumed prefix of ``inbox`` once after a batch of frames."""
+        if self._in_pos <= 0:
+            return
+        var total = len(self.inbox)
+        if self._in_pos >= total:
+            if self.inbox.capacity() > 65536:
+                self.inbox = List[UInt8]()
+            else:
+                self.inbox.clear()
+            self._in_pos = 0
+            return
+        var keep = total - self._in_pos
+        var p = self.inbox.unsafe_ptr()
+        unsafe_memmove(
+            dest=p,
+            src=p.unsafe_offset(self._in_pos).unsafe_origin_cast[
+                MutAnyOrigin
+            ](),
+            count=keep,
+        )
+        self.inbox.shrink(keep)
+        self._in_pos = 0
 
     def send_text(mut self, msg: String) raises:
-        self._send(WsFrame.text(msg))
+        self._send_payload(WsOpcode.TEXT, msg.as_bytes())
+
+    def send_text_bytes(mut self, data: Span[UInt8, _]) raises:
+        self._send_payload(WsOpcode.TEXT, data)
 
     def send_binary(mut self, data: List[UInt8]) raises:
-        self._send(WsFrame.binary(data))
+        self._send_payload(WsOpcode.BINARY, Span[UInt8, _](data))
+
+    def send_binary_bytes(mut self, data: Span[UInt8, _]) raises:
+        self._send_payload(WsOpcode.BINARY, data)
 
     def send_frame(mut self, frame: WsFrame) raises:
-        """Queue any server frame; a CLOSE goes through :meth:`close` so at
-        most one is ever sent."""
+        """Queue any server frame; a CLOSE goes through :meth:`close` so at most one is ever sent.
+        """
         if frame.opcode == WsOpcode.CLOSE:
             var code = WsCloseCode.NORMAL
             if len(frame.payload) >= 2:
@@ -181,9 +177,8 @@ struct WsProtocol(Copyable, Movable):
         self._send(frame)
 
     def event_frame(self, ev: WsEvent) -> WsFrame:
-        """``ev`` as the frame a frame-level handler expects: a whole TEXT
-        or BINARY message, or a CLOSE carrying the code the session ended
-        with."""
+        """``ev`` as the frame a frame-level handler expects: a whole TEXT or BINARY message, or a CLOSE carrying the code the session ended
+        """
         if ev.kind == WS_EVENT_MESSAGE:
             return WsFrame(
                 opcode=WsOpcode.TEXT if ev.is_text else WsOpcode.BINARY,
@@ -217,6 +212,219 @@ struct WsProtocol(Copyable, Movable):
             self._fail(Int(WsCloseCode.POLICY_VIOLATION))
             raise Error("WebSocket: peer is not reading; closed with 1008")
 
+    @always_inline
+    def _send_payload(mut self, opcode: UInt8, payload: Span[UInt8, _]) raises:
+        if self.close_sent:
+            raise Error(
+                "WebSocket: CLOSE already sent; no more frames may be sent"
+                " (RFC 6455 sec 5.5.1)"
+            )
+        var plen = len(payload)
+        var hdr_len = 2 if plen < 126 else (4 if plen < 65536 else 10)
+        var old = len(self.outbox)
+        self.outbox.resize(unsafe_uninit_length=old + hdr_len + plen)
+        var dst = self.outbox.unsafe_ptr().unsafe_offset(old)
+        dst[unsafe_offset=0] = UInt8(0x80) | opcode
+        if plen < 126:
+            dst[unsafe_offset=1] = UInt8(plen)
+        elif plen < 65536:
+            dst[unsafe_offset=1] = UInt8(126)
+            dst[unsafe_offset=2] = UInt8((plen >> 8) & 0xFF)
+            dst[unsafe_offset=3] = UInt8(plen & 0xFF)
+        else:
+            dst[unsafe_offset=1] = UInt8(127)
+            var n = UInt64(plen)
+            dst[unsafe_offset=2] = UInt8((n >> 56) & 0xFF)
+            dst[unsafe_offset=3] = UInt8((n >> 48) & 0xFF)
+            dst[unsafe_offset=4] = UInt8((n >> 40) & 0xFF)
+            dst[unsafe_offset=5] = UInt8((n >> 32) & 0xFF)
+            dst[unsafe_offset=6] = UInt8((n >> 24) & 0xFF)
+            dst[unsafe_offset=7] = UInt8((n >> 16) & 0xFF)
+            dst[unsafe_offset=8] = UInt8((n >> 8) & 0xFF)
+            dst[unsafe_offset=9] = UInt8(n & 0xFF)
+        if plen > 0:
+            unsafe_memcpy(
+                dest=dst.unsafe_offset(hdr_len),
+                src=payload.unsafe_ptr(),
+                count=plen,
+            )
+        if len(self.outbox) > self.max_outbox:
+            self._fail(Int(WsCloseCode.POLICY_VIOLATION))
+            raise Error("WebSocket: peer is not reading; closed with 1008")
+
+    @always_inline
+    def try_next_unfrag_message(
+        mut self,
+        mut out_is_text: Bool,
+        mut out_ptr_off: Int,
+        mut out_len: Int,
+    ) -> Int:
+        """Fast-path in-place decode for unfragmented masked TEXT/BINARY frames.
+
+        Returns:
+            0: incomplete frame (need more bytes)
+            1: message ready at ``self.inbox[out_ptr_off : out_ptr_off + out_len]``
+            2: non-fast frame (delegate to ``next_event()``)
+            3: invalid UTF-8 (session already failed with 1007)
+        """
+        if self.finished():
+            return 0
+        var avail = len(self.inbox) - self._in_pos
+        if avail < 2:
+            return 0
+        if self._frag_opcode != 0:
+            return 2
+        var base = self.inbox.unsafe_ptr().unsafe_offset(self._in_pos)
+        var b0 = base[unsafe_offset=0]
+        var b1 = base[unsafe_offset=1]
+        # Fast path: FIN=1, RSV1-3=0, opcode TEXT(1) or BINARY(2), MASK=1.
+        if (b0 != UInt8(0x81) and b0 != UInt8(0x82)) or (b1 & UInt8(0x80)) == 0:
+            return 2
+        var plen7 = Int(b1 & UInt8(0x7F))
+        var pos = 2
+        var plen: Int
+        if plen7 < 126:
+            plen = plen7
+        elif plen7 == 126:
+            if avail < 4:
+                return 0
+            plen = (Int(base[unsafe_offset=2]) << 8) | Int(
+                base[unsafe_offset=3]
+            )
+            pos = 4
+        else:
+            if avail < 10:
+                return 0
+            if (base[unsafe_offset=2] & UInt8(0x80)) != 0:
+                return 2
+            if (
+                Int(base[unsafe_offset=2])
+                | Int(base[unsafe_offset=3])
+                | Int(base[unsafe_offset=4])
+                | Int(base[unsafe_offset=5])
+            ) != 0:
+                return 2
+            plen = (
+                (Int(base[unsafe_offset=6]) << 24)
+                | (Int(base[unsafe_offset=7]) << 16)
+                | (Int(base[unsafe_offset=8]) << 8)
+                | Int(base[unsafe_offset=9])
+            )
+            pos = 10
+        if plen > self.max_message:
+            return 2
+        var total = pos + 4 + plen
+        if avail < total:
+            return 0
+        var key = SIMD[DType.uint8, 4](
+            base[unsafe_offset=pos],
+            base[unsafe_offset=pos + 1],
+            base[unsafe_offset=pos + 2],
+            base[unsafe_offset=pos + 3],
+        )
+        var payload_ptr = base.unsafe_offset(pos + 4).unsafe_origin_cast[
+            MutAnyOrigin
+        ]()
+        var is_text = b0 == UInt8(0x81)
+        self._in_pos += total
+        if is_text:
+            if not _unmask_and_check_utf8_in_place(payload_ptr, plen, key):
+                self._fail(Int(WsCloseCode.INVALID_PAYLOAD))
+                return 3
+        else:
+            _unmask_in_place(payload_ptr, plen, key)
+        out_is_text = is_text
+        out_ptr_off = self._in_pos - plen
+        out_len = plen
+        return 1
+
+    @always_inline
+    def try_next_unfrag_in_buf(
+        mut self,
+        base_ptr: Pointer[UInt8, MutAnyOrigin],
+        buf_len: Int,
+        mut in_pos: Int,
+        mut out_is_text: Bool,
+        mut out_ptr_off: Int,
+        mut out_len: Int,
+    ) -> Int:
+        """Zero-copy in-place fast decode directly from a mutable external buffer
+        (e.g. an ``io_uring`` provided recv buffer) when ``self.inbox`` is empty.
+
+        Returns:
+            0: incomplete frame (spill ``base_ptr[in_pos:buf_len]`` to ``inbox``)
+            1: message ready at ``base_ptr[out_ptr_off : out_ptr_off + out_len]``
+            2: non-fast frame (spill remainder to ``inbox`` and run ``next_event``)
+            3: invalid UTF-8 (session already failed with 1007)
+        """
+        if self.finished():
+            return 0
+        var avail = buf_len - in_pos
+        if avail < 2:
+            return 0
+        if self._frag_opcode != 0:
+            return 2
+        var base = base_ptr.unsafe_offset(in_pos)
+        var b0 = base[unsafe_offset=0]
+        var b1 = base[unsafe_offset=1]
+        if (b0 != UInt8(0x81) and b0 != UInt8(0x82)) or (b1 & UInt8(0x80)) == 0:
+            return 2
+        var plen7 = Int(b1 & UInt8(0x7F))
+        var pos = 2
+        var plen: Int
+        if plen7 < 126:
+            plen = plen7
+        elif plen7 == 126:
+            if avail < 4:
+                return 0
+            plen = (Int(base[unsafe_offset=2]) << 8) | Int(
+                base[unsafe_offset=3]
+            )
+            pos = 4
+        else:
+            if avail < 10:
+                return 0
+            if (base[unsafe_offset=2] & UInt8(0x80)) != 0:
+                return 2
+            if (
+                Int(base[unsafe_offset=2])
+                | Int(base[unsafe_offset=3])
+                | Int(base[unsafe_offset=4])
+                | Int(base[unsafe_offset=5])
+            ) != 0:
+                return 2
+            plen = (
+                (Int(base[unsafe_offset=6]) << 24)
+                | (Int(base[unsafe_offset=7]) << 16)
+                | (Int(base[unsafe_offset=8]) << 8)
+                | Int(base[unsafe_offset=9])
+            )
+            pos = 10
+        if plen > self.max_message:
+            return 2
+        var total = pos + 4 + plen
+        if avail < total:
+            return 0
+        var key = SIMD[DType.uint8, 4](
+            base[unsafe_offset=pos],
+            base[unsafe_offset=pos + 1],
+            base[unsafe_offset=pos + 2],
+            base[unsafe_offset=pos + 3],
+        )
+        var payload_ptr = base.unsafe_offset(pos + 4)
+        var is_text = b0 == UInt8(0x81)
+        in_pos += total
+        if is_text:
+            if not _unmask_and_check_utf8_in_place(payload_ptr, plen, key):
+                self._fail(Int(WsCloseCode.INVALID_PAYLOAD))
+                return 3
+        else:
+            _unmask_in_place(payload_ptr, plen, key)
+        out_is_text = is_text
+        out_ptr_off = in_pos - plen
+        out_len = plen
+        return 1
+
     def _fail(mut self, code: Int):
         self.failed = True
         self.close(UInt16(code))
@@ -225,8 +433,8 @@ struct WsProtocol(Copyable, Movable):
         return WsEvent(WS_EVENT_CLOSED, False, List[UInt8](), code)
 
     def next_event(mut self) -> Optional[WsEvent]:
-        """Decode buffered frames until a message completes, the session
-        ends, or more bytes are needed (``None``)."""
+        """Decode buffered frames until a message completes, the session ends, or more bytes are needed (``None``).
+        """
         while not self.finished():
             var pending = Span[UInt8, _](self.inbox)[self._in_pos :]
             var need = ws_frame_length(pending)
@@ -318,10 +526,6 @@ struct WsProtocol(Copyable, Movable):
         return WsEvent(WS_EVENT_MESSAGE, is_text, payload^, 0)
 
     def _drop_inbox(mut self, n: Int):
-        """Mark ``n`` more bytes decoded. The undecoded tail is moved to
-        the front only once it is at most half the buffer, so each byte
-        is copied a bounded number of times however many frames it
-        arrived with."""
         self._in_pos += n
         if self._in_pos >= len(self.inbox):
             self.inbox.clear()

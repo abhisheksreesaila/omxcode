@@ -277,7 +277,7 @@ def path_segments(d: String) -> List[Float64]:
 
 def _attr(el: String, key: String) -> Float64:
     var k = " " + key + "="
-    var at = el.find(k)
+    var at = el.find(k).or_else(-1)
     if at < 0:
         return 0.0
     var i = at + k.byte_length()
@@ -286,7 +286,7 @@ def _attr(el: String, key: String) -> Float64:
 
 def _attr_text(el: String, key: String) -> String:
     var k = " " + key + "="
-    var at = el.find(k)
+    var at = el.find(k).or_else(-1)
     if at < 0:
         return ""
     var start = at + k.byte_length()
@@ -294,11 +294,11 @@ def _attr_text(el: String, key: String) -> String:
         var rest = String(el[byte=start:])
         var cut = len(rest.as_bytes())
         for other in [" x=", " y=", " fill=", " stroke="]:
-            var o = rest.find(other)
+            var o = rest.find(other).or_else(-1)
             if o >= 0 and o < cut:
                 cut = o
         return String(rest[byte=:cut])
-    var end = el.find(" ", start)
+    var end = el.find(" ", start).or_else(-1)
     return String(el[byte=start:end]) if end >= 0 else String(el[byte=start:])
 
 
@@ -317,7 +317,7 @@ def svg_spec(svg: String) -> String:
         while j < n and b[j] != UInt8(ord(" ")) and b[j] != UInt8(ord(">")) and b[j] != UInt8(ord("/")):
             j += 1
         var tag = String(svg[byte=i + 1:j])
-        var close = svg.find(">", j)
+        var close = svg.find(">", j).or_else(-1)
         if close < 0:
             break
         if tag != "svg" and tag != "" and not tag.startswith("/"):
@@ -326,14 +326,14 @@ def svg_spec(svg: String) -> String:
             var tail = String("")
             var k = 0
             while True:
-                var eq = body.find("='", k)
+                var eq = body.find("='", k).or_else(-1)
                 if eq < 0:
                     break
                 var ks = eq
                 while ks > 0 and body.as_bytes()[ks - 1] != UInt8(ord(" ")):
                     ks -= 1
                 var key = String(body[byte=ks:eq])
-                var ve = body.find("'", eq + 2)
+                var ve = body.find("'", eq + 2).or_else(-1)
                 if ve < 0:
                     break
                 var value = String(body[byte=eq + 2:ve])

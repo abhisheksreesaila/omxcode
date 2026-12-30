@@ -470,7 +470,7 @@ struct PageSheet(Movable):
         self.code.clear()
         var inside = False
         for ref l in self.ed.paras:
-            var fence = l.find("```") >= 0 and String(l.strip()).startswith("```")
+            var fence = l.find("```").or_else(-1) >= 0 and String(l.strip()).startswith("```")
             self.code.append(inside or fence)
             if fence:
                 inside = not inside
@@ -1203,7 +1203,7 @@ struct PageSheet(Movable):
         """A line of a fenced block: its fence in the markup colour, its code in the mono face."""
         var mono = TextStyle(MONO_FACE, 400, False, BODY * 0.9)
         if String(line.strip()).startswith("```"):  # (its ticks quiet, the language after them plain)
-            var e = line.find("```")
+            var e = line.find("```").or_else(-1)
             while e < line.byte_length() and line.as_bytes()[e] == 96:
                 e += 1
             var body = TextStyle(TEXT_FACE, 400, False, BODY)

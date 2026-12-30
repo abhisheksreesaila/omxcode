@@ -56,13 +56,27 @@ from .stage1_scalar import (
     parse_structural_scalar,
     StructuralIndex,
 )
-from .stage1 import parse_structural_simd
-from .stage2 import parse_two_pass_tape
+from .stage1 import parse_structural_simd, parse_structural_simd_fused
+from .stage2 import parse_two_pass_tape, parse_bytes_to_document
+
+
+def parse_cpu_native_bytes(
+    bytes: Span[UInt8, _], max_depth: Int = 0
+) raises -> Value:
+    """Single-pass fused SIMD parse directly from raw bytes into a `Value`.
+
+    Validates UTF-8 during stage 1 before constructing the document's owned
+    `String`, avoiding a redundant full-input UTF-8 pass.
+    """
+    var doc = parse_bytes_to_document(bytes, max_depth=max_depth)
+    var root_idx = doc.root()
+    var arc = ArcPointer[Document](doc^)
+    return make_view_value(arc, root_idx)
 
 
 def parse_cpu_native_tape[
     force_scalar: Bool = False
-](var s: String) raises -> Value:
+](var s: String, max_depth: Int = 0) raises -> Value:
     """Two-pass CPU parser that returns a tape-backed `Value` view.
 
     Stage 1 finds structural positions (SIMD by default; scalar with
@@ -78,11 +92,14 @@ def parse_cpu_native_tape[
     Args:
         s: JSON input string. The returned `Value`'s document owns
             this string.
+        max_depth: Maximum container nesting depth. `0` means unlimited.
 
     Returns:
         Tape-backed `Value` view of the document root.
     """
-    var doc = parse_two_pass_tape[force_scalar=force_scalar](s^)
+    var doc = parse_two_pass_tape[force_scalar=force_scalar](
+        s^, max_depth=max_depth
+    )
     var root_idx = doc.root()
     var arc = ArcPointer[Document](doc^)
     return make_view_value(arc, root_idx)

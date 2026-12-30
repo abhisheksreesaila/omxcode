@@ -65,7 +65,7 @@ def now_utc() -> String:
 
 def media_dir_of(db_path: String) -> String:
     """Personal Note's pictures: the notes file's folder + /media."""
-    var slash = db_path.rfind("/")
+    var slash = db_path.rfind("/").or_else(-1)
     return (String(db_path[byte=:slash]) if slash > 0 else String(".")) + "/media"
 
 
@@ -118,7 +118,7 @@ def canvas_media_inline(text: String, media_dir: String) -> String:
             var data = read_media(media_dir, name)
             if not data:
                 continue
-            edits.append((f[0], f[1], json_string(data_url(data.value(), String(name[byte = name.rfind(".") + 1 :])))))
+            edits.append((f[0], f[1], json_string(data_url(data.value(), String(name[byte = name.rfind(".").or_else(-1) + 1 :])))))
         return _replace_spans(text, edits^)
     except:
         return text
@@ -405,12 +405,12 @@ def _hex_color(c: String) -> Bool:
 def _repoint(text: String, new_ids: Dict[String, String]) -> String:
     """Every link to a note of the backup (personal-note://note/res_…) pointing at the copy it is imported as."""
     var key = String("personal-note://note/")
-    if text.find(key) < 0:
+    if text.find(key).or_else(-1) < 0:
         return text
     var out = String("")
     var at = 0
     while True:
-        var f = text.find(key, at)
+        var f = text.find(key, at).or_else(-1)
         if f < 0:
             break
         var s = f + key.byte_length()
@@ -555,7 +555,7 @@ def vault_name(value: String, fallback: String) -> String:
 
 def _unique(path: String, mut used: Dict[String, Bool]) -> String:
     var cand = path
-    var dot = path.rfind(".")
+    var dot = path.rfind(".").or_else(-1)
     var stem = String(path[byte=:dot]) if dot >= 0 else path
     var ext = String(path[byte = dot + 1 :]) if dot >= 0 else String("")
     var k = 2
@@ -606,14 +606,14 @@ def vault_files(mut db: Database, media_dir: String) raises -> FileSet:
 def _resolve(files: FileSet, folder: String, name: String) -> Int:
     """vault._resolve_attachment: the vault path, then next to the canvas, then a unique file of that name anywhere."""
     for cand in [name, folder + "/" + name if folder != "" else name]:
-        var k = files.find(String(cand))
+        var k = files.find(String(cand)).or_else(-1)
         if k >= 0:
             return k
-    var base = String(name[byte = name.rfind("/") + 1 :]).lower()
+    var base = String(name[byte = name.rfind("/").or_else(-1) + 1 :]).lower()
     var found = -1
     for k in range(len(files.files)):
         var p = files.files[k].path
-        if String(p[byte = p.rfind("/") + 1 :]).lower() == base:
+        if String(p[byte = p.rfind("/").or_else(-1) + 1 :]).lower() == base:
             if found >= 0:
                 return -1
             found = k
@@ -649,10 +649,10 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
         var is_canvas = low.endswith(".canvas")
         if not is_canvas and not low.endswith(".md"):
             continue
-        var slash = path.rfind("/")
+        var slash = path.rfind("/").or_else(-1)
         var folder = String(path[byte=:slash]) if slash > 0 else String("")
-        var stem = String(path[byte = slash + 1 : path.rfind(".")])
-        var f = files.files[files.find(path)].copy()
+        var stem = String(path[byte = slash + 1 : path.rfind(".").or_else(-1)])
+        var f = files.files[files.find(path).or_else(-1)].copy()
         if not f.is_utf8():
             skipped.append(path)
             continue
@@ -677,7 +677,7 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
                     var fv = _member_value(text, s.start, s.end, "file")
                     var name = _string_at(text, fv)
                     var clean = String(name.split("#")[0])
-                    var ext = ext_of_suffix(String(clean[byte = clean.rfind(".") + 1 :]))
+                    var ext = ext_of_suffix(String(clean[byte = clean.rfind(".").or_else(-1) + 1 :]))
                     if ext == "" or name.startswith("data:"):
                         continue
                     var at = _resolve(files, folder, clean)
@@ -709,7 +709,7 @@ def one_file_set(path: String) raises -> FileSet:
     names them, looked for from the file's folder up through its parents (the vault's root is one of them; 8 levels at most),
     so a canvas opened from inside a vault keeps its pictures. Only safe relative names, only picture types, 20 MB at most."""
     var out = FileSet()
-    var slash = path.rfind("/")
+    var slash = path.rfind("/").or_else(-1)
     var name = String(path[byte = slash + 1 :])
     var dir = String(path[byte=:slash]) if slash > 0 else String(".")
     var bytes: List[UInt8]
@@ -728,7 +728,7 @@ def one_file_set(path: String) raises -> FileSet:
                 continue
             var ref_name = String(j.text(j.get(n, "file")).split("#")[0])
             var rel = safe_relative(ref_name)
-            if rel == "" or ext_of_suffix(String(rel[byte = rel.rfind(".") + 1 :])) == "" or out.find(rel) >= 0:
+            if rel == "" or ext_of_suffix(String(rel[byte = rel.rfind(".").or_else(-1) + 1 :])) == "" or out.find(rel).or_else(-1) >= 0:
                 continue
             var up = dir
             for _ in range(8):
@@ -739,7 +739,7 @@ def one_file_set(path: String) raises -> FileSet:
                     if len(data) <= MAX_MEDIA_BYTES:
                         out.add(rel, data^)
                     break
-                var s2 = up.rfind("/")
+                var s2 = up.rfind("/").or_else(-1)
                 if s2 <= 0:
                     break
                 var parent = String(up[byte=:s2])

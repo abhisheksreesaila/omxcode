@@ -789,5 +789,6 @@ def exact_money(cents: Int) -> String:
     var a = cents if cents >= 0 else -cents
     var frac = String(a % 100)
     if a % 100 < 10:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if cents < 0 else "") + "$" + grouped(a // 100) + "." + frac

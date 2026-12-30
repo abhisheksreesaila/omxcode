@@ -85,7 +85,7 @@ def _open_lib(names: List[String]) raises -> Int:
     var dlopen = _dlsym(0, "dlopen")  # (RTLD_DEFAULT; dlopen itself looked up, as mojoui.sqlite does: D-1311)
     for name in names:
         var n = name
-        var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(n.as_c_string_span().unsafe_ptr()), c_int(2))
+        var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(n.as_c_string_span().ptr()), c_int(2))
         _ = n  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if h != 0:
             return h
@@ -276,7 +276,7 @@ struct MsgTypes(Movable):
         var fields = List[_Field]()
         for raw in text.split("\n"):
             var whole = String(raw)
-            var hash = whole.find("#")
+            var hash = whole.find("#").or_else(-1)
             var line = String(whole[byte=:hash].strip()) if hash >= 0 else String(whole.strip())
             if line == "":
                 continue
@@ -298,7 +298,7 @@ struct MsgTypes(Movable):
             var spelled = words[0]
             var t = spelled
             var arr = 0
-            var b = spelled.find("[")
+            var b = spelled.find("[").or_else(-1)
             if b >= 0:
                 var inside = String(spelled[byte = b + 1 : spelled.byte_length() - 1])
                 t = String(spelled[byte=:b])
@@ -1363,7 +1363,7 @@ struct _File(Movable):
         var flags = 0x4
         comptime if CompilationTarget.is_linux():
             flags = 0x800
-        self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().unsafe_ptr()), c_int(flags))
+        self.fd = _fn[_OPEN](_dlsym(0, "open"))(Int(p.as_c_string_span().ptr()), c_int(flags))
         _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if Int(self.fd) < 0:
             raise Error(path + ": can't be opened")

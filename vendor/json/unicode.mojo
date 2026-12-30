@@ -1,6 +1,9 @@
 # json - Unicode handling for JSON
 
+from std.bit import count_trailing_zeros
 from std.collections import List
+from std.memory import unsafe_memcpy
+from std.memory.unsafe import pack_bits
 
 
 def hex_digit_value(c: UInt8) -> Int:
@@ -15,29 +18,6 @@ def hex_digit_value(c: UInt8) -> Int:
     if c >= UInt8(ord("A")) and c <= UInt8(ord("F")):
         return Int(c - UInt8(ord("A")) + 10)
     return -1
-
-
-def parse_unicode_escape(data: List[UInt8], start: Int) -> Int:
-    """Parse a 4-digit hex unicode escape sequence.
-
-    Args:
-        data: The byte span containing the escape.
-        start: Index of first hex digit (after backslash-u).
-
-    Returns:
-        The code point value, or -1 if invalid.
-    """
-    if start + 4 > len(data):
-        return -1
-
-    var result = 0
-    for i in range(4):
-        var digit = hex_digit_value(data[start + i])
-        if digit < 0:
-            return -1
-        result = result * 16 + digit
-
-    return result
 
 
 def parse_unicode_escape_span(data: Span[UInt8, _], start: Int) -> Int:
@@ -193,96 +173,156 @@ def unescape_json_string_span(
     return result^
 
 
-def unescape_json_string(
-    data: List[UInt8], start: Int, end: Int
-) -> List[UInt8]:
-    """Unescape a JSON string, handling all escape sequences including unicode.
+@always_inline
+def _copy_bytes_into(
+    src_ptr: Pointer[UInt8, _],
+    src_start: Int,
+    count: Int,
+    mut buf: List[UInt8],
+):
+    """Bulk-append `count` bytes from `src_ptr[src_start..]` into `buf`."""
+    if count <= 0:
+        return
+    var old_len = len(buf)
+    buf.resize(unsafe_uninit_length=old_len + count)
+    unsafe_memcpy(
+        dest=buf.unsafe_ptr().unsafe_offset(old_len),
+        src=src_ptr.unsafe_offset(src_start),
+        count=count,
+    )
 
-    Args:
-        data: The byte span containing the string content.
-        start: Start index (after opening quote).
-        end: End index (before closing quote).
 
-    Returns:
-        Unescaped bytes.
+def validate_and_unescape_into(
+    data: Span[UInt8, _],
+    start: Int,
+    end: Int,
+    mut buf: List[UInt8],
+    ijson: Bool,
+    mut err_pos: Int,
+) -> UInt8:
+    """Single-pass escape validator + UTF-8 unescaper writing into `buf`.
+
+    Bulk-copies clean runs between backslashes using 16-byte SIMD scanning
+    and `unsafe_memcpy`, validating and decoding every escape in place.
+    On failure, restores `buf` to its entry length, sets `err_pos`, and
+    returns one of the `ESC_*` codes (1=trailing backslash, 2=bad char,
+    3=bad hex, 4=lone surrogate). Returns 0 (`ESC_OK`) on success.
     """
-    var result = List[UInt8](capacity=end - start)
-    var i = start
+    var base_len = len(buf)
+    var ptr = data.unsafe_ptr()
+    var j = start
+    var run_start = start
 
-    while i < end:
-        var c = data[i]
-
-        if c == UInt8(ord("\\")) and i + 1 < end:
-            var next = data[i + 1]
-
-            if next == UInt8(ord("n")):
-                result.append(0x0A)
-                i += 2
-            elif next == UInt8(ord("t")):
-                result.append(0x09)
-                i += 2
-            elif next == UInt8(ord("r")):
-                result.append(0x0D)
-                i += 2
-            elif next == UInt8(ord("\\")):
-                result.append(0x5C)
-                i += 2
-            elif next == UInt8(ord('"')):
-                result.append(0x22)
-                i += 2
-            elif next == UInt8(ord("/")):
-                result.append(0x2F)
-                i += 2
-            elif next == UInt8(ord("b")):
-                result.append(0x08)
-                i += 2
-            elif next == UInt8(ord("f")):
-                result.append(0x0C)
-                i += 2
-            elif next == UInt8(ord("u")):
-                # Unicode escape \uXXXX
-                var code_point = parse_unicode_escape(data, i + 2)
-                if code_point < 0:
-                    # Invalid escape, keep as-is
-                    result.append(c)
-                    i += 1
-                    continue
-
-                # Check for surrogate pair
-                if is_high_surrogate(code_point):
-                    # Look for low surrogate
-                    if (
-                        i + 10 < end
-                        and data[i + 6] == UInt8(ord("\\"))
-                        and data[i + 7] == UInt8(ord("u"))
-                    ):
-                        var low = parse_unicode_escape(data, i + 8)
-                        if is_low_surrogate(low):
-                            # Decode surrogate pair
-                            code_point = decode_surrogate_pair(code_point, low)
-                            i += 12  # \uXXXX\uXXXX
-                            encode_utf8(code_point, result)
-                            continue
-                    # Invalid surrogate - emit replacement character
-                    result.append(0xEF)
-                    result.append(0xBF)
-                    result.append(0xBD)
-                    i += 6
-                elif is_low_surrogate(code_point):
-                    # Orphan low surrogate - emit replacement character
-                    result.append(0xEF)
-                    result.append(0xBF)
-                    result.append(0xBD)
-                    i += 6
-                else:
-                    encode_utf8(code_point, result)
-                    i += 6  # \uXXXX
-            else:
-                # Unknown escape, keep the backslash and char
-                result.append(c)
-                i += 1
+    while j < end:
+        # 16-byte SIMD scan for next backslash.
+        while j + 16 <= end:
+            var chunk = ptr.unsafe_load[width=16](j)
+            var bmask = pack_bits[dtype=DType.uint16](
+                chunk.eq(SIMD[DType.uint8, 16](UInt8(ord("\\"))))
+            )
+            if bmask != 0:
+                j += Int(count_trailing_zeros(bmask))
+                break
+            j += 16
         else:
-            result.append(c)
-            i += 1
+            while j < end and ptr[unsafe_offset=j] != UInt8(ord("\\")):
+                j += 1
 
-    return result^
+        if j >= end:
+            break
+
+        # Flush clean bytes before this backslash.
+        if j > run_start:
+            _copy_bytes_into(ptr, run_start, j - run_start, buf)
+
+        err_pos = j
+        if j + 1 >= end:
+            buf.shrink(base_len)
+            return 1  # ESC_TRAILING_BACKSLASH
+
+        var esc = ptr[unsafe_offset=j + 1]
+        if esc == UInt8(ord('"')):
+            buf.append(0x22)
+            j += 2
+        elif esc == UInt8(ord("\\")):
+            buf.append(0x5C)
+            j += 2
+        elif esc == UInt8(ord("/")):
+            buf.append(0x2F)
+            j += 2
+        elif esc == UInt8(ord("n")):
+            buf.append(0x0A)
+            j += 2
+        elif esc == UInt8(ord("r")):
+            buf.append(0x0D)
+            j += 2
+        elif esc == UInt8(ord("t")):
+            buf.append(0x09)
+            j += 2
+        elif esc == UInt8(ord("b")):
+            buf.append(0x08)
+            j += 2
+        elif esc == UInt8(ord("f")):
+            buf.append(0x0C)
+            j += 2
+        elif esc == UInt8(ord("u")):
+            if j + 6 > end:
+                buf.shrink(base_len)
+                return 3  # ESC_BAD_HEX
+            var d0 = hex_digit_value(ptr[unsafe_offset=j + 2])
+            var d1 = hex_digit_value(ptr[unsafe_offset=j + 3])
+            var d2 = hex_digit_value(ptr[unsafe_offset=j + 4])
+            var d3 = hex_digit_value(ptr[unsafe_offset=j + 5])
+            if (d0 | d1 | d2 | d3) < 0:
+                buf.shrink(base_len)
+                return 3  # ESC_BAD_HEX
+            var code = (d0 << 12) | (d1 << 8) | (d2 << 4) | d3
+            j += 6
+            if is_low_surrogate(code):
+                if ijson:
+                    buf.shrink(base_len)
+                    return 4  # ESC_LONE_SURROGATE
+                buf.append(0xEF)
+                buf.append(0xBF)
+                buf.append(0xBD)
+            elif is_high_surrogate(code):
+                if (
+                    j + 6 <= end
+                    and ptr[unsafe_offset=j] == UInt8(ord("\\"))
+                    and ptr[unsafe_offset=j + 1] == UInt8(ord("u"))
+                ):
+                    var l0 = hex_digit_value(ptr[unsafe_offset=j + 2])
+                    var l1 = hex_digit_value(ptr[unsafe_offset=j + 3])
+                    var l2 = hex_digit_value(ptr[unsafe_offset=j + 4])
+                    var l3 = hex_digit_value(ptr[unsafe_offset=j + 5])
+                    if (l0 | l1 | l2 | l3) < 0:
+                        buf.shrink(base_len)
+                        return 3  # ESC_BAD_HEX
+                    var low = (l0 << 12) | (l1 << 8) | (l2 << 4) | l3
+                    if is_low_surrogate(low):
+                        encode_utf8(decode_surrogate_pair(code, low), buf)
+                        j += 6
+                    else:
+                        if ijson:
+                            buf.shrink(base_len)
+                            return 4  # ESC_LONE_SURROGATE
+                        buf.append(0xEF)
+                        buf.append(0xBF)
+                        buf.append(0xBD)
+                else:
+                    if ijson:
+                        buf.shrink(base_len)
+                        return 4  # ESC_LONE_SURROGATE
+                    buf.append(0xEF)
+                    buf.append(0xBF)
+                    buf.append(0xBD)
+            else:
+                encode_utf8(code, buf)
+        else:
+            buf.shrink(base_len)
+            return 2  # ESC_BAD_CHAR
+        run_start = j
+
+    if end > run_start:
+        _copy_bytes_into(ptr, run_start, end - run_start, buf)
+    return 0  # ESC_OK

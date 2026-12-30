@@ -11,13 +11,13 @@ from mojoui.libc import file_identity, chmod, unlink, rename, open_append, open_
 
 
 def file_name(path: String) -> String:
-    var i = path.rfind("/")
+    var i = path.rfind("/").or_else(-1)
     return String(path[byte = i + 1 :]) if i >= 0 else path
 
 
 def file_stem(path: String) -> String:
     var name = file_name(path)
-    var dot = name.rfind(".")
+    var dot = name.rfind(".").or_else(-1)
     return String(name[byte=:dot]) if dot > 0 else name
 
 
@@ -180,7 +180,7 @@ def read_setting(app: String, key: String, fallback: String = "") -> String:
     try:
         with open(config_dir(app) + "/settings.txt", "r") as f:
             for line in f.read().split("\n"):
-                var eq = line.find("=")
+                var eq = line.find("=").or_else(-1)
                 if eq > 0 and String(line[byte=:eq]).strip() == key:
                     return String(String(line[byte=eq + 1:]).strip())
     except:
@@ -197,7 +197,7 @@ def write_setting(app: String, key: String, value: String):
     try:
         with open(config_dir(app) + "/settings.txt", "r") as f:
             for line in f.read().split("\n"):
-                var eq = line.find("=")
+                var eq = line.find("=").or_else(-1)
                 if eq > 0 and String(line[byte=:eq]).strip() == key:
                     lines.append(key + "=" + value)
                     found = True
@@ -237,7 +237,7 @@ def visitor_path_ok(path: String, own: String) -> Bool:
     if environment("MOJOUI_PUBLIC") != "1":
         return True
     var p = String(path.strip())
-    return own != "" and p.startswith(own.rstrip("/") + "/") and p.find("..") < 0
+    return own != "" and p.startswith(own.rstrip("/") + "/") and p.find("..").or_else(-1) < 0
 
 
 def safe_name(text: String, fallback: String) -> String:
@@ -259,7 +259,7 @@ def export_path(folder: String, name: String, ext: String, fallback: String) -> 
     var base = String(folder.rstrip("/"))
     var path = base + "/" + safe_name(name, fallback) + ext
     var rest = String(path[byte = base.byte_length() + 1 :])
-    if rest.find("/") >= 0 or rest.startswith("."):
+    if rest.find("/").or_else(-1) >= 0 or rest.startswith("."):
         return base + "/" + safe_name(fallback, "export") + ext
     return path
 
@@ -271,7 +271,7 @@ def media_path_ok(path: String, own: List[String]) -> Bool:
     if not away():
         return True
     var p = media_span(String(path.strip())).file  # (a part of a video, "a.mp4#t=1,2", is judged by its file)
-    if p == "" or p.find("..") >= 0:
+    if p == "" or p.find("..").or_else(-1) >= 0:
         return p == ""
     var starter = String(environment("OMX_STARTER").rstrip("/"))
     if starter != "" and p.startswith(starter + "/"):
@@ -342,7 +342,7 @@ def sync_file(path: String) -> Bool:
 
 def sync_dir(path: String) -> Bool:
     """The names in the folder `path` lies in are on the disk itself: what was made, renamed and removed there."""
-    var slash = path.rfind("/")
+    var slash = path.rfind("/").or_else(-1)
     var dir = open_read(String(path[byte=0:slash]) if slash > 0 else ("/" if slash == 0 else String(".")))
     if dir < 0:
         return False
@@ -375,7 +375,7 @@ def private_dir(dir: String) -> Bool:
     var up = dir
     while up != "" and up != "/" and not file_exists(up) and not isdir(up):
         made.append(up)
-        var slash = up.rfind("/")
+        var slash = up.rfind("/").or_else(-1)
         up = String(up[byte=0:slash]) if slash > 0 else String("")
     make_dir(dir)
     for m in made:
@@ -441,7 +441,7 @@ def clean_temps(dir: String, older_s: Int = 60) -> Int:
     try:
         for name in listdir(dir):
             var f = String(name)
-            if f.find(".tmp-") < 0 and not f.endswith(".tmp") and not f.startswith(".probe-"):
+            if f.find(".tmp-").or_else(-1) < 0 and not f.endswith(".tmp") and not f.startswith(".probe-"):
                 continue
             var path = dir + "/" + f
             if age_s(path) >= older_s and unlink(path) == 0:

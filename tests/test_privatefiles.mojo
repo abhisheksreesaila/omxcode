@@ -47,7 +47,7 @@ def main() raises:
     assert_true(not private_write(dir + "/taken", "z"), "can't replace a folder")
     assert_true(not private_write(base + "/nowhere/x", "z"), "no folder")
     for n in names(dir):
-        assert_true(n.find(".tmp-") < 0, "no temporary left: " + n)
+        assert_true(n.find(".tmp-").or_else(-1) < 0, "no temporary left: " + n)
     # a full disk (/dev/full): nothing left, the old file stays
     # (parts: two runs)
     var a = String("one,")

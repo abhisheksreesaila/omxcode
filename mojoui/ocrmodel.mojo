@@ -35,7 +35,7 @@ struct OcrWord(Copyable, Movable, ImplicitlyCopyable):
 trait TextReader(Copyable, Movable):
     """The slot an OCR model fills: words, with boxes in the picture's pixels, from one RGBA picture."""
 
-    def read(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> List[OcrWord]:
+    def read(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> List[OcrWord]:
         ...
 
 
@@ -76,7 +76,7 @@ def _floats(lst: PythonObject) raises -> List[Float64]:
     var out = List[Float64](capacity=n)
     if n == 0:
         return out^
-    var p = UnsafePointer[Float64, MutAnyOrigin](unsafe_from_address=Int(py=a.buffer_info()[0]))
+    var p = Pointer[Float64, MutAnyOrigin](unsafe_from_address=Int(py=a.buffer_info()[0]))
     for i in range(n):
         out.append(p.unsafe_offset(i)[])
     return out^
@@ -125,7 +125,7 @@ struct OcrModel(TextReader):
             raise e^
         python_exit(g)
 
-    def read(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> List[OcrWord]:
+    def read(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> List[OcrWord]:
         var stats = List[Float64](length=3, fill=0)
         var g = python_enter()
         var out: List[OcrWord]
@@ -185,7 +185,7 @@ def read_page[R: TextReader](page: PdfPage, mut reader: R, mut into: TextTable, 
     """The page's picture read by `reader`; its words go into `into` with boxes in page points (shrunk to their ink
     unless ink=False). Returns how many."""
     var p = page.pixels.unsafe_ptr()
-    var words = reader.read(UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(p)), page.width, page.height)
+    var words = reader.read(Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(p)), page.width, page.height)
     _ = len(page.pixels)
     for w in words:
         var b = ink_box(page.pixels, page.width, page.height, w.box) if ink else w.box

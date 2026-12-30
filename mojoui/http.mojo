@@ -253,7 +253,7 @@ struct SseReader(Movable):
                 continue
             if text.startswith(":"):
                 continue
-            var colon = text.find(":")
+            var colon = text.find(":").or_else(-1)
             var field = text if colon < 0 else String(text[byte = : colon])
             var value = String("") if colon < 0 else String(text[byte = colon + 1 :])
             if value.startswith(" "):
@@ -393,14 +393,14 @@ struct Url(Copyable, Movable):
             rest = String(url[byte = 8 :])
         else:
             raise Error("not an http:// or https:// URL: " + shown(url))
-        var slash = rest.find("/")
+        var slash = rest.find("/").or_else(-1)
         var authority = rest if slash < 0 else String(rest[byte = : slash])
         var target = String("/") if slash < 0 else String(rest[byte = slash :])
         var port = 80 if scheme == "http" else 443
         var host = authority
         if authority.startswith("["):
             raise Error("IPv6 addresses aren't supported yet: " + shown(url))
-        var colon = authority.rfind(":")
+        var colon = authority.rfind(":").or_else(-1)
         if colon >= 0:
             host = String(authority[byte = : colon])
             var digits = String(authority[byte = colon + 1 :])

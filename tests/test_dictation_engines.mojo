@@ -32,7 +32,7 @@ def main() raises:
         var ok = ears.start()
         print("engines used:", ears.engine_used(), "| started", ok, "|", ears.why)
         assert_equal(ears.engine_used(), RECOGNISER, "an analyser engine falls back to the recogniser")
-        assert_true(ok or ears.why.find("speech recognition") >= 0, "it started, or says the recogniser's permission is missing: " + ears.why)
+        assert_true(ok or ears.why.find("speech recognition").or_else(-1) >= 0, "it started, or says the recogniser's permission is missing: " + ears.why)
         ears.cancel()
         print("engines: ok")
         return

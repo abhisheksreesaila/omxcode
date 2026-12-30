@@ -24,7 +24,7 @@ def texts(v: View) -> List[String]:
 
 def has(v: View, word: String) -> Bool:
     for t in texts(v):
-        if t.find(word) >= 0:
+        if t.find(word).or_else(-1) >= 0:
             return True
     return False
 
@@ -106,7 +106,7 @@ def main() raises:
         if n.kind == CLIPBOARD:
             clip = n.text
             clip_version = n.value
-    assert_true(clip.find("Up **8%**") >= 0 and clip_version == 1, "Copy puts the reply on the clipboard")
+    assert_true(clip.find("Up **8%**").or_else(-1) >= 0 and clip_version == 1, "Copy puts the reply on the clipboard")
     assert_true(has(v, "Copied"), "the button says Copied")
     _ = chat.update(Event(code_copy, "", 0))
     v = chat.view()
@@ -191,7 +191,7 @@ def main() raises:
     assert_true(not hitl.agent.running and not hitl.agent.answered("c1"), "nothing runs until the person answers")
     _ = hitl.update(Event(button(hv, "Reject"), "", 0))
     assert_true(hitl.agent.answered("c1") and hitl.agent.running, "the answer is the call's result, and the agent runs on")
-    assert_true(hitl.agent.messages[len(hitl.agent.messages) - 1].content.find('"rejected"') >= 0)
+    assert_true(hitl.agent.messages[len(hitl.agent.messages) - 1].content.find('"rejected"').or_else(-1) >= 0)
     finish(hitl)
     hv = hitl.view()
     assert_true(has(hv, "Rejected") and button(hv, "Approve") < 0)
@@ -203,7 +203,7 @@ def main() raises:
     assert_true(has(hv, "Deploy to") and button(hv, "Staging") > 0 and button(hv, "Production") > 0)
     _ = hitl.update(Event(button(hv, "Production"), "", 0))
     assert_true(hitl.agent.running and hitl.agent.forwarded == "", "the resume went with the run")
-    assert_true(hitl.agent.input_json().find('"forwardedProps":{}') >= 0, "only that run carried it")
+    assert_true(hitl.agent.input_json().find('"forwardedProps":{}').or_else(-1) >= 0, "only that run carried it")
     finish(hitl)
     assert_true(has(hitl.view(), "You chose Production"))
     print("hitl: ok")

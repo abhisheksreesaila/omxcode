@@ -33,7 +33,7 @@ def main() raises:
     var t0 = now_ns()
     var paris = llm.complete('[{"role":"user","content":"What is the capital of France? One word."}]')
     var chat_ms = Float64(now_ns() - t0) / 1e6
-    assert_true(paris.text.find("Paris") >= 0, "Paris: " + paris.text)
+    assert_true(paris.text.find("Paris").or_else(-1) >= 0, "Paris: " + paris.text)
     print("llmjob: the conversation answered in", chat_ms, "ms while the job was", "running" if job.state == JOB_RUNNING else "done")
 
     var until = now_ns() + 240_000_000_000
@@ -41,8 +41,8 @@ def main() raises:
         _ = job.poll(llm)
         _ = libc.usleep(5000)
     assert_equal(job.state, JOB_DONE)
-    assert_true(job.answer.find("391") >= 0, "the answer: " + job.answer)
-    assert_true(job.answer.find("<think>") < 0 and job.answer.find("</think>") < 0, "thinking in the answer")
+    assert_true(job.answer.find("391").or_else(-1) >= 0, "the answer: " + job.answer)
+    assert_true(job.answer.find("<think>").or_else(-1) < 0 and job.answer.find("</think>").or_else(-1) < 0, "thinking in the answer")
     assert_true(job.thought_chars > 0, "no thinking came back separately: was thinking on?")
     assert_equal(job.notes, "")  # the thinking is dropped once the answer is in
     print("llmjob: ok", job.seconds(), "s,", job.thought_chars, "chars of thinking kept out;", job.answer[byte = :60])

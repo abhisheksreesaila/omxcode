@@ -23,7 +23,7 @@ def ctime_ns(path: String) -> Int:
     """The path's ctime (CLOCK_REALTIME ns), 0 if it's gone (struct stat on x86-64 Linux: st_ctim at byte 104)."""
     var st = List[Int](length=18, fill=0)
     var p = path
-    var rc = _c[c_int]("stat", Int(p.as_c_string_span().unsafe_ptr()), Int(st.unsafe_ptr()))
+    var rc = _c[c_int]("stat", Int(p.as_c_string_span().ptr()), Int(st.unsafe_ptr()))
     _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if Int(rc) != 0:
         return 0
@@ -60,7 +60,7 @@ def main() raises:
             if e.is_dir:
                 continue
             var offset = _clock(0) - _clock(1)  # realtime − monotonic, now
-            var changed = ctime_ns(String(e.path[byte=: e.path.rfind("/")]) if e.kind == DELETED else e.path)
+            var changed = ctime_ns(String(e.path[byte=: e.path.rfind("/").or_else(-1)]) if e.kind == DELETED else e.path)
             var lag = Float64(e.at_ns - (changed - offset)) / 1e6 if changed > 0 else 0.0
             print("WATCH EVENT: " + e.kind_name() + " " + e.path + " ms=" + String(max(lag, 0.0)) + " at=" + String(e.at_ns) + " got=" + String(got), flush=True)
             n += 1

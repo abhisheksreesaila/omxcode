@@ -158,11 +158,11 @@ def test_counter_styles_every_tag() raises:
 def rule(css: String, selector: String) -> String:
     """The declarations of every rule whose selector list ends with `selector`, one after another ("" when there is none)."""
     var out = String("")
-    var at = css.find(selector + " {")
+    var at = css.find(selector + " {").or_else(-1)
     while at >= 0:
-        var end = css.find("}", at)
+        var end = css.find("}", at).or_else(-1)
         out += String(css[byte = at : end]) + "}"
-        at = css.find(selector + " {", end)
+        at = css.find(selector + " {", end).or_else(-1)
     return out
 
 
@@ -181,9 +181,9 @@ def test_active_avatar_and_accent() raises:
         assert_equal(counter_tv_look(dark).ground, counter_ground(dark))
         var t0 = omxqua_counter(dark)
         var ring = ring_css(p.accent)  # (the ink: the Counter's own accent)
-        assert_true(rule(t0.gtk_css, "button.flat.mui-tag-stage-avatar-on").find(ring) >= 0, "GTK rings the active one in the ink")
-        assert_true(rule(t0.web_css, "button[data-tag=stage-avatar-2-on]").find(ring) >= 0, "the web rings the active one")
-        assert_equal(rule(t0.gtk_css, "button.flat.mui-tag-stage-avatar").find("outline"), -1)  # (the others: no ring)
+        assert_true(rule(t0.gtk_css, "button.flat.mui-tag-stage-avatar-on").find(ring).or_else(-1) >= 0, "GTK rings the active one in the ink")
+        assert_true(rule(t0.web_css, "button[data-tag=stage-avatar-2-on]").find(ring).or_else(-1) >= 0, "the web rings the active one")
+        assert_equal(rule(t0.gtk_css, "button.flat.mui-tag-stage-avatar").find("outline").or_else(-1), -1)  # (the others: no ring)
         var a = base.surfaces[base.surface("stage-avatar-2")].copy()
         var a_on = base.surfaces[base.surface("stage-avatar-2-on")].copy()
         assert_true(contrast_ratio(a_on.fill, p.card) > contrast_ratio(a.fill, p.card), "the active person's colour a step stronger")
@@ -201,7 +201,7 @@ def test_active_avatar_and_accent() raises:
             assert_true(contrast_ratio(you.fill, you.ink) >= 4.5, "their words read on " + values[k] + ": " + String(contrast_ratio(you.fill, you.ink)))
             var t = omxqua_counter(dark, acc)
             var ring_c = avatar_ring(t.palette)
-            assert_true(rule(t.gtk_css, "button.flat.mui-tag-stage-avatar-3-on").find(ring_css(ring_c)) >= 0, "the active ring in " + values[k])
+            assert_true(rule(t.gtk_css, "button.flat.mui-tag-stage-avatar-3-on").find(ring_css(ring_c)).or_else(-1) >= 0, "the active ring in " + values[k])
             assert_true(contrast_ratio(ring_c, p.page) >= 3.0, "the ring reads on the room: " + values[k] + " " + String(contrast_ratio(ring_c, p.page)))
             assert_true(contrast_ratio(ring_c, acc) < 1.6, "the ring is still " + values[k])
             for i in range(6):  # (the tiles' kinds keep their own colours)
@@ -209,9 +209,9 @@ def test_active_avatar_and_accent() raises:
             for v in values:  # (every swatch styled; the chosen one ringed in its own colour, its tick readable)
                 var sw = look.surfaces[look.surface(swatch_role(v, True))].copy()
                 assert_true(sw.width == SWATCH_SIDE and sw.height == SWATCH_SIDE, swatch_role(v, True))
-                assert_true(rule(t.gtk_css, "button.image-button.mui-tag-" + swatch_role(v, True)).find(ring_css(sw.fill)) >= 0, "GTK rings " + v)
-                assert_true(rule(t.web_css, "button.subtle.icon-only[data-tag=" + swatch_role(v, True) + "]").find(ring_css(sw.fill)) >= 0, "the web rings " + v)
-                assert_equal(rule(t.gtk_css, "button.image-button.mui-tag-" + swatch_role(v, False)).find("outline"), -1)
+                assert_true(rule(t.gtk_css, "button.image-button.mui-tag-" + swatch_role(v, True)).find(ring_css(sw.fill)).or_else(-1) >= 0, "GTK rings " + v)
+                assert_true(rule(t.web_css, "button.subtle.icon-only[data-tag=" + swatch_role(v, True) + "]").find(ring_css(sw.fill)).or_else(-1) >= 0, "the web rings " + v)
+                assert_equal(rule(t.gtk_css, "button.image-button.mui-tag-" + swatch_role(v, False)).find("outline").or_else(-1), -1)
                 assert_true(contrast_ratio(readable_on(sw.fill), sw.fill) >= 3.0, "a tick reads on " + v)
                 assert_true(look.surface(swatch_role(v, False)) >= 0)
                 assert_equal((look.surfaces[look.surface(swatch_role(v, False))].icon_ink >> 24), UInt32(0))  # (an unchosen swatch's icon unseen)

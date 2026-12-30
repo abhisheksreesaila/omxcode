@@ -193,5 +193,5 @@ def is_emoji(s: String) -> Bool:
         var v = Int(cp.to_u32())
         if v >= 0x1F000 or (v >= 0x2190 and v <= 0x2BFF) or v == 0x203C or v == 0x2049 or v == 0x3030 or v == 0x303D or v == 0x3297 or v == 0x3299 or v == 0xA9 or v == 0xAE:
             return True
-        return s.find("\u20E3") >= 0 and (v == 35 or v == 42 or (v >= 48 and v <= 57))
+        return s.find("\u20E3").or_else(-1) >= 0 and (v == 35 or v == 42 or (v >= 48 and v <= 57))
     return False

@@ -54,7 +54,7 @@ comptime IMAGE_TYPES = ".png,.jpg,.jpeg,.webp,.gif,.bmp"
 def extension(path: String) -> String:
     """The file's extension, lower case, with its dot (".mp4"; a part of a file's too: "a.mp4#t=1,2"); "" when it has none."""
     var name = file_name(media_span(path).file)
-    var dot = name.rfind(".")
+    var dot = name.rfind(".").or_else(-1)
     if dot <= 0:
         return String("")
     return String(name[byte=dot:]).lower()

@@ -477,7 +477,7 @@ def decode_data_url(url: String) -> Optional[Tuple[List[UInt8], String]]:
     var t = String(url.strip())
     if not t.lower().startswith("data:image/"):
         return None
-    var comma = t.find(",")
+    var comma = t.find(",").or_else(-1)
     if comma < 0:
         return None
     var head = String(t[byte=11:comma]).lower()  # "png;base64", "svg+xml;charset=utf-8"
@@ -519,8 +519,8 @@ def decode_data_url(url: String) -> Optional[Tuple[List[UInt8], String]]:
 def is_picture_file(path: String) -> Bool:
     """A file a canvas takes as a picture when it is dropped (png, jpg/jpeg, webp, gif, and svg, which add_pictures then refuses
     with the web's words); anything else dropped (a backup, a vault zip or folder, a .canvas) goes to import (D-8903)."""
-    var slash = path.rfind("/")
-    var dot = path.rfind(".")
+    var slash = path.rfind("/").or_else(-1)
+    var dot = path.rfind(".").or_else(-1)
     if dot <= slash + 1:
         return False
     return ext_of_suffix(String(path[byte = dot + 1 :])) != ""

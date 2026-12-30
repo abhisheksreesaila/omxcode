@@ -166,7 +166,7 @@ def main() raises:
     for _ in range(25):
         var r = SocketTransport.send(Request.get(0, url + "json"))
         assert_equal(r.status, 200)
-        assert_true(r.text().find('"hello"') >= 0)
+        assert_true(r.text().find('"hello"').or_else(-1) >= 0)
     var rstats = SocketTransport.send(Request.get(0, url + "stats"))
     assert_equal(rstats.status, 200)
     # 25 GETs + /stats all rode the exact same pooled TCP connection from /reset (0 new connects after /reset)!
@@ -179,7 +179,7 @@ def main() raises:
     assert_equal(r_warm.status, 200)
     var rp = SocketTransport.send(Request.post_json(0, url + "echo", '{"k":1}'))
     assert_equal(rp.status, 200)
-    assert_true(rp.text().find('"POST"') >= 0)
+    assert_true(rp.text().find('"POST"').or_else(-1) >= 0)
     var rpost_stats = SocketTransport.send(Request.get(0, url + "stats"))
     assert_equal(rpost_stats.text(), "conns=1", "POST must open 1 fresh TCP connection, got: " + rpost_stats.text())
 
@@ -190,7 +190,7 @@ def main() raises:
     assert_equal(r_arm.text(), "armed")
     var rretry = SocketTransport.send(Request.get(0, url + "json"))
     assert_equal(rretry.status, 200)
-    assert_true(rretry.text().find('"hello"') >= 0)
+    assert_true(rretry.text().find('"hello"').or_else(-1) >= 0)
     var rdrop = SocketTransport.send(Request.get(0, url + "dropped"))
     assert_equal(rdrop.text(), "dropped=1", "expected server to drop 1 reused request to prove retry path ran, got: " + rdrop.text())
 
@@ -200,7 +200,7 @@ def main() raises:
     assert_equal(r1xx.text(), "real-body-after-103")
     var rafter = SocketTransport.send(Request.get(0, url + "json"))
     assert_equal(rafter.status, 200)
-    assert_true(rafter.text().find('"hello"') >= 0, "no cross-request leak after 103")
+    assert_true(rafter.text().find('"hello"').or_else(-1) >= 0, "no cross-request leak after 103")
 
     # 6. Large 2 MB chunked reply decoded in O(N) time (<250 ms) with exact length & content
     var t_ch0 = now_ns()
@@ -222,7 +222,7 @@ def main() raises:
     assert_true(wait_readable(fx_fd, 2000), "HTTP reply did not wake fx_fd")
     _ = drain_wakes(fx_fd)
     var wj1 = fx_wake_take_json()
-    assert_true(wj1.find('"fx":[99]') >= 0, "expected targeted session 99 in " + wj1)
+    assert_true(wj1.find('"fx":[99]').or_else(-1) >= 0, "expected targeted session 99 in " + wj1)
     _ = rt.poll(now_ns() // 1000)
     assert_equal(rt.app.got, 1)
     assert_equal(rt.app.bad_status, 0)
@@ -259,7 +259,7 @@ def main() raises:
         assert_true(wait_readable(fx_fd, 1000), "SSE chunk did not wake fx_fd")
         _ = drain_wakes(fx_fd)
         var wj = fx_wake_take_json()
-        assert_true(wj.find("99") >= 0, "SSE wake targeted session 99: " + wj)
+        assert_true(wj.find("99").or_else(-1) >= 0, "SSE wake targeted session 99: " + wj)
         pipe_wakes += 1
         _ = rt.poll(now_ns() // 1000)
     assert_equal(rt.app.pieces, 5)

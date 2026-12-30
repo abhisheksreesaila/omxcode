@@ -13,12 +13,13 @@ from mojoui.serve import Reply, Pipe, spawn
 from mojoui.sqlite import Pool, SQLITE_INTEGER, SQLITE_FLOAT, SQLITE_NULL
 
 
-def csv_field(value: String, guard: Bool = True) -> String:
+def csv_field(value: String, guarded: Bool = True) -> String:
     var v = value
-    if guard and v.byte_length() > 0:
+    if guarded and v.byte_length() > 0:
         var c = v.as_bytes()[0]
         if c == UInt8(ord("=")) or c == UInt8(ord("+")) or c == UInt8(ord("-")) or c == UInt8(ord("@")) or c == UInt8(9) or c == UInt8(13):
-            v = "'" + v
+            var v_new = "'" + v
+            v = v_new^
     var quote = False
     for b in v.as_bytes():
         if b == UInt8(ord(",")) or b == UInt8(ord('"')) or b == UInt8(10) or b == UInt8(13):

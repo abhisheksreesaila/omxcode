@@ -18,7 +18,7 @@ def capitals(s: String) -> String:
     """ASCII letters in capitals (a header reads MODEL, omxqua's .tbl th: text-transform uppercase)."""
     var out = String("")
     for c in s.codepoint_slices():
-        var o = ord(c)
+        var o = Int(c.as_bytes()[0])
         out += chr(o - 32) if 97 <= o <= 122 else String(c)
     return out
 

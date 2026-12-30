@@ -45,7 +45,7 @@ def main() raises:
     assert_equal(bad, 5)
     assert_true(show_map_answer('{"stops":[]}').startswith('{"error"'))
     var said = show_map_answer(LISBON)
-    assert_true(said.find("Belém Tower, the Alfama, LX Factory") >= 0 and said.find("in order") >= 0, said)
+    assert_true(said.find("Belém Tower, the Alfama, LX Factory").or_else(-1) >= 0 and said.find("in order").or_else(-1) >= 0, said)
     assert_equal(show_map_tool().name, SHOW_MAP)
     # its card: render_ui JSON that genui accepts, a TripMap of three stops
     var card = trip_ui(LISBON)
@@ -154,7 +154,7 @@ def main() raises:
     var first = False
     for line in log:  # (the answers land in any order)
         if line.startswith("MAP: card=card3 stop=1 "):
-            first = line.find("how=guessed") >= 0
+            first = line.find("how=guessed").or_else(-1) >= 0
     assert_true(first, log[0])
     # a point flies to stop 2 and the canvas asks for frames while it does
     assert_true(ui.point("card3.stop2"))

@@ -117,7 +117,8 @@ def _num(v: Float64) -> String:
     var m = Int(abs(v) * 1e7 + 0.5)
     var frac = String(m % 10000000)
     while frac.byte_length() < 7:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if neg else "") + String(m // 10000000) + "." + frac
 
 

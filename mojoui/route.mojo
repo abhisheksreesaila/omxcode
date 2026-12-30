@@ -148,7 +148,7 @@ def parse_pattern(pattern: String) -> List[Seg]:
             continue
         var name = String(t[byte=1:])
         var choices = List[String]()
-        var open = name.find("(")
+        var open = name.find("(").or_else(-1)
         if open >= 0 and name.endswith(")"):
             for c in String(name[byte = open + 1 : name.byte_length() - 1]).split("|"):
                 choices.append(String(c))

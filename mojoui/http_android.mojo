@@ -83,7 +83,7 @@ def remember_vm(vm: Int) -> Bool:
 
 def _jni_handles() -> Tuple[Int, Int]:
     var v = getenv(JNI_ENV, "")
-    var comma = v.find(",")
+    var comma = v.find(",").or_else(-1)
     if comma <= 0:
         return (0, 0)
     try:
@@ -159,7 +159,7 @@ def decode_reply(b: List[UInt8]) -> Response:
             return Response.failed("Android's HTTP reply was cut short (in its headers)")
         if h[1] == "":
             break
-        var colon = h[1].find(": ")
+        var colon = h[1].find(": ").or_else(-1)
         if colon > 0:
             r.names.append(String(h[1][byte = : colon]).lower())
             r.values.append(String(h[1][byte = colon + 2 :]))

@@ -133,8 +133,8 @@ def main() raises:
     var served = Server.start(Csv(path), port=0)
     var res = Backend.send(Request.get(0, "http://127.0.0.1:" + String(served.port) + "/t.csv").timeout(10_000))
     var body = utf8_lossy(res.body)
-    ok(res.status == 200 and res.header("content-type").startswith("text/csv") and res.header("content-disposition").find("t.csv") >= 0, "the reply's head: " + String(res.status))
-    ok(body.startswith("id,text\r\n1,plain\r\n") and body.find("8,-3.5\r\n") >= 0 and body.find("2999,row 2999\r\n") >= 0, "the body")
+    ok(res.status == 200 and res.header("content-type").startswith("text/csv") and res.header("content-disposition").find("t.csv").or_else(-1) >= 0, "the reply's head: " + String(res.status))
+    ok(body.startswith("id,text\r\n1,plain\r\n") and body.find("8,-3.5\r\n").or_else(-1) >= 0 and body.find("2999,row 2999\r\n").or_else(-1) >= 0, "the body")
     var out = getenv("BULK_CSV_OUT", dir + "/out.csv")
     with open(out, "w") as f:
         f.write(body)

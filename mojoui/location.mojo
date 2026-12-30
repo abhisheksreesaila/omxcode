@@ -117,7 +117,8 @@ def decimals(x: Float64, places: Int) -> String:
         return sign + String(n)
     var frac = String(n % scale)
     while frac.byte_length() < places:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return sign + String(n // scale) + "." + frac
 
 

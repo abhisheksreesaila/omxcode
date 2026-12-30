@@ -256,12 +256,12 @@ def on_pull_job(mut a: Add, job: Job):
 def arch_in(message: String) -> String:
     """The architecture an unsupported pull names ("<repo> is a GPT2LMHeadModel, which MAX doesn't run.": consoled's
     pulls.mojo wording); "" when it names none."""
-    var at = message.find(" is a ")
-    var end = message.find(", which MAX")
+    var at = message.find(" is a ").or_else(-1)
+    var end = message.find(", which MAX").or_else(-1)
     if at < 0 or end <= at + 6:
         return ""
     var arch = String(message[byte = at + 6 : end])
-    return arch if arch.find(" ") < 0 else String("")
+    return arch if arch.find(" ").or_else(-1) < 0 else String("")
 
 
 def finish_pull(mut a: Add, mut api: Api, job: Job, mut out: AddOut):

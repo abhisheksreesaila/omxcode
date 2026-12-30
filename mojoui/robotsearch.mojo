@@ -172,7 +172,7 @@ def robot_name(r: String) -> String:
 
 def set_name(d: String) -> String:
     """lerobot/svla_so100_sorting -> svla_so100_sorting."""
-    var s = d.rfind("/")
+    var s = d.rfind("/").or_else(-1)
     return String(d[byte=s + 1:])
 
 
@@ -181,7 +181,8 @@ def fixed5(s: Float64) -> String:
     var t = Int(s * 100000.0 + 0.5)
     var frac = String(t % 100000)
     while frac.byte_length() < 5:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return String(t // 100000) + "." + frac
 
 
@@ -189,7 +190,8 @@ def score_text(s: Float64) -> String:
     var t = Int(s * 1000.0 + 0.5)
     var frac = String(t % 1000)
     while frac.byte_length() < 3:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return String(t // 1000) + "." + frac
 
 
@@ -391,7 +393,7 @@ struct RobotSearch(Movable):
         var per = List[List[String]]()
         var sets = List[String]()
         for g in order:
-            var d = String(g[byte=:g.find("|")])
+            var d = String(g[byte=:g.find("|").or_else(-1)])
             var j = -1
             for k in range(len(sets)):
                 if sets[k] == d:
@@ -554,7 +556,7 @@ struct RobotSearch(Movable):
                                 frames += x.frames
                                 self.exported.append(x.folder)
                             var first = self.exported[0]
-                            var name = String(first[byte=first.rfind("/") + 1:])  # (the folder's name: the whole path is in the toast's tooltip)
+                            var name = String(first[byte=first.rfind("/").or_else(-1) + 1:])  # (the folder's name: the whole path is in the toast's tooltip)
                             var where = name if len(self.exported) == 1 else String(len(self.exported)) + " folders (" + name + "…)"
                             self.toast = ("Exported " + String(eps) + " episodes (" + grouped(frames) + " frames) to " + where + " in " + millis(d.ms) +
                                           " · LeRobot loads it")

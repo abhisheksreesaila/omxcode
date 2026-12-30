@@ -1,11 +1,4 @@
-"""A request body that keeps arriving after the handler has started.
-
-With ``Http3Config.stream_request_bodies`` an HTTP/3 request is handed
-to the handler on its HEADERS; the HTTP/3 driver appends the body to a
-shared :class:`BodyPipe` as DATA arrives, and the handler reads it with
-:meth:`flare.http.Request.body_stream`, a :trait:`ChunkSource` it can
-put on its response (echo, transform, proxy) without blocking the loop.
-"""
+"""A request body that keeps arriving after the handler has started."""
 
 from std.memory import ArcPointer
 
@@ -15,11 +8,8 @@ from .cancel import Cancel
 
 struct BodyPipe(Movable):
     var data: List[UInt8]
-    """Body bytes received and not yet read."""
     var done: Bool
-    """The request ended (FIN) and everything is in :attr:`data`."""
     var failed: Bool
-    """The request stream was reset or abandoned."""
 
     def __init__(out self, var data: List[UInt8], done: Bool):
         self.data = data^
@@ -28,8 +18,8 @@ struct BodyPipe(Movable):
 
 
 struct BodyPipeSource(ChunkSource):
-    """Reads a :class:`BodyPipe`: data as it arrives, an empty chunk
-    while there is none yet, ``None`` once the body has ended."""
+    """Reads a :class:`BodyPipe`: data as it arrives, an empty chunk while there is none yet, ``None`` once the body has ended.
+    """
 
     var pipe: ArcPointer[BodyPipe]
 

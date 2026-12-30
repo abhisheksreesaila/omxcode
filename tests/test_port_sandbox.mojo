@@ -31,19 +31,19 @@ def main() raises:
                  "--bind-try /home/me/.claude/.credentials.json /job/work/claude-cfg/.credentials.json",
                  "--ro-bind-try /weights/models--acme--weird /job/work/hf/hub/models--acme--weird",
                  "--chdir /ws --"]:
-        check(text.find(String(want)) >= 0, "missing " + String(want) + " in:\n" + text)
+        check(text.find(String(want)).or_else(-1) >= 0, "missing " + String(want) + " in:\n" + text)
     # the writable workspace is bound before the read-only files inside it, or the settings would be writable
-    check(text.find("--bind-try /ws /ws") < text.find("--ro-bind-try /ws/.claude/settings.json"), "ro_after must come last:\n" + text)
+    check(text.find("--bind-try /ws /ws").or_else(-1) < text.find("--ro-bind-try /ws/.claude/settings.json").or_else(-1), "ro_after must come last:\n" + text)
     check(text.endswith("-- claude -p do it"), "the command last: " + text)
     # without a GPU the device nodes are not bound through
     var plain = joined(bwrap_argv(["x"], "bwrap", Confine("/w", "/h", "/m", [], [], [], [], [], False)))
-    check(plain.find("--dev /dev") >= 0 and plain.find("--dev-bind") < 0, "no gpu: " + plain)
+    check(plain.find("--dev /dev").or_else(-1) >= 0 and plain.find("--dev-bind").or_else(-1) < 0, "no gpu: " + plain)
 
     # the environment: anything that looks like a credential goes, claude keeps its own auth
     check(looks_secret("ANTHROPIC_API_KEY") and looks_secret("HF_TOKEN") and looks_secret("CONDA_PREFIX"), "secret names")
     check(not looks_secret("PATH") and not looks_secret("HOME"), "plain names stay")
     var drops = scrub(["PATH", "HF_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "HOME"], True)
-    check(joined(drops).find("HF_TOKEN=") >= 0 and joined(drops).find("OPENAI_API_KEY=") >= 0, "drops: " + joined(drops))
-    check(joined(drops).find("ANTHROPIC_API_KEY=") < 0, "claude keeps its own auth: " + joined(drops))
-    check(joined(drops).find("PATH=") < 0 and joined(drops).find("HOME=") < 0, "plain names kept: " + joined(drops))
+    check(joined(drops).find("HF_TOKEN=").or_else(-1) >= 0 and joined(drops).find("OPENAI_API_KEY=").or_else(-1) >= 0, "drops: " + joined(drops))
+    check(joined(drops).find("ANTHROPIC_API_KEY=").or_else(-1) < 0, "claude keeps its own auth: " + joined(drops))
+    check(joined(drops).find("PATH=").or_else(-1) < 0 and joined(drops).find("HOME=").or_else(-1) < 0, "plain names kept: " + joined(drops))
     print("port sandbox: ok")

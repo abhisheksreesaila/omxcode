@@ -36,7 +36,8 @@ def _num(v: Float64) -> String:
     if frac > 0:
         var f = String(frac)
         while f.byte_length() < 3:
-            f = "0" + f
+            var f_new = "0" + f
+            f = f_new^
         while f.endswith("0"):
             var shorter = String(f[byte=0:f.byte_length() - 1])
             f = shorter
@@ -623,7 +624,8 @@ struct PdfPainter(Painter, Movable):
         for o in offsets:
             var s = String(o)
             while s.byte_length() < 10:
-                s = "0" + s
+                var s_new = "0" + s
+                s = s_new^
             _put(out, s + " 00000 n \n")
         _put(out, "trailer\n<< /Size " + String(len(objs) + 1) + " /Root 1 0 R >>\nstartxref\n" + String(xref) + "\n%%EOF\n")
         return out^
@@ -639,7 +641,8 @@ def _num6(v: Float64) -> String:
     var a = Int(v * 1_000_000 + 0.5)
     var s = String(a)
     while s.byte_length() < 7:
-        s = "0" + s
+        var s_new = "0" + s
+        s = s_new^
     return String(s[byte=0:s.byte_length() - 6]) + "." + String(s[byte=s.byte_length() - 6:])
 
 

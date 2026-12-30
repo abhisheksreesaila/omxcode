@@ -232,7 +232,8 @@ def new_key(prefix: String) -> String:
         var digits = String("")
         var x = v
         while x > 0:
-            digits = String("0123456789abcdef"[byte=x % 16:x % 16 + 1]) + digits
+            var digits_new = String("0123456789abcdef"[byte=x % 16:x % 16 + 1]) + digits
+            digits = digits_new^
             x //= 16
         out += digits
     return out^
@@ -253,7 +254,7 @@ def make_dir(path: String):
             continue
         at = at + "/" + piece if (i > 0 or path.startswith("/")) else piece
         var p = at
-        _ = Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), UInt32(0o777))  # (the umask takes its bits off, as std.os.makedirs)
+        _ = Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().ptr()), UInt32(0o777))  # (the umask takes its bits off, as std.os.makedirs)
         _ = p  # (keep-alive: its bytes were read by address)
 
 

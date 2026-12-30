@@ -21,17 +21,17 @@ comptime ONE = '{"id":"a","head":"A","faces":[{"big":"x"}]}'
 
 def refused(args: String, has: String) raises:
     var why = validate(args)
-    if why.find(has) < 0:
+    if why.find(has).or_else(-1) < 0:
         print("expected a refusal with", has, "got:", why)
-    assert_true(why.find(has) >= 0)
+    assert_true(why.find(has).or_else(-1) >= 0)
 
 
 def main() raises:
     # the sample validates; the schema lists the component and its faces as objects
     assert_equal(validate(sample("LiveTiles")), "")
     print("sample: valid")
-    assert_true(schema().find('"LiveTiles"') >= 0)
-    assert_true(schema().find('"faces":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object"') >= 0)
+    assert_true(schema().find('"LiveTiles"').or_else(-1) >= 0)
+    assert_true(schema().find('"faces":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object"').or_else(-1) >= 0)
     # refusals the agent can act on
     refused(wrap(ONE + "," + ONE), "both have the id \"a\"")
     print("refused:", validate(wrap(ONE + "," + ONE)))
@@ -66,7 +66,7 @@ def main() raises:
     var tags = String("")
     for p in parts:
         tags += p.tag() + " "
-    assert_true(tags.find("card1.weather") >= 0 and tags.find("card1.bday") >= 0 and tags.find("card1.timer") >= 0)
+    assert_true(tags.find("card1.weather").or_else(-1) >= 0 and tags.find("card1.bday").or_else(-1) >= 0 and tags.find("card1.timer").or_else(-1) >= 0)
     assert_equal(parts[0].inside, "card1.tiles0")
     # a tap on the first tile is an action the agent hears
     var e = Event(10_000, "", TAP, 60.0, 60.0)

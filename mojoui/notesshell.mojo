@@ -56,13 +56,13 @@ struct Boxes(Movable):
         try:
             if generic in self.aliases:
                 return self.aliases[generic].replace("{}", "")
-            var c = generic.find(":")
+            var c = generic.find(":").or_else(-1)
             if c >= 0:
                 var pre = String(generic[byte=0:c + 1])
                 if pre in self.aliases:
                     var d = self.aliases[pre]
                     var rest = String(generic[byte=c + 1:])
-                    if d.find("{}") >= 0:
+                    if d.find("{}").or_else(-1) >= 0:
                         return d.replace("{}", rest)
                     return d + rest
         except:
@@ -1502,7 +1502,8 @@ def draw_jam_island[P: Painter](mut p: P, mut bx: Boxes, cx: Float64, bottom: Fl
             cut += String(c)
         i += 1
     if skip > 0:
-        cut = "…" + cut
+        var cut_new = "…" + cut
+        cut = cut_new^
     var tw = max(measure(st, cut), 160.0)
     var gw = 0.0
     for g in ghosts:

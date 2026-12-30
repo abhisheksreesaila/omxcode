@@ -85,7 +85,7 @@ def main() raises:
     var shh = 1050.0 * pl.scale
     _ = l.add_stored_picture(pl.x + 700 - sw / 2, pl.y + 525 - shh / 2, sw, shh, List[UInt32](), 1400, 1050, name)
     var doc = export_json_canvas(l)
-    check(doc.find('"type":"file"') >= 0 and doc.find('"file":"' + name + '"') >= 0 and doc.find('"pn":{"type":"image"') >= 0 and doc.find('"width":1400') >= 0, "written as a file node with pn.type image, natural size")
+    check(doc.find('"type":"file"').or_else(-1) >= 0 and doc.find('"file":"' + name + '"').or_else(-1) >= 0 and doc.find('"pn":{"type":"image"').or_else(-1) >= 0 and doc.find('"width":1400').or_else(-1) >= 0, "written as a file node with pn.type image, natural size")
     var l2 = import_json_canvas(doc)
     check(len(l2.objs) == 1 and l2.objs[0].kind == PICTURE and l2.objs[0].file == name and l2.objs[0].pw == 1400 and abs(l2.objs[0].w - sw) < 0.01, "read back: the same picture, the same box")
     var web = '{"nodes":[{"id":"img1","type":"file","x":-200,"y":-125,"width":1400,"height":1050,"file":"' + name + '","pn":{"type":"image","geometry":{"x":-200,"y":-125,"width":1400,"height":1050,"scaleX":0.37142857142857144,"scaleY":0.37142857142857144,"rotation":0,"flipX":false,"flipY":false,"skewX":0,"skewY":0},"extras":{}}}],"edges":[]}'
@@ -94,5 +94,5 @@ def main() raises:
     l3.selected = [l3.objs[0].id]
     l3.move_by(10, 0)
     var moved = export_json_canvas(l3)
-    check(moved.find('"x":-190') >= 0 and moved.find('"width":1400') >= 0 and moved.find('"scaleX":0.37142857142857144') >= 0, "moved: its corner moves, its natural size and scale stay")
+    check(moved.find('"x":-190').or_else(-1) >= 0 and moved.find('"width":1400').or_else(-1) >= 0 and moved.find('"scaleX":0.37142857142857144').or_else(-1) >= 0, "moved: its corner moves, its natural size and scale stay")
     print("test_mediastore: all passed")

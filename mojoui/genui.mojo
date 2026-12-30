@@ -537,7 +537,7 @@ def slot_of(s: String) -> String:
     if not s.startswith("${") or not s.endswith("}") or s.byte_length() < 4:
         return ""
     var name = String(s[byte = 2 : s.byte_length() - 1])
-    return name if name.find("${") < 0 and name.find("}") < 0 else String("")
+    return name if name.find("${").or_else(-1) < 0 and name.find("}").or_else(-1) < 0 else String("")
 
 
 def slots_in(s: String) -> List[String]:
@@ -545,10 +545,10 @@ def slots_in(s: String) -> List[String]:
     var out = List[String]()
     var at = 0
     while True:
-        var i = s.find("${", at)
+        var i = s.find("${", at).or_else(-1)
         if i < 0:
             break
-        var j = s.find("}", i)
+        var j = s.find("}", i).or_else(-1)
         if j < 0:
             break
         out.append(String(s[byte = i + 2 : j]))
@@ -777,8 +777,8 @@ def _interpolated(s: String, j: Json, n: Int) -> String:
     var out = String("")
     var at = 0
     while True:
-        var i = s.find("${", at)
-        var e = s.find("}", i) if i >= 0 else -1
+        var i = s.find("${", at).or_else(-1)
+        var e = s.find("}", i).or_else(-1) if i >= 0 else -1
         if i < 0 or e < 0:
             out += String(s[byte = at :])
             break
@@ -833,7 +833,7 @@ def _fill(t: Json, tn: Int, j: Json, n: Int, spec: Spec, kit: Catalog, depth: In
             if at >= 0 and spec.props[at].kind == P_CHILDREN:
                 return "[" + _children_of(j, n, whole, kit, depth, work) + "]"
             return dump(j, v)
-        if s.find("${") < 0:
+        if s.find("${").or_else(-1) < 0:
             return json_string(s)
         return json_string(_interpolated(s, j, n))
     if k == J_ARRAY:
@@ -906,7 +906,7 @@ def filled_in(j: Json, n: Int, kit: Catalog, mut work: Int, depth: Int = 0) rais
             out = filled_in(root, 0, kit, work, depth + 1)
             var lead = "{" + json_string(OWN_KEY) + ":"
             if out.startswith(lead):  # (the template's root is itself composed: tagged by this, the outer name, once)
-                var end = out.find(",", lead.byte_length())
+                var end = out.find(",", lead.byte_length()).or_else(-1)
                 if end > 0:
                     out = "{" + String(out[byte = end + 1 :])
         return "{" + json_string(OWN_KEY) + ":" + json_string(name) + "," + String(out[byte = 1 :])
@@ -1427,7 +1427,7 @@ def walk(j: Json, n: Int, depth: Int, where: String, kit: Catalog, mut count: In
             _walk(j, n, depth, where, kit, count, filled, tagged)
         except e:
             var why = String(e)
-            if why.find("'s template can't show") >= 0:
+            if why.find("'s template can't show").or_else(-1) >= 0:
                 raise Error(why)
             raise Error("bad prop: " + where + ": " + j.text(j.get(n, OWN_KEY)) + "'s template can't show these props (" + why + ")")
         return
@@ -2493,7 +2493,8 @@ struct GenUi[H: Hub = NoData](Movable):
         for k in range(len(self.canvases)):
             if self.kinds[k] == CV_TRIP:
                 self.trips[k].card = self.card
-                self.trips[k].tag = self.map_tag(k)
+                var map_tag = self.map_tag(k)
+                self.trips[k].tag = map_tag^
                 if self.trips[k].point(tag):
                     self.drawn += 1
                     return True
@@ -2534,7 +2535,8 @@ struct GenUi[H: Hub = NoData](Movable):
             self.map_of(n).draw(surface, font, p)
         elif kind == CV_TRIP:
             self.trips[k].card = self.card
-            self.trips[k].tag = self.map_tag(k)
+            var tag = self.map_tag(k)
+            self.trips[k].tag = tag^
             self.trips[k].draw(surface, font, p)
         elif kind == CV_WORD:
             if self.born[k] == 0:

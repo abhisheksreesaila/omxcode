@@ -96,7 +96,7 @@ def _open() -> Int:
             if not isfile(p):
                 continue
             var path = p
-            var h = _addr_call(dlopen, Int(path.as_c_string_span().unsafe_ptr()), Int32(_RTLD_NOW | _RTLD_GLOBAL))
+            var h = _addr_call(dlopen, Int(path.as_c_string_span().ptr()), Int32(_RTLD_NOW | _RTLD_GLOBAL))
             _ = path.byte_length()
             if h != 0:
                 put_shared(SLOT_SWIFT_LIB, h + 1)
@@ -118,7 +118,7 @@ def swift_why() -> String:
             if isfile(p):
                 var path = p
                 var dlopen = _dl("dlopen")
-                _ = _addr_call(dlopen, Int(path.as_c_string_span().unsafe_ptr()), Int32(_RTLD_NOW | _RTLD_GLOBAL))
+                _ = _addr_call(dlopen, Int(path.as_c_string_span().ptr()), Int32(_RTLD_NOW | _RTLD_GLOBAL))
                 _ = path.byte_length()
                 return "the Swift bridge didn't load: " + _c_str_of(_addr_call(_dl("dlerror")))
         if getenv("OMX_SWIFT_LIB", "") == "off":
@@ -135,7 +135,7 @@ def swift_fn(name: String) -> Int:
         if h == 0:
             return 0
         var n = name
-        var f = _addr_call(_dl("dlsym"), h, Int(n.as_c_string_span().unsafe_ptr()))
+        var f = _addr_call(_dl("dlsym"), h, Int(n.as_c_string_span().ptr()))
         _ = n.byte_length()
         return f
 

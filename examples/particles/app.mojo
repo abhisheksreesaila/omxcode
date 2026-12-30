@@ -90,7 +90,8 @@ def fixed(x: Float64, places: Int) -> String:
     var v = Int(abs(x) * Float64(scale) + 0.5)
     var frac = String(v % scale)
     while frac.byte_length() < places:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return String(v // scale) + ("." + frac if places > 0 else "")
 
 
@@ -268,7 +269,7 @@ struct Main(App):
         try:
             if self.positions:
                 with open(self.out + "/positions.bin", "w") as f:
-                    f.write_bytes(Span(unsafe_ptr=xy.unsafe_ptr().bitcast[UInt8](), length=8 * self.n))
+                    f.write_bytes(Span(unsafe_ptr=xy.unsafe_ptr().unsafe_bitcast[UInt8](), length=8 * self.n))
             var parts = self.measure()
             with open(self.out + "/timings.json", "w") as f:
                 f.write(

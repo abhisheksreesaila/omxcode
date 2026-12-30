@@ -79,7 +79,7 @@ def tagged(v: View, tag: String) -> Int:
 
 def says(v: View, word: String) -> Bool:
     for ref n in v.nodes:
-        if (n.kind == TEXT or n.kind == BUTTON) and n.text.find(word) >= 0:
+        if (n.kind == TEXT or n.kind == BUTTON) and n.text.find(word).or_else(-1) >= 0:
             return True
     return False
 
@@ -88,7 +88,7 @@ def refused(args: String, cat: Catalog, *words: String) raises:
     var why = validate(args, cat)
     assert_true(why != "", "accepted: " + args)
     for w in words:
-        assert_true(why.find(w) >= 0, "the refusal doesn't name " + w + ": " + why)
+        assert_true(why.find(w).or_else(-1) >= 0, "the refusal doesn't name " + w + ": " + why)
     var ui = GenUi(args, 10_000, 100, kit=cat)
     assert_equal(ui.problem, why)
     print("refused: " + why)
@@ -108,7 +108,7 @@ def main() raises:
     assert_equal(s.size(req), 3, "PriceTag requires component, name, price")
     var g = s.get(comps, "Gauge")
     assert_equal(s.real(s.get(s.get(s.get(g, "properties"), "value"), "maximum")), 100.0)
-    assert_true(s.text(s.get(g, "description")).find("dial") >= 0)
+    assert_true(s.text(s.get(g, "description")).find("dial").or_else(-1) >= 0)
     var refs = s.get(s.get(s.get(0, "$defs"), "node"), "oneOf")
     var listed = 0
     for i in range(s.size(refs)):
@@ -116,7 +116,7 @@ def main() raises:
         if r.endswith("/PriceTag") or r.endswith("/Gauge"):
             listed += 1
     assert_equal(listed, 2, "a node may be either")
-    assert_true(schema().find("PriceTag") < 0 and schema().find("Gauge") < 0, "the built-in schema is unchanged")
+    assert_true(schema().find("PriceTag").or_else(-1) < 0 and schema().find("Gauge").or_else(-1) < 0, "the built-in schema is unchanged")
     print("schema: ok " + String(s.size(refs)) + " components")
 
     # --- good props render, natively, with their tags; the drawn one draws ---
@@ -175,7 +175,7 @@ def main() raises:
     refused('{"ui":{"component":"Offer","title":"x","cta":"Go","action":"Not A Word"}}', cat, "Offer", "action")
     refused('{"ui":{"component":"PriceTag","name":"Tram","price":"€3","$own":"Card"}}', cat, "PriceTag", "$own")
     # without the app's catalog they are unknown components (the built-in API is unchanged)
-    assert_true(validate(good).find("unknown component") >= 0 and validate(good).find("PriceTag") >= 0, validate(good))
+    assert_true(validate(good).find("unknown component").or_else(-1) >= 0 and validate(good).find("PriceTag").or_else(-1) >= 0, validate(good))
     print("validate: ok")
 
     # --- registering refuses what can't work ---
@@ -184,22 +184,22 @@ def main() raises:
     try:
         k2.compose("Card", "a clash", [text("x", 10)], '{"component":"Text","text":"${x}"}')
     except e:
-        assert_true(String(e).find("Card") >= 0, String(e))
+        assert_true(String(e).find("Card").or_else(-1) >= 0, String(e))
         errs += 1
     try:
         k2.compose("Badge", "a slot with no prop", [text("x", 10)], '{"component":"Text","text":"${y}"}')
     except e:
-        assert_true(String(e).find("y") >= 0, String(e))
+        assert_true(String(e).find("y").or_else(-1) >= 0, String(e))
         errs += 1
     try:
         k2.compose("Badge", "a template outside the catalog", [text("x", 10)], '{"component":"Script","code":"${x}"}')
     except e:
-        assert_true(String(e).find("Script") >= 0, String(e))
+        assert_true(String(e).find("Script").or_else(-1) >= 0, String(e))
         errs += 1
     try:
         k2.compose("Badge", "a slot of the wrong kind", [text("x", 10)], '{"component":"Chip","text":"hi","hue":"${x}"}')
     except e:
-        assert_true(String(e).find("hue") >= 0, String(e))
+        assert_true(String(e).find("hue").or_else(-1) >= 0, String(e))
         errs += 1
     try:
         k2.compose("badge", "a name that isn't a component name", [text("x", 10)], '{"component":"Text","text":"${x}"}')
@@ -209,7 +209,7 @@ def main() raises:
     try:
         k2.add[Gauge]()
     except e:
-        assert_true(String(e).find("Gauge") >= 0, String(e))
+        assert_true(String(e).find("Gauge").or_else(-1) >= 0, String(e))
         errs += 1
     assert_equal(errs, 6, "each bad registration raises")
     print("register: ok")
@@ -218,19 +218,19 @@ def main() raises:
     var half = ('{"ui":{"component":"Card","title":"Your trip","children":[{"component":"PriceTag","name":"Lisbon tram pass","price":"€6.40"},'
                 + '{"component":"Gauge","label":"Budget us')
     var shown = partial_ui(half, cat)
-    assert_true(shown.find('"PriceTag"') >= 0 and shown.find("Skeleton") >= 0 and shown.find('"Gauge"') < 0, shown)
+    assert_true(shown.find('"PriceTag"').or_else(-1) >= 0 and shown.find("Skeleton").or_else(-1) >= 0 and shown.find('"Gauge"').or_else(-1) < 0, shown)
     var pv = GenUi(shown, 10_000, 100, kit=cat)
     assert_equal(pv.problem, "")
     assert_equal(tagged(pv.view(blank, 0), OWN_TAG + "PriceTag"), 1, "the preview shows the composed component")
-    assert_true(partial_ui(half).find('"PriceTag"') < 0, "without the app's catalog it would be a placeholder")
+    assert_true(partial_ui(half).find('"PriceTag"').or_else(-1) < 0, "without the app's catalog it would be a placeholder")
     var more = half + 'ed","value":72,'  # (a number is whole once something follows it)
     var shown2 = partial_ui(more, cat)
-    assert_true(shown2.find('"Gauge"') >= 0 and shown2.find('"value":72') >= 0, shown2)
+    assert_true(shown2.find('"Gauge"').or_else(-1) >= 0 and shown2.find('"value":72').or_else(-1) >= 0, shown2)
     var pv2 = GenUi(shown2, 10_000, 100, kit=cat)
     assert_equal(pv2.problem, "")
     assert_equal(tagged(pv2.view(blank, 0), OWN_TAG + "Gauge"), 1, "the drawn component as soon as its required props are whole")
     var early = partial_ui('{"ui":{"component":"PriceTag","name":"Lis', cat)
-    assert_true(early.find("Skeleton") >= 0 and early.find("PriceTag") < 0, early)
+    assert_true(early.find("Skeleton").or_else(-1) >= 0 and early.find("PriceTag").or_else(-1) < 0, early)
     print("partial: ok " + shown)
 
     # --- the chat's bookkeeping (mojoui.agentui.Screens) previews and shows with the app's catalog ---
@@ -255,7 +255,7 @@ def main() raises:
         huge += "ABCDEFGHIJ"
     huge += '"]}'
     var dh = describe(huge, cat)
-    assert_true(dh.startswith('{"error"') and dh.find("too big") >= 0, "describe refuses arguments past MAX_BYTES: " + dh)
+    assert_true(dh.startswith('{"error"') and dh.find("too big").or_else(-1) >= 0, "describe refuses arguments past MAX_BYTES: " + dh)
     # filling in: a template that repeats ${children}, nested by the agent, is refused before it grows (not after)
     var blow = Catalog()
     blow.compose("Twice", "its children eight times", [kids()],
@@ -277,9 +277,9 @@ def main() raises:
     two.compose("Outer", "an inner chip", [text("t", 20, True)], '{"component":"Inner","t":"${t}"}')
     var oc = checked('{"ui":{"component":"Outer","t":"hi"}}', two)
     assert_equal(oc[0], "")
-    var first_own = oc[1].find('"$own"')
-    assert_true(first_own >= 0 and oc[1].find('"$own"', first_own + 1) < 0, "one $own key: " + oc[1])
-    assert_true(oc[1].find('"$own":"Outer"') >= 0, oc[1])
+    var first_own = oc[1].find('"$own"').or_else(-1)
+    assert_true(first_own >= 0 and oc[1].find('"$own"', first_own + 1).or_else(-1) < 0, "one $own key: " + oc[1])
+    assert_true(oc[1].find('"$own":"Outer"').or_else(-1) >= 0, oc[1])
     # (finding 12, rejected: P_NUMBERS has no minimum, so an empty sample list is valid; a numbers slot into Sparkline composes)
     var spark = Catalog()
     spark.compose("Trend", "a trend line", [numbers("values", 50, True)], '{"component":"Sparkline","values":"${values}"}')

@@ -21,10 +21,10 @@ def views_identical(a: View, b: View) -> Bool:
 
 def view_has_text(v: View, needle: String) -> Bool:
     for ref n in v.nodes:
-        if n.text.find(needle) >= 0:
+        if n.text.find(needle).or_else(-1) >= 0:
             return True
         for ref o in n.options:
-            if o.find(needle) >= 0:
+            if o.find(needle).or_else(-1) >= 0:
                 return True
     return False
 

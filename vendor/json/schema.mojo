@@ -521,11 +521,7 @@ def _child_path(path: String, token: String) -> String:
 # Schema `pattern` is ECMA-262 and unanchored, so a bare pattern is a
 # search. A leading `^` or a trailing `$` is an anchor in ECMA-262 and
 # has to be honoured here rather than handed to the engine as a
-# literal, which is what the four modes below are for.
-comptime _PAT_SEARCH = 0
-comptime _PAT_FULL = 1
-comptime _PAT_PREFIX = 2
-comptime _PAT_SUFFIX = 3
+# literal.
 
 
 def _strip_prefix(s: String, count: Int) -> String:
@@ -562,9 +558,10 @@ def _pattern_program(pattern: String) raises -> Regex:
 
     var wrapped = "(" + body + ")"
     if not anchored_start:
-        wrapped = "(\\s|\\S)*" + wrapped
+        var prefixed = "(\\s|\\S)*" + wrapped
+        wrapped = prefixed^
     if not anchored_end:
-        wrapped = wrapped + "(\\s|\\S)*"
+        wrapped += "(\\s|\\S)*"
     return Regex.compile(wrapped)
 
 
@@ -1464,9 +1461,10 @@ struct _Compiler(Movable):
         var fragment = ""
         var hash_at = reference.find("#")
         var base = reference
-        if hash_at >= 0:
-            base = _strip_suffix(reference, reference.byte_length() - hash_at)
-            fragment = _strip_prefix(reference, hash_at + 1)
+        if hash_at:
+            var idx = hash_at.value()
+            base = _strip_suffix(reference, reference.byte_length() - idx)
+            fragment = _strip_prefix(reference, idx + 1)
 
         if base != "":
             if base not in self.ids:

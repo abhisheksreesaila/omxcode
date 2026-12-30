@@ -9,7 +9,7 @@ comptime TW = 7  # a 7 × 5 "texture", then one word: an offset added to every p
 comptime TH = 5
 
 
-def sample(x: Int, y: Int, w: Int, h: Int, k: SIMD[DType.float32, 8], data: UnsafePointer[UInt32, MutAnyOrigin]) -> UInt32:
+def sample(x: Int, y: Int, w: Int, h: Int, k: SIMD[DType.float32, 8], data: Pointer[UInt32, MutAnyOrigin]) -> UInt32:
     """Nearest texel of the texture stretched over the picture, plus the data's offset word and knob 0."""
     var tx = min(x * TW // w, TW - 1)
     var ty = min(y * TH // h, TH - 1)

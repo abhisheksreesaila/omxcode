@@ -109,7 +109,7 @@ def hour_old(path: String) raises:
     with open(path, "w") as f:
         f.write("x" * 2000)
     var c = String("touch -d '2 hours ago' '") + path + "'"
-    assert_equal(external_call["system", Int32](c.as_c_string_slice().unsafe_ptr()), 0)
+    assert_equal(external_call["system", Int32](c.as_c_string_span().ptr()), 0)
 
 
 def capped(video: String) raises:

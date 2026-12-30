@@ -52,7 +52,7 @@ def threads() raises -> Int:
 def rss_kb() raises -> Int:
     var f = open("/proc/self/statm", "r")
     var parts = f.read().split(" ")
-    f.close()
+    f^.close()
     return Int(String(parts[1])) * 4
 
 

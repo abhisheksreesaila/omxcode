@@ -51,13 +51,14 @@ def server_address(typed: String) raises -> String:
     var s = String(typed.strip())
     if s == "":
         raise Error("Type the server's address, such as http://10.0.0.5:8080")
-    if s.find("://") < 0:
-        s = "http://" + s
+    if s.find("://").or_else(-1) < 0:
+        var s_new = "http://" + s
+        s = s_new^
     while s.endswith("/"):
         var shorter = String(s.removesuffix("/"))
         s = shorter^
     var u = Url.parse(s)
-    if u.target != "/" or s.find("@") >= 0:
+    if u.target != "/" or s.find("@").or_else(-1) >= 0:
         raise Error("Type only the server's address, such as http://10.0.0.5:8080")
     return s
 

@@ -149,13 +149,13 @@ struct ImageServer(Movable):
 
 def png_of(reply: String) -> List[UInt8]:
     """The picture inside a txt2img reply ({"images":["<base64 PNG>"],…}); empty when the reply holds none."""
-    var key = reply.find('"images"')
+    var key = reply.find('"images"').or_else(-1)
     if key < 0:
         return List[UInt8]()
-    var open = reply.find('"', reply.find("[", key) + 1)
+    var open = reply.find('"', reply.find("[", key).or_else(-1) + 1).or_else(-1)
     if open < 0:
         return List[UInt8]()
-    var close = reply.find('"', open + 1)
+    var close = reply.find('"', open + 1).or_else(-1)
     if close < 0:
         return List[UInt8]()
     var bytes = base64_decode(String(reply[byte = open + 1 : close]))
@@ -169,4 +169,4 @@ def save_file(path: String, bytes: List[UInt8]) raises:
     """Writes `bytes` to `path` (whole)."""
     var f = open(path, "w")
     f.write_bytes(Span(bytes))
-    f.close()
+    f^.close()

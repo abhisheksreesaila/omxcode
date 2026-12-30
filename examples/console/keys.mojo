@@ -59,7 +59,7 @@ def valid_app_name(name: String) -> Bool:
         return False
     var first = True
     for c in name.codepoint_slices():
-        var o = ord(c)
+        var o = Int(c.as_bytes()[0])
         var alnum = (48 <= o <= 57) or (65 <= o <= 90) or (97 <= o <= 122)
         if first and not alnum:
             return False

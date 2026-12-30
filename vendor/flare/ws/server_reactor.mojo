@@ -1,16 +1,6 @@
-"""Event-driven WebSocket handlers for HTTP/1.1 upgrades on the reactor.
+"""Event-driven WebSocket handlers for HTTP/1.1 upgrades on the reactor."""
 
-``WsUpgrade.on_reactor(handler)`` keeps an upgraded connection on the
-reactor worker that accepted it: the worker reads it without blocking,
-runs the RFC 6455 rules in :class:`flare.ws.protocol.WsProtocol`, and
-calls the handler once per event. No thread is spawned per connection,
-and a client that stops reading is cut off at the session's outbox
-bound instead of growing memory.
-
-Each connection gets its own copy of the handler, made from the one the
-server was configured with, so per-connection state can live on
-``self``; the copy is destroyed when the connection ends.
-"""
+from std.sys import size_of
 
 from .client import WsMessage
 from .frame import DEFAULT_MAX_FRAME_BYTES, WsCloseCode
@@ -25,7 +15,6 @@ struct WsSession(Movable):
     var proto: WsProtocol
     var peer: SocketAddr
     var origin: String
-    """The handshake's ``Origin`` (the last one if repeated), or ``""``."""
 
     def __init__(
         out self,
@@ -39,13 +28,20 @@ struct WsSession(Movable):
         self.origin = origin^
 
     def send_text(mut self, msg: String) raises:
-        """Queue a TEXT message. Raises after a CLOSE, and when the peer
-        is too far behind (the session then closes with 1008)."""
+        """Queue a TEXT message."""
         self.proto.send_text(msg)
+
+    def send_text_bytes(mut self, data: Span[UInt8, _]) raises:
+        """Queue a UTF-8 TEXT message from a byte span without copying."""
+        self.proto.send_text_bytes(data)
 
     def send_binary(mut self, data: List[UInt8]) raises:
         """Queue a BINARY message; raises as :meth:`send_text` does."""
         self.proto.send_binary(data)
+
+    def send_binary_bytes(mut self, data: Span[UInt8, _]) raises:
+        """Queue a BINARY message from a byte span without copying."""
+        self.proto.send_binary_bytes(data)
 
     def close(mut self, code: UInt16 = WsCloseCode.NORMAL):
         """Start the closing handshake."""
@@ -62,14 +58,13 @@ trait WsReactorHandler(Copyable, Deinitable):
     def on_message(
         mut self, mut ws: WsSession, var msg: WsMessage
     ) raises -> None:
-        """Called per complete message (fragments already reassembled,
-        text already validated as UTF-8)."""
+        """Called per complete message (fragments already reassembled, text already validated as UTF-8).
+        """
         ...
 
     def on_close(mut self, mut ws: WsSession, code: Int) -> None:
-        """Called once when the connection ends, whichever side ended it:
-        the code from the closing handshake, or 1006 when the connection
-        dropped without one."""
+        """Called once when the connection ends, whichever side ended it: the code from the closing handshake, or 1006 when the connection
+        """
         ...
 
 
@@ -102,13 +97,16 @@ def _clone_thunk[W: WsReactorHandler](addr: Int) raises -> Int:
     return Pool[W].alloc_move(Pool[W].get_ptr(addr)[].copy())
 
 
-struct WsReactorHooks(Copyable):
-    """A boxed handler prototype and its monomorphised thunks.
+def _stateless_clone_thunk(addr: Int) raises -> Int:
+    return addr
 
-    The prototype is never called; each connection gets a clone
-    (:meth:`clone_handler`) and destroys it on teardown. The prototype
-    lives as long as the server configuration that holds it.
-    """
+
+def _stateless_destroy_thunk(addr: Int):
+    pass
+
+
+struct WsReactorHooks(Copyable):
+    """A boxed handler prototype and its monomorphised thunks."""
 
     var addr: Int
     var open_thunk: _OpenThunk
@@ -155,6 +153,18 @@ def make_ws_reactor_hooks[
     idle_timeout_ms: Int = 60_000,
 ) raises -> WsReactorHooks:
     """Box ``handler`` as the prototype for every connection's copy."""
+    comptime if size_of[W]() == 0:
+        return WsReactorHooks(
+            addr=Pool[W].alloc_move(handler^),
+            open_thunk=_open_thunk[W],
+            msg_thunk=_msg_thunk[W],
+            close_thunk=_close_thunk[W],
+            destroy_thunk=_stateless_destroy_thunk,
+            clone_thunk=_stateless_clone_thunk,
+            max_message=max_message,
+            max_outbox=max_outbox,
+            idle_timeout_ms=idle_timeout_ms,
+        )
     return WsReactorHooks(
         addr=Pool[W].alloc_move(handler^),
         open_thunk=_open_thunk[W],

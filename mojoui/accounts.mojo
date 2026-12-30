@@ -285,7 +285,7 @@ def cookie_count(req: Req, name: String) -> Int:
     var n = 0
     for part in req.header_all("cookie", "; ").split(";"):
         var p = String(part).strip()
-        var eq = p.find("=")
+        var eq = p.find("=").or_else(-1)
         if eq > 0 and String(p[byte = : eq]) == name:
             n += 1
     return n
@@ -298,7 +298,7 @@ def cookie(req: Req, name: String) -> String:
     var n = 0
     for part in req.header_all("cookie", "; ").split(";"):
         var p = String(part).strip()
-        var eq = p.find("=")
+        var eq = p.find("=").or_else(-1)
         if eq > 0 and String(p[byte = : eq]) == name:
             out = String(p[byte = eq + 1 :])
             n += 1
@@ -332,7 +332,7 @@ def is_loopback_redirect(url: String) -> Bool:
         rest = String(url[byte = 13 :])
     else:
         return False
-    var slash = rest.find("/")
+    var slash = rest.find("/").or_else(-1)
     var port_text = String(rest) if slash < 0 else String(rest[byte = : slash])
     if port_text.byte_length() == 0 or port_text.byte_length() > 5:
         return False
@@ -384,7 +384,7 @@ def form_arg(body: String, name: String) -> String:
     """A field of an application/x-www-form-urlencoded body ("" when absent)."""
     for part in body.split("&"):
         var p = String(part)
-        var eq = p.find("=")
+        var eq = p.find("=").or_else(-1)
         if eq > 0 and decode(String(p[byte = : eq])) == name:
             return decode(String(p[byte = eq + 1 :]))
     return String("")
@@ -392,7 +392,7 @@ def form_arg(body: String, name: String) -> String:
 
 def _origin_of(url: String) -> String:
     """http://host:port of a URL (a loopback redirect is checked before this sees it)."""
-    var rest = url.find("/", 7) if url.startswith("http://") else -1
+    var rest = url.find("/", 7).or_else(-1) if url.startswith("http://") else -1
     return String(url[byte = : rest]) if rest > 0 else url
 
 

@@ -46,7 +46,7 @@ def main() raises:
     var e = Embedder(pack)
     var v = e.embed(texts)
     var raw = open(pack + "/ref_vectors.f32", "r").read_bytes()
-    var ref_v = raw.unsafe_ptr().bitcast[Float32]()
+    var ref_v = raw.unsafe_ptr().unsafe_bitcast[Float32]()
     assert_equal(len(v), len(texts) * e.dim)
     var worst = 1.0
     for i in range(len(texts)):

@@ -117,7 +117,7 @@ def _repo(root: String) -> String:
     """A name LeRobot takes for a dataset on disk (letters, digits, - _ . only)."""
     var out = String("local/")
     for ch in file_name(root).codepoint_slices():
-        var o = ord(ch)
+        var o = Int(ch.as_bytes()[0])
         out += String(ch) if (48 <= o <= 57) or (65 <= o <= 90) or (97 <= o <= 122) or o == 45 or o == 95 or o == 46 else String("-")
     return out
 

@@ -116,7 +116,14 @@ RUN
     sed -i '/^It also carries two compression libraries/,/^libsnappy/d' "$out/NOTICE.txt"; rm -f "$out"/licenses/SNAPPY-COPYING.txt "$out"/licenses/ZSTD-LICENSE.txt
   fi
   for so in $(grep -oE '^  lib[A-Za-z]+\.so' "$out/NOTICE.txt"); do [[ -e "$out/lib/$so" ]] || sed -i "/^  $so /d" "$out/NOTICE.txt"; done
-  n=$(ls "$out"/lib/lib*Mojo*.so "$out"/lib/libKGEN*.so "$out"/lib/libAsyncRT*.so "$out"/lib/libMSupport*.so 2>/dev/null | sort -u | wc -l); words=(no one two three four five six); sed -i "s/carries four runtime libraries/carries ${words[$n]} runtime libraries/" "$out/NOTICE.txt"
+  n=$(grep -cE '^  lib[A-Za-z]+\.so ' "$out/NOTICE.txt" || true); words=(no one two three four five six seven); sed -i "s/carries seven runtime libraries/carries ${words[$n]} runtime libraries/" "$out/NOTICE.txt"
+  # every library of Modular's that is in the package is named in the notice with the version it came from (Mojo 1.3 added three)
+  for so in "$out"/lib/lib{KGEN,AsyncRT,MSupport,MDriver,LLVMSupport,NVPTX}*.so; do
+    [[ -e "$so" ]] || continue
+    line=$(grep -E "^  $(basename "$so") " "$out/NOTICE.txt") || { echo "NOTICE.txt doesn't name $(basename "$so")" >&2; exit 1; }
+    pkg=$(sed -E 's/.* from ([a-z-]+) .*/\1/;s/-/_/g' <<< "$line"); ver=${line##* }
+    compgen -G ".pixi/envs/default/lib/python3*/site-packages/$pkg-$ver.dist-info" > /dev/null || { echo "NOTICE.txt says $(basename "$so") is from $pkg $ver; this environment has another version" >&2; exit 1; }
+  done
   if compgen -G "$out/fonts/*/OFL.txt" > /dev/null; then sed -i 's|^licenses/LICENSE-Inter.txt, LICENSE-Geist.txt, LICENSE-JetBrainsMono.txt\.$|licenses/LICENSE-Inter.txt, LICENSE-Geist.txt, LICENSE-JetBrainsMono.txt; so are the ones in its folders: OFL-*.txt.|' "$out/NOTICE.txt"; fi
   for d in "$out"/fonts/*/; do [[ -f "$d/OFL.txt" ]] && cp "$d/OFL.txt" "$out/licenses/OFL-$(basename "$d").txt"; done
   cp LICENSE "$out/LICENSE.txt"

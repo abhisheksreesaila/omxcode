@@ -688,8 +688,7 @@ def _zigzag_start(path: List[Float32], p0: Int, n: Int) -> Int:
     var j3 = 3 * n // 8
 
     @always_inline
-    @parameter
-    def chord(k: Int, j: Int) -> Float32:
+    def chord(k: Int, j: Int) {imm} -> Float32:
         var a = k + j
         if a >= n:
             a -= n

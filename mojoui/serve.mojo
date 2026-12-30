@@ -21,8 +21,7 @@
 # same server can wait on itself (its upstream request may land on that worker); proxy to another process (D-4777).
 # SIGTERM / SIGINT: Service.stop() runs under the lock, then the process exits (a byte on a socket; see _on_stop_signal).
 # One Server per process handles them (the first); a Service's ticker lives as long as the process.
-# Server.start returns a Served: keep it while you serve; dropping it stops the server. Flare 0.13 runs its workers on
-# Mojo's runtime pool, and a program can't end while a serving loop holds a pool worker (goal 52).
+# Server.start returns a Served: keep it while you serve; dropping it stops the server.
 #
 # Concurrent servers (goal 60, D-6007, D-6008): a `Handler` (answer(self, …): an immutable self, its state thread-safe)
 # runs on every worker at once, no lock: `Server.serve(handler, port, log=Log.open(path))`. Requests its `blocking()`
@@ -54,7 +53,6 @@ from flare.http import Response as FlareResponse
 from flare.http._server.config import ServerConfig
 from flare.net import SocketAddr, IpAddr
 from flare.tls import TlsConfig
-from flare.runtime._asyncrt import asyncrt_try_lease
 
 comptime _A = Atomic[Scalar[DType.int64]]
 comptime _P = Pointer[Int64, MutUntrackedOrigin]
@@ -80,7 +78,7 @@ struct Req(Copyable, Movable):
 
     def __init__(out self, method: String, target: String, body: String = ""):
         self.method = method
-        var q = target.find("?")
+        var q = target.find("?").or_else(-1)
         self.path = String(target) if q < 0 else String(target[byte = : q])
         self.query = String("") if q < 0 else String(target[byte = q + 1 :])
         self.names = List[String]()
@@ -115,7 +113,7 @@ struct Req(Copyable, Movable):
     def arg(self, name: String, default: String = "") -> String:
         """A query value, %-decoded (`?limit=40` → arg("limit") == "40")."""
         for part in self.query.split("&"):
-            var eq = part.find("=")
+            var eq = part.find("=").or_else(-1)
             var k = String(part) if eq < 0 else String(part[byte = : eq])
             if decode(k) == name:
                 return decode(String("") if eq < 0 else String(part[byte = eq + 1 :]))
@@ -529,10 +527,10 @@ struct _Bridge[S: Service](Copyable, FlareHandler):
 
 def _target(url: String) -> String:
     """The path and query of a request line's target (a full URL too)."""
-    var s = url.find("://")
+    var s = url.find("://").or_else(-1)
     if s < 0:
         return url
-    var slash = url.find("/", s + 3)
+    var slash = url.find("/", s + 3).or_else(-1)
     return String("/") if slash < 0 else String(url[byte = slash :])
 
 
@@ -569,23 +567,12 @@ def _flare_reply(var reply: Reply) raises -> FlareResponse:
     return out^
 
 
-def _keep_the_pool_for_compute():
-    """Flare 0.13 runs serving loops as tasks on Mojo's runtime pool while it may lease pool workers, on OS threads once
-    they're all held. A loop never returns its worker, and work an app puts on the pool (`parallelize`: the omxcore
-    engine's kernels, MAX) then waits on tasks queued behind it: an engine job inside a request hung (goal 52). Holding
-    every lease first sends Flare's loops to OS threads, in every server of the process (each call after the first
-    finds none left). Upstream: https://github.com/ehsanmok/flare/issues/47."""
-    while asyncrt_try_lease():
-        pass
-
-
 struct Server:
     @staticmethod
     def bind(port: Int, host: String = "127.0.0.1", max_body: Int = 64 * 1024 * 1024, request_timeout_ms: Int = 600_000) raises -> HttpServer:
         """A listening Flare server. `max_body`: Flare refuses a bigger request body (413) as it reads it;
         `request_timeout_ms`: a request's head and body must arrive within it (a slow sender can't hold a connection
         longer). A Service keeps the wide defaults (uploads, long streams); `serve()`'s Handlers default to 1 MB, 30 s."""
-        _keep_the_pool_for_compute()
         var cfg = ServerConfig(idle_timeout_ms=30_000, handler_timeout_ms=600_000, request_timeout_ms=request_timeout_ms, write_timeout_ms=60_000)
         cfg.max_body_size = max_body
         return HttpServer.bind(SocketAddr(IpAddr(host, False), UInt16(port)), cfg^)

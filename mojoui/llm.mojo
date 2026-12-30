@@ -106,7 +106,7 @@ def _open(path: String) raises -> Int:
     if dlopen == 0:
         raise Error("llm: no dlopen in this process")
     var p = path
-    var h = _fn[def(Int, Int) thin abi("C") -> Int](dlopen)(Int(p.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
+    var h = _fn[def(Int, Int) thin abi("C") -> Int](dlopen)(Int(p.as_c_string_span().ptr()), 2)  # RTLD_NOW
     _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if h == 0:
         var err = _dlsym(0, "dlerror")
@@ -146,7 +146,7 @@ struct Llm(Movable):
         var p = path
         var load = _fn[_LOAD](_dlsym(self.lib, "llm_load"))
         self.handle = load(
-            Int(p.as_c_string_span().unsafe_ptr()), gpu, n_ctx, n_seq, 1 if kv_q8 else 0, 1 if flash else 0, wake_write_fd()
+            Int(p.as_c_string_span().ptr()), gpu, n_ctx, n_seq, 1 if kv_q8 else 0, 1 if flash else 0, wake_write_fd()
         )
         _ = p^
         if self.handle == 0:
@@ -155,7 +155,7 @@ struct Llm(Movable):
         self.n_seq = _fn[_ERR](_dlsym(self.lib, "llm_info"))(self.handle, 1)
         if mmproj != "":
             var mm = mmproj
-            var ok = _fn[_FN3](_dlsym(self.lib, "llm_vision"))(self.handle, Int(mm.as_c_string_span().unsafe_ptr()), image_max_tokens)
+            var ok = _fn[_FN3](_dlsym(self.lib, "llm_vision"))(self.handle, Int(mm.as_c_string_span().ptr()), image_max_tokens)
             _ = mm^
             if ok != 1:
                 var why = _last_error(self.lib)
@@ -208,9 +208,9 @@ struct Llm(Movable):
         var id = _fn[_CHAT](_dlsym(self.lib, "llm_chat"))(
             self.handle,
             seq,
-            Int(m.as_c_string_span().unsafe_ptr()),
+            Int(m.as_c_string_span().ptr()),
             m.byte_length(),
-            Int(t.as_c_string_span().unsafe_ptr()),
+            Int(t.as_c_string_span().ptr()),
             t.byte_length(),
             1 if think else 0,
             max_tokens,

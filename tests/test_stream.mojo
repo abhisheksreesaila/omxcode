@@ -223,7 +223,7 @@ def main() raises:
     var capped = SseReader()
     var long_line = List[UInt8](length=MAX_SSE_LINE + 10, fill=97)
     _ = capped.feed(Span(long_line))
-    assert_true(capped.error.find("longer") >= 0, "a line past the cap: " + capped.error)
+    assert_true(capped.error.find("longer").or_else(-1) >= 0, "a line past the cap: " + capped.error)
     assert_equal(len(capped.feed("data: more\n\n".as_bytes())), 0, "a stopped reader reads nothing more")
     assert_equal(len(rt.inflight), 0, "nothing left out")
     print("test_stream: all passed")

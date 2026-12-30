@@ -94,12 +94,12 @@ def kept_clip(source: String) -> String:
 
 def server_of(address: String) -> String:
     """"https://host[:port]" of an address, in lower case; "" when it isn't written plainly (a user's name in it, a character no host has)."""
-    var at = address.find("://")
+    var at = address.find("://").or_else(-1)
     if not is_address(address):
         return ""
     var host = String(address[byte = at + 3 :])
     for end in ["/", "?", "#"]:
-        var n = host.find(end)
+        var n = host.find(end).or_else(-1)
         if n >= 0:
             host = String(String(host)[byte=:n])
     if host == "" or host.startswith(".") or host.startswith(":"):
@@ -122,7 +122,7 @@ def may_lead(source: String, to: String) -> Bool:
         return True
     if _is_test_hub(source):  # (a stand-in Hub on this machine sends to its other name)
         return now.startswith("http://localhost:") or now.startswith("http://127.0.0.1:")
-    return was == "https://huggingface.co" and now.startswith("https://") and now.find(":", 8) < 0 and (now.endswith(".huggingface.co") or now.endswith(".hf.co"))
+    return was == "https://huggingface.co" and now.startswith("https://") and now.find(":", 8).or_else(-1) < 0 and (now.endswith(".huggingface.co") or now.endswith(".hf.co"))
 
 
 def _led(address: String, log: String, ctl: JobCtl) raises -> String:
@@ -223,7 +223,7 @@ struct ClipCut(Movable):
 
 def _last_line(text: String) -> String:
     var t = String(text.strip())
-    return String(t[byte = t.rfind("\n") + 1 :]) if t != "" else String("it stopped without a word")
+    return String(t[byte = t.rfind("\n").or_else(-1) + 1 :]) if t != "" else String("it stopped without a word")
 
 
 def _certificates() -> String:

@@ -91,8 +91,7 @@ struct MdStyler(Styler, Copyable, Movable):
         var run_start = start
         var i = start
 
-        @parameter
-        def flush(upto: Int):
+        def flush(upto: Int) {mut out, imm}:
             if upto > run_start:
                 var w = MEDIUM if (bold or weight == MEDIUM) else weight
                 var role = "bold" if bold else ("italic" if italic else ("strike" if strike and not strike_all else "text"))

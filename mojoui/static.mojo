@@ -36,7 +36,7 @@ def real_path(path: String) -> String:
     """The canonical absolute path (symlinks, `..` resolved) or "" when it doesn't exist."""
     var p = path
     var buf = List[UInt8](length=4097, fill=0)
-    var r = _c[Int]("realpath", Int(p.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr()))
+    var r = _c[Int]("realpath", Int(p.as_c_string_span().ptr()), Int(buf.unsafe_ptr()))
     _ = p.byte_length()
     if r == 0:
         return ""
@@ -52,7 +52,7 @@ def _is_dir(path: String) -> Bool:
 
 
 def content_type(name: String) -> String:
-    var dot = name.rfind(".")
+    var dot = name.rfind(".").or_else(-1)
     var ext = String("") if dot < 0 else String(name[byte = dot + 1 :]).lower()
     if ext == "html" or ext == "htm":
         return "text/html; charset=utf-8"
@@ -140,7 +140,7 @@ def safe_relative(path: String) -> Optional[String]:
 
 def _hashed_name(rel: String) -> Tuple[String, String]:
     """`app.3f2a9c01de.js` → ("app.js", "3f2a9c01de"); ("", "") when the name carries no content hash."""
-    var slash = rel.rfind("/")
+    var slash = rel.rfind("/").or_else(-1)
     var dir = String("") if slash < 0 else String(rel[byte = : slash + 1])
     var name = String(rel) if slash < 0 else String(rel[byte = slash + 1 :])
     var parts = name.split(".")
@@ -173,9 +173,9 @@ def _range(spec: String, size: Int) -> Tuple[Int, Int]:
     if not spec.startswith("bytes="):
         return (-2, 0)
     var r = String(spec[byte = 6 :]).strip()
-    if r.find(",") >= 0:
+    if r.find(",").or_else(-1) >= 0:
         return (-2, 0)
-    var dash = r.find("-")
+    var dash = r.find("-").or_else(-1)
     if dash < 0:
         return (-1, 0)
     var a = String(r[byte = : dash]).strip()
@@ -216,7 +216,7 @@ struct Static(Copyable, Movable):
             if idx == "" or not idx.startswith(self.root + "/"):
                 return ""
             return idx
-        var last = real.rfind("/")
+        var last = real.rfind("/").or_else(-1)
         if String(real[byte = last + 1 :]).startswith("."):  # (a symlink inside the folder to a dotfile)
             return ""
         return real
@@ -232,8 +232,8 @@ struct Static(Copyable, Movable):
         """The content-hashed URL of a file in the folder (the plain URL if it can't be read)."""
         try:
             var h = self.hash_of(rel)
-            var dot = rel.rfind(".")
-            var slash = rel.rfind("/")
+            var dot = rel.rfind(".").or_else(-1)
+            var slash = rel.rfind("/").or_else(-1)
             if dot > slash and dot > 0:
                 return self.prefix + String(rel[byte = : dot]) + "." + h + String(rel[byte = dot :])
         except:
@@ -250,7 +250,7 @@ struct Static(Copyable, Movable):
             rest = ""
         else:
             return Reply.empty(0)
-        if rest.find("%2f") >= 0 or rest.find("%2F") >= 0 or rest.find("%5c") >= 0 or rest.find("%5C") >= 0 or rest.find("%00") >= 0:
+        if rest.find("%2f").or_else(-1) >= 0 or rest.find("%2F").or_else(-1) >= 0 or rest.find("%5c").or_else(-1) >= 0 or rest.find("%5C").or_else(-1) >= 0 or rest.find("%00").or_else(-1) >= 0:
             return Reply.not_found()  # (an encoded slash or NUL is never part of a file name here)
         var checked = safe_relative(decode(rest))
         if not checked:
@@ -283,7 +283,7 @@ struct Static(Copyable, Movable):
         var etag = '"' + hex_int(size) + "-" + hex_int(stamp[0]) + '"'
         var cache = YEAR if immutable else "no-cache"  # (no-cache: kept, but revalidated with the ETag)
         var inm = req.header("if-none-match")
-        if inm != "" and (inm == etag or inm.find(etag) >= 0 or inm == "*"):
+        if inm != "" and (inm == etag or inm.find(etag).or_else(-1) >= 0 or inm == "*"):
             return Reply(304, "", "").header("ETag", etag).header("Cache-Control", cache)
         var rng = req.header("range")
         try:
@@ -318,7 +318,7 @@ struct Static(Copyable, Movable):
 def _accepts_gzip(header: String) -> Bool:
     for part in header.lower().split(","):
         var p = String(part).strip()
-        var semi = p.find(";")
+        var semi = p.find(";").or_else(-1)
         var name = String(p) if semi < 0 else String(String(p[byte = : semi]).strip())
         if name == "gzip" or name == "*":
             var q = String("") if semi < 0 else String(p[byte = semi + 1 :]).replace(" ", "")
@@ -335,6 +335,7 @@ def hex_int(n: Int) -> String:
     var out = String("")
     var v = n if n > 0 else -n
     while v > 0:
-        out = String(digits[byte = v % 16 : v % 16 + 1]) + out
+        var out_new = String(digits[byte = v % 16 : v % 16 + 1]) + out
+        out = out_new^
         v //= 16
     return out^

@@ -45,7 +45,7 @@ comptime SEED_DELAY_MS = 600  # the window opens with what the file holds; the s
 
 
 def first_line(body: String) -> String:
-    var nl = body.find("\n")
+    var nl = body.find("\n").or_else(-1)
     var line = String(body[byte=:nl]) if nl >= 0 else body
     return String(line.strip())
 
@@ -117,7 +117,7 @@ struct Words(Movable):
 
 def read_note_file(path: String) raises -> String:
     """A dropped or imported file's text: refused with a message when it's over MAX_IMPORT or isn't UTF-8 text."""
-    var name = path[byte = path.rfind("/") + 1 :]
+    var name = path[byte = path.rfind("/").or_else(-1) + 1 :]
     var size = getsize(path)
     if size > MAX_IMPORT:
         raise Error(String(name) + " is " + String((size + 1024 * 1024 - 1) // (1024 * 1024)) + " MB: notes come from text files up to 4 MB")
@@ -302,7 +302,7 @@ struct Main(App):
         var text = q.text(0).replace("\n", " ")
         for part in text.split("\x01"):
             var p = String(part)
-            var end = p.find("\x02")
+            var end = p.find("\x02").or_else(-1)
             if end >= 0:
                 self.snippet.append(Bold(String(p[byte=:end])))
                 var rest = String(p[byte = end + 1 :])
@@ -495,7 +495,8 @@ struct Main(App):
     def view(self) -> View:
         var count = String(self.all) + (" note" if self.all == 1 else " notes")
         if self.query != "":
-            count = String(len(self.ids)) + " of " + count
+            var count_new = String(len(self.ids)) + " of " + count
+            count = count_new^
         var side = List[View]()
         side.append(TextField(self.query, "Search", on_change=SEARCH).fill().tag("search"))
         side.append(Text(count, CAPTION).tag("count"))

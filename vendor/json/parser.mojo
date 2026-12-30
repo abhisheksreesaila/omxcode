@@ -2,15 +2,30 @@
 # Unified CPU/GPU parser with compile-time target and backend selection
 
 from std.collections import List
-from std.memory import unsafe_memcpy, ArcPointer
+from std.memory import ArcPointer, unsafe_memcpy
 
-from .value import Value, Null, make_view_value
-from .serialize import dumps
-from .cpu import SimdjsonTape
-from .cpu import parse_cpu_native_tape
-from .cpu.validate import is_valid_utf8
+from .config import ParserConfig, preprocess_json
+from .cpu import (
+    SimdjsonTape,
+    parse_bytes_to_document,
+    parse_cpu_native_bytes,
+    parse_cpu_native_tape,
+    parse_two_pass_tape,
+)
+from .cpu.stage1 import parse_structural_simd_fused_into
+from .cpu.stage1_scalar import StructuralIndex
+from .cpu.stage2 import _Frame, parse_document_in_place
+from .cpu.validate import first_invalid_utf8, is_valid_utf8
 from .document import Document
-from .types import JSONInput, JSONResult
+from .errors import parse_error
+from .ijson import check_no_unpaired_surrogates, check_unique_member_names
+from .lazy import LazyValue
+from .ndjson import _is_whitespace_only, _split_lines
+from .ondemand import OnDemandRef, _stage1_err_flags
+from .serialize import dumps
+from .streaming import StreamingParser
+from .unicode import unescape_json_string_span
+from .value import Value, ValueRef, make_view_value
 
 
 # =============================================================================
@@ -32,40 +47,6 @@ def _parse_cpu_simdjson(s: String) raises -> Value:
     var root_idx = doc.root()
     var arc = ArcPointer[Document](doc^)
     return make_view_value(arc, root_idx)
-
-
-def _parse_cpu_mojo(var s: String) raises -> Value:
-    """Parse JSON using the two-pass CPU parser (stage 1 + stage 2)
-    into a tape-backed `Document`. The returned `Value` is a view over
-    that document.
-
-    The stage 1 default is SIMD (1.5x to 2.2x faster than the scalar
-    walker on the benchmark corpora). Differential testing routes
-    through `cpu.parse_cpu_native_tape[force_scalar=True]`.
-    """
-    return parse_cpu_native_tape(s^)
-
-
-def _parse_cpu[backend: StaticString = "simdjson"](s: String) raises -> Value:
-    """Parse JSON using specified CPU backend.
-
-    Parameters:
-        backend: "simdjson" (default, FFI) or "mojo" (two-pass native
-            parser).
-
-    Args:
-        s: JSON string to parse.
-
-    Returns:
-        Parsed Value.
-    """
-
-    comptime if backend == "simdjson":
-        return _parse_cpu_simdjson(s)
-    elif backend == "mojo":
-        return _parse_cpu_mojo(s)
-    else:
-        comptime assert False, "Unknown backend: use 'simdjson' or 'mojo'"
 
 
 def parse_string_scalar(s: String, start: Int) raises -> Value:
@@ -128,8 +109,201 @@ def parse_number_scalar(s: String, start: Int) raises -> Value:
 
 
 # =============================================================================
+# Reusable Workspace Parser (DOM + On-Demand)
+# =============================================================================
+
+
+struct Parser(Movable):
+    """Reusable JSON parser workspace (analogous to `simdjson::dom::parser`
+    and `simdjson::ondemand::parser`).
+
+    Owns pre-allocated Stage-1 (`StructuralIndex`), Stage-2 (`Document` tape,
+    pools, `unescaped_buf`, `headers_scratch`, container stack) buffers and
+    reuses their heap capacity across repeated `parse()` and `iterate()` calls
+    with zero steady-state allocations.
+
+    The `ValueRef` returned by `parse()` borrows `self`'s internal `Document`
+    and remains valid until the next `parse()` call (enforced statically via
+    Mojo origins). Likewise, the `OnDemandRef` returned by `iterate()` borrows
+    both the caller's input bytes and `self`'s internal structural index.
+
+    Example:
+        ```mojo
+        from json import Parser
+
+        var parser = Parser()
+        var root = parser.parse('{"name":"Ada","score":99}')
+        print(root["name"].string_span(), root["score"].int_value())
+
+        var raw = String('{"a":[1,2,3],"b":42}')
+        var doc = parser.iterate(raw)
+        print(doc["b"].as_int())
+        ```
+    """
+
+    var _index: StructuralIndex
+    var _doc: Document
+    var _headers_scratch: List[UInt64]
+    var _stack: List[_Frame]
+
+    def __init__(out self):
+        self._index = StructuralIndex()
+        self._doc = Document()
+        self._headers_scratch = List[UInt64]()
+        self._stack = List[_Frame]()
+
+    def parse(
+        mut self, bytes: Span[UInt8, _], max_depth: Int = 0
+    ) raises -> ValueRef[origin_of(self._doc)]:
+        """Parse UTF-8 JSON bytes into `self`'s reusable DOM tape and return a
+        zero-refcount `ValueRef` at the document root."""
+        var n = len(bytes)
+        self._doc.input.resize(unsafe_uninit_length=n)
+        if n > 0:
+            unsafe_memcpy(
+                dest=self._doc.input.unsafe_ptr_mut(),
+                src=bytes.unsafe_ptr(),
+                count=n,
+            )
+
+        parse_structural_simd_fused_into(
+            self._doc.input.as_bytes(), self._index
+        )
+        if self._index.has_invalid_utf8:
+            var at = first_invalid_utf8(bytes, 0, n)
+            self._doc.input.resize(unsafe_uninit_length=0)
+            self._doc.clear_pools()
+            raise parse_error("invalid UTF-8 in input", bytes, at)
+
+        try:
+            parse_document_in_place(
+                self._index,
+                self._doc,
+                self._headers_scratch,
+                self._stack,
+                max_depth,
+            )
+        except e:
+            self._doc.clear_pools()
+            self._headers_scratch.shrink(0)
+            self._stack.shrink(0)
+            raise e^
+
+        return self._doc.root_ref()
+
+    @always_inline
+    def parse(
+        mut self, s: StringSpan[_], max_depth: Int = 0
+    ) raises -> ValueRef[origin_of(self._doc)]:
+        """Parse a `StringSpan` into `self`'s reusable DOM tape."""
+        return self.parse(s.as_bytes(), max_depth=max_depth)
+
+    def parse(
+        mut self, var s: String, max_depth: Int = 0
+    ) raises -> ValueRef[origin_of(self._doc)]:
+        """Parse an owned `String` into `self`'s reusable DOM tape with zero
+        input copy (pass `s^` to move without copying)."""
+        self._doc.input = s^
+        parse_structural_simd_fused_into(
+            self._doc.input.as_bytes(), self._index
+        )
+        if self._index.has_invalid_utf8:
+            var input_bytes = self._doc.input.as_bytes()
+            var at = first_invalid_utf8(input_bytes, 0, len(input_bytes))
+            var err = parse_error("invalid UTF-8 in input", input_bytes, at)
+            self._doc.input.resize(unsafe_uninit_length=0)
+            self._doc.clear_pools()
+            raise err^
+
+        try:
+            parse_document_in_place(
+                self._index,
+                self._doc,
+                self._headers_scratch,
+                self._stack,
+                max_depth,
+            )
+        except e:
+            self._doc.clear_pools()
+            self._headers_scratch.shrink(0)
+            self._stack.shrink(0)
+            raise e^
+
+        return self._doc.root_ref()
+
+    def iterate[
+        o: ImmOrigin
+    ](mut self, bytes: Span[UInt8, o]) -> OnDemandRef[
+        o, origin_of(self._index.positions)
+    ]:
+        """Index UTF-8 JSON bytes in place and return a zero-allocation
+        `OnDemandRef` reusing `self`'s Stage-1 structural index buffer."""
+        parse_structural_simd_fused_into(bytes, self._index)
+        var err_flags = _stage1_err_flags(self._index)
+        return OnDemandRef[o, origin_of(self._index.positions)](
+            bytes,
+            Span[UInt32, origin_of(self._index.positions)](
+                unsafe_ptr=self._index.positions.unsafe_ptr().unsafe_origin_cast[
+                    origin_of(self._index.positions)
+                ](),
+                length=len(self._index.positions),
+            ),
+            err_flags,
+            self._index.has_escape_flags,
+        )
+
+    @always_inline
+    def iterate[
+        o: ImmOrigin
+    ](mut self, ref[o] s: String) -> OnDemandRef[
+        o, origin_of(self._index.positions)
+    ]:
+        """Index a `String` in place for On-Demand access."""
+        return self.iterate(
+            Span[UInt8, o](
+                unsafe_ptr=s.unsafe_ptr().unsafe_origin_cast[o](),
+                length=s.byte_length(),
+            )
+        )
+
+    @always_inline
+    def iterate[
+        o: ImmOrigin
+    ](mut self, s: StringSpan[o]) -> OnDemandRef[
+        o, origin_of(self._index.positions)
+    ]:
+        """Index a `StringSpan` in place for On-Demand access."""
+        return self.iterate(s.as_bytes())
+
+    @always_inline
+    def document(self) -> ref[self._doc] Document:
+        """Borrow the underlying `Document` from the most recent `parse()`."""
+        return self._doc
+
+
+# =============================================================================
 # Public API (Python-compatible)
 # =============================================================================
+
+
+def parse_document(var s: String, max_depth: Int = 0) raises -> Document:
+    """Parse JSON into an owned tape-backed `Document` without `ArcPointer`.
+
+    Call `doc.root_ref()` for zero-refcount, zero-allocation DOM traversal
+    via `ValueRef[origin_of(doc)]`.
+    """
+    return parse_two_pass_tape(s^, max_depth=max_depth)
+
+
+def parse_document(
+    bytes: Span[UInt8, _], max_depth: Int = 0
+) raises -> Document:
+    """Parse raw JSON bytes into an owned tape-backed `Document` in one
+    fused SIMD pass without `ArcPointer`.
+
+    Call `doc.root_ref()` for zero-refcount, zero-allocation DOM traversal.
+    """
+    return parse_bytes_to_document(bytes, max_depth=max_depth)
 
 
 def loads[target: StaticString = "cpu"](var s: String) raises -> Value:
@@ -158,7 +332,9 @@ def loads[target: StaticString = "cpu"](var s: String) raises -> Value:
     return _loads_value[target](s^)
 
 
-def _loads_value[target: StaticString](var s: String) raises -> Value:
+def _loads_value[
+    target: StaticString
+](var s: String, max_depth: Int = 0) raises -> Value:
     """The body of `loads`, callable without overload ambiguity.
 
     `loads` is overloaded on its parameters as well as its arguments,
@@ -166,9 +342,9 @@ def _loads_value[target: StaticString](var s: String) raises -> Value:
     the NDJSON form. Calls that mean "one value" come here instead.
     """
     comptime if target == "cpu":
-        return _parse_cpu_mojo(s^)
+        return parse_cpu_native_tape(s^, max_depth=max_depth)
     elif target == "cpu-simdjson":
-        return _parse_cpu["simdjson"](s)
+        return _parse_cpu_simdjson(s)
     elif target == "gpu":
         # The GPU pipeline cannot be reached from here. Mojo resolves
         # every import statement it can see, whether or not the branch
@@ -181,7 +357,7 @@ def _loads_value[target: StaticString](var s: String) raises -> Value:
             False
         ), "target='gpu' moved in 0.4.0: install max-core and call json_gpu"
     else:
-        return _parse_cpu_mojo(s^)
+        return parse_cpu_native_tape(s^, max_depth=max_depth)
 
 
 def loads[target: StaticString = "cpu"](bytes: Span[UInt8, _]) raises -> Value:
@@ -213,9 +389,45 @@ def loads[target: StaticString = "cpu"](bytes: Span[UInt8, _]) raises -> Value:
     Example:
         var data = loads(buffer.as_bytes()).
     """
+    comptime if target == "cpu":
+        return parse_cpu_native_bytes(bytes)
+    else:
+        if not is_valid_utf8(bytes):
+            raise Error("invalid UTF-8 in input")
+        return _loads_value[target](String(unsafe_from_utf8=bytes))
+
+
+def loads[
+    target: StaticString = "cpu"
+](bytes: Span[UInt8, _], config: ParserConfig) raises -> Value:
+    """Deserialize JSON bytes with custom configuration.
+
+    Validates UTF-8 once before constructing the document's owned buffer,
+    then parses according to `config`. On the default `"cpu"` target without
+    comments or trailing commas, `config.max_depth` is enforced directly
+    during stage 2 with no extra copy or preprocessing pass.
+
+    Parameters:
+        target: "cpu" (default), "cpu-simdjson", or "gpu".
+
+    Args:
+        bytes: JSON text to parse.
+        config: Parser configuration (`max_depth`, `allow_comments`,
+            `allow_trailing_comma`, `ijson`).
+
+    Returns:
+        Parsed Value.
+    """
+    comptime if target == "cpu":
+        if (
+            not config.allow_comments
+            and not config.allow_trailing_comma
+            and not config.ijson
+        ):
+            return parse_cpu_native_bytes(bytes, max_depth=config.max_depth)
     if not is_valid_utf8(bytes):
         raise Error("invalid UTF-8 in input")
-    return _loads_value[target](String(unsafe_from_utf8=bytes))
+    return loads[target](String(unsafe_from_utf8=bytes), config)
 
 
 def loads[
@@ -243,8 +455,20 @@ def loads[
     # about structure. Both run only when asked for.
     if config.ijson:
         check_no_unpaired_surrogates(s)
-    var preprocessed = preprocess_json(s, config)
-    var value = _loads_value[target](preprocessed^)
+
+    var value: Value
+    comptime if target == "cpu":
+        if not config.allow_comments and not config.allow_trailing_comma:
+            value = parse_cpu_native_tape(s^, max_depth=config.max_depth)
+        else:
+            var preprocessed = preprocess_json(s, config)
+            value = parse_cpu_native_tape(
+                preprocessed^, max_depth=config.max_depth
+            )
+    else:
+        var preprocessed = preprocess_json(s, config)
+        value = _loads_value[target](preprocessed^)
+
     if config.ijson:
         check_unique_member_names(value)
     return value^
@@ -370,7 +594,7 @@ def load[target: StaticString = "cpu"](path: String) raises -> Value:
     """
     var f = open(path, "r")
     var content = f.read()
-    f.close()
+    f^.close()
 
     # Auto-detect NDJSON from extension
     if path.endswith(".ndjson"):
@@ -434,7 +658,7 @@ def load[
 
     var f = open(path, "r")
     var content = f.read()
-    f.close()
+    f^.close()
     return loads[target, format="ndjson"](content)
 
 
@@ -465,13 +689,3 @@ def load[streaming: Bool](path: String) raises -> StreamingParser:
         comptime assert False, "Use streaming=True for StreamingParser"
 
     return StreamingParser(path)
-
-
-from .config import ParserConfig
-from .ijson import check_no_unpaired_surrogates, check_unique_member_names
-from .lazy import LazyValue
-from .streaming import StreamingParser
-from .errors import json_parse_error
-from .unicode import unescape_json_string, unescape_json_string_span
-from .config import preprocess_json
-from .ndjson import _split_lines, _is_whitespace_only

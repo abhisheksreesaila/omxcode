@@ -17,7 +17,7 @@ def check(ok: Bool, what: String) raises:
 
 def section(text: String, name: String) raises -> List[String]:
     """The quoted strings in picks.json's `name` entry, in order (the file is ours: keys hold no quotes)."""
-    var at = text.find('"' + name + '"')
+    var at = text.find('"' + name + '"').or_else(-1)
     check(at >= 0, "picks.json has no " + name)
     var i = at + name.byte_length() + 2
     var depth = 0
@@ -32,7 +32,7 @@ def section(text: String, name: String) raises -> List[String]:
             if depth == 0:
                 break
         elif c == ord('"') and depth > 0:
-            var j = text.find('"', i + 1)
+            var j = text.find('"', i + 1).or_else(-1)
             out.append(String(text[byte=i + 1:j]))
             i = j
         i += 1

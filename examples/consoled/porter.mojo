@@ -143,7 +143,7 @@ def kind_problem(kind: String, base_url: String, key: String, model: String = ""
     if kind == "openai-compatible":
         if not (base_url.startswith("https://") or base_url.startswith("http://127.0.0.1") or base_url.startswith("http://localhost")):
             return "A base URL must be https:// (or http:// on this machine)."
-        if base_url.find("@") >= 0 or base_url.find("?") >= 0:
+        if base_url.find("@").or_else(-1) >= 0 or base_url.find("?").or_else(-1) >= 0:
             return "Put the key in the key field, never in the URL."
     return ""
 

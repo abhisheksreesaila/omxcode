@@ -1,0 +1,171 @@
+--- a/vendor/flare/http/_h2_conn_handle.mojo
++++ b/vendor/flare/http/_h2_conn_handle.mojo
+@@ -500,6 +500,7 @@
+                 log_handler_error(request_id, String(e))
+                 var mapped = map_handler_error(String(e), expose_errors)
+                 resp = Response(status=mapped.status, reason=mapped.reason)
++            resp.refuse_offload()  # (omxcode patch: streams share a connection)
+             if resp.is_deferred():
+                 if self.parks != 0:
+                     var request_id = self._req.headers.get("x-request-id")
+@@ -575,6 +576,7 @@
+                 log_handler_error(request_id, String(e))
+                 var mapped = map_handler_error(String(e), expose_errors)
+                 resp = Response(status=mapped.status, reason=mapped.reason)
++            resp.refuse_offload()  # (omxcode patch: streams share a connection)
+             if resp.is_deferred():
+                 var request_id = self._req.headers.get("x-request-id")
+                 var slot = park_admit(
+@@ -660,6 +662,7 @@
+         except:
+             pass
+         try:
++            resp.refuse_offload()  # (omxcode patch: streams share a connection)
+             if resp.is_deferred():
+                 resp = park_refusal(500)
+             if self.h2._stream_still_sendable(sid):
+@@ -847,6 +850,7 @@
+                 log_handler_error(request_id, String(e))
+                 var mapped = map_handler_error(String(e), expose_errors)
+                 resp = Response(status=mapped.status, reason=mapped.reason)
++            resp.refuse_offload()  # (omxcode patch: streams share a connection)
+             if resp.is_deferred():
+                 resp = park_refusal(500)
+             try:
+--- a/vendor/flare/http/_reactor/conn_handle.mojo
++++ b/vendor/flare/http/_reactor/conn_handle.mojo
+@@ -48,7 +48,7 @@
+ from std.builtin.debug_assert import debug_assert
+ from std.collections import List, Optional
+ from std.ffi import c_int, c_size_t, ErrNo, get_errno
+-from std.memory import unsafe_memcpy
++from std.memory import Pointer, unsafe_memcpy
+ 
+ from flare.crypto.hmac import base64url_decode
+ from flare.errors import map_handler_error, log_handler_error
+@@ -1343,6 +1343,8 @@
+                 expose_errors,
+                 self._req.headers.get("x-request-id"),
+             )
++        if self._offload(resp):
++            return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
+         return self._finalise_response(resp^, final_close)
+ 
+     def on_readable_from_buf[
+@@ -1415,6 +1417,10 @@
+                     last_step = self._transition_to_writing()
+                     served += 1
+                     break
++                if self._offload(resp):
++                    self.batch_pass = False
++                    self.batch_base = 0
++                    return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
+                 if resp.is_deferred():
+                     last_step = self._park(
+                         resp^,
+@@ -1647,6 +1653,8 @@
+             var mapped = map_handler_error(String(e), expose_errors)
+             self._queue_error(mapped.status, mapped.reason)
+             return self._transition_to_writing()
++        if self._offload(resp):
++            return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
+         return self._finalise_response(resp^, final_close)
+ 
+     def on_readable_view[
+@@ -2279,6 +2287,28 @@
+         config.ws.handler.value()(conn)
+         return _WS_UPGRADED
+ 
++    def _offload(mut self, mut resp: Response) -> Bool:
++        """(omxcode patch, flare-0.14-offload) Hand the socket to the
++        response's offload function: the fd is detached from this handle
++        (its destructor won't close it) and the reactor drops the
++        connection, as after a WebSocket offload. The function owns the
++        fd from here: it answers and closes it, typically on a thread of
++        its own, so this worker keeps serving every other connection.
++        False: an ordinary response, or no hand-off here (TLS, or answers
++        to earlier pipelined requests still to be written), and the
++        response goes out as it is."""
++        if resp.offload_fn == 0:
++            return False
++        if self.tls or len(self.write_buf) > 0:
++            resp.refuse_offload()
++            return False
++        var fd = Int(self._stream._socket.fd)
++        self._stream._socket.fd = c_int(-1)
++        var f = resp.offload_fn
++        resp.offload_fn = 0
++        Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](fd, resp.offload_arg)
++        return True
++
+     def _note_head_from_buf(mut self):
+         """While the request head has not been fully scanned
+         (``headers_end < 0``) the method is read off the buffered request
+--- a/vendor/flare/http/response.mojo
++++ b/vendor/flare/http/response.mojo
+@@ -161,6 +161,13 @@
+     var _shared_body: _SharedBody
+     var _inline_body: Array[UInt8, _RESPONSE_INLINE_CAP]
+     var _inline_len: Int
++    var offload_fn: Int
++    """(omxcode patch, flare-0.14-offload) The address of a
++    ``def(fd: Int, arg: Int) thin -> None`` that takes the connection
++    over: the reactor detaches the socket (as a WebSocket offload does)
++    and calls it with the raw fd, so a slow handler can answer on a
++    thread of its own. 0: an ordinary response."""
++    var offload_arg: Int
+ 
+     def __init__(
+         out self,
+@@ -182,6 +189,8 @@
+             uninitialized=True
+         )
+         self._inline_len = 0
++        self.offload_fn = 0
++        self.offload_arg = 0
+ 
+     def reset(mut self, status: Int = 200, var reason: String = ""):
+         """Recycle this ``Response`` in place for the next request on a keep-alive connection.
+@@ -191,6 +200,8 @@
+         self.body.clear()
+         self._shared_body.clear()
+         self._inline_len = 0
++        self.offload_fn = 0
++        self.offload_arg = 0
+         self.body_stream = Optional[ChunkSourceBox]()
+         self.deferred = PendingBox()
+         self.headers.clear()
+@@ -466,6 +477,8 @@
+         var _shared_body: _SharedBody,
+         var _inline_body: Array[UInt8, _RESPONSE_INLINE_CAP],
+         _inline_len: Int,
++        _offload_fn: Int,
++        _offload_arg: Int,
+     ):
+         self.status = _move_status
+         self.reason = _reason^
+@@ -478,6 +491,15 @@
+         self._shared_body = _shared_body^
+         self._inline_body = _inline_body^
+         self._inline_len = _inline_len
++        self.offload_fn = _offload_fn
++        self.offload_arg = _offload_arg
++
++    def refuse_offload(mut self):
++        """(omxcode patch) No hand-off on this connection: the hook takes back what it holds (fd -1), and this response goes out as it is."""
++        if self.offload_fn != 0:
++            var f = self.offload_fn
++            self.offload_fn = 0
++            Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](-1, self.offload_arg)
+ 
+     @always_inline
+     def lower(deinit self) -> ResponseImpl[InlineBody]:
+@@ -495,6 +517,8 @@
+             _shared_body=self._shared_body^,
+             _inline_body=self._inline_body^,
+             _inline_len=self._inline_len,
++            _offload_fn=self.offload_fn,
++            _offload_arg=self.offload_arg,
+         )
+ 
+ 

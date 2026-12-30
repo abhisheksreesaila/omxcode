@@ -34,7 +34,7 @@ struct ImageModel(Movable):
         """A MAX classify-image plugin's folder (mojoui.plugins: its plugin.json names the graph, weights, labels and
         size); a pack built before plugins (only model.json, kind image-labels) reads the same."""
         var dir = String(pack.rstrip("/"))
-        var name = String(dir[byte = dir.rfind("/") + 1 :])
+        var name = String(dir[byte = dir.rfind("/").or_else(-1) + 1 :])
         var graph = dir + "/" + name + ".mef"
         var weights = dir + "/" + name + ".safetensors"
         var labels = dir + "/labels.txt"

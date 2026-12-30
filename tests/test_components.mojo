@@ -60,7 +60,7 @@ def main() raises:
     assert_equal(cv.selected, 2)
     assert_false(cv.tap(200, 500, font, pal))  # below the chart: nothing
     var spec = cv.flint(pal).to_json()
-    assert_true(spec.find('"chartType": "Bar Chart"') >= 0)
+    assert_true(spec.find('"chartType": "Bar Chart"').or_else(-1) >= 0)
     # a line with a second series and an event marker draws the marker (the warning colour) where the event is
     var labels = List[String]()
     var vals = List[Float64]()

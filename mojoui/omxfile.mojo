@@ -29,14 +29,14 @@ comptime REF_TABLE_THRESHOLD = 500_000  # primary tables larger than this (or st
 
 
 def _has_dotdot_segment(p: String) -> Bool:
-    return p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../") >= 0
+    return p == ".." or p.startswith("../") or p.endswith("/..") or p.find("/../").or_else(-1) >= 0
 
 
 def relativize_path(path: String, data_dir: String) -> String:
     """Path relative to `data_dir` (e.g. "robot/F00118.mp4"), or "" if outside `data_dir` or unsafe."""
     var base = String(data_dir.strip().rstrip("/"))
     var p = String(path.strip())
-    if base == "" or p == "" or p.find("\x00") >= 0 or p.find("\\") >= 0 or _has_dotdot_segment(p):
+    if base == "" or p == "" or p.find("\x00").or_else(-1) >= 0 or p.find("\\").or_else(-1) >= 0 or _has_dotdot_segment(p):
         return String("")
     var prefix = base + "/"
     if not p.startswith(prefix):
@@ -51,23 +51,9 @@ def resolve_data_path(ref_path: String, data_dir: String) -> String:
     """Resolve a relative `ref_path` inside `data_dir`, refusing absolute paths, backslashes, NUL bytes, or `..` segments."""
     var base = String(data_dir.strip().rstrip("/"))
     var r = String(ref_path.strip())
-    if base == "" or r == "" or r.startswith("/") or r.find("\x00") >= 0 or r.find("\\") >= 0 or _has_dotdot_segment(r):
+    if base == "" or r == "" or r.startswith("/") or r.find("\x00").or_else(-1) >= 0 or r.find("\\").or_else(-1) >= 0 or _has_dotdot_segment(r):
         return String("")
     return base + "/" + r
-
-
-def _mx_kind(kind: Int) -> Int:
-    if kind == INT:
-        return MX_INT
-    if kind == DECIMAL:
-        return MX_DECIMAL
-    if kind == DATE:
-        return MX_DATE
-    if kind == BOOL:
-        return MX_BOOL
-    if kind == FLOAT:
-        return MX_FLOAT
-    return MX_TEXT
 
 
 def _schema_stub_table(sheet: Sheet) raises -> Table:
@@ -395,7 +381,7 @@ struct Investigation(Movable):
                 raw.append(tr.video_ref)
         for r in raw:
             var clean = String(r.strip())
-            if clean == "" or clean.startswith("/") or clean.find("\x00") >= 0 or clean.find("\\") >= 0 or _has_dotdot_segment(clean):
+            if clean == "" or clean.startswith("/") or clean.find("\x00").or_else(-1) >= 0 or clean.find("\\").or_else(-1) >= 0 or _has_dotdot_segment(clean):
                 continue
             if not seen.get(clean, False):
                 seen[clean] = True
@@ -924,7 +910,7 @@ def _ref_path_allowed(path: String, has_allowed: Bool, allowed_paths: List[Strin
     if not has_allowed:
         return True
     var p = String(path.strip())
-    if p == "" or p.find("\x00") >= 0 or _has_dotdot_segment(p):
+    if p == "" or p.find("\x00").or_else(-1) >= 0 or _has_dotdot_segment(p):
         return False
     var canon = libc.realpath(p)
     var check = canon if canon != "" else p

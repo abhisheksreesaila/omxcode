@@ -268,7 +268,8 @@ def name_along_route(mut ps: List[Place], ts: TimeSeries, prefix: String, digits
     for i in range(len(ps)):
         var s = String(i + 1)
         while s.byte_length() < digits:
-            s = "0" + s
+            var s_new = "0" + s
+            s = s_new^
         ps[i].name = prefix + s
 
 

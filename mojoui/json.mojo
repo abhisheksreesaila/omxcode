@@ -176,7 +176,7 @@ def json_string(s: String) -> String:
     """`s` as a JSON string literal."""
     var out = String('"')
     for c in s.codepoint_slices():
-        var o = ord(c)
+        var o = Int(c.as_bytes()[0])
         if c == '"':
             out += '\\"'
         elif c == "\\":

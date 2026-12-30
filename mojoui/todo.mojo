@@ -140,7 +140,7 @@ struct TodoList(Movable):
             return False
         self.save_error = String("")
         try:
-            var slash = self.path.rfind("/")
+            var slash = self.path.rfind("/").or_else(-1)
             if slash > 0:
                 makedirs(String(self.path[byte = :slash]), exist_ok=True)
             var tmp = self.path + ".tmp"

@@ -60,7 +60,7 @@ struct GpuScratch(Copyable, ImplicitlyCopyable, Movable):
     def __init__(out self):
         self._p = ArcPointer(_Buffers())
 
-    def int64s(self, ctx: DeviceContext, slot: Int, n: Int) raises -> DeviceBuffer[DType.int64]:
+    def int64s(self, ctx: DeviceContext[], slot: Int, n: Int) raises -> DeviceBuffer[DType.int64]:
         """At least n int64s of buffer `slot` (made, or remade larger, only when it's too small): the first n."""
         var want = max(n, 1)
         if self._p[].caps[slot] < want:
@@ -69,12 +69,12 @@ struct GpuScratch(Copyable, ImplicitlyCopyable, Movable):
             self._p[].caps[slot] = cap
         return self._p[].bufs[slot].value().create_sub_buffer[DType.int64](0, want)
 
-    def reserve_rows(self, ctx: DeviceContext, n: Int) raises:
+    def reserve_rows(self, ctx: DeviceContext[], n: Int) raises:
         """Room for n found rows now (device_rows' buffer), so no query grows it later; the SM count is asked too."""
         _ = self.int64s(ctx, SLOT_ROWS, n)
         _ = self.blocks(ctx, 1)
 
-    def blocks(self, ctx: DeviceContext, rows: Int, block: Int = 256) raises -> Int:
+    def blocks(self, ctx: DeviceContext[], rows: Int, block: Int = 256) raises -> Int:
         """A grid for a grid-stride loop over `rows`: enough blocks to fill every SM, no more than the rows need."""
         if self._p[].sms == 0:
             self._p[].sms = max(Int(ctx.get_attribute(DeviceAttribute.MULTIPROCESSOR_COUNT)), 1)
@@ -90,8 +90,8 @@ struct ColumnRange(Copyable, ImplicitlyCopyable, Movable):
 
 
 def _select_kernel(
-    spec: UnsafePointer[Int64, MutAnyOrigin], nranges: Int32, start: Int64, end: Int64,
-    dst: UnsafePointer[Int64, MutAnyOrigin], cap: Int64, counter: UnsafePointer[Int64, MutAnyOrigin],
+    spec: Pointer[Int64, MutAnyOrigin], nranges: Int32, start: Int64, end: Int64,
+    dst: Pointer[Int64, MutAnyOrigin], cap: Int64, counter: Pointer[Int64, MutAnyOrigin],
 ):
     """spec: per range (data address, validity address or 0, lo, hi). Matching row numbers in [start, end) go to dst
     (unordered)."""
@@ -100,14 +100,14 @@ def _select_kernel(
     while i < Int(end):
         var keep = True
         for f in range(Int(nranges)):
-            var data = UnsafePointer[Int64, MutAnyOrigin](unsafe_from_address=Int(spec[unsafe_offset=4 * f]))
+            var data = Pointer[Int64, MutAnyOrigin](unsafe_from_address=Int(spec[unsafe_offset=4 * f]))
             var v = data[unsafe_offset=i]
             if v < spec[unsafe_offset=4 * f + 2] or v > spec[unsafe_offset=4 * f + 3]:
                 keep = False
                 break
             var va = Int(spec[unsafe_offset=4 * f + 1])
             if va != 0:
-                var bits = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=va)
+                var bits = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=va)
                 if (bits[unsafe_offset=i >> 3] >> UInt8(i & 7)) & 1 == 0:
                     keep = False
                     break
@@ -119,7 +119,7 @@ def _select_kernel(
 
 
 def device_rows(
-    ctx: DeviceContext, dt: DeviceTable, ranges: List[ColumnRange], cap: Int, ordered: Bool = True,
+    ctx: DeviceContext[], dt: DeviceTable, ranges: List[ColumnRange], cap: Int, ordered: Bool = True,
     rows: RowSlice = RowSlice.everything(), scratch: GpuScratch = GpuScratch(),
 ) raises -> List[Int]:
     """The row numbers (ascending; in no order with ordered=False) whose columns lie inside every range, found on the GPU,
@@ -170,7 +170,7 @@ def device_rows(
 
 
 def first_rows(
-    ctx: DeviceContext, table: SharedTable, dt: DeviceTable, ranges: List[ColumnRange], key: Int, key_lo: Int, counts: List[Int], k: Int,
+    ctx: DeviceContext[], table: SharedTable, dt: DeviceTable, ranges: List[ColumnRange], key: Int, key_lo: Int, counts: List[Int], k: Int,
     tie: Int, descending: Bool = True, rows: RowSlice = RowSlice.everything(), sorted: Optional[SortedKey] = None,
     scratch: GpuScratch = GpuScratch(),
 ) raises -> List[Int]:
@@ -211,8 +211,7 @@ def first_rows(
     var ties = table.values(tie)
     var best = List[Int]()
 
-    @parameter
-    def before(a: Int, b: Int) -> Bool:
+    def before(a: Int, b: Int) {imm} -> Bool:
         """Row a comes before row b: by key (descending or ascending), then tie ascending, then row number."""
         if keys[a] != keys[b]:
             return keys[a] > keys[b] if descending else keys[a] < keys[b]

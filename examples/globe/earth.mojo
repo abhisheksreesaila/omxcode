@@ -37,8 +37,7 @@ def land_rings() -> List[List[Float32]]:
     var raw = base64_decode(LAND)
     var at = 0
 
-    @parameter
-    def word() -> Int:
+    def word() {mut at, imm} -> Int:
         var v = Int(raw[at]) | (Int(raw[at + 1]) << 8)
         at += 2
         return v - 65536 if v >= 32768 else v
@@ -232,8 +231,7 @@ def flights(mut data: List[UInt32], routes: Int, per_route: Int) -> Flights:
         total += sqrt(cities[i][2])
         cum[i] = total
 
-    @parameter
-    def pick(u: Float64) -> Int:
+    def pick(u: Float64) {imm} -> Int:
         var lo = 0
         var hi = n - 1
         var target = u * total
@@ -305,7 +303,7 @@ def byte(w: UInt32, n: Int) -> Float32:
     return Float32(Int((w >> UInt32(8 * n)) & 0xFF)) * Float32(1.0 / 255.0)
 
 
-def texel(data: UnsafePointer[UInt32, MutAnyOrigin], u: Float32, v: Float32) -> SIMD[DType.float32, 4]:
+def texel(data: Pointer[UInt32, MutAnyOrigin], u: Float32, v: Float32) -> SIMD[DType.float32, 4]:
     """The earth texture at (u, v) in texels, bilinear, wrapping east-west: its four bytes as 0–1."""
     var x = u - Float32(0.5)
     var y = min(max(v - Float32(0.5), Float32(0)), Float32(TH - 1))
@@ -328,7 +326,7 @@ def texel(data: UnsafePointer[UInt32, MutAnyOrigin], u: Float32, v: Float32) -> 
     return out
 
 
-def cube_at(data: UnsafePointer[UInt32, MutAnyOrigin], slot: Int, u: Float32, v: Float32) -> Float32:
+def cube_at(data: Pointer[UInt32, MutAnyOrigin], slot: Int, u: Float32, v: Float32) -> Float32:
     """One hour's flight counts at (u, v) in cells, bilinear."""
     var x = u - Float32(0.5)
     var y = min(max(v - Float32(0.5), Float32(0)), Float32(CH - 1))
@@ -345,7 +343,7 @@ def cube_at(data: UnsafePointer[UInt32, MutAnyOrigin], slot: Int, u: Float32, v:
     return top * (Float32(1) - fy) + bottom * fy
 
 
-def flights_at(data: UnsafePointer[UInt32, MutAnyOrigin], hour: Float32, u: Float32, v: Float32) -> Float32:
+def flights_at(data: Pointer[UInt32, MutAnyOrigin], hour: Float32, u: Float32, v: Float32) -> Float32:
     """Reports at (u, v) cells at a UTC hour, between the two nearest hourly slices (each slice's centre is h + 0.5)."""
     var h = hour - Float32(0.5)
     var s0 = Int(floor(h))
@@ -397,7 +395,7 @@ def hash32(v: UInt32) -> UInt32:
     return x
 
 
-def globe(x: Int, y: Int, w: Int, h: Int, k: Knobs8, data: UnsafePointer[UInt32, MutAnyOrigin]) -> UInt32:
+def globe(x: Int, y: Int, w: Int, h: Int, k: Knobs8, data: Pointer[UInt32, MutAnyOrigin]) -> UInt32:
     var radius = k[2]
     var u = (Float32(x) + Float32(0.5) - Float32(w) * Float32(0.5)) / radius
     var v = (Float32(h) * Float32(0.5) - Float32(y) - Float32(0.5)) / radius

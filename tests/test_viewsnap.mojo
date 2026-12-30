@@ -31,7 +31,7 @@ def board() -> ObjectLayer:
     try:
         var f = open("build/g79/race/note-stress.json", "r")
         var t = f.read()
-        f.close()
+        f^.close()
         var l = import_json_canvas(t)
         l.set_connector_gap(6)
         return l^
@@ -297,10 +297,10 @@ def files() raises:
     try:
         var f = open(dir + "/a.snap", "r")
         b = f.read_bytes()
-        f.close()
+        f^.close()
         var g = open(dir + "/torn.snap", "w")
         g.write_bytes(Span(b)[: len(b) - 9])
-        g.close()
+        g^.close()
     except:
         pass
     assert_true(not snap_read(dir + "/torn.snap").ok, "torn file refused")

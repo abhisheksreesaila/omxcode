@@ -50,12 +50,12 @@ def basics() raises:
     assert_true(not merge_keyed(base, doc([node("a", "A"), node("c", "C")]), doc([node("a", "A"), node("b", "B9"), node("c", "C")]), ["nodes"]).ok, "deleted here, changed there")
     # a top-level member: theirs taken when mine left it; both changed: not merged
     m = merge_keyed(base, doc([node("a", "A"), node("b", "B"), node("c", "C")]), doc([node("a", "A"), node("b", "B"), node("c", "C")], '{"columns":2}'), ["nodes", "edges"])
-    assert_true(m.ok and m.text.find('"columns":2') >= 0, m.text)
+    assert_true(m.ok and m.text.find('"columns":2').or_else(-1) >= 0, m.text)
     assert_true(not merge_keyed(base, doc([node("a", "A"), node("b", "B"), node("c", "C")], '{"columns":3}'), doc([node("a", "A"), node("b", "B"), node("c", "C")], '{"columns":2}'), ["nodes"]).ok)
     # whitespace and key order don't count; mine's own bytes kept where it is mine
     var spaced = '{ "nodes" : [ {"type":"text", "id":"a","text":"A"}, ' + node("b", "B") + ", " + node("c", "C") + '],"edges":[],"pn":{"page":{"columns":1}}}'
     m = merge_keyed(base, spaced, doc([node("a", "A"), node("c", "C")]), ["nodes", "edges"])
-    assert_true(m.ok and m.text.find('{"type":"text", "id":"a","text":"A"}') >= 0 and ids_texts(m.text).__len__() == 2, m.text)
+    assert_true(m.ok and m.text.find('{"type":"text", "id":"a","text":"A"}').or_else(-1) >= 0 and ids_texts(m.text).__len__() == 2, m.text)
     # nothing to merge: no names
     assert_true(not merge_keyed('{"nodes":[{"x":1}]}', '{"nodes":[{"x":1}]}', '{"nodes":[{"x":2}]}', ["nodes"]).ok)
     print("  basics: ok", flush=True)

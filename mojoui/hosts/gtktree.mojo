@@ -61,7 +61,7 @@ def _properties(obj: Int) -> String:
                 classes.append(String(c))
             sort(classes)
             text = String(",").join(classes)
-        if text.find("0x") < 0:
+        if text.find("0x").or_else(-1) < 0:
             words.append(name + "=" + text.replace("\n", "\\n"))
     external_call["g_free", NoneType](specs)
     _ = len(count)

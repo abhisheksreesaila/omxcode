@@ -125,7 +125,7 @@ def search() raises:
     typed(s, "zebra")  # a word inside a note
     paint(s)
     assert_equal(s.omni.groups[0].title, "In your words")
-    assert_true(s.omni.groups[0].rows[0].sub.find("zebra") >= 0, s.omni.groups[0].rows[0].sub)
+    assert_true(s.omni.groups[0].rows[0].sub.find("zebra").or_else(-1) >= 0, s.omni.groups[0].rows[0].sub)
     tap(s, "#omni-row-0")
     assert_true(not s.searching and s.current == page, "a click opens it")
     _ = s.key("k", 2)
@@ -672,7 +672,7 @@ def icons() raises:
         _ = s.wheel(700, 500, 0, 4)
         paint(s)
         var t = at(s, ".page-tool:Write")
-        var i = s.boxes.find("[Change icon]")
+        var i = s.boxes.find("[Change icon]").or_else(-1)
         if i >= 0 and t[0] >= s.boxes.r[i * 4] and t[0] < s.boxes.r[i * 4] + s.boxes.r[i * 4 + 2] and t[1] >= s.boxes.r[i * 4 + 1] and t[1] < s.boxes.r[i * 4 + 1] + s.boxes.r[i * 4 + 3]:
             covered += 1
             tap(s, ".page-tool:Write")
@@ -704,7 +704,7 @@ def menus_and_exports() raises:
     assert_true(not s.new_menu, "Escape")
     s.export_markdown()
     var said = s.toast
-    var root = String(said[byte=said.find("build/"):said.byte_length()])
+    var root = String(said[byte=said.find("build/").or_else(-1):said.byte_length()])
     var found = 0
     for f in listdir(root + "/Inbox"):
         var t: String
@@ -716,10 +716,10 @@ def menus_and_exports() raises:
             found += 10
     assert_equal(found, 11)
     s.export_database()  # (goal 79's Backup, a SQLite copy: kept as export_database, D-8611)
-    var path = String(s.toast[byte=s.toast.find("build/"):s.toast.byte_length()])
+    var path = String(s.toast[byte=s.toast.find("build/").or_else(-1):s.toast.byte_length()])
     assert_equal(Database(path).count("SELECT COUNT(*) FROM notes"), count("SELECT COUNT(*) FROM notes"))
     s.export_backup()  # (goal 82 M3: the card's Backup is Personal Note's own JSON backup, every note in it)
-    var jpath = String(s.toast[byte=s.toast.find("build/"):s.toast.byte_length()])
+    var jpath = String(s.toast[byte=s.toast.find("build/").or_else(-1):s.toast.byte_length()])
     var jtext: String
     with open(jpath, "r") as h:
         jtext = h.read()

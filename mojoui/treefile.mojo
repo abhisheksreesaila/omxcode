@@ -287,7 +287,7 @@ def _lightgbm(text: String, path: String) raises -> Forest:
         i += 1
         while i < len(lines) and String(lines[i].strip()) != "":
             var kv = String(lines[i].strip())
-            var eq = kv.find("=")
+            var eq = kv.find("=").or_else(-1)
             if eq > 0:
                 fields[String(kv[byte=:eq])] = String(kv[byte = eq + 1 :])
             i += 1

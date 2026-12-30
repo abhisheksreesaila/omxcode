@@ -16,7 +16,7 @@ from mojoui import libc
 def read_all(path: String) raises -> List[UInt8]:
     var f = open(path, "r")
     var b = f.read_bytes()
-    f.close()
+    f^.close()
     return b^
 
 
@@ -64,7 +64,7 @@ def web() raises:
     camera_fail(101)
     assert_true(not refused.tick(), "no frame")
     assert_equal(refused.state(), CAM_FAILED)
-    assert_true(refused.problem.find("refused") >= 0, refused.problem)
+    assert_true(refused.problem.find("refused").or_else(-1) >= 0, refused.problem)
     cam.stop()
     assert_equal(camera_wants(), 0)
     assert_equal(cam.state(), CAM_OFF)

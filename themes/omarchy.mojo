@@ -36,18 +36,18 @@ def _read_omarchy(mut keys: List[String], mut vals: List[String]):
             with open(environment("HOME", ".") + OMARCHY_COLORS, "r") as f:
                 for line in f.read().split("\n"):
                     var text = String(line.strip())
-                    var eq = text.find("=")
+                    var eq = text.find("=").or_else(-1)
                     if text.startswith("#") or eq < 0:
                         continue
                     # the value: a quoted string, or the first word (either way a trailing # comment is dropped)
                     var value = String(String(text[byte=eq + 1:]).strip())
                     if value.startswith('"') or value.startswith("'"):
                         var quote = String(value[byte=0:1])
-                        var end = value.find(quote, 1)
+                        var end = value.find(quote, 1).or_else(-1)
                         var inner = String(value[byte=1:end]) if end > 0 else String(value[byte=1:])
                         value = inner
                     else:
-                        var space = value.find(" ")
+                        var space = value.find(" ").or_else(-1)
                         if space > 0:
                             var word = String(value[byte=0:space])
                             value = word

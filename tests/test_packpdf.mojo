@@ -33,7 +33,7 @@ def main() raises:
     for page in doc:
         text += String(py=page.get_text())
         images += Int(py=Python.import_module("builtins").len(page.get_images()))
-    assert_true(text.find("Shipment 2417") >= 0, "title as text")
+    assert_true(text.find("Shipment 2417").or_else(-1) >= 0, "title as text")
     assert_equal(images, 2)
     print("pdf: ok")
     var bad = Pack("x")
@@ -42,7 +42,7 @@ def main() raises:
     try:
         write_pack_pdf(bad, getenv("G41_OUT", "build/g41") + "/test_pack_bad.pdf")
     except e:
-        raised = String(e).find("failed") >= 0
+        raised = String(e).find("failed").or_else(-1) >= 0
     assert_true(raised, "a pack that can't be made raises, saying why")
     var osp = Python.import_module("os.path")
     var bad_out = getenv("G41_OUT", "build/g41") + "/test_pack_bad.pdf"
@@ -51,6 +51,6 @@ def main() raises:
     try:
         write_pack_pdf(p, "/nonexistent-dir/pack.pdf")  # (its spec can't even be written)
     except e:
-        unwritable = String(e).find("couldn't write /nonexistent-dir/pack.pdf.json") >= 0
+        unwritable = String(e).find("couldn't write /nonexistent-dir/pack.pdf.json").or_else(-1) >= 0
     assert_true(unwritable, "an unwritable place says so")
     print("packpdf: ok")

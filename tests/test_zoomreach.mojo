@@ -26,7 +26,7 @@ def board() -> ObjectLayer:
     try:
         var f = open("build/g79/race/note-stress.json", "r")
         var t = f.read()
-        f.close()
+        f^.close()
         var l = import_json_canvas(t)
         l.set_connector_gap(6)
         return l^

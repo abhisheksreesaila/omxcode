@@ -72,7 +72,7 @@ def main() raises:
         assert_true(why != "", "Linux says why")
         var c = BrainCall.start(s, "x", "ping")
         assert_equal(c.state, ASK_FAILED, "fails at once")
-        assert_true(c.error.find("macOS") >= 0, "with the reason: " + c.error)
+        assert_true(c.error.find("macOS").or_else(-1) >= 0, "with the reason: " + c.error)
         print("applebrain linux: refused at once:", c.error)
         print("applebrain: ok")
         return

@@ -34,12 +34,12 @@ def main() raises:
     var bx = Boxes()
     m.selected = root
     m.draw(sc, bx, 0, 0, 1424, 822, 1.0, sk, "The book")
-    check(bx.find("map.anchor:The book") < 0, "no controls for the central topic")
+    check(bx.find("map.anchor:The book").or_else(-1) < 0, "no controls for the central topic")
     m.selected = c
     var bx2 = Boxes()
     m.draw(sc, bx2, 0, 0, 1424, 822, 1.0, sk, "The book")
-    var a1 = bx2.find("map.anchor:Characters")
-    var a2 = bx2.find("map.anchor:Characters@2")
+    var a1 = bx2.find("map.anchor:Characters").or_else(-1)
+    var a2 = bx2.find("map.anchor:Characters@2").or_else(-1)
     check(a1 >= 0 and a2 >= 0, "two anchors on the selected branch")
     var u = 1.0 / 3.0
     var v = 1 - u

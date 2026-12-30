@@ -262,9 +262,9 @@ def new_row(mut db: Database, s: RowNew) -> NewResult:
         return NewResult(0, String(e))
 
 
-def drop_row(mut db: Database, table: String, key: String, id: Int, before: List[Followup], guard: String = "") -> String:
+def drop_row(mut db: Database, table: String, key: String, id: Int, before: List[Followup], only_if: String = "") -> String:
     """Deletes a row after the statements that go with it (its index, its change log: they run first, while it is there),
-    all or nothing. "" or why not; a row already gone is "gone". `guard`: more of the DELETE's WHERE, from code, never from
+    all or nothing. "" or why not; a row already gone is "gone". `only_if`: more of the DELETE's WHERE, from code, never from
     input (" AND revision = 4"): a row that no longer fits it is "gone" too, and nothing is written."""
     try:
         db.begin()
@@ -276,7 +276,7 @@ def drop_row(mut db: Database, table: String, key: String, id: Int, before: List
             for i in range(len(f.args)):
                 _bind(q, i + 1, f.args[i])
             _ = q.step()
-        var st = db.prepare("DELETE FROM " + table + " WHERE " + key + " = ?" + guard)
+        var st = db.prepare("DELETE FROM " + table + " WHERE " + key + " = ?" + only_if)
         st.bind(1, id)
         _ = st.step()
         if db.changes() == 0:
@@ -468,7 +468,7 @@ comptime SUM_MARK = ',"sum":'
 
 def unsaved_whole(text: String) -> Bool:
     """Whether a held save's file is all there: its sum, last in it, is of what stands before."""
-    var at = text.rfind(SUM_MARK)
+    var at = text.rfind(SUM_MARK).or_else(-1)
     if at < 0:
         return False
     var n = bytes_sum(Int(text.unsafe_ptr()), at)
@@ -892,7 +892,7 @@ struct SaveOutbox(Movable):
     def gone(self, owner: String, mut lock: FileLock, space: String) -> Bool:
         """Whether `owner` is no more (its lock is then ours, in `lock`)."""
         if owner.startswith("n"):
-            var dash = owner.find("-")
+            var dash = owner.find("-").or_else(-1)
             try:
                 var pid = Int(String(owner[byte = 1 : max(dash, 1)]))
                 return pid != getpid() and kill(pid, 0) != 0
@@ -963,7 +963,7 @@ struct SaveOutbox(Movable):
                 var t: String
                 with open(self.dir + "/" + name, "r") as f:
                     t = f.read()
-                if not unsaved_whole(t) and (n != name or t.find(SUM_MARK) >= 0):  # (a settled one of before sums has none)
+                if not unsaved_whole(t) and (n != name or t.find(SUM_MARK).or_else(-1) >= 0):  # (a settled one of before sums has none)
                     print("SaveOutbox: " + name + " is torn (the power went while it was written): left alone", flush=True)
                     continue
                 var j = Json.parse(t)
@@ -1071,15 +1071,15 @@ struct SettleJob(JobBody):
 def _owner_of(name: String) -> String:
     """A held file's owner, from its name ("" for one from before owners): unsaved-<space>-<id>-<number>.<owner>.json"""
     var stem = String(name[byte = 0 : name.byte_length() - 5])
-    var dot = stem.rfind(".")
+    var dot = stem.rfind(".").or_else(-1)
     return String(stem[byte = dot + 1 :]) if dot >= 0 else String("")
 
 
 def _seq_of(name: String) -> Int:
     """Its number (0 when it has none)."""
-    var dot = name.find(".")
+    var dot = name.find(".").or_else(-1)
     var stem = String(name[byte = 0 : dot if dot >= 0 else name.byte_length()])
-    var dash = stem.rfind("-")
+    var dash = stem.rfind("-").or_else(-1)
     try:
         return Int(String(stem[byte = dash + 1 :])) if stem.count("-") >= 3 else 0
     except:

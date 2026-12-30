@@ -85,7 +85,8 @@ def fixed(x: Float64, places: Int) -> String:
     var v = Int(abs(x) * Float64(scale) + 0.5)
     var frac = String(v % scale)
     while frac.byte_length() < places:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if x < 0 and v > 0 else "") + String(v // scale) + ("." + frac if places > 0 else "")
 
 

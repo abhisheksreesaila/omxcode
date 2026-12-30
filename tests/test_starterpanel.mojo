@@ -270,7 +270,7 @@ def main() raises:
         figures += 1 if found.nodes[i].name == "tour-figure" else 0
     assert_equal(figures, 2)
     assert_equal(bars, 1)
-    assert_true(panel.step_sql(starter).find("missed_grasp") >= 0 and panel.step_sql(starter).find("gripper > 0.9") >= 0)
+    assert_true(panel.step_sql(starter).find("missed_grasp").or_else(-1) >= 0 and panel.step_sql(starter).find("gripper > 0.9").or_else(-1) >= 0)
     assert_equal(tag_index(found, "tour-sql"), -1)
     assert_equal(panel.update(Event(7800 + SP_SQL_TOGGLE, "", 0), starter), SP_ACT_SQL)
     assert_true(tag_index(panel.stop_view(starter, none, none), "tour-sql") >= 0)

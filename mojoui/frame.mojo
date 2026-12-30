@@ -380,18 +380,18 @@ struct Compiler:
                 raise Error("missing )")
             self.pos += 1
             return s
-        var o = ord(c)
+        var o = Int(c.as_bytes()[0])
         if (ord("0") <= o <= ord("9")) or c == ".":
             var start = self.pos
             while self.pos < self.text.byte_length():
                 var ch = String(self.text[byte=self.pos:self.pos + 1])
-                var oc = ord(ch)
+                var oc = Int(ch.as_bytes()[0])
                 if (ord("0") <= oc <= ord("9")) or ch == ".":
                     self.pos += 1
                 else:
                     break
             var num = String(self.text[byte=start:self.pos])
-            var dot = num.find(".")
+            var dot = num.find(".").or_else(-1)
             var scale = 0 if dot < 0 else num.byte_length() - dot - 1
             self.emit(OP_CONST, parse_decimal(num, scale))
             return scale
@@ -399,7 +399,7 @@ struct Compiler:
             var start = self.pos
             while self.pos < self.text.byte_length():
                 var ch = String(self.text[byte=self.pos:self.pos + 1])
-                var oc = ord(ch)
+                var oc = Int(ch.as_bytes()[0])
                 if oc == ord("_") or (ord("a") <= oc <= ord("z")) or (ord("A") <= oc <= ord("Z")) or (ord("0") <= oc <= ord("9")):
                     self.pos += 1
                 else:
@@ -820,7 +820,7 @@ struct Frame(Movable, GridSource):
 
     def formula(mut self, text: String) raises -> Int:
         """Adds (or replaces) a formula column from "name = expression"; returns its column index."""
-        var eq = text.find("=")
+        var eq = text.find("=").or_else(-1)
         if eq < 0:
             raise Error("a formula looks like: margin = cents - cost")
         var name = String(text[byte=:eq]).strip()

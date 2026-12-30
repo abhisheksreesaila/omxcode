@@ -104,7 +104,7 @@ struct DmabufExport(Movable):
         var exts = c_text(fcall[Int](self.fp[E_QUERY_STRING], dpy, c_int(EGL_EXTENSIONS)))
         var need: List[String] = ["EGL_KHR_image_base", "EGL_KHR_gl_texture_2D_image", "EGL_MESA_image_dma_buf_export", "EGL_ANDROID_native_fence_sync"]
         for n in need:
-            if exts.find(n) < 0:
+            if exts.find(n).or_else(-1) < 0:
                 self.why = "the EGL display lacks " + n
                 return False
         var names: List[String] = ["eglCreateImageKHR", "eglDestroyImageKHR", "eglExportDMABUFImageQueryMESA", "eglExportDMABUFImageMESA",
@@ -162,7 +162,7 @@ struct DmabufExport(Movable):
         _ = fcall[c_uint](self.fp[E_DESTROY_IMAGE], self.dpy, image)
         var fd = _i32(self.out[3])
         if not ok or fd < 0:
-            if self.why.find("planes") < 0:
+            if self.why.find("planes").or_else(-1) < 0:
                 self.why = "eglExportDMABUFImageMESA failed"
             return False
         self.fd[slot] = fd

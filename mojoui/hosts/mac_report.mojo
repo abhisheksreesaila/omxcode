@@ -81,7 +81,8 @@ struct MacReport(Movable):
         self.count += 1
         var n = String(self.count)
         while n.byte_length() < 3:
-            n = "0" + n
+            var n_new = "0" + n
+            n = n_new^
         var cause = String("")
         for ch in self.cause.codepoint_slices():  # a file name: letters, digits and dashes
             var c = String(ch)

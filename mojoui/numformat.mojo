@@ -82,7 +82,8 @@ def fixed(v: Int64, scale: Int, decimals: Int, thousands: Bool) -> String:
     if d > 0:
         var frac = String(scaled % p)
         while frac.byte_length() < d:
-            frac = "0" + frac
+            var frac_new = "0" + frac
+            frac = frac_new^
         text += "." + frac
     return text
 
@@ -186,7 +187,7 @@ def parse_decimal(text: String, scale: Int) raises -> Int64:
         var div = pow10(4)
         var v = (scaled + div // 2) // div
         return -v if neg else v
-    var dot = t.find(".")
+    var dot = t.find(".").or_else(-1)
     var whole = t if dot < 0 else String(t[byte=:dot])
     var frac = String("") if dot < 0 else String(t[byte=dot + 1:])
     for c in (whole + frac).codepoint_slices():
@@ -212,7 +213,8 @@ def decimal_text(v: Int64, scale: Int) -> String:
     var a = v if v >= 0 else -v
     var frac = String(a % p)
     while frac.byte_length() < scale:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if v < 0 else "") + String(a // p) + "." + frac
 
 
@@ -264,7 +266,8 @@ def en_number(v: Float64, digits: Int = 0) -> String:
         if f > 0:
             var t = String(f)
             while t.byte_length() < digits:
-                t = "0" + t
+                var t_new = "0" + t
+                t = t_new^
             while t.endswith("0"):
                 var shorter = String(t[byte = : t.byte_length() - 1])
                 t = shorter^

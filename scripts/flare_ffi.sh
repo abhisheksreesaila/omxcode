@@ -11,11 +11,11 @@ mkdir -p "$OUT"
 P="$CONDA_PREFIX"
 # (.so on the Mac too: Flare dlopens "libflare_<name>.so" everywhere, flare/utils/dylib.mojo; dlopen ignores the extension, goal 55)
 if [[ "$(uname)" == "Darwin" ]]; then CC=clang CXX=clang++ EXT=so NODELETE=""; else CC=gcc CXX=g++ EXT=so NODELETE="-Wl,-z,nodelete"; fi
-one() {  # name source compiler flags...
+one() {  # name source compiler flags... (Flare 0.14 builds its HTTP shims with -O3, TLS with -O2)
     local name=$1 src=$2 cc=$3; shift 3
-    local lib="$OUT/libflare_$name.$EXT"
-    if [ ! -f "$lib" ] || [ "$src" -nt "$lib" ] || [ "$0" -nt "$lib" ]; then
-        $cc -O2 -fPIC -shared -o "$lib" "$src" "$@" $NODELETE
+    local lib="$OUT/libflare_$name.$EXT" opt=-O3; [ "$name" = tls ] && opt=-O2
+    if [ ! -f "$lib" ] || [ "$src" -nt "$lib" ] || [ "$0" -nt "$lib" ] || [ -n "$(find "${src%/*}" -name '*.h' -newer "$lib")" ]; then
+        $cc $opt -fPIC -shared -o "$lib" "$src" "$@" $NODELETE
         echo "built $lib"
     fi
     cp -f "$lib" "$P/lib/"

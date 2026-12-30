@@ -107,8 +107,8 @@ def _inline_html(line: String) -> String:
     while i < n:
         var c = b[i]
         if c == 91:  # [text](url)
-            var close = line.find("](", i)
-            var end = line.find(")", close + 2) if close > i else -1
+            var close = line.find("](", i).or_else(-1)
+            var end = line.find(")", close + 2).or_else(-1) if close > i else -1
             if close > i and end > close:
                 var label = String(line[byte = i + 1 : close])
                 var url = String(line[byte = close + 2 : end])
@@ -117,13 +117,13 @@ def _inline_html(line: String) -> String:
                     i = end + 1
                     continue
         if c == 42 and i + 1 < n and b[i + 1] == 42:
-            var end = line.find("**", i + 2)
+            var end = line.find("**", i + 2).or_else(-1)
             if end > i + 2:
                 out += "<strong>" + String(line[byte = i + 2 : end]) + "</strong>"
                 i = end + 2
                 continue
         if c == 42 or c == 96:
-            var end = line.find(chr(Int(c)), i + 1)
+            var end = line.find(chr(Int(c)), i + 1).or_else(-1)
             if end > i + 1:
                 var tag = "em" if c == 42 else "code"
                 out += "<" + tag + ">" + String(line[byte = i + 1 : end]) + "</" + tag + ">"
@@ -187,9 +187,9 @@ def markdown_text(md: String) -> String:
         var res = String("")
         var i = 0
         while i < s.byte_length():
-            var close = s.find("](", i)
-            var open = s.find("[", i)
-            var end = s.find(")", close + 2) if close >= 0 else -1
+            var close = s.find("](", i).or_else(-1)
+            var open = s.find("[", i).or_else(-1)
+            var end = s.find(")", close + 2).or_else(-1) if close >= 0 else -1
             if open >= 0 and close > open and end > close:
                 res += String(s[byte = i : open]) + String(s[byte = open + 1 : close]) + " (" + String(s[byte = close + 2 : end]) + ")"
                 i = end + 1
@@ -277,8 +277,8 @@ def mailbox(name: String, addr: String) -> String:
 
 def split_sender(sender: String) -> Tuple[String, String]:
     """"Name <a@b>" → (Name, a@b); "a@b" → ("", a@b)."""
-    var lt = sender.find("<")
-    var gt = sender.find(">")
+    var lt = sender.find("<").or_else(-1)
+    var gt = sender.find(">").or_else(-1)
     if lt >= 0 and gt > lt:
         var nm = String(String(sender[byte = : lt]).strip())
         if nm.startswith('"') and nm.endswith('"') and nm.byte_length() >= 2:
@@ -327,7 +327,7 @@ def compose(sender: String, m: Mail, now: Int, token: String) raises -> String:
         raise Error("mail: SMTP_FROM isn't an address")
     if not address_ok(m.to):
         raise Error("mail: not an address: " + header_value(m.to))
-    var domain = String(from_parts[1][byte = from_parts[1].find("@") + 1 :])
+    var domain = String(from_parts[1][byte = from_parts[1].find("@").or_else(-1) + 1 :])
     var boundary = "=_omx_" + token
     var h = "From: " + mailbox(from_parts[0], from_parts[1]) + CRLF
     h += "To: " + mailbox(m.to_name, m.to) + CRLF

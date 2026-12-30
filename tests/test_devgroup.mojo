@@ -41,7 +41,7 @@ def row_values(t: SharedTable, i: Int) -> List[Int64]:
     return v^
 
 
-def check(ctx: DeviceContext, t: SharedTable, dt: DeviceTable, scratch: GpuScratch, ranges: List[ColumnRange], key: DevExpr,
+def check(ctx: DeviceContext[], t: SharedTable, dt: DeviceTable, scratch: GpuScratch, ranges: List[ColumnRange], key: DevExpr,
           groups: Int, sums: List[DevExpr], sl: RowSlice, label: String) raises:
     var got = group_rows(ctx, dt, ranges, key, groups, sums, rows=sl, scratch=scratch)
     var counts = List[Int](length=groups, fill=0)

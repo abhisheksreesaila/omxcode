@@ -452,7 +452,7 @@ def tokens(pointer: String) raises -> List[String]:
     var parts = String(pointer[byte = 1 :]).split("/")
     for p in parts:
         var t = String(p)
-        if t.find("~") >= 0:
+        if t.find("~").or_else(-1) >= 0:
             var b = t.as_bytes()
             for i in range(len(b)):
                 if b[i] == 126 and (i + 1 >= len(b) or (b[i + 1] != 48 and b[i + 1] != 49)):

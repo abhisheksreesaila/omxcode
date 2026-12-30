@@ -163,7 +163,7 @@ def hold_table(path: String, job: JobCtl = JobCtl(), wait_s: Int = 0, document: 
 
 def _hold(mut held: Held, fd: Int, job: JobCtl, wait_s: Int, document: Bool) raises:
     var most = Int(environment("OMX_TABLE_MEMORY")) // 1024
-    var name = String(held.asked[byte = held.asked.rfind("/") + 1 :])
+    var name = String(held.asked[byte = held.asked.rfind("/").or_else(-1) + 1 :])
     var too_big = " would take more than " + String(most >> 10) + " MB of memory to open, the most this server gives one table"
     if libc.file_mode("/proc/self/fd/" + String(fd)) & 0o170000 != 0o100000:
         raise Error(name + " isn't a file")
@@ -275,7 +275,7 @@ def _measure(path: String, room: Int, document: Bool, job: JobCtl, seconds: Int)
     var over = False
     var late = False
     var until = now_ns() + seconds * 1_000_000_000
-    with TemporaryDirectory(dir=Optional[String](String(path[byte = : path.rfind("/")]))) as folder:
+    with TemporaryDirectory(dir=Optional[String](String(path[byte = : path.rfind("/").or_else(-1)]))) as folder:
         var log = folder + "/said"
         var env: List[String] = ["OMX_ACCESS_KEY=", "OMX_SHARE_PROXY_SECRET=", "OMX_SHARE_ADMIN_SECRET=", "OMX_TABLE_MEMORY=", "CUDA_VISIBLE_DEVICES=",
                                  "OMX_META_MAX=" + String(META_MAX), "OMX_MEMORY_BYTES=" + String(memory_bytes())]  # (it streams what this process would)
@@ -302,10 +302,10 @@ def _measure(path: String, room: Int, document: Bool, job: JobCtl, seconds: Int)
     if late:
         return (-1, " wasn't opened: checking it took over " + String(seconds) + " seconds", False)  # (a busy machine's, not the file's: not remembered)
     if code == 1:  # (not a table, or its read asked for more than the process may have: reading it here has no such limit)
-        var why = said.find("not a table: ")
-        var stop = said.rfind("\n0 rows, 0 columns, ")
+        var why = said.find("not a table: ").or_else(-1)
+        var stop = said.rfind("\n0 rows, 0 columns, ").or_else(-1)
         if 0 <= why < stop:
-            return (-1, " can't be opened: " + String(said[byte = why + 13 : stop]).replace("`" + path + "`: ", "").replace(path, String(path[byte = path.rfind("/") + 1 :])), True)
+            return (-1, " can't be opened: " + String(said[byte = why + 13 : stop]).replace("`" + path + "`: ", "").replace(path, String(path[byte = path.rfind("/").or_else(-1) + 1 :])), True)
     if code == 121 or code == 126 or code == 127:  # (it never started: nothing is known of the file)
         print("mojoui.tableroom: the checker didn't start: " + said)
         raise Error("This server can't check files right now, so it opens none")
@@ -315,7 +315,7 @@ def _measure(path: String, room: Int, document: Bool, job: JobCtl, seconds: Int)
         return (-1, " wasn't opened: checking it took over 300 seconds of processor time", True)
     if code != 0:
         return (-1, " couldn't be read: it's damaged", True)
-    var end = said.rfind(" KB once read")
+    var end = said.rfind(" KB once read").or_else(-1)
     if end < 0:
         return (-1, " couldn't be checked before opening it", True)
     var start = end

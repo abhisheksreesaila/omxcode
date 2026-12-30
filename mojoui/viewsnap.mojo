@@ -300,7 +300,7 @@ def snap_read(path: String, head_only: Bool = False) -> ViewSnap:
     try:
         for line in head.split("\n"):
             var l = String(line)
-            var eq = l.find("=")
+            var eq = l.find("=").or_else(-1)
             if eq < 0:
                 continue
             var name = String(l[byte=:eq])
@@ -393,7 +393,7 @@ struct SnapWriter(Movable):
         var ok = private_write_parts(self.path, [(Int(out.unsafe_ptr()), len(out)), (Int(self.body.unsafe_ptr()), len(self.body))])  # (not durable: the renderer finishes it inside a frame, and a torn one is refused by its sum)
         _ = len(out)
         if ok:
-            var cut = self.path.rfind("/")
+            var cut = self.path.rfind("/").or_else(-1)
             if cut > 0:
                 _ = keep_under(String(self.path[byte=0:cut]), ".snap", SNAP_FOLDER_BYTES)
         return ok

@@ -43,6 +43,7 @@ _needs_rebuild() {
     [ ! -f "$INSTALLED" ] && return 0
     [ "$SOURCE" -nt "$TARGET" ] && return 0
     [ "$SCRIPT_DIR/scratch_cache.h" -nt "$TARGET" ] && return 0
+    [ "$SCRIPT_DIR/fast_gzip.h" -nt "$TARGET" ] && return 0
     [ "$CONDA_PREFIX/lib/libz.so" -nt "$TARGET" ] 2>/dev/null && return 0
     [ "$CONDA_PREFIX/lib/libz.dylib" -nt "$TARGET" ] 2>/dev/null && return 0
     [ "$TARGET" -nt "$INSTALLED" ] 2>/dev/null && return 0
@@ -81,7 +82,7 @@ mkdir -p "$BUILD_DIR"
 
 echo "Building libflare_zlib.so..."
 
-if $CC -O2 -fPIC -shared \
+if $CC -O3 -fPIC -shared \
     -o "$TARGET" \
     "$SOURCE" \
     -I"$CONDA_PREFIX/include" \
@@ -124,7 +125,7 @@ if [ -f "$CONDA_PREFIX/lib/libbrotlienc.so" ] \
     || [ -f "$CONDA_PREFIX/lib/libbrotlienc.dylib" ]; then
     if _brotli_needs_rebuild; then
         echo "Building libflare_brotli.so..."
-        if $CC -O2 -fPIC -shared \
+        if $CC -O3 -fPIC -shared \
             -o "$BROTLI_TARGET" \
             "$BROTLI_SOURCE" \
             -L"$CONDA_PREFIX/lib" \
@@ -159,7 +160,7 @@ _fs_needs_rebuild() {
 
 if _fs_needs_rebuild; then
     echo "Building libflare_fs.so..."
-    if $CC -O2 -fPIC -shared \
+    if $CC -O3 -fPIC -shared \
         -o "$FS_TARGET" \
         "$FS_SOURCE" \
         $NODELETE; then

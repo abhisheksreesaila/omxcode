@@ -42,7 +42,7 @@ def outside(folder: String, asked: String) -> String:
 
 def _name_of(path: String) -> String:
     var p = String(path.rstrip("/"))
-    return String(p[byte = p.rfind("/") + 1 :])
+    return String(p[byte = p.rfind("/").or_else(-1) + 1 :])
 
 
 def resolve_inside(root: String, sub: String) raises -> String:
@@ -356,14 +356,14 @@ struct NotesIndex(Movable):
             meta += "]}"
             var out = open(self.key() + ".json", "w")
             out.write(meta)
-            out.close()
+            out^.close()
             var raw = open(self.key() + ".f32", "w")
             var bytes = List[UInt8](length=len(floats) * 4, fill=0)
-            var src = floats.unsafe_ptr().bitcast[UInt8]()
+            var src = floats.unsafe_ptr().unsafe_bitcast[UInt8]()
             for k in range(len(bytes)):
                 bytes[k] = src[k]
             raw.write_bytes(Span(bytes))
-            raw.close()
+            raw^.close()
         except:
             pass  # (an index that can't be kept is made again next time)
 
@@ -390,7 +390,7 @@ struct NotesIndex(Movable):
                 for p in range(j.size(cs)):
                     ps.append(j.text(j.at(cs, p)))
                 var vs = List[Float32](length=len(ps) * 384, fill=0)
-                var dst = vs.unsafe_ptr().bitcast[UInt8]()
+                var dst = vs.unsafe_ptr().unsafe_bitcast[UInt8]()
                 for k in range(len(vs) * 4):
                     dst[k] = raw[at * 4 + k]
                 at += len(vs)

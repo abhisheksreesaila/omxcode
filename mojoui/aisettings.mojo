@@ -46,20 +46,20 @@ def _loopback(host: String) -> Bool:
 
 def _host_of(url: String) -> String:
     """The host of an http(s) address ("" when it has none)."""
-    var at = url.find("://")
+    var at = url.find("://").or_else(-1)
     if at < 0:
         return ""
     var rest = String(url[byte = at + 3 :])
     var end = rest.byte_length()
     for stop in ["/", "?", "#"]:
-        var k = rest.find(stop)
+        var k = rest.find(stop).or_else(-1)
         if k >= 0 and k < end:
             end = k
     var hostport = String(rest[byte = 0:end])
     if hostport.startswith("["):
-        var close = hostport.find("]")
+        var close = hostport.find("]").or_else(-1)
         return String(hostport[byte = 0 : close + 1]) if close > 0 else hostport
-    var colon = hostport.rfind(":")
+    var colon = hostport.rfind(":").or_else(-1)
     return String(hostport[byte = 0:colon]) if colon >= 0 else hostport
 
 
@@ -76,9 +76,9 @@ def check_url(value_in: String, label: String) raises -> String:
         var http = value.startswith("http://")
         if not (https or (http and _loopback(host))) or host == "":
             raise Error("The " + label + " must start with https:// (plain http is only allowed for this computer).")
-        var rest = String(value[byte = value.find("://") + 3 :])
-        var hostpart = String(rest[byte = 0 : rest.find("/")]) if rest.find("/") >= 0 else rest
-        if hostpart.find("@") >= 0 or value.find("?") >= 0 or value.find("#") >= 0:
+        var rest = String(value[byte = value.find("://").or_else(-1) + 3 :])
+        var hostpart = String(rest[byte = 0 : rest.find("/").or_else(-1)]) if rest.find("/").or_else(-1) >= 0 else rest
+        if hostpart.find("@").or_else(-1) >= 0 or value.find("?").or_else(-1) >= 0 or value.find("#").or_else(-1) >= 0:
             raise Error("The " + label + " must be just an address, without a login, query or #.")
     return value^
 
@@ -94,7 +94,7 @@ def _name_ok(value: String, slash: Bool) -> Bool:
 
 def check_name(value_in: String, label: String, slash: Bool) raises -> String:
     var value = String(value_in.strip())
-    if value.byte_length() > MAX_NAME or (value != "" and (not _name_ok(value, slash) or value.find("..") >= 0 or value.startswith("/"))):
+    if value.byte_length() > MAX_NAME or (value != "" and (not _name_ok(value, slash) or value.find("..").or_else(-1) >= 0 or value.startswith("/"))):
         raise Error("The " + label + " has characters it cannot have, or is too long.")
     return value^
 
@@ -355,7 +355,7 @@ struct BrainCall(Movable):
                 c.error = "Claude Code is not installed here. Install it and sign in, or pick another brain in Settings."
                 return c^
             c.kind = "claude-code"
-            var dir = exe[byte = 0 : exe.rfind("/")]
+            var dir = exe[byte = 0 : exe.rfind("/").or_else(-1)]
             try:
                 c._proc.append(Process.start_fed(
                     [exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
@@ -437,7 +437,7 @@ struct BrainCall(Movable):
             self.state = ASK_FAILED
             return self.state
         # http: the body, then a line with the status code (write-out)
-        var nl = out.rfind("\n")
+        var nl = out.rfind("\n").or_else(-1)
         var status = String(out[byte = nl + 1 :]) if nl >= 0 else String("")
         var body = String(out[byte = 0:nl]) if nl >= 0 else out
         if code != 0 or not status.startswith("2"):
@@ -474,6 +474,6 @@ struct BrainCall(Movable):
 def external_rmdir(path: String) -> Int:
     from std.ffi import external_call, c_int
     var p = path
-    var rc = Int(external_call["rmdir", c_int](p.as_c_string_span().unsafe_ptr()))
+    var rc = Int(external_call["rmdir", c_int](p.as_c_string_span().ptr()))
     _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
     return rc

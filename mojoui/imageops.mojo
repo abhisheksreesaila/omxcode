@@ -48,7 +48,7 @@ def _compose_px(d: UInt32, cov: UInt32, c1: UInt32, c2: UInt32) -> UInt32:
     return _over(_over(d, c2, Int((cov >> 8) & 0xFF)), c1, Int(cov & 0xFF))
 
 
-def _blur_px(src: UnsafePointer[UInt32, MutAnyOrigin], w: Int, h: Int, x: Int, y: Int, r: Int, horiz: Bool) -> UInt32:
+def _blur_px(src: Pointer[UInt32, MutAnyOrigin], w: Int, h: Int, x: Int, y: Int, r: Int, horiz: Bool) -> UInt32:
     """The mean of the 2r+1 pixels along a row (or column), with the edge pixel repeated beyond the rectangle."""
     var sr = 0
     var sg = 0
@@ -67,7 +67,7 @@ def _blur_px(src: UnsafePointer[UInt32, MutAnyOrigin], w: Int, h: Int, x: Int, y
     return UInt32((sr + h2) // n) | (UInt32((sg + h2) // n) << 8) | (UInt32((sb + h2) // n) << 16) | (UInt32((sa + h2) // n) << 24)
 
 
-def _scale_px(src: UnsafePointer[UInt32, MutAnyOrigin], sw: Int, sh: Int, ow: Int, oh: Int, x: Int, y: Int, bilinear: Bool) -> UInt32:
+def _scale_px(src: Pointer[UInt32, MutAnyOrigin], sw: Int, sh: Int, ow: Int, oh: Int, x: Int, y: Int, bilinear: Bool) -> UInt32:
     """Output pixel (x, y) of a sw×sh picture scaled to ow×oh, sampled at pixel centres."""
     if not bilinear:
         var sx = min(sw - 1, ((2 * x + 1) * sw) // (2 * ow))
@@ -121,21 +121,21 @@ def _mix(a: UInt32, b: UInt32, wt: Int) -> UInt32:
     return out
 
 
-def _raw(p: Pointer[UInt32, _]) -> UnsafePointer[UInt32, MutAnyOrigin]:
-    return UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(p))
+def _raw(p: Pointer[UInt32, _]) -> Pointer[UInt32, MutAnyOrigin]:
+    return Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(p))
 
 
 # ---------- GPU kernels: one thread per output pixel ----------
 
 
-def _blur_kernel(src: UnsafePointer[UInt32, MutAnyOrigin], dst: UnsafePointer[UInt32, MutAnyOrigin], w: Int32, h: Int32, r: Int32, horiz: Int32):
+def _blur_kernel(src: Pointer[UInt32, MutAnyOrigin], dst: Pointer[UInt32, MutAnyOrigin], w: Int32, h: Int32, r: Int32, horiz: Int32):
     var x = Int(global_idx.x)
     var y = Int(global_idx.y)
     if x < Int(w) and y < Int(h):
         dst.unsafe_offset(y * Int(w) + x)[] = _blur_px(src, Int(w), Int(h), x, y, Int(r), horiz != 0)
 
 
-def _compose_kernel(dst: UnsafePointer[UInt32, MutAnyOrigin], cov: UnsafePointer[UInt32, MutAnyOrigin], w: Int32, h: Int32, c1: UInt32, c2: UInt32):
+def _compose_kernel(dst: Pointer[UInt32, MutAnyOrigin], cov: Pointer[UInt32, MutAnyOrigin], w: Int32, h: Int32, c1: UInt32, c2: UInt32):
     var x = Int(global_idx.x)
     var y = Int(global_idx.y)
     if x < Int(w) and y < Int(h):
@@ -143,7 +143,7 @@ def _compose_kernel(dst: UnsafePointer[UInt32, MutAnyOrigin], cov: UnsafePointer
         dst.unsafe_offset(i)[] = _compose_px(dst.unsafe_offset(i)[], cov.unsafe_offset(i)[], c1, c2)
 
 
-def _scale_kernel(src: UnsafePointer[UInt32, MutAnyOrigin], dst: UnsafePointer[UInt32, MutAnyOrigin], sw: Int32, sh: Int32, ow: Int32, oh: Int32, bilinear: Int32):
+def _scale_kernel(src: Pointer[UInt32, MutAnyOrigin], dst: Pointer[UInt32, MutAnyOrigin], sw: Int32, sh: Int32, ow: Int32, oh: Int32, bilinear: Int32):
     var x = Int(global_idx.x)
     var y = Int(global_idx.y)
     if x < Int(ow) and y < Int(oh):

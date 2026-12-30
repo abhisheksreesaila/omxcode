@@ -40,7 +40,7 @@ def args_json(a: Action, words: List[String]) raises -> String:
     """key=value words as the call's JSON object, each value as its parameter's type."""
     var out = String("")
     for w in words:
-        var eq = w.find("=")
+        var eq = w.find("=").or_else(-1)
         if eq <= 0:
             raise Error("“" + w + "” isn't key=value")
         var key = String(w[byte=0:eq])

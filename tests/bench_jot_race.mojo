@@ -38,7 +38,7 @@ def build(dir: String, path: String) raises:
     db.begin()
     for line in lines:
         var l = String(line)
-        var tab = l.find("\t")
+        var tab = l.find("\t").or_else(-1)
         if tab < 0:
             continue
         ins.bind(1, String(l[byte=:tab]))

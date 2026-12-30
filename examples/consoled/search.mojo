@@ -168,7 +168,7 @@ def search_json(q: String, home: String) raises -> String:
             var hay = (pool[i].id + " " + pool[i].repo + " " + pool[i].arch).lower()
             var all_in = True
             for t in tokens:
-                if hay.find(String(t)) < 0:
+                if hay.find(String(t)).or_else(-1) < 0:
                     all_in = False
             if not all_in:
                 continue

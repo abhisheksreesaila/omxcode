@@ -14,7 +14,7 @@ comptime B = 20_000
 
 def has(v: View, word: String) -> Bool:
     for ref n in v.nodes:
-        if (n.kind == TEXT or n.kind == BUTTON or n.kind == PARAGRAPH) and n.text.find(word) >= 0:
+        if (n.kind == TEXT or n.kind == BUTTON or n.kind == PARAGRAPH) and n.text.find(word).or_else(-1) >= 0:
             return True
     return False
 

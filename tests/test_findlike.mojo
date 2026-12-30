@@ -96,7 +96,7 @@ def main() raises:
     var det = VisionModel(OWL, DETECT)
     var video = VideoSource(media + "/warehouse.mp4")
     var warm = video.read(0)  # the first call pays CUDA's start-up (kernels, cuDNN); a loaded app has paid it already
-    _ = det.detect(UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(warm.unsafe_ptr())), video.width,
+    _ = det.detect(Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(warm.unsafe_ptr())), video.width,
                    video.height, ["a box"], 0.5)
     print("owlv2 load + warm-up:", Float64(Int(now_ns()) - t0) / 1e9, "s")
     # The tap: the tear on the first damaged pallet (PLAN "..D.H.D..", pallet 2, on the belt from t0 = 0.4 + 2 * 2 s)

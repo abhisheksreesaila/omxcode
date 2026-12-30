@@ -33,7 +33,7 @@ def _runs(words: List[Word]) -> List[Word]:
             continue
         var rest = w.text
         while True:
-            var at = rest.find(", ")
+            var at = rest.find(", ").or_else(-1)
             if at < 0 or at + 2 >= rest.byte_length():
                 break
             out.append(Word(String(rest[byte = : at + 1])))

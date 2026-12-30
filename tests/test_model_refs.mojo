@@ -62,5 +62,5 @@ def main() raises:
     for b in bad:
         check(ref_problem(b) != "", "accepted `" + b + "` as " + hub_ref(b))
     check(hub_ref("https://example.com/a/b") == "", "another host reduced to a ref")
-    check(ref_problem("https://example.com/a/b").find("Hugging Face") >= 0, "the refusal doesn't say what to send")
+    check(ref_problem("https://example.com/a/b").find("Hugging Face").or_else(-1) >= 0, "the refusal doesn't say what to send")
     print("model refs: ok (" + String(len(good)) + " URL forms, " + String(len(bad)) + " refused)")

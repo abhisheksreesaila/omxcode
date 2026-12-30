@@ -111,7 +111,7 @@ def _addressed(low: String) -> Bool:
     var b = low.as_bytes()
     var at = 0
     while True:
-        var k = low.find("claude", at)
+        var k = low.find("claude", at).or_else(-1)
         if k < 0:
             return False
         at = k + 6
@@ -220,7 +220,7 @@ def cloud_ledger() -> String:
 def ledger_add(model: String, outcome: String, bytes_out: Int, bytes_in: Int, seconds: Float64, excerpt: String) -> Bool:
     """Appends a row (mode 0600). True when it was written; False when it wasn't (no folder, no space)."""
     var path = ledger_path()
-    var slash = path.rfind("/")
+    var slash = path.rfind("/").or_else(-1)
     var row = (
         '{"at":' + String(Int(wall_seconds())) + ',"provider":"claude","model":' + json_string(model) + ',"outcome":' + json_string(outcome)
         + ',"bytes_out":' + String(bytes_out) + ',"bytes_in":' + String(bytes_in) + ',"seconds":' + String(Int(seconds + 0.5))

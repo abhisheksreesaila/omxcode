@@ -1,28 +1,8 @@
-"""Sans-I/O byte-fast-path + keep-alive helpers for the reactor.
-
-This module holds the pieces of the per-connection state machine
-that do not touch the socket: the ``STATE_*`` integer constants,
-the ``StepResult`` return shape, the monotonic-clock reader,
-the case-insensitive byte-level matchers used by the response
-serializer, and the ``Connection``-header / HTTP/1.0 close-policy
-decisions consumed by the H1 hot path.
-
-Splitting these helpers out of :mod:`flare.http._reactor.conn_handle`
-keeps that module focused on the ``ConnHandle`` state machine
-itself; the helpers here are pure functions over byte buffers and
-parsed ``HeaderMap`` instances and can be tested independently of
-``ConnHandle``.
-
-References:
-- RFC 9110 §6.6.1 (Date field), RFC 9112 §9 (persistent
-  connections + ``Connection`` header).
-- RFC 7540 §3.2 (h2c upgrade detection -- the helper here is a
-  thin wrapper around :mod:`flare.http.proto.h2c_upgrade`).
-"""
+"""Sans-I/O byte-fast-path + keep-alive helpers for the reactor."""
 
 from std.collections import List
 from std.ffi import c_int, external_call
-from std.memory import unsafe_memcpy, stack_allocation
+from std.memory import unsafe_memcpy, unsafe_memmove, stack_allocation
 from std.sys.info import CompilationTarget
 
 from flare.http.headers import HeaderMap
@@ -37,64 +17,24 @@ from flare.http.proto.h2c_upgrade import (
 )
 
 
-# ── State constants ───────────────────────────────────────────────────────────
-
 comptime STATE_READING: Int = 0
-"""Reading headers and body from the socket (non-blocking)."""
 
 comptime STATE_WRITING: Int = 1
-"""Writing the response back to the socket (non-blocking)."""
 
 comptime STATE_CLOSING: Int = 2
-"""Connection is shutting down; next event should finalize close."""
 
-
-# ── h2c upgrade detection ─────────────────────────────────────────────
+comptime STATE_PARKED: Int = 3
 
 
 @always_inline
 def _detect_h2c_upgrade_inline(headers: HeaderMap) -> Bool:
     """Thin wrapper around :func:`flare.http.proto.h2c_upgrade.detect_h2c_upgrade`.
-
-    The neutral sans-I/O detector lives in
-    :mod:`flare.http.proto.h2c_upgrade`; the canonical helper in
-    :mod:`flare.http2.server` also delegates there. This wrapper
-    keeps the local call site short (the `_inline` name signals
-    "predicate over a parsed HeaderMap" at the per-conn dispatch
-    point) and avoids pulling :mod:`flare.http2.server` into the
-    reactor's import graph.
     """
     return _proto_detect_h2c_upgrade(headers)
 
 
-# ── Step result ───────────────────────────────────────────────────────────────
-
-
 struct StepResult(Copyable, ImplicitlyCopyable):
-    """Outcome of one state-machine step.
-
-    The reactor wrapper uses these fields to update its registration for
-    the connection's fd (interest bits), decide whether the connection is
-    finished, and arm / clear the idle timer.
-
-    Fields:
-        want_read: True if the fd should be watched for readability.
-        want_write: True if the fd should be watched for writability.
-        done: True if the connection is finished; caller should unregister
-              the fd and close it.
-        idle_timeout_ms: -1 = no change; 0 = clear any pending idle timer;
-                        > 0 = arm a fresh idle timer for this many
-                        milliseconds.
-        h2c_upgrade: True when the connection has just finished writing
-                     a ``101 Switching Protocols`` response and the unified
-                     reactor must migrate this fd's conn-dict entry from
-                     ``KIND_H1`` to ``KIND_H2`` (RFC 7540 §3.2). The
-                     migration helper extracts the saved Request +
-                     decoded ``HTTP2-Settings`` payload from the h1
-                     ``ConnHandle`` and constructs an
-                     :class:`Http2ConnHandle` pre-seeded with the original
-                     request as stream id 1.
-    """
+    """Outcome of one state-machine step."""
 
     var want_read: Bool
     var want_write: Bool
@@ -112,19 +52,7 @@ struct StepResult(Copyable, ImplicitlyCopyable):
         h2c_upgrade: Bool = False,
         ws_upgrade: Bool = False,
     ):
-        """Construct a StepResult.
-
-        Args:
-            want_read: Whether the caller should keep read interest on the fd.
-            want_write: Whether the caller should add write interest.
-            done: Whether the caller should unregister and close the fd.
-            idle_timeout_ms: Idle-timer rearm instruction (-1 = unchanged,
-                0 = clear, >0 = arm for this many ms).
-            h2c_upgrade: True when the unified reactor should migrate
-                this fd from ``KIND_H1`` to ``KIND_H2`` after the 101
-                Switching Protocols response has been flushed.
-            ws_upgrade: Likewise, to ``KIND_WS`` after a WebSocket 101.
-        """
+        """Construct a StepResult."""
         self.want_read = want_read
         self.want_write = want_write
         self.done = done
@@ -133,43 +61,23 @@ struct StepResult(Copyable, ImplicitlyCopyable):
         self.ws_upgrade = ws_upgrade
 
 
-# ── Monotonic clock + small ASCII helpers ─────────────────────────────────────
-
-
+@always_inline
 def _monotonic_ms() -> Int:
-    """Return the monotonic clock in milliseconds.
-
-    Uses ``clock_gettime(CLOCK_MONOTONIC, ...)`` with the per-OS clock
-    id (1 on Linux, 6 on macOS; see ``_CLOCK_MONOTONIC``).
-    """
-    var buf = stack_allocation[16, UInt8]()
-    for i in range(16):
-        buf.unsafe_offset(i).unsafe_write(UInt8(0))
+    var ts = Array[Int64, 2](fill=Int64(0))
     _ = external_call["clock_gettime", c_int](
-        _CLOCK_MONOTONIC, buf.unsafe_bitcast[NoneType]()
+        _CLOCK_MONOTONIC, ts.unsafe_ptr().unsafe_bitcast[NoneType]()
     )
-    var sec: Int64 = 0
-    var nsec: Int64 = 0
-    for i in range(8):
-        sec |= Int64(Int(buf.unsafe_offset(i).unsafe_load())) << Int64(8 * i)
-    for i in range(8):
-        nsec |= Int64(Int(buf.unsafe_offset(8 + i).unsafe_load())) << Int64(
-            8 * i
-        )
-    return Int(sec) * 1000 + Int(nsec) // 1_000_000
+    var p = ts.unsafe_ptr()
+    return Int(p[unsafe_offset=0]) * 1000 + Int(p[unsafe_offset=1]) // 1_000_000
 
 
 @always_inline
 def _is_content_length(k: String) -> Bool:
-    """Return True if ``k`` is ``Content-Length`` (ASCII case-insensitive).
-
-    Hot path: called for every response header to decide whether
-    ``_serialize_response`` should emit or skip. Avoids the lowercase
-    allocation that ``_ascii_lower`` + string-compare would cost.
-    """
     if k.byte_length() != 14:
         return False
     var p = k.unsafe_ptr()
+    if (p[unsafe_offset=0] | 32) != 99 or (p[unsafe_offset=8] | 32) != 108:
+        return False
     var target = "content-length"
     var t = target.unsafe_ptr()
     for i in range(14):
@@ -183,45 +91,15 @@ def _is_content_length(k: String) -> Bool:
 
 @always_inline
 def _is_date(k: String) -> Bool:
-    """Return True if ``k`` is ``Date`` (ASCII case-insensitive).
-
-    Hot path: called for every response header during serialise so
-    that any caller-supplied ``Date`` is dropped in favour of the
-    canonical IMF-fixdate emitted from the per-connection
-    :class:`DateCache`. RFC 9110 §6.6.1 mandates a single ``Date``
-    field-line; the cached form is always correct, the
-    caller-supplied one might drift.
-    """
     if k.byte_length() != 4:
         return False
     var p = k.unsafe_ptr()
-    var target = "date"
-    var t = target.unsafe_ptr()
-    for i in range(4):
-        var c = p[unsafe_offset=i]
-        if c >= 65 and c <= 90:
-            c = c + 32
-        if c != t[unsafe_offset=i]:
-            return False
-    return True
+    var v = p.unsafe_load[width=4, alignment=1](0) | SIMD[DType.uint8, 4](32)
+    return v[0] == 100 and v[1] == 97 and v[2] == 116 and v[3] == 101  # "date"
 
 
 @always_inline
 def _connection_is_keepalive(s: String) -> Bool:
-    """Hot-path byte fast-check for ``Connection: keep-alive``.
-
-    Designed to short-circuit the per-request ``_ascii_lower`` +
-    string-compare in the keep-alive policy decision. Matches the
-    exact lowercase 10-byte sequence used by the overwhelming
-    majority of HTTP/1.1 clients in 10 byte loads + 10 compares
-    without any allocation.
-
-    For non-matching values (uppercase, mixed-case, ``Keep-Alive``
-    with capital K, header missing, etc.) callers fall back to
-    the slow path (``_ascii_lower(s) == "keep-alive"``).
-
-    Returns False on length mismatch or any byte mismatch.
-    """
     if s.byte_length() != 10:
         return False
     var p = s.unsafe_ptr()
@@ -241,14 +119,6 @@ def _connection_is_keepalive(s: String) -> Bool:
 
 @always_inline
 def _connection_is_close(s: String) -> Bool:
-    """Hot-path byte fast-check for ``Connection: close``.
-
-    Companion to :func:`_connection_is_keepalive`. Matches the exact
-    lowercase bytes ``close`` in 5 byte loads, and as a small
-    extension also matches the common mixed-case ``Close`` (capital
-    C only). Anything else falls through to the slow ``_ascii_lower``
-    path. Returns False on length mismatch.
-    """
     if s.byte_length() != 5:
         return False
     var p = s.unsafe_ptr()
@@ -265,7 +135,6 @@ def _connection_is_close(s: String) -> Bool:
 
 @always_inline
 def _is_connection(k: String) -> Bool:
-    """Return True if ``k`` is ``Connection`` (ASCII case-insensitive)."""
     if k.byte_length() != 10:
         return False
     var p = k.unsafe_ptr()
@@ -282,10 +151,6 @@ def _is_connection(k: String) -> Bool:
 
 def _is_transfer_encoding(k: String) -> Bool:
     """Return True if ``k`` is ``Transfer-Encoding`` (ASCII case-insensitive).
-
-    Used by the chunked-response header serializer to drop any
-    caller-supplied ``Transfer-Encoding`` in favour of the canonical
-    ``Transfer-Encoding: chunked`` it emits itself.
     """
     if k.byte_length() != 17:
         return False
@@ -301,60 +166,46 @@ def _is_transfer_encoding(k: String) -> Bool:
     return True
 
 
-# ── Read buffer compaction ────────────────────────────────────────────────────
+comptime _READ_RETAINED_BYTES = 16 * 1024
 
 
 @always_inline
 def _compact_read_buf_drop_prefix(
     mut read_buf: List[UInt8], drop_n: Int
 ) -> None:
-    """Drop the first ``drop_n`` bytes of ``read_buf``, keeping the
-    trailing bytes (typically: pipelined-next-request bytes that
-    arrived in the same recv as the just-handled request).
-
-    Hot path: called once per processed request from every reader
-    entry point AND from the static fast path. Uses a single
-    ``memcpy`` from the old buffer into a freshly-sized
-    replacement, preserving the prior allocation pattern (still
-    one List[UInt8] alloc per request) while collapsing the
-    per-byte append loop the earlier implementation used.
-
-    Pre-conditions enforced by the callers:
-    * ``drop_n > 0`` -- if no bytes to drop, callers skip this
-      helper.
-    * ``drop_n <= len(read_buf)`` -- otherwise the math below
-      under-flows.
+    """Drop the first ``drop_n`` bytes of ``read_buf``, keeping the trailing bytes (typically: pipelined-next-request bytes that
     """
+    if drop_n <= 0:
+        return
     var n = len(read_buf)
     if drop_n >= n:
-        # Either exactly consumed (drop_n == n) or over-consumed
-        # (defensive). Either way the buffer is empty after this.
-        read_buf.clear()
+        if read_buf.capacity() <= _READ_RETAINED_BYTES:
+            read_buf.clear()
+        else:
+            read_buf = List[UInt8]()
         return
     var keep = n - drop_n
-    # Non-overlapping memcpy from old buffer into a fresh
-    # capacity-sized List. The old buffer's drop is implicit when
-    # we move the new one into ``read_buf`` (the caller's previous
-    # storage drops at scope-end). This matches the prior shape
-    # (one List alloc per request, prior bytes freed after) but
-    # replaces the O(N) per-byte append loop with a single memcpy.
-    var leftover = List[UInt8](capacity=keep)
-    leftover.resize(keep, UInt8(0))
-    unsafe_memcpy(
-        dest=leftover.unsafe_ptr(),
-        src=read_buf.unsafe_ptr().unsafe_offset(drop_n),
+    var p = read_buf.unsafe_ptr()
+    if read_buf.capacity() > _READ_RETAINED_BYTES:
+        var leftover = List[UInt8](capacity=keep)
+        leftover.resize(unsafe_uninit_length=keep)
+        unsafe_memcpy(
+            dest=leftover.unsafe_ptr(), src=p.unsafe_offset(drop_n), count=keep
+        )
+        read_buf = leftover^
+        return
+    unsafe_memmove(
+        dest=p,
+        src=p.unsafe_offset(drop_n).unsafe_origin_cast[MutAnyOrigin](),
         count=keep,
     )
-    read_buf = leftover^
-
-
-# ── HTTP/1.1 keep-alive policy ────────────────────────────────────────────────
+    read_buf.resize(unsafe_uninit_length=keep)
 
 
 @always_inline
 def _eq_lower_lit(data: Span[UInt8, _], at: Int, lit: StaticString) -> Bool:
-    """True when ``data[at : at + len(lit)]`` equals the lowercase literal
-    ``lit`` ignoring ASCII case. The caller guarantees the bounds."""
+    """True when ``data[at : at + len(lit)]`` equals the lowercase literal ``lit`` ignoring ASCII case.
+    """
     var lp = lit.unsafe_ptr()
     for j in range(lit.byte_length()):
         var c = data[at + j]
@@ -366,12 +217,7 @@ def _eq_lower_lit(data: Span[UInt8, _], at: Int, lit: StaticString) -> Bool:
 
 
 def _conn_token_mask(data: Span[UInt8, _], start: Int, end: Int) -> Int:
-    """Scan the ``Connection`` option list ``data[start:end]``
-    (RFC 9110 sec 7.6.1: ``#connection-option``): split on ``,``, trim
-    spaces / tabs, compare each option case-insensitively.
-
-    Returns a bit mask: ``1`` when some option is ``close``, ``2`` when some
-    option is ``keep-alive``.
+    """Scan the ``Connection`` option list ``data[start:end]`` (RFC 9110 sec 7.6.1: ``#connection-option``): split on ``,``, trim
     """
     var mask = 0
     var i = start
@@ -396,20 +242,7 @@ def _conn_token_mask(data: Span[UInt8, _], start: Int, end: Int) -> Int:
 
 @always_inline
 def _compute_close_after(req_headers: HeaderMap, req_version: String) -> Bool:
-    """Decide whether to close the connection after this request,
-    based on RFC 9112 keep-alive policy.
-
-    Hot path: called once per request from the read-side state-
-    machine entry points. The byte-fast-paths for
-    ``Connection: keep-alive`` and ``Connection: close`` short-
-    circuit the per-request ``_ascii_lower`` allocation when the
-    header value matches the lowercase wire form most HTTP/1.1
-    clients send. Mixed-case values and option lists
-    (``keep-alive, close``) fall through to the token scan.
-
-    Caller still needs to combine this with config.max_keepalive_-
-    requests + config.keep_alive (those are per-server policy, not
-    per-request).
+    """Decide whether to close the connection after this request, based on RFC 9112 keep-alive policy.
     """
     var conn_hdr = req_headers.get("connection")
     var is_http10 = req_version == "HTTP/1.0"
@@ -419,10 +252,7 @@ def _compute_close_after(req_headers: HeaderMap, req_version: String) -> Bool:
         return False
     if conn_hdr.byte_length() == 0:
         # No Connection header. RFC 9112: HTTP/1.1 is keep-alive
-        # by default; HTTP/1.0 is close by default.
         return is_http10
-    # Slow path: the value is an option list (``keep-alive, close``,
-    # ``TE, close``) or a mixed-case single option. Split on commas.
     var mask = _conn_token_mask(conn_hdr.as_bytes(), 0, conn_hdr.byte_length())
     if mask & 1 != 0:
         return True
@@ -432,17 +262,20 @@ def _compute_close_after(req_headers: HeaderMap, req_version: String) -> Bool:
 
 
 def _has_header_line(
-    data: List[UInt8], header_end: Int, lower_name: StaticString
+    data: Span[UInt8, _], header_end: Int, lower_name: StaticString
 ) -> Bool:
-    """Whether a header line in ``data[:header_end]`` starts with
-    ``lower_name`` (which ends in ``:``), compared case-insensitively."""
+    """Whether a header line in ``data[:header_end]`` starts with ``lower_name`` (which ends in ``:``), compared case-insensitively.
+    """
     var np = lower_name.unsafe_ptr()
     var nn = lower_name.byte_length()
+    if nn == 0:
+        return False
+    var first_lc = np[unsafe_offset=0]
     var i = 1
     while i + nn <= header_end:
-        if data[i - 1] == 10:
+        if data[i - 1] == 10 and (data[i] | UInt8(32)) == first_lc:
             var found = True
-            for j in range(nn):
+            for j in range(1, nn):
                 var c = data[i + j]
                 if c >= 65 and c <= 90:
                     c = c + 32
@@ -455,18 +288,8 @@ def _has_header_line(
     return False
 
 
-def _wants_close(data: List[UInt8], header_end: Int) -> Bool:
-    """Scan the raw header block for HTTP/1.0 + ``Connection:`` signals
-    that mean this connection should close after the response.
-
-    Returns True when the request line declares HTTP/1.0 without a
-    ``Connection: keep-alive`` override, or when any ``Connection:``
-    header line (``connection:`` at the start of a line, so not
-    ``X-Connection:``; every such line is examined) lists the option
-    ``close`` (case-insensitive, comma-separated option list).
-
-    Operates directly on bytes so the static fast path doesn't need to
-    construct a ``Request`` / ``HeaderMap``.
+def _wants_close(data: Span[UInt8, _], header_end: Int) -> Bool:
+    """Scan the raw header block for HTTP/1.0 + ``Connection:`` signals that mean this connection should close after the response.
     """
     var n = header_end
     var version_is_10 = False
@@ -493,10 +316,6 @@ def _wants_close(data: List[UInt8], header_end: Int) -> Bool:
         if is_match:
             version_is_10 = True
             break
-    # 2. Connection header. Case-insensitive name match at the START OF A
-    # HEADER LINE only (so ``X-Connection:`` does not count), value
-    # compared against "close" and "keep-alive" (case-insensitive). Every
-    # ``Connection`` line is examined and the verdicts are OR-ed
     # (RFC 9110 sec 7.6.1: the field may repeat).
     var needle = "connection:"
     var np = needle.unsafe_ptr()

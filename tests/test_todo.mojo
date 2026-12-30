@@ -36,8 +36,8 @@ def main() raises:
     assert_equal(todo_list("{}"), '{"open":3,"items":["1. buy milk (done)","2. call mum (done)","3. book the dentist","4. fix the bike","5. send the invoice"]}')
 
     # stop words pick nothing; "bike" picks the one
-    assert_equal(again.find("the"), -1)
-    assert_equal(again.find("bike"), 3)
+    assert_equal(again.find("the").or_else(-1), -1)
+    assert_equal(again.find("bike").or_else(-1), 3)
     assert_equal(again.remove("bike"), "fix the bike")
     assert_equal(len(TodoList(path).items), 4)
     assert_true(todo_remove('{"which":"nothing like it"}').startswith('{"error"'))
@@ -82,7 +82,7 @@ def main() raises:
         f.write("not json {{ the person's own notes?")
     var odd = TodoList(path)
     assert_equal(len(odd.items), 0)
-    assert_true(odd.note.find("couldn't be read") >= 0 and odd.note.find("kept as " + path + ".bad-") >= 0, odd.note)
+    assert_true(odd.note.find("couldn't be read").or_else(-1) >= 0 and odd.note.find("kept as " + path + ".bad-").or_else(-1) >= 0, odd.note)
     assert_true(not exists(path))
     r = todo_add('{"items":["buy milk"]}')
     assert_true(r.startswith('{"added":1,"list":{"open":1,"items":["1. buy milk"]'), r)
@@ -97,7 +97,7 @@ def main() raises:
     # JSON that isn't a to-do list is not ours either
     with open(path, "w") as f:
         f.write('{"shopping":["eggs"]}')
-    assert_true(TodoList(path).note.find("it has no list of items") >= 0)
+    assert_true(TodoList(path).note.find("it has no list of items").or_else(-1) >= 0)
     for name in listdir("/tmp"):
         if name.startswith("mojoui-test-todo.json.bad-"):
             unlink("/tmp/" + name)
@@ -118,5 +118,5 @@ def main() raises:
     _ = setenv("MOJOUI_TODO", "/proc/no-such-folder/todo.json", True)
     r = todo_add('{"items":["buy milk"]}')
     assert_true(r.startswith('{"error":"I couldn\'t save the list: '), r)
-    assert_true(r.find("The change was not kept; tell the user.") >= 0, r)
+    assert_true(r.find("The change was not kept; tell the user.").or_else(-1) >= 0, r)
     print("todo: ok")

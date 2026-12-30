@@ -344,7 +344,7 @@ def write_folder(files: FileSet, root: String) raises -> Int:
         raise Error("Refusing to overwrite " + String(clashes) + " existing file(s), for example " + first + "; export into an empty folder")
     makedirs(root, exist_ok=True)
     for ref f in files.files:
-        var slash = f.path.rfind("/")
+        var slash = f.path.rfind("/").or_else(-1)
         if slash > 0:
             makedirs(root + "/" + String(f.path[byte=:slash]), exist_ok=True)
         with open(root + "/" + f.path, "w") as out:

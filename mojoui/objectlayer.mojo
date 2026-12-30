@@ -2467,11 +2467,11 @@ def is_picture_file(file: String) -> Bool:
         return file.lower().startswith("data:image/")
     var name = file
     for cut in ["?", "#"]:
-        var at = name.find(cut)
+        var at = name.find(cut).or_else(-1)
         if at >= 0:
             var cut_name = String(name[byte=0:at])
             name = cut_name
-    var dot = name.rfind(".")
+    var dot = name.rfind(".").or_else(-1)
     if dot < 0:
         return False
     var ext = String(name[byte=dot + 1:]).lower()
@@ -2753,7 +2753,7 @@ def export_json_canvas(layer: ObjectLayer, columns: Int = 1, rows: Int = 1, page
         return src.text
     var t = src.text.byte_length()
     var out = String("")
-    out.reserve(t + 4096 + _pieces_size(nodes, src.text) + _pieces_size(edges, src.text) - (src.nodes_end - src.nodes_at))
+    out.reserve_bytes(t + 4096 + _pieces_size(nodes, src.text) + _pieces_size(edges, src.text) - (src.nodes_end - src.nodes_at))
     var edges_kept = len(edges) == 0 and len(src.es) == 0
     if src.edges_at < 0:
         out += src.text[byte=0:src.nodes_at]

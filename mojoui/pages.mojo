@@ -31,14 +31,14 @@ def render(template: String, names: List[String], values: List[String]) -> Strin
     var i = 0
     var n = s.byte_length()
     while i < n:
-        var open = s.find("{{", i)
+        var open = s.find("{{", i).or_else(-1)
         if open < 0:
             out += String(s[byte = i :])
             break
         out += String(s[byte = i : open])
         var raw = open + 2 < n and s.as_bytes()[open + 2] == UInt8(ord("{"))
         var start = open + (3 if raw else 2)
-        var close = s.find("}}}" if raw else "}}", start)
+        var close = s.find("}}}" if raw else "}}", start).or_else(-1)
         if close < 0:
             out += String(s[byte = open :])
             break
@@ -123,7 +123,7 @@ def form_value(body: String, name: String) -> String:
     """A field of an application/x-www-form-urlencoded body ('+' is a space), "" when absent."""
     for part in body.split("&"):
         var p = String(part)
-        var eq = p.find("=")
+        var eq = p.find("=").or_else(-1)
         var k = String(p) if eq < 0 else String(p[byte = : eq])
         if decode(k.replace("+", " ")) == name:
             return decode((String("") if eq < 0 else String(p[byte = eq + 1 :])).replace("+", " "))
@@ -212,7 +212,7 @@ struct ContactForm(Copyable, Movable):
         var name = String(form_value(req.body, "name").strip())
         var email = String(form_value(req.body, "email").strip())
         var message = String(form_value(req.body, "message").strip())
-        if name == "" or name.byte_length() > 100 or email.byte_length() > 200 or email.find("@") < 1 or message == "" or message.byte_length() > 4000:
+        if name == "" or name.byte_length() > 100 or email.byte_length() > 200 or email.find("@").or_else(-1) < 1 or message == "" or message.byte_length() > 4000:
             return Reply.error(400, "a name, an email and a message (up to 4000 characters) please", "bad_request")
         for b in (name + email).as_bytes():
             if b < 0x20:

@@ -17,7 +17,7 @@ from mojoui.pdfsource import Box
 
 def csv_field(s: String) -> String:
     """A CSV field: quoted (with doubled quotes) when it holds a comma, a quote or a line break."""
-    if s.find(",") < 0 and s.find("\"") < 0 and s.find("\n") < 0 and s.find("\r") < 0:
+    if s.find(",").or_else(-1) < 0 and s.find("\"").or_else(-1) < 0 and s.find("\n").or_else(-1) < 0 and s.find("\r").or_else(-1) < 0:
         return s
     return "\"" + s.replace("\"", "\"\"") + "\""
 
@@ -72,7 +72,8 @@ def fixed(v: Float64, digits: Int = 2) -> String:
     if digits > 0:
         var frac = String(m % k)
         while frac.byte_length() < digits:
-            frac = "0" + frac
+            var frac_new = "0" + frac
+            frac = frac_new^
         s += "." + frac
     return ("-" + s) if neg and m > 0 else s
 

@@ -20,7 +20,7 @@ def ms_since(t0: Int) -> Float64:
 def read_all(path: String) raises -> List[UInt8]:
     var f = open(path, "r")
     var b = f.read_bytes()
-    f.close()
+    f^.close()
     return b^
 
 
@@ -42,7 +42,7 @@ def main() raises:
     var t0 = now_ns()
     var read = llm.complete("[" + llm.image_user(otter, "Read the words in the picture exactly, in capital letters, nothing else.") + "]", seq=1, max_tokens=40, temperature=0.0)
     var read_ms = ms_since(t0)
-    assert_true(read.text.upper().find("PURPLE") >= 0 and read.text.upper().find("OTTER") >= 0 and read.text.find("42") >= 0, "the words: " + read.text)
+    assert_true(read.text.upper().find("PURPLE").or_else(-1) >= 0 and read.text.upper().find("OTTER").or_else(-1) >= 0 and read.text.find("42").or_else(-1) >= 0, "the words: " + read.text)
     print("vision text: ok, read", json_string(read.text), "in", read_ms, "ms; image encode", llm.image_ms(), "ms,", llm.image_tokens(), "image tokens")
 
     # 2. grounding: every object of the scene, asked for by name, lands on its truth (IoU >= 0.4)
@@ -65,9 +65,9 @@ def main() raises:
         total_ms += ms_since(t1)
         encode_ms += llm.image_ms()
         assert_equal(sight.problem, "")
-        var at = sight.find(name)
+        var at = sight.find(name).or_else(-1)
         if at < 0 and name == "mug":
-            at = sight.find("cup")  # (the model says cup for a mug: what a person would too)
+            at = sight.find("cup").or_else(-1)  # (the model says cup for a mug: what a person would too)
         assert_true(at >= 0, name + " is not among the model's labels: " + sight.labels() + " | " + sight.raw)
         var score = iou(sight.boxes[at], want)
         worst = min(worst, score)
@@ -78,11 +78,11 @@ def main() raises:
 
     # 3. the cache rule: a vision request leaves no cache behind and doesn't disturb the conversation on sequence 0
     var c1 = llm.complete('[{"role":"user","content":"What is the capital of France? One word."}]', seq=0, max_tokens=20)
-    assert_true(c1.text.find("Paris") >= 0, "Paris: " + c1.text)
+    assert_true(c1.text.find("Paris").or_else(-1) >= 0, "Paris: " + c1.text)
     var v = llm.complete("[" + llm.image_user(otter, "How many words are in the picture? A digit only.") + "]", seq=1, max_tokens=10, temperature=0.0)
     assert_true(v.done.n_cached == 0, "a vision request reads all of its prompt: " + String(v.done.n_cached))
     var c2 = llm.complete('[{"role":"user","content":"What is the capital of France? One word."},{"role":"assistant","content":"Paris"},{"role":"user","content":"And of Spain? One word."}]', seq=0, max_tokens=20)
-    assert_true(c2.text.find("Madrid") >= 0, "Madrid: " + c2.text)
+    assert_true(c2.text.find("Madrid").or_else(-1) >= 0, "Madrid: " + c2.text)
     assert_true(c2.done.n_cached > 10, "the conversation's cache survived the vision request: " + String(c2.done.n_cached) + " cached")
     print("vision cache: ok, conversation reused", c2.done.n_cached, "of", c2.done.n_prompt, "prompt tokens after a vision request on the other sequence")
 
@@ -91,7 +91,7 @@ def main() raises:
     try:
         _ = llm.chat('[{"role":"user","content":[{"type":"image_url","image_url":{"url":"mem:99999"}},{"type":"text","text":"hi"}]}]', seq=1)
     except e:
-        failed = String(e).find("not there") >= 0
+        failed = String(e).find("not there").or_else(-1) >= 0
     assert_true(failed, "an unknown image is refused with its reason")
     var junk = List[UInt8]()
     for i in range(200):
@@ -106,7 +106,7 @@ def main() raises:
                 dead = True
             elif e.kind == DONE:
                 dead = True
-    assert_true(ended.find("could not be decoded") >= 0, "bytes that aren't a picture: " + ended)
+    assert_true(ended.find("could not be decoded").or_else(-1) >= 0, "bytes that aren't a picture: " + ended)
     var after = llm.complete('[{"role":"user","content":"Say ok."}]', seq=1, max_tokens=10)
     assert_true(after.text.byte_length() > 0, "the engine goes on after a bad image")
     print("vision errors: ok,", ended)

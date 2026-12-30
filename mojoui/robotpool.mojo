@@ -62,7 +62,7 @@ struct Hits(Movable):
 
 def split_key(key: String) raises -> Tuple[String, Int]:
     """"lerobot/libero:7" -> ("lerobot/libero", 7)."""
-    var at = key.rfind(":")
+    var at = key.rfind(":").or_else(-1)
     if at < 1:
         raise Error("`" + key + "` isn't dataset:episode")
     return (String(key[byte=:at]), Int(String(key[byte=at + 1:])))
@@ -185,7 +185,7 @@ def export_picks(keys: List[String], folder: String) raises -> List[Exported]:
         var dest = folder
         if len(sets) > 1:
             var short = sets[i]
-            var slash = short.rfind("/")
+            var slash = short.rfind("/").or_else(-1)
             dest = folder + "-" + String(short[byte=slash + 1:])
         var ds = open_dataset(hf_snapshot(sets[i]))
         var r = export(ds, eps[i], dest)
@@ -218,7 +218,7 @@ struct Picture(Copyable, Movable):
         self.h = h
 
 
-def scale_planar(src: UnsafePointer[UInt8, MutAnyOrigin], w: Int, h: Int, side: Int, up: Bool = False) -> Picture:
+def scale_planar(src: Pointer[UInt8, MutAnyOrigin], w: Int, h: Int, side: Int, up: Bool = False) -> Picture:
     """A planar RGB frame (3, h, w) as RGBA scaled so its longest side is `side`, each pixel the mean of the source pixels
     it covers; never up unless `up` (then bilinear: a hero clip from a small camera)."""
     var s = Float64(side) / Float64(max(w, h))
@@ -269,7 +269,7 @@ def scale_planar(src: UnsafePointer[UInt8, MutAnyOrigin], w: Int, h: Int, side: 
 
 struct Clips(Movable):
     """Decodes and keeps the pool's pictures. One per app: it holds the decode context and the open datasets."""
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var names: List[String]
     var sets: List[Dataset]
     var posters: Dict[String, Picture]
@@ -339,7 +339,7 @@ struct Clips(Movable):
             var w, h = got[1], got[2]
             var base = got[0].unsafe_ptr()
             for j in range(len(eps)):
-                var src = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(base) + j * 3 * w * h)
+                var src = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(base) + j * 3 * w * h)
                 self.posters[item.value[j]] = scale_planar(src, w, h, self.side)
 
     def poster(mut self, pool: RobotPool, key: String) raises -> Picture:
@@ -367,7 +367,7 @@ struct Clips(Movable):
         var base = got[0].unsafe_ptr()
         var out = List[Picture]()
         for j in range(n):
-            out.append(scale_planar(UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(base) + j * 3 * w * h), w, h, size, up=side > 0))
+            out.append(scale_planar(Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(base) + j * 3 * w * h), w, h, size, up=side > 0))
         if len(self.loops) >= LOOPS_KEPT:  # (a loop is ~16 MB at 480 px: keep the last few, the oldest leaves first)
             var oldest = String()
             for k in self.loops.keys():

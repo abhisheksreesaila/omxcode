@@ -79,9 +79,9 @@ struct Script(LocalAgent, Movable):
                     call_card = r.text(r.get(0, "card"))
         except:
             pass
-        if last_role == "user" and last.find("morning") >= 0:
+        if last_role == "user" and last.find("morning").or_else(-1) >= 0:
             out += self.call("render_ui", TILES_UI, id)
-        elif last_role == "user" and last.find("rain") >= 0:
+        elif last_role == "user" and last.find("rain").or_else(-1) >= 0:
             out += self.call("tiles", '{"op":"promote","id":"weather"}', id)
         elif last_role == "tool" and last.startswith('{"done":true'):
             out += self.say("Rain starts before pickup, so the weather is first now.", id)
@@ -227,7 +227,7 @@ struct Main(App):
             return
         self.point_ticks += 1
         var tag = self.pointer.tag
-        var dot = tag.find(".")
+        var dot = tag.find(".").or_else(-1)
         var card = String(tag[byte = 0 : dot])
         var id = String(tag[byte = dot + 1 :])
         var k = self.screens.card_index(card)

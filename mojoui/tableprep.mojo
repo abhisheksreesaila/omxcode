@@ -15,8 +15,8 @@ from max.algorithm import parallelize
 from std.sys.info import num_physical_cores
 from omxcore import Table, SharedTable, INT
 
-comptime LP = UnsafePointer[Int64, MutAnyOrigin]
-comptime BP = UnsafePointer[UInt8, MutAnyOrigin]
+comptime LP = Pointer[Int64, MutAnyOrigin]
+comptime BP = Pointer[UInt8, MutAnyOrigin]
 comptime DIGIT_BITS = 16
 comptime MIN_TASK_ROWS = 65536  # fewer rows than this a task: fewer tasks
 

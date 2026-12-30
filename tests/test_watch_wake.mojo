@@ -33,8 +33,8 @@ def drain(fd: Int):
 def touch(path: String):
     var p = path
     var mode = String("w")
-    var f = _c[Int]("fopen", Int(p.as_c_string_span().unsafe_ptr()), Int(mode.as_c_string_span().unsafe_ptr()))
-    _ = _c[c_int]("fputs", Int(mode.as_c_string_span().unsafe_ptr()), f)
+    var f = _c[Int]("fopen", Int(p.as_c_string_span().ptr()), Int(mode.as_c_string_span().ptr()))
+    _ = _c[c_int]("fputs", Int(mode.as_c_string_span().ptr()), f)
     _ = _c[c_int]("fclose", f)
     _ = p.byte_length()
     _ = mode.byte_length()
@@ -54,7 +54,7 @@ def main() raises:
         print("watch wake: skipped (a Mac wakes through jobsEnded:, which needs a running AppKit app)")
         return
     var dir = String("/tmp/watchwake-") + String(Int(_c[c_int]("getpid")))
-    var made = _c[c_int]("mkdir", Int(dir.as_c_string_span().unsafe_ptr()), c_int(0o700))
+    var made = _c[c_int]("mkdir", Int(dir.as_c_string_span().ptr()), c_int(0o700))
     assert_true(Int(made) == 0, "no temp folder " + dir)
     var fds = List[Int32](length=2, fill=-1)
     assert_true(Int(_c[c_int]("pipe", Int(fds.unsafe_ptr()))) == 0)
@@ -82,6 +82,6 @@ def main() raises:
     assert_true(len(events) > 0, "woken, but nothing to take")
     waking.stop()
     var rm = String("rm -r ") + dir
-    _ = _c[c_int]("system", Int(rm.as_c_string_span().unsafe_ptr()))
+    _ = _c[c_int]("system", Int(rm.as_c_string_span().ptr()))
     _ = rm.byte_length()
     print("watch wake: ok")

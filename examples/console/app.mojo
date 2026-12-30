@@ -112,7 +112,7 @@ struct Main(App):
         var base = self.api.base
         if not exists(helper) or environment("MXC_URL") != "":
             return
-        var port = String(base[byte = base.rfind(":") + 1 :])
+        var port = String(base[byte = base.rfind(":").or_else(-1) + 1 :])
         var home = environment("MXC_HOME", environment("HOME", ".") + "/.mxc")
         try:
             makedirs(home + "/logs", exist_ok=True)

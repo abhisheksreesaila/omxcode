@@ -43,11 +43,11 @@ def _ns_string(text: String) -> Int:
     if get_class == 0 or get_sel == 0 or send == 0:
         return 0
     var name = String("NSString")
-    var c = Pointer(to=get_class).unsafe_bitcast[def(Int) thin abi("C") -> Int]()[](Int(name.as_c_string_span().unsafe_ptr()))
+    var c = Pointer(to=get_class).unsafe_bitcast[def(Int) thin abi("C") -> Int]()[](Int(name.as_c_string_span().ptr()))
     var sel_text = String("stringWithUTF8String:")
-    var s = Pointer(to=get_sel).unsafe_bitcast[def(Int) thin abi("C") -> Int]()[](Int(sel_text.as_c_string_span().unsafe_ptr()))
+    var s = Pointer(to=get_sel).unsafe_bitcast[def(Int) thin abi("C") -> Int]()[](Int(sel_text.as_c_string_span().ptr()))
     var t = text
-    var ns = Pointer(to=send).unsafe_bitcast[def(Int, Int, Int) thin abi("C") -> Int]()[](c, s, Int(t.as_c_string_span().unsafe_ptr()))
+    var ns = Pointer(to=send).unsafe_bitcast[def(Int, Int, Int) thin abi("C") -> Int]()[](c, s, Int(t.as_c_string_span().ptr()))
     _ = name
     _ = sel_text
     _ = t  # (keep-alive: their bytes were read by address)

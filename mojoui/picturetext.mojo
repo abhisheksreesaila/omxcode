@@ -228,7 +228,7 @@ def media_names(content: String) -> List[String]:
     """The picture names a document holds ("media/<sha256>.<ext>" → "<sha256>.<ext>", each once, as apps that store pictures
     by hash write them): what its pictures are, read from the document itself (goal 101, D-8960: never a scan of every picture)."""
     var out = List[String]()
-    var at = content.find("media/")
+    var at = content.find("media/").or_else(-1)
     var b = content.as_bytes()
     while at >= 0:
         var k = at + 6
@@ -239,5 +239,5 @@ def media_names(content: String) -> List[String]:
             var name = String(content[byte=start:k])
             if name not in out:
                 out.append(name)
-        at = content.find("media/", k)
+        at = content.find("media/", k).or_else(-1)
     return out^

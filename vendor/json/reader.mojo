@@ -20,20 +20,21 @@
 
 from std.bit import count_trailing_zeros
 from std.collections import List
-from std.memory.unsafe import pack_bits
+from std.memory.unsafe import bitcast, pack_bits
 from std.sys import simd_byte_width
 
 from .cpu.number_parse import (
     NUM_ERR_LEADING_ZERO,
-    NUM_FLOAT,
     NUM_INVALID,
-    NUM_UINT,
     parse_float_span,
     parse_int_checked,
     scan_number,
 )
+from .cpu.simd_clmul import find_escape_mask64, prefix_xor64
+from .cpu.stage1 import classify_chunk, utf8_check_64_state
 from .cpu.validate import (
     ESC_BAD_CHAR,
+    ESC_LONE_SURROGATE,
     ESC_OK,
     ESC_TRAILING_BACKSLASH,
     STR_CONTROL,
@@ -42,12 +43,12 @@ from .cpu.validate import (
     find_control_char,
     first_invalid_utf8,
     is_valid_utf8,
-    is_ws,
     skip_ws,
     validate_escapes,
 )
 from .errors import parse_error
 from .unicode import unescape_json_string_span
+from .writer import JsonWriter
 
 comptime _QUOTE = UInt8(0x22)
 comptime _BACKSLASH = UInt8(0x5C)
@@ -56,6 +57,19 @@ comptime _BLOCK: Int = simd_byte_width()
 """One native SIMD register, so a chunk costs one instruction."""
 comptime _MASK = _mask_dtype()
 """An unsigned integer wide enough to hold one bit per byte of a block."""
+
+
+@always_inline
+def _parent_after_state(
+    rel_depth: Int, stack_bits: UInt64, overflow_stack: List[UInt8]
+) -> Int:
+    var is_obj = (
+        ((stack_bits >> UInt64(rel_depth - 1)) & 1)
+        != 0 if rel_depth
+        <= 64 else overflow_stack[rel_depth - 65]
+        != 0
+    )
+    return 5 if is_obj else 8  # ST_OBJ_AFTER / ST_ARR_AFTER
 
 
 def _mask_dtype() -> DType:
@@ -87,18 +101,18 @@ def _narrow[
     """
     comptime if dtype.is_signed():
         if negative:
-            if magnitude > UInt64(Scalar[dtype].MAX_FINITE) + 1:
+            if magnitude > UInt64(Scalar[dtype].max_finite) + 1:
                 raise Error("integer out of range for " + String(dtype))
-            if magnitude == UInt64(Scalar[dtype].MAX_FINITE) + 1:
-                return Scalar[dtype].MIN_FINITE
+            if magnitude == UInt64(Scalar[dtype].max_finite) + 1:
+                return Scalar[dtype].min_finite
             return -Scalar[dtype](magnitude)
-        if magnitude > UInt64(Scalar[dtype].MAX_FINITE):
+        if magnitude > UInt64(Scalar[dtype].max_finite):
             raise Error("integer out of range for " + String(dtype))
         return Scalar[dtype](magnitude)
     else:
         if negative:
             raise Error("negative integer in an unsigned field")
-        if magnitude > UInt64(Scalar[dtype].MAX_FINITE):
+        if magnitude > UInt64(Scalar[dtype].max_finite):
             raise Error("integer out of range for " + String(dtype))
         return Scalar[dtype](magnitude)
 
@@ -123,6 +137,7 @@ struct JsonReader[origin: ImmOrigin](Movable):
     var pos: Int
     var depth: Int
     var max_depth: Int
+    var strict_surrogates: Bool
     var scratch: List[UInt8]
     """Reused buffer for keys and strings that contain escapes."""
 
@@ -131,11 +146,13 @@ struct JsonReader[origin: ImmOrigin](Movable):
         data: Span[UInt8, Self.origin],
         *,
         max_depth: Int = DEFAULT_MAX_DEPTH,
+        strict_surrogates: Bool = False,
     ):
         self.data = data
         self.pos = 0
         self.depth = 0
         self.max_depth = max_depth
+        self.strict_surrogates = strict_surrogates
         self.scratch = List[UInt8]()
         # RFC 8259 section 8.1 allows a reader to ignore a byte order
         # mark, and enough producers emit one that refusing is not
@@ -261,6 +278,7 @@ struct JsonReader[origin: ImmOrigin](Movable):
 
     # --- strings -----------------------------------------------------
 
+    @always_inline
     def _scan_string(self, start: Int) -> Tuple[Int, UInt8]:
         """Find the closing quote and classify the body in one pass.
 
@@ -268,20 +286,46 @@ struct JsonReader[origin: ImmOrigin](Movable):
         there is none, together with the `STR_*` flags describing what
         the body holds.
 
-        This used to be two passes: a vector scan for the quote, then
-        `scan_string_body` over the same bytes for the flags. The
-        second pass only vectorizes at sixteen bytes or more, and keys
-        and values in real documents are shorter than that, so it
-        degenerated to three compares per byte over bytes that had
-        just been in a vector register.
-
-        The masking is what makes one pass correct. Within the block
-        that contains the closing quote, only the bytes *before* it
-        belong to this string; without the mask a control character or
-        a non-ASCII byte sitting after the quote -- the next key, the
-        rest of the document -- would set a flag for a string that does
-        not contain it, and the caller would reject a valid document.
+        Starts with a 16-byte SSE/NEON probe that resolves short keys
+        and strings (< 16 bytes) without touching wider registers,
+        using one signed-byte compare (`bitcast[int8] < 0x20`) to test
+        both control bytes (`< 0x20`) and non-ASCII (`>= 0x80`) in a
+        single instruction. Longer or escaped strings fall through to
+        the native `_BLOCK`-wide SIMD loop.
         """
+        var ptr = self.data.unsafe_ptr()
+        var n = len(self.data)
+        if start + 16 <= n:
+            var chunk16 = ptr.unsafe_load[width=16, alignment=1](start)
+            var hit16 = pack_bits[dtype=DType.uint16](
+                chunk16.eq(_QUOTE) | chunk16.eq(_BACKSLASH)
+            )
+            if hit16 != 0:
+                var off = Int(count_trailing_zeros(hit16))
+                var at = start + off
+                if ptr[unsafe_offset=at] == _QUOTE:
+                    var before = (UInt16(1) << UInt16(off)) - 1
+                    var bad = pack_bits[dtype=DType.uint16](
+                        bitcast[DType.int8, 16](chunk16).lt(Int8(0x20))
+                    )
+                    if (bad & before) == 0:
+                        return (at, 0)
+                    var ctl = pack_bits[dtype=DType.uint16](chunk16.lt(_SPACE))
+                    var non = pack_bits[dtype=DType.uint16](
+                        chunk16.ge(UInt8(0x80))
+                    )
+                    var f: UInt8 = 0
+                    if (ctl & before) != 0:
+                        f |= STR_CONTROL
+                    if (non & before) != 0:
+                        f |= STR_NON_ASCII
+                    return (at, f)
+        return self._scan_string_long(start)
+
+    @no_inline
+    def _scan_string_long(self, start: Int) -> Tuple[Int, UInt8]:
+        """Full native-width SIMD string scanner for strings >= 16 bytes,
+        strings with escapes, or strings near the end of the buffer."""
         var ptr = self.data.unsafe_ptr()
         var n = len(self.data)
         var i = start
@@ -336,6 +380,33 @@ struct JsonReader[origin: ImmOrigin](Movable):
             raise self.error("expected a string")
         return self._string_bounds_at_quote()
 
+    @no_inline
+    def _validate_string_flags(self, start: Int, end: Int, flags: UInt8) raises:
+        """Cold-path validation for strings with control, non-ASCII, or escape flags.
+        """
+        if flags & STR_CONTROL != 0:
+            var at = find_control_char(self.data, start, end)
+            raise self.error_at("control character in string", at)
+        if flags & STR_NON_ASCII != 0:
+            if not is_valid_utf8(self.data[start:end]):
+                raise self.error_at(
+                    "invalid UTF-8 in string",
+                    first_invalid_utf8(self.data, start, end),
+                )
+        if flags & STR_ESCAPE != 0:
+            var err_pos = start
+            var code = validate_escapes(
+                self.data, start, end, self.strict_surrogates, err_pos
+            )
+            if code == ESC_TRAILING_BACKSLASH:
+                raise self.error_at("trailing backslash in string", err_pos)
+            if code == ESC_BAD_CHAR:
+                raise self.error_at("invalid escape", err_pos)
+            if code == ESC_LONE_SURROGATE:
+                raise self.error_at("unpaired surrogate escape", err_pos)
+            if code != ESC_OK:
+                raise self.error_at("invalid \\u escape", err_pos)
+
     @always_inline
     def _string_bounds_at_quote(mut self) raises -> Tuple[Int, Int, UInt8]:
         """The same, for a caller that has already seen the quote.
@@ -352,26 +423,21 @@ struct JsonReader[origin: ImmOrigin](Movable):
         if end < 0:
             raise self.error_at("unterminated string", self.pos)
         self.pos = end + 1
-
-        if flags & STR_CONTROL != 0:
-            var at = find_control_char(self.data, start, end)
-            raise self.error_at("control character in string", at)
-        if flags & STR_NON_ASCII != 0:
-            if not is_valid_utf8(self.data[start:end]):
-                raise self.error_at(
-                    "invalid UTF-8 in string",
-                    first_invalid_utf8(self.data, start, end),
-                )
-        if flags & STR_ESCAPE != 0:
-            var err_pos = start
-            var code = validate_escapes(self.data, start, end, False, err_pos)
-            if code == ESC_TRAILING_BACKSLASH:
-                raise self.error_at("trailing backslash in string", err_pos)
-            if code == ESC_BAD_CHAR:
-                raise self.error_at("invalid escape", err_pos)
-            if code != ESC_OK:
-                raise self.error_at("invalid \\u escape", err_pos)
+        if flags != 0:
+            self._validate_string_flags(start, end, flags)
         return (start, end, flags)
+
+    @always_inline
+    def read_raw_string_span(mut self) raises -> Span[UInt8, Self.origin]:
+        """Validate one JSON string literal and return its raw quoted bytes.
+
+        Zero-allocation: returns a slice into `self.data` spanning the
+        opening and closing quotes, after verifying control bytes, UTF-8,
+        and escapes (including surrogate pairing when `strict_surrogates`
+        is set).
+        """
+        var bounds = self._string_bounds()
+        return self.data[bounds[0] - 1 : bounds[1] + 1]
 
     def read_string(mut self) raises -> String:
         var bounds = self._string_bounds()
@@ -381,6 +447,17 @@ struct JsonReader[origin: ImmOrigin](Movable):
             self.data, bounds[0], bounds[1]
         )
         return String(unsafe_from_utf8=expanded)
+
+    @always_inline
+    def read_string_bounds(mut self) raises -> Tuple[Int, Int, Bool]:
+        """Consume a JSON string and return `(start, end, escaped)` byte bounds.
+
+        Validates control bytes, escapes, and UTF-8 without allocating a
+        `String`. Clean strings (`escaped == False`) can be sliced directly
+        from `self.data[start:end]`.
+        """
+        var bounds = self._string_bounds_at_quote()
+        return (bounds[0], bounds[1], (bounds[2] & STR_ESCAPE) != 0)
 
     @always_inline
     def read_key(mut self) raises -> KeySpan:
@@ -399,23 +476,72 @@ struct JsonReader[origin: ImmOrigin](Movable):
 
     @always_inline
     def key_matches[name: StaticString](self, key: KeySpan) -> Bool:
-        """Whether an unescaped key spells `name`.
+        """Whether an unescaped key spells `name`, using SWAR word loads.
 
         Takes `self` immutably and the name as a parameter, both for
         the same reason: this runs inside a comptime-unrolled loop over
         a struct's fields, and a method that could mutate the reader
         forces the compiler to reload its span and position after every
         call in that loop. With the name known at compile time the
-        length test is a comparison against a constant, which settles
-        most fields without looking at a byte.
+        length test is a comparison against a constant, and the body
+        compares 8/4/2/1-byte chunks with single word compares.
         """
         comptime wanted = name.as_bytes()
         comptime width = len(wanted)
         if key.end - key.start != width:
             return False
-        var ptr = self.data.unsafe_ptr()
-        comptime for i in range(width):
-            if ptr[unsafe_offset=key.start + i] != wanted[i]:
+        var ptr = self.data.unsafe_ptr().unsafe_offset(key.start)
+        comptime full8 = width // 8
+        comptime for i in range(full8):
+            comptime off = i * 8
+            comptime exp8 = bitcast[DType.uint64, 1](
+                SIMD[DType.uint8, 8](
+                    wanted[off],
+                    wanted[off + 1],
+                    wanted[off + 2],
+                    wanted[off + 3],
+                    wanted[off + 4],
+                    wanted[off + 5],
+                    wanted[off + 6],
+                    wanted[off + 7],
+                )
+            )
+            var got8 = bitcast[DType.uint64, 1](
+                ptr.unsafe_load[width=8, alignment=1](off)
+            )
+            if got8 != exp8:
+                return False
+        comptime rem8 = width - full8 * 8
+        comptime off8 = full8 * 8
+        comptime if rem8 >= 4:
+            comptime exp4 = bitcast[DType.uint32, 1](
+                SIMD[DType.uint8, 4](
+                    wanted[off8],
+                    wanted[off8 + 1],
+                    wanted[off8 + 2],
+                    wanted[off8 + 3],
+                )
+            )
+            var got4 = bitcast[DType.uint32, 1](
+                ptr.unsafe_load[width=4, alignment=1](off8)
+            )
+            if got4 != exp4:
+                return False
+        comptime rem4 = rem8 - (4 if rem8 >= 4 else 0)
+        comptime off4 = off8 + (4 if rem8 >= 4 else 0)
+        comptime if rem4 >= 2:
+            comptime exp2 = bitcast[DType.uint16, 1](
+                SIMD[DType.uint8, 2](wanted[off4], wanted[off4 + 1])
+            )
+            var got2 = bitcast[DType.uint16, 1](
+                ptr.unsafe_load[width=2, alignment=1](off4)
+            )
+            if got2 != exp2:
+                return False
+        comptime rem2 = rem4 - (2 if rem4 >= 2 else 0)
+        comptime off2 = off4 + (2 if rem4 >= 2 else 0)
+        comptime if rem2 == 1:
+            if ptr.unsafe_offset(off2)[] != wanted[off2]:
                 return False
         return True
 
@@ -456,35 +582,77 @@ struct JsonReader[origin: ImmOrigin](Movable):
 
     @always_inline
     def read_bool(mut self) raises -> Bool:
+        comptime _WORD_TRUE = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x74, 0x72, 0x75, 0x65)
+        )
+        comptime _WORD_FALS = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x66, 0x61, 0x6C, 0x73)
+        )
         var c = self.peek()
+        var n = len(self.data)
+        var ptr = self.data.unsafe_ptr()
         if c == UInt8(ord("t")):
-            self._expect_literal("true")
-            return True
+            if (
+                self.pos + 4 <= n
+                and bitcast[DType.uint32, 1](
+                    ptr.unsafe_load[width=4, alignment=1](self.pos)
+                )
+                == _WORD_TRUE
+            ):
+                self.pos += 4
+                return True
+            raise self.error("expected 'true' literal")
         if c == UInt8(ord("f")):
-            self._expect_literal("false")
-            return False
+            if (
+                self.pos + 5 <= n
+                and bitcast[DType.uint32, 1](
+                    ptr.unsafe_load[width=4, alignment=1](self.pos)
+                )
+                == _WORD_FALS
+                and ptr.unsafe_offset(self.pos + 4)[] == UInt8(0x65)
+            ):
+                self.pos += 5
+                return False
+            raise self.error("expected 'false' literal")
         raise self.error("expected a boolean")
 
+    @always_inline
     def read_null(mut self) raises:
-        self._expect_literal("null")
+        comptime _WORD_NULL = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x6E, 0x75, 0x6C, 0x6C)
+        )
+        self.skip_ws()
+        var ptr = self.data.unsafe_ptr()
+        if (
+            self.pos + 4 <= len(self.data)
+            and bitcast[DType.uint32, 1](
+                ptr.unsafe_load[width=4, alignment=1](self.pos)
+            )
+            == _WORD_NULL
+        ):
+            self.pos += 4
+            return
+        raise self.error("expected 'null' literal")
 
     @always_inline
     def try_null(mut self) raises -> Bool:
         """Consume `null` if that is what comes next."""
+        comptime _WORD_NULL = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x6E, 0x75, 0x6C, 0x6C)
+        )
         if self.peek() != UInt8(ord("n")):
             return False
-        self._expect_literal("null")
-        return True
-
-    def _expect_literal(mut self, literal: StaticString) raises:
-        var bytes = literal.as_bytes()
-        self.skip_ws()
-        if self.pos + len(bytes) > len(self.data):
-            raise self.error("expected '" + String(literal) + "' literal")
-        for i in range(len(bytes)):
-            if self.data[self.pos + i] != bytes[i]:
-                raise self.error("expected '" + String(literal) + "' literal")
-        self.pos += len(bytes)
+        var ptr = self.data.unsafe_ptr()
+        if (
+            self.pos + 4 <= len(self.data)
+            and bitcast[DType.uint32, 1](
+                ptr.unsafe_load[width=4, alignment=1](self.pos)
+            )
+            == _WORD_NULL
+        ):
+            self.pos += 4
+            return True
+        raise self.error("expected 'null' literal")
 
     @always_inline
     def read_int[dtype: DType](mut self) raises -> Scalar[dtype]:
@@ -498,13 +666,13 @@ struct JsonReader[origin: ImmOrigin](Movable):
         forty-eight byte token that the range check then unpacks.
 
         The path below commits only when it has itself established the
-        whole token: an optional minus, a leading digit in 1-9 so that
-        anything starting `0` defers, at most eighteen digits so the
-        accumulator cannot overflow, and a terminator that cannot
-        continue a number. Everything else -- `0`, `-0`, a fraction, an
-        exponent, a leading zero, nineteen digits or more -- falls
-        through to the scanner, which stays the only authority on the
-        grammar, the messages and the offsets they carry.
+        whole token: an optional minus, either `0` or a leading digit
+        in 1-9 with at most eighteen digits so the accumulator cannot
+        overflow, and a terminator that cannot continue a number.
+        Everything else -- `-0`, a fraction, an exponent, a leading
+        zero, nineteen digits or more -- falls through to the scanner,
+        which stays the only authority on the grammar, the messages and
+        the offsets they carry.
         """
         self.skip_ws()
         var n = len(self.data)
@@ -514,7 +682,18 @@ struct JsonReader[origin: ImmOrigin](Movable):
         var start = p + Int(negative)
         if start < n:
             var lead = ptr[unsafe_offset=start]
-            if lead > UInt8(ord("0")) and lead <= UInt8(ord("9")):
+            if lead == UInt8(ord("0")) and not negative:
+                var i = start + 1
+                var after = ptr[unsafe_offset=i] if i < n else UInt8(0)
+                if not (
+                    (after >= UInt8(ord("0")) and after <= UInt8(ord("9")))
+                    or after == UInt8(ord("."))
+                    or after == UInt8(ord("e"))
+                    or after == UInt8(ord("E"))
+                ):
+                    self.pos = i
+                    return Scalar[dtype](0)
+            elif lead > UInt8(ord("0")) and lead <= UInt8(ord("9")):
                 var acc = UInt64(lead) - UInt64(ord("0"))
                 var i = start + 1
                 while i < n and i - start < 18:
@@ -548,30 +727,19 @@ struct JsonReader[origin: ImmOrigin](Movable):
     def skip_value(mut self) raises -> Tuple[Int, Int]:
         """Consume one value without binding it. Returns its byte range.
 
-        Used for a member no field wants, and to hand a subtree to a
-        type that parses itself. Validating rather than merely counting
-        brackets matters: an unknown field is still part of the
-        document, and accepting rubbish inside it would mean two
-        readers of the same bytes disagree about whether they are JSON.
+        Used for a member no field wants, On-Demand navigation, and to
+        hand a subtree to a type that parses itself. Containers are
+        skipped with a 64-byte SIMD CLMUL structural walker that enforces
+        full RFC 8259 validation (grammar, escapes, control bytes, UTF-8,
+        and nesting depth) without recursion or heap allocation.
         """
         self.skip_ws()
         var start = self.pos
         var c = self.peek()
-        if c == UInt8(ord("{")):
-            self.expect_object_begin()
-            var first = True
-            while self.next_member(first):
-                first = False
-                _ = self.read_key()
-                _ = self.skip_value()
-        elif c == UInt8(ord("[")):
-            self.expect_array_begin()
-            var first = True
-            while self.next_element(first):
-                first = False
-                _ = self.skip_value()
+        if c == UInt8(ord("{")) or c == UInt8(ord("[")):
+            return self._skip_container_simd(start)
         elif c == _QUOTE:
-            _ = self._string_bounds()
+            _ = self._string_bounds_at_quote()
         elif c == UInt8(ord("t")) or c == UInt8(ord("f")):
             _ = self.read_bool()
         elif c == UInt8(ord("n")):
@@ -584,3 +752,470 @@ struct JsonReader[origin: ImmOrigin](Movable):
                 raise self.error_at("invalid number", token.end)
             self.pos = token.end
         return (start, self.pos)
+
+    def _skip_container_simd(
+        mut self, start_pos: Int
+    ) raises -> Tuple[Int, Int]:
+        """Skip and validate one JSON object or array using 64-byte SIMD
+        structural classification, hardware CLMUL string masking, and
+        Keiser-Lemire UTF-8 validation."""
+        comptime ST_VAL = 0
+        comptime ST_OBJ_FIRST = 1
+        comptime ST_OBJ_KEY = 2
+        comptime ST_OBJ_COLON = 3
+        comptime ST_OBJ_VAL = 4
+        comptime ST_OBJ_AFTER = 5
+        comptime ST_ARR_FIRST = 6
+        comptime ST_ARR_VAL = 7
+        comptime ST_ARR_AFTER = 8
+        comptime _WORD_TRUE = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x74, 0x72, 0x75, 0x65)
+        )
+        comptime _WORD_FALS = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x66, 0x61, 0x6C, 0x73)
+        )
+        comptime _WORD_NULL = bitcast[DType.uint32, 1](
+            SIMD[DType.uint8, 4](0x6E, 0x75, 0x6C, 0x6C)
+        )
+        comptime W = SIMD[DType.uint8, 64]
+
+        var ptr = self.data.unsafe_ptr()
+        var n = len(self.data)
+        var i = start_pos
+        var rel_depth = 0
+        var stack_bits: UInt64 = 0
+        var overflow_stack = List[UInt8]()
+        var state = ST_VAL
+
+        var prev_in_string: UInt64 = 0
+        var prev_escape: UInt64 = 0
+        var prev_scalar: UInt64 = 0
+        var str_start = -1
+        var str_has_bslash = False
+        var utf8_state: UInt32 = 0
+        var utf8_err: UInt8 = 0
+
+        while i < n:
+            var chunk: W
+            var valid_len: Int
+            var is_tail = i + 64 > n
+            if not is_tail:
+                chunk = ptr.unsafe_load[width=64, alignment=1](i)
+                valid_len = 64
+            else:
+                chunk = W(0x20)
+                valid_len = n - i
+                for k in range(valid_len):
+                    chunk[k] = ptr[unsafe_offset=i + k]
+
+            var classified = classify_chunk(chunk)
+            var quote_mask = pack_bits[dtype=DType.uint64](classified.eq(W(1)))
+            var bslash_mask = pack_bits[dtype=DType.uint64](classified.eq(W(2)))
+
+            # Fast path A: entire 64-byte chunk sits inside a clean string.
+            if (
+                not is_tail
+                and quote_mask == 0
+                and bslash_mask == 0
+                and prev_in_string != 0
+                and prev_escape == 0
+            ):
+                if pack_bits[dtype=DType.uint64](chunk.lt(W(0x20))) != 0:
+                    raise self.error_at("control character in string", i)
+                if chunk.ge(W(0x80)).reduce_or():
+                    utf8_check_64_state(chunk, utf8_state, utf8_err)
+                elif utf8_state != 0:
+                    if (utf8_state >> 24) != 0:
+                        utf8_err = 1
+                    utf8_state = 0
+                if utf8_err != 0:
+                    raise self.error_at("invalid UTF-8 in string", i)
+                prev_scalar = 0
+                i += 64
+                continue
+
+            var struct_mask = pack_bits[dtype=DType.uint64](
+                (classified & W(0x1C)).ne(W(0))
+            )
+            var ws_mask = pack_bits[dtype=DType.uint64](
+                (classified & W(0x60)).ne(W(0))
+            )
+
+            var escape_mask = find_escape_mask64(bslash_mask, prev_escape)
+            var unescaped_quotes = quote_mask & ~escape_mask
+            var in_string_mask = prefix_xor64(unescaped_quotes) ^ prev_in_string
+            var ctrl_in_str = (
+                pack_bits[dtype=DType.uint64](chunk.lt(W(0x20)))
+                & in_string_mask
+            )
+            var non_scalar = (
+                struct_mask | ws_mask | in_string_mask | unescaped_quotes
+            )
+            var scalar_mask = ~non_scalar
+            var pseudo = scalar_mask & ~((scalar_mask << 1) | prev_scalar)
+            var emit_mask = (
+                (struct_mask & ~in_string_mask) | unescaped_quotes | pseudo
+            )
+            if is_tail and valid_len < 64:
+                var tail_valid = (UInt64(1) << UInt64(valid_len)) - 1
+                emit_mask &= tail_valid
+                ctrl_in_str &= tail_valid
+
+            var m = emit_mask
+            while m != 0:
+                var off = Int(count_trailing_zeros(m))
+                m &= m - 1
+                var pos = i + off
+
+                if str_start >= 0:
+                    # Closing quote of an open string.
+                    if str_start >= i:
+                        var rel_s = str_start - i
+                        var span_mask = ((UInt64(1) << UInt64(off)) - 1) & ~(
+                            (UInt64(1) << UInt64(rel_s)) - 1
+                        )
+                        if (bslash_mask & span_mask) != 0:
+                            str_has_bslash = True
+                    else:
+                        if (
+                            bslash_mask & ((UInt64(1) << UInt64(off)) - 1)
+                        ) != 0:
+                            str_has_bslash = True
+                    if str_has_bslash:
+                        var err_pos = str_start
+                        var code = validate_escapes(
+                            self.data,
+                            str_start,
+                            pos,
+                            self.strict_surrogates,
+                            err_pos,
+                        )
+                        if code != ESC_OK:
+                            if code == ESC_TRAILING_BACKSLASH:
+                                raise self.error_at(
+                                    "trailing backslash in string", err_pos
+                                )
+                            if code == ESC_BAD_CHAR:
+                                raise self.error_at("invalid escape", err_pos)
+                            if code == ESC_LONE_SURROGATE:
+                                raise self.error_at(
+                                    "unpaired surrogate escape", err_pos
+                                )
+                            raise self.error_at("invalid \\u escape", err_pos)
+                    str_start = -1
+                    str_has_bslash = False
+                    if state == ST_OBJ_FIRST or state == ST_OBJ_KEY:
+                        state = ST_OBJ_COLON
+                    else:
+                        state = _parent_after_state(
+                            rel_depth, stack_bits, overflow_stack
+                        )
+                    continue
+
+                var c = ptr[unsafe_offset=pos]
+                if c == _QUOTE:
+                    if (
+                        state != ST_OBJ_FIRST
+                        and state != ST_OBJ_KEY
+                        and state != ST_OBJ_VAL
+                        and state != ST_ARR_FIRST
+                        and state != ST_ARR_VAL
+                    ):
+                        raise self.error_at("unexpected string", pos)
+                    str_start = pos + 1
+                    str_has_bslash = False
+                elif c == UInt8(ord("{")) or c == UInt8(ord("[")):
+                    if (
+                        state != ST_VAL
+                        and state != ST_OBJ_VAL
+                        and state != ST_ARR_FIRST
+                        and state != ST_ARR_VAL
+                    ):
+                        raise self.error_at("unexpected container start", pos)
+                    var is_obj = c == UInt8(ord("{"))
+                    rel_depth += 1
+                    if self.depth + rel_depth > self.max_depth:
+                        raise self.error_at(
+                            "nesting depth exceeds " + String(self.max_depth),
+                            pos,
+                        )
+                    if rel_depth <= 64:
+                        var bit = UInt64(1) << UInt64(rel_depth - 1)
+                        if is_obj:
+                            stack_bits |= bit
+                        else:
+                            stack_bits &= ~bit
+                    else:
+                        overflow_stack.append(UInt8(1) if is_obj else UInt8(0))
+                    state = ST_OBJ_FIRST if is_obj else ST_ARR_FIRST
+                elif c == UInt8(ord("}")) or c == UInt8(ord("]")):
+                    var is_brace = c == UInt8(ord("}"))
+                    if is_brace:
+                        if state != ST_OBJ_FIRST and state != ST_OBJ_AFTER:
+                            raise self.error_at("unexpected '}'", pos)
+                    else:
+                        if state != ST_ARR_FIRST and state != ST_ARR_AFTER:
+                            raise self.error_at("unexpected ']'", pos)
+                    if rel_depth > 64:
+                        _ = overflow_stack.pop()
+                    rel_depth -= 1
+                    if rel_depth == 0:
+                        var valid_before = (UInt64(1) << UInt64(off)) - 1
+                        if (ctrl_in_str & valid_before) != 0:
+                            raise self.error_at(
+                                "control character in string", i
+                            )
+                        var non_ascii_before = (
+                            pack_bits[dtype=DType.uint64](chunk.ge(W(0x80)))
+                            & valid_before
+                        )
+                        if non_ascii_before != 0 or utf8_state != 0:
+                            var end_vec = W(0x20)
+                            for k in range(off + 1):
+                                end_vec[k] = ptr[unsafe_offset=i + k]
+                            utf8_check_64_state(end_vec, utf8_state, utf8_err)
+                            if utf8_err != 0 or (utf8_state >> 24) != 0:
+                                raise self.error_at(
+                                    "invalid UTF-8 in string", i
+                                )
+                        self.pos = pos + 1
+                        return (start_pos, self.pos)
+                    state = _parent_after_state(
+                        rel_depth, stack_bits, overflow_stack
+                    )
+                elif c == UInt8(ord(":")):
+                    if state != ST_OBJ_COLON:
+                        raise self.error_at("unexpected ':'", pos)
+                    state = ST_OBJ_VAL
+                elif c == UInt8(ord(",")):
+                    if state == ST_OBJ_AFTER:
+                        state = ST_OBJ_KEY
+                    elif state == ST_ARR_AFTER:
+                        state = ST_ARR_VAL
+                    else:
+                        raise self.error_at("unexpected ','", pos)
+                else:
+                    # Primitive token (true / false / null / number).
+                    if (
+                        state != ST_OBJ_VAL
+                        and state != ST_ARR_FIRST
+                        and state != ST_ARR_VAL
+                    ):
+                        raise self.error_at("unexpected token", pos)
+                    var end_p: Int
+                    if c == UInt8(ord("t")):
+                        if (
+                            pos + 4 <= n
+                            and bitcast[DType.uint32, 1](
+                                ptr.unsafe_load[width=4, alignment=1](pos)
+                            )
+                            == _WORD_TRUE
+                        ):
+                            end_p = pos + 4
+                        else:
+                            raise self.error_at("expected 'true' literal", pos)
+                    elif c == UInt8(ord("f")):
+                        if (
+                            pos + 5 <= n
+                            and bitcast[DType.uint32, 1](
+                                ptr.unsafe_load[width=4, alignment=1](pos)
+                            )
+                            == _WORD_FALS
+                            and ptr[unsafe_offset=pos + 4] == UInt8(0x65)
+                        ):
+                            end_p = pos + 5
+                        else:
+                            raise self.error_at("expected 'false' literal", pos)
+                    elif c == UInt8(ord("n")):
+                        if (
+                            pos + 4 <= n
+                            and bitcast[DType.uint32, 1](
+                                ptr.unsafe_load[width=4, alignment=1](pos)
+                            )
+                            == _WORD_NULL
+                        ):
+                            end_p = pos + 4
+                        else:
+                            raise self.error_at("expected 'null' literal", pos)
+                    elif c >= UInt8(ord("1")) and c <= UInt8(ord("9")):
+                        var p = pos + 1
+                        while p < n:
+                            var d = ptr[unsafe_offset=p]
+                            if d < UInt8(ord("0")) or d > UInt8(ord("9")):
+                                break
+                            p += 1
+                        if p < n and (
+                            ptr[unsafe_offset=p] == UInt8(ord("."))
+                            or ptr[unsafe_offset=p] == UInt8(ord("e"))
+                            or ptr[unsafe_offset=p] == UInt8(ord("E"))
+                        ):
+                            var tok = scan_number(self.data, pos, n)
+                            if tok.kind == NUM_INVALID:
+                                raise self.error_at("invalid number", tok.end)
+                            end_p = tok.end
+                        else:
+                            end_p = p
+                    else:
+                        var tok = scan_number(self.data, pos, n)
+                        if tok.kind == NUM_INVALID:
+                            if tok.err == NUM_ERR_LEADING_ZERO:
+                                raise self.error_at(
+                                    "leading zeros in number", tok.end
+                                )
+                            raise self.error_at("invalid number", tok.end)
+                        end_p = tok.end
+                    if end_p < n:
+                        var delim = ptr[unsafe_offset=end_p]
+                        if not (
+                            delim == UInt8(0x20)
+                            or delim == UInt8(0x0A)
+                            or delim == UInt8(0x0D)
+                            or delim == UInt8(0x09)
+                            or delim == UInt8(ord(","))
+                            or delim == UInt8(ord("}"))
+                            or delim == UInt8(ord("]"))
+                        ):
+                            raise self.error_at(
+                                "unexpected character after value", end_p
+                            )
+                    state = _parent_after_state(
+                        rel_depth, stack_bits, overflow_stack
+                    )
+
+            # End of chunk (container still open): validate chunk control + UTF-8.
+            if ctrl_in_str != 0:
+                raise self.error_at("control character in string", i)
+            if chunk.ge(W(0x80)).reduce_or():
+                utf8_check_64_state(chunk, utf8_state, utf8_err)
+            elif utf8_state != 0:
+                if (utf8_state >> 24) != 0:
+                    utf8_err = 1
+                utf8_state = 0
+            if utf8_err != 0:
+                raise self.error_at("invalid UTF-8 in string", i)
+
+            if str_start >= 0:
+                if str_start >= i:
+                    var rel_s = str_start - i
+                    if rel_s < 64:
+                        var tail_mask = ~((UInt64(1) << UInt64(rel_s)) - 1)
+                        if (bslash_mask & tail_mask) != 0:
+                            str_has_bslash = True
+                else:
+                    if bslash_mask != 0:
+                        str_has_bslash = True
+
+            prev_in_string = UInt64(0) - ((in_string_mask >> 63) & 1)
+            prev_scalar = scalar_mask >> 63
+            i += 64
+
+        raise self.error_at("unterminated container", start_pos)
+
+    # --- zero-allocation validated compact copying -------------------
+
+    def write_string_array_into(mut self, mut w: JsonWriter) raises:
+        """Validate an RFC 8259 JSON string array and write compact JSON into `w`.
+
+        Zero heap allocations: every element is validated in place via
+        the SIMD string scanner (control characters, UTF-8, escapes, and
+        surrogate pairing when `strict_surrogates` is enabled) and copied
+        verbatim as a raw quoted span into `w`. Rejects non-string
+        elements, trailing commas, and trailing content after `]`.
+        """
+        self.expect_array_begin()
+        w.write_byte(UInt8(ord("[")))
+        var first = True
+        while self.next_element(first):
+            if not first:
+                w.write_byte(UInt8(ord(",")))
+            first = False
+            w.write_bytes(self.read_raw_string_span())
+        w.write_byte(UInt8(ord("]")))
+        self.expect_end()
+
+    def write_compact_into(mut self, mut w: JsonWriter) raises:
+        """Validate one RFC 8259 JSON document and write compact JSON into `w`.
+
+        Zero heap allocations: validates structure, nesting depth,
+        numbers, UTF-8, and escapes while stripping insignificant
+        whitespace and copying validated tokens straight into `w`.
+        """
+        self._write_compact_value(w)
+        self.expect_end()
+
+    def _write_compact_value(mut self, mut w: JsonWriter) raises:
+        var c = self.peek()
+        if c == UInt8(ord("{")):
+            self.expect_object_begin()
+            w.write_byte(UInt8(ord("{")))
+            var first = True
+            while self.next_member(first):
+                if not first:
+                    w.write_byte(UInt8(ord(",")))
+                first = False
+                var key = self.read_key()
+                w.write_bytes(self.data[key.start - 1 : key.end + 1])
+                w.write_byte(UInt8(ord(":")))
+                self._write_compact_value(w)
+            w.write_byte(UInt8(ord("}")))
+        elif c == UInt8(ord("[")):
+            self.expect_array_begin()
+            w.write_byte(UInt8(ord("[")))
+            var first = True
+            while self.next_element(first):
+                if not first:
+                    w.write_byte(UInt8(ord(",")))
+                first = False
+                self._write_compact_value(w)
+            w.write_byte(UInt8(ord("]")))
+        elif c == _QUOTE:
+            w.write_bytes(self.read_raw_string_span())
+        elif c == UInt8(ord("t")) or c == UInt8(ord("f")):
+            w.write_bool(self.read_bool())
+        elif c == UInt8(ord("n")):
+            self.read_null()
+            w.write_comptime_bytes["null"]()
+        else:
+            var start = self.pos
+            var token = scan_number(self.data, start, len(self.data))
+            if token.kind == NUM_INVALID:
+                if token.err == NUM_ERR_LEADING_ZERO:
+                    raise self.error_at("leading zeros in number", token.end)
+                raise self.error_at("invalid number", token.end)
+            w.write_bytes(self.data[start : token.end])
+            self.pos = token.end
+
+
+def write_validated_string_array(
+    mut w: JsonWriter,
+    data: Span[UInt8, _],
+    *,
+    strict_surrogates: Bool = False,
+) raises:
+    """Validate an RFC 8259 JSON string array and write compact JSON into `w`.
+
+    Zero-allocation fast path for splicing pre-encoded JSON string arrays
+    (such as database `json`/`jsonb` tag columns) directly into a
+    `JsonWriter` without building a `List[String]` or `Document` tape.
+    """
+    var reader = JsonReader(data, strict_surrogates=strict_surrogates)
+    reader.write_string_array_into(w)
+
+
+def write_validated_json(
+    mut w: JsonWriter,
+    data: Span[UInt8, _],
+    *,
+    max_depth: Int = DEFAULT_MAX_DEPTH,
+    strict_surrogates: Bool = False,
+) raises:
+    """Validate an RFC 8259 JSON document and write compact JSON into `w`.
+
+    Zero-allocation fast path for validating and compacting pre-encoded
+    JSON bytes directly into a `JsonWriter` without building a `Document`
+    tape.
+    """
+    var reader = JsonReader(
+        data, max_depth=max_depth, strict_surrogates=strict_surrogates
+    )
+    reader.write_compact_into(w)

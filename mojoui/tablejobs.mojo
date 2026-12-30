@@ -247,7 +247,7 @@ struct QueryJob(JobBody):
                 table = query_table(catalog, capped_sql(self.text, cap), ctl, public_join_bytes(), public_threads(), public_sort_bytes()).share()
         except e:  # (the engine's words for a join past its budget name its options: the visitor gets plain ones)
             give_back_question(held)
-            if cap > 0 and String(e).find("join_budget") >= 0:
+            if cap > 0 and String(e).find("join_budget").or_else(-1) >= 0:
                 raise Error("this question's join would take more memory than the web copy gives one question: join on a key with fewer matches, or filter first")
             raise e^
         give_back_question(held)
@@ -462,7 +462,7 @@ struct TableWork(Movable):
         for v in videos.names:
             taken.append(v)
         var plain = strip_comments(text)
-        if plain.find("classify(") >= 0 or plain.find("detect(") >= 0:  # (a model: MAX's environment set here, not in the job: mojoui.maxrt)
+        if plain.find("classify(").or_else(-1) >= 0 or plain.find("detect(").or_else(-1) >= 0:  # (a model: MAX's environment set here, not in the job: mojoui.maxrt)
             try:
                 prepare_max()
             except e:
@@ -594,7 +594,7 @@ def capped_sql(text: String, cap: Int) -> String:
     """A SELECT with an outer LIMIT of cap + 1, so an answer past the cap stops being built there (no cap: as it was)."""
     var t = String(text.strip())
     while t.startswith("--") or t.startswith("/*"):  # (a comment in front must not hide the SELECT from the cap)
-        var end = t.find("\n") if t.startswith("--") else t.find("*/")
+        var end = t.find("\n").or_else(-1) if t.startswith("--") else t.find("*/").or_else(-1)
         if end < 0:
             return text
         t = String(String(t[byte = end + (1 if t.startswith("--") else 2) :]).strip())
@@ -747,7 +747,7 @@ def text_growth(text: String) -> Int:
             return 2
         if w == "CONCAT" or w == "CAST":
             out = 1
-    if out == 0 and (text.find("||") >= 0 or text.find("::") >= 0):
+    if out == 0 and (text.find("||").or_else(-1) >= 0 or text.find("::").or_else(-1) >= 0):
         out = 1
     return out
 

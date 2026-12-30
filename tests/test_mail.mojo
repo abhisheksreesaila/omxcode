@@ -22,7 +22,7 @@ def main() raises:
     var evil = "Eve\r\nBcc: spy@evil.example"
     expect("\r" not in header_value(evil) and "\n" not in header_value(evil), "CR/LF gone")
     var msg = compose("omxcode SaaS <hello@saas.example>", Mail("eve@example.com", evil, "Hi\r\nX-Evil: 1", "t", "<p>h</p>"), 1_800_000_000, "tok1")
-    var head = String(msg[byte = : msg.find("\r\n\r\n")])
+    var head = String(msg[byte = : msg.find("\r\n\r\n").or_else(-1)])
     for raw in head.split("\r\n"):
         var l = String(raw)
         expect(not l.lower().startswith("bcc:") and not l.lower().startswith("x-evil:"), "an injected header: " + l)

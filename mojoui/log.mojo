@@ -119,7 +119,7 @@ def is_seal_shaped(seg: String) -> Bool:
 
 def log_path(path: String) -> String:
     """A request path as it is logged: no query, sealed segments masked (`/invites/<token>` → `/invites/[redacted]`)."""
-    var q = path.find("?")
+    var q = path.find("?").or_else(-1)
     var bare = String(path[byte = : q]) if q >= 0 else path
     if "." not in bare:
         return bare

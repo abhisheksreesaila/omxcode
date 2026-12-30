@@ -22,26 +22,26 @@ def write(path: String, text: String) raises:
 
 def mkdir(path: String):
     var p = path
-    _ = _c[c_int]("mkdir", Int(p.as_c_string_span().unsafe_ptr()), c_int(0o755))
+    _ = _c[c_int]("mkdir", Int(p.as_c_string_span().ptr()), c_int(0o755))
     _ = p.byte_length()
 
 
 def chmod(path: String, mode: Int):
     var p = path
-    _ = _c[c_int]("chmod", Int(p.as_c_string_span().unsafe_ptr()), c_int(mode))
+    _ = _c[c_int]("chmod", Int(p.as_c_string_span().ptr()), c_int(mode))
     _ = p.byte_length()
 
 
 def rename(old: String, new: String):
     var a = old
     var b = new
-    _ = _c[c_int]("rename", Int(a.as_c_string_span().unsafe_ptr()), Int(b.as_c_string_span().unsafe_ptr()))
+    _ = _c[c_int]("rename", Int(a.as_c_string_span().ptr()), Int(b.as_c_string_span().ptr()))
     _ = a.byte_length() + b.byte_length()
 
 
 def shell(cmd: String):
     var c = cmd
-    _ = _c[c_int]("system", Int(c.as_c_string_span().unsafe_ptr()))
+    _ = _c[c_int]("system", Int(c.as_c_string_span().ptr()))
     _ = c.byte_length()
 
 
@@ -192,7 +192,7 @@ def main() raises:
     chmod(root2 + "/locked", 0)
     var w2 = FolderWatcher(root2)
     ready(w2)
-    if not w2.partial() or w2.missed() != 1 or w2.why().find("no permission") < 0:
+    if not w2.partial() or w2.missed() != 1 or w2.why().find("no permission").or_else(-1) < 0:
         raise Error("partial: partial=" + String(w2.partial()) + " missed=" + String(w2.missed()) + " why=" + w2.why())
     write(root2 + "/open/f.txt", "f")
     evs = collect(w2, 300)

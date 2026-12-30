@@ -59,7 +59,7 @@ def play_kind(text: String, card: String) -> Int:
     var t = String(text.strip())
     if card == "" or t == "":
         return PLAY_NONE
-    var dot = t.rfind(".")
+    var dot = t.rfind(".").or_else(-1)
     if dot > 0:
         var ext = String(t[byte=dot:]).lower()
         if ext == ".pdf":
@@ -331,7 +331,7 @@ struct DataGrid(Copyable, Movable):
         column's k-th row on screen (1: the first under the header), where a hand clicks a cell."""
         var col = name
         var line = 0
-        var at = name.rfind("@")
+        var at = name.rfind("@").or_else(-1)
         if at > 0:
             col = String(name[byte=0:at])
             try:
@@ -983,7 +983,8 @@ struct DataGrid(Copyable, Movable):
         """Where column c's type badge starts (points): after its name."""
         var name = src.grid_name(c)
         if src.grid_formula(c):
-            name = "ƒ " + name
+            var name_new = "ƒ " + name
+            name = name_new^
         return self.col_left(c, src) + 8 + font.measure(name, 12.5) + 6
 
     def glide(mut self, var to: List[Float64], still: Bool = False) -> Bool:
@@ -1067,7 +1068,8 @@ struct DataGrid(Copyable, Movable):
                 s.rect(x, 0, cw, head, p.accent, 0)
             var name = src.grid_name(c)
             if src.grid_formula(c):
-                name = "ƒ " + name
+                var name_new = "ƒ " + name
+                name = name_new^
             var ink = p.accent_ink if c == col_pick else (p.accent if c == self.sort_col else p.ink2)
             var badge = src.grid_badge(c)
             var bw = (font.measure(badge, 9.5 * k, MONO) + 8 * k) if badge != "" else 0.0

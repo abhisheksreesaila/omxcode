@@ -19,7 +19,7 @@ def main() raises:
     qb.ensure_default("fleet")
     assert_equal(len(qb.queries), 1)
     assert_equal(qb.current_name(), "Query 1")
-    assert_true(qb.current_sql().find("fleet") >= 0)
+    assert_true(qb.current_sql().find("fleet").or_else(-1) >= 0)
 
     # Record success, then error: previous result_table must survive!
     qb.record_success("Query 1", 467, 1.4)
@@ -27,7 +27,7 @@ def main() raises:
     assert_equal(qb.queries[0].last_rows, 467)
     qb.record_error("no such column: foo")
     assert_equal(qb.current_result(), "Query 1")  # preserved!
-    assert_true(qb.queries[0].subtitle().find("kept last") >= 0)
+    assert_true(qb.queries[0].subtitle().find("kept last").or_else(-1) >= 0)
 
     # Add second query and switch
     var q2 = qb.add("fleet")

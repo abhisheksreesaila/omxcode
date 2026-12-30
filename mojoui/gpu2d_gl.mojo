@@ -1176,7 +1176,7 @@ struct GL2D(Movable):
             self.why = "no GL context current"
             return False
         var low = self.renderer.lower()
-        if low.find("llvmpipe") >= 0 or low.find("softpipe") >= 0 or low.find("swrast") >= 0 or low.find("software") >= 0:
+        if low.find("llvmpipe").or_else(-1) >= 0 or low.find("softpipe").or_else(-1) >= 0 or low.find("swrast").or_else(-1) >= 0 or low.find("software").or_else(-1) >= 0:
             self.why = "a software GL (" + self.renderer + "): the CPU path is faster"
             return False
         self.out[0] = 0

@@ -36,15 +36,15 @@ comptime PARITY_SERVE_FLAGS = ["--no-enable-overlap-scheduler", "--force", "--no
 def norm(name: String) -> String:
     """port.py _norm: the architecture's family name — "LlamaForCausalLM" → "llama"."""
     var text = name
-    var at = text.find("For")
+    var at = text.find("For").or_else(-1)
     while at > 0:
         # a trailing "For<Something>" only (the Python's `For[A-Z]\w*$`)
         var rest = String(text[byte = at + 3 :])
-        if rest.byte_length() > 0 and rest != "" and _upper(rest.as_bytes()[0]) and rest.find("For") < 0:
+        if rest.byte_length() > 0 and rest != "" and _upper(rest.as_bytes()[0]) and rest.find("For").or_else(-1) < 0:
             var cut = String(text[byte = : at])
             text = cut
             break
-        at = text.find("For", at + 1)
+        at = text.find("For", at + 1).or_else(-1)
     var out = String("")
     for b in text.lower().as_bytes():
         var c = Int(b)
@@ -81,7 +81,7 @@ struct Donor(Copyable, Movable):
 
 
 def _base(path: String) -> String:
-    var cut = path.rfind("/")
+    var cut = path.rfind("/").or_else(-1)
     return String(path[byte = cut + 1 :]) if cut >= 0 else path
 
 
@@ -158,7 +158,7 @@ def max_arch_dir(max_cmd: String) -> String:
     """MAX's own architectures folder, under the install `max` runs from (port.py read it through importlib; here
     the install prefix of MXC_MAX is walked, which is the same folder)."""
     var first = String(max_cmd.split(" ")[0])
-    var at = first.find("/bin/max")
+    var at = first.find("/bin/max").or_else(-1)
     if at <= 0:
         return ""
     var prefix = String(first[byte = : at])
@@ -233,7 +233,7 @@ def check_port_dir(path: String) -> String:
         var ok = (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 95 or (c >= 48 and c <= 57 and i > 0)
         if not ok:
             identifier = False
-    if path.find(":") >= 0 or not identifier:
+    if path.find(":").or_else(-1) >= 0 or not identifier:
         return path + ": MAX imports the port dir by its folder name, so the name must be a valid Python identifier and the path must not contain ':'"
     var missing = String("")
     for f in ["arch.py", "__init__.py"]:
@@ -242,7 +242,7 @@ def check_port_dir(path: String) -> String:
     if missing != "":
         return path + " is missing " + missing + "; the " + ENTRY_SKILL + " skill produces arch.py and an __init__.py that exposes ARCHITECTURES"
     try:
-        if read_text(path + "/__init__.py").find("ARCHITECTURES") < 0:
+        if read_text(path + "/__init__.py").find("ARCHITECTURES").or_else(-1) < 0:
             return path + "/__init__.py does not define ARCHITECTURES"
     except:
         return path + "/__init__.py could not be read"
@@ -271,8 +271,8 @@ def pin_max(manifest_text: String, serving_max: String) -> String:
     for line in manifest_text.split("\n"):
         var l = String(line)
         if l.startswith("max ") or l.startswith("max="):
-            var eq = l.find("=")
-            if eq > 0 and l.find('"') > eq:
+            var eq = l.find("=").or_else(-1)
+            if eq > 0 and l.find('"').or_else(-1) > eq:
                 l = 'max = "' + serving_max + '"'
         out += ("\n" if not first else "") + l
         first = False
@@ -280,7 +280,7 @@ def pin_max(manifest_text: String, serving_max: String) -> String:
 
 
 def max_pinned(manifest_text: String, serving_max: String) -> Bool:
-    return manifest_text.find('max = "' + serving_max + '"') >= 0
+    return manifest_text.find('max = "' + serving_max + '"').or_else(-1) >= 0
 
 
 def apply_skill_patches(skills_root: String, serving_max: String) -> List[String]:
@@ -300,7 +300,7 @@ def apply_skill_patches(skills_root: String, serving_max: String) -> List[String
         try:
             var text = read_text(path)
             var want = String(materialize[PATCH_FROM]()[i])
-            if text.find(want) >= 0:
+            if text.find(want).or_else(-1) >= 0:
                 write_text(path, text.replace(want, String(materialize[PATCH_TO]()[i])))
                 done.append(String(materialize[PATCH_FILES]()[i]) + ": " + String(materialize[PATCH_WHY]()[i]))
         except:
@@ -316,7 +316,7 @@ def stale_patches(skills_root: String) -> List[String]:
         var path = skills_root + "/" + String(materialize[PATCH_FILES]()[i])
         try:
             var text = read_text(path)
-            if text.find(String(materialize[PATCH_FROM]()[i])) < 0 and text.find(String(materialize[PATCH_TO]()[i])) < 0:
+            if text.find(String(materialize[PATCH_FROM]()[i])).or_else(-1) < 0 and text.find(String(materialize[PATCH_TO]()[i])).or_else(-1) < 0:
                 out.append("our fix for " + String(materialize[PATCH_FILES]()[i]) + " no longer applies (Modular changed that code): "
                            + String(materialize[PATCH_WHY]()[i]))
         except:
@@ -398,7 +398,7 @@ def _volatile(line: String) -> String:
             continue
         out += String(chr(c))
         i += 1
-    var at = out.find("Request ID: ")
+    var at = out.find("Request ID: ").or_else(-1)
     if at >= 0:
         out = String(out[byte = : at]) + "Request ID: "
     return out^
@@ -416,14 +416,14 @@ def _is_gate_line(line: String) -> Bool:
     if line.strip().startswith("overall:"):
         return True
     for word in ["  PASS", " PASS ", "  FAIL", " FAIL ", "  WARN", "  SKIP"]:
-        if line.find(String(word)) >= 0:
+        if line.find(String(word)).or_else(-1) >= 0:
             return True
     return line.endswith(" PASS") or line.endswith(" FAIL") or line.endswith(" WARN") or line.endswith(" SKIP")
 
 
 def _is_progress(line: String) -> Bool:
     for word in ["%|", "it/s]", "s/it]", "tok/s", "Tput"]:
-        if line.find(String(word)) >= 0:
+        if line.find(String(word)).or_else(-1) >= 0:
             return True
     return False
 
@@ -445,7 +445,7 @@ def failure_signature(message: String, output: String, reached: Float64) -> Stri
     elif reached >= 2:
         for line in output.split("\n"):
             var l = String(line)
-            if l.find("FAIL") >= 0 or l.find("error") >= 0 or l.find("Error") >= 0:
+            if l.find("FAIL").or_else(-1) >= 0 or l.find("error").or_else(-1) >= 0 or l.find("Error").or_else(-1) >= 0:
                 kept.append(String(_volatile(l).strip()))
     else:
         for line in output.split("\n"):
@@ -474,15 +474,15 @@ def infra_error(output: String, server_alive: Bool) -> String:
         var l = String(line)
         var infra = False
         for w in materialize[INFRA_WORDS]():
-            if l.find(String(w)) >= 0:
+            if l.find(String(w)).or_else(-1) >= 0:
                 infra = True
-        if not infra and (l.find("HTTP 5") >= 0 or l.find("HTTPError 5") >= 0):
+        if not infra and (l.find("HTTP 5").or_else(-1) >= 0 or l.find("HTTPError 5").or_else(-1) >= 0):
             infra = True
         var hub = False
         for w in materialize[HUB_SIDE]():
-            if l.find(String(w)) >= 0:
+            if l.find(String(w)).or_else(-1) >= 0:
                 hub = True
-        if infra and hub and l.find("MAX server") < 0:
+        if infra and hub and l.find("MAX server").or_else(-1) < 0:
             var t = String(l.strip())
             return String(t[byte = : min(200, t.byte_length())])
     return ""

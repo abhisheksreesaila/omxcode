@@ -131,7 +131,7 @@ def members(text: String, start: Int, end: Int) raises -> List[MemberSpan]:
 
 def _key(text: String, ks: Int, ke: Int) raises -> String:
     var raw = text[byte=ks + 1:ke - 1]
-    if raw.find("\\") < 0:
+    if raw.find("\\").or_else(-1) < 0:
         return String(raw)
     var j = Json.parse(String(text[byte=ks:ke]))
     return j.text(0)
@@ -204,8 +204,9 @@ def patched(text: String, changes: List[Change]) raises -> String:
         var lead = part(text, at, ms[i].key_start)
         if first:
             lead = String(lead.replace(",", "")) if at != open_at else lead
-        elif lead.find(",") < 0:
-            lead = "," + lead
+        elif lead.find(",").or_else(-1) < 0:
+            var lead_new = "," + lead
+            lead = lead_new^
         out += lead + part(text, ms[i].key_start, ms[i].start)
         out += changes[put[i]].value if put[i] >= 0 else part(text, ms[i].start, ms[i].end)
         at = ms[i].end

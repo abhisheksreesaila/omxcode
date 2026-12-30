@@ -133,7 +133,7 @@ def implied_sql(text: String, links: Links) raises -> String:
     if f < 0:
         raise Error('JOIN LINKED needs "FROM <table>" before it')
     var root = String(String(head[byte = f + 4 :]).strip()).lower()
-    if root.find(" ") >= 0:
+    if root.find(" ").or_else(-1) >= 0:
         raise Error("JOIN LINKED joins from one table: FROM " + root)
     var tail = String(text[byte = at + 6 :])
     # the key links as a graph over SQL names
@@ -252,8 +252,8 @@ def lineage(text: String) -> List[Lineage]:
         if len(parts) == 0:
             continue
         var src = parts[0]
-        var dot = src.find(".")
-        if dot <= 0 or src.find("(") >= 0:
+        var dot = src.find(".").or_else(-1)
+        if dot <= 0 or src.find("(").or_else(-1) >= 0:
             continue
         var name = String(src[byte = dot + 1 :])
         if len(parts) == 3 and parts[1].lower() == "as":

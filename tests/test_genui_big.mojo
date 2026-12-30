@@ -266,7 +266,7 @@ def main() raises:
     two.compose("PriceTag", "a price as a tag", [text("price", 20, True)], '{"component":"Chip","text":"${price}"}')
     small.set_catalog(two^)
     assert_false(small.agent.offered(DESCRIBE), "a small catalog is sent whole, with no describe tool")
-    assert_true(small.agent.tools_json().find('"PriceTag":{"type":"object"') >= 0, "… its props inline")
+    assert_true(small.agent.tools_json().find('"PriceTag":{"type":"object"').or_else(-1) >= 0, "… its props inline")
     small.set_catalog(kit.copy())
     assert_true(small.agent.offered(DESCRIBE))
     var back = Catalog()
@@ -316,9 +316,9 @@ def main() raises:
     assert_true(tagged(v, OWN_TAG + own_name(14)) >= 1 and tagged(v, OWN_TAG + "Dial4") >= 1, "own components on screen")
     var bad = ui.replace('"value":55,', '"value":555,')
     var why_bad = validate(bad, kit)
-    assert_true(why_bad.find("value") >= 0 and why_bad.find("100") >= 0, why_bad)
+    assert_true(why_bad.find("value").or_else(-1) >= 0 and why_bad.find("100").or_else(-1) >= 0, why_bad)
     var unknown = validate('{"ui":{"component":"Nope"}}', kit)
-    assert_true(unknown.find("unknown component") >= 0 and unknown.byte_length() < 1200, unknown)
+    assert_true(unknown.find("unknown component").or_else(-1) >= 0 and unknown.byte_length() < 1200, unknown)
     print("validate: " + String(validate_ms) + " ms median (200 components, " + String(ui.byte_length()) + " bytes); GenUi " + String(genui_ms) + " ms")
     print("refused: " + why_bad)
 
@@ -329,7 +329,7 @@ def main() raises:
     assert_equal(script.problem, "")
     assert_equal(script.runs, 2, "the chat answered describe_components and ran again (in this process)")
     for ref inp in script.inputs:
-        assert_true(inp.find(tools) >= 0, "each run carries the same tools")
+        assert_true(inp.find(tools).or_else(-1) >= 0, "each run carries the same tools")
     var described = len(script.props_seen) >= 5  # component, title, value, tone, note
     assert_equal(len(chat.screens.uis), 1, "one screen")
     assert_equal(chat.screens.uis[0].problem, "")
@@ -342,13 +342,13 @@ def main() raises:
 
     # --- the in-process LlmAgent describes the app's catalog the same way (names; describe_components answered in its run) ---
     var r = render_ui_tool(kit)
-    assert_true(r.description.find(String(DESCRIBE)) >= 0 and r.description.find(own_name(3)) >= 0, "the model hears the names")
+    assert_true(r.description.find(String(DESCRIBE)).or_else(-1) >= 0 and r.description.find(own_name(3)).or_else(-1) >= 0, "the model hears the names")
     assert_true(r.description.byte_length() < 24_000, "its render_ui stays small: " + String(r.description.byte_length()))
     assert_equal(compact_catalog(Catalog()), compact_catalog(), "the built-in lines are unchanged")
     # (goal 106 C4: the app's own components come first, said to be made for its data; the general ones after them)
-    var own_at = r.description.find("The app's own components, made for its data")
-    var general_at = r.description.find("General components:\nCard(")
-    assert_true(own_at >= 0 and general_at > own_at and r.description.find(own_name(3)) < general_at, "the app's names lead")
+    var own_at = r.description.find("The app's own components, made for its data").or_else(-1)
+    var general_at = r.description.find("General components:\nCard(").or_else(-1)
+    assert_true(own_at >= 0 and general_at > own_at and r.description.find(own_name(3)).or_else(-1) < general_at, "the app's names lead")
     print("llmagent: render_ui " + String(r.description.byte_length()) + " bytes")
 
     print('G106 {"components": ' + String(kit.own_count()) + ', "catalog": ' + String(kit.count()) + ', "tool_bytes": ' + String(tool_bytes)

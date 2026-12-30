@@ -94,7 +94,7 @@ def dataset_link(text: String) raises -> HubLink:
     var rest = _hub_rest(s)
     if rest != "":
         for mark in ["#", "?"]:
-            var cut = rest.find(mark)
+            var cut = rest.find(mark).or_else(-1)
             if cut >= 0:
                 var before = String(rest[byte=:cut])
                 rest = before
@@ -112,7 +112,7 @@ def dataset_link(text: String) raises -> HubLink:
         while len(parts) > 2:
             _ = parts.pop()
     else:
-        var at = rest.find("@")
+        var at = rest.find("@").or_else(-1)
         if at >= 0:
             revision = String(rest[byte = at + 1 :])
             if revision == "":

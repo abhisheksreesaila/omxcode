@@ -88,7 +88,7 @@ def switches(path: String) raises:
         var w = words(paint(s, 6), "board")
         var mine = ["AAA", "BEE", "SEE"][id - 1]
         for other in ["AAA", "BEE", "SEE"]:
-            assert_true((w.find(String(other)) >= 0) == (String(other) == mine), "note " + String(id) + " shows its own: " + w)
+            assert_true((w.find(String(other)).or_else(-1) >= 0) == (String(other) == mine), "note " + String(id) + " shows its own: " + w)
     print("   switches: own objects")
 
 
@@ -127,7 +127,7 @@ def failures(path: String) raises:
         s.open(id)
         var w = words(paint(s))
         assert_true(s.doc.is_failed(), "note " + String(id) + " failed")
-        assert_true(w.find("couldn’t be opened") >= 0 and w.find("Retry") >= 0, "it says so: " + String(id))
+        assert_true(w.find("couldn’t be opened").or_else(-1) >= 0 and w.find("Retry").or_else(-1) >= 0, "it says so: " + String(id))
         poke(s)
         s.open(1)
         s.open(id)
@@ -154,7 +154,7 @@ def failures(path: String) raises:
     _ = paint(s)
     var hit = box(s, "#open-retry")
     assert_true(s.tap(hit[0] + 5, hit[1] + 5), "Retry")
-    assert_true(words(paint(s, 6), "board").find("AAA 3") >= 0 and s.doc.may_edit(), "Retry opens it")
+    assert_true(words(paint(s, 6), "board").find("AAA 3").or_else(-1) >= 0 and s.doc.may_edit(), "Retry opens it")
     # edits made before a deferred open has landed (and then fails): refused
     s.doc.begin(1)
     s.board.open_later(SqlText(path, "SELECT content FROM notes WHERE id = ? AND secure = 0", 999), 0, 0, 1440, 900, 6)
@@ -206,7 +206,7 @@ def odd_kinds(path: String) raises:
     assert_equal(s.save_state, "")
     var t = row(path, 4)[1]
     assert_equal(t, String(ODD).replace('"id":"a","type":"text","x":100,"y":100', '"id":"a","type":"text","x":120,"y":130'), "only the moved one, only its x and y")
-    assert_true(t.find('"columns":2') >= 0, "its own page grid")
+    assert_true(t.find('"columns":2').or_else(-1) >= 0, "its own page grid")
     # a page and a map keep what they had
     s.open(5)
     s.page.caret_end()
@@ -243,7 +243,7 @@ def held(path: String) raises:
     assert_equal(row(path, 5)[1], at[1], "not written")
     s.open(5)
     assert_true(s.page.markdown().endswith(" HELD") and s.save_state != "", "the edits are what opens, and it says so: " + s.save_state)
-    assert_true(words(paint(s)).find("Retry") >= 0, "with a Retry")
+    assert_true(words(paint(s)).find("Retry").or_else(-1) >= 0, "with a Retry")
     var s2 = WebShell(path, "paper")  # (a restart meanwhile)
     s2.open(5)
     assert_true(s2.page.markdown().endswith(" HELD"), "after a restart too")
@@ -264,7 +264,7 @@ def held(path: String) raises:
     db.exec("UPDATE notes SET content = replace(content, 'Book two', 'Theirs'), revision = revision + 1 WHERE id = 6")
     s3.flush()
     assert_true(s3.save_state != "" and s3.outbox.find(6) >= 0, "a conflict is held")
-    assert_true(row(path, 6)[1].find("Theirs") >= 0, "theirs is untouched")
+    assert_true(row(path, 6)[1].find("Theirs").or_else(-1) >= 0, "theirs is untouched")
     s3.open(1)
     s3.open(6)
     assert_equal(s3.map.topics[0].text, "Mine", "mine is what opens, until I decide")
@@ -358,7 +358,7 @@ def kept_views(path: String) raises:
         s.queue_save("canvas")
         s.flush()
         var t = row(path, 4)[1]
-        assert_true(t.find('"columns":2') >= 0 and t.find('"columns":3') < 0 and t.find('"paper":"dots"') >= 0, "a grid from a kept view is never written")
+        assert_true(t.find('"columns":2').or_else(-1) >= 0 and t.find('"columns":3').or_else(-1) < 0 and t.find('"paper":"dots"').or_else(-1) >= 0, "a grid from a kept view is never written")
         s.open(5)
     # another app saves between the key's look and the read: what opens is what it saved
     var rev = row(path, 4)
@@ -372,7 +372,7 @@ def kept_views(path: String) raises:
         if s.doc.may_edit():
             break
     var w = words(paint(s, 6), "board")
-    assert_true(w.find("theirs") >= 0 and s.doc.revision == rev[0] + 1, "what the other app saved: " + w)
+    assert_true(w.find("theirs").or_else(-1) >= 0 and s.doc.revision == rev[0] + 1, "what the other app saved: " + w)
     set_renderer_id(0)
     print("   kept views: the document's own grid and text")
 

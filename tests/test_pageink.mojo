@@ -45,8 +45,8 @@ def drag(mut p: PageSheet, x0: Float64, y0: Float64, x1: Float64, y1: Float64) -
 
 
 def main() raises:
-    assert_equal(utf16_at(MD, String(MD).find("words")), 19)
-    assert_equal(byte_at_utf16(MD, 19), String(MD).find("words"))
+    assert_equal(utf16_at(MD, String(MD).find("words").or_else(-1)), 19)
+    assert_equal(byte_at_utf16(MD, 19), String(MD).find("words").or_else(-1))
     assert_equal(byte_at_utf16(MD, 999), String(MD).byte_length())
     # read and saved: the very text; drawn at its word
     var p = opened()
@@ -60,8 +60,8 @@ def main() raises:
     p.insert("é📚 ")
     var saved = p.page_json(SRC)
     assert_true(anchor(saved, 0) == (19 + 4, 24 + 4), saved)
-    assert_true(saved.find('"points":[[0,0],[10,2.50]]') >= 0 and saved.find('"future":[1]') >= 0 and saved.find('"prefix":"x"') >= 0 and saved.find('"loose":true') >= 0 and saved.find('"extra":true') >= 0, saved)
-    assert_true(saved.find('"pos":34,"side":-1') >= 0 and saved.find('"link":{"pos":29,"end":33') >= 0, "the drawing and its link too: " + saved)
+    assert_true(saved.find('"points":[[0,0],[10,2.50]]').or_else(-1) >= 0 and saved.find('"future":[1]').or_else(-1) >= 0 and saved.find('"prefix":"x"').or_else(-1) >= 0 and saved.find('"loose":true').or_else(-1) >= 0 and saved.find('"extra":true').or_else(-1) >= 0, saved)
+    assert_true(saved.find('"pos":34,"side":-1').or_else(-1) >= 0 and saved.find('"link":{"pos":29,"end":33').or_else(-1) >= 0, "the drawing and its link too: " + saved)
     _ = drawn(p)
     assert_true(p.mark_origin(0)[0] > o[0] + 10, "and it moves on screen")
     for _ in range(3):
@@ -83,7 +83,7 @@ def main() raises:
     p.ed.move_to(Pos(2, 10), True)
     _ = p.key("Delete", 0, 0)
     assert_equal(len(p.ink.marks), 1)
-    assert_true(p.page_json(SRC).find('"id":"a"') < 0, "gone from what is saved")
+    assert_true(p.page_json(SRC).find('"id":"a"').or_else(-1) < 0, "gone from what is saved")
     assert_true(p.key("z", 2, 0) == 2 and len(p.ink.marks) == 2, "back")
     assert_equal(p.page_json(SRC), SRC)
     assert_true(p.key("y", 2, 0) == 2 and len(p.ink.marks) == 1 and p.key("z", 2, 0) == 2, "redo, undo")
@@ -102,9 +102,9 @@ def main() raises:
     assert_true(drag(p, x, y + 60, x + 40, y + 60), "and a red one")
     assert_equal(len(p.ink.marks), 4)
     saved = p.page_json(SRC)
-    assert_true(saved.find('"tool":"highlight"') >= 0 and saved.find('"exact":"here"') >= 0, saved)
+    assert_true(saved.find('"tool":"highlight"').or_else(-1) >= 0 and saved.find('"exact":"here"').or_else(-1) >= 0, saved)
     assert_true(anchor(saved, 2) == (25, 29), "here, in UTF-16 units")
-    assert_true(saved.find('"id":"a","tool":"red","points":[[0,0],[10,2.50]]') >= 0, "the document's as it was")
+    assert_true(saved.find('"id":"a","tool":"red","points":[[0,0],[10,2.50]]').or_else(-1) >= 0, "the document's as it was")
     var q = PageSheet()  # (read again: the same marks in the same places)
     q.set_markdown(MD)
     q.load_ink(saved)
@@ -120,7 +120,7 @@ def main() raises:
     assert_true(not drag(p, 5, 5, 6, 6), "nothing there")
     assert_true(drag(p, x - 20, y, x + 80, y), "erases what it touches")
     assert_equal(len(p.ink.marks), 3)
-    assert_true(p.page_json(SRC).find('"tool":"highlight"') < 0, "gone")
+    assert_true(p.page_json(SRC).find('"tool":"highlight"').or_else(-1) < 0, "gone")
     assert_true(p.key("z", 2, 0) == 2 and len(p.ink.marks) == 4 and p.ink.marks[2].tool == "highlight", "undo: it, where it was")
     assert_true(p.key("z", 2, 0) == 2 and p.markdown() == MD and len(p.ink.marks) == 4, "then the w")
     assert_true(p.key("z", 2, 0) == 2 and p.key("z", 2, 0) == 2 and len(p.ink.marks) == 2, "then the marks")
@@ -138,7 +138,7 @@ def main() raises:
     # the document's own mark erased
     o = p.mark_origin(0)
     assert_true(drag(p, o[0], o[1], o[0] + 2, o[1]), "the document's own")
-    assert_true(p.page_json(SRC).find('"id":"a"') < 0 and p.page_json(SRC).find('"id":"l"') >= 0, "gone, the loose one kept")
+    assert_true(p.page_json(SRC).find('"id":"a"').or_else(-1) < 0 and p.page_json(SRC).find('"id":"l"').or_else(-1) >= 0, "gone, the loose one kept")
     # never read: never dropped
     var r = PageSheet()
     r.set_markdown(MD)

@@ -111,7 +111,7 @@ def main() raises:
     frame.set_format(REVENUE, ColumnFormat(CURRENCY, 2, True, False, "$"))
     chart.selected = 1
     assert_equal(readout(chart, frame), chart.labels[1] + " · " + frame.format_value(REVENUE, Int64(want[1]), total=True))
-    assert_true(readout(chart, frame).find(" · $") > 0, "the readout is in the column's format")
+    assert_true(readout(chart, frame).find(" · $").or_else(-1) > 0, "the readout is in the column's format")
     chart.style = CHART_LINE
     assert_equal(chart_view(chart, frame).kind, "Line Chart")
 

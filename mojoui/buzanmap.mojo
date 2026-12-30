@@ -1138,7 +1138,7 @@ def map_json(m: BuzanMap, title: String, root_id: String) -> String:
             out += ',"fontSize":' + _jnum(t.font_size) + ',"bold":' + ("true" if t.bold else "false")
         if t.font != "":
             out += ',"font":' + json_string(t.font)
-            if t.extra.find('"presentation":') < 0:
+            if t.extra.find('"presentation":').or_else(-1) < 0:
                 out += ',"presentation":"box","curve":78'
         if t.extra != "":
             out += "," + t.extra
@@ -1156,7 +1156,7 @@ def _topic_json(m: BuzanMap, i: Int) -> String:
         out += ',"fontSize":' + _jnum(t.font_size) + ',"bold":' + ("true" if t.bold else "false")
     if t.font != "":
         out += ',"font":' + json_string(t.font)
-        if t.extra.find('"presentation":') < 0:
+        if t.extra.find('"presentation":').or_else(-1) < 0:
             out += ',"presentation":"box","curve":78'
     if t.extra != "":
         out += "," + t.extra

@@ -163,7 +163,7 @@ def hub_ref(text: String) -> String:
         rest = String(s[byte = 8 :])
     elif low.startswith("http://"):
         rest = String(s[byte = 7 :])
-    elif low.find("://") >= 0:
+    elif low.find("://").or_else(-1) >= 0:
         return ""
     else:
         var looks_hosted = False
@@ -174,11 +174,11 @@ def hub_ref(text: String) -> String:
             return s
         rest = s
     for mark in ["#", "?"]:
-        var at = rest.find(String(mark))
+        var at = rest.find(String(mark)).or_else(-1)
         if at >= 0:
             var cut = String(rest[byte = : at])
             rest = cut
-    var slash = rest.find("/")
+    var slash = rest.find("/").or_else(-1)
     var host = (String(rest[byte = : slash]) if slash >= 0 else rest).lower()
     var known = False
     for h in materialize[HUB_HOSTS]():
@@ -201,7 +201,7 @@ def hub_ref(text: String) -> String:
 
 def safe_name(name: String) -> Bool:
     """A repo file's path that stays inside the folder it's downloaded to: relative, no "." or ".." parts, no empty ones."""
-    if name == "" or name.startswith("/") or name.find("\\") >= 0:
+    if name == "" or name.startswith("/") or name.find("\\").or_else(-1) >= 0:
         return False
     for part in name.split("/"):
         if String(part) == "" or String(part) == "." or String(part) == "..":
@@ -219,7 +219,7 @@ def hub_download(repo: HubRepo, file: HubFile, folder: String, t: Transfer, time
     if not safe_name(file.name):
         return Response.failed("refusing the file name " + file.name + " (it would land outside " + folder + ")")
     var dest = folder + "/" + file.name
-    var cut = dest.rfind("/")
+    var cut = dest.rfind("/").or_else(-1)
     try:
         makedirs(String(dest[byte=:cut]), exist_ok=True)
     except e:

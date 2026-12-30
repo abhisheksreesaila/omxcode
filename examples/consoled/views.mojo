@@ -31,7 +31,7 @@ def rnd(x: Float64, digits: Int) -> Float64:
 def num(x: Float64) -> String:
     """A float as Python's JSON writes one (a whole one keeps its .0)."""
     var s = String(x)
-    if s.find(".") < 0 and s.find("e") < 0 and s.find("n") < 0:
+    if s.find(".").or_else(-1) < 0 and s.find("e").or_else(-1) < 0 and s.find("n").or_else(-1) < 0:
         s += ".0"
     return s
 
@@ -81,7 +81,7 @@ def models_json(store: Store, mut sup: Supervisor, sizes: Dict[String, Int]) rai
         var name = j.text(j.get(m, "name"))
         var path = j.text(j.get(m, "weights_path"))
         var size = sizes.get(path, -1)
-        var c = sup.find(name)
+        var c = sup.find(name).or_else(-1)
         var state = String("cold")
         var port = String("null")
         var idle = String("null")
@@ -154,7 +154,7 @@ def max_version() -> String:
 def find_max(max_cmd: String) -> String:
     """Where `max` runs from ("" when it isn't installed): MXC_MAX's path, or the first `max` on PATH."""
     var first = String(max_cmd.split(" ")[0]) if max_cmd != "" else String("max")
-    if first.find("/") >= 0:
+    if first.find("/").or_else(-1) >= 0:
         return first if exists(first) else String("")
     for d in getenv("PATH").split(":"):
         var p = String(d) + "/" + first
@@ -202,7 +202,7 @@ def network_json(store: Store, mut sup: Supervisor, port: Int, lan: String = "")
     var first = True
     while names.step():
         var n = names.text(0)
-        var c = sup.find(n)
+        var c = sup.find(n).or_else(-1)
         models += ("" if first else ", ") + '{"name": ' + json_string(n) + ', "state": ' + json_string(sup.state(n) if c >= 0 else String("cold"))
         models += ', "port": ' + (String(sup.children[c].port) if c >= 0 else String("null")) + ', "recent": ' + String(recent.get(n, 0)) + "}"
         first = False
@@ -458,8 +458,8 @@ def pull_json(store: Store, id: Int) raises -> String:
     var list = j.get(0, "pulls")
     if j.size(list) == 0:
         return ""
-    var start = all.find("[") + 1
-    var end = all.rfind('], "curated"')
+    var start = all.find("[").or_else(-1) + 1
+    var end = all.rfind('], "curated"').or_else(-1)
     return String(all[byte = start:end])
 
 

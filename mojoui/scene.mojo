@@ -1151,7 +1151,7 @@ struct Scene(Painter, Movable, Copyable):
     def run_style(self, op: Int) -> TextStyle:
         """An OP_RUN's style (its family, weight, italic, size, letter spacing)."""
         var t = self.text_at(op)
-        var cut = t.find("\x1f")
+        var cut = t.find("\x1f").or_else(-1)
         var st = TextStyle(String(t[byte=:cut]), Int(self.num(op, 3)), (Int(self.num(op, 4)) & 1) == 1, self.num(op, 2))
         st.letter_spacing = self.num(op, 5)
         st.exact = (Int(self.num(op, 4)) & 2) == 2
@@ -1159,7 +1159,7 @@ struct Scene(Painter, Movable, Copyable):
 
     def run_text(self, op: Int) -> String:
         var t = self.text_at(op)
-        return String(t[byte=t.find("\x1f") + 1:])
+        return String(t[byte=t.find("\x1f").or_else(-1) + 1:])
 
     def run_align(self, op: Int) -> Int:
         return Int(self.num(op, 4)) // 4

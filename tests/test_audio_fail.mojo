@@ -40,5 +40,5 @@ def main() raises:
     _ = sh("pactl unload-module $(cat " + mod_file + ") ; rm -f " + mod_file)
     print("after the server ended the stream: failed() =", mic.failed(), "| why():", mic.why())
     assert_true(mic.failed(), "a lost stream must mark the microphone failed")
-    assert_true(mic.why().find("ended the stream") >= 0, "why() should say the stream ended")
+    assert_true(mic.why().find("ended the stream").or_else(-1) >= 0, "why() should say the stream ended")
     print("audio lost: ok")

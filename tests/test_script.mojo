@@ -53,7 +53,7 @@ def main() raises:
     assert_equal(st[0].text, "SELECT * FROM v")
     assert_equal(st[1].name, "j")
     assert_equal(st[1].line, 4)
-    assert_true(st[1].text.find("'a;b'") >= 0, st[1].text)
+    assert_true(st[1].text.find("'a;b'").or_else(-1) >= 0, st[1].text)
     assert_equal(st[2].name, "")
     assert_equal(st[2].line, 6)
     assert_equal(st[3].kind, STMT_FN)
@@ -68,13 +68,13 @@ def main() raises:
     try:
         _ = parse_script("SELECT 1;\n2x = SELECT 1;")
     except e:
-        bad = String(e).find("line 2") >= 0
+        bad = String(e).find("line 2").or_else(-1) >= 0
     assert_true(bad, "a bad name names its line")
     # UTF-8 anywhere (a quoted string, a comment), '--' inside quotes, empty statements, an unclosed quote
     var u = parse_script("-- café ☕ comment\nn = SELECT 'é;x -- not a comment' AS s FROM t;;\n;\nm = SELECT 'ü' AS s")
     assert_equal(len(u), 2)
     assert_equal(u[0].line, 2)
-    assert_true(u[0].text.find("'é;x -- not a comment'") >= 0, u[0].text)
+    assert_true(u[0].text.find("'é;x -- not a comment'").or_else(-1) >= 0, u[0].text)
     assert_equal(u[1].name, "m")
     assert_equal(u[1].line, 4)
     assert_true(u[1].text.endswith("'ü' AS s"), u[1].text)
@@ -91,7 +91,7 @@ def main() raises:
     try:
         _ = parse_script("a = SELECT 'oops FROM t;\nb = SELECT 1;")
     except e:
-        open_quote = String(e).find("never closed") >= 0
+        open_quote = String(e).find("never closed").or_else(-1) >= 0
     assert_true(open_quote, "an unclosed quote is an error")
     assert_equal(strip_comments("a -- x ☕\nb '--' c"), "a \nb '--' c")
     print("parse: ok")
@@ -140,7 +140,7 @@ def main() raises:
     assert_equal(r4.tables[0].rows(), 4)
     assert_equal(r4.tables[1].rows(), 3)
     var r5 = run_script("y = nope(1);", cat4, ones)
-    assert_true(r5.problem.find("no function nope") >= 0, r5.problem)
+    assert_true(r5.problem.find("no function nope").or_else(-1) >= 0, r5.problem)
     var params = Dict[String, String]()
     params["episode"] = "F00118"
     assert_equal(bind_params("SELECT * FROM t WHERE e = '${episode}'", params), "SELECT * FROM t WHERE e = 'F00118'")
@@ -148,7 +148,7 @@ def main() raises:
     try:
         _ = bind_params("${missing}", params)
     except e:
-        unbound = String(e).find("missing") >= 0
+        unbound = String(e).find("missing").or_else(-1) >= 0
     assert_true(unbound, "an unbound ${name} is an error")
     assert_false(ones.has("regions"))
     var asked = params_of("-- ${commented}\nSELECT * FROM t WHERE e = '${episode}' AND f = ${episode}")
@@ -160,7 +160,7 @@ def main() raises:
     var taken = List[String]()
     taken.append("t")
     var hid = run_script("t = SELECT 1 AS x;", cat5, none, taken)
-    assert_true(hid.problem.find("is a table here already") >= 0, hid.problem)
+    assert_true(hid.problem.find("is a table here already").or_else(-1) >= 0, hid.problem)
     var calls = List[String]()
     calls.append("regions")
     var lc = last_call("a = regions(ep, 1.0, 2.0);\nb = SELECT 1;\nc = regions(ep2, 3.5);", calls)
@@ -188,7 +188,7 @@ def main() raises:
         unanswered = True
     assert_true(unanswered, "an unanswered question stops the run")
     panel.answers[0] = "F00118"
-    assert_true(panel.script().find("'F00118'") >= 0, panel.bound)
+    assert_true(panel.script().find("'F00118'").or_else(-1) >= 0, panel.bound)
     panel.from_s = "10.0"  # (the fields moved after the run: the clip still follows the script)
     panel.to_s = "12.0"
     var sec = panel.applied_section()
@@ -220,7 +220,7 @@ def main() raises:
     assert_equal(frame_span(15.0, 244, 15.0, -1.0)[1], 244)
     assert_true(videos.has("regions"))
     var nofile = run_script("r = regions(nope, 1, 2);", cat6, videos)
-    assert_true(nofile.problem.find("no video nope") >= 0, nofile.problem)
+    assert_true(nofile.problem.find("no video nope").or_else(-1) >= 0, nofile.problem)
     print("frames: ok")
 
     # recipe: a folder with the script and each result's CSV; the next export takes the next folder; read back
@@ -235,7 +235,7 @@ def main() raises:
     var rec = job.run(JobCtl())
     assert_equal(len(rec.files), 2)
     assert_equal(rec.clip_frames, 0)
-    assert_true(read_recipe(first_folder).find("${episode}") >= 0, "the script keeps its question")
+    assert_true(read_recipe(first_folder).find("${episode}").or_else(-1) >= 0, "the script keeps its question")
     var csv = open(first_folder + "/three.csv", "r").read()
     assert_equal(csv, "x\n1\n2\n3\n")
     assert_true(next_recipe_folder(base) != first_folder, "a second export never writes over the first")

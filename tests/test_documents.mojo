@@ -64,7 +64,8 @@ def f2(v: Float64) -> String:
     var a = abs(m)
     var frac = String(a % 100)
     if frac.byte_length() < 2:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if m < 0 else "") + String(a // 100) + "." + frac
 
 
@@ -168,7 +169,7 @@ def card_tests(bol: String, words: TextTable, fields: List[Field]) raises:
     assert_true(edge)
     var inside = buf[Int(r.cy()) * 400 + Int(r.right() + 1)]
     assert_true(inside & 0xFFFFFF != 0xFFFFFF)  # (the wash over the white page)
-    assert_true(doc.describe().find("1 box highlighted") >= 0)
+    assert_true(doc.describe().find("1 box highlighted").or_else(-1) >= 0)
     # zoom about the canvas centre keeps the centre's page point still; pan moves it; fit resets
     var c0 = doc.page_to_canvas(Box(306, 396, 0, 0), 400, 520, 1.0)
     _ = doc.update(Event(6000 + DOC_ZOOM_IN, "", 0))
@@ -284,7 +285,7 @@ def funsd(folder: String, mut ocr: OcrModel) raises -> Float64:
     for k in range(n):
         var name = names[k]
         var pic = Picture(test + "/images/" + name)
-        var words = ocr.read(UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(pic.pixels.unsafe_ptr())), pic.width, pic.height)
+        var words = ocr.read(Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(pic.pixels.unsafe_ptr())), pic.width, pic.height)
         var seen = Set[String]()
         for w in words:
             var s = norm_word(w.text)

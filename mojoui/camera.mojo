@@ -182,7 +182,7 @@ struct Camera(Movable):
         try:
             var f = open(self.path, "r")
             var bytes = f.read_bytes()
-            f.close()
+            f^.close()
             var size = image_size(bytes)
             if size[0] <= 0:
                 return False

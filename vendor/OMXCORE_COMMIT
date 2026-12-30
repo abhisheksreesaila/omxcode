@@ -1,1 +1,1 @@
-10bf4b8 (omxcore.mojoc built by Mojo 1.2.0 from omxcore 1.0 HEAD 10bf4b8, 2026-12-18: Wave 7C benchmarks, V1-001..V1-006, 22/22 TPC-H SF10 parity, native kernels in mojo/omxcore/kernels/, plus Mojo 1.2 accelerator query and _libc runtime dlopen compatibility patch)
+f3908df (omxcore.mojoc built by Mojo 1.3.0 from omxcore main f3908df (1.0.1), 2026-12-29, unpatched: `git archive f3908df`, scripts/build_mojo_pkg.sh; two questions the engine before it, 10bf4b8, answered wrong without an error are in tests/test_sql_answers.mojo)

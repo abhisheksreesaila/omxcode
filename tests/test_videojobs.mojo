@@ -89,7 +89,7 @@ def main() raises:
 
     var tables = TableCards(4100, 230, 4)
     var k = tables.add("shipments", ships^, 0, 0, 600, 300, font, pal)
-    assert_equal(tables.find("shipments"), k)
+    assert_equal(tables.find("shipments").or_else(-1), k)
     var cat = Catalog()
     cat.add_frame("detections", det.frame)
     tables.add_to(cat)
@@ -125,7 +125,7 @@ def main() raises:
     var m2 = tables.add("Missing!", Sheet(q3^.share(), False), 0, 640, 300, 300, font, pal)
     assert_equal(tables.sql_name_of(m), "missing")
     assert_equal(tables.sql_name_of(m2), "missing_2")
-    assert_equal(tables.find("missing_2"), m2)
+    assert_equal(tables.find("missing_2").or_else(-1), m2)
     var cat2 = Catalog()
     tables.add_to(cat2)
     assert_equal(query_table(cat2, "SELECT shipment FROM missing_2").rows(), 23)

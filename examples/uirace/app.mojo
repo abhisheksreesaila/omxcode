@@ -38,7 +38,8 @@ def fixed(x: Float64, places: Int) -> String:
     if places > 0:
         var frac = String(v % scale)
         while frac.byte_length() < places:
-            frac = "0" + frac
+            var frac_new = "0" + frac
+            frac = frac_new^
         s += "." + frac
     return "-" + s if x < 0 and v != 0 else s
 
@@ -46,7 +47,8 @@ def fixed(x: Float64, places: Int) -> String:
 def padded(n: Int, width: Int) -> String:
     var s = String(n)
     while s.byte_length() < width:
-        s = "0" + s
+        var s_new = "0" + s
+        s = s_new^
     return s
 
 

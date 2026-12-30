@@ -381,7 +381,7 @@ def _cells(line: String) -> List[String]:
 def _rule_row(line: String) -> Bool:
     """A pipe table's second line: |---|:--:|---:| (dashes, colons, pipes and spaces only, at least one dash)."""
     var t = _trim(line)
-    if not t.startswith("|") and t.find("|") < 0:
+    if not t.startswith("|") and t.find("|").or_else(-1) < 0:
         return False
     var dash = False
     for b in t.as_bytes():
@@ -393,7 +393,7 @@ def _rule_row(line: String) -> Bool:
 
 
 def _table_start(lines: List[String], i: Int) -> Bool:
-    return i + 1 < len(lines) and _trim(lines[i]).find("|") >= 0 and _rule_row(lines[i + 1])
+    return i + 1 < len(lines) and _trim(lines[i]).find("|").or_else(-1) >= 0 and _rule_row(lines[i + 1])
 
 
 def parse_markdown(src: String, tables: Bool = False) -> List[Block]:
@@ -438,7 +438,7 @@ def parse_markdown(src: String, tables: Bool = False) -> List[Block]:
                 cells.append(parse_inline(head[c]))
             i += 2
             var body_rows = 0
-            while i < len(lines) and not _blank(lines[i]) and _trim(lines[i]).find("|") >= 0 and body_rows < 200:
+            while i < len(lines) and not _blank(lines[i]) and _trim(lines[i]).find("|").or_else(-1) >= 0 and body_rows < 200:
                 var row = _cells(lines[i])
                 for c in range(cols):
                     cells.append(parse_inline(row[c] if c < len(row) else String("")))

@@ -382,7 +382,7 @@ def async_tests(media: String) raises:
     while not pic.poll() and pw < 5000:
         sleep(0.001)
         pw += 1
-    assert_true(pic.problem.find("Couldn't decode") >= 0, "a still that can't be decoded says why: '" + pic.problem + "'")
+    assert_true(pic.problem.find("Couldn't decode").or_else(-1) >= 0, "a still that can't be decoded says why: '" + pic.problem + "'")
     assert_true(not pic.pending(), "and stops asking")
     _ = px[0]
     _ = scrub[0]

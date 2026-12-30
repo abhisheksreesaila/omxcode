@@ -432,7 +432,7 @@ def test_cpu(font: Font, atlas: GlyphAtlas) raises:
     try:
         var fh = open("build/g74/bench-note.json", "r")
         text = fh.read()
-        fh.close()
+        fh^.close()
     except:
         have = False
     var ol = import_fabric(text, font) if have else seeded_note()

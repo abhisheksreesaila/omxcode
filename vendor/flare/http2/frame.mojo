@@ -1,46 +1,16 @@
-"""HTTP/2 frame codec (RFC 9113 §4).
-
-Every HTTP/2 frame is a 9-octet header followed by a payload:
-
-::
-
-    +-----------------------------------------------+
-    | Length (24) |
-    +---------------+---------------+---------------+
-    | Type (8) | Flags (8) |
-    +-+-------------+---------------+-------------------------------+
-    |R| Stream Identifier (31) |
-    +=+=============================================================+
-    | Frame Payload (0...) ...
-    +---------------------------------------------------------------+
-
-This module provides:
-
-- :class:`FrameHeader` — the 9-byte fixed header.
-- :class:`Frame` — owned wrapper carrying header + payload.
-- :class:`FrameType` / :class:`FrameFlags` — typed constants.
-- :func:`parse_frame` — best-effort parser; raises ``Http2Error`` on
-  malformed length / oversized payload / invalid stream-id.
-- :func:`encode_frame` — emit the wire representation.
-
-The codec is *connection-agnostic*: it does not enforce stream
-state, frame ordering, or the SETTINGS/window math. Those checks
-live in :mod:`flare.http2.state`.
-"""
+"""HTTP/2 frame codec (RFC 9113 §4)."""
 
 from std.collections import Optional
+from std.memory import unsafe_memcpy
 
 
 # ── Constants (RFC 9113 §4.2 / §6.5) ─────────────────────────────────────
 
 comptime H2_PREFACE: StaticString = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
-"""Fixed connection-preface bytes a client MUST send first."""
 
 comptime H2_DEFAULT_FRAME_SIZE: Int = 16384
-"""``SETTINGS_MAX_FRAME_SIZE`` initial value."""
 
 comptime H2_MAX_FRAME_SIZE: Int = 16777215
-"""24-bit length field upper bound."""
 
 
 struct FrameType(Copyable, Defaultable):
@@ -153,15 +123,8 @@ struct FrameFlags(Copyable, Defaultable):
         return UInt8(0x1)
 
 
-# ── FrameHeader ─────────────────────────────────────────────────────────
-
-
 struct FrameHeader(Copyable, Defaultable):
-    """The 9-octet HTTP/2 frame header (RFC 9113 §4.1).
-
-    Stream id is unsigned 31-bit. The reserved high bit is masked
-    off on parse and ignored on emit.
-    """
+    """The 9-octet HTTP/2 frame header (RFC 9113 §4.1)."""
 
     var length: Int
     var type: FrameType
@@ -175,16 +138,8 @@ struct FrameHeader(Copyable, Defaultable):
         self.stream_id = 0
 
 
-# ── Frame ──────────────────────────────────────────────────────────────
-
-
 struct Frame(Copyable, Defaultable):
-    """A complete frame: header + owned payload bytes.
-
-    The payload is verbatim from the wire — it has *not* been
-    decoded into HEADERS / SETTINGS / etc. typed fields. Higher
-    layers (``state.mojo`` and ``hpack.mojo``) interpret the bytes.
-    """
+    """A complete frame: header + owned payload bytes."""
 
     var header: FrameHeader
     var payload: List[UInt8]
@@ -194,48 +149,57 @@ struct Frame(Copyable, Defaultable):
         self.payload = List[UInt8]()
 
 
-# ── parse_frame ─────────────────────────────────────────────────────────
+@always_inline
+def parse_frame_header(buf: Span[UInt8, _]) raises -> Optional[FrameHeader]:
+    """Parse one 9-octet HTTP/2 frame header when the complete frame is in ``buf``.
+    """
+    var n = len(buf)
+    if n < 9:
+        return Optional[FrameHeader]()
+    var p = buf.unsafe_ptr()
+    var length = (
+        (Int(p[unsafe_offset=0]) << 16)
+        | (Int(p[unsafe_offset=1]) << 8)
+        | Int(p[unsafe_offset=2])
+    )
+    if length > H2_MAX_FRAME_SIZE:
+        raise Error("h2: frame length exceeds 24-bit max")
+    if n < 9 + length:
+        return Optional[FrameHeader]()
+    var hdr = FrameHeader()
+    hdr.length = length
+    hdr.type = FrameType(p[unsafe_offset=3])
+    hdr.flags = FrameFlags(p[unsafe_offset=4])
+    var sid = (
+        (Int(p[unsafe_offset=5]) << 24)
+        | (Int(p[unsafe_offset=6]) << 16)
+        | (Int(p[unsafe_offset=7]) << 8)
+        | Int(p[unsafe_offset=8])
+    )
+    hdr.stream_id = sid & 0x7FFFFFFF
+    return Optional[FrameHeader](hdr^)
 
 
 def parse_frame(buf: Span[UInt8, _]) raises -> Optional[Frame]:
-    """Try to parse one frame from the front of ``buf``.
-
-    Returns:
-        ``None`` if ``buf`` doesn't contain a complete frame yet
-        (callers should keep buffering). ``Some(Frame)`` otherwise.
-
-    Raises:
-        Error: For frames whose declared length exceeds
-        :data:`H2_MAX_FRAME_SIZE` (RFC 9113 §4.2 — connection error
-        ``FRAME_SIZE_ERROR``).
-    """
-    if len(buf) < 9:
-        return Optional[Frame]()
-    var length = (Int(buf[0]) << 16) | (Int(buf[1]) << 8) | Int(buf[2])
-    if length > H2_MAX_FRAME_SIZE:
-        raise Error("h2: frame length exceeds 24-bit max")
-    if len(buf) < 9 + length:
+    """Try to parse one frame from the front of ``buf``."""
+    var maybe = parse_frame_header(buf)
+    if not maybe:
         return Optional[Frame]()
     var f = Frame()
-    f.header.length = length
-    f.header.type = FrameType(buf[3])
-    f.header.flags = FrameFlags(buf[4])
-    var sid = (
-        (Int(buf[5]) << 24)
-        | (Int(buf[6]) << 16)
-        | (Int(buf[7]) << 8)
-        | Int(buf[8])
-    )
-    f.header.stream_id = sid & 0x7FFFFFFF
-    f.payload = List[UInt8](capacity=length)
-    for i in range(length):
-        f.payload.append(buf[9 + i])
+    f.header = maybe.take()
+    var length = f.header.length
+    if length > 0:
+        f.payload = List[UInt8](capacity=length)
+        f.payload.resize(unsafe_uninit_length=length)
+        unsafe_memcpy(
+            dest=f.payload.unsafe_ptr(),
+            src=buf.unsafe_ptr().unsafe_offset(9),
+            count=length,
+        )
     return Optional[Frame](f^)
 
 
-# ── encode_frame ────────────────────────────────────────────────────────
-
-
+@always_inline
 def encode_frame_header_into(
     ftype: FrameType,
     flags: FrameFlags,
@@ -243,18 +207,32 @@ def encode_frame_header_into(
     length: Int,
     mut out: List[UInt8],
 ):
-    """Append the 9-octet frame header (RFC 9113 sec 4.1) for a payload of
-    ``length`` bytes; the caller appends the payload itself."""
-    out.append(UInt8((length >> 16) & 0xFF))
-    out.append(UInt8((length >> 8) & 0xFF))
-    out.append(UInt8(length & 0xFF))
-    out.append(ftype.value)
-    out.append(flags.bits)
+    """Append the 9-octet frame header (RFC 9113 sec 4.1) for a payload of ``length`` bytes.
+    """
+    var old = len(out)
+    out.resize(unsafe_uninit_length=old + 9)
+    var p = out.unsafe_ptr().unsafe_offset(old)
+    p[unsafe_offset=0] = UInt8((length >> 16) & 0xFF)
+    p[unsafe_offset=1] = UInt8((length >> 8) & 0xFF)
+    p[unsafe_offset=2] = UInt8(length & 0xFF)
+    p[unsafe_offset=3] = ftype.value
+    p[unsafe_offset=4] = flags.bits
     var sid = stream_id & 0x7FFFFFFF
-    out.append(UInt8((sid >> 24) & 0xFF))
-    out.append(UInt8((sid >> 16) & 0xFF))
-    out.append(UInt8((sid >> 8) & 0xFF))
-    out.append(UInt8(sid & 0xFF))
+    p[unsafe_offset=5] = UInt8((sid >> 24) & 0xFF)
+    p[unsafe_offset=6] = UInt8((sid >> 16) & 0xFF)
+    p[unsafe_offset=7] = UInt8((sid >> 8) & 0xFF)
+    p[unsafe_offset=8] = UInt8(sid & 0xFF)
+
+
+def patch_frame_length(mut out: List[UInt8], at: Int, length: Int) raises:
+    """Rewrite the length of the frame header already at ``out[at]``."""
+    if at < 0 or at + 9 > len(out):
+        raise Error("h2: frame header offset out of range")
+    if length < 0 or length >= (1 << 24):
+        raise Error("h2: frame payload too large for the length field")
+    out[at] = UInt8((length >> 16) & 0xFF)
+    out[at + 1] = UInt8((length >> 8) & 0xFF)
+    out[at + 2] = UInt8(length & 0xFF)
 
 
 def encode_frame(f: Frame) -> List[UInt8]:
@@ -269,7 +247,4 @@ def encode_frame_into(f: Frame, mut out: List[UInt8]):
     encode_frame_header_into(
         f.header.type, f.header.flags, f.header.stream_id, len(f.payload), out
     )
-    # One copy. A DATA frame's payload is up to SETTINGS_MAX_FRAME_SIZE, and a
-    # large response is nothing but these, so a byte at a time here is a scalar
-    # pass over everything the connection sends.
     out.extend(Span(f.payload))

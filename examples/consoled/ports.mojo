@@ -430,7 +430,7 @@ def confine(mut w: W, job: PortJob, argv: List[String], role: String, ctx: Ctx, 
                    else "the caller asked for no sandbox") + " — the agent runs with this user's own permissions, "
         why += "and Claude Code's own sandbox setting is not used in its place (D-6412)"
         for b in binds:  # no mount namespace: link the login into the private config dir instead
-            var at = String(b).find(">")
+            var at = String(b).find(">").or_else(-1)
             _ = output(["ln", "-sfn", String(String(b)[byte = : at]), String(String(b)[byte = at + 1 :])], 2000)
         return Confined(argv.copy(), env^, "NOT sandboxed (" + why + ")")
     var ro = tool_roots([argv[0], "pixi", "git", "bash"])
@@ -469,7 +469,7 @@ def confine(mut w: W, job: PortJob, argv: List[String], role: String, ctx: Ctx, 
 def _self_dir() -> String:
     """The folder this binary runs from (bound read-only so the agent can run `consoled port-try`)."""
     var exe = String(output(["readlink", "-f", "/proc/self/exe"], 2000).strip())
-    var cut = exe.rfind("/")
+    var cut = exe.rfind("/").or_else(-1)
     return String(exe[byte = : cut]) if cut > 0 else String("/usr/bin")
 
 
@@ -578,7 +578,7 @@ def exec_cmd(mut w: W, mut store: Store, job: PortJob, argv: List[String], cwd: 
         if fresh != "":
             offset += fresh.byte_length()
             pending += fresh
-            var at = pending.rfind("\n")
+            var at = pending.rfind("\n").or_else(-1)
             if at >= 0:
                 var whole = String(pending[byte = : at])
                 var rest = String(pending[byte = at + 1 :])
@@ -721,12 +721,12 @@ def _value_text(j: Json, node: Int) -> String:
 
 
 def _parent(path: String) -> String:
-    var cut = path.rfind("/")
+    var cut = path.rfind("/").or_else(-1)
     return String(path[byte = : cut]) if cut > 0 else path
 
 
 def _leaf(path: String) -> String:
-    var cut = path.rfind("/")
+    var cut = path.rfind("/").or_else(-1)
     return String(path[byte = cut + 1 :]) if cut >= 0 else path
 
 
@@ -930,7 +930,7 @@ def _parity(mut w: W, mut store: Store, job: PortJob, mut ctx: Ctx, at: Int) rai
                     elif ran.code != 0:
                         var passes = 0
                         for line in ran.output.split("\n"):
-                            if String(line).find(" PASS") >= 0:
+                            if String(line).find(" PASS").or_else(-1) >= 0:
                                 passes += 1
                         out = Fail("parity check failed (exit " + String(ran.code) + "): " + last_words(ran.output),
                                    True, ran.output, 3.0 + Float64(passes) / 100.0)
@@ -959,7 +959,7 @@ def last_words(output: String, keep: Int = 200) -> String:
 
 def _is_noise(line: String) -> Bool:
     for w in ["%|", "it/s]", "s/it]"]:
-        if line.find(String(w)) >= 0:
+        if line.find(String(w)).or_else(-1) >= 0:
             return True
     return False
 
@@ -1091,7 +1091,7 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
                     + "'.', '_' and '-'.", False, "", 0)
     w.name = ctx.name
     ctx.workspace = job.home + "/ports/" + workspace_name(ctx.name)
-    if ctx.workspace.find("/..") >= 0 or _parent(ctx.workspace) != job.home + "/ports":
+    if ctx.workspace.find("/..").or_else(-1) >= 0 or _parent(ctx.workspace) != job.home + "/ports":
         return Fail("the workspace for this port would be outside " + job.home + "/ports", False, "", 0)
     makedirs(ctx.workspace, exist_ok=True)
     var r = hub_download(repo, repo.files[cfg_at], ctx.workspace, w.t)
@@ -1302,7 +1302,7 @@ def max_version(max_cmd: String) -> String:
     var text = output(argv, 60_000)
     for word in text.split():
         var w = String(word)
-        if w.byte_length() > 0 and Int(w.as_bytes()[0]) >= 48 and Int(w.as_bytes()[0]) <= 57 and w.find(".") > 0:
+        if w.byte_length() > 0 and Int(w.as_bytes()[0]) >= 48 and Int(w.as_bytes()[0]) <= 57 and w.find(".").or_else(-1) > 0:
             return w^
     return ""
 
@@ -1401,7 +1401,7 @@ struct Ports(Movable):
             var row = store.db.one_text("SELECT lower(ref) || '|' || coalesce(name, '') FROM ports WHERE id = ? AND status = 'running'", [String(r.id)])
             if row == "":
                 continue
-            var bar = row.find("|")
+            var bar = row.find("|").or_else(-1)
             if String(row[byte = : bar]) == repo_of(asked).lower() or String(row[byte = bar + 1 :]) == want:
                 return Started(0, "port_in_progress", String(row[byte = : bar]) + " is already being ported.", r.id)
         _ = store.db.run("INSERT INTO ports (ref, name, status, stage, message, started_at, max_attempts) VALUES (?, ?, 'running', 'workspace', ?, ?, ?)",

@@ -156,7 +156,7 @@ def parse_grid(note: String) -> Tuple[Int, Int]:
     """grid_note's (columns, rows); (0, 0) when the note isn't one."""
     if not note.startswith("grid="):
         return (0, 0)
-    var end = note.find(";")
+    var end = note.find(";").or_else(-1)
     var parts = String(note[byte=5:end if end > 0 else note.byte_length()]).split("x")
     if len(parts) != 2:
         return (0, 0)
@@ -168,7 +168,7 @@ def parse_grid(note: String) -> Tuple[Int, Int]:
 
 def parse_hash(note: String) -> Int:
     """The fingerprint of the text a kept view was kept of (after grid_note's part; 0: none)."""
-    var at = note.find(";")
+    var at = note.find(";").or_else(-1)
     if at < 0:
         return 0
     try:
@@ -1093,7 +1093,7 @@ struct WebShell(Movable):
             print("OPEN: rows read " + String(clock_us() - t_open) + " us", flush=True)
         var kind = self.notes[i].kind
         var canvas_bytes = content.byte_length()
-        var canvas_words = kind == "canvas" and canvas_bytes <= 2_000_000 and content.find('"markdown"') >= 0
+        var canvas_words = kind == "canvas" and canvas_bytes <= 2_000_000 and content.find('"markdown"').or_else(-1) >= 0
         try:
             if kind == "page":
                 var words = page_markdown(content)
@@ -1176,7 +1176,7 @@ struct WebShell(Movable):
             if n.kind == "canvas" and not n.secure:
                 keep.append("note-" + String(n.id) + ".snap")
         _ = snap_forget(self.snap_dir, keep)
-        var root = String(self.snap_dir[byte=0:self.snap_dir.rfind("/")])
+        var root = String(self.snap_dir[byte=0:self.snap_dir.rfind("/").or_else(-1)])
         try:
             for f in listdir(root):  # (one folder per notes file, each naming it; a picture straight in here is an older build's)
                 var name = String(f)
@@ -2082,7 +2082,7 @@ struct WebShell(Movable):
             return True
         if self.map.editing >= 0:
             ref t = self.map.topics[self.map.editing]
-            return self.map.pen.unsaved() or self.doc.base.text.find('"' + t.id + '"') < 0
+            return self.map.pen.unsaved() or self.doc.base.text.find('"' + t.id + '"').or_else(-1) < 0
         return False
 
     def writing_place(self) -> WritingPlace:
@@ -3199,7 +3199,7 @@ struct WebShell(Movable):
         var i = self.note_index(self.current)
         if i < 0 or self.notes[i].secure or not self.doc.may_edit():
             return
-        var k = self.boxes.find(box)
+        var k = self.boxes.find(box).or_else(-1)
         var x = self.boxes.r[4 * k] if k >= 0 else 400.0
         var y = self.boxes.r[4 * k + 1] if k >= 0 else 100.0
         var hh = self.boxes.r[4 * k + 3] if k >= 0 else 40.0
@@ -3538,7 +3538,7 @@ struct WebShell(Movable):
 
     def media(self) -> MediaStore:
         """The notes file's media folder (the web's services.py: <the database's folder>/media)."""
-        var cut = self.db_path.rfind("/")
+        var cut = self.db_path.rfind("/").or_else(-1)
         return MediaStore((String(self.db_path[byte=0:cut]) if cut > 0 else String(".")) + "/media")
 
     def ask_pictures(mut self):
@@ -3629,7 +3629,7 @@ struct WebShell(Movable):
                 print("PNOTE PICTURE: " + name + " " + String(pr.width) + "x" + String(pr.height) + " " + String(len(pr.bytes)) + " bytes at " + String(pl.x) + "," + String(pl.y) + " scale " + String(pl.scale), flush=True)
                 var file = store.file(name)  # (goal 101: its words read on the Mac, mojoui.picturetext)
                 if file != "":
-                    self.reader.want(self.pics, file, String(file[byte = file.rfind("/") + 1 :]))
+                    self.reader.want(self.pics, file, String(file[byte = file.rfind("/").or_else(-1) + 1 :]))
                     _ = self.reader.step(self.pics)
             except e:
                 self.save_state = ""
@@ -4628,7 +4628,7 @@ struct WebShell(Movable):
                 return True
             if jh.startswith("jam.yes:") or jh.startswith("jam.no:"):
                 try:
-                    self.jam_answer(Int(String(jh[byte = jh.find(":") + 1 :])), jh.startswith("jam.yes:"))
+                    self.jam_answer(Int(String(jh[byte = jh.find(":").or_else(-1) + 1 :])), jh.startswith("jam.yes:"))
                 except:
                     pass
                 return True
@@ -4725,7 +4725,7 @@ struct WebShell(Movable):
         if self.settings_open:
             var item = self.boxes.hit_any(x, y, ["settings.item:"])
             if item != "":
-                self.settings_go(String(item[byte = item.find(":") + 1 :]))  # (the app's name for it: ".sw-item:AIClaude Code")
+                self.settings_go(String(item[byte = item.find(":").or_else(-1) + 1 :]))  # (the app's name for it: ".sw-item:AIClaude Code")
                 return True
             if self.settings_page == 8 or self.settings_page == 3:
                 var ah = self.adv_form.tap(self.boxes, x, y) if self.settings_page == 8 else self.plug_form.tap(self.boxes, x, y)
@@ -5142,7 +5142,7 @@ struct WebShell(Movable):
         f.rows.append(FormRow(ROW_CHOICE, "mcp", "AI assistants", "", "", ["On", "Off"], 0 if on else 1))
         f.rows.append(FormRow(ROW_NOTE, "mcp-what", "", "Claude Code, Claude Desktop and other MCP apps can search and read your notes and write page notes. Each change they make shows on the note as an agent's edit you can undo. Secure notes stay closed to them. Turning this off stops an assistant the next time it starts Personal Note."))
         var exe = libc.exe_path()
-        var short = String(exe[byte = exe.rfind("/") + 1 :]) if exe.rfind("/") >= 0 else String("pnote")
+        var short = String(exe[byte = exe.rfind("/").or_else(-1) + 1 :]) if exe.rfind("/").or_else(-1) >= 0 else String("pnote")
         f.rows.append(FormRow(ROW_STATUS, "mcp-cmd", "", "They start “" + short + " --mcp”, this app's own program; the setup you copy holds its full path."))
         var buttons: List[String] = ["Copy for Claude Code", "Copy for Claude Desktop"]
         f.rows.append(FormRow(ROW_BUTTONS, "mcp-actions", "", "", "", buttons))
@@ -5334,7 +5334,7 @@ struct WebShell(Movable):
             t = _cut5^
         if t == "jam" or t.endswith(" jam"):
             ending = True
-            var cut = words.lower().rfind("jam")
+            var cut = words.lower().rfind("jam").or_else(-1)
             rest = String(String(words[byte = 0:cut]).strip())
         if rest != "":
             self.jam_said.append(rest)
@@ -5578,7 +5578,7 @@ struct WebShell(Movable):
             self.later_tr.append(t^)
             return None
         var reg = pnote_actions()
-        var k = reg.find(c.name)
+        var k = reg.find(c.name).or_else(-1)
         if k >= 0 and reg.list[k].headless():  # (goal 102: the rest of the tools, as MCP and `pnote do` perform them)
             self.settle_open()
             self.flush()
@@ -5725,7 +5725,7 @@ struct WebShell(Movable):
                 print("PNOTE INTENT RUN: no file " + getenv("PNOTE_INTENT_RUNS_FILE", ""), flush=True)
         if runs != "" and self.intents_why == "":
             for one in runs.split("|"):
-                var sp = String(one).find(" ")
+                var sp = String(one).find(" ").or_else(-1)
                 var kind = String(String(one)[byte=0:sp]) if sp > 0 else String(one)
                 var args = String(String(one)[byte = sp + 1 :]) if sp > 0 else String("{}")
                 self.intent_runs.append(intent_run(kind, args))

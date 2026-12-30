@@ -513,7 +513,8 @@ def _f(x: Float64) -> String:
         v = -v
     var frac = String(v % 1000)
     while frac.byte_length() < 3:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if neg else "") + String(v // 1000) + "." + frac
 
 

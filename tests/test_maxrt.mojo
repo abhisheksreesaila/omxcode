@@ -28,7 +28,7 @@ def main() raises:
     ins.append(TensorIn.f32(xs, [2, 4]))
     var y = cpu.run(ins, 1)[0].floats()
     var want: List[Float32] = [7.0, 0.0, 8.5, 1.0, 0.0, 0.5]  # (reference.json's "cpu")
-    assert_true(reference.find("\"cpu\": [\n  7.0,\n  0.0,\n  8.5,\n  1.0,\n  0.0,\n  0.5\n ]") >= 0, "the numbers are Python's: " + reference[byte=:120])
+    assert_true(reference.find("\"cpu\": [\n  7.0,\n  0.0,\n  8.5,\n  1.0,\n  0.0,\n  0.5\n ]").or_else(-1) >= 0, "the numbers are Python's: " + reference[byte=:120])
     assert_equal(len(y), 6)
     for i in range(6):
         assert_equal(y[i], want[i])
@@ -38,7 +38,7 @@ def main() raises:
     var gpu = rt.load(dir + "/tiny_gpu.mef", dir + "/tiny_gpu.safetensors", gpu=True)
     var raw = open(dir + "/tiny_gpu_x.f32", "r").read_bytes()
     var x = List[Float32](length=len(raw) // 4, fill=0)
-    var src = raw.unsafe_ptr().bitcast[Float32]()
+    var src = raw.unsafe_ptr().unsafe_bitcast[Float32]()
     for i in range(len(x)):
         x[i] = src[i]
     var times = List[Float64]()
@@ -53,12 +53,12 @@ def main() raises:
     for v in out:
         total += Float64(v)
     assert_equal(len(out), 1024)
-    var at = reference.find("\"gpu_sum\": ")
-    var want_sum = Float64(String(reference[byte = at + 11 : reference.find(",", at)]))
+    var at = reference.find("\"gpu_sum\": ").or_else(-1)
+    var want_sum = Float64(String(reference[byte = at + 11 : reference.find(",", at).or_else(-1)]))
     assert_true(close(total, want_sum, 1e-5), "sum " + String(total) + " vs Python's " + String(want_sum))
     print("gpu: ok sum", total, "Python", want_sum, "; ms per call", times[0], times[1], times[2])
 
     var maps = open("/proc/self/maps", "r").read()
-    assert_true(maps.find("libmax.so") >= 0, "libmax is loaded")
-    assert_true(maps.find("libpython") < 0, "no Python in this process")
+    assert_true(maps.find("libmax.so").or_else(-1) >= 0, "libmax is loaded")
+    assert_true(maps.find("libpython").or_else(-1) < 0, "no Python in this process")
     print("nopython: ok")

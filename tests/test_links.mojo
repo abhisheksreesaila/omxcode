@@ -125,7 +125,7 @@ def main() raises:
     try:
         _ = checked.add(Link.key(End("Orders", "x = y OR 1=1 --"), End("clip.mp4", "code", "clip.mp4 · detections")))
     except e:
-        hostile = String(e).find("isn't a column of Orders (its columns: Ship ID, Weight (kg))") >= 0
+        hostile = String(e).find("isn't a column of Orders (its columns: Ship ID, Weight (kg))").or_else(-1) >= 0
     assert_true(hostile, "a hostile column name is refused")
     var ctrl = False
     try:
@@ -137,7 +137,7 @@ def main() raises:
     assert_equal(len(checked), 1)  # (clip.mp4's own table isn't known yet: added, then checked when it resolves)
     assert_equal(checked.resolve("clip.mp4", "clip.mp4 · detections"), 1)
     assert_equal(len(checked), 0)
-    assert_true(checked.problem.find("Unlinked Orders.Ship ID = clip.mp4.code OR 1=1 --") >= 0, "resolve unlinks it: " + checked.problem)
+    assert_true(checked.problem.find("Unlinked Orders.Ship ID = clip.mp4.code OR 1=1 --").or_else(-1) >= 0, "resolve unlinks it: " + checked.problem)
     _ = checked.add(Link.key(End("Orders", "Ship ID"), End("clip.mp4", "code", "clip.mp4 · detections")))
     assert_equal(checked.know("Orders", ["order_id"]), 1)  # (the table changed under it: unlinked, said why)
     assert_equal(len(checked), 0)
@@ -264,7 +264,7 @@ def main() raises:
     assert_equal(v.nodes[i_links].kind, BUTTON)
     assert_equal(v.nodes[i_link].kind, FIELD)
     assert_equal(v.nodes[i_unlink].kind, DROPDOWN)
-    assert_true(v.nodes[i_links].tip.find("shipments.shipment_id = dock.mp4.code") >= 0, "links lists them")
+    assert_true(v.nodes[i_links].tip.find("shipments.shipment_id = dock.mp4.code").or_else(-1) >= 0, "links lists them")
     assert_equal(len(v.nodes[i_unlink].options), 4)  # Unlink… + 3
     assert_true(links.update(Event(7600 + LINKS_DRAFT, "trucks.plate = dock.mp4.plate", 0)))
     assert_true(links.update(Event(7600 + LINKS_ADD, "trucks.plate = dock.mp4.plate", 0)))

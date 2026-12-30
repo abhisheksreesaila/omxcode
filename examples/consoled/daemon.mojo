@@ -86,8 +86,8 @@ def error_json(message: String, code: String, kind: String = "invalid_request_er
 
 
 def is_loopback(host: String) -> Bool:
-    var colon = host.rfind(":")
-    var bare = String(host[byte = : colon]) if colon > 0 and host.find("]") < colon else host.copy()
+    var colon = host.rfind(":").or_else(-1)
+    var bare = String(host[byte = : colon]) if colon > 0 and host.find("]").or_else(-1) < colon else host.copy()
     var h = String(bare.strip("[]"))
     return h == "127.0.0.1" or h == "localhost" or h == "::1" or h == ""
 
@@ -128,7 +128,7 @@ def owned_folder(path: String, home: String) -> Bool:
     if not path.startswith(mine):
         return False
     var rest = String(path[byte = mine.byte_length() :])
-    if rest == "" or rest.find("/") >= 0 or rest == "." or rest == "..":
+    if rest == "" or rest.find("/").or_else(-1) >= 0 or rest == "." or rest == "..":
         return False
     for part in home.split("/"):
         if String(part) == "." or String(part) == "..":
@@ -226,7 +226,7 @@ struct Daemon(Service):
         ok = ok and req.header("x-forwarded-for") == "" and req.header("forwarded") == ""
         var origin = req.header("origin")
         if origin != "":
-            var at = origin.find("://")
+            var at = origin.find("://").or_else(-1)
             ok = ok and is_loopback(String(origin[byte = at + 3 :]) if at >= 0 else origin)
         if not ok:
             self.admin_refused += 1
@@ -536,7 +536,7 @@ struct Daemon(Service):
             if not m:
                 return error(404, "The model `" + req.param("name") + "` is not registered.", "model_not_found")
             ref r = m.value()
-            if r.name.find("/") >= 0 or r.name.startswith("."):
+            if r.name.find("/").or_else(-1) >= 0 or r.name.startswith("."):
                 return error(400, "`" + r.name + "` can't be a notebook's file name.", "invalid_name")
             var file = ensure_ipynb(r.name, r.repo_id, r.revision, r.weights_path, self.cfg.home, self.cfg.port)
             var root = self.cfg.home + "/notebooks"
@@ -738,7 +738,7 @@ struct Daemon(Service):
     def key_app(mut self, req: Req, now: Float64) raises -> String:
         """gateway.py's key check: Authorization: Bearer <key>, its SHA-256 in keys, not revoked; last_used_at kept to the minute."""
         var auth = req.header("authorization")
-        var sp = auth.find(" ")
+        var sp = auth.find(" ").or_else(-1)
         if sp < 0 or String(auth[byte = : sp]).lower() != "bearer":
             return ""
         var token = String(String(auth[byte = sp + 1 :]).strip())
@@ -812,7 +812,7 @@ struct Daemon(Service):
                 continue
             var o = self.open.pop(i)
             var ctype = pipe.content_type()
-            var streamed = ctype.find("text/event-stream") >= 0
+            var streamed = ctype.find("text/event-stream").or_else(-1) >= 0
             var m = meter(pipe.kept(), streamed)
             var status = pipe.status() if pipe.status() > 0 else 502
             try:

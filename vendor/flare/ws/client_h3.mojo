@@ -1,10 +1,4 @@
-"""Client side of WebSocket over HTTP/3 (RFC 9220).
-
-:class:`WsOverH3Stream` opens an extended CONNECT (``:protocol:
-websocket``) request stream on an :class:`flare.http3.Http3ClientConnection`
-and carries WebSocket frames in its DATA frames: masked from the client
-(RFC 6455 sec 5.3), and refused if the server masks.
-"""
+"""Client side of WebSocket over HTTP/3 (RFC 9220)."""
 
 from .frame import DEFAULT_MAX_FRAME_BYTES, WsFrame, WsOpcode, _DecodeResult
 from ..http3.client import Http3ClientConnection
@@ -31,9 +25,8 @@ struct WsOverH3Stream(Movable):
         path: String,
         timeout_ms: Int = 5000,
     ) raises -> WsOverH3Stream:
-        """Open the tunnel: wait for the server's SETTINGS, which must
-        enable extended CONNECT (RFC 9220 sec 3), send the CONNECT and
-        require a 200."""
+        """Open the tunnel: wait for the server's SETTINGS, which must enable extended CONNECT (RFC 9220 sec 3), send the CONNECT and
+        """
         h3.open_streams()
         var deadline = _monotonic_ms() + UInt64(timeout_ms)
         while not h3.peer_settings and _monotonic_ms() < deadline:
@@ -83,16 +76,15 @@ struct WsOverH3Stream(Movable):
             )
         except e:
             var msg = String(e)
-            if msg.find("decode_one: need") >= 0 or msg.find("truncated") >= 0:
+            if "decode_one: need" in msg or "truncated" in msg:
                 return None
             raise e^
         var consumed = dr.consumed
         var got = dr^.take_frame()
         if got.masked:
             raise Error("ws over h3: the server masked a frame")
-        self.read_buffer = List[UInt8](
-            Span[UInt8, _](self.read_buffer)[consumed:]
-        )
+        var rest = List[UInt8](Span[UInt8, _](self.read_buffer)[consumed:])
+        self.read_buffer = rest^
         return got^
 
     def _has_frame(self) -> Bool:

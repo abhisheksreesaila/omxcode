@@ -6,7 +6,7 @@ def sql_name(name: String) -> String:
     """A table's name as SQL reads it: the last part after " · " (a card titled "warehouse.mp4 · detections" is
     `detections`), lower case, every run of other characters one "_"; "t" + it when it starts with a digit."""
     var base = name
-    var dot = name.rfind(" · ")
+    var dot = name.rfind(" · ").or_else(-1)
     if dot >= 0:
         base = String(name[byte = dot + len(String(" · ").as_bytes()) :])
     var out = String()

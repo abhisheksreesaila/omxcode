@@ -201,7 +201,7 @@ struct Main(App):
         self.trace = environment("STAGE_TRACE")
         self.t0 = now_ns()
         var want = environment("STAGE_SHOT")
-        var at = want.find("@")
+        var at = want.find("@").or_else(-1)
         self.shot = String(want[byte = 0 : at]) if at > 0 else ""
         self.shot_ms = 0
         if at > 0:
@@ -307,10 +307,10 @@ struct Main(App):
         var q = question.lower()
         var now = tv_now()
         self.msgs.append(StageMsg(TV_YOU, question, "7:38"))
-        if q.find("ephemeral") >= 0 or q.find("mean") >= 0:
+        if q.find("ephemeral").or_else(-1) >= 0 or q.find("mean").or_else(-1) >= 0:
             self.msgs.append(StageMsg(TV_OMX, "Ephemeral means lasting only a very short time, like cherry blossoms.", "7:38"))
             self.tv.open(now, "What “ephemeral” means", "word")
-        elif q.find("heat") >= 0 or q.find("work") >= 0:
+        elif q.find("heat").or_else(-1) >= 0 or q.find("work").or_else(-1) >= 0:
             self.msgs.append(StageMsg(TV_OMX, "It moves heat instead of making it: the outdoor coil soaks it up, the compressor squeezes it hot, the indoor coil gives it to your room.", "7:39"))
             self.tv.open(now, "How a heat pump works", "iso")
         else:

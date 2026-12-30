@@ -31,7 +31,7 @@ def main() raises:
     try:
         _ = implied_sql("SELECT c.y FROM a JOIN LINKED", lonely)
     except e:
-        raised = String(e).find("no chain of links reaches c") >= 0
+        raised = String(e).find("no chain of links reaches c").or_else(-1) >= 0
     assert_true(raised, "a table no link reaches is an error")
     print("implied: ok")
 
@@ -92,7 +92,7 @@ def main() raises:
     var hostile = Links()
     _ = hostile.add(Link.key(End("a", "x = y OR 1=1 --"), End("b", "y")))
     assert_equal(hostile.know("a", ["x", "y"]), 1)  # (the table becomes known: the link is unlinked, saying why)
-    assert_true(hostile.problem.find("isn't a column of a") >= 0, "a hostile column never joins: " + hostile.problem)
+    assert_true(hostile.problem.find("isn't a column of a").or_else(-1) >= 0, "a hostile column never joins: " + hostile.problem)
     assert_equal(implied_sql("SELECT b.y FROM a JOIN LINKED", hostile), "SELECT b.y FROM a")  # (no link: no join; the engine
     # says b isn't there)
     print("chain: ok")

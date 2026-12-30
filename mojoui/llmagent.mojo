@@ -319,7 +319,7 @@ def compact_catalog(kit: Catalog = Catalog()) -> String:
         out += "General components:\n"
     for i in range(builtins):
         ref spec = specs[i]
-        out += _catalog_line(spec) + ((" -- " + spec.about) if spec.about.find("can point at") >= 0 else String("")) + "\n"  # (a card the voice points at says which parts, and when to use it)
+        out += _catalog_line(spec) + ((" -- " + spec.about) if spec.about.find("can point at").or_else(-1) >= 0 else String("")) + "\n"  # (a card the voice points at says which parts, and when to use it)
     return out^
 
 

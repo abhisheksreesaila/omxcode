@@ -255,7 +255,7 @@ struct Looker(Movable):
             card.path = self.dir + "/look-" + String(self.serial) + ".jpg"
             var f = open(card.path, "w")
             f.write_bytes(Span(self.jpeg))
-            f.close()
+            f^.close()
             card.opening = Picture.opening(card.path)
         except err:
             self.log.append("LOOK: couldn't show the picture why=" + String(err))

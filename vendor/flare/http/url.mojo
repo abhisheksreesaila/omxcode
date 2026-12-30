@@ -1,28 +1,4 @@
-"""URL parser for HTTP/HTTPS URLs.
-
-Handles the subset of RFC 3986 URIs relevant to HTTP clients:
-
-    scheme://[user:pass@]host[:port]/path[?query][#fragment]
-
-Only ``http`` and ``https`` schemes are supported. Fragment is parsed
-but ignored for request purposes (not sent to server per RFC 7230 §5.1).
-
-Component boundaries follow RFC 3986 §3: the fragment starts at the
-first ``#``, and the authority ends at the first ``/``, ``?`` or ``#``,
-so ``http://evil.com?@good.com/`` has host ``evil.com`` and query
-``@good.com/`` (an ``@`` in the query is never userinfo). Userinfo ends at the last
-``@`` of the authority, so ``http://a@evil.com@good.com/`` has host
-``good.com`` and no host ever contains ``@``.
-
-Example:
-    ```mojo
-    var u = Url.parse("https://api.example.com:8443/v1/items?filter=active")
-    print(u.host) # api.example.com
-    print(u.port) # 8443
-    print(u.path) # /v1/items
-    print(u.query) # filter=active
-    ```
-"""
+"""URL parser for HTTP/HTTPS URLs."""
 
 from std.format import Writable, Writer
 
@@ -40,18 +16,7 @@ struct UrlParseError(Copyable, Writable):
 
 
 struct Url(Movable):
-    """A parsed HTTP/HTTPS URL.
-
-    Fields:
-        scheme: ``"http"`` or ``"https"``.
-        host: Hostname or IP, without brackets (IPv6 brackets stripped).
-        port: Numeric port; defaults to 80 (http) or 443 (https).
-        path: URL path including leading ``/``; ``"/"`` if absent.
-        query: Query string without leading ``?``; ``""`` if absent.
-        fragment: Fragment without leading ``#``; ``""`` if absent.
-
-    This type is ``Movable`` but not ``Copyable``.
-    """
+    """A parsed HTTP/HTTPS URL."""
 
     var scheme: String
     var host: String
@@ -78,21 +43,9 @@ struct Url(Movable):
 
     @staticmethod
     def parse(raw: String) raises -> Url:
-        """Parse a URL string into a ``Url``.
-
-        Args:
-            raw: Full URL string (``http://...`` or ``https://...``).
-
-        Returns:
-            Parsed ``Url``.
-
-        Raises:
-            UrlParseError: If the URL is missing a scheme, host, or uses an
-                           unsupported scheme.
-        """
+        """Parse a URL string into a ``Url``."""
         var s = raw
 
-        # ── 1. Scheme ─────────────────────────────────────────────────────────
         var scheme_end = _find(s, "://")
         if scheme_end < 0:
             raise UrlParseError("missing scheme in URL: " + raw)
@@ -105,7 +58,6 @@ struct Url(Movable):
             String(unsafe_from_utf8=s.as_bytes()[scheme_end + 3 :])
         )  # skip "://"
 
-        # ── 2. Strip fragment ─────────────────────────────────────────────────
         # The fragment starts at the FIRST '#' (RFC 3986 §3.5).
         var fragment = String("")
         var frag_pos = _find(s, "#")
@@ -115,10 +67,7 @@ struct Url(Movable):
             )
             s = String(String(unsafe_from_utf8=s.as_bytes()[:frag_pos]))
 
-        # ── 3. Authority and path split ────────────────────────────────────────
         # The authority ends at the first '/' or '?' (RFC 3986 §3.2; '#'
-        # was already cut above). ``http://evil.com?@good.com/`` has
-        # authority ``evil.com`` and query ``@good.com/``.
         var path_start = -1
         var sb = s.as_bytes()
         for i in range(len(sb)):
@@ -138,9 +87,9 @@ struct Url(Movable):
                 String(unsafe_from_utf8=s.as_bytes()[path_start:])
             )
             if sb[path_start] == 63:  # '?': empty path, keep the query
-                path_and_query = "/" + path_and_query
+                var prefixed = "/" + path_and_query
+                path_and_query = prefixed^
 
-        # ── 4. Query split ────────────────────────────────────────────────────
         var query = String("")
         var q_pos = _find(path_and_query, "?")
         var path: String
@@ -157,12 +106,7 @@ struct Url(Movable):
         if path.byte_length() == 0:
             path = "/"
 
-        # ── 5. Host and port ──────────────────────────────────────────────────
-        # Strip optional userinfo (user:pass@) — we don't support auth.
-        # Cut at the LAST ``@``: userinfo may not contain a raw ``@`` but
-        # lenient senders put one there, and no host form contains one
         # (RFC 3986 sec 3.2.2; WHATWG and curl split at the last ``@``), so
-        # ``http://a@evil.com@good.com/`` has host ``good.com`` (APP-25).
         var at_pos = _rfind(authority, "@")
         if at_pos >= 0:
             authority = String(
@@ -219,27 +163,18 @@ struct Url(Movable):
         return Url(scheme, host, port, path, query, fragment)
 
     def request_target(self) -> String:
-        """Return the request-target for the HTTP request line.
-
-        Returns:
-            ``/path?query`` or ``/path`` if query is empty.
-        """
+        """Return the request-target for the HTTP request line."""
         if self.query.byte_length() == 0:
             return self.path
         return self.path + "?" + self.query
 
     def is_tls(self) -> Bool:
-        """Return True if the scheme is ``https``.
-
-        Returns:
-            True for ``https``, False for ``http``.
-        """
+        """Return True if the scheme is ``https``."""
         return self.scheme == "https"
 
 
 @always_inline
 def _find(s: String, sub: String) -> Int:
-    """Return the index of the first occurrence of ``sub`` in ``s``, or -1."""
     var n = s.byte_length()
     var m = sub.byte_length()
     if m == 0:
@@ -262,7 +197,6 @@ def _find(s: String, sub: String) -> Int:
 
 @always_inline
 def _rfind(s: String, sub: String) -> Int:
-    """Return the index of the last occurrence of ``sub`` in ``s``, or -1."""
     var n = s.byte_length()
     var m = sub.byte_length()
     if m == 0:
@@ -285,29 +219,14 @@ def _rfind(s: String, sub: String) -> Int:
 
 @always_inline
 def _default_port(scheme: String) -> UInt16:
-    """Return the default port for ``scheme``."""
     if scheme == "https":
         return 443
     return 80
 
 
 def _parse_port(s: String, raw: String) raises -> Int:
-    """Parse a decimal port string.
-
-    Args:
-        s: The port string (e.g. ``"8080"``).
-        raw: The original URL for error context.
-
-    Returns:
-        Port as ``Int``.
-
-    Raises:
-        UrlParseError: If ``s`` is empty, non-numeric, or out of range.
-    """
     if s.byte_length() == 0:
         raise UrlParseError("empty port in URL: " + raw)
-    # Port 1–65535 has at most 5 digits. Reject longer strings to prevent
-    # integer overflow in the accumulation loop below.
     if s.byte_length() > 5:
         raise UrlParseError("port too long in URL: " + raw)
     var result = 0

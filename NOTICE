@@ -27,8 +27,8 @@ the Hugging Face Hub) and its paper (arXiv 2403.12945v2, CC-BY-4.0), not in this
 set is built the same way from a larger download.
 
 Vendored source (vendor/, each with its licence in vendor/LICENSES/):
-- Flare v0.13.1, Copyright (c) 2025 Ehsan M. Kermani, MIT License: vendor/flare, licence in vendor/LICENSES/flare.txt.
-- json v0.4.2, Copyright (c) 2025 Ehsan M. Kermani, MIT License: vendor/json, licence in vendor/LICENSES/json.txt
+- Flare v0.14.1, Copyright (c) 2025 Ehsan M. Kermani, MIT License: vendor/flare, licence in vendor/LICENSES/flare.txt.
+- json v0.5.0, Copyright (c) 2025 Ehsan M. Kermani, MIT License: vendor/json, licence in vendor/LICENSES/json.txt
   (its own third-party notice in vendor/LICENSES/json-NOTICE.txt).
 
 Ideas and adapted code (goal 80):

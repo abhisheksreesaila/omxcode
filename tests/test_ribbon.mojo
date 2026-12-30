@@ -86,7 +86,7 @@ def main() raises:
     assert_equal(r.nodes[names[1]].msg, ON_TAB + 1)
     assert_equal(r.nodes[names[1]].style, PLAIN)  # (the selected tab stands out)
     assert_equal(r.nodes[names[0]].style, SUBTLE)
-    assert_true(r.nodes[names[3]].tip.find("shown while") >= 0)  # (the contextual tab says so)
+    assert_true(r.nodes[names[3]].tip.find("shown while").or_else(-1) >= 0)  # (the contextual tab says so)
     # one band per tab ("toolbar"), only the selected one shown
     var bands = tagged(r, "toolbar")
     assert_equal(len(bands), 4)

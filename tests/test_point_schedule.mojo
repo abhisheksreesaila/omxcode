@@ -38,7 +38,7 @@ def main() raises:
     var again = List[LoopEvent]()
     loop.points(again)
     assert_equal(len(again), 2)  # meaning, then the word again (a different part from the last one sent)
-    assert_true(again[1].text.find('"part":"word"') > 0)
+    assert_true(again[1].text.find('"part":"word"').or_else(-1) > 0)
     # a fresh burst holds its points until the device reports its first sample (the speaker here never plays: nothing is measured)
     var held = VoiceLoop()
     held.parts = parts()

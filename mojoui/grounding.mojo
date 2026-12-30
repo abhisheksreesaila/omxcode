@@ -83,7 +83,7 @@ struct Sight(Movable):
                 return k
         for k in range(len(self.boxes)):
             var l = self.boxes[k].label.lower()
-            if w.byte_length() > 0 and (l.find(w) >= 0 or w.find(l) >= 0):
+            if w.byte_length() > 0 and (l.find(w).or_else(-1) >= 0 or w.find(l).or_else(-1) >= 0):
                 return k
         return -1
 
@@ -122,9 +122,9 @@ def parse_sight(text: String, width: Int, height: Int) -> Sight:
     """Reads the model's reply (JSON, maybe inside a code fence or after some words) into a Sight in pixels."""
     var sight = Sight(width, height)
     sight.raw = text
-    var open = text.find("{")
-    var close = text.rfind("}")
-    var bare = text.find("[")
+    var open = text.find("{").or_else(-1)
+    var close = text.rfind("}").or_else(-1)
+    var bare = text.find("[").or_else(-1)
     var j = Json()
     var objects = -1
     try:
@@ -133,7 +133,7 @@ def parse_sight(text: String, width: Int, height: Int) -> Sight:
             sight.answer = j.text(j.get(0, "answer"))
             objects = j.get(0, "objects")
         elif bare >= 0:  # a bare list of boxes
-            var end = text.rfind("]")
+            var end = text.rfind("]").or_else(-1)
             if end > bare:
                 j = Json.parse(String(text[byte = bare : end + 1]))
                 objects = 0

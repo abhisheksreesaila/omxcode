@@ -152,8 +152,8 @@ def _extract(raw: String) raises -> Json:
         return Json.parse(text)
     except:
         pass
-    var start = text.find("{")
-    var end = text.rfind("}")
+    var start = text.find("{").or_else(-1)
+    var end = text.rfind("}").or_else(-1)
     if start != -1 and end > start:
         try:
             return Json.parse(String(text[byte = start : end + 1]))

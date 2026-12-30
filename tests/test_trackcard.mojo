@@ -81,7 +81,7 @@ def main() raises:
         if a[i] != b[i]:
             differ += 1
     assert_true(differ > 50, "the cursor moves with the time")
-    assert_true(tracks.describe(tracks.canvas(k), 12.5).find("Altitude") >= 0, "describe reads the row")
+    assert_true(tracks.describe(tracks.canvas(k), 12.5).find("Altitude").or_else(-1) >= 0, "describe reads the row")
     var em = Event(tracks.msg(k) + TK_METRIC, "", 1)
     _ = tracks.update(em, font, pal)
     assert_equal(tracks.cards[k].metric, 1)
@@ -104,7 +104,7 @@ def main() raises:
     assert_true(count_colour(m, pal.bad) > 10, "a finding in the bad tone")
     assert_equal(nice_step(43.0), 50.0)
     assert_equal(nice_step(180.0), 200.0)
-    assert_true(mp.describe().find("1 places, 1 findings") >= 0, mp.describe())
+    assert_true(mp.describe().find("1 places, 1 findings").or_else(-1) >= 0, mp.describe())
     print("mapview: ok")
 
     # the inspection analyzer: needs the log, answers with the places table; two flights compared from their tables

@@ -371,7 +371,7 @@ struct Player(Movable):
 
     def _words(self) -> String:
         """The picture's name for a screen reader: the file and where it is."""
-        var slash = self.info.path.rfind("/")
+        var slash = self.info.path.rfind("/").or_else(-1)
         var name = String(self.info.path[byte=slash + 1:]) if slash >= 0 else self.info.path
         if self.problem() != "":
             return "Video " + name + ": can't be played"

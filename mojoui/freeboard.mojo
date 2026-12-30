@@ -477,7 +477,7 @@ def spec(zoom: Int) -> String:
 
 def board_zoom(text: String) -> Int:
     """The zoom a Board's text names (100 when none)."""
-    var at = text.find("z=")
+    var at = text.find("z=").or_else(-1)
     if at < 0:
         return 100
     var end = at + 2
@@ -632,7 +632,8 @@ struct FreeBoard(Copyable, Movable):
         elif act < ACT_FILL:
             out[i] = grow(out[i], act - ACT_RESIZE, MOVE_STEP, self.min_w, self.min_h)
         elif act == ACT_FILL:
-            out[i] = self.fill(i, out, room_w, room_h)
+            var filled = self.fill(i, out, room_w, room_h)
+            out[i] = filled
         elif act == ACT_TIDY:
             try:
                 out = tidy(out, room_w, room_h, tidy_w, tidy_h)

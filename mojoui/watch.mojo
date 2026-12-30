@@ -167,11 +167,11 @@ def entry_mode(path: String) -> Int:
     var p = path
     comptime if CompilationTarget.is_macos():
         var st = List[Int](length=24, fill=0)
-        var rc = Int(_c[c_int]("lstat", Int(p.as_c_string_span().unsafe_ptr()), Int(st.unsafe_ptr())))
+        var rc = Int(_c[c_int]("lstat", Int(p.as_c_string_span().ptr()), Int(st.unsafe_ptr())))
         _ = p.byte_length()
         return (st[0] >> 32) & 0xFFFF if rc == 0 else -1  # (st_mode: a 16-bit field at byte 4)
     var stx = List[Int](length=32, fill=0)
-    var rc = Int(_c[c_int]("statx", c_int(-100), Int(p.as_c_string_span().unsafe_ptr()), c_int(0x100), c_int(0x7FF), Int(stx.unsafe_ptr())))
+    var rc = Int(_c[c_int]("statx", c_int(-100), Int(p.as_c_string_span().ptr()), c_int(0x100), c_int(0x7FF), Int(stx.unsafe_ptr())))
     _ = p.byte_length()  # (AT_FDCWD, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS; stx_mode is a 16-bit field at byte 28)
     return (stx[3] >> 32) & 0xFFFF if rc == 0 else -1
 
@@ -193,7 +193,7 @@ def list_dir(path: String) -> List[Tuple[String, Bool]]:
     """A folder's entries (name, is_dir), without . and ..; symlinks and other kinds left out. Empty if unreadable."""
     var out = List[Tuple[String, Bool]]()
     var p = path
-    var d = _c[Int]("opendir", Int(p.as_c_string_span().unsafe_ptr()))
+    var d = _c[Int]("opendir", Int(p.as_c_string_span().ptr()))
     _ = p.byte_length()  # (the path lives until C is done with it: lessons, D-1705)
     if d == 0:
         return out^
@@ -224,13 +224,13 @@ def file_stamp(path: String) -> Tuple[Int, Int]:
     var p = path
     comptime if CompilationTarget.is_macos():
         var st = List[Int](length=24, fill=0)
-        var rc = Int(_c[c_int]("stat", Int(p.as_c_string_span().unsafe_ptr()), Int(st.unsafe_ptr())))
+        var rc = Int(_c[c_int]("stat", Int(p.as_c_string_span().ptr()), Int(st.unsafe_ptr())))
         _ = p.byte_length()  # (the path and the buffer live until C is done with them: lessons)
         if rc != 0:
             return (0, -1)
         return (st[6] * 1_000_000_000 + st[7], st[12])
     var stx = List[Int](length=32, fill=0)  # struct statx: 256 bytes
-    var rc = Int(_c[c_int]("statx", c_int(-100), Int(p.as_c_string_span().unsafe_ptr()), c_int(0), c_int(0x7FF), Int(stx.unsafe_ptr())))
+    var rc = Int(_c[c_int]("statx", c_int(-100), Int(p.as_c_string_span().ptr()), c_int(0), c_int(0x7FF), Int(stx.unsafe_ptr())))
     _ = p.byte_length()  # (AT_FDCWD, no flags, STATX_BASIC_STATS; the path lives until statx is done with it)
     if rc != 0:
         return (0, -1)
@@ -326,7 +326,7 @@ struct _Linux(Movable):
         todo.append(root)
         while len(todo) > 0:
             var dir = todo.pop()
-            var wd = _c[c_int]("inotify_add_watch", c_int(self.fd), Int(dir.as_c_string_span().unsafe_ptr()), UInt32(_MASK))
+            var wd = _c[c_int]("inotify_add_watch", c_int(self.fd), Int(dir.as_c_string_span().ptr()), UInt32(_MASK))
             _ = dir.byte_length()
             if Int(wd) < 0:
                 var err = _errno()
@@ -554,7 +554,7 @@ def _fs_callback(stream: Int, info: Int, count: Int, paths: Int, flags: Int, ids
         var path = _from_c(Pointer[Int, MutUntrackedOrigin](unsafe_from_address=paths + 8 * i)[])
         var f = Int(Pointer[UInt32, MutUntrackedOrigin](unsafe_from_address=flags + 4 * i)[])
         var is_dir = (f & _FS_IS_DIR) != 0
-        var exists = _c[c_int]("access", Int(path.as_c_string_span().unsafe_ptr()), c_int(0)) == 0
+        var exists = _c[c_int]("access", Int(path.as_c_string_span().ptr()), c_int(0)) == 0
         _ = path.byte_length()
         if f & _FS_OVERFLOW:
             _emit(info, OVERFLOW, "")
@@ -578,7 +578,7 @@ def _fs_callback(stream: Int, info: Int, count: Int, paths: Int, flags: Int, ids
 def _watch_mac(words: Int) raises:
     """FSEventStreamCreate on the root, file-level events, no coalescing delay, on a serial dispatch queue."""
     var cs = String("/System/Library/Frameworks/CoreServices.framework/CoreServices")
-    var lib = _c[Int]("dlopen", Int(cs.as_c_string_span().unsafe_ptr()), c_int(2))
+    var lib = _c[Int]("dlopen", Int(cs.as_c_string_span().ptr()), c_int(2))
     _ = cs.byte_length()
     if lib == 0:
         raise Error("no CoreServices")
@@ -600,7 +600,7 @@ def _watch_mac(words: Int) raises:
     if stream == 0:
         raise Error("FSEventStreamCreate failed")
     var label = String("mojoui.watch")
-    var queue = _c[Int]("dispatch_queue_create", Int(label.as_c_string_span().unsafe_ptr()), Int(0))
+    var queue = _c[Int]("dispatch_queue_create", Int(label.as_c_string_span().ptr()), Int(0))
     _ = label.byte_length()
     _c[NoneType]("FSEventStreamSetDispatchQueue", stream, queue)
     if _c[UInt8]("FSEventStreamStart", stream) == 0:

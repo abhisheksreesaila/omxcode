@@ -131,7 +131,7 @@ def _render(path: String, page: Int, dpi: Int, mut out: PdfPage) raises:
     var h = Int(py=pix.height)
     var stride = Int(py=pix.stride)
     var n = Int(py=pix.n)
-    var src = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(py=pix.samples_ptr))
+    var src = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(py=pix.samples_ptr))
     out.pixels = List[UInt32](length=w * h, fill=0)
     var dst = out.pixels.unsafe_ptr()
     for y in range(h):

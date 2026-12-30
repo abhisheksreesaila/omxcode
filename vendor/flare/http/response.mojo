@@ -1,6 +1,7 @@
 """HTTP response type."""
 
 from std.collections import Optional
+from std.memory import Pointer, unsafe_memcpy
 
 from json import loads, Value
 from .body import Body, ChunkSource, InlineBody
@@ -8,8 +9,62 @@ from .cancel import Cancel
 from .headers import HeaderMap
 from .cookie import Cookie, CookieJar, parse_set_cookie_header
 from .error import HttpError
+from ._pending_box import PendingBox
 from .proto.utf8 import utf8_lossy_string
 from .response_stream import ChunkSourceBox
+
+
+def _default_reason(status: Int) -> String:
+    """Standard HTTP reason phrase for common status codes."""
+    if status == 200:
+        return String("OK")
+    if status == 201:
+        return String("Created")
+    if status == 202:
+        return String("Accepted")
+    if status == 204:
+        return String("No Content")
+    if status == 206:
+        return String("Partial Content")
+    if status == 301:
+        return String("Moved Permanently")
+    if status == 302:
+        return String("Found")
+    if status == 304:
+        return String("Not Modified")
+    if status == 307:
+        return String("Temporary Redirect")
+    if status == 308:
+        return String("Permanent Redirect")
+    if status == 400:
+        return String("Bad Request")
+    if status == 401:
+        return String("Unauthorized")
+    if status == 403:
+        return String("Forbidden")
+    if status == 404:
+        return String("Not Found")
+    if status == 405:
+        return String("Method Not Allowed")
+    if status == 409:
+        return String("Conflict")
+    if status == 413:
+        return String("Content Too Large")
+    if status == 415:
+        return String("Unsupported Media Type")
+    if status == 422:
+        return String("Unprocessable Content")
+    if status == 429:
+        return String("Too Many Requests")
+    if status == 500:
+        return String("Internal Server Error")
+    if status == 502:
+        return String("Bad Gateway")
+    if status == 503:
+        return String("Service Unavailable")
+    if status == 504:
+        return String("Gateway Timeout")
+    return String("")
 
 
 struct Status:
@@ -42,50 +97,58 @@ struct Status:
     comptime GATEWAY_TIMEOUT: Int = 504
 
 
+comptime _SharedBodyDropFn = def(Int) thin abi("C") -> None
+
+
+struct _SharedBody(Movable):
+    """Internal refcounted read-only body slice (e.g. cached static file)."""
+
+    var ptr: Int
+    var length: Int
+    var blob: Int
+    var drop_fn: Optional[_SharedBodyDropFn]
+
+    @always_inline
+    def __init__(out self):
+        self.ptr = 0
+        self.length = 0
+        self.blob = 0
+        self.drop_fn = None
+
+    @always_inline
+    def __init__(
+        out self,
+        ptr: Int,
+        length: Int,
+        blob: Int,
+        drop_fn: _SharedBodyDropFn,
+    ):
+        self.ptr = ptr
+        self.length = length
+        self.blob = blob
+        self.drop_fn = drop_fn
+
+    @always_inline
+    def clear(mut self):
+        if self.blob != 0:
+            if self.drop_fn:
+                self.drop_fn.value()(self.blob)
+            self.blob = 0
+        self.ptr = 0
+        self.length = 0
+
+    @always_inline
+    def __deinit__(deinit self):
+        if self.blob != 0:
+            if self.drop_fn:
+                self.drop_fn.value()(self.blob)
+
+
+comptime _RESPONSE_INLINE_CAP: Int = 64
+
+
 struct ResponseImpl[B: Body = InlineBody](Movable):
-    """An HTTP/1.1 response, parameterised by its authoring body type ``B``.
-
-    ``B`` is a *phantom* type parameter: it records the ``Body`` impl a
-    handler authored the response with (for the typed ``Handler.BodyType``
-    UX) but does not change the runtime layout. The body is always carried
-    by the erased carrier fields ``body`` (buffered bytes) or
-    ``body_stream`` (a boxed streaming source), which is the single
-    representation every wire driver consumes. Because a bare
-    defaulted struct name is not itself concrete, the ergonomic
-    public spelling is the ``comptime Response =
-    ResponseImpl[InlineBody]`` alias below; all existing call sites keep
-    working unchanged through it. Typed authoring builds
-    ``ResponseImpl[SomeBody]`` and calls :meth:`lower` at the wire
-    boundary to obtain the erased ``Response``.
-
-    Fields:
-        status: HTTP status code (see ``Status.*`` constants).
-        reason: Status reason phrase (e.g. ``"OK"``).
-        headers: Response headers (owned ``HeaderMap``).
-        body: Response body bytes.
-        version: HTTP version string (default ``"HTTP/1.1"``).
-        trailers: Response trailer fields (RFC 7230 §4.1.2). Empty
-            for non-chunked responses; populated by the client when
-            decoding a chunked response that carries trailer fields
-            after the final chunk. Server-side trailer emission
-            uses :class:`StreamingResponse[B].trailers` instead --
-            buffered :class:`Response` always frames with
-            ``Content-Length`` so it never carries trailers
-            outbound.
-
-    This type is ``Movable`` (owns headers and body) but not ``Copyable``.
-
-    Example:
-        ```mojo
-        var resp = client.get("http://example.com")
-        if resp.ok():
-            print(resp.text())
-        # Trailers (gRPC-style status, etc) are populated when the
-        # peer sent ``Transfer-Encoding: chunked`` with trailing
-        # fields after the zero chunk:
-        var grpc_status = resp.trailers.get("grpc-status")
-        ```
-    """
+    """An HTTP/1.1 response, parameterised by its authoring body type ``B``."""
 
     var status: Int
     var reason: String
@@ -94,15 +157,12 @@ struct ResponseImpl[B: Body = InlineBody](Movable):
     var version: String
     var trailers: HeaderMap
     var body_stream: Optional[ChunkSourceBox]
-    """Optional streaming body source (K1). ``None`` for the ordinary
-    buffered response (the ``body`` field carries the bytes); ``Some``
-    when a handler returns a streaming response, in which case the
-    reactor emits ``Transfer-Encoding: chunked`` headers and pulls this
-    source a bounded batch of chunks at a time per writable edge instead
-    of sending ``body``. Move-only, so ``Response`` stays move-only."""
-
+    var deferred: PendingBox
+    var _shared_body: _SharedBody
+    var _inline_body: Array[UInt8, _RESPONSE_INLINE_CAP]
+    var _inline_len: Int
     var offload_fn: Int
-    """(omxcode patch, flare-0.13-offload) The address of a
+    """(omxcode patch, flare-0.14-offload) The address of a
     ``def(fd: Int, arg: Int) thin -> None`` that takes the connection
     over: the reactor detaches the socket (as a WebSocket offload does)
     and calls it with the raw fd, so a slow handler can answer on a
@@ -123,132 +183,275 @@ struct ResponseImpl[B: Body = InlineBody](Movable):
         self.version = version^
         self.trailers = HeaderMap()
         self.body_stream = Optional[ChunkSourceBox]()
+        self.deferred = PendingBox()
+        self._shared_body = _SharedBody()
+        self._inline_body = Array[UInt8, _RESPONSE_INLINE_CAP](
+            uninitialized=True
+        )
+        self._inline_len = 0
         self.offload_fn = 0
         self.offload_arg = 0
 
     def reset(mut self, status: Int = 200, var reason: String = ""):
-        """Recycle this ``Response`` in place for the next request on
-        a keep-alive connection.
-
-        Clears the body and header maps without releasing their
-        backing capacity — the next response can refill the same
-        ``List[UInt8]`` body and the same ``HeaderMap`` arrays
-        without re-allocating, as long as the new payload fits
-        in the prior capacity.
-
-        The version is left at ``"HTTP/1.1"``; callers that need a
-        non-default version can set ``self.version`` directly.
-
-        Args:
-            status: New status code (default 200).
-            reason: New reason phrase (default empty —
-                    ``_status_reason`` will fill from the status
-                    code at serialise time).
+        """Recycle this ``Response`` in place for the next request on a keep-alive connection.
         """
         self.status = status
         self.reason = reason^
+        self.body.clear()
+        self._shared_body.clear()
+        self._inline_len = 0
         self.offload_fn = 0
         self.offload_arg = 0
-        self.body.clear()
-        # Drop any attached streaming source so a recycled Response
-        # never carries a stale chunk source into the next request.
         self.body_stream = Optional[ChunkSourceBox]()
-        # ``HeaderMap`` does not currently expose a public
-        # ``clear()`` so we drop in-place by length-truncate.
-        # The backing ``List[String]`` storage retains capacity
-        # (``List.clear`` is O(n) destructors + zero capacity
-        # change in the Mojo stdlib).
-        self.headers._keys.clear()
-        self.headers._values.clear()
-        self.trailers._keys.clear()
-        self.trailers._values.clear()
+        self.deferred = PendingBox()
+        self.headers.clear()
+        self.trailers.clear()
+
+    @always_inline
+    def _set_shared_body(
+        mut self,
+        ptr: Int,
+        length: Int,
+        blob: Int,
+        drop_fn: _SharedBodyDropFn,
+    ):
+        """Attach a refcounted read-only body slice (clears any prior shared slice).
+        """
+        self._shared_body.clear()
+        self._inline_len = 0
+        self.body.clear()
+        self._shared_body = _SharedBody(ptr, length, blob, drop_fn)
+
+    @always_inline
+    def _clear_shared_body(mut self):
+        """Release any attached refcounted shared body slice."""
+        self._shared_body.clear()
+
+    @always_inline
+    def _set_inline_bytes(mut self, data: Span[UInt8, _]):
+        """Store up to 64 body bytes inline on the stack (zero heap alloc)."""
+        var n = len(data)
+        self._shared_body.clear()
+        if n <= _RESPONSE_INLINE_CAP:
+            self.body.clear()
+            if n > 0:
+                unsafe_memcpy(
+                    dest=self._inline_body.unsafe_ptr(),
+                    src=data.unsafe_ptr(),
+                    count=n,
+                )
+            self._inline_len = n
+        else:
+            self._inline_len = 0
+            self.body = List[UInt8](capacity=n)
+            self.body.resize(unsafe_uninit_length=n)
+            unsafe_memcpy(
+                dest=self.body.unsafe_ptr(),
+                src=data.unsafe_ptr(),
+                count=n,
+            )
+
+    @staticmethod
+    def empty(status: Int) -> ResponseImpl[InlineBody]:
+        """Empty response with ``status`` and standard HTTP reason phrase."""
+        return ResponseImpl[InlineBody](status, _default_reason(status))
+
+    @staticmethod
+    def no_content() -> ResponseImpl[InlineBody]:
+        """204 No Content response with empty body."""
+        return ResponseImpl[InlineBody](204, "No Content")
+
+    @staticmethod
+    def text(body: String, status: Int = 200) -> ResponseImpl[InlineBody]:
+        """``text/plain; charset=utf-8`` response with ``body``."""
+        var r = ResponseImpl[InlineBody](status, _default_reason(status))
+        r.headers._append_validated("Content-Type", "text/plain; charset=utf-8")
+        r._set_inline_bytes(body.as_bytes())
+        return r^
+
+    @staticmethod
+    def html(body: String, status: Int = 200) -> ResponseImpl[InlineBody]:
+        """``text/html; charset=utf-8`` response with ``body``."""
+        var r = ResponseImpl[InlineBody](status, _default_reason(status))
+        r.headers._append_validated("Content-Type", "text/html; charset=utf-8")
+        r._set_inline_bytes(body.as_bytes())
+        return r^
+
+    @staticmethod
+    def html_bytes(
+        var body: List[UInt8], status: Int = 200
+    ) -> ResponseImpl[InlineBody]:
+        """``text/html; charset=utf-8`` response taking ownership of ``body``.
+        """
+        var r = ResponseImpl[InlineBody](
+            status, _default_reason(status), body=body^
+        )
+        r.headers._append_validated("Content-Type", "text/html; charset=utf-8")
+        return r^
+
+    @staticmethod
+    def json_bytes(
+        var body: List[UInt8], status: Int = 200
+    ) -> ResponseImpl[InlineBody]:
+        """``application/json`` response taking ownership of ``body``."""
+        var r = ResponseImpl[InlineBody](
+            status, _default_reason(status), body=body^
+        )
+        r.headers._append_validated("Content-Type", "application/json")
+        return r^
+
+    @staticmethod
+    def bytes(
+        var body: List[UInt8],
+        content_type: String = "application/octet-stream",
+        status: Int = 200,
+    ) -> ResponseImpl[InlineBody]:
+        """Response taking ownership of ``body`` with an explicit ``Content-Type``.
+        """
+        var r = ResponseImpl[InlineBody](
+            status, _default_reason(status), body=body^
+        )
+        try:
+            r.headers.set("Content-Type", content_type)
+        except:
+            pass
+        return r^
+
+    @staticmethod
+    @always_inline
+    def ok_inline_bytes(
+        content_type: StaticString, data: Span[UInt8, _]
+    ) -> ResponseImpl[InlineBody]:
+        """200 OK with ``content_type`` and body stored inline when ``<= 64`` B.
+        """
+        var r = ResponseImpl[InlineBody](200, "OK")
+        r.headers._append_validated("Content-Type", String(content_type))
+        r._set_inline_bytes(data)
+        return r^
+
+    @staticmethod
+    @always_inline
+    def ok_inline_int(value: Int) -> ResponseImpl[InlineBody]:
+        """200 OK ``text/plain`` formatting ``value`` directly into the inline body (0 heap allocs).
+        """
+        var r = ResponseImpl[InlineBody](200, "OK")
+        r.headers._append_validated("Content-Type", "text/plain; charset=utf-8")
+        var dst = r._inline_body.unsafe_ptr()
+        if value == 0:
+            dst[unsafe_offset=0] = UInt8(48)
+            r._inline_len = 1
+            return r^
+        var neg = value < 0
+        var v = UInt64(-value) if neg else UInt64(value)
+        var tmp = Array[UInt8, 24](uninitialized=True)
+        var n = 0
+        while v > 0:
+            tmp[n] = UInt8(48 + Int(v % 10))
+            v //= 10
+            n += 1
+        var out_i = 0
+        if neg:
+            dst[unsafe_offset=0] = UInt8(45)
+            out_i = 1
+        for k in range(n):
+            dst[unsafe_offset=out_i + k] = tmp[n - 1 - k]
+        r._inline_len = out_i + n
+        return r^
+
+    @always_inline
+    def _body_len(self) -> Int:
+        """Byte length of the buffered body (owned ``body``, inline, or shared slice).
+        """
+        var n = len(self.body)
+        if n > 0:
+            return n
+        if self._inline_len > 0:
+            return self._inline_len
+        return self._shared_body.length
+
+    @always_inline
+    def _body_ptr(self) -> Pointer[UInt8, ImmAnyOrigin]:
+        """Immutable byte pointer to the buffered body."""
+        if len(self.body) > 0:
+            return (
+                self.body.unsafe_ptr()
+                .unsafe_mut_cast[False]()
+                .unsafe_origin_cast[ImmAnyOrigin]()
+            )
+        if self._inline_len > 0:
+            return (
+                self._inline_body.unsafe_ptr()
+                .unsafe_mut_cast[False]()
+                .unsafe_origin_cast[ImmAnyOrigin]()
+            )
+        return Pointer[UInt8, ImmAnyOrigin](
+            unsafe_from_address=self._shared_body.ptr
+        )
+
+    @always_inline
+    def _body_span(self) -> Span[UInt8, ImmAnyOrigin]:
+        """Read-only byte span over the buffered body."""
+        return Span[UInt8, ImmAnyOrigin](
+            unsafe_ptr=self._body_ptr(), length=self._body_len()
+        )
+
+    def _take_body_into_list(mut self) -> List[UInt8]:
+        """Take ownership of the body as a ``List[UInt8]`` (copying only if inline/shared).
+        """
+        if len(self.body) > 0:
+            var out = List[UInt8]()
+            swap(out, self.body)
+            return out^
+        var n = self._body_len()
+        if n == 0:
+            return List[UInt8]()
+        var out = List[UInt8](capacity=n)
+        out.resize(unsafe_uninit_length=n)
+        unsafe_memcpy(
+            dest=out.unsafe_ptr(),
+            src=self._body_ptr(),
+            count=n,
+        )
+        self._inline_len = 0
+        self._shared_body.clear()
+        return out^
 
     def ok(self) -> Bool:
-        """Return True if the status code is 2xx.
-
-        Returns:
-            True when ``200 <= status < 300``.
-        """
+        """Return True if the status code is 2xx."""
         return self.status >= 200 and self.status < 300
 
-    def is_redirect(self) -> Bool:
-        """Return True if the status code is a redirect (3xx).
-
-        Returns:
-            True when ``300 <= status < 400``.
+    @always_inline
+    def is_deferred(self) -> Bool:
+        """True for the placeholder a handler returned from ``defer(...)``: status 0, empty body, the final response still to come.
         """
+        return self.deferred.addr != 0
+
+    def is_redirect(self) -> Bool:
+        """Return True if the status code is a redirect (3xx)."""
         return self.status >= 300 and self.status < 400
 
     def text(self) -> String:
-        """Decode the body as a UTF-8 string.
-
-        Interprets the body bytes as UTF-8. Invalid UTF-8 sequences are
-        replaced with the Unicode replacement character (best-effort).
-
-        Returns:
-            The body decoded as a ``String``.
-        """
-        if len(self.body) == 0:
+        """Decode the body as a UTF-8 string."""
+        if self._body_len() == 0:
             return ""
-        return utf8_lossy_string(Span[UInt8, _](self.body))
+        return utf8_lossy_string(self._body_span())
 
     def json(self) raises -> Value:
-        """Parse the body as JSON and return a ``json.Value``.
-
-        Uses the pure-Mojo backend from
-        `json <https://github.com/ehsanmok/json>`_.
-
-        Returns:
-            A ``Value`` representing the parsed JSON document.
-
-        Raises:
-            Error: If the response body is not valid JSON.
-
-        Example:
-            ```mojo
-            var resp = client.get("https://httpbin.org/json")
-            var data = resp.json()
-            print(data["slideshow"]["title"].string_value())
-            ```
-        """
-        return loads[target="cpu-simdjson"](self.text())
+        """Parse the body as JSON and return a ``json.Value``."""
+        return loads(self.text())
 
     def raise_for_status(self) raises:
-        """Raise ``HttpError`` if the status code is not 2xx.
-
-        A no-op for responses with ``200 <= status < 300``.
-
-        Raises:
-            HttpError: If the status code indicates an error (< 200 or >= 300).
-
-        Example:
-            ```mojo
-            var resp = client.get("https://httpbin.org/status/404")
-            resp.raise_for_status() # raises HttpError: 404 Not Found
-            ```
-        """
+        """Raise ``HttpError`` if the status code is not 2xx."""
         if self.status < 200 or self.status >= 300:
             raise HttpError(self.status, self.reason)
 
     def set_cookie(mut self, var cookie: Cookie) raises:
-        """Append a ``Set-Cookie`` response header for ``cookie``.
-
-        Multiple cookies are emitted as separate ``Set-Cookie`` lines
-        per RFC 6265 paragraph 3, never folded into a single header.
-
-        Args:
-            cookie: The cookie to set (ownership taken).
-        """
+        """Append a ``Set-Cookie`` response header for ``cookie``."""
         var serialized = cookie.to_set_cookie_header()
         self.headers.append("Set-Cookie", serialized)
 
     def cookies(self) -> CookieJar:
-        """Parse all ``Set-Cookie`` headers into a ``CookieJar``.
-
-        Each ``Set-Cookie`` header is parsed independently with
-        ``parse_set_cookie_header`` (attributes preserved). Returns
-        an empty jar when no ``Set-Cookie`` headers are present.
-        """
+        """Parse all ``Set-Cookie`` headers into a ``CookieJar``."""
         var jar = CookieJar()
         var values = self.headers.get_all("set-cookie")
         for v in values:
@@ -256,87 +459,76 @@ struct ResponseImpl[B: Body = InlineBody](Movable):
         return jar^
 
     def iter_bytes(self, chunk_size: Int = 8192) -> _BytesIter:
-        """Return an iterator that yields the body in chunks.
-
-        The entire body is already buffered in memory, so this does not
-        perform additional I/O. Useful for streaming-style processing.
-
-        Args:
-            chunk_size: Maximum bytes per chunk (default 8192).
-
-        Returns:
-            A ``_BytesIter`` yielding ``List[UInt8]`` chunks.
-
-        Example:
-            ```mojo
-            for chunk in resp.iter_bytes(1024):
-                process(chunk[])
-            ```
-        """
+        """Return an iterator that yields the body in chunks."""
         return _BytesIter(self.body, chunk_size)
 
+    @always_inline
+    def __init__(
+        out self,
+        *,
+        _move_status: Int,
+        var _reason: String,
+        var _headers: HeaderMap,
+        var _body: List[UInt8],
+        var _version: String,
+        var _trailers: HeaderMap,
+        var _body_stream: Optional[ChunkSourceBox],
+        var _deferred: PendingBox,
+        var _shared_body: _SharedBody,
+        var _inline_body: Array[UInt8, _RESPONSE_INLINE_CAP],
+        _inline_len: Int,
+        _offload_fn: Int,
+        _offload_arg: Int,
+    ):
+        self.status = _move_status
+        self.reason = _reason^
+        self.headers = _headers^
+        self.body = _body^
+        self.version = _version^
+        self.trailers = _trailers^
+        self.body_stream = _body_stream^
+        self.deferred = _deferred^
+        self._shared_body = _shared_body^
+        self._inline_body = _inline_body^
+        self._inline_len = _inline_len
+        self.offload_fn = _offload_fn
+        self.offload_arg = _offload_arg
+
+    def refuse_offload(mut self):
+        """(omxcode patch) No hand-off on this connection: the hook takes back what it holds (fd -1), and this response goes out as it is."""
+        if self.offload_fn != 0:
+            var f = self.offload_fn
+            self.offload_fn = 0
+            Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](-1, self.offload_arg)
+
+    @always_inline
     def lower(deinit self) -> ResponseImpl[InlineBody]:
-        """Erase the phantom body type, yielding the concrete ``Response``
-        (``ResponseImpl[InlineBody]``) that every wire driver consumes.
-
-        ``B`` never affected the layout, so this moves every field across
-        unchanged -- no copy of the body bytes or the stream box. Typed
-        handlers that author a ``ResponseImpl[SomeBody]`` call this at the
-        wire boundary to hand the reactor the single erased representation.
-
-        Uses the ``deinit self`` convention so the fields can be moved out
-        and repacked into the ``InlineBody`` binding without a copy.
-
-        Returns:
-            The same response, retyped as the erased ``Response``.
+        """Erase the phantom body type, yielding the concrete ``Response`` (``ResponseImpl[InlineBody]``) that every wire driver consumes.
         """
-        var out = ResponseImpl[InlineBody](
-            status=self.status,
-            reason=self.reason^,
-            body=self.body^,
-            version=self.version^,
+        return ResponseImpl[InlineBody](
+            _move_status=self.status,
+            _reason=self.reason^,
+            _headers=self.headers^,
+            _body=self.body^,
+            _version=self.version^,
+            _trailers=self.trailers^,
+            _body_stream=self.body_stream^,
+            _deferred=self.deferred^,
+            _shared_body=self._shared_body^,
+            _inline_body=self._inline_body^,
+            _inline_len=self._inline_len,
+            _offload_fn=self.offload_fn,
+            _offload_arg=self.offload_arg,
         )
-        out.headers = self.headers^
-        out.trailers = self.trailers^
-        out.body_stream = self.body_stream^
-        out.offload_fn = self.offload_fn
-        out.offload_arg = self.offload_arg
-        return out^
 
 
 comptime Response = ResponseImpl[InlineBody]
-"""The concrete, body-type-erased HTTP response every wire driver consumes.
-
-This is the ergonomic public spelling of :struct:`ResponseImpl` bound to
-:struct:`InlineBody`. Because a bare defaulted struct name
-(``ResponseImpl``) is not itself concrete, ``Response`` is
-provided as a ``comptime`` alias -- all existing ``Response(...)`` /
-``-> Response`` / ``Optional[Response]`` sites resolve through it
-unchanged. Handlers that want the typed authoring surface build a
-``ResponseImpl[SomeBody]`` and call ``.lower()`` to obtain this type."""
 
 
 def stream_response[
     S: ChunkSource
 ](var source: S, status: Int = 200) raises -> Response:
-    """Build a streaming ``Response`` backed by ``source`` (K1).
-
-    The reactor serves this with ``Transfer-Encoding: chunked``,
-    pulling ``source.next(cancel)`` in bounded batches per writable edge
-    until it returns ``None`` (end-of-stream), so an open-ended or large
-    body never has to materialise in memory. A source with nothing ready
-    returns an empty chunk to end the batch. Set response headers (e.g.
-    ``Content-Type: text/event-stream`` for SSE) on the returned value
-    before returning it from a handler.
-
-    Args:
-        source: The chunk source; ownership transfers in.
-        status: HTTP status code (default 200).
-
-    Returns:
-        A ``Response`` whose ``body_stream`` carries ``source`` and
-        whose ``body`` is empty.
-    """
+    """Build a streaming ``Response`` backed by ``source`` (K1)."""
     var resp = Response(status=status)
     resp.body_stream = Optional[ChunkSourceBox](
         ChunkSourceBox.create[S](source^)
@@ -344,20 +536,9 @@ def stream_response[
     return resp^
 
 
-# ── Parametric-body bridge (Response[B: Body] ergonomics) ─────────────────────
-#
-# The concrete ``Response`` (``ResponseImpl[InlineBody]``) stays byte-buffered
-# on the hot path. ``ResponseImpl[B]`` carries the authored ``Body`` type as a
-# phantom parameter (see the struct docstring); this helper builds one from ANY
-# ``Body`` impl and lowers it to the erased carrier the wire drivers consume. A
-# body that knows its length is buffered (``Content-Length`` framing, identical
-# to today); an open-ended body is lowered onto the K1 ``body_stream`` path
-# (``Transfer-Encoding: chunked``).
-
-
 struct _BodyChunkSource[B: Body](ChunkSource, Movable):
-    """Adapts a ``Body`` to the ``ChunkSource`` box so an open-ended body
-    can ride the existing ``Response.body_stream`` streaming path."""
+    """Adapts a ``Body`` to the ``ChunkSource`` box so an open-ended body can ride the existing ``Response.body_stream`` streaming path.
+    """
 
     var body: Self.B
 
@@ -371,28 +552,9 @@ struct _BodyChunkSource[B: Body](ChunkSource, Movable):
 def response_from_body[
     B: Body
 ](var body: B, status: Int = 200, var reason: String = "") raises -> Response:
-    """Build a concrete ``Response`` from any ``Body`` impl (opt-in
-    ``Response[B]`` ergonomics).
-
-    Known-length bodies (``content_length()`` is ``Some``) are drained into
-    the buffered ``Response.body`` -- byte-identical to the ordinary
-    ``Response`` path. Open-ended bodies (``None``) are attached to
-    ``body_stream`` so the reactor emits ``Transfer-Encoding: chunked`` and
-    pulls chunks on writable edges. Set headers on the returned value before
-    returning it from a ``Handler``.
-
-    Args:
-        body: The body source; ownership transfers in.
-        status: HTTP status code (default 200).
-        reason: Status reason phrase (default empty -> filled at serialise).
-
-    Returns:
-        A concrete ``Response`` ready to return from ``Handler.serve``.
+    """Build a concrete ``Response`` from any ``Body`` impl (opt-in ``Response[B]`` ergonomics).
     """
     if body.content_length():
-        # A known-length body buffers into the ordinary Response.body
-        # (Content-Length framing). Use the never-cancel sentinel: this is
-        # a synchronous drain at handler-return time, not a reactor edge.
         var cancel = Cancel.never()
         var bytes = List[UInt8]()
         while True:
@@ -410,12 +572,10 @@ def response_from_body[
     return resp^
 
 
-struct _BytesIter(Movable):
-    """Iterator that yields body bytes in fixed-size chunks.
+struct _BytesIter(Iterator, Movable):
+    """Iterator that yields body bytes in fixed-size chunks."""
 
-    Produced by ``Response.iter_bytes()``. All data is already in memory;
-    the iterator simply slices through ``_body`` from ``_pos`` to end.
-    """
+    comptime Element = List[UInt8]
 
     var _body: List[UInt8]
     var _chunk_size: Int
@@ -427,22 +587,15 @@ struct _BytesIter(Movable):
         self._pos = 0
 
     def __iter__(var self) -> _BytesIter:
-        """Return ``self`` as the iterator (consumed).
-
-        Returns:
-            This iterator (moved).
-        """
+        """Return ``self`` as the iterator (consumed)."""
         return self^
 
-    def __next__(mut self) -> List[UInt8]:
-        """Return the next chunk of up to ``chunk_size`` bytes.
-
-        Returns:
-            A ``List[UInt8]`` containing the next chunk (may be smaller than
-            ``chunk_size`` for the final chunk).
-        """
-        var end = self._pos + self._chunk_size
+    def __next__(mut self) raises StopIteration -> List[UInt8]:
+        """Return the next chunk of up to ``chunk_size`` bytes."""
         var n = len(self._body)
+        if self._pos >= n:
+            raise StopIteration()
+        var end = self._pos + self._chunk_size
         if end > n:
             end = n
         var chunk = List[UInt8](capacity=end - self._pos)
@@ -452,9 +605,5 @@ struct _BytesIter(Movable):
         return chunk^
 
     def __has_next__(self) -> Bool:
-        """Return ``True`` while there are unread bytes.
-
-        Returns:
-            ``True`` if ``_pos < len(_body)``.
-        """
+        """Return ``True`` while there are unread bytes."""
         return self._pos < len(self._body)

@@ -399,7 +399,7 @@ struct Mascot(Movable):
         if j.kind(trans_node) == J_OBJECT:
             for i in range(j.size(trans_node)):
                 var key = j.key(trans_node, i)
-                var arrow = key.find("->")
+                var arrow = key.find("->").or_else(-1)
                 if arrow <= 0:
                     continue
                 var a = mascot_state_id(String(key[byte = 0 : arrow]))

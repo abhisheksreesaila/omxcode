@@ -38,8 +38,8 @@ def test_values_and_defaults() raises:
     assert_equal(look_labels("scheme")[2], "Dark")
     assert_equal(look_labels("scheme")[3], "Night")
     assert_equal(look_check("scheme", "dark"), "")
-    assert_true(look_check("accent", "#ff00ff").find("theme's own colours") >= 0)
-    assert_true(look_check("font", "big").find("only change") >= 0)
+    assert_true(look_check("accent", "#ff00ff").find("theme's own colours").or_else(-1) >= 0)
+    assert_true(look_check("font", "big").find("only change").or_else(-1) >= 0)
 
 
 def test_ask_sets_and_says() raises:
@@ -50,7 +50,7 @@ def test_ask_sets_and_says() raises:
     assert_equal(len(c.changed), 2)
     assert_equal(look.prefs.presence, "mascot")
     assert_equal(look.prefs.scheme, "dark")
-    assert_true(c.message.find("the mascot instead of the orb") >= 0)
+    assert_true(c.message.find("the mascot instead of the orb").or_else(-1) >= 0)
     var r = Json.parse(c.result())
     assert_true(r.flag(r.get(0, "ok")))
     assert_equal(r.size(r.get(0, "changed")), 2)
@@ -66,7 +66,7 @@ def test_refusals_are_all_or_nothing() raises:
     var look = Personalize("t", dir="")
     var c = look.ask('{"set":{"scheme":"dark","accent":"hotpink"}}')
     assert_false(c.ok)
-    assert_true(c.message.find("theme's own colours") >= 0)
+    assert_true(c.message.find("theme's own colours").or_else(-1) >= 0)
     assert_equal(look.prefs.scheme, "auto")  # (the valid half didn't happen either)
     assert_false(look.ask('{"set":{"font":"comic sans"}}').ok)
     assert_false(look.ask('{"set":{"density":7}}').ok)
@@ -74,7 +74,7 @@ def test_refusals_are_all_or_nothing() raises:
     assert_false(look.ask('{"set":{}}').ok)
     var r = Json.parse(c.result())
     assert_false(r.flag(r.get(0, "ok")))
-    assert_true(r.text(r.get(0, "refused")).find("hotpink") >= 0)
+    assert_true(r.text(r.get(0, "refused")).find("hotpink").or_else(-1) >= 0)
     assert_equal(look.serial, 1)  # (only the start's profile)
 
 
@@ -288,7 +288,7 @@ def test_unasked_settings_are_left() raises:
     # a request whose every setting is unasked changes nothing, and says so
     var only = look.ask('{"set":{"density":"roomy"}}', utterance="make it dark")
     assert_false(only.ok)
-    assert_true(only.message.find("tile size") >= 0)
+    assert_true(only.message.find("tile size").or_else(-1) >= 0)
     assert_equal(look.prefs.density, "compact")
     # an unasked setting the model left as it is isn't reported
     var same = look.ask('{"set":{"accent":"default","scheme":"light"}}', utterance="make it light")
@@ -366,7 +366,7 @@ def test_night_by_asking() raises:
     var c = look.ask('{"set":{"scheme":"dark at night"}}')
     assert_true(c.ok)
     assert_equal(look.prefs.scheme, "night")
-    assert_true(c.message.find("dark at night") >= 0)
+    assert_true(c.message.find("dark at night").or_else(-1) >= 0)
     assert_true(look.ask('{"set":{"scheme":"system"}}').ok)
     assert_equal(look.prefs.scheme, "auto")
 

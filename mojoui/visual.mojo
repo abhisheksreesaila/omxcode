@@ -49,13 +49,13 @@ def card_kind(tool: String, shape: String) -> String:
         return "todo"
     if tool == "news":
         return "news"
-    if shape.find("WordCard") >= 0:
+    if shape.find("WordCard").or_else(-1) >= 0:
         return "word"
-    if shape.find("MapView") >= 0 or shape.find("TripMap") >= 0:
+    if shape.find("MapView").or_else(-1) >= 0 or shape.find("TripMap").or_else(-1) >= 0:
         return "map"
-    if shape.find("Iso") >= 0:
+    if shape.find("Iso").or_else(-1) >= 0:
         return "iso"
-    if shape.find("Table") >= 0 or shape.find("DataGrid") >= 0:
+    if shape.find("Table").or_else(-1) >= 0 or shape.find("DataGrid").or_else(-1) >= 0:
         return "table"
     if shape != "":
         return "other"

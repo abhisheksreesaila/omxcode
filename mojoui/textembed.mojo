@@ -25,7 +25,7 @@ struct Embedder(Movable):
 
     def __init__(out self, pack: String, dim: Int = 384, most: Int = 128) raises:
         var dir = String(pack.rstrip("/"))
-        var name = String(dir[byte = dir.rfind("/") + 1 :])
+        var name = String(dir[byte = dir.rfind("/").or_else(-1) + 1 :])
         self.vocab = Vocab(dir + "/vocab.txt")
         self.model = shared_model(dir + "/" + name + ".mef", dir + "/" + name + ".safetensors", gpu=True)
         self.dim = dim

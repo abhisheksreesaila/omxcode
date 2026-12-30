@@ -210,13 +210,13 @@ def _vtable(method: Int, get: Int) -> Int:
 def _register_object(bus: Int, xml: String, iface: String, path: String, vt: Int, user: Int) raises:
     var err = List[Int](length=1, fill=0)
     var x = xml
-    var node = gio[Int]("g_dbus_node_info_new_for_xml", Int(x.as_c_string_span().unsafe_ptr()), Int(err.unsafe_ptr()))
+    var node = gio[Int]("g_dbus_node_info_new_for_xml", Int(x.as_c_string_span().ptr()), Int(err.unsafe_ptr()))
     if node == 0:
         raise Error("tray: " + gerror_text(err[0]))
     var i = iface
-    var info = gio[Int]("g_dbus_node_info_lookup_interface", node, Int(i.as_c_string_span().unsafe_ptr()))
+    var info = gio[Int]("g_dbus_node_info_lookup_interface", node, Int(i.as_c_string_span().ptr()))
     var p = path
-    var id = gio[c_uint]("g_dbus_connection_register_object", bus, Int(p.as_c_string_span().unsafe_ptr()), info, vt, user, Int(0), Int(err.unsafe_ptr()))
+    var id = gio[c_uint]("g_dbus_connection_register_object", bus, Int(p.as_c_string_span().ptr()), info, vt, user, Int(0), Int(err.unsafe_ptr()))
     if Int(id) == 0:
         var why = gerror_text(err[0])
         _ = len(err)
@@ -288,12 +288,12 @@ struct TrayItem(Movable):
         _register_object(bus, MENU_XML, "com.canonical.dbusmenu", "/MenuBar",
                          _vtable(Pointer(to=mm).unsafe_bitcast[Int]()[], Pointer(to=mg).unsafe_bitcast[Int]()[]), self.state)
         var n = self.name
-        _ = gio[c_uint]("g_bus_own_name_on_connection", bus, Int(n.as_c_string_span().unsafe_ptr()), c_int(0), Int(0), Int(0), Int(0), Int(0))
+        _ = gio[c_uint]("g_bus_own_name_on_connection", bus, Int(n.as_c_string_span().ptr()), c_int(0), Int(0), Int(0), Int(0), Int(0))
         _ = n.byte_length()
         var w = String("org.kde.StatusNotifierWatcher")
         var on_up = _watcher_appeared
         var on_down = _watcher_vanished
-        _ = gio[c_uint]("g_bus_watch_name_on_connection", bus, Int(w.as_c_string_span().unsafe_ptr()), c_int(0),
+        _ = gio[c_uint]("g_bus_watch_name_on_connection", bus, Int(w.as_c_string_span().ptr()), c_int(0),
                         Pointer(to=on_up).unsafe_bitcast[Int]()[], Pointer(to=on_down).unsafe_bitcast[Int]()[], self.state, Int(0))
         _ = w.byte_length()
 

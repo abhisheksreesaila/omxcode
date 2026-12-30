@@ -117,14 +117,14 @@ def say(line: String):
             for l in f.read().split("\n"):
                 if String(l) != "":
                     lines.append(String(l))
-            f.close()
+            f^.close()
         except:
             pass
         var new = stamp() + " " + line + "\n"
         if len(lines) < LOG_LINES:  # (appended: another copy of the app may be writing too)
             var f = open(path, "a")
             f.write(new)
-            f.close()
+            f^.close()
             return
         lines.append(stamp() + " " + line)
         var out = String("")
@@ -132,7 +132,7 @@ def say(line: String):
             out += lines[k] + "\n"
         var f = open(path, "w")
         f.write(out)
-        f.close()
+        f^.close()
     except:
         pass  # (no folder to write in: stdout has it)
 

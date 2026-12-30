@@ -45,7 +45,7 @@ struct TrustedProxies(Copyable, Movable):
             var p = String(String(part).strip())
             if p == "":
                 continue
-            var slash = p.find("/")
+            var slash = p.find("/").or_else(-1)
             var addr = p if slash < 0 else String(p[byte = : slash])
             var ip = parse_ip(addr)
             if len(ip) == 0:
@@ -112,7 +112,7 @@ def parse_ip(text: String) -> List[UInt8]:
     if s.startswith("[") and s.endswith("]"):
         var inner = String(s[byte = 1 : s.byte_length() - 1])
         s = inner^
-    var pct = s.find("%")
+    var pct = s.find("%").or_else(-1)
     if pct >= 0:
         var bare = String(s[byte = : pct])
         s = bare^
@@ -120,8 +120,8 @@ def parse_ip(text: String) -> List[UInt8]:
         return _ipv4(s)
     if s.byte_length() > 45:
         return List[UInt8]()
-    var dbl = s.find("::")
-    if dbl >= 0 and String(s[byte = dbl + 1 :]).find("::") >= 0:
+    var dbl = s.find("::").or_else(-1)
+    if dbl >= 0 and String(s[byte = dbl + 1 :]).find("::").or_else(-1) >= 0:
         return List[UInt8]()  # (two "::")
     var head = String(s) if dbl < 0 else String(s[byte = : dbl])
     var tail = String("") if dbl < 0 else String(s[byte = dbl + 2 :])

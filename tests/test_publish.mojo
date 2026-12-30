@@ -91,7 +91,7 @@ def main() raises:
     _ = p.event(Event(102, "", 0))
     while not p.poll():
         sleep(0.01)
-    assert_true(p.answer.error.find("unencrypted") > 0 and p.answer.ask == "" and p.checked == "", p.answer.error)
+    assert_true(p.answer.error.find("unencrypted").or_else(-1) > 0 and p.answer.ask == "" and p.checked == "", p.answer.error)
     _ = p.event(Event(106, "", 0))
     assert_false(p.busy(), "nothing to agree to")
     var near = String(argv()[1]) if len(argv()) > 1 else String("http://10.0.0.5:8080")
@@ -99,7 +99,7 @@ def main() raises:
     _ = p.event(Event(102, "", 0))
     while not p.poll():
         sleep(0.01)
-    assert_true(p.answer.ask.find("unencrypted") > 0 and p.answer.error == "" and p.checked == "", "asks: " + p.answer.error)
+    assert_true(p.answer.ask.find("unencrypted").or_else(-1) > 0 and p.answer.error == "" and p.checked == "", "asks: " + p.answer.error)
     _ = p.view()
     if len(argv()) > 1:
         print("ASKED", flush=True)
@@ -113,7 +113,7 @@ def main() raises:
         var said = String("")
         for n in p.view().nodes:
             said += n.text + "\n"
-        assert_true(said.find("every file it points at (2)") > 0 and said.find("can read everything in this folder: clips") > 0, said)
+        assert_true(said.find("every file it points at (2)").or_else(-1) > 0 and said.find("can read everything in this folder: clips").or_else(-1) > 0, said)
         # (the file is another one by the time Publish is pressed: an agent, a second window. Nothing goes; checked again first)
         var was: List[UInt8]
         with open(omx, "r") as f:
@@ -124,7 +124,7 @@ def main() raises:
         _ = p.event(Event(103, "", 0))
         while not p.poll():
             sleep(0.01)
-        assert_true(p.checked == "" and p.answer.link == "" and p.answer.error.find("changed after it was checked") > 0, "published what nobody checked: " + p.answer.error)
+        assert_true(p.checked == "" and p.answer.link == "" and p.answer.error.find("changed after it was checked").or_else(-1) > 0, "published what nobody checked: " + p.answer.error)
         with open(omx, "w") as f:
             f.write_bytes(Span(was))
         # (a name that answers otherwise the second time: the address that was judged is the one connected to)
@@ -147,7 +147,7 @@ def main() raises:
         _ = p.event(Event(103, "", 0))
         while not p.poll():
             sleep(0.01)
-        assert_true(p.answer.link == "" and p.answer.error.find("sent no link") > 0, "a link that isn't a share's: " + p.answer.link)
+        assert_true(p.answer.link == "" and p.answer.error.find("sent no link").or_else(-1) > 0, "a link that isn't a share's: " + p.answer.link)
         p.begin(omx, "one")
         _ = p.event(Event(101, "a-key", 0))
         _ = p.event(Event(102, "", 0))

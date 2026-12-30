@@ -50,6 +50,6 @@ def dump(j: Json, node: Int, path: String):
 def main() raises:
     var f = open(argv()[1], "r")
     var text = f.read()
-    f.close()
+    f^.close()
     var j = Json.parse(text)
     dump(j, 0, "$")

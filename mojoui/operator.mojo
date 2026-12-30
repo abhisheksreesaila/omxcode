@@ -60,7 +60,7 @@ struct Operator(Copyable, Movable):
         for e in operators.split(","):
             var t = String(String(e).strip()).lower()
             if t != "":
-                if t.find("@") < 1:
+                if t.find("@").or_else(-1) < 1:
                     raise Error("SAAS_OPERATORS: not an email: " + t)
                 self.emails.append(t)
         self.log_path = log_path

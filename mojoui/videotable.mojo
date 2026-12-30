@@ -99,8 +99,8 @@ def luma(p: UInt32) -> Int:
 
 
 def _cell(
-    cur: UnsafePointer[UInt32, MutAnyOrigin], prev: UnsafePointer[UInt32, MutAnyOrigin], w: Int, h: Int, cell: Int,
-    cx: Int, cy: Int, rng: UnsafePointer[Int32, MutAnyOrigin],
+    cur: Pointer[UInt32, MutAnyOrigin], prev: Pointer[UInt32, MutAnyOrigin], w: Int, h: Int, cell: Int,
+    cx: Int, cy: Int, rng: Pointer[Int32, MutAnyOrigin],
 ) -> Tuple[UInt32, UInt32, UInt32]:
     """Cell (cx, cy): (class counts, 8 bits each | brightness sum, 16 bits | motion sum, 16 bits | mean colour)."""
     var n0 = 0
@@ -148,9 +148,9 @@ def _cell(
 
 
 def _cells_kernel(
-    cur: UnsafePointer[UInt32, MutAnyOrigin], prev: UnsafePointer[UInt32, MutAnyOrigin],
-    counts: UnsafePointer[UInt32, MutAnyOrigin], stats: UnsafePointer[UInt32, MutAnyOrigin], means: UnsafePointer[UInt32, MutAnyOrigin],
-    w: Int32, h: Int32, cell: Int32, gw: Int32, gh: Int32, rng: UnsafePointer[Int32, MutAnyOrigin],
+    cur: Pointer[UInt32, MutAnyOrigin], prev: Pointer[UInt32, MutAnyOrigin],
+    counts: Pointer[UInt32, MutAnyOrigin], stats: Pointer[UInt32, MutAnyOrigin], means: Pointer[UInt32, MutAnyOrigin],
+    w: Int32, h: Int32, cell: Int32, gw: Int32, gh: Int32, rng: Pointer[Int32, MutAnyOrigin],
 ):
     var cx = Int(global_idx.x)
     var cy = Int(global_idx.y)
@@ -350,7 +350,7 @@ def bounds_of(cells: Cells, cls: Int, x: Int, y: Int, w: Int, h: Int, min_count:
                   Float64((bx0 + bx1 + 1) * c) / 2, Float64((by0 + by1 + 1) * c) / 2, 0)
 
 
-def touches_edge(pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, box: Region, r: ColourRange) -> Bool:
+def touches_edge(pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, box: Region, r: ColourRange) -> Bool:
     """Whether the thing in `box` runs off the picture: a pixel of its colour on the picture's border next to the box
     (full resolution, so "wholly in view" is exact to the pixel, not to the cell)."""
     if box.x <= 0:
@@ -395,7 +395,7 @@ struct StripeSpec(Copyable, Movable, ImplicitlyCopyable):
         return self.start_len + self.id_bits + (1 if self.parity else 0) + self.stop_len
 
 
-def _decode_line(pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, y: Int, x0: Int, x1: Int, spec: StripeSpec) -> Int:
+def _decode_line(pixels: Pointer[UInt32, MutAnyOrigin], width: Int, y: Int, x0: Int, x1: Int, spec: StripeSpec) -> Int:
     var a = max(x0, 0)
     var b = min(x1, width)
     if b - a < spec.cells() * spec.cell_px:
@@ -442,7 +442,7 @@ def _decode_line(pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, y: Int
     return id
 
 
-def read_stripe_code(pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, label: Region, spec: StripeSpec) -> Int:
+def read_stripe_code(pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, label: Region, spec: StripeSpec) -> Int:
     """The id printed on a label (box `label`, full-resolution pixels), or NO_CODE: several scan lines across the bars;
     the answer is the one most lines agree on (start, stop and parity must check on each)."""
     var best = NO_CODE
@@ -619,7 +619,8 @@ def _fixed3(v: Float64) -> String:
     var m = Int(v * 1000 + 0.5)
     var frac = String(m % 1000)
     while frac.byte_length() < 3:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return String(m // 1000) + "." + frac
 
 
@@ -630,7 +631,7 @@ trait Analyzer(Movable, Deinitable):
     """The slot a detector fills: called once per frame with its full-resolution pixels and the GPU's cell grid; appends
     rows (now, or in finish(), once it has seen every frame, e.g. to give a tracked object one code)."""
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
         ...
 
     def finish(mut self, mut table: VideoTable) raises:
@@ -647,7 +648,7 @@ struct Both[A: Analyzer, B: Analyzer](Analyzer):
         self.a = a^
         self.b = b^
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
         self.a.step(frame, pixels, width, height, cells, table)
         self.b.step(frame, pixels, width, height, cells, table)
 
@@ -674,7 +675,7 @@ struct RegionsAnalyzer(Analyzer):
         self.min_h = min_h
         self.max_h = max_h
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
         for r in regions(cells, self.cls):
             if r.w >= self.min_w and r.w <= self.max_w and r.h >= self.min_h and r.h <= self.max_h:
                 table.add(frame, self.kind, r.x, r.y, r.w, r.h)
@@ -692,7 +693,7 @@ struct Fill(Copyable, Movable, ImplicitlyCopyable):
     var cy: Float64
 
 
-def filled(pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, box: Region, r: ColourRange, pad: Int = 3) -> Fill:
+def filled(pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, box: Region, r: ColourRange, pad: Int = 3) -> Fill:
     """The pixels of colour `r` inside `box` (grown by `pad`), each row filled from its leftmost to its rightmost such
     pixel: a ring or an outlined mark counts with its inside (a scorch's dark core, a hole), a solid blob as itself.
     Exact to the pixel, so a size read from it is not rounded to the cell grid."""
@@ -751,7 +752,7 @@ struct MeasuredRegionsAnalyzer(Analyzer):
         self.min_count = min_count
         self.min_area = min_area
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
         for r in regions(cells, self.cls, self.min_count, self.min_area):
             if r.w < self.min_w or r.w > self.max_w or r.h < self.min_h or r.h > self.max_h:
                 continue
@@ -781,7 +782,7 @@ struct FaceAnalyzer(Analyzer):
         self.max_w = max_w
         self.max_h = max_h
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
         for r in regions(cells, self.cls, min_area=120):
             if r.w >= self.min_w and r.w <= self.max_w and r.h <= self.max_h and r.h >= 8:
                 var side = max(r.w, r.h)
@@ -876,7 +877,7 @@ struct ObjectAnalyzer(Analyzer):
         self.tracks = List[Track]()
         self.active = List[Int]()
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells, mut table: VideoTable) raises:
         var taken = List[Bool](length=len(self.active), fill=False)
         var still = List[Int]()
         for r in regions(cells, self.cls, min_area=self.min_w * self.min_h // 4):
@@ -1011,7 +1012,7 @@ struct CellGpu(Movable):
     def on_gpu(self) -> Bool:
         return len(self.dev) == 2
 
-    def frame_ptr(self, slot: Int) -> UnsafePointer[UInt32, MutAnyOrigin]:
+    def frame_ptr(self, slot: Int) -> Pointer[UInt32, MutAnyOrigin]:
         return _addr(Int(self.host[slot].unsafe_ptr()))
 
     def launch(mut self, slot: Int, first: Bool) raises:
@@ -1024,7 +1025,7 @@ struct CellGpu(Movable):
                 _addr(Int(self.dev[slot].unsafe_ptr())), prev, _addr(Int(self.out[0].unsafe_ptr())),
                 _addr(Int(self.out[1].unsafe_ptr())), _addr(Int(self.out[2].unsafe_ptr())),
                 Int32(self.width), Int32(self.height), Int32(self.cell), Int32(self.gw), Int32(self.gh),
-                UnsafePointer[Int32, MutAnyOrigin](unsafe_from_address=Int(self.rng_dev[0].unsafe_ptr())),
+                Pointer[Int32, MutAnyOrigin](unsafe_from_address=Int(self.rng_dev[0].unsafe_ptr())),
                 grid_dim=(ceildiv(self.gw, 16), ceildiv(self.gh, 16)), block_dim=(16, 16),
             )
             for k in range(3):
@@ -1053,15 +1054,15 @@ def _range_words(ranges: List[ColourRange]) -> List[Int32]:
     return out^
 
 
-def _addr(a: Int) -> UnsafePointer[UInt32, MutAnyOrigin]:
-    return UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=a)
+def _addr(a: Int) -> Pointer[UInt32, MutAnyOrigin]:
+    return Pointer[UInt32, MutAnyOrigin](unsafe_from_address=a)
 
 
-def measure_cpu(pixels: UnsafePointer[UInt32, MutAnyOrigin], prev: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int,
+def measure_cpu(pixels: Pointer[UInt32, MutAnyOrigin], prev: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int,
                 ranges: List[ColourRange], mut cells: Cells):
     """The same measurement on the CPU (machines without a GPU, and the GPU's check)."""
     var words = _range_words(ranges)
-    var rp = UnsafePointer[Int32, MutAnyOrigin](unsafe_from_address=Int(words.unsafe_ptr()))
+    var rp = Pointer[Int32, MutAnyOrigin](unsafe_from_address=Int(words.unsafe_ptr()))
     for cy in range(cells.gh):
         for cx in range(cells.gw):
             var t = _cell(pixels, prev, width, height, cells.cell, cx, cy, rp)
@@ -1130,8 +1131,8 @@ def scan_with[A: Analyzer, P: Progress](mut video: VideoSource, mut analyzer: A,
         var prev = List[UInt32](length=w * h, fill=0)
         var first = True
         while (limit <= 0 or n < limit) and video.next_into(cur):
-            var pc = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(cur.unsafe_ptr()))
-            var pp = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(prev.unsafe_ptr()))
+            var pc = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(cur.unsafe_ptr()))
+            var pp = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(prev.unsafe_ptr()))
             measure_cpu(pc, pc if first else pp, w, h, ranges, cells)
             first = False
             table.frame_brightness.append(cells.brightness())

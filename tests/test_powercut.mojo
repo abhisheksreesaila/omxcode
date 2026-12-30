@@ -35,7 +35,7 @@ def content(v: Int) -> String:
 
 
 def version_of(text: String) raises -> Int:
-    return Int(String(text[byte = 1 : text.find(":")]))
+    return Int(String(text[byte = 1 : text.find(":").or_else(-1)]))
 
 
 struct Disk(Movable):
@@ -83,7 +83,7 @@ struct Disk(Movable):
             if w[1] in names:
                 _ = names.pop(w[1])
         else:
-            var cut = w[1].find("|")
+            var cut = w[1].find("|").or_else(-1)
             var a = String(w[1][byte=0:cut])
             if a in names:
                 _ = names.pop(a)
@@ -189,7 +189,7 @@ def run(seed: Int, dir: String, after: String) raises -> Int:
             d.do(op)
             var name = file_name(settled_name(op.a))
             if op.kind == "write":
-                var at = op.b.find('"content":"') + 11
+                var at = op.b.find('"content":"').or_else(-1) + 11
                 of[name] = version_of(String(op.b[byte = at :]))
                 kept[docs[of[name]]] = of[name]
             elif op.kind == "rename":

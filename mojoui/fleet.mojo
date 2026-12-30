@@ -72,10 +72,10 @@ struct Run(Copyable, Movable):
 
     def __init__(out self, name: String, path: String):
         self.name = name
-        var cut = name.find("_")
+        var cut = name.find("_").or_else(-1)
         self.robot = String(name[byte=:cut]) if cut > 0 else name
         self.path = path
-        self.bag_dir = path if isdir(path) else String(path[byte = : max(path.rfind("/"), 0)])
+        self.bag_dir = path if isdir(path) else String(path[byte = : max(path.rfind("/").or_else(-1), 0)])
         self.splits = 0
         self.bytes = 0
         self.start_ns = 0
@@ -182,7 +182,7 @@ struct Fleet(Movable):
         var links = String("\"runs.run = moments.run\", \"runs.run = stops.run\"")
         var vids = String("")
         for i in range(len(videos)):
-            var file = String(videos[i][byte = videos[i].rfind("/") + 1 :])
+            var file = String(videos[i][byte = videos[i].rfind("/").or_else(-1) + 1 :])
             vids += ("," if i > 0 else "") + json_string(videos[i])
             # (one cursor: a moment's time_s on the bag's clock, the video's t from its first picture)
             links += ", " + json_string("moments.time_s ~ " + file + ".t " + String(-firsts[i]))
@@ -201,7 +201,7 @@ def _is_bag(path: String) -> Bool:
     if not isdir(path):
         return exists(path) and is_bag_file(path)
     var whole = String(path.rstrip("/"))
-    var first = String(whole[byte = whole.rfind("/") + 1 :]) + "_0."
+    var first = String(whole[byte = whole.rfind("/").or_else(-1) + 1 :]) + "_0."
     var files = False
     var metadata = False
     var named = False
@@ -309,7 +309,7 @@ def _after_gap(times: List[Int], j: Int) -> Bool:
 
 def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     var whole = String(path.rstrip("/"))
-    var base = String(whole[byte = whole.rfind("/") + 1 :])
+    var base = String(whole[byte = whole.rfind("/").or_else(-1) + 1 :])
     var name = base
     if is_mcap(base):
         name = String(base[byte = : base.byte_length() - 5])

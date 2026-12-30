@@ -111,7 +111,7 @@ def client_label(name: String) -> String:
     for ref k in known:
         if name == k[0]:
             return String(k[1])
-    if name.find(" ") >= 0 or name.byte_length() == 0:
+    if name.find(" ").or_else(-1) >= 0 or name.byte_length() == 0:
         return name
     var out = String("")
     var up = True

@@ -483,9 +483,9 @@ struct SocketTransport(Transport):
                     continue
                 body_at = end + 4
                 var cl = r.header("content-length")
-                chunked = r.header("transfer-encoding").lower().find("chunked") >= 0
+                chunked = r.header("transfer-encoding").lower().find("chunked").or_else(-1) >= 0
                 var conn = r.header("connection").lower()
-                wants_keep = (status != 101) and ((http_11 and conn.find("close") < 0) or (not http_11 and conn.find("keep-alive") >= 0))
+                wants_keep = (status != 101) and ((http_11 and conn.find("close").or_else(-1) < 0) or (not http_11 and conn.find("keep-alive").or_else(-1) >= 0))
                 if cl.byte_length() > 0 and not chunked:
                     try:
                         length = atol(cl.strip())
@@ -646,7 +646,7 @@ struct SocketTransport(Transport):
                         continue
                     head_done = True
                     good = r.status >= 200 and r.status < 300
-                    chunked = r.header("transfer-encoding").lower().find("chunked") >= 0
+                    chunked = r.header("transfer-encoding").lower().find("chunked").or_else(-1) >= 0
                     sse = r.header("content-type").lower().startswith("text/event-stream")
                     var cl = r.header("content-length")
                     if cl.byte_length() > 0 and not chunked:
@@ -760,7 +760,7 @@ struct SocketTransport(Transport):
         r.status = atol(parts[1])
         for i in range(1, len(lines)):
             var line = String(lines[i])
-            var colon = line.find(":")
+            var colon = line.find(":").or_else(-1)
             if colon <= 0:
                 continue
             r.names.append(String(line[byte = : colon]).strip().lower())

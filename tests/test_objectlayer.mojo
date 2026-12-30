@@ -613,7 +613,7 @@ def test_600(font: Font) raises:
     try:  # (only a missing file falls back: review round 1 found the counts inside this try, so a bad import hid)
         var f = open("build/g74/bench-note.json", "r")
         text = f.read()
-        f.close()
+        f^.close()
     except:
         have_file = False
     if have_file:
@@ -722,7 +722,7 @@ def test_save(font: Font) raises:
     var l3 = ObjectLayer()
     l3.load_text(s2)
     assert_equal(l3.save_text(), s2)
-    assert_true(s2.find("Ship\\nthe \\\\ export\\tnow") >= 0)
+    assert_true(s2.find("Ship\\nthe \\\\ export\\tnow").or_else(-1) >= 0)
     var kept = False
     for i in range(l2.count()):
         if l2.objs[i].kind == TEXT:

@@ -214,10 +214,10 @@ def bind_params(text: String, params: Dict[String, String]) raises -> String:
     var out = String("")
     var rest = text
     while True:
-        var at = rest.find("${")
+        var at = rest.find("${").or_else(-1)
         if at < 0:
             break
-        var end = rest.find("}", at)
+        var end = rest.find("}", at).or_else(-1)
         if end < 0:
             raise Error("a ${ is never closed")
         var key = String(rest[byte = at + 2 : end])
@@ -235,10 +235,10 @@ def params_of(text: String) -> List[String]:
     var out = List[String]()
     var rest = strip_comments(text)
     while True:
-        var at = rest.find("${")
+        var at = rest.find("${").or_else(-1)
         if at < 0:
             break
-        var end = rest.find("}", at)
+        var end = rest.find("}", at).or_else(-1)
         if end < 0:
             break
         var key = String(rest[byte = at + 2 : end])
@@ -279,7 +279,7 @@ def run_script[F: ScriptFunctions](text: String, mut catalog: Catalog, mut funct
     except e:
         run.problem = String(e)
         if run.problem.startswith("line "):
-            var sp = run.problem.find(":")
+            var sp = run.problem.find(":").or_else(-1)
             try:
                 run.line = Int(String(run.problem[byte = 5:sp]))
             except:

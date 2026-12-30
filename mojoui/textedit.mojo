@@ -256,7 +256,7 @@ struct TextChange(Undoable):
         if later.kind != self.kind:
             return False
         if self.kind == EDIT_TYPE:  # typing on: the later text starts where this one ended (one paragraph, no Enter)
-            if later.removed != "" or self.removed != "" or later.inserted.find("\n") >= 0 or self.inserted.find("\n") >= 0:
+            if later.removed != "" or self.removed != "" or later.inserted.find("\n").or_else(-1) >= 0 or self.inserted.find("\n").or_else(-1) >= 0:
                 return False
             if later.start.para != self.start.para or later.start.byte != self.start.byte + self.inserted.byte_length():
                 return False
@@ -273,7 +273,8 @@ struct TextChange(Undoable):
             if later.inserted != "" or self.inserted != "" or later.start.para != self.start.para:
                 return False
             if later.start.byte + later.removed.byte_length() == self.start.byte:
-                self.removed = later.removed + self.removed
+                var self_removed_new = later.removed + self.removed
+                self.removed = self_removed_new^
                 self.start = later.start
                 self.caret_after = later.caret_after
                 return True
@@ -443,7 +444,8 @@ struct TextEdit(Movable):
         pieces.append(String(text[byte = start : len(bytes)]))
         var last = len(pieces) - 1
         var end = Pos(a.para + last, (head.byte_length() if last == 0 else 0) + pieces[last].byte_length())
-        pieces[0] = head + pieces[0]
+        var pieces_0_new = head + pieces[0]
+        pieces[0] = pieces_0_new^
         pieces[last] = pieces[last] + tail
         var removed = b.para - a.para + 1
         if removed == len(pieces):  # (the common case: same count; no list shifting)

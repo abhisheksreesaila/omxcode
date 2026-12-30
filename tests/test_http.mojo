@@ -118,7 +118,7 @@ def main() raises:
         assert_true(failed, "refuses " + bad)
     # the transport on its own, and a header that would split the request
     assert_equal(SocketTransport.send(Request.get(0, "https://example.com/")).error, TLS_NEEDED)
-    assert_true(SocketTransport.send(Request.get(0, getenv("HTTP_TEST_URL") + "json").header("X-Bad", "a\r\nX-Evil: 1")).error.find("control character") >= 0)
+    assert_true(SocketTransport.send(Request.get(0, getenv("HTTP_TEST_URL") + "json").header("X-Bad", "a\r\nX-Evil: 1")).error.find("control character").or_else(-1) >= 0)
     # nothing that would split the request line or the headers is sent (reviewer, D-570): a target with a space or a
     # control character, a method or a header name that isn't an HTTP token, a host that isn't a host name. Each comes
     # back as an error and never reaches the server (scripts/check.py M1 reads the server's log: no "evil" arrived).
@@ -132,28 +132,28 @@ def main() raises:
         assert_true(failed, "Url.parse refuses a target or host with a space or a control character")
         var r = SocketTransport.send(Request.get(0, bad))
         assert_equal(r.status, 0)
-        assert_true(r.error.find("URL") >= 0, "the transport says why: " + r.error)
+        assert_true(r.error.find("URL").or_else(-1) >= 0, "the transport says why: " + r.error)
     for method in ["GET /evil HTTP/1.1\r\nX-Evil: 1\r\n\r\nGET", "GET /evil", "", "G\nET", "GÉT"]:
         var r = SocketTransport.send(Request(0, method, base + "evil"))
         assert_equal(r.status, 0)
-        assert_true(r.error.find("method") >= 0, "a method that isn't a token: " + r.error)
+        assert_true(r.error.find("method").or_else(-1) >= 0, "a method that isn't a token: " + r.error)
     for name in ["X-Evil: 1\r\nX-A", "X Evil", "", "X-Evil:", "X-\x01"]:
         var r = SocketTransport.send(Request.get(0, base + "evil").header(name, "1"))
-        assert_true(r.status == 0 and r.error.find("header name") >= 0, "a header name that isn't a token: " + r.error)
+        assert_true(r.status == 0 and r.error.find("header name").or_else(-1) >= 0, "a header name that isn't a token: " + r.error)
         var e = SocketTransport.send(Request.get(0, base + "evil").header_from_env(name, "HTTP_TEST_SECRET"))
-        assert_true(e.status == 0 and e.error.find("header name") >= 0, "an env header's name that isn't a token: " + e.error)
+        assert_true(e.status == 0 and e.error.find("header name").or_else(-1) >= 0, "an env header's name that isn't a token: " + e.error)
     for value in ["a\x01b", "a\x7fb", "a\rb", "a\nb", "a\x00b"]:
         var r = SocketTransport.send(Request.get(0, base + "evil").header("X-Evil", value))
-        assert_true(r.status == 0 and r.error.find("control character") >= 0, "a header value with a control character: " + r.error)
+        assert_true(r.status == 0 and r.error.find("control character").or_else(-1) >= 0, "a header value with a control character: " + r.error)
     # an env header's value is read when the request goes out: one holding a control character is refused there, naming
     # the variable and never its value (it may be a secret); the server may see the connection but never a request
     # (these ask for base + "evil": goal 33's M1 reads the server's log and fails on any "evil" path; reviewer round 2)
     for value in ["a\r\nX-Evil: 1", "a\nX-Evil: 1", "a\x01b", "a\x7fb"]:  # (no NUL: an environment string ends at one)
         _ = setenv("HTTP_TEST_BAD", value)
         var r = SocketTransport.send(Request.get(0, base + "evil").header_from_env("X-Bad", "HTTP_TEST_BAD"))
-        assert_true(r.status == 0 and r.error.find("control character") >= 0, "an env header's value with a control character: " + r.error)
-        assert_true(r.error.find("HTTP_TEST_BAD") >= 0, "the error names the variable: " + r.error)
-        assert_true(r.error.find("X-Evil") < 0 and r.error.find("a\x01") < 0 and r.error.find("a\x7f") < 0, "the error never shows the value: " + r.error)
+        assert_true(r.status == 0 and r.error.find("control character").or_else(-1) >= 0, "an env header's value with a control character: " + r.error)
+        assert_true(r.error.find("HTTP_TEST_BAD").or_else(-1) >= 0, "the error names the variable: " + r.error)
+        assert_true(r.error.find("X-Evil").or_else(-1) < 0 and r.error.find("a\x01").or_else(-1) < 0 and r.error.find("a\x7f").or_else(-1) < 0, "the error never shows the value: " + r.error)
     _ = setenv("HTTP_TEST_BAD", "a\tb c")  # (a tab inside an env value is allowed too)
     var env_tab = SocketTransport.send(Request.get(0, base + "header?name=X-Tab").header_from_env("X-Tab", "HTTP_TEST_BAD"))
     assert_equal(env_tab.status, 200)
@@ -205,5 +205,5 @@ def main() raises:
     assert_equal(off.wake_in(0), 0)
     _ = off.poll(0)
     assert_equal(len(off.app.got), 1)
-    assert_true(off.app.got[0].error.find("HTTP = True") >= 0)
+    assert_true(off.app.got[0].error.find("HTTP = True").or_else(-1) >= 0)
     print("test_http: all passed")

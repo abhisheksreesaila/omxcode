@@ -63,7 +63,7 @@ def _environment(overrides: List[String]) -> List[String]:
     """This process's environment with `overrides` ("NAME=value"; "NAME=" alone removes NAME) applied."""
     var keys = List[String]()
     for o in overrides:
-        var eq = o.find("=")
+        var eq = o.find("=").or_else(-1)
         keys.append(String(o) if eq < 0 else String(o[byte = : eq + 1]))
     var out = List[String]()
     var env = libc.environ()
@@ -248,7 +248,7 @@ def file_tail(path: String, max_bytes: Int = 4000) -> String:
         var openf = external_call["dlsym", Int](0, n_open.as_c_string_span())
         var preadf = external_call["dlsym", Int](0, n_pread.as_c_string_span())
         var closef = external_call["dlsym", Int](0, n_close.as_c_string_span())
-        var fd = _by_address[def(Int, c_int) thin abi("C") -> c_int](openf)(Int(p.as_c_string_span().unsafe_ptr()), c_int(0))
+        var fd = _by_address[def(Int, c_int) thin abi("C") -> c_int](openf)(Int(p.as_c_string_span().ptr()), c_int(0))
         _ = p  # (keep-alive: read by address; ptr_lifetime, goal 106)
         if Int(fd) < 0:
             return ""
@@ -259,7 +259,7 @@ def file_tail(path: String, max_bytes: Int = 4000) -> String:
             _ = buf.pop()
         var text = String(from_utf8_lossy=Span(buf))
         if start > 0:
-            var nl = text.find("\n")
+            var nl = text.find("\n").or_else(-1)
             if nl >= 0:
                 return String(text[byte = nl + 1 :])
         return text

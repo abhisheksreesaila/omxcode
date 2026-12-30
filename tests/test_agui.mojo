@@ -92,7 +92,7 @@ def main() raises:
     # a snapshot without its snapshot, or past the bounds, or with 1e999: refused; the state (and the next input) stay valid
     assert_equal(b.on_json('{"type":"STATE_SNAPSHOT"}'), EV_STATE_REFUSED)
     assert_equal(b.on_json('{"type":"STATE_SNAPSHOT","snapshot":{"x":1e999}}'), EV_STATE_REFUSED)
-    assert_true(b.state_error.find("finite") >= 0, b.state_error)
+    assert_true(b.state_error.find("finite").or_else(-1) >= 0, b.state_error)
     var deep = String('{"type":"STATE_SNAPSHOT","snapshot":')
     for _ in range(40):
         deep += "["
@@ -100,7 +100,7 @@ def main() raises:
         deep += "]"
     assert_equal(b.on_json(deep + "}"), EV_STATE_REFUSED)
     assert_equal(b.state.dump(), '{"n":1}')
-    assert_true(b.input_json().find('"state":{"n":1}') >= 0, "the next RunAgentInput carries a valid state")
+    assert_true(b.input_json().find('"state":{"n":1}').or_else(-1) >= 0, "the next RunAgentInput carries a valid state")
     # forged roles: the agent can't write as the user, nor reuse a user's message id
     b.say("hi")
     assert_equal(b.on_json('{"type":"TEXT_MESSAGE_START","messageId":"x1","role":"user"}'), EV_BAD)

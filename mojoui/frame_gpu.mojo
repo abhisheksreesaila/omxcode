@@ -22,7 +22,7 @@ comptime MAX_FILTERS = 8
 
 
 @always_inline
-def _eval_direct(prog: UnsafePointer[Int64, MutAnyOrigin], n: Int, rows: UnsafePointer[Int32, MutAnyOrigin], at: Int) -> Int64:
+def _eval_direct(prog: Pointer[Int64, MutAnyOrigin], n: Int, rows: Pointer[Int32, MutAnyOrigin], at: Int) -> Int64:
     """eval_program for the GPU: columns read straight from the row (no row vector), the stack in
     four registers (no local memory). Programs deeper than four are refused by the compiler."""
     var s0: Int64 = 0
@@ -82,12 +82,12 @@ def _eval_direct(prog: UnsafePointer[Int64, MutAnyOrigin], n: Int, rows: UnsafeP
 
 
 def _frame_kernel(
-    rows: UnsafePointer[Int32, MutAnyOrigin], n: Int32, stride: Int32,
-    prog: UnsafePointer[Int64, MutAnyOrigin], nkey: Int32, nvalue: Int32,
-    filters: UnsafePointer[Int64, MutAnyOrigin], nfilters: Int32,
-    acc: UnsafePointer[UInt64, MutAnyOrigin], groups: Int32,
+    rows: Pointer[Int32, MutAnyOrigin], n: Int32, stride: Int32,
+    prog: Pointer[Int64, MutAnyOrigin], nkey: Int32, nvalue: Int32,
+    filters: Pointer[Int64, MutAnyOrigin], nfilters: Int32,
+    acc: Pointer[UInt64, MutAnyOrigin], groups: Int32,
 ):
-    var local = stack_allocation[2 * SHARED_GROUPS, UInt64, address_space=AddressSpace.SHARED]()
+    var local = stack_allocation[2 * SHARED_GROUPS, UInt64, address_space=AddressSpace.shared]()
     var shared = Int(groups) <= SHARED_GROUPS
     var t = Int(thread_idx.x)
     var k = t

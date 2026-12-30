@@ -52,8 +52,8 @@ def main() raises:
         check("not an XGBoost JSON" in String(e), String(e))
     # (a tree whose node points back at itself: refused at load, never a loop)
     var x = open(dir + "xgb_bin.json", "r").read()
-    var at = x.find("\"left_children\":[")
-    var loop = String(x[byte = : at + 17]) + "0" + String(x[byte = x.find(",", at + 17) :])
+    var at = x.find("\"left_children\":[").or_else(-1)
+    var loop = String(x[byte = : at + 17]) + "0" + String(x[byte = x.find(",", at + 17).or_else(-1) :])
     with open("build/g68/trees/looping.json", "w") as out2:
         out2.write(loop)
     try:

@@ -120,7 +120,7 @@ def main() raises:
         if i % 3 == 0:
             var ex = Int((r >> 30) % 640) - 330
             t += "e" + String(ex)
-        var want = external_call["strtod_l", Float64](Int(t.as_c_string_span().unsafe_ptr()), Int(0), loc)
+        var want = external_call["strtod_l", Float64](Int(t.as_c_string_span().ptr()), Int(0), loc)
         var got = Json.parse(t).real(0)
         if want.to_bits() != got.to_bits():
             raise Error("Eisel–Lemire differs from strtod_l on " + t + ": " + String(got) + " vs " + String(want))

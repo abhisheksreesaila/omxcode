@@ -41,7 +41,7 @@ struct SavedRow(Copyable, Movable):
 
 def is_locked(message: String) -> Bool:
     """SQLite's BUSY or LOCKED: another program is writing the file."""
-    return message.find("database is locked") >= 0 or message.find("database table is locked") >= 0
+    return message.find("database is locked").or_else(-1) >= 0 or message.find("database table is locked").or_else(-1) >= 0
 
 
 struct RowSaveJob(JobBody):

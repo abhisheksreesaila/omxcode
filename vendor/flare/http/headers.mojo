@@ -1,17 +1,13 @@
-"""HTTP header collection with case-insensitive key lookup.
-
-Lookups use inline case-insensitive byte comparison (no pre-computed
-lowercase mirror). Original casing is preserved for wire serialisation.
-"""
+"""HTTP header collection with case-insensitive key lookup."""
 
 from std.format import Writable, Writer
+from std.memory import unsafe_memcpy
 
 from .proto.ascii import ascii_unchecked_string
 
 
 @always_inline
 def _eq_icase(a: String, b: String) -> Bool:
-    """Case-insensitive ASCII string comparison without allocation."""
     if a.byte_length() != b.byte_length():
         return False
     var ap = a.unsafe_ptr()
@@ -30,12 +26,6 @@ def _eq_icase(a: String, b: String) -> Bool:
 
 @always_inline
 def _lower(s: String) -> String:
-    """Return ASCII-lowercase copy of ``s``.
-
-    Bulk-write variant: pre-size a byte buffer, write each byte through
-    raw pointers, then wrap in a String once. Avoids the per-byte
-    allocation of the naive ``out += chr(...)`` loop.
-    """
     var n = s.byte_length()
     if n == 0:
         return String("")
@@ -74,7 +64,6 @@ struct HeaderInjectionError(Copyable, Writable):
 
 @always_inline
 def _check_injection(key: String, value: String) raises:
-    """Raise ``HeaderInjectionError`` if key or value contain CR/LF."""
     for i in range(key.byte_length()):
         var c = key.unsafe_ptr()[unsafe_offset=i]
         if c == 13 or c == 10:
@@ -86,8 +75,8 @@ def _check_injection(key: String, value: String) raises:
 
 
 def trailer_field_allowed(name: String) -> Bool:
-    """Whether a trailer field may be kept: not one that frames, routes,
-    authenticates or describes the content (RFC 9110 sec 6.5.1)."""
+    """Whether a trailer field may be kept: not one that frames, routes, authenticates or describes the content (RFC 9110 sec 6.5.1).
+    """
     var n = name.lower()
     return not (
         n == "content-length"
@@ -108,210 +97,303 @@ def trailer_field_allowed(name: String) -> Bool:
 
 
 struct HeaderMap(Movable, Writable):
-    """An ordered, case-insensitive HTTP header collection.
+    """An ordered, case-insensitive HTTP header collection."""
 
-    Keys are stored in their original casing. Lookups use inline
-    case-insensitive byte comparison -- no pre-computed lowercase list.
-
-    This type is ``Movable`` but not ``Copyable``.
-    Use ``copy()`` when an explicit copy is needed.
-
-    Example:
-        ```mojo
-        var h = HeaderMap()
-        h.set("Content-Type", "application/json")
-        print(h.get("content-type")) # application/json
-        ```
-    """
-
+    var _inline_n: Int
+    var _k0: String
+    var _v0: String
+    var _k1: String
+    var _v1: String
+    var _k2: String
+    var _v2: String
+    var _k3: String
+    var _v3: String
+    var _k4: String
+    var _v4: String
     var _keys: List[String]
     var _values: List[String]
 
+    @always_inline
     def __init__(out self):
+        self._inline_n = 0
+        self._k0 = ""
+        self._v0 = ""
+        self._k1 = ""
+        self._v1 = ""
+        self._k2 = ""
+        self._v2 = ""
+        self._k3 = ""
+        self._v3 = ""
+        self._k4 = ""
+        self._v4 = ""
         self._keys = List[String]()
         self._values = List[String]()
 
+    @always_inline
+    def clear(mut self):
+        """Remove all entries while preserving any overflow capacity."""
+        if self._inline_n > 0:
+            self._k0 = ""
+            self._v0 = ""
+            if self._inline_n > 1:
+                self._k1 = ""
+                self._v1 = ""
+                if self._inline_n > 2:
+                    self._k2 = ""
+                    self._v2 = ""
+                    if self._inline_n > 3:
+                        self._k3 = ""
+                        self._v3 = ""
+                        if self._inline_n > 4:
+                            self._k4 = ""
+                            self._v4 = ""
+            self._inline_n = 0
+        if len(self._keys) > 0:
+            self._keys.clear()
+            self._values.clear()
+
+    @always_inline
     def reserve(mut self, n: Int):
         """Make room for ``n`` fields without regrowing."""
-        self._keys.reserve(n)
-        self._values.reserve(n)
+        if n > 5:
+            self._keys.reserve(n - 5)
+            self._values.reserve(n - 5)
+
+    @always_inline
+    def _key_ref(
+        self, i: Int
+    ) -> ref[
+        origin_of(
+            self._k0,
+            self._k1,
+            self._k2,
+            self._k3,
+            self._k4,
+            self._keys[0],
+        )
+    ] String:
+        if i == 0:
+            return self._k0
+        if i == 1:
+            return self._k1
+        if i == 2:
+            return self._k2
+        if i == 3:
+            return self._k3
+        if i == 4:
+            return self._k4
+        return self._keys[i - 5]
+
+    @always_inline
+    def _val_ref(
+        self, i: Int
+    ) -> ref[
+        origin_of(
+            self._v0,
+            self._v1,
+            self._v2,
+            self._v3,
+            self._v4,
+            self._values[0],
+        )
+    ] String:
+        if i == 0:
+            return self._v0
+        if i == 1:
+            return self._v1
+        if i == 2:
+            return self._v2
+        if i == 3:
+            return self._v3
+        if i == 4:
+            return self._v4
+        return self._values[i - 5]
+
+    @always_inline
+    def _set_at(mut self, i: Int, var key: String, var value: String):
+        if i == 0:
+            self._k0 = key^
+            self._v0 = value^
+        elif i == 1:
+            self._k1 = key^
+            self._v1 = value^
+        elif i == 2:
+            self._k2 = key^
+            self._v2 = value^
+        elif i == 3:
+            self._k3 = key^
+            self._v3 = value^
+        elif i == 4:
+            self._k4 = key^
+            self._v4 = value^
+        else:
+            self._keys[i - 5] = key^
+            self._values[i - 5] = value^
+
+    @always_inline
+    def _push(mut self, var key: String, var value: String):
+        var n = self._inline_n
+        if n < 5:
+            if n == 0:
+                self._k0 = key^
+                self._v0 = value^
+            elif n == 1:
+                self._k1 = key^
+                self._v1 = value^
+            elif n == 2:
+                self._k2 = key^
+                self._v2 = value^
+            elif n == 3:
+                self._k3 = key^
+                self._v3 = value^
+            else:
+                self._k4 = key^
+                self._v4 = value^
+            self._inline_n = n + 1
+            return
+        self._keys.append(key^)
+        self._values.append(value^)
 
     def set_unchecked(mut self, key: String, lk: String, value: String):
-        """Set a header without injection checks.
-
-        The ``lk`` parameter is accepted for API compatibility but ignored;
-        lookup uses inline case-insensitive comparison on ``key``.
-
-        Args:
-            key: Header name.
-            lk: Ignored (kept for backward compat).
-            value: Header value.
-        """
-        for i in range(len(self._keys)):
-            if _eq_icase(self._keys[i], key):
-                self._keys[i] = key
-                self._values[i] = value
+        """Set a header without injection checks."""
+        var total = self.len()
+        for i in range(total):
+            if _eq_icase(self._key_ref(i), key):
+                self._set_at(i, key, value)
                 return
-        self._keys.append(key)
-        self._values.append(value)
+        self._push(key, value)
 
     def copy(self) -> HeaderMap:
         """Return a deep copy of this ``HeaderMap``."""
         var out = HeaderMap()
-        for i in range(len(self._keys)):
-            out._keys.append(self._keys[i])
-            out._values.append(self._values[i])
+        var total = self.len()
+        if total > 5:
+            out.reserve(total)
+        for i in range(total):
+            out._push(self._key_ref(i), self._val_ref(i))
         return out^
 
-    def set(mut self, key: String, value: String) raises:
-        """Set a header, replacing any existing value with the same key.
-
-        Args:
-            key: Header name (case-insensitive; stored in original casing).
-            value: Header value.
-
-        Raises:
-            HeaderInjectionError: If ``key`` or ``value`` contains ``\\r`` or ``\\n``.
-        """
+    def set(mut self, var key: String, var value: String) raises:
+        """Set a header, replacing any existing value with the same key."""
         _check_injection(key, value)
-        for i in range(len(self._keys)):
-            if _eq_icase(self._keys[i], key):
-                self._keys[i] = key
-                self._values[i] = value
+        var total = self.len()
+        for i in range(total):
+            if _eq_icase(self._key_ref(i), key):
+                self._set_at(i, key^, value^)
                 return
-        self._keys.append(key)
-        self._values.append(value)
+        self._push(key^, value^)
 
-    def append(mut self, key: String, value: String) raises:
-        """Append a header without replacing existing values.
-
-        Args:
-            key: Header name.
-            value: Header value.
-
-        Raises:
-            HeaderInjectionError: If ``key`` or ``value`` contains ``\\r`` or ``\\n``.
-        """
+    def append(mut self, var key: String, var value: String) raises:
+        """Append a header without replacing existing values."""
         _check_injection(key, value)
-        self._keys.append(key)
-        self._values.append(value)
+        self._push(key^, value^)
+
+    @always_inline
+    def _append_validated(mut self, var key: String, var value: String):
+        self._push(key^, value^)
 
     def get(self, key: String) -> String:
-        """Return the first value for ``key``, or ``""`` if absent.
-
-        Args:
-            key: Header name (case-insensitive).
-
-        Returns:
-            The header value, or ``""`` if not present.
-        """
-        for i in range(len(self._keys)):
-            if _eq_icase(self._keys[i], key):
-                return self._values[i]
+        """Return the first value for ``key``, or ``""`` if absent."""
+        var total = self.len()
+        for i in range(total):
+            if _eq_icase(self._key_ref(i), key):
+                return self._val_ref(i)
         return ""
 
     def get_all(self, key: String) -> List[String]:
-        """Return all values for ``key`` in insertion order.
-
-        Args:
-            key: Header name (case-insensitive).
-
-        Returns:
-            All matching values; empty list if absent.
-        """
+        """Return all values for ``key`` in insertion order."""
         var out = List[String]()
-        for i in range(len(self._keys)):
-            if _eq_icase(self._keys[i], key):
-                out.append(self._values[i])
+        var total = self.len()
+        for i in range(total):
+            if _eq_icase(self._key_ref(i), key):
+                out.append(self._val_ref(i))
         return out^
 
     def contains(self, key: String) -> Bool:
-        """Return True if the header is present.
-
-        Args:
-            key: Header name (case-insensitive).
-
-        Returns:
-            True if at least one entry with this key exists.
-        """
-        for i in range(len(self._keys)):
-            if _eq_icase(self._keys[i], key):
+        """Return True if the header is present."""
+        var total = self.len()
+        for i in range(total):
+            if _eq_icase(self._key_ref(i), key):
                 return True
         return False
 
     def remove(mut self, key: String) -> Bool:
-        """Remove all entries with the given key.
-
-        Args:
-            key: Header name (case-insensitive).
-
-        Returns:
-            True if at least one entry was removed.
-        """
-        var new_keys = List[String]()
-        var new_values = List[String]()
+        """Remove all entries with the given key."""
+        var kept = HeaderMap()
         var removed = False
-        for i in range(len(self._keys)):
-            if _eq_icase(self._keys[i], key):
+        var total = self.len()
+        for i in range(total):
+            if _eq_icase(self._key_ref(i), key):
                 removed = True
             else:
-                new_keys.append(self._keys[i])
-                new_values.append(self._values[i])
-        self._keys = new_keys^
-        self._values = new_values^
+                kept._push(self._key_ref(i), self._val_ref(i))
+        self = kept^
         return removed
 
+    @always_inline
     def len(self) -> Int:
         """Return the total number of header entries (including duplicates)."""
-        return len(self._keys)
+        return self._inline_n + len(self._keys)
 
-    def name_at(self, i: Int) raises -> ref[origin_of(self._keys[0])] String:
-        """The name of field ``i``, in the order the fields were added.
-
-        With :meth:`value_at` and :meth:`len`, this walks every field once,
-        repeated names as separate entries, without copying::
-
-            for i in range(h.len()):
-                use(h.name_at(i), h.value_at(i))
-
-        Raises:
-            Error: If ``i`` is not in ``[0, len())``.
-        """
-        if i < 0 or i >= len(self._keys):
+    def name_at(
+        self, i: Int
+    ) raises -> ref[
+        origin_of(
+            self._k0,
+            self._k1,
+            self._k2,
+            self._k3,
+            self._k4,
+            self._keys[0],
+        )
+    ] String:
+        """The name of field ``i``, in the order the fields were added."""
+        if i < 0 or i >= self.len():
             raise Error("HeaderMap.name_at: index out of range")
-        return self._keys[i]
+        return self._key_ref(i)
 
-    def value_at(self, i: Int) raises -> ref[origin_of(self._values[0])] String:
-        """The value of field ``i``; see :meth:`name_at`.
-
-        Raises:
-            Error: If ``i`` is not in ``[0, len())``.
-        """
-        if i < 0 or i >= len(self._values):
+    def value_at(
+        self, i: Int
+    ) raises -> ref[
+        origin_of(
+            self._v0,
+            self._v1,
+            self._v2,
+            self._v3,
+            self._v4,
+            self._values[0],
+        )
+    ] String:
+        """The value of field ``i``; see :meth:`name_at`."""
+        if i < 0 or i >= self.len():
             raise Error("HeaderMap.value_at: index out of range")
-        return self._values[i]
+        return self._val_ref(i)
 
     def write_to[W: Writer](self, mut writer: W):
-        for i in range(len(self._keys)):
-            writer.write(self._keys[i], ": ", self._values[i], "\r\n")
+        var total = self.len()
+        for i in range(total):
+            writer.write(self._key_ref(i), ": ", self._val_ref(i), "\r\n")
 
     def encode_to(self, mut buf: List[UInt8]):
-        """Serialise all headers as wire bytes into ``buf``.
-
-        Appends ``key: value\\r\\n`` for each header.
-        """
-        for i in range(len(self._keys)):
-            var k = self._keys[i]
-            var kp = k.unsafe_ptr()
+        """Serialise all headers as wire bytes into ``buf``."""
+        var total = self.len()
+        for i in range(total):
+            ref k = self._key_ref(i)
+            ref v = self._val_ref(i)
             var kn = k.byte_length()
-            for j in range(kn):
-                buf.append(kp[unsafe_offset=j])
-            buf.append(58)
-            buf.append(32)
-            var v = self._values[i]
-            var vp = v.unsafe_ptr()
             var vn = v.byte_length()
-            for j in range(vn):
-                buf.append(vp[unsafe_offset=j])
-            buf.append(13)
-            buf.append(10)
+            var base = len(buf)
+            buf.resize(unsafe_uninit_length=base + kn + vn + 4)
+            var dst = buf.unsafe_ptr().unsafe_offset(base)
+            if kn > 0:
+                unsafe_memcpy(dest=dst, src=k.unsafe_ptr(), count=kn)
+            dst[unsafe_offset=kn] = 58
+            dst[unsafe_offset=kn + 1] = 32
+            if vn > 0:
+                unsafe_memcpy(
+                    dest=dst.unsafe_offset(kn + 2),
+                    src=v.unsafe_ptr(),
+                    count=vn,
+                )
+            dst[unsafe_offset=kn + vn + 2] = 13
+            dst[unsafe_offset=kn + vn + 3] = 10

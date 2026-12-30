@@ -1,49 +1,4 @@
-"""Streaming response serializer.
-
-Renders a ``StreamingResponse[B: Body]`` to wire bytes per
-RFC 7230 §3 (status line + headers) + RFC 7230 §4.1 (chunked
-transfer-coding) when ``B.content_length()`` is unknown, or
-plain Content-Length framing when it's known.
-
-The reactor's view-aware write loop (a focused follow-up) calls
-this serializer per writable edge to pull-and-write one chunk
-at a time. Callers that don't need the streaming benefit
-(every existing handler that returns a ``Response``)
-keep the buffer-then-send path through the existing
-``_serialize_response`` in ``flare/http/_server_reactor_impl``.
-
-Why a standalone serializer rather than a parallel reactor:
-
-C3's experience showed that adding a parallel reactor entry
-parametric over a trait-method-with-origin is currently slow to
-specialise in Mojo. The streaming serializer here is a plain
-function — no parametric trait dispatch, no per-handler
-specialization explosion — so it compiles fast and is easy to
-test independently. The reactor adoption that calls this
-serializer is a small follow-up commit (~30 lines of glue) that
-the user can review separately once Mojo's specialization
-slowness is resolved or the team commits to the slower compile
-times.
-
-Wire-framing semantics:
-
-- ``body.content_length()`` returns ``Some(n)``:
-  - Header line: ``Content-Length: n\\r\\n``.
-  - Body bytes: emit each chunk inline until ``next_chunk``
-    returns None. Total emitted bytes equal n by contract.
-
-- ``body.content_length()`` returns ``None``:
-  - Header line: ``Transfer-Encoding: chunked\\r\\n``.
-  - Body bytes: per chunk, emit ``hex_length\\r\\n`` + chunk +
-    ``\\r\\n``. Final terminator: ``0\\r\\n\\r\\n``.
-
-The serializer is cancel-aware: if ``cancel.cancelled()`` flips
-between chunks, the write loop emits the final chunked
-terminator and returns — the connection closes cleanly without
-breaking the framing contract. Callers that need to abort
-mid-chunk should close the underlying socket; the framing
-guarantee covers cooperative cancel only.
-"""
+"""Streaming response serializer."""
 
 from std.collections import Optional
 
@@ -57,9 +12,8 @@ from .streaming_response import StreamingResponse
 
 @always_inline
 def _default_reason(status: Int) -> String:
-    """Fallback reason phrase for a status code when the response
-    didn't supply one. Conservative subset; unknown codes get a
-    generic class-level label."""
+    """Fallback reason phrase for a status code when the response didn't supply one.
+    """
     if status == 200:
         return "OK"
     if status == 201:
@@ -111,12 +65,8 @@ def _default_reason(status: Int) -> String:
     return "Server Error"
 
 
-# ── Hex helper ─────────────────────────────────────────────────────────────
-
-
 @always_inline
 def _hex_digit(d: Int) -> String:
-    """Single lowercase hex digit for ``d`` in ``0..15``."""
     if d < 10:
         return chr(ord("0") + d)
     return chr(ord("a") + (d - 10))
@@ -124,10 +74,7 @@ def _hex_digit(d: Int) -> String:
 
 @always_inline
 def _hex_lower(n: Int) -> String:
-    """Lowercase hex of ``n`` (no leading ``0x``). Used for
-    chunk-size lines per RFC 7230 §4.1.
-
-    n must be non-negative.
+    """Lowercase hex of ``n`` (no leading ``0x``). Used for chunk-size lines per RFC 7230 §4.1.
     """
     if n == 0:
         return "0"
@@ -135,12 +82,10 @@ def _hex_lower(n: Int) -> String:
     var v = n
     while v > 0:
         var d = v & 0xF
-        out = _hex_digit(d) + out
+        var next_out = _hex_digit(d) + out
+        out = next_out^
         v = v >> 4
     return out^
-
-
-# ── Header writer ──────────────────────────────────────────────────────────
 
 
 def _write_status_line(
@@ -149,7 +94,6 @@ def _write_status_line(
     status: Int,
     reason: String,
 ):
-    """Emit ``HTTP/1.1 <status> <reason>\\r\\n`` into ``wire``."""
     var ver = version if version.byte_length() > 0 else "HTTP/1.1"
     var reason_str = reason if reason.byte_length() > 0 else _default_reason(
         status
@@ -160,13 +104,9 @@ def _write_status_line(
 
 
 def _write_header_line(mut wire: List[UInt8], name: String, value: String):
-    """Emit ``Name: Value\\r\\n`` into ``wire``."""
     var line = name + ": " + value + "\r\n"
     for b in line.as_bytes():
         wire.append(b)
-
-
-# ── Public entry: serialize a streaming response ──────────────────────────
 
 
 def serialize_streaming_response[
@@ -176,46 +116,18 @@ def serialize_streaming_response[
     cancel: Cancel,
     keep_alive: Bool = True,
 ) raises -> List[UInt8]:
-    """Render ``resp`` to wire bytes — status line + headers +
-    body (Content-Length or chunked framing).
-
-    Args:
-        resp: Streaming response with a ``Body`` impl.
-                    Ownership transferred; the body is consumed
-                    chunk by chunk.
-        cancel: Per-request cancel token. The body's
-                    ``next_chunk(cancel)`` polls this; flipping
-                    it mid-stream stops chunk emission cleanly
-                    (chunked framing's terminator is still
-                    written so the framing contract holds).
-        keep_alive: When ``True``, the response carries
-                    ``Connection: keep-alive``; when ``False``,
-                    ``Connection: close``. The reactor sets this
-                    based on the request's connection
-                    disposition.
-
-    Returns:
-        The wire bytes ready for ``send`` over the connection.
-
-    Raises:
-        Error: Any error from ``body.next_chunk`` propagates.
+    """Render ``resp`` to wire bytes — status line + headers + body (Content-Length or chunked framing).
     """
     var wire = List[UInt8]()
 
     # Status line.
     _write_status_line(wire, resp.version, resp.status, resp.reason)
 
-    # Body framing decision: known length -> Content-Length;
-    # unknown -> Transfer-Encoding: chunked.
     var content_length_opt = resp.body.content_length()
     var is_chunked = not content_length_opt
 
-    # User-supplied headers (skip Content-Length, Transfer-
-    # Encoding, and any caller-supplied Trailer header -- we set
-    # all three ourselves). HeaderMap stores keys / values as
-    # parallel Lists; iterate by index.
-    for i in range(len(resp.headers._keys)):
-        var k = resp.headers._keys[i]
+    for i in range(resp.headers.len()):
+        var k = resp.headers._key_ref(i)
         if (
             k == "Content-Length"
             or k == "content-length"
@@ -225,20 +137,19 @@ def serialize_streaming_response[
             or k == "trailer"
         ):
             continue
-        _write_header_line(wire, k, resp.headers._values[i])
+        _write_header_line(wire, k, resp.headers._val_ref(i))
 
     # Framing header.
     if is_chunked:
         _write_header_line(wire, "Transfer-Encoding", "chunked")
         # Auto-emit a ``Trailer:`` header listing the declared
         # trailer field names per RFC 7230 §4.4 so peers know
-        # what to expect after the zero chunk.
-        if len(resp.trailers._keys) > 0:
+        if resp.trailers.len() > 0:
             var names = String("")
-            for i in range(len(resp.trailers._keys)):
+            for i in range(resp.trailers.len()):
                 if i > 0:
                     names += ", "
-                names += resp.trailers._keys[i]
+                names += resp.trailers._key_ref(i)
             _write_header_line(wire, "Trailer", names)
     else:
         _write_header_line(
@@ -255,7 +166,6 @@ def serialize_streaming_response[
     wire.append(UInt8(13))  # CR
     wire.append(UInt8(10))  # LF
 
-    # Body — pull chunks until ``next_chunk`` returns None or
     # cancel flips. Chunk framing per RFC 7230 §4.1.
     while True:
         if cancel.cancelled():
@@ -265,9 +175,6 @@ def serialize_streaming_response[
             break
         var chunk = chunk_opt.value().copy()
         if len(chunk) == 0:
-            # A zero-length chunk is the terminator's size line, so
-            # framing one here would end the body early. Sources use it
-            # to mean "nothing right now"; skip it.
             continue
         if is_chunked:
             # ``hex_length\r\n``
@@ -285,15 +192,13 @@ def serialize_streaming_response[
             for b in chunk:
                 wire.append(b)
 
-    # Chunked terminator. With trailers: ``0\r\n<trailer
-    # lines>\r\n``. Without trailers: ``0\r\n\r\n``.
     if is_chunked:
         wire.append(UInt8(ord("0")))
         wire.append(UInt8(13))
         wire.append(UInt8(10))
-        for i in range(len(resp.trailers._keys)):
+        for i in range(resp.trailers.len()):
             _write_header_line(
-                wire, resp.trailers._keys[i], resp.trailers._values[i]
+                wire, resp.trailers._key_ref(i), resp.trailers._val_ref(i)
             )
         wire.append(UInt8(13))
         wire.append(UInt8(10))

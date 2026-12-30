@@ -123,7 +123,7 @@ def _backend() -> String:
     var folder = getenv("MOJOUI_PY", "")
     if folder.byte_length() == 0:
         var f = String(source_location().file_name())
-        var slash = f.rfind("/")
+        var slash = f.rfind("/").or_else(-1)
         folder = String(f[byte = 0:slash]) if slash >= 0 else String(".")
     return folder + "/pack_pdf.py"
 

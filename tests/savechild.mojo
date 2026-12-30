@@ -19,7 +19,7 @@ def main() raises:
     s.page.caret_end()
     var base = s.page.markdown()
     var n = 0
-    var at = base.rfind(" #")
+    var at = base.rfind(" #").or_else(-1)
     if at >= 0:
         n = Int(String(base[byte=at + 2:base.byte_length()]))
     print("READY", n, flush=True)

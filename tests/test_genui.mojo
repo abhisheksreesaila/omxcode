@@ -21,7 +21,7 @@ comptime TAGUS = "examples/agentchat/pictures/tagus.jpg"
 
 def says(v: View, word: String) -> Bool:
     for ref n in v.nodes:
-        if (n.kind == TEXT or n.kind == BUTTON) and n.text.find(word) >= 0:
+        if (n.kind == TEXT or n.kind == BUTTON) and n.text.find(word).or_else(-1) >= 0:
             return True
     return False
 
@@ -49,22 +49,22 @@ def main() raises:
         print("render: " + s.name)
         var bad = sample(s.name).replace('{"component":"' + s.name + '"', '{"component":"' + s.name + '","nope":1')
         var refused = GenUi(bad, 10_000, 100)
-        assert_true(refused.problem.find("bad prop") >= 0 and refused.problem.find("nope") >= 0, s.name + ": " + refused.problem)
+        assert_true(refused.problem.find("bad prop").or_else(-1) >= 0 and refused.problem.find("nope").or_else(-1) >= 0, s.name + ": " + refused.problem)
         print("refuse: " + s.name)
         for ref p in s.props:  # (and a prop of the wrong type: the type check itself, not only unknown names)
             if p.kind == P_CHILDREN:
                 continue
             var wrong = "12345" if (p.kind == P_TEXT or p.kind == P_ENUM or p.kind == P_WORD or p.kind == P_POINTER) else '"x"'
             var typed = GenUi('{"ui":{"component":"' + s.name + '","' + p.name + '":' + wrong + "}}", 10_000, 100)
-            assert_true(typed.problem.find("bad prop") >= 0 and typed.problem.find(p.name) >= 0, s.name + "." + p.name + ": " + typed.problem)
+            assert_true(typed.problem.find("bad prop").or_else(-1) >= 0 and typed.problem.find(p.name).or_else(-1) >= 0, s.name + "." + p.name + ": " + typed.problem)
             print("type: " + s.name + "." + p.name)
             break
     print("catalog: ok " + String(len(specs)))
     # Picture: only a picture the app holds, by name; drawn fitted on its card
     var unknown = GenUi('{"ui":{"component":"Picture","name":"eiffel"}}', 10_000, 100, album=album)
-    assert_true(unknown.problem.find("unknown picture") >= 0 and unknown.problem.find("tagus") >= 0, unknown.problem)
-    assert_true(GenUi('{"ui":{"component":"Picture","name":"tagus"}}', 10_000, 100).problem.find("none") >= 0, "an app without pictures says so")
-    assert_true(GenUi('{"ui":{"component":"Picture","name":"https://x.test/a.jpg"}}', 10_000, 100, album=album).problem.find("bad prop") >= 0, "a link isn't a name")
+    assert_true(unknown.problem.find("unknown picture").or_else(-1) >= 0 and unknown.problem.find("tagus").or_else(-1) >= 0, unknown.problem)
+    assert_true(GenUi('{"ui":{"component":"Picture","name":"tagus"}}', 10_000, 100).problem.find("none").or_else(-1) >= 0, "an app without pictures says so")
+    assert_true(GenUi('{"ui":{"component":"Picture","name":"https://x.test/a.jpg"}}', 10_000, 100, album=album).problem.find("bad prop").or_else(-1) >= 0, "a link isn't a name")
     var pic = GenUi(sample("Picture"), 10_000, 100, album=album)
     assert_true(says(pic.view(blank, 0), "The Tagus at sunset"), "its caption")
     var px = List[UInt32](length=300 * 160, fill=0)
@@ -73,7 +73,7 @@ def main() raises:
     pic.draw(100, surface, pal, blank, Font())
     assert_true(surface.get(150, 80) != pal.card and surface.get(150, 80) != 0, "the picture is drawn, not only its backdrop")
     _ = len(px)  # (the surface's pixels live in px: keep it alive past the last read, or Mojo frees it after Surface() took its address)
-    assert_true(album.describe().find('"name":"tagus"') >= 0 and album.describe().find('"width":1200') >= 0, album.describe())
+    assert_true(album.describe().find('"name":"tagus"').or_else(-1) >= 0 and album.describe().find('"width":1200').or_else(-1) >= 0, album.describe())
     print("picture: ok")
     # Sight (goal 77 M6): a held picture with boxes named by their labels; a box outside 0-1000 or a name the app doesn't hold is refused
     var sight = GenUi(sample("Sight"), 10_000, 100, album=album)
@@ -96,9 +96,9 @@ def main() raises:
     var on = fitted_rect([0.0, 0.0, 300.0, 200.0], sparts[0].area)  # (the same 300x200 canvas: the box drawn at x = 36)
     assert_equal(Int(on[0]), 36)
     assert_equal(Int(on[0] + on[2]), 192)
-    assert_true(GenUi('{"ui":{"component":"Sight","name":"eiffel","boxes":[{"label":"a","x0":1,"y0":1,"x1":5,"y1":5}]}}', 10_000, 100, album=album).problem.find("unknown picture") >= 0, "an unknown picture")
-    assert_true(GenUi('{"ui":{"component":"Sight","name":"tagus","boxes":[{"label":"a","x0":1,"y0":1,"x1":5,"y1":2000}]}}', 10_000, 100, album=album).problem.find("bad prop") >= 0, "a box outside the picture")
-    assert_true(GenUi('{"ui":{"component":"Sight","name":"tagus","boxes":[]}}', 10_000, 100, album=album).problem.find("bad prop") >= 0, "no boxes")
+    assert_true(GenUi('{"ui":{"component":"Sight","name":"eiffel","boxes":[{"label":"a","x0":1,"y0":1,"x1":5,"y1":5}]}}', 10_000, 100, album=album).problem.find("unknown picture").or_else(-1) >= 0, "an unknown picture")
+    assert_true(GenUi('{"ui":{"component":"Sight","name":"tagus","boxes":[{"label":"a","x0":1,"y0":1,"x1":5,"y1":2000}]}}', 10_000, 100, album=album).problem.find("bad prop").or_else(-1) >= 0, "a box outside the picture")
+    assert_true(GenUi('{"ui":{"component":"Sight","name":"tagus","boxes":[]}}', 10_000, 100, album=album).problem.find("bad prop").or_else(-1) >= 0, "no boxes")
     print("sight: ok")
     # Disclosure: folded unless "open"; the user's tap opens or folds it (the screen's own state: no action for the agent)
     var fold = GenUi('{"ui":{"component":"Disclosure","title":"Getting around","children":[{"component":"Text","text":"Tram 28"}]}}', 10_000, 100)
@@ -169,7 +169,7 @@ def main() raises:
     for ref m in agent.messages:
         if m.role == "tool":
             _ = Json.parse(m.content)  # (valid JSON, whatever the problem said)
-            assert_true(m.content.find("refused") >= 0)
+            assert_true(m.content.find("refused").or_else(-1) >= 0)
             told += 1
     assert_equal(told, 3, "the refused one and the two past the cap were told why")
     # an agent that keeps sending refused UI gets at most MAX_RETRIES reruns, then the app stops (round 2, D-725)

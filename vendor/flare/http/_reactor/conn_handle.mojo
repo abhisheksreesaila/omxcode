@@ -45,9 +45,10 @@ and the fuzz corpus.
 # ``tests/tools/check_reactor_size.sh`` enforces the policy.
 """
 
+from std.builtin.debug_assert import debug_assert
 from std.collections import List, Optional
 from std.ffi import c_int, c_size_t, ErrNo, get_errno
-from std.memory import unsafe_memcpy, stack_allocation, Pointer
+from std.memory import Pointer, unsafe_memcpy
 
 from flare.crypto.hmac import base64url_decode
 from flare.errors import map_handler_error, log_handler_error
@@ -55,7 +56,7 @@ from flare.http.cancel import CancelCell, CancelReason
 from flare.http.handler import Handler, CancelHandler, ViewHandler
 from flare.http.headers import HeaderMap
 from flare.http.request import Request
-from flare.http.response import Response
+from flare.http.response import Response, _SharedBody
 from flare.http.response_stream import (
     ChunkSourceBox,
     STREAM_BATCH_BYTES,
@@ -63,6 +64,8 @@ from flare.http.response_stream import (
     frame_chunk_into,
     frame_terminator_into,
 )
+from flare.http._server.parse import _parse_http_request_bytes_into
+from flare.http._server.parse_fast import _FP_OK, _parse_h1_fast_from_span
 from flare.http.server import (
     ServerConfig,
     _find_crlfcrlf,
@@ -76,8 +79,10 @@ from flare.net._libc import _recv, _send, MSG_NOSIGNAL
 from flare.tcp import TcpStream
 from flare.runtime import DateCache
 
+from .idle_deadline import IdleDeadline
 from .keepalive_scan import (
     STATE_CLOSING,
+    STATE_PARKED,
     STATE_READING,
     STATE_WRITING,
     StepResult,
@@ -101,12 +106,16 @@ from flare.http.proto.chunked import (
     TE_UNSUPPORTED,
     decode_chunked_body,
     decode_chunked_trailers,
+    request_te_and_has_cl,
     request_te_framing,
     scan_chunked_resume,
 )
 
+from flare.http._park import park_admit, park_refusal
 from .tls_transport import TlsTransport
 from .write_path import (
+    _serialize_200_fast_into,
+    _serialize_200_headers_only_into,
     build_error_response,
     queue_h2c_upgrade_101,
     serialize_response_into,
@@ -142,29 +151,52 @@ comptime _WS_NOT_HANDSHAKE: Int = 0
 comptime _WS_UPGRADED: Int = 1
 comptime _WS_REFUSED: Int = 2
 comptime _WS_ON_REACTOR: Int = 3
+comptime _WS_VERSION_MISMATCH: Int = 4
+"""RFC 6455 sec 4.4: a handshake for a version we do not speak gets 426."""
 
-comptime PIPELINE_BATCH_REQUESTS: Int = 32
+comptime PIPELINE_BATCH_REQUESTS: Int = 64
 """Pipelined requests already in ``read_buf`` served before one flush."""
-comptime PIPELINE_BATCH_BYTES: Int = 64 * 1024
+comptime PIPELINE_BATCH_BYTES: Int = 128 * 1024
 """Response bytes a pipelined batch may hold before it is flushed."""
 
 
 # ── Connection handle ─────────────────────────────────────────────────────────
 
 
-def _is_ws_version_mismatch(req: Request) -> Bool:
-    """A WebSocket handshake (GET, ``Upgrade: websocket``, a key) whose
-    ``Sec-WebSocket-Version`` is not 13."""
-    if req.method != "GET":
-        return False
-    if req.headers.get("upgrade").lower() != "websocket":
-        return False
-    if req.headers.get("sec-websocket-key").byte_length() == 0:
-        return False
-    return String(req.headers.get("sec-websocket-version").strip()) != "13"
+@always_inline
+def _close_after_parsed(req: Request) -> Bool:
+    """``_compute_close_after`` without the ``Connection`` lookup when the
+    parser stored no such field (the answer is then the version default).
+    """
+    if req._h1_no_connection:
+        return req.version == "HTTP/1.0"
+    return _compute_close_after(req.headers, req.version)
 
 
-def _starts_with_head(buf: List[UInt8]) -> Bool:
+def _request_line_is_http10(buf: Span[UInt8, _], headers_end: Int) -> Bool:
+    """True when the request line's version token is ``HTTP/1.0``."""
+    var n = min(headers_end, len(buf))
+    var i = 0
+    while i < n and buf[i] != 10:
+        i += 1
+    if i > 0 and buf[i - 1] == 13:
+        i -= 1
+    if i < 9:
+        return False
+    return (
+        buf[i - 9] == 32  # SP
+        and buf[i - 8] == 72  # H
+        and buf[i - 7] == 84  # T
+        and buf[i - 6] == 84  # T
+        and buf[i - 5] == 80  # P
+        and buf[i - 4] == 47  # /
+        and buf[i - 3] == 49  # 1
+        and buf[i - 2] == 46  # .
+        and buf[i - 1] == 48  # 0
+    )
+
+
+def _starts_with_head(buf: Span[UInt8, _]) -> Bool:
     """True when ``buf`` starts with the request-line method ``HEAD ``."""
     return (
         len(buf) >= 5
@@ -258,6 +290,22 @@ struct ConnHandle(Movable):
     var state: Int
     var read_buf: List[UInt8]
     """Incoming request bytes accumulated across partial reads."""
+    var read_off: Int
+    """Bytes at the front of ``read_buf`` already consumed by requests
+    served earlier in the current pipelined pass. The request being read
+    starts here, and every offset below is relative to it. Zero outside
+    ``on_readable`` / ``on_readable_static``: the pass drops the consumed
+    prefix before it returns, so the buffer caps count unread bytes."""
+    var batch_pass: Bool
+    """A pipelined pass is running: a served request advances
+    ``read_off`` instead of compacting ``read_buf``."""
+    var date_read_in_pass: Bool
+    """``_date_cache`` was refreshed by an earlier response of the
+    running pipelined pass; the rest of the pass reuses that ``Date``."""
+    var next_head_end: Int
+    """End of the next request's head, found by the pass while deciding
+    whether to serve it; the next ``_check_request_complete`` takes it
+    instead of searching again. -1 otherwise."""
     var headers_end: Int
     """Byte offset just past the ``\\r\\n\\r\\n`` header terminator; -1
     while headers are still being read."""
@@ -270,14 +318,18 @@ struct ConnHandle(Movable):
     """Serialised response bytes; drained by successive send calls."""
     var write_pos: Int
     """Number of bytes of ``write_buf`` already sent."""
-    var batch_out: List[UInt8]
-    """Responses to earlier pipelined requests of the current batch, sent
-    ahead of ``write_buf`` in the same flush."""
+    var batch_base: Int
+    """Bytes of ``write_buf`` holding the responses to earlier requests
+    of the current pipelined pass; the next response is written after
+    them. Zero outside a pass."""
     var keepalive_count: Int
     """Number of requests already served on this keep-alive connection."""
     var idle_timer_id: UInt64
     """ID of the currently-armed idle timer, 0 if none. The caller (reactor
     wrapper) manages the actual TimerWheel entry."""
+    var idle: IdleDeadline
+    """Idle deadline and the fire time of the timer armed for it; the
+    reactor wrapper re-arms lazily through it (``_reactor/idle_rearm``)."""
     var should_close: Bool
     """True once we've decided this connection must close after writing."""
     var last_interest: Int
@@ -316,11 +368,12 @@ struct ConnHandle(Movable):
     to the new HTTP/2 connection state during migration."""
 
     var _date_cache: DateCache
-    """Per-connection cached ``Date:`` header (RFC 9110 §6.6.1).
-    The ``clock_gettime`` call on Linux x86_64 is vDSO-fast (no
-    syscall) and the 29-byte formatter only runs when the
-    wall-clock second has rolled over since the previous response
-    on this connection."""
+    var _req: Request
+    """Per-connection cached ``Date:`` header (RFC 9110 §6.6.1),
+    refreshed by ``_refresh_date`` before a response is serialised:
+    once per pipelined pass, at its first response, and for every
+    response outside a pass. The 29-byte formatter only runs when the
+    wall-clock second has rolled over."""
 
     var body_src: Optional[ChunkSourceBox]
     """Active streaming body source (K1), ``None`` for the buffered
@@ -337,6 +390,15 @@ struct ConnHandle(Movable):
     ``SSL_write`` instead of the raw ``_recv`` / ``_send`` syscalls.
     A single ``Optional`` test guards each -- the cleartext path is
     one predictable branch away from what it was."""
+
+    var tls_wire_buf: List[UInt8]
+    """Outbound TLS ciphertext buffer owned while ``IORING_OP_SEND`` is in flight."""
+
+    var tls_wire_pos: Int
+    """Bytes already transmitted from ``tls_wire_buf``."""
+
+    var tls_shared_body: _SharedBody
+    """Zero-copy shared body held for immediate mem-BIO TLS encryption."""
 
     var is_chunked: Bool
     """The current request declared ``Transfer-Encoding: chunked``, so
@@ -385,9 +447,10 @@ struct ConnHandle(Movable):
     probe. Left False (full drain to EAGAIN) by every other driver."""
 
     var request_started_ms: Int
-    """Monotonic ms at which the first byte of the request being read
-    was seen; 0 between requests. Bounds the whole read phase (head and
-    body) by ``ServerConfig.request_timeout_ms``."""
+    """Monotonic ms at which the request being read was first found
+    incomplete; 0 between requests and for a request that arrived whole.
+    Bounds the whole read phase (head and body) by
+    ``ServerConfig.request_timeout_ms``."""
 
     var tls_cross_interest: Bool
     """Set when the TLS session asked for the *opposite* readiness to
@@ -396,6 +459,20 @@ struct ConnHandle(Movable):
     a TLS 1.2 renegotiation or a TLS 1.3 KeyUpdate. The step arms both
     interests and the reactor re-enters the *other* drive function on
     the next edge. Always False for cleartext."""
+
+    var parks: Int
+    """Address of the worker's park table, set by the unified loop; 0 in
+    every loop that cannot park, where a deferred response is answered
+    500."""
+
+    var park_resume: Bool
+    """Responses to pipelined requests served before the parked one are
+    still being flushed; once they are, the connection goes (back) to
+    ``STATE_PARKED``, or straight to ``park_done``."""
+
+    var park_done: Optional[Response]
+    """The parked request's final response, held while ``park_resume``
+    is flushing what precedes it."""
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -408,7 +485,8 @@ struct ConnHandle(Movable):
             stream: Accepted ``TcpStream`` (non-blocking mode must already
                 be set by the caller). Ownership transfers into the
                 ``ConnHandle``.
-            read_buffer_size: Initial capacity for the read buffer.
+            read_buffer_size: Unused; the read buffer is allocated on the
+                first recv so an idle keep-alive connection holds none.
         """
         # Capture the peer address before moving the stream — ``peer_addr``
         # reads from the stream's internal field, which becomes
@@ -417,7 +495,11 @@ struct ConnHandle(Movable):
         self._stream = stream^
         self.cancel_cell = CancelCell()
         self.state = STATE_READING
-        self.read_buf = List[UInt8](capacity=read_buffer_size)
+        self.read_buf = List[UInt8]()
+        self.read_off = 0
+        self.batch_pass = False
+        self.date_read_in_pass = False
+        self.next_head_end = -1
         self.headers_end = -1
         self.content_length = 0
         self.body_total = -1
@@ -432,9 +514,10 @@ struct ConnHandle(Movable):
         self.continue_pending = List[UInt8]()
         self.write_buf = List[UInt8]()
         self.write_pos = 0
-        self.batch_out = List[UInt8]()
+        self.batch_base = 0
         self.keepalive_count = 0
         self.idle_timer_id = UInt64(0)
+        self.idle = IdleDeadline()
         self.should_close = False
         # Accept registers with INTEREST_READ only.
         self.last_interest = 1  # INTEREST_READ
@@ -446,10 +529,17 @@ struct ConnHandle(Movable):
         self._h2c_upgrade_request = Optional[Request]()
         self._h2c_upgrade_settings = List[UInt8]()
         self._date_cache = DateCache()
+        self._req = Request(method="", url="")
         self.body_src = Optional[ChunkSourceBox]()
         self.tls = Optional[TlsTransport]()
+        self.tls_wire_buf = List[UInt8]()
+        self.tls_wire_pos = 0
+        self.tls_shared_body = _SharedBody()
         self.is_chunked = False
         self.tls_cross_interest = False
+        self.parks = 0
+        self.park_resume = False
+        self.park_done = Optional[Response]()
 
     def attach_tls(mut self, var transport: TlsTransport):
         """Adopt the ``SSL*`` of an already-handshaken connection.
@@ -490,18 +580,48 @@ struct ConnHandle(Movable):
         """
         if self.tls:
             return self._drain_recv_tls[flips_cancel_on_close](config)
-        var chunk = stack_allocation[8192, UInt8]()
         while True:
-            var got = _recv(self.fd(), chunk, c_size_t(8192), c_int(0))
+            # Receive straight into the spare capacity. ``len`` only ever
+            # grows by what ``recv`` wrote, so no byte below it is one the
+            # kernel did not write. The buffer grows only once it is full,
+            # so the EAGAIN probe after a short read reuses the spare room
+            # and a partial request holds one 8 KiB buffer. ``reserve`` is
+            # exact; doubling keeps a large body from being copied once
+            # per read, and the doubling stops at the request cap plus one
+            # read, the most ``len`` can reach before the 413 below.
+            var old_len = len(self.read_buf)
+            if self.read_buf.capacity() == old_len:
+                var grow = 2 * self.read_buf.capacity()
+                # The cap sum wraps for an "unlimited" body cap.
+                if (
+                    config.max_body_size
+                    <= Int.max - config.max_header_size - 8192
+                ):
+                    grow = min(
+                        grow,
+                        config.max_header_size + config.max_body_size + 8192,
+                    )
+                self.read_buf.reserve(max(old_len + 8192, grow))
+            var want = min(self.read_buf.capacity() - old_len, 8192)
+            # Extend ``len`` over the region before ``recv`` writes it, then
+            # trim back to what was written: writing past ``len`` is a
+            # container overflow under ASan, and the trim keeps unwritten
+            # bytes out of the buffer on every path.
+            self.read_buf.resize(unsafe_uninit_length=old_len + want)
+            var got = _recv(
+                self.fd(),
+                self.read_buf.unsafe_ptr().unsafe_offset(old_len),
+                c_size_t(want),
+                c_int(0),
+            )
+            self.read_buf.resize(
+                unsafe_uninit_length=old_len + max(Int(got), 0)
+            )
             if got > 0:
-                var old_len = len(self.read_buf)
                 var got_int = Int(got)
-                self.read_buf.resize(old_len + got_int, UInt8(0))
-                var dst = self.read_buf.unsafe_ptr().unsafe_offset(old_len)
-                unsafe_memcpy(dest=dst, src=chunk, count=got_int)
                 # Compare without the sum: ``max_header_size +
                 # max_body_size`` wraps for an "unlimited" body cap such
-                # as ``Int.MAX`` (APP-06). ``len`` and ``max_header_size``
+                # as ``Int.max`` (APP-06). ``len`` and ``max_header_size``
                 # are non-negative, so the subtraction cannot overflow.
                 if (
                     len(self.read_buf) - config.max_header_size
@@ -510,15 +630,15 @@ struct ConnHandle(Movable):
                     self._note_head_from_buf()
                     self._queue_error(413, "Content Too Large")
                     return Optional[StepResult](self._transition_to_writing())
-                # A read that did not fill the chunk emptied the socket
-                # (``recv`` returns what is queued, up to the chunk), so
+                # A read that did not fill what it asked for emptied the
+                # socket (``recv`` returns what is queued, up to that), so
                 # another call would only report EAGAIN. Registration is
                 # level-triggered: anything that arrives later raises
                 # the next event. A peer shutdown is the exception to
                 # skipping the probe: the response to a request that came
                 # with the FIN must announce ``close``, so a driver sets
                 # ``short_read_ok`` only for an event without HUP.
-                if self.short_read_ok and got_int < 8192:
+                if self.short_read_ok and got_int < want:
                     break
             elif got == 0:
                 self.should_close = True
@@ -565,6 +685,18 @@ struct ConnHandle(Movable):
                     self._note_head_from_buf()
                     self._queue_error(413, "Content Too Large")
                     return Optional[StepResult](self._transition_to_writing())
+                # A short read with nothing buffered inside OpenSSL means
+                # the socket supplied all it had: a further SSL_read
+                # could only issue the recv(2) that returns EAGAIN.
+                # Registration is level-triggered, so later bytes raise
+                # the next event. A HUP event leaves ``short_read_ok``
+                # false and still drains to the close_notify.
+                if (
+                    self.short_read_ok
+                    and got < 8192
+                    and not self.tls.value().has_pending()
+                ):
+                    break
                 continue
             if got == SSL_IO_WANT_READ:
                 break
@@ -631,12 +763,17 @@ struct ConnHandle(Movable):
         if self.continue_sent or self.headers_end < 0:
             return
         if not _head_expects_continue(
-            Span[UInt8, _](self.read_buf), self.headers_end
+            Span[UInt8, _](self.read_buf)[self.read_off :], self.headers_end
         ):
             return
         self.continue_sent = True
         var interim = String("HTTP/1.1 100 Continue\r\n\r\n")
         var bytes = interim.as_bytes()
+        if self.batch_base > 0:
+            # Answers to earlier pipelined requests are queued: the
+            # interim goes out behind them, never ahead.
+            self.write_buf.extend(bytes)
+            return
         if self.tls:
             # Send from a buffer this connection owns: after WANT_WRITE
             # OpenSSL holds the record and insists the retry uses the
@@ -699,21 +836,32 @@ struct ConnHandle(Movable):
         # whether it answers a HEAD (no content, RFC 9110 sec 9.3.2); the
         # parsed ``req.method`` is not available yet (APP-05).
         self._note_head_from_buf()
-        if len(self.read_buf) > 0 and config.request_timeout_ms > 0:
-            var now = _monotonic_ms()
-            if self.request_started_ms == 0:
-                self.request_started_ms = now
-            elif now - self.request_started_ms > config.request_timeout_ms:
+        # The request starts at ``read_off``; earlier bytes belong to
+        # requests already served in this pass and are never read again.
+        # The clock is read only for a request already seen incomplete; one
+        # that arrives whole is served without a reading.
+        var unread = len(self.read_buf) - self.read_off
+        if unread > 0 and self.request_started_ms != 0:
+            if (
+                _monotonic_ms() - self.request_started_ms
+                > config.request_timeout_ms
+            ):
                 self.request_started_ms = 0
                 self._queue_error(408, "Request Timeout")
                 return Optional[StepResult](self._transition_to_writing())
         if self.headers_end < 0:
             self.continue_sent = False
-            var end = _find_crlfcrlf(self.read_buf, 0)
+            var end = self.next_head_end
+            self.next_head_end = -1
             if end < 0:
-                if len(self.read_buf) > config.max_header_size:
+                end = _find_crlfcrlf(self.read_buf, self.read_off)
+                if end >= 0:
+                    end -= self.read_off
+            if end < 0:
+                if unread > config.max_header_size:
                     self._queue_error(431, "Request Header Fields Too Large")
                     return Optional[StepResult](self._transition_to_writing())
+                self._stamp_request_start(config, unread)
                 return Optional[StepResult](
                     StepResult(
                         want_read=True,
@@ -722,11 +870,21 @@ struct ConnHandle(Movable):
                     )
                 )
             self.headers_end = end
-            var te = request_te_framing(
-                Span[UInt8, _](self.read_buf),
+            var req_span = Span[UInt8, _](self.read_buf)[self.read_off :]
+            var te_cl = request_te_and_has_cl(
+                req_span,
                 self.headers_end,
                 config.h1_leniency.allow_te_chunked_when_cl_present,
             )
+            var te = te_cl[0]
+            var has_cl = te_cl[1]
+            # RFC 9112 §6.1: Transfer-Encoding is undefined for HTTP/1.0;
+            # reject with 400 to prevent CL/TE smuggling across proxies.
+            if te != TE_ABSENT and _request_line_is_http10(
+                req_span, self.headers_end
+            ):
+                self._queue_error(400, "Bad Request")
+                return Optional[StepResult](self._transition_to_writing())
             if te == TE_UNSUPPORTED:
                 self._queue_error(501, "Not Implemented")
                 return Optional[StepResult](self._transition_to_writing())
@@ -745,9 +903,13 @@ struct ConnHandle(Movable):
                 self.chunk_scan_pos = self.headers_end
                 self.chunk_decoded = 0
             else:
-                self.content_length = _scan_content_length(
-                    self.read_buf, self.headers_end
-                )
+                if has_cl:
+                    self.content_length = _scan_content_length(
+                        req_span,
+                        self.headers_end,
+                    )
+                else:
+                    self.content_length = 0
                 if self.content_length < 0:
                     self._queue_error(400, "Bad Request")
                     return Optional[StepResult](self._transition_to_writing())
@@ -757,7 +919,7 @@ struct ConnHandle(Movable):
                 self.body_total = self.headers_end + self.content_length
         if self.is_chunked and self.body_total < 0:
             var cend = scan_chunked_resume(
-                Span[UInt8, _](self.read_buf),
+                Span[UInt8, _](self.read_buf)[self.read_off :],
                 self.chunk_scan_pos,
                 self.chunk_decoded,
                 config.max_body_size,
@@ -766,6 +928,7 @@ struct ConnHandle(Movable):
                 self._queue_error(400, "Bad Request")
                 return Optional[StepResult](self._transition_to_writing())
             if cend == CHUNKED_INCOMPLETE:
+                self._stamp_request_start(config, unread)
                 self._maybe_send_continue()
                 var t2 = (
                     body_timeout_ms if body_timeout_ms
@@ -779,7 +942,8 @@ struct ConnHandle(Movable):
                     )
                 )
             self.body_total = cend
-        if len(self.read_buf) < self.body_total:
+        if unread < self.body_total:
+            self._stamp_request_start(config, unread)
             self._maybe_send_continue()
             var timeout = (
                 body_timeout_ms if body_timeout_ms
@@ -795,6 +959,17 @@ struct ConnHandle(Movable):
         # Complete: the next request's clock starts at its first byte.
         self.request_started_ms = 0
         return Optional[StepResult]()
+
+    @always_inline
+    def _stamp_request_start(mut self, config: ServerConfig, unread: Int):
+        """Start the request deadline when the first incomplete read of a
+        request is seen; a stamp already set is kept."""
+        if (
+            unread > 0
+            and config.request_timeout_ms > 0
+            and self.request_started_ms == 0
+        ):
+            self.request_started_ms = _monotonic_ms()
 
     @always_inline
     def _apply_keepalive_policy(
@@ -818,6 +993,95 @@ struct ConnHandle(Movable):
         return final
 
     @always_inline
+    def _end_request(mut self):
+        """Drop the dispatched request from the read buffer and reset the
+        per-request offsets. Idempotent.
+
+        A buffer the request used up is released. Inside a pipelined pass
+        with bytes left the request is only skipped (``read_off``), and
+        the pass compacts once at its end; otherwise the rest moves to
+        the front now."""
+        var consumed = self.read_off + self.body_total
+        if self.body_total > 0 and consumed <= len(self.read_buf):
+            if self.batch_pass and consumed < len(self.read_buf):
+                self.read_off = consumed
+            else:
+                _compact_read_buf_drop_prefix(self.read_buf, consumed)
+                self.read_off = 0
+        self.headers_end = -1
+        self.content_length = 0
+        self.body_total = -1
+        self.is_chunked = False
+
+    def _park(
+        mut self,
+        var resp: Response,
+        close_after: Bool,
+        expose_errors: Bool,
+        request_id: String,
+    ) -> StepResult:
+        """Hand a deferred response to the worker's park table and enter
+        ``STATE_PARKED``; a refusal (limit, a loop that cannot park) is
+        answered at once instead.
+
+        While parked nothing is dispatched, so pipelined requests wait in
+        ``read_buf``; the idle timer is cleared (the parked deadline
+        bounds the request) and read interest stays on so a peer close is
+        seen.
+        """
+        var slot = park_admit(
+            self.parks,
+            Int(self.fd()),
+            0,
+            UInt64(0),
+            resp,
+            expose_errors,
+            request_id,
+        )
+        if slot < 0:
+            return self._finalise_response(park_refusal(-slot), close_after)
+        self._end_request()
+        self.state = STATE_PARKED
+        return StepResult(want_read=True, want_write=False, idle_timeout_ms=0)
+
+    def _parked_readable(mut self, config: ServerConfig) raises -> StepResult:
+        """A readable event while parked. Bytes are buffered (not
+        dispatched) so a peer close is noticed; once ``max_header_size``
+        bytes wait, reading stops and the caller drops read interest, so
+        only the parked deadline still bounds the connection.
+
+        A request read together with its FIN (``peer_eof``) is a
+        half-close: it stays parked and is answered. The end of stream
+        stays readable, so read interest is dropped the same way."""
+        if self.peer_eof:
+            return StepResult(want_read=False, want_write=False)
+        var drained = self._drain_recv[flips_cancel_on_close=False](config)
+        if drained:
+            var step = drained.value()
+            if step.done or self.tls_cross_interest:
+                return step
+            # An over-limit buffer queued a 413: close instead.
+            return StepResult(want_read=False, want_write=False, done=True)
+        return StepResult(
+            want_read=len(self.read_buf) < config.max_header_size,
+            want_write=False,
+        )
+
+    def finish_parked(
+        mut self, var resp: Response, force_close: Bool
+    ) -> StepResult:
+        """The parked request ended with ``resp``: queue it. Called by the
+        loop's park phase; the caller then drives the writable side."""
+        if force_close:
+            self.should_close = True
+        if self.park_resume:
+            # Earlier pipelined responses are still flushing; on_writable
+            # queues this one right after them.
+            self.park_done = Optional[Response](resp^)
+            return StepResult(want_read=False, want_write=True)
+        return self._finalise_response(resp^, self.should_close)
+
+    @always_inline
     def _finalise_response(
         mut self, var resp: Response, close_after: Bool
     ) -> StepResult:
@@ -825,12 +1089,13 @@ struct ConnHandle(Movable):
         serialise ``resp`` into ``self.write_buf``, and transition
         into ``STATE_WRITING``.
         """
-        if self.body_total > 0 and self.body_total <= len(self.read_buf):
-            _compact_read_buf_drop_prefix(self.read_buf, self.body_total)
-        self.headers_end = -1
-        self.content_length = 0
-        self.body_total = -1
-        self.is_chunked = False
+        self._end_request()
+        if resp.is_deferred():
+            # Only ``_park`` parks. A placeholder that reaches the wire
+            # here (a loop that cannot park, a deferral returned from a
+            # ``poll``) is answered 500; dropping it releases its
+            # ``Pending`` with ``REJECTED``.
+            resp = park_refusal(500)
         # Streaming path (K1): a handler that returned a streaming
         # Response carries a chunk source. Take it onto the connection,
         # emit chunked-framed headers, and let ``on_writable`` pull the
@@ -847,6 +1112,7 @@ struct ConnHandle(Movable):
         else:
             # A bodyless answer to a streaming handler sends its head
             # only; the chunk source is dropped with ``resp``, unread.
+            self._refresh_date()
             serialize_response_into(
                 self.write_buf,
                 self._date_cache,
@@ -854,6 +1120,7 @@ struct ConnHandle(Movable):
                 not close_after,
                 self.head_request,
                 not resp.body_stream,
+                self.batch_base,
             )
             self.write_pos = 0
         return self._transition_to_writing()
@@ -869,12 +1136,38 @@ struct ConnHandle(Movable):
         already buffered behind it (HTTP/1.1 pipelining), up to the batch
         caps, so the responses leave in one flush.
         """
+        debug_assert(self.read_off == 0, "read_off is set outside a pass")
+        self.batch_pass = True
+        self.date_read_in_pass = False
         var step = self._serve_next(handler, config, True)
         var served = 1
         while served < PIPELINE_BATCH_REQUESTS and self._batch_continues():
             step = self._serve_next(handler, config, False)
             served += 1
-        self._merge_batch()
+        return self._end_pass(step)
+
+    def _end_pass(mut self, step: StepResult) -> StepResult:
+        """Close a pipelined pass: drop the bytes of the requests it
+        served (one move of the unread tail), and decide what the
+        reactor waits for next.
+
+        Answers already queued are always flushed now, also when the pass
+        stopped at a request that is still incomplete or parked: they
+        must not wait for, or be overwritten by, the next one."""
+        self.batch_pass = False
+        self.next_head_end = -1
+        self.batch_base = 0
+        if self.read_off > 0:
+            _compact_read_buf_drop_prefix(self.read_buf, self.read_off)
+            self.read_off = 0
+        if len(self.write_buf) > 0:
+            if self.state == STATE_PARKED:
+                # A later request of the batch parked: the responses
+                # already queued ahead of it go out first.
+                self.park_resume = True
+                return self._transition_to_writing()
+            if self.state == STATE_READING:
+                return self._transition_to_writing()
         return step
 
     def _serve_next[
@@ -898,6 +1191,8 @@ struct ConnHandle(Movable):
             A ``StepResult`` describing the new reactor-interest state.
         """
         if self.state != STATE_READING:
+            if self.state == STATE_PARKED:
+                return self._parked_readable(config)
             return StepResult(
                 want_read=False, want_write=self.state == STATE_WRITING
             )
@@ -912,14 +1207,15 @@ struct ConnHandle(Movable):
         if pending:
             return pending.value()
 
-        # Parse the request. ``skip_header_decode_for_short_requests``
-        # picks the minimal parser that skips HeaderMap construction.
-        var req: Request
+        # Parse the request into the recycled ``self._req`` so keep-alive and
+        # pipelined requests reuse ``HeaderMap`` storage with zero allocs.
         var close_after: Bool
         try:
             if config.skip_header_decode_for_short_requests:
-                req = _parse_http_request_bytes_minimal(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                self._req = _parse_http_request_bytes_minimal(
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     self.headers_end,
                     self.content_length,
                     config.max_body_size,
@@ -927,10 +1223,16 @@ struct ConnHandle(Movable):
                     self.peer,
                     config.expose_error_messages,
                 )
-                close_after = _wants_close(self.read_buf, self.headers_end)
+                close_after = _wants_close(
+                    Span[UInt8, _](self.read_buf)[self.read_off :],
+                    self.headers_end,
+                )
             else:
-                req = _parse_http_request_bytes(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                _parse_http_request_bytes_into(
+                    self._req,
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     config.max_header_size,
                     config.max_body_size,
                     config.max_uri_length,
@@ -938,76 +1240,56 @@ struct ConnHandle(Movable):
                     config.expose_error_messages,
                     config.h1_leniency,
                 )
-                close_after = _compute_close_after(req.headers, req.version)
-            self.head_request = req.method == "HEAD"
+                close_after = _close_after_parsed(self._req)
+            self.head_request = self._req.method == "HEAD"
             if self.is_chunked:
-                # The parsers deliberately do not decode chunked bodies
-                # (they only use TE to resolve the CL/TE ambiguity), so
-                # the framed bytes are decoded here into the body the
-                # handler sees.
-                req.body = List[UInt8]()
+                self._req.body.clear()
                 _ = decode_chunked_body(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     self.headers_end,
-                    req.body,
+                    self._req.body,
                 )
                 decode_chunked_trailers(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     self.headers_end,
-                    req.trailers,
+                    self._req.trailers,
                 )
         except:
             self._queue_error(400, "Bad Request")
             return self._transition_to_writing()
 
-        # h2c upgrade detection (RFC 7540 §3.2). Hot-path-aware: 99.99 %
-        # of inbound requests don't carry ``Upgrade: h2c`` so we
-        # short-circuit on the first cheap header lookup -- a single
-        # ``HeaderMap.get("upgrade")`` returning the empty string skips
-        # the entire upgrade-handling branch.
-        if req.headers.get("upgrade").byte_length() != 0:
-            # WebSocket upgrade (RFC 6455), opt-in via
-            # ``config.ws.handler``. Checked inside the same guard the
-            # h2c path already pays for, so non-upgrade traffic is
-            # unaffected. On success the fd belongs to the
-            # WsConnection, so the reactor is told to drop this
-            # connection -- with `ws_offload` set that happens while
-            # the handler is still running on its own thread.
-            #
-            # Never on a TLS connection: ``_handle_ws_upgrade`` detaches
-            # the raw fd and writes the 101 and every frame in cleartext,
-            # and a TLS connection has no upgrade seam (a ``wss://``
-            # handshake is served as plain HTTP/1.1 inside TLS instead).
+        if (
+            self.batch_base == 0
+            and not self._req._h1_no_upgrade
+            and self._req.headers.get("upgrade").byte_length() != 0
+        ):
             var ws_here = (
                 config.ws.handler or config.ws.reactor
             ) and not self.tls
-            if ws_here and _is_ws_version_mismatch(req):
-                # RFC 6455 sec 4.4: a handshake for a version we do not
-                # speak gets 426 with the version we do, rather than
-                # falling through to the HTTP handler as if it were a
-                # plain GET.
-                var r426 = build_error_response(426, "Upgrade Required")
-                try:
-                    r426.headers.set("Sec-WebSocket-Version", "13")
-                except:
-                    pass
-                # The 426 says ``Connection: close``, so the connection
-                # must close after it (RFC 9112 sec 9.6): without this
-                # a pipelined request behind it would still be served.
-                self.should_close = True
-                return self._finalise_response(r426^, True)
             if ws_here:
                 var upgraded: Int
                 try:
-                    upgraded = self._handle_ws_upgrade(req, config)
+                    var ws_req = Request(method="", url="")
+                    swap(ws_req, self._req)
+                    upgraded = self._handle_ws_upgrade(ws_req, config)
+                    swap(ws_req, self._req)
                 except:
-                    # The handshake or the handler failed after the fd
-                    # may already have been detached; there is nothing
-                    # left to write to, so tear the connection down.
                     self.should_close = True
                     return StepResult(
                         want_read=False, want_write=False, done=True
                     )
+                if upgraded == _WS_VERSION_MISMATCH:
+                    var r426 = build_error_response(426, "Upgrade Required")
+                    try:
+                        r426.headers.set("Sec-WebSocket-Version", "13")
+                    except:
+                        pass
+                    self.should_close = True
+                    return self._finalise_response(r426^, True)
                 if upgraded == _WS_ON_REACTOR:
                     return self._transition_to_writing()
                 if upgraded == _WS_REFUSED:
@@ -1022,30 +1304,21 @@ struct ConnHandle(Movable):
                         done=True,
                         idle_timeout_ms=0,
                     )
-            # RFC 9113 sec 3.1: h2c is never used over TLS. A loop that
-            # cannot migrate the connection would leave it write-armed
-            # forever re-announcing the upgrade (a busy spin), so both
-            # cases serve the request as HTTP/1.1 and ignore Upgrade.
             var settings_payload = Optional[List[UInt8]]()
             if self.h2c_upgrade_allowed and not self.tls:
                 try:
                     settings_payload = self._h2c_upgrade_decode_settings(
-                        req.headers
+                        self._req.headers
                     )
                 except:
                     settings_payload = Optional[List[UInt8]]()
             if settings_payload:
-                self._start_h2c_upgrade(req^, settings_payload.value().copy())
-                if self.body_total > 0 and self.body_total <= len(
-                    self.read_buf
-                ):
-                    _compact_read_buf_drop_prefix(
-                        self.read_buf, self.body_total
-                    )
-                self.headers_end = -1
-                self.content_length = 0
-                self.body_total = -1
-                self.is_chunked = False
+                var upg_req = Request(method="", url="")
+                swap(upg_req, self._req)
+                self._start_h2c_upgrade(
+                    upg_req^, settings_payload.value().copy()
+                )
+                self._end_request()
                 self.state = STATE_WRITING
                 return StepResult(
                     want_read=False,
@@ -1054,22 +1327,24 @@ struct ConnHandle(Movable):
                 )
 
         var final_close = self._apply_keepalive_policy(config, close_after)
-        var expose_errors = req.expose_errors
-        var request_id = req.headers.get("x-request-id")
+        var expose_errors = self._req.expose_errors
         var resp: Response
         try:
-            resp = handler.serve(req).lower()
+            resp = handler.serve(self._req).lower()
         except e:
-            log_handler_error(request_id, String(e))
+            log_handler_error(self._req.headers.get("x-request-id"), String(e))
             var mapped = map_handler_error(String(e), expose_errors)
             self._queue_error(mapped.status, mapped.reason)
             return self._transition_to_writing()
-        if resp.offload_fn != 0 and not self.tls:
-            return self._offload(resp.offload_fn, resp.offload_arg)
-        if resp.offload_fn != 0:  # (omxcode patch: no hand-off here; the hook takes back its slot, fd -1)
-            var f = resp.offload_fn
-            Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](-1, resp.offload_arg)
-            resp.offload_fn = 0
+        if resp.is_deferred():
+            return self._park(
+                resp^,
+                final_close,
+                expose_errors,
+                self._req.headers.get("x-request-id"),
+            )
+        if self._offload(resp):
+            return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
         return self._finalise_response(resp^, final_close)
 
     def on_readable_from_buf[
@@ -1080,104 +1355,217 @@ struct ConnHandle(Movable):
         ref handler: H,
         config: ServerConfig,
     ) raises -> StepResult:
-        """``on_readable[H]`` variant for the io_uring recv-multishot
-        path: takes pre-recv'd bytes from a kernel-delivered buffer
-        instead of looping on ``_recv()`` itself.
-
-        The ``IORING_OP_RECV`` CQE with ``res == 0`` (peer closed)
-        is handled by the caller, not here -- this method only
-        runs when there are real bytes to feed.
-
-        Args:
-            bytes: New bytes to feed into the read pipeline. May be
-                empty (legitimate when the kernel re-issues a
-                multishot completion immediately after re-arm; we
-                skip the parse step in that case).
-            handler: Request -> Response callback.
-            config: Server configuration.
-
-        Returns:
-            A ``StepResult`` describing the new reactor-interest
-            state.
+        """``on_readable[H]`` variant for the io_uring recv-multishot path:
+        takes pre-recv'd bytes from a kernel-delivered buffer instead of
+        calling ``recv()``, then runs the same 64-request coalesced pipeline
+        batch, recycled ``self._req`` parse, and WS/h2c upgrade handling.
         """
         if self.state != STATE_READING:
             return StepResult(
                 want_read=False, want_write=self.state == STATE_WRITING
             )
 
-        var appended = self._append_pre_recv_bytes(bytes, config)
-        if appended:
-            return appended.value()
-        var pending = self._check_request_complete(
-            config, body_timeout_ms=config.read_body_timeout_ms
-        )
-        if pending:
-            return pending.value()
-
-        var req: Request
-        var close_after: Bool
-        try:
-            if config.skip_header_decode_for_short_requests:
-                req = _parse_http_request_bytes_minimal(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
-                    self.headers_end,
-                    self.content_length,
-                    config.max_body_size,
-                    config.max_uri_length,
-                    self.peer,
-                    config.expose_error_messages,
-                )
-                close_after = _wants_close(self.read_buf, self.headers_end)
-            else:
-                req = _parse_http_request_bytes(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+        # Zero-copy single-pass fast path: when ``read_buf`` has no leftover
+        # bytes and strict RFC 9112 parsing is active, parse and dispatch
+        # complete single and pipelined requests directly from the kernel
+        # ``bytes`` span without copying into ``read_buf``.
+        if (
+            len(self.read_buf) == 0
+            and len(bytes) > 0
+            and len(bytes) - config.max_header_size <= config.max_body_size
+            and self.headers_end < 0
+            and not config.skip_header_decode_for_short_requests
+            and not config.h1_leniency.any_enabled()
+        ):
+            self.batch_pass = True
+            self.date_read_in_pass = False
+            self._req.peer = self.peer
+            var pos = 0
+            var total = len(bytes)
+            var served = 0
+            var last_step = StepResult(want_read=True, want_write=False)
+            while served < PIPELINE_BATCH_REQUESTS and pos < total:
+                var parsed = _parse_h1_fast_from_span(
+                    self._req,
+                    bytes,
+                    pos,
                     config.max_header_size,
                     config.max_body_size,
                     config.max_uri_length,
                     self.peer,
                     config.expose_error_messages,
-                    config.h1_leniency,
                 )
-                close_after = _compute_close_after(req.headers, req.version)
-            self.head_request = req.method == "HEAD"
-            if self.is_chunked:
-                # The parsers deliberately do not decode chunked bodies
-                # (they only use TE to resolve the CL/TE ambiguity), so
-                # the framed bytes are decoded here into the body the
-                # handler sees.
-                req.body = List[UInt8]()
-                _ = decode_chunked_body(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
-                    self.headers_end,
-                    req.body,
+                if parsed.status != _FP_OK:
+                    break
+                pos += parsed.consumed
+                self.head_request = parsed.is_head
+                self.request_started_ms = 0
+                var final_close = self._apply_keepalive_policy(
+                    config, parsed.close_after
                 )
-                decode_chunked_trailers(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
-                    self.headers_end,
-                    req.trailers,
+                var expose_errors = self._req.expose_errors
+                self.batch_base = len(self.write_buf)
+                var resp: Response
+                try:
+                    resp = handler.serve(self._req).lower()
+                except e:
+                    log_handler_error(
+                        self._req.headers.get("x-request-id"), String(e)
+                    )
+                    var mapped = map_handler_error(String(e), expose_errors)
+                    self._queue_error(mapped.status, mapped.reason)
+                    last_step = self._transition_to_writing()
+                    served += 1
+                    break
+                if self._offload(resp):
+                    self.batch_pass = False
+                    self.batch_base = 0
+                    return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
+                if resp.is_deferred():
+                    last_step = self._park(
+                        resp^,
+                        final_close,
+                        expose_errors,
+                        self._req.headers.get("x-request-id"),
+                    )
+                    if pos < total:
+                        var rem = total - pos
+                        self.read_buf.resize(unsafe_uninit_length=rem)
+                        unsafe_memcpy(
+                            dest=self.read_buf.unsafe_ptr(),
+                            src=bytes.unsafe_ptr().unsafe_offset(pos),
+                            count=rem,
+                        )
+                    self.batch_pass = False
+                    self.batch_base = 0
+                    if len(self.write_buf) > 0 and self.state == STATE_PARKED:
+                        self.park_resume = True
+                        return self._transition_to_writing()
+                    return last_step
+                var bodyless = (
+                    self.head_request
+                    or resp.status < 200
+                    or resp.status == 204
+                    or resp.status == 304
                 )
-        except:
-            self._queue_error(400, "Bad Request")
-            return self._transition_to_writing()
+                if resp.body_stream and not bodyless:
+                    self.body_src = resp.body_stream.take()
+                    self._serialize_response_chunked(resp, not final_close)
+                elif (
+                    self.tls
+                    and self.tls.value().is_mem_bio
+                    and self.batch_base == 0
+                    and not bodyless
+                    and len(resp.body) == 0
+                    and resp._inline_len == 0
+                    and resp._shared_body.length > 0
+                ):
+                    self._refresh_date()
+                    if resp.status == 200 and (
+                        resp.reason.byte_length() == 0
+                        or (
+                            resp.reason.byte_length() == 2
+                            and resp.reason.unsafe_ptr()[unsafe_offset=0] == 79
+                            and resp.reason.unsafe_ptr()[unsafe_offset=1] == 75
+                        )
+                    ):
+                        _serialize_200_headers_only_into(
+                            self.write_buf,
+                            self._date_cache,
+                            resp,
+                            not final_close,
+                            resp._shared_body.length,
+                        )
+                    else:
+                        serialize_response_into(
+                            self.write_buf,
+                            self._date_cache,
+                            resp,
+                            not final_close,
+                            True,
+                            True,
+                            0,
+                        )
+                    self.tls_shared_body.clear()
+                    swap(self.tls_shared_body, resp._shared_body)
+                    self.write_pos = 0
+                else:
+                    self._refresh_date()
+                    if (
+                        resp.status == 200
+                        and not self.head_request
+                        and not resp.body_stream
+                        and resp.headers.len() <= 2
+                        and (
+                            resp.reason.byte_length() == 0
+                            or (
+                                resp.reason.byte_length() == 2
+                                and resp.reason.unsafe_ptr()[unsafe_offset=0]
+                                == 79
+                                and resp.reason.unsafe_ptr()[unsafe_offset=1]
+                                == 75
+                            )
+                        )
+                    ):
+                        _serialize_200_fast_into(
+                            self.write_buf,
+                            self._date_cache,
+                            resp,
+                            not final_close,
+                            self.batch_base,
+                        )
+                    else:
+                        serialize_response_into(
+                            self.write_buf,
+                            self._date_cache,
+                            resp,
+                            not final_close,
+                            self.head_request,
+                            not resp.body_stream,
+                            self.batch_base,
+                        )
+                    self.write_pos = 0
+                last_step = self._transition_to_writing()
+                served += 1
+                if (
+                    self.should_close
+                    or self.body_src
+                    or self.tls_shared_body.length > 0
+                    or len(self.write_buf) > PIPELINE_BATCH_BYTES
+                ):
+                    break
+                if pos < total:
+                    self.state = STATE_READING
+            if served > 0:
+                self.batch_pass = False
+                self.next_head_end = -1
+                self.batch_base = 0
+                if pos < total and not self.should_close:
+                    var rem = total - pos
+                    self.read_buf.resize(unsafe_uninit_length=rem)
+                    unsafe_memcpy(
+                        dest=self.read_buf.unsafe_ptr(),
+                        src=bytes.unsafe_ptr().unsafe_offset(pos),
+                        count=rem,
+                    )
+                if len(self.write_buf) > 0:
+                    return self._transition_to_writing()
+                return last_step
+            self.batch_pass = False
+            self.batch_base = 0
 
-        var final_close = self._apply_keepalive_policy(config, close_after)
-        var expose_errors = req.expose_errors
-        var request_id = req.headers.get("x-request-id")
-        var resp: Response
-        try:
-            resp = handler.serve(req).lower()
-        except e:
-            log_handler_error(request_id, String(e))
-            var mapped = map_handler_error(String(e), expose_errors)
-            self._queue_error(mapped.status, mapped.reason)
-            return self._transition_to_writing()
-        if resp.offload_fn != 0 and not self.tls:
-            return self._offload(resp.offload_fn, resp.offload_arg)
-        if resp.offload_fn != 0:  # (omxcode patch: no hand-off here; the hook takes back its slot, fd -1)
-            var f = resp.offload_fn
-            Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](-1, resp.offload_arg)
-            resp.offload_fn = 0
-        return self._finalise_response(resp^, final_close)
+        var appended = self._append_pre_recv_bytes(bytes, config)
+        if appended:
+            return appended.value()
+
+        self.batch_pass = True
+        self.date_read_in_pass = False
+        var step = self._serve_next(handler, config, False)
+        var served = 1
+        while served < PIPELINE_BATCH_REQUESTS and self._batch_continues():
+            step = self._serve_next(handler, config, False)
+            served += 1
+        return self._end_pass(step)
 
     def on_readable_cancel[
         CH: CancelHandler
@@ -1220,7 +1608,9 @@ struct ConnHandle(Movable):
         var req: Request
         try:
             req = _parse_http_request_bytes(
-                Span[UInt8, _](self.read_buf)[: self.body_total],
+                Span[UInt8, _](self.read_buf)[
+                    self.read_off : self.read_off + self.body_total
+                ],
                 config.max_header_size,
                 config.max_body_size,
                 config.max_uri_length,
@@ -1232,12 +1622,16 @@ struct ConnHandle(Movable):
             if self.is_chunked:
                 req.body = List[UInt8]()
                 _ = decode_chunked_body(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     self.headers_end,
                     req.body,
                 )
                 decode_chunked_trailers(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     self.headers_end,
                     req.trailers,
                 )
@@ -1245,10 +1639,9 @@ struct ConnHandle(Movable):
             self._queue_error(400, "Bad Request")
             return self._transition_to_writing()
 
-        var close_after = _compute_close_after(req.headers, req.version)
+        var close_after = _close_after_parsed(req)
         var final_close = self._apply_keepalive_policy(config, close_after)
         var expose_errors = req.expose_errors
-        var request_id = req.headers.get("x-request-id")
         var resp: Response
         try:
             # Hand the handler a cancel handle bound to this
@@ -1256,10 +1649,12 @@ struct ConnHandle(Movable):
             # call (it's owned by ``self``).
             resp = handler.serve(req, self.cancel_cell.handle())
         except e:
-            log_handler_error(request_id, String(e))
+            log_handler_error(req.headers.get("x-request-id"), String(e))
             var mapped = map_handler_error(String(e), expose_errors)
             self._queue_error(mapped.status, mapped.reason)
             return self._transition_to_writing()
+        if self._offload(resp):
+            return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
         return self._finalise_response(resp^, final_close)
 
     def on_readable_view[
@@ -1302,15 +1697,21 @@ struct ConnHandle(Movable):
             if self.is_chunked:
                 var decoded = List[UInt8]()
                 _ = decode_chunked_body(
-                    Span[UInt8, _](self.read_buf)[: self.body_total],
+                    Span[UInt8, _](self.read_buf)[
+                        self.read_off : self.read_off + self.body_total
+                    ],
                     self.headers_end,
                     decoded,
                 )
                 for i in range(len(decoded)):
-                    self.read_buf[self.headers_end + i] = decoded[i]
+                    self.read_buf[
+                        self.read_off + self.headers_end + i
+                    ] = decoded[i]
                 body_override = len(decoded)
             var view = parse_request_view(
-                Span[UInt8, _](self.read_buf)[: self.body_total],
+                Span[UInt8, _](self.read_buf)[
+                    self.read_off : self.read_off + self.body_total
+                ],
                 config.max_header_size,
                 config.max_body_size,
                 config.max_uri_length,
@@ -1331,17 +1732,18 @@ struct ConnHandle(Movable):
             elif is_http10 and conn_hdr != "keep-alive":
                 close_after = True
 
-            var _final_close = self._apply_keepalive_policy(config, close_after)
-
             try:
                 resp = handler.serve_view(view, self.cancel_cell.handle())
             except e:
-                log_handler_error(String(hv.get("x-request-id")), String(e))
+                var req_id = String(hv.get("x-request-id"))
+                _ = self._apply_keepalive_policy(config, close_after)
+                log_handler_error(req_id, String(e))
                 var mapped = map_handler_error(
                     String(e), config.expose_error_messages
                 )
                 self._queue_error(mapped.status, mapped.reason)
                 return self._transition_to_writing()
+            var _final_close = self._apply_keepalive_policy(config, close_after)
         except:
             self._queue_error(400, "Bad Request")
             return self._transition_to_writing()
@@ -1362,13 +1764,15 @@ struct ConnHandle(Movable):
         requests already buffered are answered in the same flush, as on
         the handler path.
         """
+        debug_assert(self.read_off == 0, "read_off is set outside a pass")
+        self.batch_pass = True
+        self.date_read_in_pass = False
         var step = self._serve_static_next(resp, config, True)
         var served = 1
         while served < PIPELINE_BATCH_REQUESTS and self._batch_continues():
             step = self._serve_static_next(resp, config, False)
             served += 1
-        self._merge_batch()
-        return step
+        return self._end_pass(step)
 
     def _serve_static_next(
         mut self, resp: StaticResponse, config: ServerConfig, drain: Bool
@@ -1389,18 +1793,13 @@ struct ConnHandle(Movable):
         # Inspect Connection header + HTTP/1.0 semantics on the raw
         # header bytes without building a Request object. Cheap scan
         # over the header region only.
-        var close_after = _wants_close(self.read_buf, self.headers_end)
-        var final_close = self._apply_keepalive_policy(config, close_after)
+        var req = Span[UInt8, _](self.read_buf)[self.read_off :]
+        var close_after = _wants_close(req, self.headers_end)
         # A response to HEAD carries no content (RFC 9110 §9.3.2), so
         # queue only the head of the pre-encoded bytes (APP-04).
-        var is_head = _starts_with_head(self.read_buf)
-
-        if self.body_total > 0 and self.body_total <= len(self.read_buf):
-            _compact_read_buf_drop_prefix(self.read_buf, self.body_total)
-        self.headers_end = -1
-        self.content_length = 0
-        self.body_total = -1
-        self.is_chunked = False
+        var is_head = _starts_with_head(req)
+        var final_close = self._apply_keepalive_policy(config, close_after)
+        self._end_request()
 
         self._serialize_static(resp, not final_close, is_head)
         return self._transition_to_writing()
@@ -1457,50 +1856,42 @@ struct ConnHandle(Movable):
         return Optional[StepResult]()
 
     def _batch_continues(mut self) -> Bool:
-        """Whether the response just queued may wait for the next buffered
-        request's, and if so set it aside in ``batch_out``.
+        """Whether the pass goes on to the next buffered request, whose
+        response is then written behind the ones already in ``write_buf``.
 
         Only a plain buffered response qualifies: not one that closes the
         connection, streams, or is still to finish an interim write, and
-        the next request must be whole and carry no ``Upgrade`` (a
-        WebSocket handshake writes on the socket itself, ahead of anything
-        still queued here).
+        the next request's head must be buffered and carry no ``Upgrade``
+        (a WebSocket handshake writes on the socket itself, ahead of
+        anything still queued here).
         """
         if (
             self.state != STATE_WRITING
             or self.write_pos != 0
             or self.should_close
             or self.body_src
+            or self.tls_shared_body.length > 0
             or self._h2c_upgrade_pending
             or self._ws_upgrade_pending
             or len(self.continue_pending) > 0
-            or len(self.batch_out) + len(self.write_buf) > PIPELINE_BATCH_BYTES
+            or len(self.write_buf) > PIPELINE_BATCH_BYTES
         ):
             return False
-        self.state = STATE_READING
-        if not self.has_buffered_request():
-            self.state = STATE_WRITING
+        if self.read_off >= len(self.read_buf):
             return False
-        var end = self.headers_end
+        var end = _find_crlfcrlf(self.read_buf, self.read_off)
         if end < 0:
-            end = _find_crlfcrlf(self.read_buf, 0)
-        if _has_header_line(self.read_buf, end, "upgrade:"):
-            self.state = STATE_WRITING
             return False
-        self.batch_out.extend(Span[UInt8, _](self.write_buf))
-        self.write_buf.clear()
+        end -= self.read_off
+        if _has_header_line(
+            Span[UInt8, _](self.read_buf)[self.read_off :], end, "upgrade:"
+        ):
+            return False
+        # The head end is handed to the request's own completeness check.
+        self.next_head_end = end
+        self.batch_base = len(self.write_buf)
+        self.state = STATE_READING
         return True
-
-    def _merge_batch(mut self):
-        """Put the batch's earlier responses ahead of the last one."""
-        if len(self.batch_out) == 0:
-            return
-        self.batch_out.extend(
-            Span[UInt8, _](self.write_buf)[self.write_pos : len(self.write_buf)]
-        )
-        swap(self.write_buf, self.batch_out)
-        self.write_pos = 0
-        self.batch_out.clear()
 
     def take_ws_upgrade(mut self, mut prebuf: List[UInt8], mut origin: String):
         """Hand the bytes past the handshake and its ``Origin`` to the
@@ -1521,13 +1912,14 @@ struct ConnHandle(Movable):
         the idle timer. A partial request is never "buffered", so this
         cannot make a loop spin while it waits for bytes.
         """
-        if self.state != STATE_READING or len(self.read_buf) == 0:
+        var unread = len(self.read_buf) - self.read_off
+        if self.state != STATE_READING or unread <= 0:
             return False
         if self.headers_end < 0:
-            return _find_crlfcrlf(self.read_buf, 0) >= 0
+            return _find_crlfcrlf(self.read_buf, self.read_off) >= 0
         if self.body_total < 0:
             return False
-        return len(self.read_buf) >= self.body_total
+        return unread >= self.body_total
 
     def on_writable(mut self, config: ServerConfig) raises -> StepResult:
         """Drive the state machine on a writable event.
@@ -1619,6 +2011,18 @@ struct ConnHandle(Movable):
                     want_write=True,
                     idle_timeout_ms=config.write_timeout_ms,
                 )
+
+        if self.park_resume:
+            # What preceded a parked request has flushed.
+            self.park_resume = False
+            if self.park_done:
+                return self._finalise_response(
+                    self.park_done.take(), self.should_close
+                )
+            self.state = STATE_PARKED
+            return StepResult(
+                want_read=True, want_write=False, idle_timeout_ms=0
+            )
 
         if self._ws_upgrade_pending:
             return StepResult(idle_timeout_ms=0, ws_upgrade=True)
@@ -1767,12 +2171,14 @@ struct ConnHandle(Movable):
     ) raises -> Int:
         """Perform an RFC 6455 upgrade on this connection, if it is one.
 
-        Returns ``False`` -- cheaply and with no side effects -- when
-        the request is not a WebSocket handshake, so the caller falls
-        through to the ordinary unary handler path.
+        Returns ``_WS_NOT_HANDSHAKE`` -- cheaply and with no side effects
+        -- when the request is not a WebSocket handshake, so the caller
+        falls through to the ordinary unary handler path, and
+        ``_WS_VERSION_MISMATCH`` when it is a handshake for a version
+        other than 13 (the caller answers 426).
 
-        Returns ``True`` once the handshake has been answered. By then
-        this method has:
+        Otherwise the handshake has been answered, by which point this
+        method has:
 
         1. Computed ``Sec-WebSocket-Accept`` and written ``101
            Switching Protocols`` straight to the socket.
@@ -1800,53 +2206,38 @@ struct ConnHandle(Movable):
         from flare.ws.server import (
             WsConnection,
             _compute_accept_srv,
+            _scan_ws_handshake,
             _send_upgrade_response,
             _spawn_ws_offload,
-            _upgrade_response,
-            _ws_handshake_problem,
+            _write_upgrade_response_into,
             ws_offload_try_acquire,
         )
         from flare.net.socket import RawSocket
         from flare.net._libc import AF_INET, SOCK_STREAM
 
-        # RFC 6455 4.2.1 qualification: the same rule the standalone
-        # ``WsServer`` applies (``_ws_handshake_problem``), so the two
-        # cannot disagree on what a handshake is. A request that fails it
-        # is served as ordinary HTTP.
-        if (
-            _ws_handshake_problem(
-                req.method,
-                req.version,
-                req.headers.get_all("upgrade"),
-                req.headers.get_all("connection"),
-                req.headers.get_all("sec-websocket-key"),
-                req.headers.get_all("sec-websocket-version"),
-            ).byte_length()
-            != 0
-        ):
+        # RFC 6455 4.2.1 qualification in one pass over the fields: the
+        # same rule the standalone ``WsServer`` applies, so the two
+        # cannot disagree on what a handshake is. A version problem is
+        # answered 426; any other failure serves the request as ordinary
+        # HTTP.
+        var hs = _scan_ws_handshake(req.method, req.version, req.headers)
+        if hs.version_mismatch:
+            return _WS_VERSION_MISMATCH
+        if hs.problem.byte_length() != 0:
             return _WS_NOT_HANDSHAKE
         if config.ws.reactor and self.h2c_upgrade_allowed:
             self._ws_prebuf = List[UInt8]()
-            if self.body_total >= 0 and self.body_total < len(self.read_buf):
+            var rest = self.read_off + self.body_total
+            if self.body_total >= 0 and rest < len(self.read_buf):
                 self._ws_prebuf.extend(
-                    Span[UInt8, _](self.read_buf)[
-                        self.body_total : len(self.read_buf)
-                    ]
+                    Span[UInt8, _](self.read_buf)[rest : len(self.read_buf)]
                 )
             self.read_buf.clear()
-            var reactor_origins = req.headers.get_all("origin")
-            self._ws_origin = String("")
-            if len(reactor_origins) > 0:
-                self._ws_origin = reactor_origins[
-                    len(reactor_origins) - 1
-                ].copy()
+            self.read_off = 0
             self.write_buf.clear()
-            self.write_buf.extend(
-                _upgrade_response(
-                    _compute_accept_srv(req.headers.get("sec-websocket-key"))
-                ).as_bytes()
-            )
+            _write_upgrade_response_into(self.write_buf, hs.key)
             self.write_pos = 0
+            swap(self._ws_origin, hs.origin)
             self._ws_upgrade_pending = True
             return _WS_ON_REACTOR
         if not config.ws.handler:
@@ -1855,9 +2246,8 @@ struct ConnHandle(Movable):
             config.ws.max_offloaded
         ):
             return _WS_REFUSED
-        var ws_key = req.headers.get("sec-websocket-key")
 
-        var accept = _compute_accept_srv(ws_key)
+        var accept = _compute_accept_srv(hs.key)
 
         # A client is allowed to send its first frame in the same
         # segment as the handshake. Those bytes are already sitting in
@@ -1865,8 +2255,9 @@ struct ConnHandle(Movable):
         # stop reading this fd, so they have to travel with the
         # connection or they are lost.
         var prebuf = List[UInt8]()
-        if self.body_total >= 0 and self.body_total < len(self.read_buf):
-            for i in range(self.body_total, len(self.read_buf)):
+        var rest = self.read_off + self.body_total
+        if self.body_total >= 0 and rest < len(self.read_buf):
+            for i in range(rest, len(self.read_buf)):
                 prebuf.append(self.read_buf[i])
 
         # Hand over the fd. Zeroing it here is what stops this handle's
@@ -1881,12 +2272,9 @@ struct ConnHandle(Movable):
 
         _send_upgrade_response(stream, accept)
         # Same rule as WsServer's handshake reader: a repeated Origin
-        # keeps the last value. This path used to pass nothing, so an
-        # allow-list check in the handler saw "" for every client.
-        var origins = req.headers.get_all("origin")
+        # keeps the last value.
         var origin = String("")
-        if len(origins) > 0:
-            origin = origins[len(origins) - 1].copy()
+        swap(origin, hs.origin)
         var conn = WsConnection(stream^, peer, prebuf^, origin^)
         if config.ws.offload:
             # Off-reactor: the connection gets its own detached thread so
@@ -1899,19 +2287,27 @@ struct ConnHandle(Movable):
         config.ws.handler.value()(conn)
         return _WS_UPGRADED
 
-    def _offload(mut self, fn_addr: Int, arg: Int) -> StepResult:
-        """(omxcode patch, flare-0.13-offload) Hand the socket to the
+    def _offload(mut self, mut resp: Response) -> Bool:
+        """(omxcode patch, flare-0.14-offload) Hand the socket to the
         response's offload function: the fd is detached from this handle
         (its destructor won't close it) and the reactor drops the
         connection, as after a WebSocket offload. The function owns the
         fd from here: it answers and closes it, typically on a thread of
-        its own, so this worker keeps serving every other connection."""
+        its own, so this worker keeps serving every other connection.
+        False: an ordinary response, or no hand-off here (TLS, or answers
+        to earlier pipelined requests still to be written), and the
+        response goes out as it is."""
+        if resp.offload_fn == 0:
+            return False
+        if self.tls or len(self.write_buf) > 0:
+            resp.refuse_offload()
+            return False
         var fd = Int(self._stream._socket.fd)
         self._stream._socket.fd = c_int(-1)
-        var f = fn_addr
-        var call = Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[]
-        call(fd, arg)
-        return StepResult(want_read=False, want_write=False, done=True, idle_timeout_ms=0)
+        var f = resp.offload_fn
+        resp.offload_fn = 0
+        Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](fd, resp.offload_arg)
+        return True
 
     def _note_head_from_buf(mut self):
         """While the request head has not been fully scanned
@@ -1921,7 +2317,9 @@ struct ConnHandle(Movable):
         is scanned the flag is left alone: after dispatch ``read_buf`` may
         already start with the next pipelined request."""
         if self.headers_end < 0:
-            self.head_request = _starts_with_head(self.read_buf)
+            self.head_request = _starts_with_head(
+                Span[UInt8, _](self.read_buf)[self.read_off :]
+            )
 
     def _queue_error(mut self, status: Int, reason: String) -> None:
         """Build a minimal error response into ``write_buf`` and mark close.
@@ -1940,18 +2338,40 @@ struct ConnHandle(Movable):
     ) -> None:
         """Queue a pre-encoded static response into ``write_buf``."""
         serialize_static_into(
-            self.write_buf, self.write_pos, resp, keep_alive, head_request
+            self.write_buf,
+            self.write_pos,
+            resp,
+            keep_alive,
+            head_request,
+            self.batch_base,
         )
         self.write_pos = 0
 
+    @always_inline
+    def _refresh_date(mut self):
+        """Bring ``_date_cache`` to the current second before a response
+        is serialised. Within a pipelined pass only the first response
+        reads the clock, after its handler returned; the rest reuse it.
+        """
+        # shortcut: a response queued behind a slow handler later in the
+        # same pass carries the pass's first Date, which can be more than
+        # 1 s old; stamp each Date at flush time if a per-response bound is
+        # ever required.
+        if self.batch_pass and self.date_read_in_pass:
+            return
+        self._date_cache.refresh()
+        self.date_read_in_pass = True
+
     def _serialize_response(mut self, resp: Response, keep_alive: Bool) -> None:
         """Serialise ``resp`` into ``write_buf`` ready to be sent."""
+        self._refresh_date()
         serialize_response_into(
             self.write_buf,
             self._date_cache,
             resp,
             keep_alive,
             self.head_request,
+            base=self.batch_base,
         )
         self.write_pos = 0
 
@@ -1959,8 +2379,9 @@ struct ConnHandle(Movable):
         mut self, resp: Response, keep_alive: Bool
     ) -> None:
         """Serialise ``resp``'s chunked headers (K1 streaming path)."""
+        self._refresh_date()
         serialize_response_headers_chunked_into(
-            self.write_buf, self._date_cache, resp, keep_alive
+            self.write_buf, self._date_cache, resp, keep_alive, self.batch_base
         )
         self.write_pos = 0
 

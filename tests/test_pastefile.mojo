@@ -18,7 +18,7 @@ def _touch(path: String) raises:
 def _symlink(target: String, link: String) -> Int:
     var t = target
     var l = link
-    var rc = Int(_c[c_int]("symlink", Int(t.as_c_string_span().unsafe_ptr()), Int(l.as_c_string_span().unsafe_ptr())))
+    var rc = Int(_c[c_int]("symlink", Int(t.as_c_string_span().ptr()), Int(l.as_c_string_span().ptr())))
     _ = t.byte_length()
     _ = l.byte_length()
     return rc

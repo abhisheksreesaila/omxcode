@@ -42,7 +42,7 @@ struct StandIn(Service):
 
     def answer(mut self, mut req: Req) -> Reply:
         if req.matches("POST", "/oauth/token"):
-            if req.header("authorization") != basic_header("cid", "csecret") or req.body.find("grant_type=client_credentials") < 0:
+            if req.header("authorization") != basic_header("cid", "csecret") or req.body.find("grant_type=client_credentials").or_else(-1) < 0:
                 return Reply.json('{"error": "invalid_client"}', 401)
             self.token_calls += 1
             self.revoked = False
@@ -77,7 +77,7 @@ struct StandIn(Service):
                 return Reply.json('{"errors": [{"message": "unauthenticated"}]}', 401)
             try:
                 var j = Json.parse(req.body)
-                if j.text(j.get(0, "query")).find("broken") >= 0:
+                if j.text(j.get(0, "query")).find("broken").or_else(-1) >= 0:
                     return Reply.json('{"data": null, "errors": [{"message": "Cannot query field broken"}]}')
                 var v = j.get(0, "variables")
                 var after = j.text(j.get(v, "after"))
@@ -131,7 +131,7 @@ def main() raises:
     ok(again.ok() and c.token_fetches == 3 and again.attempts == 1, "a 401 fetched one new token and tried once more: " + String(c.token_fetches))
     var bad = ApiClient(base, Auth.client_credentials(base + "/oauth/token", "cid", "nope"))
     var refused = bad.graphql(q, "{}")
-    ok(not refused.ok() and refused.error.find("401") >= 0 and bad.token_fetches == 1, "a refused client stops: " + refused.error)
+    ok(not refused.ok() and refused.error.find("401").or_else(-1) >= 0 and bad.token_fetches == 1, "a refused client stops: " + refused.error)
     print("refresh: ok before expiry, and once on a 401")
 
     var t0 = now_ns()
@@ -151,7 +151,7 @@ def main() raises:
     print("backoff: ok 3 attempts in " + String(waited) + " ms")
 
     var g = c.graphql("query { broken }")
-    ok(not g.ok() and g.error.find("Cannot query field broken") >= 0, "a GraphQL error: " + g.error)
+    ok(not g.ok() and g.error.find("Cannot query field broken").or_else(-1) >= 0, "a GraphQL error: " + g.error)
     print("graphql_error: ok")
 
     t0 = now_ns()

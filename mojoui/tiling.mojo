@@ -426,7 +426,8 @@ struct Tiling(Copyable, Movable, Sized):
         var r = max(1, min(999999, Int(node.ratio * 1000000.0 + 0.5)))  # (always 0.000001 … 0.999999: reads back as written)
         var digits = String(r)
         while digits.byte_length() < 6:
-            digits = "0" + digits
+            var digits_new = "0" + digits
+            digits = digits_new^
         return ("v" if node.kind == V else "h") + "0." + digits + "(" + self._text(node.a) + "," + self._text(node.b) + ")"
 
     def to_text(self) -> String:

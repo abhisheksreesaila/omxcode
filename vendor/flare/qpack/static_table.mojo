@@ -1,16 +1,6 @@
-"""QPACK static table (RFC 9204 Appendix A).
+"""QPACK static table (RFC 9204 Appendix A)."""
 
-The table holds 99 entries (indices 0..98) covering the most
-common HTTP/3 header field shapes (``:authority``, ``:method``,
-``:path``, ``:scheme``, ``:status`` plus a curated set of
-request/response headers with their canonical values). The table
-is read-only at compile time; the encoder picks the lowest-index
-match, and the decoder maps a static index back to the
-``(name, value)`` pair via ``static_table_lookup``.
-
-Sans-I/O: pure data + pure functions.
-"""
-
+from std.builtin.globals import global_constant
 from std.collections import List
 
 from flare.http2.hpack import HpackHeader as QpackHeader
@@ -224,38 +214,24 @@ comptime _VALUES: Array[StaticString, 99] = [
 
 
 comptime QPACK_STATIC_TABLE_SIZE: Int = 99
-"""Number of entries in the RFC 9204 Appendix A static table.
-
-Lookups are comptime-unrolled over the literal table, so neither
-side builds the table at run time.
-"""
 
 
 def static_name(index: Int) -> StaticString:
-    """Name at ``index``; the caller has range-checked it. A comptime
-    switch over the table, so no table is built per call."""
-    comptime for i in range(QPACK_STATIC_TABLE_SIZE):
-        if index == i:
-            comptime n = _NAMES[i]
-            return n
-    return ""
+    """Name at ``index``; the caller has range-checked it."""
+    if index < 0 or index >= QPACK_STATIC_TABLE_SIZE:
+        return ""
+    return global_constant[_NAMES]()[index]
 
 
 def static_value(index: Int) -> StaticString:
     """Value at ``index``; the caller has range-checked it."""
-    comptime for i in range(QPACK_STATIC_TABLE_SIZE):
-        if index == i:
-            comptime v = _VALUES[i]
-            return v
-    return ""
+    if index < 0 or index >= QPACK_STATIC_TABLE_SIZE:
+        return ""
+    return global_constant[_VALUES]()[index]
 
 
 def static_table_lookup(index: Int) raises -> QpackHeader:
-    """Return the ``(name, value)`` pair at ``index`` in the
-    RFC 9204 Appendix A static table.
-
-    Raises ``Error`` on out-of-range indices; the QPACK decoder
-    surfaces this as a malformed-field-line failure.
+    """Return the ``(name, value)`` pair at ``index`` in the RFC 9204 Appendix A static table.
     """
     if index < 0 or index >= QPACK_STATIC_TABLE_SIZE:
         raise Error(
@@ -268,37 +244,58 @@ def static_table_lookup(index: Int) raises -> QpackHeader:
     return QpackHeader(String(static_name(index)), String(static_value(index)))
 
 
-def static_table_find(name: String, value: String) -> Int:
-    """Return the lowest static-table index for the
-    ``(name, value)`` pair, or ``-1`` if none matches.
+def _first_index_of_name(i: Int) -> Int:
+    var names = materialize[_NAMES]()
+    for j in range(i):
+        if names[j] == names[i]:
+            return j
+    return i
 
-    Unrolled at compile time against the literal table. Lookup is
-    case-sensitive on both fields -- callers normalise header names
-    to lowercase before consulting the table (HTTP/3 mandates
-    lowercase field names on the wire, RFC 9114 §4.2).
+
+def _longest_name() -> Int:
+    var names = materialize[_NAMES]()
+    var m = 0
+    for i in range(QPACK_STATIC_TABLE_SIZE):
+        m = max(m, names[i].byte_length())
+    return m
+
+
+comptime _LONGEST_NAME = _longest_name()
+
+
+def static_table_match(name: String, value: String) -> Tuple[Int, Int]:
+    """Return ``(full, named)``: the lowest static-table index of the ``(name, value)`` pair and the lowest index whose name is ``name``,
     """
     var nlen = name.byte_length()
+    if nlen == 0:
+        return (-1, -1)  # no static name is empty
+    var n0 = name.unsafe_ptr()[unsafe_offset=0]
     var vlen = value.byte_length()
-    comptime for i in range(QPACK_STATIC_TABLE_SIZE):
-        comptime n = _NAMES[i]
-        comptime v = _VALUES[i]
-        comptime nl = n.byte_length()
-        comptime vl = v.byte_length()
-        if nlen == nl and vlen == vl and name == n and value == v:
-            return i
-    return -1
+    comptime for length in range(1, _LONGEST_NAME + 1):
+        if nlen == length:
+            comptime for i in range(QPACK_STATIC_TABLE_SIZE):
+                comptime n = _NAMES[i]
+                comptime if (
+                    n.byte_length() == length and _first_index_of_name(i) == i
+                ):
+                    if n0 == n.unsafe_ptr()[unsafe_offset=0] and name == n:
+                        comptime for j in range(i, QPACK_STATIC_TABLE_SIZE):
+                            comptime if _first_index_of_name(j) == i:
+                                comptime v = _VALUES[j]
+                                if vlen == v.byte_length() and value == v:
+                                    return (j, i)
+                        return (-1, i)
+            return (-1, -1)
+    return (-1, -1)
+
+
+def static_table_find(name: String, value: String) -> Int:
+    """Return the lowest static-table index for the ``(name, value)`` pair, or ``-1`` if none matches.
+    """
+    return static_table_match(name, value)[0]
 
 
 def static_table_find_name(name: String) -> Int:
-    """Return the lowest static-table index whose name is ``name``,
-    independent of value. Used by the encoder when no full
-    ``(name, value)`` match exists but the name itself is
-    present in the static table (literal-with-name-reference path).
+    """Return the lowest static-table index whose name is ``name``, independent of value, or ``-1``.
     """
-    var nlen = name.byte_length()
-    comptime for i in range(QPACK_STATIC_TABLE_SIZE):
-        comptime n = _NAMES[i]
-        comptime nl = n.byte_length()
-        if nlen == nl and name == n:
-            return i
-    return -1
+    return static_table_match(name, "")[1]

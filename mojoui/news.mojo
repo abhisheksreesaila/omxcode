@@ -108,11 +108,11 @@ def unescape(text: String) -> String:
 
 def _between(text: String, open: String, close: String, from_at: Int) -> Tuple[String, Int]:
     """The text between `open` and `close` at or after from_at, and where it ended (-1 when there is none)."""
-    var a = text.find(open, from_at)
+    var a = text.find(open, from_at).or_else(-1)
     if a < 0:
         return (String(""), -1)
     var start = a + open.byte_length()
-    var z = text.find(close, start)
+    var z = text.find(close, start).or_else(-1)
     if z < 0:
         return (String(""), -1)
     return (String(text[byte = start : z]), z + close.byte_length())
@@ -120,18 +120,18 @@ def _between(text: String, open: String, close: String, from_at: Int) -> Tuple[S
 
 def _tag(block: String, name: String) -> String:
     """The text inside <name …>…</name> of a block (attributes allowed on the opening tag; "" when absent)."""
-    var a = block.find("<" + name)
+    var a = block.find("<" + name).or_else(-1)
     while a >= 0:
         var after = a + name.byte_length() + 1
         if after < block.byte_length() and (block.as_bytes()[after] == 62 or block.as_bytes()[after] == 32):
-            var gt = block.find(">", after)
+            var gt = block.find(">", after).or_else(-1)
             if gt < 0:
                 return String("")
-            var z = block.find("</" + name + ">", gt)
+            var z = block.find("</" + name + ">", gt).or_else(-1)
             if z < 0:
                 return String("")
             return String(block[byte = gt + 1 : z])
-        a = block.find("<" + name, a + 1)
+        a = block.find("<" + name, a + 1).or_else(-1)
     return String("")
 
 

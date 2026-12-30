@@ -822,7 +822,7 @@ struct Main(App):
     def take(mut self, ev: String):
         """One AG-UI event of the run: kept in the conversation, spoken, shown."""
         var kind = self.client.on_json(ev)
-        if ev.find('"TOOL_CALL_START"') >= 0:  # (every tool the model calls, whoever answers it: what a checker reads to see which card it went for)
+        if ev.find('"TOOL_CALL_START"').or_else(-1) >= 0:  # (every tool the model calls, whoever answers it: what a checker reads to see which card it went for)
             try:
                 var call = Json.parse(ev)
                 var name = call.text(call.get(0, "toolCallName"))
@@ -1070,7 +1070,7 @@ struct Main(App):
             if r.byte_length() > 90:
                 var cut = boundary(r, r.byte_length() - 90)  # (a character's first byte: a reply is UTF-8, "Belém")
                 var tail = String(r[byte = cut:])
-                var sp = tail.find(" ")
+                var sp = tail.find(" ").or_else(-1)
                 r = "…" + (String(tail[byte = sp + 1:]) if sp >= 0 else tail)
             return r
         if s == LOOP_THINKING and self.heard != "":

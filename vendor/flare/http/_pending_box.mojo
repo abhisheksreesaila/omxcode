@@ -1,0 +1,38 @@
+"""Type-erased owner of a deferred request's ``Pending``."""
+
+from std.memory import Pointer
+
+comptime _REJECTED: Int = 4
+
+
+struct _PendingHead:
+    """The leading field of every box (``deferred._Boxed[P]``)."""
+
+    var release_fn: def(Int, Int) thin -> None
+
+
+def pending_drop(addr: Int, reason: Int):
+    """Call ``release(reason)`` and free the box. The caller forgets ``addr``: this is the one release.
+    """
+    if addr == 0:
+        return
+    Pointer[_PendingHead, MutUntrackedOrigin](
+        unsafe_from_address=addr
+    )[].release_fn(addr, reason)
+
+
+struct PendingBox(Movable):
+    """One word: the box address, 0 when empty."""
+
+    var addr: Int
+
+    def __init__(out self, addr: Int = 0):
+        self.addr = addr
+
+    def __deinit__(deinit self):
+        pending_drop(self.addr, _REJECTED)
+
+    def take(mut self) -> Int:
+        var a = self.addr
+        self.addr = 0
+        return a

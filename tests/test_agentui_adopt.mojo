@@ -43,5 +43,5 @@ def main() raises:
     call(agent, "c5", HEAT, '{"shown":true}', "some_app_tool")  # (a tool adopt doesn't know: left alone)
     assert_equal(screens.adopt(agent), 1)
     assert_equal(screens.calls[2], "c4")
-    assert_true(screens.uis[2].summary().find("Iso") >= 0)
+    assert_true(screens.uis[2].summary().find("Iso").or_else(-1) >= 0)
     print("agentui adopt: ok")

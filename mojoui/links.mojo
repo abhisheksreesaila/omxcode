@@ -148,7 +148,8 @@ def _num(v: Float64) -> String:
     if frac > 0:
         var f = String(frac)
         while f.byte_length() < 3:
-            f = "0" + f
+            var f_new = "0" + f
+            f = f_new^
         while f.endswith("0"):
             var cut = String(f[byte = 0 : f.byte_length() - 1])
             f = cut
@@ -412,15 +413,15 @@ def parse_link(text: String, by: Int = BY_AGENT) raises -> Link:
     """A link from how it reads: "orders.order_id = clip.mp4.code" (key), "sensor_log.t ~ clip.mp4.t +1.2"
     (time: offset in seconds, optional "×scale"). A card's name may hold dots; the column is after the last one."""
     var t = String(text.strip())
-    if t.find(" = ") >= 0:
+    if t.find(" = ").or_else(-1) >= 0:
         var parts = t.split(" = ")
         var rhs = String(parts[1].strip())
-        var cut = rhs.rfind(" ")
+        var cut = rhs.rfind(" ").or_else(-1)
         if cut > 0 and _is_number(String(rhs[byte = cut + 1 :])):  # ("a.t = b.t +1.2": an offset only means something on a time link;
             var w = String(rhs[byte = cut + 1 :])                  # a card named "Robot runs 2024" is a name, not an offset)
             raise Error('an offset needs "~" (a time link): "' + String(parts[0].strip()) + " ~ " + String(String(rhs[byte=0:cut]).strip()) + " " + w + '"; "=" matches equal values')
         return Link.key(_end(String(parts[0])), _end(String(parts[1])), by)
-    if t.find(" ~ ") >= 0:
+    if t.find(" ~ ").or_else(-1) >= 0:
         var parts = t.split(" ~ ")
         var rest = String(parts[1].strip()).split(" ")
         var offset = 0.0
@@ -455,7 +456,7 @@ def _is_number(w: String) -> Bool:
 
 def _end(text: String) raises -> End:
     var s = String(text.strip())
-    var dot = s.rfind(".")
+    var dot = s.rfind(".").or_else(-1)
     if dot <= 0 or dot == s.byte_length() - 1:
         raise Error('"' + s + '" isn\'t card.column')
     return End(String(s[byte = 0:dot]), String(s[byte = dot + 1 :]))
@@ -554,15 +555,15 @@ struct Links(Movable, Sized):
         var s = String(draft.lstrip())
         var at = -1
         for op in [" = ", " ~ "]:
-            var i = s.find(op)
+            var i = s.find(op).or_else(-1)
             if i >= 0 and (at < 0 or i < at):
                 at = i
         if at >= 0:  # the second end
             var rest = String(String(s[byte = at + 3 :]).lstrip())
-            if rest.find(" ") >= 0:
+            if rest.find(" ").or_else(-1) >= 0:
                 return List[Completion]()
             return self._complete_end(rest, String(s[byte = 0 : at + 3]), False)
-        var sp = s.rfind(" ")
+        var sp = s.rfind(" ").or_else(-1)
         if sp > 0 and self._whole_end(String(s[byte = 0:sp])):  # a whole end, a space: the operators
             var out = List[Completion]()
             var word = String(s[byte = sp + 1 :])

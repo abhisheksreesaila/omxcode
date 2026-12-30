@@ -59,7 +59,8 @@ def main() raises:
         if frames > 1:
             var n = String(f)
             while n.byte_length() < 3:
-                n = "0" + n
+                var n_new = "0" + n
+                n = n_new^
             name = out.replace(".png", "-" + n + ".png")
         var png = encode_png(pic.pixels, w, h)
         with open(name, "w") as file:

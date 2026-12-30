@@ -84,7 +84,7 @@ def undecorated(text: String) -> String:
     var at = 0  # (copied up to here)
     var i = 0
     while True:
-        var f = text.find(key, i)
+        var f = text.find(key, i).or_else(-1)
         if f < 0:
             break
         var q = f + key.byte_length()

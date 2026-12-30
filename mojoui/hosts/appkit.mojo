@@ -2177,7 +2177,7 @@ struct AppKitHost[A: App](Movable):
                 # height: auto; min-height: 0: a sidebar row's name, a link in a table's cell, D-498)
                 var line = Float64(hs.line_height) if hs.line_height > 0 else (size * self.look.type.line if hs.line_height == 0 and self.look.type.line > 0 else words.y)
                 high = Int(line + 0.5) + max(hs.pad_top, 0) + max(hs.pad_bottom, 0)
-                if not hs.one_line and msg(w, "image") == 0 and title.find(" ") >= 0:
+                if not hs.one_line and msg(w, "image") == 0 and title.find(" ").or_else(-1) >= 0:
                     wraps, line_h = True, line
                     var widest = Float64(0)
                     for word in title.split(" "):
@@ -3933,7 +3933,7 @@ struct AppKitHost[A: App](Movable):
                         problems.append("icon '" + name + "' has no SF Symbol")
                 line += flags
             out += line + "\n"
-            if n.name != "" and w != 0 and ("," + watch + ",").find("," + n.name + ",") >= 0:
+            if n.name != "" and w != 0 and ("," + watch + ",").find("," + n.name + ",").or_else(-1) >= 0:
                 # MOJOUI_CONSTRAINTS (tags, comma-separated): what lays this view out vertically, for the report (its
                 # hugging and resistance, then every constraint AppKit says affects its height: a row's views standing
                 # the row's height on the Mac, D-507). Lines start "~" (scripts/parity.py reads only "@ x,y wxh")
@@ -4886,7 +4886,7 @@ struct AppKitHost[A: App](Movable):
             return
         if a.kind == ASK_PRINT:
             var fw = String("/System/Library/Frameworks/PDFKit.framework/PDFKit")
-            _ = cfunc("dlopen", Int(fw.as_c_string_span().unsafe_ptr()), Int32(2 | 8))  # (through dlsym: other modules declare dlopen with their own signature)
+            _ = cfunc("dlopen", Int(fw.as_c_string_span().ptr()), Int32(2 | 8))  # (through dlsym: other modules declare dlopen with their own signature)
             _ = fw.byte_length()
             var url = msg(cls("NSURL"), "fileURLWithPath:", ns_string(a.path))
             var doc = msg(msg(cls("PDFDocument"), "alloc"), "initWithURL:", url)
@@ -5741,7 +5741,7 @@ def place_on_screen(window: Int):
         # (at: its corner as other programs count it, from the main screen's top left)
         print("SCREEN: " + String(i) + " at=" + String(Int(whole.x)) + "," + String(Int(main.height - whole.y - whole.height)) + " size=" + String(Int(whole.width)) + "x" + String(Int(whole.height))
               + " scale=" + String(msg[Float64](s, "backingScaleFactor")) + " refresh=" + String(msg(s, "maximumFramesPerSecond")) + " name=" + name, flush=True)
-        if want != "" and (want == String(i) or name.find(want) >= 0):
+        if want != "" and (want == String(i) or name.find(want).or_else(-1) >= 0):
             var w = msg[CGRect](window, "frame")
             _ = msg(window, "setFrameOrigin:", f.x + max((f.width - w.width) / 2, 0), f.y + max((f.height - w.height) / 2, 0))
             want = ""
@@ -6054,7 +6054,7 @@ def env(name: String) -> String:
 
 
 def split_at(s: String, sep: String) -> Tuple[String, String]:
-    var i = s.find(sep)
+    var i = s.find(sep).or_else(-1)
     if i < 0:
         return (s, String(""))
     return (String(s[byte=:i]), String(s[byte = i + sep.byte_length() :]))
@@ -6615,10 +6615,10 @@ def frame_bench[A: App](host_addr: Int, rest: String):
             diag.append(why)
         if what == "open" or what == "openpress":  # (D-7984) the progressive open's later frames, each timed as one
             host[].finish_gpu2d(0)  # (the open's own frame's GPU time lands in its place first)
-            var guard = Int(now_ns()) + 5_000_000_000
+            var give_up = Int(now_ns()) + 5_000_000_000
             var pressed = False
             var last_done = Int(now_ns())
-            while Int(now_ns()) < guard:
+            while Int(now_ns()) < give_up:
                 node = canvas_node_at(host[], tag)
                 k = host[].canvas_at(node) if node >= 0 else -1
                 if k < 0:
@@ -7336,7 +7336,7 @@ def run_step[A: App](host_addr: Int, step: String):
         var text = kv[1]
         var out = List[Float64](length=8, fill=0)
         var kind = 0 if verb == "imemarked" else (1 if verb == "imefirstrect" else 2)
-        drive(host[].canvases[k].view, kind, Int(text.as_c_string_span().unsafe_ptr()), Int(out.unsafe_ptr()))
+        drive(host[].canvases[k].view, kind, Int(text.as_c_string_span().ptr()), Int(out.unsafe_ptr()))
         if kind == 1:
             print("IME: firstRect=" + String(out[0]) + "," + String(out[1]) + "," + String(out[2]) + "," + String(out[3]) + " markedRange=" + String(Int(out[4])) + ","
                   + String(Int(out[5])) + " selectedRange=" + String(Int(out[6])) + " hasMarkedText=" + String(Int(out[7])), flush=True)

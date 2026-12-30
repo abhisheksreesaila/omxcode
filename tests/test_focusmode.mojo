@@ -50,9 +50,9 @@ def main() raises:
     var bx = Boxes()
     ps.draw(sc, bx, 0, 0, 1440, 900, 1, "", 0, 0)
     check(near(ps.text_w, 680) and near(ps.text_x, 16 + (1440 - 32 - 680) / 2), "the column: 680 wide, centred")
-    var paper = bx.find("page.paper")
+    var paper = bx.find("page.paper").or_else(-1)
     check(paper >= 0 and near(bx.r[paper * 4 + 1], 0), "the paper starts at the window's top (no toolbar)")
-    check(bx.find("page.icon") < 0 and bx.find("page.group:Mode") < 0, "no icon, no toolbar")
+    check(bx.find("page.icon").or_else(-1) < 0 and bx.find("page.group:Mode").or_else(-1) < 0, "no icon, no toolbar")
     ps.focus = False
     var bx2 = Boxes()
     ps.draw(sc, bx2, 0, 0, 1440, 900, 1, "", 0, 0)

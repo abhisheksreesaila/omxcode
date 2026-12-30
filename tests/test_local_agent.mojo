@@ -71,7 +71,7 @@ def main() raises:
     var hub = SheetHub()
     hub.add("orders", sheet^)
     chat.set_hub(hub^)
-    assert_true(chat.agent.input_json().find('\\"rows\\":1000000') >= 0, "the agent hears of the dataset (its rows count) in the run's context")
+    assert_true(chat.agent.input_json().find('\\"rows\\":1000000').or_else(-1) >= 0, "the agent hears of the dataset (its rows count) in the run's context")
     # (a) an agent in this process: > 2,000 events through the chat's handler
     var agent = Dashboard()
     var events = agent.respond("{}")
@@ -86,7 +86,7 @@ def main() raises:
     assert_equal(len(chat.screens.uis), 1)
     var ui_problem = chat.screens.uis[0].problem
     assert_equal(ui_problem, "", "the dataset screen is shown")
-    assert_true(chat.agent.state.dump().find('"progress":199') >= 0, "every state delta applied")
+    assert_true(chat.agent.state.dump().find('"progress":199').or_else(-1) >= 0, "every state delta applied")
     var t2 = perf_counter_ns()
     var v = chat.view()
     var view_ms = Float64(perf_counter_ns() - t2) / 1e6

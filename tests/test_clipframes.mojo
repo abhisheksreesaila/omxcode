@@ -13,15 +13,15 @@ def check(ok: Bool, what: String) raises:
 
 
 def keys_in(text: String, name: String) raises -> List[String]:
-    var at = text.find('"' + name + '"')
+    var at = text.find('"' + name + '"').or_else(-1)
     check(at >= 0, "picks.json has no " + name)
-    var end = text.find("]", at)
+    var end = text.find("]", at).or_else(-1)
     var out = List[String]()
-    var i = text.find('"', at + name.byte_length() + 2)
+    var i = text.find('"', at + name.byte_length() + 2).or_else(-1)
     while i >= 0 and i < end:
-        var j = text.find('"', i + 1)
+        var j = text.find('"', i + 1).or_else(-1)
         out.append(String(text[byte=i + 1:j]))
-        i = text.find('"', j + 1)
+        i = text.find('"', j + 1).or_else(-1)
     return out^
 
 

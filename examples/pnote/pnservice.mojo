@@ -19,7 +19,7 @@ comptime RESOURCE_PAGE = 50  # (resources/list: per page)
 def has_all(text: String, tokens: List[String]) -> Bool:
     var t = text.lower()
     for k in tokens:
-        if t.find(k) < 0:
+        if t.find(k).or_else(-1) < 0:
             return False
     return True
 

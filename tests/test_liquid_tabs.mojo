@@ -15,10 +15,10 @@ def check(dark: Bool) raises:
     assert_equal(t.look.surfaces[k].fill, tab_tint(t.palette))
     assert_true(t.look.surfaces[k].radius_top <= 8, "a rectangle, not a pill")
     assert_equal(len(t.look.surfaces[k].shadows), 0)
-    assert_true(t.gtk_css.find(".mui-tag-sheet-tabs button:not(.flat) { background: " + tint + ";") >= 0, "GTK wears the tint")
-    assert_true(t.gtk_css.find(".mui-tag-sheet-tabs button { border-radius: 999px") < 0, "no GTK pill")
-    assert_true(t.web_css.find("[data-tag=sheet-tabs] button:not(.subtle) { background: " + tint + ";") >= 0, "the web wears the tint")
-    assert_true(t.web_css.find("[data-tag=sheet-tabs] button { border-radius: 999px") < 0, "no web pill")
+    assert_true(t.gtk_css.find(".mui-tag-sheet-tabs button:not(.flat) { background: " + tint + ";").or_else(-1) >= 0, "GTK wears the tint")
+    assert_true(t.gtk_css.find(".mui-tag-sheet-tabs button { border-radius: 999px").or_else(-1) < 0, "no GTK pill")
+    assert_true(t.web_css.find("[data-tag=sheet-tabs] button:not(.subtle) { background: " + tint + ";").or_else(-1) >= 0, "the web wears the tint")
+    assert_true(t.web_css.find("[data-tag=sheet-tabs] button { border-radius: 999px").or_else(-1) < 0, "no web pill")
     print("TABS: " + ("dark" if dark else "light") + " " + tint + " PASS")
 
 

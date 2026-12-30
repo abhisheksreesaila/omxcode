@@ -31,7 +31,7 @@ def _load():
     for name in ["AVFoundation", "CoreMedia", "CoreVideo", "ImageIO", "CoreGraphics"]:
         var path = String(_FRAMEWORKS) + name + ".framework/" + name
         var c = path.as_c_string_span()
-        _ = cfunc("dlopen", Int(c.unsafe_ptr()), Int32(2 | 8))  # (through dlsym: other modules declare dlopen with their own signature)
+        _ = cfunc("dlopen", Int(c.ptr()), Int32(2 | 8))  # (through dlsym: other modules declare dlopen with their own signature)
         _ = path.byte_length()
 
 

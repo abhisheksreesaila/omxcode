@@ -73,7 +73,7 @@ def model_name(asked: String, repo: String) -> String:
     for i in range(len(materialize[CURATED]())):
         if String(materialize[CURATED]()[i]) == asked.lower() or String(materialize[CURATED_REPOS]()[i]).lower() == repo.lower():
             return String(materialize[CURATED]()[i])
-    var cut = repo.rfind("/")
+    var cut = repo.rfind("/").or_else(-1)
     return String(repo[byte = cut + 1 :]).lower()
 
 
@@ -90,7 +90,7 @@ def wanted(repo: HubRepo, shards: List[String]) -> List[Int]:
         for t in materialize[TOKENIZER_FILES]():
             if n == String(t):
                 keep = True
-        if n.endswith(".safetensors") and n.find("/") < 0:
+        if n.endswith(".safetensors") and n.find("/").or_else(-1) < 0:
             keep = len(shards) == 0 or n in shards
         if keep:
             out.append(i)
@@ -111,10 +111,10 @@ def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = Fals
             argv.append(String(part))
     argv += ["list", "--json"]
     var text = output(argv, 180_000, env)
-    var at = text.find('"architectures"')
+    var at = text.find('"architectures"').or_else(-1)
     if at < 0:
         return ""
-    var start = text.find("{", at)
+    var start = text.find("{", at).or_else(-1)
     var depth = 0
     var in_str = False
     var b = text.as_bytes()
@@ -316,7 +316,7 @@ def _work(addr: Int):
             elif why.startswith("unsupported: "):
                 _finish(store, p[].id, "unsupported", String(why[byte = 13 :]), "unsupported")
             else:
-                var kind = "gated" if why.find("needs access") >= 0 else ("not_found" if why.find("no such repo") >= 0 else "error")
+                var kind = "gated" if why.find("needs access").or_else(-1) >= 0 else ("not_found" if why.find("no such repo").or_else(-1) >= 0 else "error")
                 _finish(store, p[].id, "failed", why, kind, "Pull again to resume the files already downloaded." if kind == "error" else "")
     except e:  # (the store wouldn't open, or writing the outcome failed: try once more so the row never stays running)
         try:
@@ -420,7 +420,7 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
     done_files += "]"
     _ = store.db.run("UPDATE pulls SET files = ?, done_bytes = ? WHERE id = ?", [done_files, String(total), String(job.id)])
     _set(store, job.id, "register", "adding " + name + " to your models…", "verify", String(len(pick)) + " files match their sizes")
-    var source = "max-catalog" if cat_text.find('"' + repo.id + '"') >= 0 else "hf-supported"
+    var source = "max-catalog" if cat_text.find('"' + repo.id + '"').or_else(-1) >= 0 else "hf-supported"
     _ = store.db.run("""INSERT INTO models (name, repo_id, revision, source, architecture, weights_path, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET revision = excluded.revision, weights_path = excluded.weights_path, architecture = excluded.architecture""",
                      [name, repo.id, repo.sha, source, arch, folder, kind_of(arch), String(wall_seconds())])

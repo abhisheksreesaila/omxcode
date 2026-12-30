@@ -65,12 +65,12 @@ struct SystemAsk(Copyable, Movable):
 
     def notify_id(self) -> String:
         """A notify or unnotify ask's id."""
-        var bar = self.accept.find("|")
+        var bar = self.accept.find("|").or_else(-1)
         return String(self.accept[byte=0:bar]) if bar >= 0 else self.accept
 
     def notify_delay(self) -> Int:
         """A notify ask's delay in seconds (≥ 0)."""
-        var bar = self.accept.find("|")
+        var bar = self.accept.find("|").or_else(-1)
         if bar < 0:
             return 0
         try:
@@ -159,10 +159,10 @@ def maps_link(url: String, apple: Bool) -> String:
     other link unchanged."""
     if not url.startswith("geo:"):
         return url
-    var q = url.find("?q=")
+    var q = url.find("?q=").or_else(-1)
     var at = String(url[byte=4 : q]) if q >= 0 else String(url[byte=4:])
     var query = String(url[byte = q + 3 :]) if q >= 0 else String("")
-    var paren = query.find("(")
+    var paren = query.find("(").or_else(-1)
     var name = String(query[byte = paren + 1 : query.byte_length() - 1]) if paren >= 0 and query.endswith(")") else String("")
     var by_address = at == "0,0"
     if apple:
@@ -171,7 +171,7 @@ def maps_link(url: String, apple: Bool) -> String:
         return "https://maps.apple.com/?daddr=" + at + ("&q=" + name if name != "" else "")
     if by_address:
         return "https://www.openstreetmap.org/search?query=" + query
-    var comma = at.find(",")
+    var comma = at.find(",").or_else(-1)
     var lat = String(at[byte=0:comma]) if comma >= 0 else at
     var lon = String(at[byte = comma + 1 :]) if comma >= 0 else String("")
     return "https://www.openstreetmap.org/?mlat=" + lat + "&mlon=" + lon + "#map=17/" + lat + "/" + lon
@@ -183,7 +183,8 @@ def _deg(x: Float64) -> String:
     var n = Int(abs(x) * Float64(scale) + 0.5)
     var frac = String(n % scale)
     while frac.byte_length() < 6:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return ("-" if x < 0 and n != 0 else "") + String(n // scale) + "." + frac
 
 

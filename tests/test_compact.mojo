@@ -61,14 +61,14 @@ def spoken(events: List[String]) raises -> String:
     """The words of the reply: the TEXT_MESSAGE_CONTENT deltas, joined."""
     var out = String("")
     for ref e in events:
-        if e.find('"type":"TEXT_MESSAGE_CONTENT"') >= 0:
+        if e.find('"type":"TEXT_MESSAGE_CONTENT"').or_else(-1) >= 0:
             out += String(e.split('"delta":"')[1].split('"}')[0])
     return out^
 
 
 def says(events: List[String], what: String) -> Bool:
     for ref e in events:
-        if e.find(what) >= 0:
+        if e.find(what).or_else(-1) >= 0:
             return True
     return False
 
@@ -95,7 +95,7 @@ def main() raises:
         assert_true(says(events, '"type":"RUN_FINISHED"'), "turn " + String(turn) + " did not finish")
         var said_now = spoken(events)
         assert_true(said_now.byte_length() > 0, "turn " + String(turn) + " got an empty reply")
-        if said_now.lower().find(the_food(turn, turn % 9)) < 0:
+        if said_now.lower().find(the_food(turn, turn % 9)).or_else(-1) < 0:
             wrong += 1
         replies += String(turn) + ":" + said_now + " [" + agent.last_reason + "] | "
         if turn >= 3 and turn <= 12:
@@ -126,18 +126,18 @@ def main() raises:
     var summary = String("")
     var original_there = False
     for ref m in agent.history:
-        if m.find(SUMMARY_MARK) >= 0:
+        if m.find(SUMMARY_MARK).or_else(-1) >= 0:
             summary = m
-        if m.find("Please remember both") >= 0:  # (the first turn's own words)
+        if m.find("Please remember both").or_else(-1) >= 0:  # (the first turn's own words)
             original_there = True
     assert_true(summary != "", "the history opens with a summary")
     assert_true(not original_there, "the first turn was condensed away")
-    assert_true(summary.find("7731") >= 0 and summary.find("Biscuit") >= 0, "the summary kept both facts: " + summary)
+    assert_true(summary.find("7731").or_else(-1) >= 0 and summary.find("Biscuit").or_else(-1) >= 0, "the summary kept both facts: " + summary)
     # ... and the model still knows them
     var recall = agent.respond(run_input("recall", "Quick question, what is my locker code and what is my dog called?"))
     var said = spoken(recall)
     print("  asked after", agent.compactions, "condensings:", said)
-    assert_true(said.find("7731") >= 0 and said.find("Biscuit") >= 0, "recalled both facts from the first turn: " + said)
+    assert_true(said.find("7731").or_else(-1) >= 0 and said.find("Biscuit").or_else(-1) >= 0, "recalled both facts from the first turn: " + said)
     # first words of late turns against early ones
     var e_med = median(early.copy())
     var l_med = median(late.copy())
@@ -150,7 +150,7 @@ def main() raises:
     assert_equal(agent.compactions, 0)
     var blank = agent.respond(run_input("after-reset", "What is my locker code? If you don't know say you don't know."))
     var after = spoken(blank)
-    assert_true(after.find("7731") < 0, "after start over it does not know the code: " + after)
+    assert_true(after.find("7731").or_else(-1) < 0, "after start over it does not know the code: " + after)
     makedirs("build/g72", exist_ok=True)
     with open("build/g72/compact-bench.json", "w") as f:
         f.write('{"n_ctx":8192,"budget":3276,"turns":' + String(TURNS) + ',"compactions":' + String(compactions_seen) + ',"early_first_words_ms":' + String(e_med)

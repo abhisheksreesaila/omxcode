@@ -34,13 +34,13 @@ def owner_and_mode(path: String) -> Tuple[Int, Int]:
     var p = path
     comptime if CompilationTarget.is_macos():
         var st = List[Int](length=24, fill=0)  # struct stat (64-bit inodes): st_mode u16 at byte 4, st_uid u32 at byte 16
-        var rc = Int(_c[c_int]("lstat", Int(p.as_c_string_span().unsafe_ptr()), Int(st.unsafe_ptr())))
+        var rc = Int(_c[c_int]("lstat", Int(p.as_c_string_span().ptr()), Int(st.unsafe_ptr())))
         _ = p.byte_length()
         var out = (Int(st[2] & 0xFFFFFFFF), Int((st[0] >> 32) & 0xFFFF)) if rc == 0 else (-1, -1)
         _ = len(st)
         return out
     var stx = List[Int](length=32, fill=0)  # struct statx: stx_uid u32 at byte 20, stx_mode u16 at byte 28
-    var rc = Int(_c[c_int]("statx", c_int(-100), Int(p.as_c_string_span().unsafe_ptr()), c_int(0x100), c_int(0x7FF), Int(stx.unsafe_ptr())))
+    var rc = Int(_c[c_int]("statx", c_int(-100), Int(p.as_c_string_span().ptr()), c_int(0x100), c_int(0x7FF), Int(stx.unsafe_ptr())))
     _ = p.byte_length()  # (AT_FDCWD, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS)
     var out = (Int((stx[2] >> 32) & 0xFFFFFFFF), Int((stx[3] >> 32) & 0xFFFF)) if rc == 0 else (-1, -1)
     _ = len(stx)
@@ -69,7 +69,7 @@ def paste_dir() -> String:
         base = cut^
     var dir = base + "/" + name
     var d = dir
-    _ = _c[c_int]("mkdir", Int(d.as_c_string_span().unsafe_ptr()), c_uint(0o700))  # (mkdir isn't variadic)
+    _ = _c[c_int]("mkdir", Int(d.as_c_string_span().ptr()), c_uint(0o700))  # (mkdir isn't variadic)
     _ = d.byte_length()
     if not private_dir_ok(dir):
         var om = owner_and_mode(dir)
@@ -99,7 +99,7 @@ def is_paste_file(path: String) -> Bool:
     if dir == "" or not path.startswith(dir + "/"):
         return False
     var rest = String(path[byte = dir.byte_length() + 1 :])
-    return rest.startswith(PASTE_PREFIX) and rest.endswith(".png") and rest.find("/") < 0 and rest.find("..") < 0
+    return rest.startswith(PASTE_PREFIX) and rest.endswith(".png") and rest.find("/").or_else(-1) < 0 and rest.find("..").or_else(-1) < 0
 
 
 def release_paste(path: String) -> Bool:

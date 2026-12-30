@@ -196,7 +196,7 @@ struct ReadFolderJob(JobBody):
         text += "\n"
         for i in range(len(self.files)):
             var n = self.files[i]
-            var slash = n.rfind("/")
+            var slash = n.rfind("/").or_else(-1)
             text += csv_field(String(n[byte = slash + 1 :]) if slash >= 0 else n)
             for f in out.fields[i]:
                 text += "," + csv_field(f.value)

@@ -17,11 +17,11 @@ def main() raises:
     # the prompt names every card tool it routes to, and asks for show first, then one or two sentences
     var prompt = String(VISUAL_SYSTEM)
     for name in ["WordCard", "show_map", "explain", "Table", "to-do"]:
-        assert_true(prompt.find(name) >= 0, name + " is named in the prompt")
-    assert_true(prompt.find("FIRST, before you say a word") >= 0)
-    assert_true(prompt.find("one or two short sentences") >= 0)
+        assert_true(prompt.find(name).or_else(-1) >= 0, name + " is named in the prompt")
+    assert_true(prompt.find("FIRST, before you say a word").or_else(-1) >= 0)
+    assert_true(prompt.find("one or two short sentences").or_else(-1) >= 0)
     # the model's catalog says what the WordCard is for and which parts it has (a pointable card's line carries its description)
     var catalog = compact_catalog()
-    assert_true(catalog.find("WordCard(word*:text") >= 0)
-    assert_true(catalog.find("can point at its parts by name: word, sounds, meaning, example, origin") >= 0)
+    assert_true(catalog.find("WordCard(word*:text").or_else(-1) >= 0)
+    assert_true(catalog.find("can point at its parts by name: word, sounds, meaning, example, origin").or_else(-1) >= 0)
     print("visual: ok")

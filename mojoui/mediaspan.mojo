@@ -50,7 +50,7 @@ def reads_as(span: MediaSpan) -> String:
         return "-protocol_whitelist file -format_whitelist " + PART_FORMATS + " "
     var pattern = False
     for c in ["%", "*", "?", "[", "{"]:
-        pattern = pattern or span.file.find(c) >= 0
+        pattern = pattern or span.file.find(c).or_else(-1) >= 0
     var kind = _picture(span.file)
     return "-protocol_whitelist file -format_whitelist " + FILE_FORMATS + " " + ("-f " + kind + " " if kind != "" and (pattern or kind == "jpeg_pipe") else "")
 
@@ -68,7 +68,7 @@ struct MediaSpan(Copyable, Movable, ImplicitlyCopyable):
 def media_span(path: String) -> MediaSpan:
     """The file a path names, and which part of it. Only a name that ends in "#t=<seconds>[,<seconds>]", in order, is a
     part; anything else is a file's own name, whole."""
-    var at = path.rfind(SPAN_MARK)
+    var at = path.rfind(SPAN_MARK).or_else(-1)
     if at <= 0:
         return MediaSpan(path, 0.0, -1.0)
     var words = String(path[byte = at + SPAN_MARK.byte_length() :]).split(",")

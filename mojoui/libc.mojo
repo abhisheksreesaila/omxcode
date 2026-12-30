@@ -345,7 +345,7 @@ def open_read(var path: String, waits: Bool = True) -> Int:
         flags |= 0x4 if _darwin() else 0x800
     var f = _sym("open")
     var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[]
-    var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(flags)))
+    var fd = Int(call(Int(path.as_c_string_span().ptr()), c_int(flags)))
     _ = path.byte_length()
     return fd
 
@@ -360,7 +360,7 @@ def file_identity(var path: String, fd: Int = -1) -> Tuple[Int, Int]:
         rc = Int(Pointer(to=f).unsafe_bitcast[def(c_int, Int) thin abi("C") -> c_int]()[](c_int(fd), Int(buf.unsafe_ptr())))
     else:
         var f = _sym("stat")
-        rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())))
+        rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().ptr()), Int(buf.unsafe_ptr())))
         _ = path.byte_length()
     var dev = Int(buf[0] & 0xFFFFFFFF) if _darwin() else Int(buf[0])
     var out = (dev, Int(buf[1])) if rc == 0 else (-1, -1)
@@ -376,13 +376,13 @@ def open_append(var path: String) -> Int:
     var flags = (0x1 | 0x8 | 0x1000000) if _darwin() else (0x1 | 0x400 | 0x80000)
     var f = _sym("open")
     var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[]
-    var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(flags)))
+    var fd = Int(call(Int(path.as_c_string_span().ptr()), c_int(flags)))
     if fd < 0:
         var c = _sym("creat")
-        var made = Int(Pointer(to=c).unsafe_bitcast[def(Int, c_uint) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), c_uint(0o600)))
+        var made = Int(Pointer(to=c).unsafe_bitcast[def(Int, c_uint) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().ptr()), c_uint(0o600)))
         if made >= 0:
             _ = close(made)
-        fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(flags)))
+        fd = Int(call(Int(path.as_c_string_span().ptr()), c_int(flags)))
     _ = path.byte_length()
     return fd
 
@@ -390,7 +390,7 @@ def open_append(var path: String) -> Int:
 def open_write(var path: String) -> Int:
     """A file that is there, opened for writing where lseek says (O_WRONLY | O_CLOEXEC; nothing of it is cut): the fd, or -1."""
     var f = _sym("open")
-    var fd = Int(Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), c_int(0x1 | (0x1000000 if _darwin() else 0x80000))))
+    var fd = Int(Pointer(to=f).unsafe_bitcast[def(Int, c_int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().ptr()), c_int(0x1 | (0x1000000 if _darwin() else 0x80000))))
     _ = path.byte_length()
     return fd
 
@@ -402,7 +402,7 @@ def open_new(var path: String) -> Int:
         return -1
     var f = _sym("open")
     var call = Pointer(to=f).unsafe_bitcast[def(Int, c_int, c_uint) thin abi("C") -> c_int]()[]
-    var fd = Int(call(Int(path.as_c_string_span().unsafe_ptr()), c_int(0x1 | 0x40 | 0x80 | 0x80000), c_uint(0o600)))
+    var fd = Int(call(Int(path.as_c_string_span().ptr()), c_int(0x1 | 0x40 | 0x80 | 0x80000), c_uint(0o600)))
     _ = path.byte_length()
     return fd
 
@@ -421,7 +421,7 @@ def disk_free(var path: String) -> Int:
         return -1
     var buf = List[UInt64](length=32, fill=0)  # (struct statvfs: f_bsize, f_frsize, f_blocks, f_bfree, f_bavail)
     var f = _sym("statvfs")
-    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())))
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(path.as_c_string_span().ptr()), Int(buf.unsafe_ptr())))
     _ = path.byte_length()
     var out = Int(buf[1]) * Int(buf[4]) if rc == 0 else -1
     _ = len(buf)
@@ -451,7 +451,7 @@ def write_fd(fd: Int, addr: Int, n: Int) -> Int:
 def rename_path(var src: String, var dst: String) -> Int:
     var f = _sym("rename")
     var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](
-        Int(src.as_c_string_span().unsafe_ptr()), Int(dst.as_c_string_span().unsafe_ptr())))
+        Int(src.as_c_string_span().ptr()), Int(dst.as_c_string_span().ptr())))
     _ = src.byte_length()
     _ = dst.byte_length()
     return rc
@@ -514,7 +514,7 @@ def file_mode(path: String) -> Int:
         return -1
     var buf = List[UInt8](length=256, fill=0)  # (struct stat is 128 bytes on Linux arm64, 144 on x86_64 and Darwin)
     var p = path
-    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())))
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().ptr()), Int(buf.unsafe_ptr())))
     _ = p  # (keep-alive: read by address)
     if rc != 0:
         return -1
@@ -591,7 +591,7 @@ def exe_path() -> String:
             return ""
         var link = String("/proc/self/exe")
         var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=f)
-        n = Pointer(to=raw).unsafe_bitcast[def(Int, Int, Int) thin abi("C") -> Int]()[](Int(link.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr()), 4096)
+        n = Pointer(to=raw).unsafe_bitcast[def(Int, Int, Int) thin abi("C") -> Int]()[](Int(link.as_c_string_span().ptr()), Int(buf.unsafe_ptr()), 4096)
         _ = link.byte_length()
         if n <= 0:
             return ""
@@ -602,7 +602,7 @@ def exe_path() -> String:
 def exe_dir() -> String:
     """The folder the running program is in ("." if unknown)."""
     var p = exe_path()
-    var cut = p.rfind("/")
+    var cut = p.rfind("/").or_else(-1)
     return String(p[byte=:cut]) if cut > 0 else String(".")
 
 
@@ -615,7 +615,7 @@ def realpath(path: String) -> String:
     var p = path
     var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=f)
     var res = Pointer(to=raw).unsafe_bitcast[def(Int, Int) thin abi("C") -> Int]()[](
-        Int(p.as_c_string_span().unsafe_ptr()), Int(buf.unsafe_ptr())
+        Int(p.as_c_string_span().ptr()), Int(buf.unsafe_ptr())
     )
     _ = p.byte_length()
     if res == 0:

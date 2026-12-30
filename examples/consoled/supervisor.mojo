@@ -288,7 +288,7 @@ struct Supervisor(Movable):
         var env: List[String] = ["MAX_SERVE_HOST=127.0.0.1", "CONDA_DEFAULT_ENV=", "CONDA_SHLVL=", "PIXI_PROJECT_ROOT=", "PIXI_PROJECT_MANIFEST=",
                                  "PIXI_ENVIRONMENT_NAME=", "PIXI_IN_SHELL=", "PIXI_PROJECT_NAME="]
         var first = String(self.max_cmd.split(" ")[0])
-        var at = first.find("/bin/max")
+        var at = first.find("/bin/max").or_else(-1)
         if at > 0 and first.endswith("/bin/max"):
             var prefix = String(first[byte = : at])
             env.append("CONDA_PREFIX=" + prefix)

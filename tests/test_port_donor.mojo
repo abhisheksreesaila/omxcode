@@ -25,7 +25,7 @@ def main() raises:
     # run 23: StableLM-2 is ported from StableLm, the same family at a nearby version
     var d = pick_donor("StableLm2ForCausalLM", "stablelm2", catalog(), "")
     check(d.architecture == "StableLmForCausalLM", "stablelm donor: " + d.architecture)
-    check(d.reason.find("same family") >= 0, "stablelm reason: " + d.reason)
+    check(d.reason.find("same family").or_else(-1) >= 0, "stablelm reason: " + d.reason)
     # run 24: SmolLM3 shares its name with nothing in the catalog, so Llama is the fallback
     var s = pick_donor("SmolLM3ForCausalLM", "smollm3", catalog(), "")
     check(s.architecture == "LlamaForCausalLM", "smollm3 donor: " + s.architecture)
@@ -41,13 +41,13 @@ def main() raises:
     check(workspace_name("24") == "model-24" and workspace_name("gpt2") == "gpt2", "workspace name")
 
     # a port package: a folder with arch.py and an __init__.py that exposes ARCHITECTURES
-    check(check_port_dir("/tmp/does-not-exist-64").find("is not a directory") >= 0, "missing dir")
+    check(check_port_dir("/tmp/does-not-exist-64").find("is not a directory").or_else(-1) >= 0, "missing dir")
 
     # the skill's MAX is pinned to the one that will serve the port
     var manifest = String('[dependencies]\nmax = ">=26.7,<27"\npython = "3.12"\n')
     var pinned = pin_max(manifest, "26.7.0.dev2026100905")
     check(max_pinned(pinned, "26.7.0.dev2026100905"), "pin: " + pinned)
-    check(pinned.find('python = "3.12"') >= 0, "pin kept the rest: " + pinned)
+    check(pinned.find('python = "3.12"').or_else(-1) >= 0, "pin kept the rest: " + pinned)
 
     # the same failure twice: the gate's result lines decide, not its progress bars or timings
     var a = failure_signature("parity check failed", "Loading  45%| 3.2 it/s]\nlogits  FAIL  diff 3.2 nats at 12:00:01\noverall: 2/3", 3.0)

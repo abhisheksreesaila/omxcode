@@ -173,10 +173,10 @@ struct IsoDiagram(Copyable, Movable):
             if (self.blocks[i].id != "" and norm(self.blocks[i].id) == want) or norm(self.blocks[i].label) == want:
                 return i
         for i in range(len(self.blocks)):
-            if want.find(norm(self.blocks[i].label)) >= 0:
+            if want.find(norm(self.blocks[i].label)).or_else(-1) >= 0:
                 return i
         for i in range(len(self.blocks)):
-            if norm(self.blocks[i].label).find(want) >= 0:
+            if norm(self.blocks[i].label).find(want).or_else(-1) >= 0:
                 return i
         return -1
 

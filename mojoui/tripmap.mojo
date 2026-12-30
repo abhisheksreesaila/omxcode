@@ -471,7 +471,7 @@ struct TripMap(Movable):
             if self.stops[i].settled:
                 continue
             var q = self.stops[i].name
-            if self.area != "" and not self.stops[i].bare and q.lower().find(self.area.lower()) < 0:
+            if self.area != "" and not self.stops[i].bare and q.lower().find(self.area.lower()).or_else(-1) < 0:
                 q = q + ", " + self.area
             var a = geo[].lookup(q)
             if a.state == GEO_PENDING:

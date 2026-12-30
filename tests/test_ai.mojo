@@ -66,7 +66,7 @@ def main() raises:
     _ = save_settings(t, dir, key)
     assert_true(has_key(), "the key is in the secret store")
     var file = String(open(dir + "/ai-settings.json", "r").read())
-    assert_true(file.find(key) < 0 and file.find('"baseUrl": "' + t.base_url + '"') >= 0, "the file has the address, not the key")
+    assert_true(file.find(key).or_else(-1) < 0 and file.find('"baseUrl": "' + t.base_url + '"').or_else(-1) >= 0, "the file has the address, not the key")
     var back = AiSettings.load(dir)
     assert_equal(back.base_url, t.base_url)
     print("ai settings: saved (file without the key; key in the store)")

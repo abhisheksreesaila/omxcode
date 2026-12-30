@@ -38,17 +38,17 @@ def strip_thinking(text: String) -> String:
     """The text without any <think>…</think> block (or an unopened one's tail up to </think>)."""
     var t = text
     while True:
-        var a = t.find("<think>")
+        var a = t.find("<think>").or_else(-1)
         if a < 0:
             break
-        var z = t.find("</think>", a)
+        var z = t.find("</think>", a).or_else(-1)
         if z < 0:
             var head = String(t[byte = :a])
             t = head^
             break
         var joined = String(t[byte = :a]) + String(t[byte = z + 8 :])
         t = joined^
-    var z = t.find("</think>")
+    var z = t.find("</think>").or_else(-1)
     if z >= 0:
         var rest = String(t[byte = z + 8 :])
         t = rest^

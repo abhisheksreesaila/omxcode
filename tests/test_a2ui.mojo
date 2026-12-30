@@ -58,7 +58,7 @@ def messages(name: String, text: String) raises -> List[String]:
 
 def says(v: View, words: String) -> Bool:
     for ref n in v.nodes:
-        if n.text.find(words) >= 0:
+        if n.text.find(words).or_else(-1) >= 0:
             return True
     return False
 
@@ -175,7 +175,7 @@ def wait_images(mut a: A2ui, seconds: Int = 20) -> Bool:
 
 def refused(mut a: A2ui, msg: String, words: String) raises:
     var why = a.apply(msg)
-    assert_true(why.find(words) >= 0, "refused with '" + words + "': got '" + why + "'")
+    assert_true(why.find(words).or_else(-1) >= 0, "refused with '" + words + "': got '" + why + "'")
 
 
 def main() raises:
@@ -270,11 +270,11 @@ def main() raises:
     # ---- refusals: the spec's errors, no fallback ----
     var c = A2ui(40_000, 3000)
     refused(c, '{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"https://example.com/other/catalog.json"}}', "isn't supported")
-    assert_true(c.errors[len(c.errors) - 1].find('"VALIDATION_FAILED"') >= 0, "the agent hears VALIDATION_FAILED: " + c.errors[len(c.errors) - 1])
+    assert_true(c.errors[len(c.errors) - 1].find('"VALIDATION_FAILED"').or_else(-1) >= 0, "the agent hears VALIDATION_FAILED: " + c.errors[len(c.errors) - 1])
     assert_equal(c.count(), 0, "no surface for an unknown catalog")
     assert_equal(c.apply('{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"' + BASIC_CATALOG + '"}}'), "", "the basic catalog")
     refused(c, '{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"' + BASIC_CATALOG + '"}}', "exists")
-    assert_true(c.errors[len(c.errors) - 1].find("INTEGRITY_ERROR") >= 0, "a second createSurface: INTEGRITY_ERROR")
+    assert_true(c.errors[len(c.errors) - 1].find("INTEGRITY_ERROR").or_else(-1) >= 0, "a second createSurface: INTEGRITY_ERROR")
     refused(c, '{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Carousel"}]}}', "unknown component")
     refused(c, '{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Text","text":"x","@catalogId":"acme/x@1"}]}}', "isn't supported")
     refused(c, '{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Text","text":"x","catalogId":"acme/x@1"}]}}', "isn't supported")
@@ -287,7 +287,7 @@ def main() raises:
     assert_true(says(v, "old keys") and says(v, "new keys"), "both show")
     # a cycle refused, not hung
     _ = c.apply('{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Card","child":"loop"},{"id":"loop","component":"Card","child":"root"}]}}')
-    assert_true(c.surfaces[first_live(c)].problem.find("inside itself") >= 0, "a cycle is refused: " + c.surfaces[first_live(c)].problem)
+    assert_true(c.surfaces[first_live(c)].problem.find("inside itself").or_else(-1) >= 0, "a cycle is refused: " + c.surfaces[first_live(c)].problem)
     assert_equal(format_date("2026-01-16T14:30:00Z", "EEEE, d MMMM 'at' HH:mm"), "Friday, 16 January at 14:30", "formatDate")
     assert_equal(action_message('{"version":"1.0","action":{"name":"choose_plan","surfaceId":"s","sourceComponentId":"b","timestamp":"t","context":{"seats":12}}}', ""),
                  "Choose plan\n\nseats: 12", "CopilotKit's words for an action")
@@ -359,7 +359,7 @@ def main() raises:
     # 11. the version is required; createSurface has no theme (agent_to_renderer.json: additionalProperties false)
     var vz = A2ui(40_000, 3000)
     refused(vz, '{"createSurface":{"surfaceId":"v1","catalogId":"' + BASIC_CATALOG + '"}}', "needs")
-    assert_true(vz.errors[len(vz.errors) - 1].find('"/version"') >= 0, "VALIDATION_FAILED at /version")
+    assert_true(vz.errors[len(vz.errors) - 1].find('"/version"').or_else(-1) >= 0, "VALIDATION_FAILED at /version")
     refused(vz, '{"version":1.0,"createSurface":{"surfaceId":"v1","catalogId":"' + BASIC_CATALOG + '"}}', "1.0 only")
     refused(vz, '{"version":"1.0","createSurface":{"surfaceId":"v1","catalogId":"' + BASIC_CATALOG + '","theme":{"primaryColor":"#00f"}}}', "removed in A2UI v1.0")
     assert_equal(vz.count(), 0)
@@ -467,7 +467,7 @@ def c7_checks() raises:
     btn = node_at(v, "a2ui:test_surface:btn1", BUTTON)
     assert_equal(v.nodes[btn].value, 0, "terms and a phone: enabled")
     var ev = b.handle(Event(v.nodes[btn].msg, "", 0))
-    assert_true(ev.find('"name":"submit"') >= 0, "now its press sends the action: " + ev)
+    assert_true(ev.find('"name":"submit"').or_else(-1) >= 0, "now its press sends the action: " + ev)
     assert_equal(b.apply('{"version":"1.0","updateDataModel":{"surfaceId":"test_surface","path":"/formData/terms"}}'), "")  # (no value: the key is removed; `required` passes false itself)
     assert_equal(all_views(b).nodes[node_at(all_views(b), "a2ui:test_surface:btn1", BUTTON)].value, BUTTON_DISABLED, "terms removed again: disabled again")
     # the older `checks` spelling is enforced too
@@ -594,7 +594,7 @@ def c7_images() raises:
     small.allow_images(64, dir + "/cache")
     assert_equal(small.apply(surface.replace("red.png?", "red.png?cap")), "")
     assert_true(wait_images(small), "the capped fetch ended")
-    assert_true(small.image_problem(url.replace("red.png?", "red.png?cap")).find("larger than 64") >= 0, "refused past the cap: " + small.image_problem(url.replace("red.png?", "red.png?cap")))
+    assert_true(small.image_problem(url.replace("red.png?", "red.png?cap")).find("larger than 64").or_else(-1) >= 0, "refused past the cap: " + small.image_problem(url.replace("red.png?", "red.png?cap")))
     assert_true(says(all_views(small), "A red square") and node_at(all_views(small), "a2ui:im:pic", CANVAS) < 0, "capped: the caption, no picture")
     # file:// and other schemes are never fetched
     var local = A2ui(40_000, 3000)
@@ -609,7 +609,7 @@ def c7_images() raises:
     np.allow_images(1_000_000, dir + "/cache")
     assert_equal(np.apply(surface.replace(url, nurl)), "")
     assert_true(wait_images(np), "the non-picture's fetch ended")
-    assert_true(np.image_problem(nurl).find("not a picture") >= 0, "refused by its bytes: " + np.image_problem(nurl))
+    assert_true(np.image_problem(nurl).find("not a picture").or_else(-1) >= 0, "refused by its bytes: " + np.image_problem(nurl))
     assert_false(path_exists(np.img_paths[0]), "its cache file is gone (review S5)")
     # a pixel bomb (a small PNG that declares 65535 × 65535): refused before anything that size is allocated
     with open(dir + "/www/bomb.png", "w") as f:
@@ -640,7 +640,7 @@ def c7_inline() raises:
                   + '{"id":"root","component":"Column","@catalogId":"' + BASIC_CATALOG + '","children":["tag","dot"]},'
                   + '{"id":"tag","component":"Tag","name":"Tram pass","price":{"@path":"/price"}},'
                   + '{"id":"dot","component":"Dot","label":"Status"}]}}')
-    assert_true(a.apply(on_own).find("isn't supported") >= 0, "its catalogId is refused while it isn't offered")
+    assert_true(a.apply(on_own).find("isn't supported").or_else(-1) >= 0, "its catalogId is refused while it isn't offered")
     assert_equal(a.agent_capabilities('{"1.0":{"supportedCatalogIds":["' + BASIC_CATALOG + '"],"acceptsInlineCatalogs":true}}'), "")
     var written = a.capabilities()
     caps = Json.parse(written)
@@ -659,7 +659,7 @@ def c7_inline() raises:
         _ = libc.poll(0, 0, 50)
     var said = check.log_tail()
     assert_equal(check.exit_code(), 0, "the inline catalog validates: " + said)
-    assert_true(said.find("OK 1 inline catalog(s), 2 components") >= 0, said)
+    assert_true(said.find("OK 1 inline catalog(s), 2 components").or_else(-1) >= 0, said)
     print("INLINE CATALOG CHECK: " + String(said.strip()))
     # a surface on that catalog renders through the app's components (a basic Column mixed in by its @catalogId)
     assert_equal(a.apply(on_own), "", "on the inline catalog")
@@ -681,7 +681,7 @@ def c7_inline() raises:
     var chat = AgentChat[]("http://unused/", base=20_000, canvas_base=2000)
     chat.speak_a2ui()
     chat.set_catalog(kit^)
-    assert_true(chat.envelope().find("inlineCatalogs") < 0, "the chat: not before the agent accepts")
+    assert_true(chat.envelope().find("inlineCatalogs").or_else(-1) < 0, "the chat: not before the agent accepts")
     assert_equal(chat.a2ui_agent('{"1.0":{"acceptsInlineCatalogs":true}}'), "")
     var env = Json.parse(chat.envelope())
     var ui = env.get(env.get(env.get(0, "copilotkit"), "ui"), "1.0")
@@ -809,7 +809,7 @@ def review_checks() raises:
         _ = decode_png(bomb_png(16384, 16384))  # (each side within decode_png's old 16,384 check; 268M pixels in all)
     except e:
         refused = String(e)
-    assert_true(refused.find("too many pixels") >= 0, "decode_png refuses 16384 × 16384 before allocating: " + refused)
+    assert_true(refused.find("too many pixels").or_else(-1) >= 0, "decode_png refuses 16384 × 16384 before allocating: " + refused)
     assert_true(pixels_problem(16384, 1024) == "" and pixels_problem(16385, 1) != "" and pixels_problem(5000, 5000) != "", "the limits")
     print("pixel cap: ok")
 
@@ -840,5 +840,5 @@ def review_checks() raises:
     _ = setenv("TMPDIR", keep_t, True)
     assert_equal(droid, "/data/local/tmp/omxcode/a2ui-images", "no HOME (Android): TMPDIR")
     assert_equal(none, "", "none of them: no folder")
-    assert_true(not off.fetch_images and off.images_off.find("no folder") >= 0, "then fetching stays off, with the reason")
+    assert_true(not off.fetch_images and off.images_off.find("no folder").or_else(-1) >= 0, "then fetching stays off, with the reason")
     print("image folder: ok")

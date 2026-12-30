@@ -57,7 +57,7 @@ def main() raises:
         _ = again.poll()
         var missing = 0
         for w in want:
-            if again.find(13, w[0], w[1]) < 0:
+            if again.find(13, w[0], w[1]).or_else(-1) < 0:
                 missing += 1
                 again.want(13, w[0], w[1])
         if missing == 0:

@@ -1403,7 +1403,7 @@ struct UIKitHost[A: App](Movable):
         if self.notify_center == 0:
             if cls("UNUserNotificationCenter") == 0:
                 var path = String("/System/Library/Frameworks/UserNotifications.framework/UserNotifications")
-                _ = cfunc("dlopen", Int(path.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
+                _ = cfunc("dlopen", Int(path.as_c_string_span().ptr()), 2)  # RTLD_NOW
                 _ = path  # (keep-alive: read by address)
             if cls("UNUserNotificationCenter") == 0:
                 self.answer(a.msg, "no notifications on this device", self_addr)
@@ -1472,7 +1472,7 @@ struct UIKitHost[A: App](Movable):
     def locate(mut self, message: Int, self_addr: Int):
         if cls("CLLocationManager") == 0:
             var path = String("/System/Library/Frameworks/CoreLocation.framework/CoreLocation")
-            _ = cfunc("dlopen", Int(path.as_c_string_span().unsafe_ptr()), 2)  # RTLD_NOW
+            _ = cfunc("dlopen", Int(path.as_c_string_span().ptr()), 2)  # RTLD_NOW
             _ = path  # (keep-alive: read by address)
         if cls("CLLocationManager") == 0:
             self.answer_located(message, "no CoreLocation on this device", 0, self_addr)
@@ -1608,7 +1608,8 @@ struct UIKitHost[A: App](Movable):
         a relative path goes in the app's own tmp folder. `SHOT: <path> <w>x<h>`."""
         if not path.startswith("/"):
             var tmp = from_ns(cfunc("NSTemporaryDirectory"))
-            path = tmp + ("" if tmp.endswith("/") else "/") + path
+            var path_new = tmp + ("" if tmp.endswith("/") else "/") + path
+            path = path_new^
         var b = msg[CGRect](self.window, "bounds")
         var scale = msg[Float64](msg(self.window, "screen"), "scale")
         var w = Int(b.width * scale)
@@ -2372,7 +2373,7 @@ def on_test_step[A: App](target: Int, cmd: Int, number: Int) abi("C"):
 
 
 def test_split(s: String, sep: String) -> Tuple[String, String]:
-    var i = s.find(sep)
+    var i = s.find(sep).or_else(-1)
     if i < 0:
         return (s, String(""))
     return (String(s[byte=:i]), String(s[byte = i + sep.byte_length() :]))
@@ -2707,7 +2708,7 @@ def on_slide[A: App](target: Int, cmd: Int, sender: Int) abi("C"):
 def on_choose[A: App](block: Int, action: Int) abi("C"):
     """A dropdown option was chosen: its identifier is "<tag>:<index>"."""
     var id = from_ns(msg(action, "identifier"))
-    var colon = id.find(":")
+    var colon = id.find(":").or_else(-1)
     if colon < 0:
         return
     try:

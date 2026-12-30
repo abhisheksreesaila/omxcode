@@ -99,7 +99,7 @@ If you want to pick one up, open an issue first saying which, so two people don'
 
 ## How to start
 
-You need x86-64 Linux with GTK 4 and libadwaita 1.7 or newer, and [pixi](https://pixi.sh). An NVIDIA GPU is used when present; without one the CPU path runs the same code. Mojo 1.2 is installed by pixi.
+You need x86-64 Linux with GTK 4 and libadwaita 1.7 or newer, and [pixi](https://pixi.sh). An NVIDIA GPU is used when present; without one the CPU path runs the same code. Mojo 1.3 is installed by pixi.
 
 ```bash
 git clone https://github.com/abhisheksreesaila/omxcode && cd omxcode

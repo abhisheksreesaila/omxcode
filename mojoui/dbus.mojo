@@ -42,7 +42,7 @@ def gio_loaded() -> Bool:
     var raw = Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=dlopen)
     var f = Pointer(to=raw).unsafe_bitcast[def(Int, c_int) thin abi("C") -> Int]()[]
     var name = String("libgio-2.0.so.0")
-    var h = f(Int(name.as_c_string_span().unsafe_ptr()), c_int(2 | 0x100))  # RTLD_NOW | RTLD_GLOBAL
+    var h = f(Int(name.as_c_string_span().ptr()), c_int(2 | 0x100))  # RTLD_NOW | RTLD_GLOBAL
     _ = name  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if h == 0:
         return False
@@ -72,7 +72,7 @@ def variant(text: String) raises -> Int:
     """A floating GVariant from its text form ("('a', uint32 0)")."""
     var err = List[Int](length=1, fill=0)
     var t = text
-    var v = gio[Int]("g_variant_parse", Int(0), Int(t.as_c_string_span().unsafe_ptr()), Int(0), Int(0), Int(err.unsafe_ptr()))
+    var v = gio[Int]("g_variant_parse", Int(0), Int(t.as_c_string_span().ptr()), Int(0), Int(0), Int(err.unsafe_ptr()))
     _ = t  # (keep-alive: read by address; ptr_lifetime, goal 106)
     if v == 0:
         var why = gerror_text(err[0])
@@ -124,8 +124,8 @@ def call_async(dest: String, path: String, iface: String, method: String, args: 
     if reply_slot != 0:
         var f = _on_reply
         cb = Pointer(to=f).unsafe_bitcast[Int]()[]
-    gio[NoneType]("g_dbus_connection_call", bus, Int(d.as_c_string_span().unsafe_ptr()), Int(p.as_c_string_span().unsafe_ptr()),
-        Int(i.as_c_string_span().unsafe_ptr()), Int(m.as_c_string_span().unsafe_ptr()), params, Int(0), c_int(0), c_int(-1), Int(0), cb, reply_slot)
+    gio[NoneType]("g_dbus_connection_call", bus, Int(d.as_c_string_span().ptr()), Int(p.as_c_string_span().ptr()),
+        Int(i.as_c_string_span().ptr()), Int(m.as_c_string_span().ptr()), params, Int(0), c_int(0), c_int(-1), Int(0), cb, reply_slot)
     _ = d.byte_length() + p.byte_length() + i.byte_length() + m.byte_length()
 
 

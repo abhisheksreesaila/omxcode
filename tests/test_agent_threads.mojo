@@ -32,7 +32,7 @@ def texts(v: View) -> List[String]:
 def has(v: View, word: String) -> Bool:
     """Any view's words (a Text, a Button, Markdown's paragraphs) say `word`."""
     for ref n in v.nodes:
-        if n.text.find(word) >= 0:
+        if n.text.find(word).or_else(-1) >= 0:
             return True
     return False
 
@@ -173,14 +173,14 @@ def main() raises:
     say(chat, "Hello there")
     var reqs = chat.requests()
     assert_equal(len(reqs), 1)
-    assert_true(reqs[0].body.find('"threadId":' + json_string(first_id)) >= 0, "the thread id rides in the RunAgentInput")
+    assert_true(reqs[0].body.find('"threadId":' + json_string(first_id)).or_else(-1) >= 0, "the thread id rides in the RunAgentInput")
     plain_reply(chat, "a1", "Hello! Ask me for a budget.")
     _ = chat.update(Event(B + C_NEW_THREAD, "", 0))
     var second_id = chat.thread_id()
     assert_true(second_id != first_id and len(chat.agent.messages) == 0, "New chat: another id, nothing said yet")
     say(chat, "Budget for three days in Lisbon")
     reqs = chat.requests()
-    assert_true(reqs[0].body.find('"threadId":' + json_string(second_id)) >= 0, "the new thread's id in its run")
+    assert_true(reqs[0].body.find('"threadId":' + json_string(second_id)).or_else(-1) >= 0, "the new thread's id in its run")
     screen_reply(chat)
     assert_equal(len(chat.screens.uis), 1, "the screen is shown")
     assert_equal(chat.a2ui.count(), 1, "the surface is shown")
@@ -217,9 +217,9 @@ def main() raises:
     assert_true(has(again.view(), "Hello! Ask me for a budget."))
     say(again, "And a second question")
     reqs = again.requests()
-    assert_true(reqs[0].body.find('"threadId":' + json_string(first_id)) >= 0 and reqs[0].body.find("Hello! Ask me") >= 0,
+    assert_true(reqs[0].body.find('"threadId":' + json_string(first_id)).or_else(-1) >= 0 and reqs[0].body.find("Hello! Ask me").or_else(-1) >= 0,
                 "a reopened thread runs on with its id and its history")
-    assert_true(reqs[0].body.find('"runId":' + json_string(first_id + "-run2")) >= 0, "run ids go on from the saved count")
+    assert_true(reqs[0].body.find('"runId":' + json_string(first_id + "-run2")).or_else(-1) >= 0, "run ids go on from the saved count")
     plain_reply(again, "a9", "Second answer.")
     assert_true(again.open_thread(second_id), "switch back")
     assert_equal(len(again.screens.uis), 1)
@@ -301,7 +301,7 @@ def main() raises:
     var c4 = AgentChat("http://unused/", base=B, canvas_base=2000)
     c4.keep_threads("test", bad)
     assert_true(c4.store.ok(), "a damaged file is moved aside and a new one made: " + c4.store.problem)
-    assert_true(c4.store.problem.find("moved aside") >= 0, c4.store.problem)
+    assert_true(c4.store.problem.find("moved aside").or_else(-1) >= 0, c4.store.problem)
     say(c4, "still works")
     plain_reply(c4, "a1", "yes")
     c4.flush()
@@ -319,7 +319,7 @@ def main() raises:
     nd.exec("PRAGMA user_version = 99; CREATE TABLE theirs(x)")
     var c6 = AgentChat("http://unused/", base=B, canvas_base=2000)
     c6.keep_threads("test", newer)
-    assert_true(not c6.store.ok() and c6.store.problem.find("newer version") >= 0, "a newer schema is left alone: " + c6.store.problem)
+    assert_true(not c6.store.ok() and c6.store.problem.find("newer version").or_else(-1) >= 0, "a newer schema is left alone: " + c6.store.problem)
     assert_equal(nd.count("SELECT count(*) FROM sqlite_master WHERE name = 'threads'"), 0, "and not written to")
     var empty_file = dir + "/empty.db"
     gone(empty_file)
@@ -335,8 +335,8 @@ def main() raises:
     holder.exec("BEGIN EXCLUSIVE")  # (rollback-journal mode: nobody else may even read until it ends)
     var c8 = AgentChat("http://unused/", base=B, canvas_base=2000)
     c8.keep_threads("test", held)
-    assert_true(not c8.store.ok() and c8.store.problem.find("locked") >= 0, "a held file turns the store off: " + c8.store.problem)
-    assert_true(c8.store.problem.find("moved aside") < 0, "and isn't called damaged: " + c8.store.problem)
+    assert_true(not c8.store.ok() and c8.store.problem.find("locked").or_else(-1) >= 0, "a held file turns the store off: " + c8.store.problem)
+    assert_true(c8.store.problem.find("moved aside").or_else(-1) < 0, "and isn't called damaged: " + c8.store.problem)
     for name in listdir(dir):
         assert_true(not name.startswith("held.db.damaged"), "a held file is never moved aside: " + name)
     holder.exec("COMMIT")

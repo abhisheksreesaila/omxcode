@@ -501,7 +501,7 @@ def install_icons(theme: Theme, logo: String):
         external_call["g_strfreev", NoneType](old)
     var ptrs = List[Int]()
     for i in range(len(paths)):
-        ptrs.append(Int(paths[i].as_c_string_span().unsafe_ptr()))
+        ptrs.append(Int(paths[i].as_c_string_span().ptr()))
     ptrs.append(0)
     external_call["gtk_icon_theme_set_search_path", NoneType](icon_theme, Int(ptrs.unsafe_ptr()))
     _ = len(ptrs)
@@ -3247,7 +3247,7 @@ struct GtkHost[A: App](Movable):
         if dir == "":
             var self_exe = String("/proc/self/exe")
             var exe = c_str(external_call["g_file_read_link", Int](self_exe.as_c_string_span(), 0))
-            var slash = exe.rfind("/")
+            var slash = exe.rfind("/").or_else(-1)
             dir = (String(exe[byte=:slash]) if slash > 0 else String(".")) + "/fonts"
         var config = external_call["FcConfigGetCurrent", Int]()
         for name in ["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf",
@@ -4156,7 +4156,7 @@ struct GtkHost[A: App](Movable):
         var renderer = external_call["gtk_native_get_renderer", Int](self.window) if self.window != 0 else 0
         if renderer != 0:
             rname = String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=external_call["g_type_name_from_instance", Int](renderer)))
-        var gl_renderer = rname.find("GL") >= 0 or rname.find("Ngl") >= 0  # (GskGLRenderer, GskNglRenderer)
+        var gl_renderer = rname.find("GL").or_else(-1) >= 0 or rname.find("Ngl").or_else(-1) >= 0  # (GskGLRenderer, GskNglRenderer)
         if not gl_renderer and getenv("MOJOUI_GPU2D") != "force":
             why = "GTK's renderer is " + rname + ", which copies GL textures through the CPU (D-737)"
             if not Self.A.GPU_2D and getenv("GSK_RENDERER") == "" and getenv("MOJOUI_GPU2D") != "0":
@@ -6580,7 +6580,7 @@ def frame_bench[A: App](host_addr: Int, rest: String):
             # release) where the app says (App.bench_step "bench:openspot": an object the partial board shows), timed from the
             # press to the frame that shows it: an edit during an open (the app finishes the load first)
             var last_done = perf_counter_ns()
-            var guard = perf_counter_ns() + 5_000_000_000
+            var give_up = perf_counter_ns() + 5_000_000_000
             host[].canvases[ci].draw_log.clear()
             host[].canvases[ci].draw_logging = True
             if g2d_timed:
@@ -6593,7 +6593,7 @@ def frame_bench[A: App](host_addr: Int, rest: String):
             var press_draw = -1  # (openpress) the draw that shows the press, and the press's own event time
             var press_ev = 0.0
             var press_ns = 0  # (paced: when the press was made, until the paint after its draw)
-            while perf_counter_ns() < guard:
+            while perf_counter_ns() < give_up:
                 if what == "openpress" and press_draw < 0 and len(host[].canvases[ci].draw_log) >= 1:
                     var sp = host[].rt.app.bench_step(host[].rt.shown.nodes[node].style, "bench:openspot")
                     if sp[0] >= 0:
@@ -7398,8 +7398,8 @@ def gdk_keyval(name: String) -> Int:
         var kv = Int(external_call["gdk_keyval_from_name", c_uint](n.as_c_string_span()))
         if kv != 0 and kv != 0xFFFFFF:
             return kv
-    for ch in name.codepoint_slices():
-        return Int(external_call["gdk_unicode_to_keyval", c_uint](c_uint(Int(ord(String(ch))))))
+    for ch in name.codepoints():
+        return Int(external_call["gdk_unicode_to_keyval", c_uint](ch.to_u32()))
     return 0
 
 
@@ -8191,7 +8191,7 @@ def button_clicked[A: App](host_addr: Int, node: Int):
         var title = host[].rt.shown.nodes[node].text
         external_call["gtk_file_dialog_set_title", NoneType](dialog, title.as_c_string_span())
         var accept = host[].rt.shown.nodes[node].options[0] if len(host[].rt.shown.nodes[node].options) > 0 else String("")
-        if accept.find("folder") >= 0:  # (a picker of folders: mojoui.documentset's "a folder of documents", D-1263)
+        if accept.find("folder").or_else(-1) >= 0:  # (a picker of folders: mojoui.documentset's "a folder of documents", D-1263)
             external_call["gtk_file_dialog_select_folder", NoneType](dialog, host[].window, 0, on_folder_picked[A], host_addr)
             return
         accept_filter(dialog, accept, "Files it opens")
@@ -8225,7 +8225,7 @@ def on_printed[A: App](dialog: Int, result: Int, host_addr: Int) abi("C"):
         var m = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=err[0] + 8)[]  # (GError: domain, code, message)
         var code = Int(Pointer[Int32, MutUntrackedOrigin](unsafe_from_address=err[0] + 4)[])
         why = c_str(m) if m != 0 else String("failed")
-        if code == 2 or why.find("ancel") >= 0 or why.find("ismiss") >= 0:  # (GTK_DIALOG_ERROR_CANCELLED / DISMISSED)
+        if code == 2 or why.find("ancel").or_else(-1) >= 0 or why.find("ismiss").or_else(-1) >= 0:  # (GTK_DIALOG_ERROR_CANCELLED / DISMISSED)
             why = "cancelled"
         external_call["g_error_free", NoneType](err[0])
     external_call["g_object_unref", NoneType](dialog)
@@ -8511,7 +8511,7 @@ def open_file[A: App](host: Pointer[GtkHost[A], MutUntrackedOrigin], name: Strin
     """The open:<file> step: the first FilePicker on screen whose accept list takes the file's extension (or takes any file)
     sends on_pick with the path, as its dialog would. A relative name is looked up in $MOJOUI_DOCUMENTS when that is set,
     else passed as typed (the app resolves it as it resolves any path it is given)."""
-    var dot = name.rfind(".")
+    var dot = name.rfind(".").or_else(-1)
     var ext = String(name[byte=dot:]).lower()
     var path = name
     var docs = getenv("MOJOUI_DOCUMENTS")
@@ -8698,7 +8698,7 @@ def find_item(host: GtkHost, menu: Int, title: String) -> Int:
 
 
 def split_at(s: String, sep: String) -> Tuple[String, String]:
-    var i = s.find(sep)
+    var i = s.find(sep).or_else(-1)
     if i < 0:
         return (s, String(""))
     return (String(s[byte=:i]), String(s[byte = i + sep.byte_length() :]))
@@ -9431,7 +9431,7 @@ def run_step[A: App](host_addr: Int, step: String):
         try:
             var f = open(rest, "a")
             f.write("MARK\n")
-            f.close()
+            f^.close()
         except:
             print("TEST: can't write", rest)
     elif verb == "burst":  # burst:tag=value~tag=value…: each on the view tagged so as it is on screen now, one after another in a single turn (no main loop between: input that comes while a rebuild waits, goal 81 M4)
@@ -9456,7 +9456,7 @@ def run_step[A: App](host_addr: Int, step: String):
         try:
             var f = open(path, "a")
             f.write(words)
-            f.close()
+            f^.close()
         except:
             print("TEST: can't write", path)
     elif verb == "shot":  # shot:/path.png: a picture now, mid-run (goal 48: an agent's UI caught while it streams)
@@ -9473,7 +9473,7 @@ def run_step[A: App](host_addr: Int, step: String):
             ref n = host[].rt.shown.nodes[k]
             if n.kind == MENU and n.style == 0 and n.text == t[0]:
                 menu = k
-        if menu < 0 and rest.find(".") > 0:  # open:clip.mp4: a file, opened the way a person would: a file picker on screen that
+        if menu < 0 and rest.find(".").or_else(-1) > 0:  # open:clip.mp4: a file, opened the way a person would: a file picker on screen that
             open_file(host, rest, host_addr)  # accepts it returns it (a relative name: from $MOJOUI_DOCUMENTS when set)
             return
         if menu < 0:
@@ -10381,7 +10381,7 @@ def run_step[A: App](host_addr: Int, step: String):
         run_step[A](host_addr, "tap:Link")
     elif verb == "linkdrag":  # linkdrag:<card>.<column>=<card>: the column's header (App.spot) dragged onto the other card, as a hand does
         var kv = split_at(rest, "=")
-        var dot = kv[0].rfind(".")
+        var dot = kv[0].rfind(".").or_else(-1)
         if dot <= 0:
             print("TEST: linkdrag wants card.column=card", rest)
             return
@@ -10895,7 +10895,7 @@ def on_activate[A: App](gapp: Int, host_addr: Int) abi("C"):
         external_call["gtk_window_set_resizable", NoneType](host[].window, c_int(0))
         var title = String("mojoui test window (closes by itself)")
         external_call["gtk_window_set_title", NoneType](host[].window, title.as_c_string_span())
-    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:") >= 0 or getenv("MOJOUI_TEST").find("framebench:") >= 0 or getenv("MOJOUI_TEST").find("render:") >= 0 or getenv("MOJOUI_TEST").find("gpushot:") >= 0 or getenv("MOJOUI_TEST").find("firstscreen:") >= 0 or getenv("MOJOUI_TEST").find("noteswitch:") >= 0 or getenv("MOJOUI_TEST").find("omnibar:") >= 0 or getenv("MOJOUI_TEST").find("tags:") >= 0 or getenv("MOJOUI_TEST").find("tapbox:") >= 0  # (tags: bounds exist only on a shown window, goal 84) (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
+    var shoots = shot != "" or getenv("MOJOUI_TEST").find("shot:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("framebench:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("render:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("gpushot:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("firstscreen:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("noteswitch:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("omnibar:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("tags:").or_else(-1) >= 0 or getenv("MOJOUI_TEST").find("tapbox:").or_else(-1) >= 0  # (tags: bounds exist only on a shown window, goal 84) (render:/gpushot:/the race's steps: a canvas draws only once shown, goal 79) (a picture mid-run, or frames to time (D-7425), need a shown window)
     if not testing or shoots:
         startup_mark("present")
         external_call["gtk_window_present", NoneType](host[].window)
@@ -11024,7 +11024,7 @@ def offload_unavailable() -> String:
     if display == 0:
         return "no display"
     var name = String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=external_call["g_type_name_from_instance", Int](display)))
-    if name.find("Wayland") < 0:
+    if name.find("Wayland").or_else(-1) < 0:
         return "not a Wayland display (" + name + ")"
     return ""
 

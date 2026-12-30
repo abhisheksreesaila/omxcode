@@ -60,10 +60,10 @@ def _count(hay: String, needle: String) -> Int:
     if needle == "":
         return 0
     var n = 0
-    var at = hay.find(needle)
+    var at = hay.find(needle).or_else(-1)
     while at >= 0:
         n += 1
-        at = hay.find(needle, at + 1)
+        at = hay.find(needle, at + 1).or_else(-1)
     return n
 
 
@@ -83,7 +83,7 @@ def merge_text(base: String, ours: String, target: String) -> Optional[String]:
     var wanted = before_ctx + old + after_ctx
     if _count(ours, wanted) != 1:
         return None
-    var at = ours.find(wanted) + before_ctx.byte_length()
+    var at = ours.find(wanted).or_else(-1) + before_ctx.byte_length()
     return String(ours[byte = 0:at]) + new + String(ours[byte = at + old.byte_length() :])
 
 
@@ -103,7 +103,7 @@ def changed_span(before: String, after: String) -> Tuple[Int, Int]:
             start = k + 1
             break
         k -= 1
-    var stop = after.find("\n", end)
+    var stop = after.find("\n", end).or_else(-1)
     if stop < 0:
         stop = after.byte_length()
     return (start, stop)

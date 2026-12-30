@@ -106,11 +106,11 @@ def _decode(s: String) -> String:
 
 
 def _query_arg(target: String, name: String) -> String:
-    var q = target.find("?")
+    var q = target.find("?").or_else(-1)
     if q < 0:
         return ""
     for part in String(target[byte = q + 1 :]).split("&"):
-        var eq = part.find("=")
+        var eq = part.find("=").or_else(-1)
         if eq > 0 and _decode(String(part[byte = : eq])) == name:
             return _decode(String(part[byte = eq + 1 :]))
     return ""
@@ -147,7 +147,7 @@ def _serve(p: libc.ThreadArg) -> libc.ThreadArg:
                 break
             for i in range(n):
                 got.append(buf[i])
-            if utf8_lossy(got).find("\r\n\r\n") >= 0:  # (any local process may connect: bytes that aren't UTF-8 become U+FFFD)
+            if utf8_lossy(got).find("\r\n\r\n").or_else(-1) >= 0:  # (any local process may connect: bytes that aren't UTF-8 become U+FFFD)
                 break
         _ = len(buf)
         var head = utf8_lossy(got)

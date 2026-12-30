@@ -55,7 +55,7 @@ def main() raises:
 
     # 1. a plain answer
     var paris = llm.complete("[" + msg("user", "What is the capital of France? One word.") + "]")
-    assert_true(paris.text.find("Paris") >= 0, "Paris: " + paris.text)
+    assert_true(paris.text.find("Paris").or_else(-1) >= 0, "Paris: " + paris.text)
     assert_equal(paris.done.text, "stop")
     print("llm paris: ok", paris.text, "| ttft", paris.done.ttft_ms, "ms")
 
@@ -86,8 +86,8 @@ def main() raises:
     var args = Json.parse(calls.text(calls.get(calls.at(0, 0), "arguments")))
     assert_equal(args.text(args.get(0, "city")), "Lisbon")
     for e in weather.events:
-        assert_true(e.kind != TEXT or (e.text.find("<tool_call>") < 0 and e.text.find("<function") < 0), "no markup as text: " + e.text)
-    assert_true(weather.text.find("tool_call") < 0 and weather.text.find("<function") < 0, "no markup as text: " + weather.text)
+        assert_true(e.kind != TEXT or (e.text.find("<tool_call>").or_else(-1) < 0 and e.text.find("<function").or_else(-1) < 0), "no markup as text: " + e.text)
+    assert_true(weather.text.find("tool_call").or_else(-1) < 0 and weather.text.find("<function").or_else(-1) < 0, "no markup as text: " + weather.text)
     print("llm tool call: ok", weather.tool_calls)
 
     # 3. decode speed (no speculative decoding): a long answer on a warm sequence, three runs (the GPU's clocks and a
@@ -138,10 +138,10 @@ def main() raises:
     var sys1 = long_system(String(now_ns()))
     var turn1 = "[" + msg("system", sys1) + "," + msg("user", "What is the capital of France? One word.") + "]"
     var r1 = llm.complete(turn1, TOOLS, max_tokens=40)
-    assert_true(r1.text.find("Paris") >= 0, "turn 1: " + r1.text)
+    assert_true(r1.text.find("Paris").or_else(-1) >= 0, "turn 1: " + r1.text)
     var turn2 = "[" + msg("system", sys1) + "," + msg("user", "What is the capital of France? One word.") + "," + msg("assistant", r1.text) + "," + msg("user", "And the capital of Spain? One word.") + "]"
     var r2 = llm.complete(turn2, TOOLS, max_tokens=40)
-    assert_true(r2.text.find("Madrid") >= 0, "turn 2: " + r2.text)
+    assert_true(r2.text.find("Madrid").or_else(-1) >= 0, "turn 2: " + r2.text)
     print("llm cache: prompt", r1.done.n_prompt, "tokens; turn 1 ttft", r1.done.ttft_ms, "ms (cached", r1.done.n_cached, "); turn 2 ttft", r2.done.ttft_ms, "ms (cached", r2.done.n_cached, "of", r2.done.n_prompt, ")")
     assert_true(r1.done.n_prompt >= 2500, "a ~3k-token prompt: " + String(r1.done.n_prompt))
     assert_true(r2.done.n_cached >= r1.done.n_prompt - 8, "the second turn reuses the first's prompt: " + String(r2.done.n_cached))
@@ -170,11 +170,11 @@ def main() raises:
                 bad = String(err)
         assert_equal(errors, 1)  # exactly one of the two requests met the fault
         assert_equal(finished, 1)  # ... and the other one finished
-        assert_true(bad.find("test fault") >= 0, "the error says what failed: " + bad)
+        assert_true(bad.find("test fault").or_else(-1) >= 0, "the error says what failed: " + bad)
         var after = llm.complete("[" + msg("user", "What is the capital of France? One word.") + "]", max_tokens=24)
-        assert_true(after.text.find("Paris") >= 0, "the engine answers after fault " + String(what) + ": " + after.text)
+        assert_true(after.text.find("Paris").or_else(-1) >= 0, "the engine answers after fault " + String(what) + ": " + after.text)
         var after1 = llm.complete("[" + msg("user", "What is the capital of Spain? One word.") + "]", seq=1, max_tokens=24)
-        assert_true(after1.text.find("Madrid") >= 0, "the other sequence answers after fault " + String(what) + ": " + after1.text)
+        assert_true(after1.text.find("Madrid").or_else(-1) >= 0, "the other sequence answers after fault " + String(what) + ": " + after1.text)
         print("llm fault", what, ": ok |", bad)
 
     # 5c. D-7253: a request nobody polls to its end is forgotten when it is cancelled (the engine kept it for ever before)
@@ -211,8 +211,8 @@ def main() raises:
                 bg_done = True
         sleep_ms(2)
     assert_true(fg_done and bg_done, "both requests finished")
-    assert_true(fg_text.find("Paris") >= 0, "the conversation answered: " + fg_text)
-    assert_true(bg_text.find("60") >= 0 and bg_text.find("30") >= 0, "the background work answered: " + bg_text)
+    assert_true(fg_text.find("Paris").or_else(-1) >= 0, "the conversation answered: " + fg_text)
+    assert_true(bg_text.find("60").or_else(-1) >= 0 and bg_text.find("30").or_else(-1) >= 0, "the background work answered: " + bg_text)
     print("llm background: ok; the conversation answered in", fg_done_ms, "ms while the background sequence ran:", fg_text)
 
     # 7. in-process against the same prompt through llama-server over HTTP (both warm: the same messages repeated)
@@ -233,7 +233,7 @@ def main() raises:
         makedirs("build/g72", exist_ok=True)
         var spec = open("build/g72/ttft-messages.json", "w")
         spec.write('{"messages":' + m7 + ',"tools":' + TOOLS + "}")
-        spec.close()
+        spec^.close()
         var got = output(["pixi", "run", "python", "-I", "scripts/llm_http_ttft.py", "build/g72/ttft-messages.json", http_url, "6"], timeout_ms=120000)
         var j = Json.parse(String(got.strip()))
         var arr = j.get(0, "ttft_ms")
@@ -265,5 +265,5 @@ def main() raises:
         + ',"background":{"conversation_answer_ms":' + String(fg_done_ms) + "}"
         + ',"first_token_warm_ms":{"in_process":' + in_list + ',"http":' + http_list + ',"prompt_tokens":' + String(n7) + "}}\n"
     )
-    out.close()
+    out^.close()
     print("llm: all cases ok; numbers in build/g72/llm-bench.json")

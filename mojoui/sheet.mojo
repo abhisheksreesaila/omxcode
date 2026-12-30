@@ -40,7 +40,7 @@ comptime STYLE_COLS = 1 << 16  # a cell override's key: row * STYLE_COLS + colum
 
 def csv_cell(text: String) -> String:
     """One CSV value: as it is, or in double quotes (its quotes doubled) when it holds a comma, a quote or a line break."""
-    if text.find(",") < 0 and text.find("\"") < 0 and text.find("\n") < 0 and text.find("\r") < 0:
+    if text.find(",").or_else(-1) < 0 and text.find("\"").or_else(-1) < 0 and text.find("\n").or_else(-1) < 0 and text.find("\r").or_else(-1) < 0:
         return text
     return "\"" + text.replace("\"", "\"\"") + "\""
 

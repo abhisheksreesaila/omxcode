@@ -1,51 +1,4 @@
-"""Batched UDP I/O: ``recvmmsg`` / ``sendmmsg`` + GSO segmentation.
-
-A QUIC server's hot loop is dominated by per-datagram syscalls: one
-``recvfrom`` per inbound packet, one ``sendto`` per outbound packet.
-Under a burst that is N syscalls for N datagrams. Linux's
-``recvmmsg(2)`` / ``sendmmsg(2)`` move a whole vector of datagrams
-across the user/kernel boundary in a single call, and UDP generic
-segmentation offload (GSO, ``UDP_SEGMENT``) lets one ``sendmsg`` hand
-the kernel a big buffer that it slices into many equal-sized wire
-datagrams. Together these cut the syscall count on a saturated path by
-~Nx.
-
-These syscalls are Linux-only and version-gated (``recvmmsg`` 2.6.33,
-``sendmmsg`` 3.0, ``UDP_SEGMENT`` 4.18). This module is the capability
-probe + safe wrapper:
-
-* :func:`udp_batch_supported` -- compile-time Linux gate. On any other
-  target the helpers are never reached; callers use the per-datagram
-  path.
-* :class:`UdpBatchUnsupported` -- raised when a *running* kernel lacks
-  the syscall (``ENOSYS``). Callers catch it once and latch back to the
-  per-datagram path for the rest of the process lifetime.
-* :class:`BatchReceiver` -- owns the ``struct mmsghdr[]`` + ``iovec[]``
-  + name + data arrays and drains a burst with one ``recvmmsg``.
-* :func:`send_batch` -- one ``sendmmsg`` for a vector of
-  (payload, destination) pairs.
-* :func:`send_segmented` -- one GSO ``sendmsg`` that slices ``data``
-  into ``seg_size`` wire datagrams to a single destination.
-
-Struct layout (x86_64 / aarch64 Linux, the only targets these calls
-run on):
-
-    struct iovec   { void *base; size_t len; }              // 16 B
-    struct msghdr  { void *name; socklen_t namelen; (pad)   //  0,  8
-                     struct iovec *iov; size_t iovlen;       // 16, 24
-                     void *control; size_t controllen;       // 32, 40
-                     int flags; (pad) }                      // 48  -> 56 B
-    struct mmsghdr { struct msghdr hdr; unsigned len; (pad)} // 56  -> 64 B
-
-The arrays are modeled as flat ``Pointer[UInt8]`` regions with
-the fields poked at fixed offsets, mirroring
-``flare.runtime.iovec.IoVecBuf``.
-
-The name slots are sized for IPv4 + IPv6 (28 B), but the wire structs
-are pinned to the 64-bit Linux ABI -- the only ABI where these
-syscalls exist in this codebase. A 32-bit Linux port would need
-different offsets, branching the comptime offsets on pointer width.
-"""
+"""Batched UDP I/O: ``recvmmsg`` / ``sendmmsg`` + GSO segmentation."""
 
 from std.ffi import c_int, c_uint, get_errno, ErrNo
 from std.memory import Layout, Pointer, alloc
@@ -64,7 +17,6 @@ from ..net._libc import (
 )
 
 
-# ── Wire struct sizes / offsets (64-bit Linux ABI) ───────────────────────────
 comptime _IOVEC: Int = 16
 comptime _MSGHDR: Int = 56
 comptime _MMSGHDR: Int = 64
@@ -81,11 +33,8 @@ comptime _OFF_FLAGS: Int = 48
 # mmsghdr.msg_len offset (after the embedded msghdr)
 comptime _OFF_MSGLEN: Int = 56
 comptime _CTRL: Int = 64
-"""Control buffer per message: room for the one IP_TOS / IPV6_TCLASS
-cmsg (``CMSG_SPACE(4)`` = 24) the receive path asks for."""
 comptime _MSG_WAITFORONE: c_int = 0x10000
 
-# ── GSO control message (SOL_UDP / UDP_SEGMENT) ──────────────────────────────
 comptime SOL_UDP: c_int = IPPROTO_UDP  # 17
 comptime UDP_SEGMENT: c_int = 103
 # struct cmsghdr { size_t len; int level; int type; } = 16 B header.
@@ -98,20 +47,13 @@ comptime _CMSG_SPACE_GSO: Int = 24
 
 @always_inline
 def udp_batch_supported() -> Bool:
-    """``True`` when batched UDP syscalls can be attempted.
-
-    Compile-time Linux gate. A ``True`` result still does not promise
-    the *running* kernel implements the syscall -- the first call may
-    raise :class:`UdpBatchUnsupported` (``ENOSYS``), which the caller
-    latches to disable the path. On macOS / other targets this is
-    ``False`` and the wrappers are never invoked.
-    """
+    """``True`` when batched UDP syscalls can be attempted."""
     return CompilationTarget.is_linux()
 
 
 struct UdpBatchUnsupported(Copyable, Writable):
-    """Raised when the running kernel lacks ``recvmmsg`` / ``sendmmsg``
-    (``ENOSYS``). The caller falls back to per-datagram I/O."""
+    """Raised when the running kernel lacks ``recvmmsg`` / ``sendmmsg`` (``ENOSYS``).
+    """
 
     var op: String
 
@@ -153,20 +95,7 @@ def _peek_u32(p: Pointer[UInt8, MutUntrackedOrigin], off: Int) -> UInt32:
 
 
 struct BatchReceiver(Movable):
-    """Owns the ``mmsghdr`` vector + backing buffers for a single
-    ``recvmmsg`` drain of up to ``capacity`` datagrams.
-
-    Reuse one receiver across reactor ticks: :meth:`recv` re-arms the
-    per-message lengths in place, so steady-state has zero allocation.
-
-    Example:
-        ```mojo
-        var rx = BatchReceiver(capacity=64, max_payload=1500)
-        var n = rx.recv(sock.fd())
-        for i in range(n):
-            var dg = rx.message(i)        # Span[UInt8] of the payload
-            var who = rx.sender(i)        # SocketAddr of the source
-        ```
+    """Owns the ``mmsghdr`` vector + backing buffers for a single ``recvmmsg`` drain of up to ``capacity`` datagrams.
     """
 
     var _mmsg: Pointer[UInt8, MutUntrackedOrigin]
@@ -179,29 +108,15 @@ struct BatchReceiver(Movable):
     var _count: Int
 
     def __init__(out self, capacity: Int, max_payload: Int) raises:
-        """Allocate the vector for ``capacity`` datagrams of at most
-        ``max_payload`` bytes each.
-
-        Args:
-            capacity: Max datagrams drained per :meth:`recv`. Must be > 0.
-            max_payload: Per-datagram buffer size (e.g. the connection's
-                max UDP payload). Must be > 0.
-
-        Raises:
-            Error: If either argument is not positive, or if
-                ``capacity * max_payload`` (the data region) or
-                ``capacity * 64`` (the largest per-slot array, the
-                ``mmsghdr`` vector) does not fit in an ``Int``. Such a
-                product would wrap to a small allocation while every iovec
-                still announced ``max_payload`` bytes to ``recvmmsg``.
+        """Allocate the vector for ``capacity`` datagrams of at most ``max_payload`` bytes each.
         """
         if capacity <= 0 or max_payload <= 0:
             raise Error(
                 "BatchReceiver: capacity and max_payload must be positive"
             )
-        if capacity > Int.MAX // max_payload:
+        if capacity > Int.max // max_payload:
             raise Error("BatchReceiver: capacity * max_payload overflows Int")
-        if capacity > Int.MAX // _MMSGHDR:
+        if capacity > Int.max // _MMSGHDR:
             raise Error("BatchReceiver: capacity * 64 overflows Int")
         self._capacity = capacity
         self._max_payload = max_payload
@@ -211,8 +126,6 @@ struct BatchReceiver(Movable):
         self._names = _alloc_zeroed(capacity * _NAME)
         self._data = _alloc_zeroed(capacity * max_payload)
         self._ctrl = _alloc_zeroed(capacity * _CTRL)
-        # Wire the static pointers once: each msghdr points at its own
-        # name slot + a one-cell iovec into its data slot.
         for i in range(capacity):
             var hdr = self._mmsg.unsafe_offset(i * _MMSGHDR)
             var iov = self._iov.unsafe_offset(i * _IOVEC)
@@ -237,20 +150,8 @@ struct BatchReceiver(Movable):
             self._ctrl.unsafe_free()
 
     def recv(mut self, fd: Int, wait: Bool = False) raises -> Int:
-        """Drain up to ``capacity`` datagrams with one non-blocking
-        ``recvmmsg``; with ``wait``, block (up to the socket's
-        ``SO_RCVTIMEO``) for the first, then take what else is queued.
-
-        Returns the number of datagrams received (0 when the socket
-        queue is empty -- ``EAGAIN`` / ``EWOULDBLOCK``).
-
-        Raises:
-            UdpBatchUnsupported: kernel lacks ``recvmmsg`` (``ENOSYS``).
-            NetworkError: any other libc errno.
+        """Drain up to ``capacity`` datagrams with one non-blocking ``recvmmsg``; with ``wait``, block (up to the socket's
         """
-        # Re-arm the kernel-mutated input fields (msg_namelen,
-        # msg_controllen) for every cell; iov_len is read-only to the
-        # kernel so it stays put.
         for i in range(self._capacity):
             var hdr = self._mmsg.unsafe_offset(i * _MMSGHDR)
             _poke_u32(hdr, _OFF_NAMELEN, UInt32(_NAME))
@@ -278,12 +179,7 @@ struct BatchReceiver(Movable):
         return self._count
 
     def message(self, i: Int) -> Span[UInt8, MutUntrackedOrigin]:
-        """Borrow the ``i``-th received datagram's payload.
-
-        The span aliases the receiver's internal buffer and is only
-        valid until the next :meth:`recv`. Bounds-checked under
-        ``-D ASSERT=safe``.
-        """
+        """Borrow the ``i``-th received datagram's payload."""
         debug_assert[assert_mode="safe"](
             i >= 0 and i < self._count,
             "BatchReceiver.message: index out of range",
@@ -303,9 +199,8 @@ struct BatchReceiver(Movable):
         )
 
     def ecn(self, i: Int) -> Int:
-        """The ECN codepoint (low two bits of the IPv4 TOS / IPv6 traffic
-        class) the ``i``-th datagram arrived with; 0 unless the socket
-        asked for it (:meth:`flare.udp.UdpSocket.set_ecn`)."""
+        """The ECN codepoint (low two bits of the IPv4 TOS / IPv6 traffic class) the ``i``-th datagram arrived with; 0 unless the socket
+        """
         var hdr = self._mmsg.unsafe_offset(i * _MMSGHDR)
         var clen = min(Int(_peek_u32(hdr, _OFF_CONTROLLEN)), _CTRL)
         var c = self._ctrl.unsafe_offset(i * _CTRL)
@@ -331,7 +226,7 @@ struct BatchReceiver(Movable):
 
 
 def _alloc_zeroed(n: Int) -> Pointer[UInt8, MutUntrackedOrigin]:
-    var raw = alloc(Layout[UInt8](count=n)).unsafe_leak()
+    var raw = alloc(Layout[UInt8](length=n)).unsafe_leak()
     for i in range(n):
         raw.unsafe_offset(i).unsafe_write(UInt8(0))
     return Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(raw))
@@ -342,22 +237,7 @@ def send_batch(
     payloads: List[List[UInt8]],
     addrs: List[SocketAddr],
 ) raises -> Int:
-    """Send a vector of (payload, destination) pairs with one
-    ``sendmmsg``.
-
-    Args:
-        fd: UDP socket fd.
-        payloads: One byte buffer per datagram.
-        addrs: Matching destination addresses (``len == len(payloads)``).
-
-    Returns:
-        Number of datagrams the kernel accepted (may be < requested on a
-        partial send; the caller resends the tail).
-
-    Raises:
-        UdpBatchUnsupported: kernel lacks ``sendmmsg`` (``ENOSYS``).
-        NetworkError: any other libc errno.
-    """
+    """Send a vector of (payload, destination) pairs with one ``sendmmsg``."""
     var n = len(payloads)
     debug_assert[assert_mode="safe"](
         n == len(addrs), "send_batch: payloads / addrs length mismatch"
@@ -389,10 +269,6 @@ def send_batch(
         for j in range(len(sas)):
             sas[j].unsafe_free()
         raise e^
-    # The send stays outside the try. Its error branch used to free the
-    # buffers and raise inside it, and the except above then freed all
-    # of them a second time: every sendmmsg failure (EAGAIN on a full
-    # socket buffer, ENETUNREACH) was a double free.
     var ret = _sendmmsg(c_int(fd), mmsg, c_uint(n), c_int(0))
     var e = get_errno()
     mmsg.unsafe_free()
@@ -413,22 +289,7 @@ def send_segmented(
     seg_size: Int,
     ecn: Int = 0,
 ) raises -> Int:
-    """Send ``data`` to ``addr`` as GSO segments of ``seg_size`` bytes.
-
-    One ``sendmsg`` hands the kernel the whole ``data`` buffer plus a
-    ``UDP_SEGMENT`` control message; the kernel (or NIC) slices it into
-    wire datagrams of ``seg_size`` bytes (the final one may be shorter).
-    ``seg_size`` 0 sends one datagram. A non-zero ``ecn`` codepoint
-    (RFC 3168) marks every datagram via an ``IP_TOS`` / ``IPV6_TCLASS``
-    control message, whatever the socket's own setting.
-
-    Returns bytes accepted by the kernel.
-
-    Raises:
-        UdpBatchUnsupported: kernel lacks ``UDP_SEGMENT`` (``EINVAL`` on
-            the cmsg is mapped here as unsupported).
-        NetworkError: any other libc errno.
-    """
+    """Send ``data`` to ``addr`` as GSO segments of ``seg_size`` bytes."""
     debug_assert[assert_mode="safe"](
         seg_size >= 0 and seg_size <= 0xFFFF,
         "send_segmented: seg_size out of range",
@@ -450,8 +311,6 @@ def send_segmented(
         _poke_u16(ctrl, _CMSG_DATA_OFF, UInt16(seg_size))
         clen = _CMSG_SPACE_GSO
     if ecn != 0:
-        # cmsghdr { len=CMSG_LEN(4); IPPROTO_IP/IP_TOS or
-        # IPPROTO_IPV6/IPV6_TCLASS } + int
         var c = ctrl.unsafe_offset(clen)
         _poke_u64(c, 0, UInt64(_CMSG_HDR + 4))
         _poke_u32(c, 8, UInt32(41) if addr.ip.is_v6() else UInt32(0))

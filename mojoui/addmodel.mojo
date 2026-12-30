@@ -80,10 +80,12 @@ def _grouped(n: Int) -> String:
     var out = String("")
     var k = 0
     for i in range(s.byte_length() - 1, -1, -1):
-        out = String(s[byte = i : i + 1]) + out
+        var out_new = String(s[byte = i : i + 1]) + out
+        out = out_new^
         k += 1
         if k % 3 == 0 and i > 0:
-            out = "," + out
+            var out_new = "," + out
+            out = out_new^
     return out
 
 

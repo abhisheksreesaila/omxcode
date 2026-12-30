@@ -1,52 +1,4 @@
-"""QUIC v1 crypto primitives (RFC 9001).
-
-Sans-I/O. Every entry point is a pure function over byte spans;
-no socket, no fd, no TLS context, no allocator that survives the
-call. The QUIC server reactor plumbs the AEAD output
-into the packet codec; this module owns the math.
-
-## Layering
-
-The full QUIC crypto story has three slabs that compose:
-
-1. **HKDF** (RFC 5869) -- key derivation. Implemented here over the
-   ``hmac_sha256`` primitive that ``flare.crypto`` already exports
-   from the OpenSSL FFI. Pure math; no AEAD dependency.
-
-2. **HKDF-Expand-Label** (RFC 8446 §7.1) -- the TLS 1.3 label
-   wrapper around HKDF-Expand. RFC 9001 §5.1 reuses TLS 1.3's
-   schedule with QUIC-specific labels (``quic key``, ``quic iv``,
-   ``quic hp``, ``quic ku``). Implemented here.
-
-3. **AEAD packet protection** (RFC 9001 §5.3-5.4) -- AES-128-GCM /
-   AES-256-GCM / ChaCha20-Poly1305 encrypt-with-AD over each
-   packet's frame contents, plus the AES-128-CTR-based header
-   protection mask (§5.4) that hides the packet number and the
-   four header low bits. The trait :trait:`QuicCrypto` names the
-   surface a backend must implement; :class:`OpenSslQuicCrypto`
-   wires that surface to the OpenSSL FFI for h3 server
-   connections (the OpenSSL-backed packet protection path), and
-   the rustls binding under :mod:`flare.tls.rustls_quic` drives
-   the TLS exchange itself.
-
-## Backends
-
-- :class:`StubQuicCrypto` -- typed sentinel for tests that
-  want to assert the trait boundary without driving a real
-  AEAD. Encrypt / decrypt / mask raise ``NotImplemented``.
-- :class:`OpenSslQuicCrypto` -- production AEAD + header-
-  protection backend. Binds the ``flare_quic_aead_*`` /
-  ``flare_quic_hp_mask`` FFI thunks from ``libflare_tls.so``
-  to the trait surface. Constructs from a 32-byte direction
-  secret via :py:meth:`OpenSslQuicCrypto.from_secret`, which
-  runs the RFC 9001 paragraph 5.1 schedule.
-
-References:
-- RFC 5869 "HMAC-based Extract-and-Expand Key Derivation Function".
-- RFC 8446 "The Transport Layer Security (TLS) Protocol Version 1.3".
-- RFC 9000 "QUIC: A UDP-Based Multiplexed and Secure Transport".
-- RFC 9001 "Using TLS to Secure QUIC".
-"""
+"""QUIC v1 crypto primitives (RFC 9001)."""
 
 from std.collections import List, Optional
 from std.ffi import OwnedDLHandle, c_int
@@ -82,31 +34,16 @@ comptime QUIC_V1_INITIAL_SALT: List[UInt8] = [
     UInt8(0x7F),
     UInt8(0x0A),
 ]
-"""RFC 9001 §5.2 QUIC v1 initial salt -- ``0x38762cf7f55934b34d179ae6a4c80cadccbb7f0a``.
-
-Used as the HKDF-Extract salt when deriving the initial-secret
-from the client's Destination Connection ID. RFC 9001 §5.2 names
-this as the only valid salt for the v1 wire format."""
+"""RFC 9001 §5.2 QUIC v1 initial salt -- ``0x38762cf7f55934b34d179ae6a4c80cadccbb7f0a``."""
 
 
 comptime SHA256_OUTPUT_BYTES: Int = 32
-"""SHA-256 hash output size in bytes. Used as the HKDF-Extract
-output length and the default HKDF-Expand-Label output length
-for the QUIC initial-secret derivations."""
-
-
-# ── RFC 5869 HKDF ──────────────────────────────────────────────────────
 
 
 def hkdf_extract(
     salt: Span[UInt8, _], ikm: Span[UInt8, _]
 ) raises -> List[UInt8]:
-    """RFC 5869 §2.2 -- ``PRK = HMAC-Hash(salt, IKM)``.
-
-    Returns the 32-byte pseudorandom key (PRK). The hash is fixed
-    at SHA-256; QUIC v1 mandates SHA-256 for the initial keys
-    schedule (RFC 9001 §5.2).
-    """
+    """RFC 5869 §2.2 -- ``PRK = HMAC-Hash(salt, IKM)``."""
     var salt_bytes = List[UInt8]()
     for i in range(len(salt)):
         salt_bytes.append(salt[i])
@@ -119,14 +56,7 @@ def hkdf_extract(
 def hkdf_expand(
     prk: Span[UInt8, _], info: Span[UInt8, _], length: Int
 ) raises -> List[UInt8]:
-    """RFC 5869 §2.3 -- ``OKM = HKDF-Expand(PRK, info, L)``.
-
-    Iteratively computes ``T(i) = HMAC-Hash(PRK, T(i-1) || info || i)``
-    where ``T(0)`` is empty and ``i`` is a single byte counter
-    starting at 1. The output is the first ``length`` bytes of
-    ``T(1) || T(2) || ... || T(N)``. ``length`` must be at most
-    ``255 * 32`` (the SHA-256 hash output size).
-    """
+    """RFC 5869 §2.3 -- ``OKM = HKDF-Expand(PRK, info, L)``."""
     if length < 0:
         raise Error("hkdf_expand: negative length")
     if length > 255 * SHA256_OUTPUT_BYTES:
@@ -154,9 +84,6 @@ def hkdf_expand(
     return out^
 
 
-# ── RFC 8446 §7.1 HKDF-Expand-Label (TLS 1.3 schedule) ──────────────────
-
-
 def hkdf_expand_label(
     secret: Span[UInt8, _],
     label: String,
@@ -164,23 +91,6 @@ def hkdf_expand_label(
     length: Int,
 ) raises -> List[UInt8]:
     """RFC 8446 §7.1 -- ``HKDF-Expand-Label(Secret, Label, Context, Length)``.
-
-    Wraps HKDF-Expand with the canonical TLS 1.3 HkdfLabel struct
-    serialization:
-
-    ```
-    struct {
-        uint16 length = Length;
-        opaque label<7..255> = "tls13 " + Label;
-        opaque context<0..255> = Context;
-    } HkdfLabel;
-    ```
-
-    QUIC v1 (RFC 9001 §5.1) replaces ``"tls13 "`` with ``"tls13 "``
-    -- same prefix -- and uses labels ``"client in"`` /
-    ``"server in"`` for initial-secret derivation, then ``"quic key"``
-    / ``"quic iv"`` / ``"quic hp"`` for the AEAD packet-protection
-    keys.
     """
     var prefix = String("tls13 ")
     var full_label = prefix + label
@@ -224,44 +134,20 @@ def hkdf_expand_label_empty_context(
     )
 
 
-# ── RFC 9001 §5.2 initial-secret derivation ─────────────────────────────
-
-
 @fieldwise_init
 struct InitialSecrets(Copyable):
-    """Per-direction initial-secret pair derived from the client's
-    Destination Connection ID per RFC 9001 §5.2.
-
-    Each secret is 32 bytes (SHA-256 hash output). The packet-
-    protection keys (``quic key`` / ``quic iv`` / ``quic hp``) are
-    derived from each secret independently via HKDF-Expand-Label.
+    """Per-direction initial-secret pair derived from the client's Destination Connection ID per RFC 9001 §5.2.
     """
 
     var initial_secret: List[UInt8]
-    """``HKDF-Extract(QUIC_V1_INITIAL_SALT, dst_cid)`` -- 32 bytes."""
 
     var client_initial_secret: List[UInt8]
-    """``HKDF-Expand-Label(initial_secret, "client in", "", 32)``."""
 
     var server_initial_secret: List[UInt8]
-    """``HKDF-Expand-Label(initial_secret, "server in", "", 32)``."""
 
 
 def derive_initial_secrets(dst_cid: Span[UInt8, _]) raises -> InitialSecrets:
-    """RFC 9001 §5.2 -- derive the initial-direction secrets from
-    the client's Destination Connection ID.
-
-    The DCID is the client's first-flight ``Initial`` packet's
-    Destination Connection ID (RFC 9000 §17.2.2). Bookkeeping
-    notes:
-
-    - Both endpoints derive the same secrets from this DCID.
-    - Once the handshake produces 1-RTT keys, the initial-secret
-      branch is discarded (RFC 9001 §4.9.1).
-    - DCID length must be between 8 and 20 bytes per RFC 9000
-      §7.2; this function doesn't enforce the length so callers
-      can pass any byte span (fuzz harnesses include zero-length
-      DCIDs to probe the trait surface).
+    """RFC 9001 §5.2 -- derive the initial-direction secrets from the client's Destination Connection ID.
     """
     var salt = materialize[QUIC_V1_INITIAL_SALT]()
     var initial_secret = hkdf_extract(Span[UInt8, _](salt), dst_cid)
@@ -278,56 +164,18 @@ def derive_initial_secrets(dst_cid: Span[UInt8, _]) raises -> InitialSecrets:
     )
 
 
-# ── AEAD enum + trait surface ──────────────────────────────────────────
-
-
 struct QuicAead:
-    """RFC 9001 §5.3 AEAD selector codepoint.
-
-    The TLS 1.3 cipher suite negotiated during the handshake
-    selects one of three AEAD algorithms; the AEAD enum carries
-    the choice forward into the per-direction packet-protection
-    keying schedule.
-
-    All three are mandatory-to-implement for a TLS 1.3 endpoint
-    per RFC 8446 §9.1, but RFC 9001 §5.1 mandates that *at least*
-    AES-128-GCM be supported by every QUIC v1 endpoint.
-    """
+    """RFC 9001 §5.3 AEAD selector codepoint."""
 
     comptime AES_128_GCM: Int = 0
-    """RFC 5288 AES-128 in GCM mode (the QUIC v1 mandatory-to-implement)."""
 
     comptime AES_256_GCM: Int = 1
-    """RFC 5288 AES-256 in GCM mode."""
 
     comptime CHACHA20_POLY1305: Int = 2
-    """RFC 8439 ChaCha20-Poly1305 AEAD construction."""
 
 
 trait QuicCrypto(Copyable):
-    """Pluggable QUIC v1 AEAD + header-protection backend.
-
-    The QUIC server reactor drives one carrier per
-    connection. The carrier owns the per-direction packet-
-    protection keys derived from the initial-secret pair (and
-    later the 1-RTT secrets) and exposes the encrypt-with-AD /
-    decrypt-with-AD operations plus the header-protection mask
-    used to hide the packet number.
-
-    Backends:
-
-    * ``OpensslQuicCrypto`` (OpenSSL FFI backend)
-      -- production default. Routes through the OpenSSL EVP_AEAD
-      surface plus EVP_aes_*_ecb for the AES-128-CTR header-
-      protection mask.
-    * ``RustlsQuicCrypto`` -- alternative backend used
-      when ``rustls`` is selected as the QUIC TLS provider.
-
-    The :class:`StubQuicCrypto` is a typed sentinel: it raises a
-    clear ``NotImplemented`` ``Error`` on encrypt / decrypt /
-    header_protection so test harnesses can confirm the trait
-    boundary is wired up correctly before the real backend lands.
-    """
+    """Pluggable QUIC v1 AEAD + header-protection backend."""
 
     def aead(self) -> Int:
         """Return the negotiated :data:`QuicAead` value."""
@@ -339,12 +187,7 @@ trait QuicCrypto(Copyable):
         associated_data: Span[UInt8, _],
         packet_number: UInt64,
     ) raises -> List[UInt8]:
-        """Encrypt ``plaintext`` against ``associated_data`` with
-        the current packet-protection key, returning ciphertext
-        plus the 16-byte authentication tag appended.
-
-        ``packet_number`` is XOR'd into the per-key static IV per
-        RFC 9001 §5.3 to form the AEAD nonce.
+        """Encrypt ``plaintext`` against ``associated_data`` with the current packet-protection key, returning ciphertext
         """
         ...
 
@@ -354,40 +197,20 @@ trait QuicCrypto(Copyable):
         associated_data: Span[UInt8, _],
         packet_number: UInt64,
     ) raises -> List[UInt8]:
-        """Decrypt ``ciphertext`` (which must include the 16-byte
-        AEAD tag appended) against ``associated_data``, returning
-        the plaintext. Raises on tag mismatch.
+        """Decrypt ``ciphertext`` (which must include the 16-byte AEAD tag appended) against ``associated_data``, returning
         """
         ...
 
     def header_protection_mask(
         self, sample: Span[UInt8, _]
     ) raises -> List[UInt8]:
-        """RFC 9001 §5.4 -- compute the 5-byte header-protection
-        mask from a 16-byte ``sample`` of the packet's encrypted
-        payload (starting at offset 4 into the payload, per
-        §5.4.2). For AES-based AEADs the mask is the first 5 bytes
-        of ``AES-128-ECB(hp_key, sample)``; for ChaCha20-Poly1305
-        it is the first 5 bytes of ``ChaCha20(hp_key, counter ||
-        nonce)`` where the sample's first 4 bytes are the counter
-        and the remaining 12 are the nonce.
+        """RFC 9001 §5.4 -- compute the 5-byte header-protection mask from a 16-byte ``sample`` of the packet's encrypted
         """
         ...
 
 
-# Stub backend used by the trait-conformance tests. Encrypt /
-# decrypt / header_protection_mask all raise; the OpenSSL backend
-# replaces it once the AEAD FFI wiring lands.
-
-
 struct StubQuicCrypto(Copyable, QuicCrypto):
-    """Typed sentinel that raises ``NotImplemented`` on every
-    AEAD operation.
-
-    Exists so unit tests can exercise the :trait:`QuicCrypto`
-    trait boundary without driving a real AEAD; production code
-    constructs :class:`OpenSslQuicCrypto` instead.
-    """
+    """Typed sentinel that raises ``NotImplemented`` on every AEAD operation."""
 
     var aead_choice: Int
 
@@ -428,9 +251,6 @@ struct StubQuicCrypto(Copyable, QuicCrypto):
         )
 
 
-# ── RFC 9001 §5.1 packet-protection key schedule ───────────────────────
-
-
 def aead_key_length(aead: Int) raises -> Int:
     """Per-AEAD key length in bytes (RFC 9001 §5.1 + RFC 8439)."""
     if aead == QuicAead.AES_128_GCM:
@@ -444,43 +264,20 @@ def aead_key_length(aead: Int) raises -> Int:
 
 @fieldwise_init
 struct PacketKeys(Copyable):
-    """Per-direction packet-protection keys derived from a 32-byte
-    secret per RFC 9001 §5.1.
-
-    The handshake produces two secrets per encryption level (one
-    per direction); each becomes a ``PacketKeys`` via
-    :func:`derive_packet_keys`.
+    """Per-direction packet-protection keys derived from a 32-byte secret per RFC 9001 §5.1.
     """
 
     var aead: Int
-    """``QuicAead`` codepoint these keys are scheduled for."""
 
     var key: List[UInt8]
-    """AEAD key -- 16 bytes (AES-128) or 32 bytes (AES-256, ChaCha20)."""
 
     var iv: List[UInt8]
-    """AEAD IV -- 12 bytes (RFC 9001 §5.3 nonce-construction base)."""
 
     var hp: List[UInt8]
-    """Header-protection key -- same length as ``key`` for AES;
-    32 bytes for ChaCha20-Poly1305 (RFC 9001 §5.4)."""
 
 
 def derive_packet_keys(secret: Span[UInt8, _], aead: Int) raises -> PacketKeys:
-    """RFC 9001 §5.1 -- derive ``(key, iv, hp)`` from a 32-byte
-    per-direction secret.
-
-    Labels are the canonical RFC 9001 §5.1 set:
-
-    - ``"quic key"`` -- AEAD key (key length per AEAD).
-    - ``"quic iv"``  -- AEAD IV (always 12 bytes).
-    - ``"quic hp"``  -- header-protection key (same length as
-      AEAD key for AES; 32 bytes for ChaCha20).
-
-    The same schedule applies to initial, handshake, and 1-RTT
-    secrets; only the source secret changes. The handshake +
-    1-RTT secrets come from the TLS 1.3 exporter (RFC 9001 §7
-    handshake state machine, wired once rustls is integrated).
+    """RFC 9001 §5.1 -- derive ``(key, iv, hp)`` from a 32-byte per-direction secret.
     """
     var key_len = aead_key_length(aead)
     var key = hkdf_expand_label_empty_context(secret, "quic key", key_len)
@@ -489,18 +286,12 @@ def derive_packet_keys(secret: Span[UInt8, _], aead: Int) raises -> PacketKeys:
     return PacketKeys(aead=aead, key=key^, iv=iv^, hp=hp^)
 
 
-# ── OpenSslQuicCrypto -- production AEAD + HP backend ──────────────────
-
-
-# Header-protection cipher IDs the FFI accepts; distinct from the
 # AEAD IDs because the mask path is its own primitive.
 comptime _HP_AES_128: Int = 1
 comptime _HP_AES_256: Int = 2
 comptime _HP_CHACHA20: Int = 3
 
 
-# AEAD cipher IDs the FFI accepts (must match
-# FLARE_QUIC_AEAD_* in flare/tls/ffi/openssl_wrapper.h).
 comptime _AEAD_AES_128_GCM_C: Int = 1
 comptime _AEAD_AES_256_GCM_C: Int = 2
 comptime _AEAD_CHACHA20_POLY1305_C: Int = 3
@@ -513,7 +304,6 @@ comptime _HP_MASK_LEN: Int = 5
 
 
 def _aead_to_ffi(aead: Int) raises -> Int:
-    """Map the ``QuicAead`` Mojo enum to the FFI cipher_id constant."""
     if aead == QuicAead.AES_128_GCM:
         return _AEAD_AES_128_GCM_C
     if aead == QuicAead.AES_256_GCM:
@@ -524,7 +314,6 @@ def _aead_to_ffi(aead: Int) raises -> Int:
 
 
 def _aead_to_hp_ffi(aead: Int) raises -> Int:
-    """Map ``QuicAead`` to the *header-protection* FFI cipher_id."""
     if aead == QuicAead.AES_128_GCM:
         return _HP_AES_128
     if aead == QuicAead.AES_256_GCM:
@@ -657,24 +446,7 @@ def _do_hp_mask(
 
 
 struct OpenSslQuicCrypto(Copyable, QuicCrypto):
-    """Production QUIC v1 AEAD + header-protection backend backed
-    by OpenSSL via the ``flare_quic_aead_*`` / ``flare_quic_hp_mask``
-    FFI thunks.
-
-    The carrier holds the per-direction ``PacketKeys`` (AEAD key,
-    AEAD IV, header-protection key) for a single encryption level
-    in a single direction. The QUIC server reactor maintains four
-    carriers per connection: client/server initial, handshake, and
-    1-RTT (the initial-secret pair gets dropped after the handshake
-    completes per RFC 9001 paragraph 4.9.1).
-
-    Construction:
-
-    - :py:meth:`from_secret` -- derive ``PacketKeys`` from a 32-byte
-      direction secret + AEAD codepoint, then wrap into the carrier.
-    - :py:meth:`__init__` -- bring-your-own ``PacketKeys`` for the
-      test path or when the keys come from an outboard schedule
-      (e.g. the rustls QUIC binding).
+    """Production QUIC v1 AEAD + header-protection backend backed by OpenSSL via the ``flare_quic_aead_*`` / ``flare_quic_hp_mask``
     """
 
     var keys: PacketKeys
@@ -684,9 +456,8 @@ struct OpenSslQuicCrypto(Copyable, QuicCrypto):
 
     @staticmethod
     def from_secret(secret: Span[UInt8, _], aead_choice: Int) raises -> Self:
-        """Derive ``PacketKeys`` from ``secret`` per RFC 9001 §5.1
-        and wrap into a carrier ready to encrypt / decrypt against
-        the schedule's keys."""
+        """Derive ``PacketKeys`` from ``secret`` per RFC 9001 §5.1 and wrap into a carrier ready to encrypt / decrypt against
+        """
         var keys = derive_packet_keys(secret, aead_choice)
         return Self(keys=keys^)
 
@@ -722,8 +493,6 @@ struct OpenSslQuicCrypto(Copyable, QuicCrypto):
             pt,
             out,
         )
-        # Trim in case the buffer was over-allocated (it shouldn't
-        # be -- the FFI writes exactly plaintext_len + tag_len).
         while len(out) > written:
             _ = out.pop()
         return out^

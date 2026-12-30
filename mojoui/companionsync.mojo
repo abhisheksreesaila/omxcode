@@ -424,7 +424,7 @@ def cookie_safe(base_url: String) -> Bool:
             end = k
             break
     var authority = String(rest[byte=0:end])  # (host[:port]; "user@host" names another host: refused)
-    if authority.find("@") >= 0:
+    if authority.find("@").or_else(-1) >= 0:
         return False
     var hosts = materialize[LOCAL_HOSTS]()
     for ref h in hosts:

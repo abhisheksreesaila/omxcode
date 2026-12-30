@@ -60,10 +60,10 @@ def main() raises:
     for i in range(30):
         last = own.hold("panel " + String(i), shared, "made")
     assert_equal(own.count(), 25)  # the app's own and the 24 newest
-    assert_equal(own.find("keeper"), 0)
-    assert_equal(own.find("panel-0"), -1)
-    assert_equal(own.find("panel-5"), -1)
-    assert_true(own.find("panel-6") >= 0 and own.find("panel-29") >= 0)
+    assert_equal(own.find("keeper").or_else(-1), 0)
+    assert_equal(own.find("panel-0").or_else(-1), -1)
+    assert_equal(own.find("panel-5").or_else(-1), -1)
+    assert_true(own.find("panel-6").or_else(-1) >= 0 and own.find("panel-29").or_else(-1) >= 0)
     assert_equal(last, "panel-29")
     # the tools, with no painter and with the fixture notes
     var server = ImageServer.zimage("/nonexistent/sd-server", "/nonexistent", "1", 8190)
@@ -93,13 +93,13 @@ def main() raises:
     a = c.take_answers()
     assert_equal(len(a), 1)
     assert_equal(a[0].id, "n1")
-    assert_true(a[0].content.find('"file":"health/dentist.md"') >= 0, a[0].content)
-    assert_true(a[0].content.find("14 February at 9:30") >= 0, a[0].content)
+    assert_true(a[0].content.find('"file":"health/dentist.md"').or_else(-1) >= 0, a[0].content)
+    assert_true(a[0].content.find("14 February at 9:30").or_else(-1) >= 0, a[0].content)
     assert_equal(len(c.cards), 1)
     assert_equal(c.cards[0].kind, CARD_NOTES)
     assert_equal(c.cards[0].files[0], "health/dentist.md")
     assert_true(a[0].untrusted, "what the notes held goes to the model as untrusted text (the agent taints the turn)")
-    assert_true(a[0].content.find('<untrusted source=\\"notes\\">') >= 0 and a[0].content.find("</untrusted>") >= 0, "and fenced: " + a[0].content)
+    assert_true(a[0].content.find('<untrusted source=\\"notes\\">').or_else(-1) >= 0 and a[0].content.find("</untrusted>").or_else(-1) >= 0, "and fenced: " + a[0].content)
     c.turn_began()
     c.call("n2", "find_in_notes", '{"question":"How do I configure a Kubernetes ingress controller?"}')
     for _ in range(200):

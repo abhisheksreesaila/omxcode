@@ -787,10 +787,10 @@ def write_rows_div[A: App](mut b: HtmlBuf, v: View, mut app: A, i: Int, sid: Str
 
 
 def _write_paragraph_run(mut b: HtmlBuf, flags: String, role: String, href: String, text: String, i: Int, k: Int, msg: Int, sid: String):
-    var has_b = flags.find("b") >= 0
-    var has_i = flags.find("i") >= 0
-    var has_c = flags.find("c") >= 0
-    var has_l = flags.find("l") >= 0
+    var has_b = flags.find("b").or_else(-1) >= 0
+    var has_i = flags.find("i").or_else(-1) >= 0
+    var has_c = flags.find("c").or_else(-1) >= 0
+    var has_l = flags.find("l").or_else(-1) >= 0
     var inner_cls = String("run")
     if has_b:
         inner_cls += " strong"

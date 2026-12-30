@@ -44,5 +44,5 @@ def main() raises:
     var css = tokens_css(odd)
     assert_true("--o-font: 'Inter  body  color red  x', system-ui" in css, css)
     assert_true("--o-mono: 'Mono', ui-monospace" in css, css)
-    assert_false("<" in css or "}" in css[byte=0:css.byte_length() - 1] or '"' in css or "\\" in css or ";" in css[byte=0:css.find("system-ui")], css)
+    assert_false("<" in css or "}" in css[byte=0:css.byte_length() - 1] or '"' in css or "\\" in css or ";" in css[byte=0:css.find("system-ui").or_else(-1)], css)
     print("theme_tokens: ok")

@@ -59,7 +59,7 @@ def main() raises:
     var l = String(dir + "/site/leak.txt")
     _ = libc._sym("symlink")
     from mojoui.static import _c
-    _ = _c[Int]("symlink", Int(p.as_c_string_span().unsafe_ptr()), Int(l.as_c_string_span().unsafe_ptr()))
+    _ = _c[Int]("symlink", Int(p.as_c_string_span().ptr()), Int(l.as_c_string_span().ptr()))
     _ = p.byte_length() + l.byte_length()
 
     var s = Static(dir + "/site")
@@ -67,8 +67,8 @@ def main() raises:
     check(app.status == 200 and text(app) == js, "/app.js")
     check(head(app, "content-type").startswith("text/javascript"), "js type")
     check(content_type("a.woff2") == "font/woff2" and content_type("x.CSS").startswith("text/css") and content_type("v.mp4") == "video/mp4", "types table")
-    check(get(s, "/").status == 200 and text(get(s, "/")).find("home") >= 0, "/ is index.html")
-    check(text(get(s, "/sub/")).find("sub") >= 0, "a folder's index")
+    check(get(s, "/").status == 200 and text(get(s, "/")).find("home").or_else(-1) >= 0, "/ is index.html")
+    check(text(get(s, "/sub/")).find("sub").or_else(-1) >= 0, "a folder's index")
     check(get(s, "/nope.js").status == 404, "missing")
     check(Req("POST", "/app.js").method == "POST" and s.handle(Req("POST", "/app.js")).status == 0, "POST is the app's")
     print("types: ok")
@@ -82,7 +82,7 @@ def main() raises:
     var h = String(hex(sha256(js.as_bytes()))[byte = :10])
     check(s.url("app.js") == "/app." + h + ".js", "url(): " + s.url("app.js"))
     var hashed = get(s, "/app." + h + ".js")
-    check(hashed.status == 200 and head(hashed, "cache-control").find("immutable") >= 0 and head(hashed, "cache-control").find("max-age=31536000") >= 0, "hashed")
+    check(hashed.status == 200 and head(hashed, "cache-control").find("immutable").or_else(-1) >= 0 and head(hashed, "cache-control").find("max-age=31536000").or_else(-1) >= 0, "hashed")
     check(get(s, "/app.0000000000.js").status == 404, "wrong hash")
     var under = Static(dir + "/site", prefix="/static/")
     check(under.url("app.js") == "/static/app." + h + ".js" and get(under, "/static/app.js").status == 200, "prefix")
@@ -120,6 +120,6 @@ def main() raises:
     bad.append("/sub\\..\\..\\outside.txt")
     for t in bad:
         var r = get(s, t)
-        check(r.status == 404 and text(r).find("outside") < 0 and text(r).find("SECRET") < 0, "refused: " + t + " → " + String(r.status))
+        check(r.status == 404 and text(r).find("outside").or_else(-1) < 0 and text(r).find("SECRET").or_else(-1) < 0, "refused: " + t + " → " + String(r.status))
     check(not safe_relative("a/../b") and not safe_relative(".git/config") and safe_relative("a/b.js").value() == "a/b.js", "safe_relative")
     print("refuse: ok")

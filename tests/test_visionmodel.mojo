@@ -30,7 +30,7 @@ def main() raises:
     var px = v.next()
     var w = v.width
     var h = v.height
-    var addr = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(px.unsafe_ptr()))
+    var addr = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(px.unsafe_ptr()))
 
     var t0 = Int(now_ns())
     var det = VisionModel("google/owlv2-base-patch16-ensemble", DETECT)

@@ -83,7 +83,8 @@ def fixed(x: Float64, places: Int) -> String:
         return sign + grouped(n)
     var frac = String(n % scale)
     while frac.byte_length() < places:
-        frac = "0" + frac
+        var frac_new = "0" + frac
+        frac = frac_new^
     return sign + grouped(n // scale) + "." + frac
 
 
@@ -93,10 +94,12 @@ def grouped(n: Int) -> String:
     var out = String("")
     var count = 0
     for i in range(s.byte_length() - 1, -1, -1):
-        out = String(s[byte=i]) + out
+        var out_new = String(s[byte=i]) + out
+        out = out_new^
         count += 1
         if count % 3 == 0 and i > 0:
-            out = "," + out
+            var out_new = "," + out
+            out = out_new^
     return ("-" if n < 0 else "") + out
 
 

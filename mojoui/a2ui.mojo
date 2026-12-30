@@ -220,7 +220,8 @@ def fixed_text(v: Float64, decimals: Int, grouping: Bool) -> String:
     if decimals > 0:
         var f = String(frac)
         while f.byte_length() < decimals:
-            f = "0" + f
+            var f_new = "0" + f
+            f = f_new^
         out += "." + f
     return ("-" if v < 0 and scaled > 0 else "") + out
 
@@ -607,7 +608,8 @@ def iso_now() -> String:
     var ymd = civil(days)
     var msx = String(ms)
     while msx.byte_length() < 3:
-        msx = "0" + msx
+        var msx_new = "0" + msx
+        msx = msx_new^
     return (String(ymd[0]) + "-" + two(ymd[1]) + "-" + two(ymd[2]) + "T" + two(rem // 3600) + ":" + two((rem % 3600) // 60)
             + ":" + two(rem % 60) + "." + msx + "Z")
 
@@ -812,7 +814,7 @@ struct A2Surface(Copyable, Movable):
                 shown = fixed_text(x, min(d, 10), grouping)
             else:  # (as Intl does by default: up to three places, no trailing zeros)
                 shown = fixed_text(x, 3, grouping)
-                if shown.find(".") >= 0 and shown.find("e") < 0 and shown.find("E") < 0:  # (never an exponent's zeros: 1.5e+20)
+                if shown.find(".").or_else(-1) >= 0 and shown.find("e").or_else(-1) < 0 and shown.find("E").or_else(-1) < 0:  # (never an exponent's zeros: 1.5e+20)
                     while shown.endswith("0"):
                         var shorter = String(shown[byte = 0 : shown.byte_length() - 1])
                         shown = shorter^
@@ -840,8 +842,8 @@ struct A2Surface(Copyable, Movable):
             return json_bool(t != "null" and t != "\"\"" and t != "[]")
         if name == "email":
             var s = json_text(v)
-            var at = s.find("@")
-            var ok = at > 0 and s.find("@", at + 1) < 0 and s.find(" ") < 0 and s.find(".", at) > at + 1 and not s.endswith(".")
+            var at = s.find("@").or_else(-1)
+            var ok = at > 0 and s.find("@", at + 1).or_else(-1) < 0 and s.find(" ").or_else(-1) < 0 and s.find(".", at).or_else(-1) > at + 1 and not s.endswith(".")
             return json_bool(ok)
         if name == "length":
             var s = json_text(v)
@@ -940,7 +942,7 @@ struct A2Surface(Copyable, Movable):
         var s = String(e.strip())
         if s.startswith("${") and s.endswith("}"):
             return self._expression(String(s[byte = 2 : s.byte_length() - 1]), scope, index, depth + 1, budget)
-        var open = s.find("(")
+        var open = s.find("(").or_else(-1)
         if open > 0 and s.endswith(")"):
             var name = String(s[byte = 0:open])
             var inside = String(s[byte = open + 1 : s.byte_length() - 1])
@@ -958,7 +960,7 @@ struct A2Surface(Copyable, Movable):
                 if at_end or (ib[k] == 44 and nesting == 0):
                     var part = String(inside[byte = start:k].strip())
                     start = k + 1
-                    var colon = part.find(":")
+                    var colon = part.find(":").or_else(-1)
                     if colon <= 0:
                         continue
                     var key = String(part[byte = 0:colon].strip())
@@ -1184,10 +1186,10 @@ struct A2Surface(Copyable, Movable):
             var wb = words.as_bytes()
             while hashes < len(wb) and wb[hashes] == 35:
                 hashes += 1
-            if hashes > 0 and hashes <= 6 and hashes < len(wb) and wb[hashes] == 32 and words.find("\n") < 0:
+            if hashes > 0 and hashes <= 6 and hashes < len(wb) and wb[hashes] == 32 and words.find("\n").or_else(-1) < 0:
                 var head = String(words[byte = hashes + 1 :].strip())
                 return '{"component":"Text","text":' + json_string(_cut(head, 2000)) + ',"style":"' + ("title" if hashes <= 2 else "headline") + '"' + t
-            if (words.find("**") >= 0 or words.find("__") >= 0 or words.find("`") >= 0 or words.find("\n") >= 0
+            if (words.find("**").or_else(-1) >= 0 or words.find("__").or_else(-1) >= 0 or words.find("`").or_else(-1) >= 0 or words.find("\n").or_else(-1) >= 0
                     or words.startswith("- ") or words.startswith("* ") or words.byte_length() > 2000) and not caption:
                 return '{"component":"Markdown","text":' + json_string(_cut(words, 8000)) + t
             return '{"component":"Text","text":' + json_string(_cut(words, 2000)) + (',"style":"caption"' if caption else String("")) + t

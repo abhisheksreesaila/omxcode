@@ -1114,8 +1114,8 @@ struct AgentChat[H: Hub = NoData](Movable):
         var k = self.call_index(c.id)
         var answer = self.result_of(c.id)
         if answer.byte_length() > 0:
-            var yes = answer.find('"approved"') >= 0
-            rows.append(HStack(Spacer(), Chip("Approved" if yes else ("Rejected" if answer.find('"rejected"') >= 0 else "Dismissed"), 2 if yes else 0), spacing=0).fill())
+            var yes = answer.find('"approved"').or_else(-1) >= 0
+            rows.append(HStack(Spacer(), Chip("Approved" if yes else ("Rejected" if answer.find('"rejected"').or_else(-1) >= 0 else "Dismissed"), 2 if yes else 0), spacing=0).fill())
         elif c.done:
             rows.append(HStack(Spacer(), Button("Reject", self.base + C_DECIDE + k * 2 + 1, style=PLAIN, icon="x"),
                                Button("Approve", self.base + C_DECIDE + k * 2, style=PROMINENT, icon="check"), spacing=SPACE_S).fill())

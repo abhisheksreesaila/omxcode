@@ -44,7 +44,7 @@ struct Record(Runner):
             return ""
         try:
             var ev = self.hooks.job_event(job.payload)
-            if ev[3].find("fail_once") >= 0 and job.attempts == 1:
+            if ev[3].find("fail_once").or_else(-1) >= 0 and job.attempts == 1:
                 return "the first try fails on purpose"
             var db = self.hooks.db()
             var q = db.prepare("INSERT OR REPLACE INTO processed(source, event, attempts) VALUES (?, ?, ?)")

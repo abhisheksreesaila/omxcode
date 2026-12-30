@@ -50,15 +50,15 @@ def save(path: String, buf: List[UInt32], w: Int, h: Int) raises:
 def main() raises:
     # the catalog takes it; links and steps must name a block
     assert_equal(validate(sample("Iso")), "")
-    assert_true(validate('{"ui":{"component":"Iso","blocks":[{"label":"A"},{"label":"B"},{"label":"C"}],"steps":[{"block":"Z","text":"z"}]}}').find("not one of its blocks") >= 0)
+    assert_true(validate('{"ui":{"component":"Iso","blocks":[{"label":"A"},{"label":"B"},{"label":"C"}],"steps":[{"block":"Z","text":"z"}]}}').find("not one of its blocks").or_else(-1) >= 0)
     assert_true(validate('{"ui":{"component":"Iso","blocks":[{"label":"A"},{"label":"B"}],"steps":[{"block":"A","text":"a"}]}}').startswith("bad prop"))  # (3 blocks at least)
     assert_equal(kind_index("Device"), 1)
     assert_equal(kind_index("machine"), 6)  # (unknown kinds are things)
     # the explain tool's arguments as a card: unknown props dropped, an unknown kind a thing, a step naming "the compressor" resolved
     var ui = explain_ui(HEAT)
     assert_equal(validate(ui), "")
-    assert_true(ui.find('"title":"How a heat pump heats a house"') >= 0)
-    assert_true(ui.find("colour") < 0)
+    assert_true(ui.find('"title":"How a heat pump heats a house"').or_else(-1) >= 0)
+    assert_true(ui.find("colour").or_else(-1) < 0)
     var j = Json.parse(ui)
     var d = IsoDiagram.parse(j, j.at(j.get(j.get(0, "ui"), "children"), 0))
     assert_equal(len(d.blocks), 4)
@@ -75,7 +75,7 @@ def main() raises:
     # the tool: shown, with the order to walk; a bad call refused with the reason
     var said = explain_call(HEAT)
     assert_true(said.startswith('{"shown":true'), said)
-    assert_true(said.find("1 Outdoor coil, 2 Compressor") >= 0)
+    assert_true(said.find("1 Outdoor coil, 2 Compressor").or_else(-1) >= 0)
     assert_true(explain_call('{"title":"x","blocks":[{"label":"A"},{"label":"B"},{"label":"C"}],"links":[],"steps":[{"block":"Q","text":"q"}]}').startswith('{"error":"refused'))
     assert_true(explain_call("not json").startswith('{"error"'))
     assert_equal(explain_tool().name, EXPLAIN)

@@ -90,12 +90,12 @@ def main() raises:
     var nogl = Presenter()
     assert_false(nogl.start())
     print("  without a GL context: " + nogl.why)
-    assert_true(nogl.why.find("isn't on a CUDA GPU") >= 0 or nogl.why.find("no OpenGL") >= 0, nogl.why)
+    assert_true(nogl.why.find("isn't on a CUDA GPU").or_else(-1) >= 0 or nogl.why.find("no OpenGL").or_else(-1) >= 0, nogl.why)
     # 2. Turned off
     setenv("MOJOUI_CANVAS_GPU", "0")
     var off = Presenter()
     assert_false(off.start())
-    assert_true(off.why.find("turned off") >= 0, off.why)
+    assert_true(off.why.find("turned off").or_else(-1) >= 0, off.why)
     print("  MOJOUI_CANVAS_GPU=0: " + off.why)
     unsetenv("MOJOUI_CANVAS_GPU")
     # 3. A GL context on the GPU the clouds use

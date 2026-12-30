@@ -259,7 +259,8 @@ struct RedactPlan(EditPlan):
             var secs = Int(Float64(frame) / self.table.fps)
             var ss = String(secs % 60)
             if secs % 60 < 10:
-                ss = "0" + ss
+                var ss_new = "0" + ss
+                ss = ss_new^
             s = String(s[byte = : s.byte_length() - 3]) + String(secs // 60) + ":" + ss
         var size = self.text_size
         var tw = ops.font.measure(s, size, MEDIUM)

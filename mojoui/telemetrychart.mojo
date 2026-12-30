@@ -32,7 +32,7 @@ comptime GAP = 6.0
 
 def family_of(name: String) -> String:
     """The family a column belongs to: joint_vel_3 → joint_vel, pos_x → pos, rot_yaw → rot, gripper → gripper."""
-    var cut = name.rfind("_")
+    var cut = name.rfind("_").or_else(-1)
     if cut <= 0:
         return name
     var tail = String(name[byte = cut + 1 :])

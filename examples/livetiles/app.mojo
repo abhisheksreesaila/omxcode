@@ -113,7 +113,7 @@ struct Main(App):
         self.shot_ms = List[Int]()
         for one in environment("LIVETILES_SHOT").split(","):  # path@ms[,path@ms…]
             var want = String(one)
-            var at = want.find("@")
+            var at = want.find("@").or_else(-1)
             if at > 0:
                 try:
                     self.shot_ms.append(Int(String(want[byte = at + 1 :])))

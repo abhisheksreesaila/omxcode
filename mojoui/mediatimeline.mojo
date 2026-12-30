@@ -784,8 +784,8 @@ def write_reel(source: String, path: String, spec: ReelSpec, use_gpu: Bool = Tru
 
 def export_name(path: String) -> String:
     """Where an edit of `path` is exported: beside it, "<name>-reel.mp4"."""
-    var dot = path.rfind(".")
-    var slash = path.rfind("/")
+    var dot = path.rfind(".").or_else(-1)
+    var slash = path.rfind("/").or_else(-1)
     if dot > slash:
         return String(path[byte=:dot]) + "-reel.mp4"
     return path + "-reel.mp4"
@@ -939,7 +939,7 @@ struct MediaTimeline(Movable):
         self.style = TimelineStyle(Palette.plain())
         self.base = msg_base
         self.canvas = canvas_base
-        var slash = info.path.rfind("/")
+        var slash = info.path.rfind("/").or_else(-1)
         self.title = String(info.path[byte=slash + 1:]) if slash >= 0 else info.path
         self.facts = (String(self.player.info.width) + "×" + String(self.player.info.height) + " · " + fixed(fps, 0) + " fps · "
                       + clock_tenths(self.player.info.duration))

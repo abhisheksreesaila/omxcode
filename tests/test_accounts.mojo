@@ -67,7 +67,7 @@ def main() raises:
     var c = acc.member(cy)
     expect(Bool(c) and c.value().tenant != tenant, "an invite joins only once accepted (goal 60 M5)")
     var link = acc.invite_details(1).value().link
-    var path = String(link[byte = link.find("/invites/") :])
+    var path = String(link[byte = link.find("/invites/").or_else(-1) :])
     var accept = Req("POST", path)
     accept.names.append("authorization")
     accept.values.append(cy.values[0])
@@ -169,9 +169,9 @@ def main() raises:
             jar = started.values[i]
         if started.names[i] == "Location":
             loc = started.values[i]
-    var sealed = String(jar[byte = jar.find("=") + 1 : jar.find(";")])
-    var tail = String(loc[byte = loc.find("&state=") + 7 :])
-    var st = String(tail[byte = : tail.find("&")])
+    var sealed = String(jar[byte = jar.find("=").or_else(-1) + 1 : jar.find(";").or_else(-1)])
+    var tail = String(loc[byte = loc.find("&state=").or_else(-1) + 7 :])
+    var st = String(tail[byte = : tail.find("&").or_else(-1)])
     var now = Int(wall_seconds())
     expect(Bool(a4.open_state(sealed, st, now)), "the browser's own state")
     expect(not a4.open_state(sealed, "x" * 43, now), "another state with this browser's cookie")
@@ -181,7 +181,7 @@ def main() raises:
     for i in range(len(second.names)):
         if second.names[i] == "Set-Cookie":
             jar2 = second.values[i]
-    expect(not a4.open_state(String(jar2[byte = jar2.find("=") + 1 : jar2.find(";")]), st, now), "this state with another browser's cookie")
+    expect(not a4.open_state(String(jar2[byte = jar2.find("=").or_else(-1) + 1 : jar2.find(";").or_else(-1)]), st, now), "this state with another browser's cookie")
     expect(not a4.open_state(String(sealed[byte = : sealed.byte_length() - 2]) + "AA", st, now), "a tampered state cookie")
     expect(not a4.open_state(sealed, st, now + 601), "a state cookie past its 10 minutes")
     expect(a4.open_state(sealed, st, now).value().verifier.byte_length() == 43 and a4.open_state(sealed, st, now).value().verifier not in jar, "the PKCE verifier is the server's (not in the cookie)")

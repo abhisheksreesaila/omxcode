@@ -109,7 +109,7 @@ def _floats(lst: PythonObject) raises -> List[Float64]:
     var out = List[Float64](capacity=n)
     if n == 0:
         return out^
-    var p = UnsafePointer[Float64, MutAnyOrigin](unsafe_from_address=Int(py=a.buffer_info()[0]))
+    var p = Pointer[Float64, MutAnyOrigin](unsafe_from_address=Int(py=a.buffer_info()[0]))
     for i in range(n):
         out.append(p.unsafe_offset(i)[])
     return out^
@@ -180,7 +180,7 @@ struct VisionModel(Movable):
             i += stride
         return out^
 
-    def detect(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, prompts: List[String],
+    def detect(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, prompts: List[String],
                threshold: Float64 = 0.2) raises -> List[Detection]:
         """Boxes for the prompts on one RGBA frame in host memory."""
         python_guard("VisionModel.detect")
@@ -194,7 +194,7 @@ struct VisionModel(Movable):
         var flat = _floats(self._m.detect_device(device_ptr, width, height, _py_list(prompts), threshold))
         return self._detections(flat, 6)
 
-    def stage(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> Int:
+    def stage(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> Int:
         """Copies a frame to the GPU for the next flush() (the buffer is free again on return); frames waiting."""
         python_guard("VisionModel.stage")
         return Int(py=self._m.stage(Int(pixels), width, height))
@@ -206,7 +206,7 @@ struct VisionModel(Movable):
 
     # ---------- find more like this (image-guided DETECT) ----------
 
-    def add_example(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, ex: Example,
+    def add_example(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, ex: Example,
                     tiles: Int = -1) raises -> Float64:
         """An example on its frame's pixels. The first one fixes the zoom (tiles; -1: automatic, see visionmodel_torch
         auto_tiles). Returns how well the model's own best box overlaps the tap (IoU)."""
@@ -231,7 +231,7 @@ struct VisionModel(Movable):
         python_guard("VisionModel.tiles")
         return Int(py=self._m.tiles)
 
-    def like(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, threshold: Float64) raises -> List[Detection]:
+    def like(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, threshold: Float64) raises -> List[Detection]:
         """Boxes like the examples on one frame; score = logit, label = the example that matched best."""
         python_guard("VisionModel.like")
         return self._detections(_floats(self._m.like_address(Int(pixels), width, height, threshold)), 6)
@@ -260,7 +260,7 @@ struct VisionModel(Movable):
             flat.append(PythonObject(boxes[i].h))
         self._m.add_boxes(frame, py_ids, flat)
 
-    def track_step(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> List[MaskBox]:
+    def track_step(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int) raises -> List[MaskBox]:
         """The next frame of the session: every object's mask box and area."""
         python_guard("VisionModel.track_step")
         var f = _floats(self._m.step_address(Int(pixels), width, height))
@@ -271,7 +271,7 @@ struct VisionModel(Movable):
             i += 6
         return out^
 
-    def segment(mut self, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, box: Detection) raises -> MaskBox:
+    def segment(mut self, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, box: Detection) raises -> MaskBox:
         """One frame, one box -> its mask (a one-frame session)."""
         python_guard("VisionModel.segment")
         self.track_start(width, height)
@@ -292,8 +292,8 @@ def iou(a: Detection, b: Detection) -> Float64:
     var x1 = min(a.x + a.w, b.x + b.w)
     var y1 = min(a.y + a.h, b.y + b.h)
     var inter = max(x1 - x0, 0.0) * max(y1 - y0, 0.0)
-    var union = a.w * a.h + b.w * b.h - inter
-    return inter / union if union > 0 else 0.0
+    var joined = a.w * a.h + b.w * b.h - inter
+    return inter / joined if joined > 0 else 0.0
 
 
 def _near(a: Detection, b: Detection, link_iou: Float64, reach: Float64) -> Float64:
@@ -390,7 +390,7 @@ struct ModelAnalyzer(Analyzer):
             self._found.append(mine^)
         self._staged.clear()
 
-    def step(mut self, frame: Int, pixels: UnsafePointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells,
+    def step(mut self, frame: Int, pixels: Pointer[UInt32, MutAnyOrigin], width: Int, height: Int, cells: Cells,
              mut table: VideoTable) raises:
         if self._first < 0:
             self._first = frame
@@ -548,7 +548,7 @@ def find_like(mut video: VideoSource, var model: VisionModel, examples: List[Exa
         video.seek_frame(ex.frame)
         if not video.next_into(px):
             raise Error("find_like: no frame " + String(ex.frame))
-        var addr = UnsafePointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(px.unsafe_ptr()))
+        var addr = Pointer[UInt32, MutAnyOrigin](unsafe_from_address=Int(px.unsafe_ptr()))
         _ = model.add_example(addr, video.width, video.height, ex, tiles)
         have_positive = have_positive or ex.positive
     if not have_positive:

@@ -117,7 +117,7 @@ def _capture_files(words: Int, spec: String) raises:
     var starts = List[Int]()
     for part in spec.split(","):
         var item = String(part)
-        var at = item.rfind("@")
+        var at = item.rfind("@").or_else(-1)
         var path = String(item[byte = :at]) if at >= 0 else item
         var secs = Float64(String(item[byte = at + 1 :])) if at >= 0 else 0.0
         files.append(load_wav(path))
@@ -427,7 +427,7 @@ def _mac_start(mut mic: Microphone) -> String:
         for name in ["AVFAudio", "AVFoundation"]:
             var path = "/System/Library/Frameworks/" + name + ".framework/" + name
             var c = path.as_c_string_span()
-            _ = cfunc("dlopen", Int(c.unsafe_ptr()), Int32(2 | 8))
+            _ = cfunc("dlopen", Int(c.ptr()), Int32(2 | 8))
             _ = path.byte_length()
         var pool = pool_push()
         var status = msg(cls("AVCaptureDevice"), "authorizationStatusForMediaType:", _ns_media_audio())  # 0 not determined, 1 restricted, 2 denied, 3 authorized
@@ -459,7 +459,7 @@ def _ns_media_audio() -> Int:
     comptime if CompilationTarget.is_macos():
         from mojoui.hosts.apple_canvas import cfunc
         var name = String("AVMediaTypeAudio")
-        var addr = cfunc("dlsym", -2, Int(name.as_c_string_span().unsafe_ptr()))
+        var addr = cfunc("dlsym", -2, Int(name.as_c_string_span().ptr()))
         _ = name.byte_length()
         return Pointer[Int, MutUntrackedOrigin](unsafe_from_address=addr)[] if addr != 0 else 0
     else:

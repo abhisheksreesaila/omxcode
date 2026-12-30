@@ -39,7 +39,7 @@ def env_names() -> List[String]:
         if entry == 0:
             break
         var text = _c_text(entry)
-        var eq = text.find("=")
+        var eq = text.find("=").or_else(-1)
         if eq > 0:
             out.append(String(text[byte = : eq]))
         i += 1
@@ -59,7 +59,7 @@ def _c_text(addr: Int) -> String:
 def looks_secret(name: String) -> Bool:
     var up = name.upper()
     for w in materialize[SECRET_WORDS]():
-        if up.find(String(w)) >= 0:
+        if up.find(String(w)).or_else(-1) >= 0:
             return True
     for d in materialize[ALWAYS_DROP]():
         if name == String(d):
@@ -96,7 +96,7 @@ def have_bwrap(path: String = "bwrap") -> String:
 
 
 def which(exe: String) -> String:
-    if exe.find("/") >= 0:
+    if exe.find("/").or_else(-1) >= 0:
         return exe if exists(exe) else String("")
     var dirs = getenv("PATH", "/usr/bin:/bin")
     for d in dirs.split(":"):
@@ -123,13 +123,13 @@ def tool_roots(exes: List[String]) -> List[String]:
         if found == "":
             continue
         for p in [found, real_path(found)]:
-            var cut = String(p).rfind("/")
+            var cut = String(p).rfind("/").or_else(-1)
             if cut <= 0:
                 continue
             var parent = String(String(p)[byte = : cut])
             var root = parent
             if parent.endswith("/bin"):
-                var up = parent.rfind("/")
+                var up = parent.rfind("/").or_else(-1)
                 root = String(parent[byte = : up]) if up > 0 else String("/")
             if root != "/" and root != "" and root not in out:
                 out.append(root)
@@ -176,10 +176,10 @@ def bwrap_argv(argv: List[String], bwrap: String, c: Confine) -> List[String]:
 
 
 def _src(bind: String) -> String:
-    var at = bind.find(">")
+    var at = bind.find(">").or_else(-1)
     return String(bind[byte = : at]) if at > 0 else bind
 
 
 def _dst(bind: String) -> String:
-    var at = bind.find(">")
+    var at = bind.find(">").or_else(-1)
     return String(bind[byte = at + 1 :]) if at > 0 else bind

@@ -371,7 +371,7 @@ def key_code(c: String) -> Int:
     if c == " ":
         return 49
     var codes: List[Int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 11, 12, 13, 14, 15, 16, 17]
-    var at = letters.find(c)
+    var at = letters.find(c).or_else(-1)
     if at >= 0 and codes[at] >= 0:
         return codes[at]
     var more: List[Tuple[String, Int]] = [("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46)]

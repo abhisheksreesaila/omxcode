@@ -62,7 +62,7 @@ def intents_next() -> List[IntentRequest]:
         for i in range(n):
             bytes.append(buf[i])
         var body = String(unsafe_from_utf8=bytes)
-        var nl = body.find("\n")
+        var nl = body.find("\n").or_else(-1)
         var kind = String(body[byte=0:nl]) if nl >= 0 else body
         var text = String(body[byte = nl + 1 :]) if nl >= 0 else String("")
         out.append(IntentRequest(id_cell[0], kind^, text^))
@@ -208,7 +208,7 @@ def intents_swift(actions: Actions, source: String) raises -> String:
             runners += "        i.p_" + p.name + " = " + _from_json(p.kind, p.name, p.required) + "\n"
         runners += "        _ = a.count\n        _ = try? await i.perform()\n        return omxIntentLast(" + swift_literal(a.name) + ")\n    }\n"
         if a.phrase != "":
-            if a.phrase.find("{app}") < 0:
+            if a.phrase.find("{app}").or_else(-1) < 0:
                 raise Error(a.name + ": a Siri phrase must name the app ({app})")
             n_short += 1
             var ph = swift_literal(a.phrase).replace("{app}", "\\(.applicationName)")

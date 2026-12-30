@@ -38,8 +38,8 @@ def main() raises:
     assert_true(first.done.n_prompt > 900 and first.done.n_prompt < 1150, "the conversation's prompt: " + String(first.done.n_prompt))
     # a background request that can't fit beside it is refused, and says why
     var why = refused(llm, "[" + msg("user", passage("second", 75) + "Reply with one word: ready.") + "]", 1)
-    assert_true(why.find("no room for this request") >= 0, "the background request was refused: " + why)
-    assert_true(why.find("free beside the other sequences") >= 0, why)
+    assert_true(why.find("no room for this request").or_else(-1) >= 0, "the background request was refused: " + why)
+    assert_true(why.find("free beside the other sequences").or_else(-1) >= 0, why)
     # the conversation was not touched: its next turn reads almost nothing again
     var again = llm.complete("[" + msg("user", passage("first", 55) + "Reply with one word: ready.") + "," + msg("assistant", first.text) + "," + msg("user", "And once more: say ready.") + "]", "", 0, False, 8, 0.0)
     assert_true(again.done.n_cached > 900, "the conversation kept its cache: " + String(again.done.n_cached) + " tokens cached")

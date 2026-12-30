@@ -7,7 +7,7 @@ def proc_age_ms() -> Float64:
     try:
         var up = String(open("/proc/uptime", "r").read())
         var stat = String(open("/proc/self/stat", "r").read())
-        var close = stat.rfind(")")
+        var close = stat.rfind(")").or_else(-1)
         var fields = String(stat[byte=close + 2:]).split(" ")
         var start_ticks = Float64(Int(String(fields[19])))
         var uptime = Float64(String(up.split(" ")[0]))

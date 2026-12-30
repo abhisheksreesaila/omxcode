@@ -17,9 +17,9 @@ def main() raises:
                  "forward_auth 127.0.0.1:", "reverse_proxy 127.0.0.1:", "@api path /v1/models /v1/chat/completions /v1/completions /v1/embeddings",
                  "respond 400", "respond 404", '{http.request.orig_uri.path}.contains("/.")',
                  '{http.request.orig_uri.path}.contains("//")', '{http.request.orig_uri}.contains("%")']:
-        check(text.find(String(want)) >= 0, "the Caddyfile is missing " + String(want) + ":\n" + text)
+        check(text.find(String(want)).or_else(-1) >= 0, "the Caddyfile is missing " + String(want) + ":\n" + text)
     # the admin routes are never forwarded: only the four API paths are
-    check(text.find("/admin") < 0, "no admin route may be forwarded:\n" + text)
+    check(text.find("/admin").or_else(-1) < 0, "no admin route may be forwarded:\n" + text)
     check(hostname_ok("box.local") and hostname_ok("192.168.1.9") and hostname_ok("[fe80::1]"), "plain hosts")
     for bad in ["box.local } respond 200", "a b", "", "-box", "box-", "host\n{"]:
         check(not hostname_ok(String(bad)), "must be refused: " + String(bad))

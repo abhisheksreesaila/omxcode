@@ -20,7 +20,7 @@ def main() raises:
         store.save("other", line)
     except e:
         refused = True
-        assert_true(String(e).find("line break") >= 0 and String(e).find("a key with") < 0, "the refusal says why, not what")
+        assert_true(String(e).find("line break").or_else(-1) >= 0 and String(e).find("a key with").or_else(-1) < 0, "the refusal says why, not what")
     assert_true(refused, "a value with a line break is refused")
     var again = "sk-test-second-" + String(now_ns())
     store.save("api-key", again)  # (a second save replaces the first)

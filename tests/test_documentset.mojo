@@ -71,7 +71,7 @@ def main() raises:
             want = Box(Float64(py=bx[0]), Float64(py=bx[1]), Float64(py=bx[2]), Float64(py=bx[3]))
     var iou = docs.card.marks[0].box.iou(want)
     assert_true(iou >= 0.5, "Exceptions box IoU " + String(iou))
-    assert_true(docs.describe().find("highlighted exceptions") >= 0, docs.describe())
+    assert_true(docs.describe().find("highlighted exceptions").or_else(-1) >= 0, docs.describe())
     var none = docs.react(Follow("bol fields", "bol fields", LINK_KEY, "shipment_no", "9999", -1, -1.0, ""))
     assert_equal(none.action, 0)
     print("follow: ok")

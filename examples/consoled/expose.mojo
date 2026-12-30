@@ -94,7 +94,7 @@ def expose_dir(home: String) raises -> String:
 def start_time(pid: Int) -> String:
     """Kernel start time of a live (non-zombie) process; tells our process from a reused pid."""
     var text = file_tail("/proc/" + String(pid) + "/stat", 4000)
-    var at = text.rfind(")")
+    var at = text.rfind(")").or_else(-1)
     if at < 0:
         return ""
     var fields = String(text[byte = at + 1 :]).split()

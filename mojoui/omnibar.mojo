@@ -279,14 +279,14 @@ def _word_match(text: String, q: String) -> Int:
     """Where q starts a word of text (byte index), else -1."""
     if q == "":
         return -1
-    var i = text.find(q)
+    var i = text.find(q).or_else(-1)
     while i >= 0:
         if i == 0:
             return i
         var c = Int(text.as_bytes()[i - 1])
         if not ((c >= 97 and c <= 122) or (c >= 48 and c <= 57)):
             return i
-        i = text.find(q, i + 1)
+        i = text.find(q, i + 1).or_else(-1)
     return -1
 
 
@@ -298,7 +298,7 @@ def _marked(title: String, q: String) -> Int:
         return -1
     var at = _word_match(low, q)
     if at < 0:
-        at = low.find(q)
+        at = low.find(q).or_else(-1)
     if at < 0:
         return -1
     var b = title.as_bytes()

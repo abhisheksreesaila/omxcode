@@ -128,7 +128,7 @@ def main() raises:
     assert_equal(links.draft, "Orders.ORDER_ID = clip.mp4.file", "Return puts the word being typed in its card's own case")
     _ = links.update(Event(7600 + LINKS_ADD, "", 0))
     assert_equal(len(links), 1, "ORDER_ID isn't Orders' column: nothing links")
-    assert_equal(links.problem.find("order_id") >= 0, True, "and the error names the columns it has")
+    assert_equal(links.problem.find("order_id").or_else(-1) >= 0, True, "and the error names the columns it has")
     links.problem = ""
     links.draft = "orders.order_id = clip.mp4.f"  # (a strict prefix of a video's column always completes: by design)
     _ = links.update(Event(7600 + LINKS_ADD, "", 0))

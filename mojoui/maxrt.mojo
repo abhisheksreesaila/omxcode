@@ -130,7 +130,7 @@ def _library() raises -> Int:
     if dlopen == 0:
         raise Error("maxrt: no dlopen in this process")
     var path = root + "/lib/libmax.so"
-    var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(path.as_c_string_span().unsafe_ptr()), c_int(2 | 256))  # RTLD_NOW | RTLD_GLOBAL
+    var h = _fn[def(Int, c_int) thin abi("C") -> Int](dlopen)(Int(path.as_c_string_span().ptr()), c_int(2 | 256))  # RTLD_NOW | RTLD_GLOBAL
     if h == 0:
         var err = _dlsym(0, "dlerror")
         raise Error("maxrt: couldn't load " + path + ": " + (_c_text(_fn[_N](err)()) if err != 0 else String("")))
@@ -218,7 +218,7 @@ struct TensorIn(Movable):
     @staticmethod
     def f32(values: List[Float32], var shape: List[Int]) -> TensorIn:
         var b = List[UInt8](length=len(values) * 4, fill=0)
-        var src = values.unsafe_ptr().bitcast[UInt8]()
+        var src = values.unsafe_ptr().unsafe_bitcast[UInt8]()
         for i in range(len(b)):
             b[i] = src[i]
         return TensorIn(b^, shape^, M_FLOAT32)
@@ -226,7 +226,7 @@ struct TensorIn(Movable):
     @staticmethod
     def i64(values: List[Int64], var shape: List[Int]) -> TensorIn:
         var b = List[UInt8](length=len(values) * 8, fill=0)
-        var src = values.unsafe_ptr().bitcast[UInt8]()
+        var src = values.unsafe_ptr().unsafe_bitcast[UInt8]()
         for i in range(len(b)):
             b[i] = src[i]
         return TensorIn(b^, shape^, M_INT64)
@@ -244,7 +244,7 @@ struct TensorOut(Movable):
 
     def floats(self) -> List[Float32]:
         var out = List[Float32](length=self.count, fill=0)
-        var src = self.data.unsafe_ptr().bitcast[Float32]()
+        var src = self.data.unsafe_ptr().unsafe_bitcast[Float32]()
         for i in range(min(self.count, len(self.data) // 4)):
             out[i] = src[i]
         return out^

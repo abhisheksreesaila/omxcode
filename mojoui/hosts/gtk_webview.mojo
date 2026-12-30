@@ -337,7 +337,7 @@ def start(addr: Int, assets: List[String]) -> Bool:
         return False
     var exe_link = String("/proc/self/exe")
     var exe = cstr(external_call["g_file_read_link", Int](exe_link.as_c_string_span(), 0))
-    var slash = exe.rfind("/")
+    var slash = exe.rfind("/").or_else(-1)
     var here = String(exe[byte=:slash]) if slash > 0 else String(".")
     var env_name = String("MOJOUI_WEBVIEW")
     var override = cstr(external_call["getenv", Int](env_name.as_c_string_span()))

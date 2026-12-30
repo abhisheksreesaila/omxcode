@@ -50,11 +50,13 @@ def iso_utc(ns: Int) -> String:
     var t = s - day * 86400
     var part = String(ns - s * NS)
     while part.byte_length() < 9:
-        part = "0" + part
+        var part_new = "0" + part
+        part = part_new^
     var d = civil(day)
     var year = String(d[0])
     while year.byte_length() < 4:
-        year = "0" + year
+        var year_new = "0" + year
+        year = year_new^
     return year + "-" + two(d[1]) + "-" + two(d[2]) + "T" + two(t // 3600) + ":" + two((t // 60) % 60) + ":" + two(t % 60) + "." + part + "Z"
 
 
@@ -164,7 +166,7 @@ struct BagColumns(Copyable, Movable):
 def _seconds(text: String) -> String:
     """12.80 → 12.8, 5.00 → 5.0 (a file's column comes back with the places its reader gave it)."""
     var t = text
-    while t.find(".") >= 0 and t.endswith("0") and not t.endswith(".0"):
+    while t.find(".").or_else(-1) >= 0 and t.endswith("0") and not t.endswith(".0"):
         var less = String(t[byte = : t.byte_length() - 1])
         t = less
     return t
@@ -213,7 +215,7 @@ def in_file(m: BagMoment) -> BagMoment:
     var dir = String(m.file.rstrip("/"))
     var found = String("")
     var whole = file_exists(dir + "/metadata.yaml")
-    if not whole and m.run != "" and m.run.find("/") < 0:
+    if not whole and m.run != "" and m.run.find("/").or_else(-1) < 0:
         for ext in [".mcap", ".db3", ".MCAP", ".DB3"]:
             if found == "" and file_exists(dir + "/" + m.run + ext):
                 found = dir + "/" + m.run + ext

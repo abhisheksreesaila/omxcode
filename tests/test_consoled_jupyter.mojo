@@ -44,7 +44,7 @@ def main() raises:
     with open(path, "w") as f:
         f.write('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5, "mine": true}')
     _ = ensure_ipynb("tiny-model", "owner/tiny", "abc", HOME + "/nowhere", HOME, 11435)
-    check(read_text(path).find('"mine": true') >= 0, "overwrote an existing notebook")
+    check(read_text(path).find('"mine": true').or_else(-1) >= 0, "overwrote an existing notebook")
     # a name can't leave the notebooks folder
     for bad in ["../x", "a/b", ".hidden", ""]:
         var refused = False
@@ -63,7 +63,7 @@ def main() raises:
         joined += a + " "
     for want in ["--ServerApp.ip=127.0.0.1", "--ServerApp.port=40001", "--ServerApp.port_retries=0", "--no-browser",
                  "frame-ancestors 'self' http://127.0.0.1:11435 http://localhost:11435"]:
-        check(joined.find(String(want)) >= 0, "missing " + String(want))
+        check(joined.find(String(want)).or_else(-1) >= 0, "missing " + String(want))
     # the links: the lab view for a browser, the single-document view for the console's frame, the name encoded
     var j = Jupyter()
     j.port = 40001

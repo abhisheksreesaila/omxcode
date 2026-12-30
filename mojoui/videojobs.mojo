@@ -63,11 +63,11 @@ def analyzer_rows(k: Int, video: String = "") -> String:
     var rows = materialize[ANALYZER_ROWS]()
     var name = rows[k] if 0 <= k < len(rows) else String("rows")
     var stem = video
-    var slash = stem.rfind("/")
+    var slash = stem.rfind("/").or_else(-1)
     if slash >= 0:
         var tail = String(stem[byte=slash + 1:])
         stem = tail
-    var dot = stem.rfind(".")
+    var dot = stem.rfind(".").or_else(-1)
     if dot > 0:
         var head = String(stem[byte=:dot])
         stem = head

@@ -207,7 +207,7 @@ struct Reindex(JobBody):
                 continue
             if c.kind == RENAMED:
                 ix.drop(c.old_path, False)
-            var name = String(c.path[byte = c.path.rfind("/") + 1 :])
+            var name = String(c.path[byte = c.path.rfind("/").or_else(-1) + 1 :])
             if not kept(name):
                 continue
             var stamp = file_stamp(c.path)
@@ -216,7 +216,7 @@ struct Reindex(JobBody):
             var body = read_text(c.path)
             ix.put(c.path, stamp[0], stamp[1], body)
             done.append(c.copy())
-            if self.alert != "" and body.lower().find(self.alert) >= 0:
+            if self.alert != "" and body.lower().find(self.alert).or_else(-1) >= 0:
                 alerts += c.path + "\t" + String(hash(body)) + "\n"
         ix.db.commit()
         for c in done:
@@ -429,7 +429,7 @@ struct Main(App):
             names += " and " + String(n - ALERT_NAMES) + " more"
         if n == 1:
             var path = self.alert_wait[0]
-            notify("Keeper", String(path[byte = path.rfind("/") + 1 :]) + " mentions " + self.alert, names)
+            notify("Keeper", String(path[byte = path.rfind("/").or_else(-1) + 1 :]) + " mentions " + self.alert, names)
         else:
             notify("Keeper", String(n) + " files mention " + self.alert, names)
         print("KEEPER NOTIFY: " + String(n) + " files", flush=True)

@@ -60,7 +60,7 @@ def main() raises:
             bomb.patch('[{"op": "copy", "from": "/a", "path": "/a/-"}]')
             applied += 1
         except e:
-            refused = String(e).find("too big") >= 0
+            refused = String(e).find("too big").or_else(-1) >= 0
             break
     assert_true(refused, "a copy bomb is refused")
     assert_true(applied < 20)
@@ -79,7 +79,7 @@ def main() raises:
         try:
             deep.patch('[{"op": "add", "path": "' + deep_path + '", "value": {}}]')
         except e:
-            deep_refused = String(e).find("too deep") >= 0
+            deep_refused = String(e).find("too deep").or_else(-1) >= 0
             break
     assert_true(deep_refused, "nesting past the cap is refused")
     var nested = String("")
@@ -91,13 +91,13 @@ def main() raises:
     try:
         _ = JDoc.parse(nested)
     except e:
-        deep_snap = String(e).find("too deep") >= 0
+        deep_snap = String(e).find("too deep").or_else(-1) >= 0
     assert_true(deep_snap, "a document past the depth cap is refused when read")
     var inf = False
     try:
         _ = JDoc.parse('{"x": 1e999}')
     except e:
-        inf = String(e).find("finite") >= 0
+        inf = String(e).find("finite").or_else(-1) >= 0
     assert_true(inf, "1e999 is refused, never dumped as inf")
     var huge = False
     try:
@@ -106,7 +106,7 @@ def main() raises:
         huge = True
     assert_true(huge, "a whole number past Int is refused, not wrapped")
     var big_int = JDoc.parse('{"n": 1152921504606846976}')
-    assert_true(big_int.dump().find(".") >= 0 or big_int.dump().find("e") >= 0, "a whole number past 2^53 is written as a decimal: " + big_int.dump())
+    assert_true(big_int.dump().find(".").or_else(-1) >= 0 or big_int.dump().find("e").or_else(-1) >= 0, "a whole number past 2^53 is written as a decimal: " + big_int.dump())
     var arr = JDoc.parse('{"list": ["a", "b"]}')
     arr.set("/list/0", '"z"')
     assert_equal(arr.dump(), '{"list":["z","b"]}', "set replaces an array item")

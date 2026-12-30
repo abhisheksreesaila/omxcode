@@ -692,7 +692,7 @@ struct FontEngine(Movable):
         "emoji" is the system's colour emoji face (fontconfig's choice: Noto Color Emoji here, as Chromium's)."""
         if family == "emoji":
             return self.system_face(0x1F600, True)
-        if family.find(",") >= 0 or family.find('"') >= 0 or family.find("'") >= 0:  # (a CSS family list: '"Geist Mono", monospace')
+        if family.find(",").or_else(-1) >= 0 or family.find('"').or_else(-1) >= 0 or family.find("'").or_else(-1) >= 0:  # (a CSS family list: '"Geist Mono", monospace')
             for part in family.split(","):
                 var name = String(String(part).replace('"', "").replace("'", "").strip())
                 var at = self.pick(name, weight, italic) if name != "" else -1
@@ -915,7 +915,7 @@ struct FontEngine(Movable):
                             face = self._face_from_ctfont(font, name == "AppleColorEmoji")
             else:
                 var at = String(id[byte=2:id.byte_length()])
-                var c = at.find(":")
+                var c = at.find(":").or_else(-1)
                 var index = Int(String(at[byte=0:c]))
                 var path = String(at[byte=c + 1:at.byte_length()])
                 face = self.face_of_file.get(path + "#" + String(index), -1)

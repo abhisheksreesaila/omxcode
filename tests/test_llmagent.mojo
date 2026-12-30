@@ -95,7 +95,7 @@ def results_of(events: List[String]) raises -> List[String]:
     """The content of every TOOL_CALL_RESULT among the events."""
     var out = List[String]()
     for ref ev in events:
-        if ev.find('"type":"TOOL_CALL_RESULT"') >= 0:
+        if ev.find('"type":"TOOL_CALL_RESULT"').or_else(-1) >= 0:
             var j = Json.parse(ev)
             out.append(j.text(j.get(0, "content")))
     return out^
@@ -252,7 +252,7 @@ def main() raises:
             shown = True
     assert_true(shown, "a render_ui call was shown: " + String(len(card.tool_results)))
     assert_true(card.text.byte_length() > 0 and card.text.byte_length() <= 400, "a short spoken line: " + card.text)
-    assert_true(card.text.find("*") < 0 and card.text.find("#") < 0 and card.text.find("<tool_call>") < 0 and card.text.find("<function") < 0, "no markdown or tool markup in the words: " + card.text)
+    assert_true(card.text.find("*").or_else(-1) < 0 and card.text.find("#").or_else(-1) < 0 and card.text.find("<tool_call>").or_else(-1) < 0 and card.text.find("<function").or_else(-1) < 0, "no markdown or tool markup in the words: " + card.text)
     print("agent card: ok", len(card.raw), "events,", card_ms, "ms | said:", card.text)
     print("agent card ui:", card.ui_args[0])
 
@@ -262,7 +262,7 @@ def main() raises:
     assert_equal(len(runner.app.items), 1)
     assert_equal(runner.app.items[0], "milk")
     var pressed = added.tool_results[0]
-    assert_true(pressed.find("milk") >= 0, "the result says what is on screen now: " + pressed)
+    assert_true(pressed.find("milk").or_else(-1) >= 0, "the result says what is on screen now: " + pressed)
     assert_true(added.text.byte_length() > 0, "it says what it did")
     print("agent buttons: ok, state", runner.app.items[0], "| result", pressed, "| said:", added.text)
     # ... and the conversation continues in the same thread: the second button
@@ -275,7 +275,7 @@ def main() raises:
     var sec = Events(agent.run_with(run_input("t-card", "r4", "What is the secret number? Use your tool.", False), runner))
     assert_true(sec.called("secret_number"), "the function was called: " + sec.text)
     assert_equal(sec.tool_results[0], '{"number": 4271}')
-    assert_true(sec.text.find("4271") >= 0 or sec.text.find("4,271") >= 0 or sec.text.find("four thousand") >= 0, "it reports the number: " + sec.text)
+    assert_true(sec.text.find("4271").or_else(-1) >= 0 or sec.text.find("4,271").or_else(-1) >= 0 or sec.text.find("four thousand").or_else(-1) >= 0, "it reports the number: " + sec.text)
     print("agent function: ok |", sec.text)
 
     # 3. barge-in: cancel mid-run, RUN_FINISHED within 200 ms, and the next run works (and remembers)
@@ -286,7 +286,7 @@ def main() raises:
     while not heard and ms_since(t_ask) < 20000:
         for ev in agent.poll():
             got.append(ev)
-            if ev.find("TEXT_MESSAGE_CONTENT") >= 0:
+            if ev.find("TEXT_MESSAGE_CONTENT").or_else(-1) >= 0:
                 heard = True
         sleep_ms(1)
     assert_true(heard, "the reply started")
@@ -302,11 +302,11 @@ def main() raises:
     assert_true(not agent.running(), "the cancelled run ended")
     var cancelled = Events(got^)
     assert_equal(cancelled.types[len(cancelled.types) - 1], "RUN_FINISHED")
-    assert_true(cancelled.raw[len(cancelled.raw) - 1].find('"cancelled":true') >= 0, "the finish says it was cancelled")
+    assert_true(cancelled.raw[len(cancelled.raw) - 1].find('"cancelled":true').or_else(-1) >= 0, "the finish says it was cancelled")
     assert_true(cancel_ms <= 200.0, "cancel took " + String(cancel_ms) + " ms")
     print("agent cancel: ok,", cancel_ms, "ms to RUN_FINISHED")
     var again = Events(agent.run_with(run_input("t-card", "r6", "What is the capital of France? One word.", False), runner))
-    assert_true(again.text.find("Paris") >= 0, "the next run works: " + again.text)
+    assert_true(again.text.find("Paris").or_else(-1) >= 0, "the next run works: " + again.text)
     assert_equal(again.types[len(again.types) - 1], "RUN_FINISHED")
     print("agent after cancel: ok |", again.text)
 
@@ -314,7 +314,7 @@ def main() raises:
     var client = Agent("http://unused/", 1, 2, thread_id="t-client")
     client.say("What is two plus three? Answer with just the number in words.")
     _ = client.run_local(agent)
-    assert_true(client.last_text().lower().find("five") >= 0, "the client read the run: " + client.last_text())
+    assert_true(client.last_text().lower().find("five").or_else(-1) >= 0, "the client read the run: " + client.last_text())
     assert_equal(client.ended, "finished")
     print("agent local client: ok |", client.last_text())
 
@@ -351,7 +351,7 @@ def main() raises:
     assert_equal(len(injected), 2)
     for ref r in injected:
         assert_true(r.startswith('{"error":"not done: this turn has read text from the person\'s notes or the news'), r)
-        assert_true(r.find("say yes") >= 0, r)
+        assert_true(r.find("say yes").or_else(-1) >= 0, r)
     assert_equal(agent.trust.refused, 2)
     drain(agent)
     # the person's next words start a clean turn: the same two calls go through

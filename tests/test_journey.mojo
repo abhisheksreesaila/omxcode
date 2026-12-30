@@ -93,7 +93,7 @@ def main() raises:
     var back2 = Journey.from_text(dated.to_text())
     ok = check("the trip's first day round-trips with its plan", back2.start_day == 20791 and len(back2.items) == 6) and ok
     var cut = dated.to_text()
-    ok = check("a file without its end line is refused whole", len(Journey.from_text(String(cut[byte = 0 : cut.find("end|")])).items) == 0) and ok
+    ok = check("a file without its end line is refused whole", len(Journey.from_text(String(cut[byte = 0 : cut.find("end|").or_else(-1)])).items) == 0) and ok
     ok = check("a file whose count doesn't match is refused", len(Journey.from_text(cut.replace("end|6", "end|7")).items) == 0) and ok
     ok = check("an item running past midnight is refused (review round 2)", len(Journey.from_text("journey 1\nitem|1|1|1410|60|0|0|0|0|late|\nend|1\n").items) == 0
                and len(Journey.from_text("journey 1\nitem|1|1|1380|60|0|0|0|0|ends at midnight|\nend|1\n").items) == 1) and ok

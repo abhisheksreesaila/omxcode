@@ -176,7 +176,7 @@ struct VideoSource(Movable):
         var sdur = -1.0
         var fdur = -1.0
         for line in probe.split("\n"):
-            var eq = line.find("=")
+            var eq = line.find("=").or_else(-1)
             if eq < 0:
                 continue
             var key = String(line[byte = :eq])
@@ -389,7 +389,7 @@ struct VideoSource(Movable):
 
 def _rate(s: String) -> Float64:
     """ffprobe's "30000/1001" or "30/1" as frames per second (0 when unknown)."""
-    var slash = s.find("/")
+    var slash = s.find("/").or_else(-1)
     if slash < 0:
         return max(_num(s), 0.0)
     var a = _num(String(s[byte = :slash]))

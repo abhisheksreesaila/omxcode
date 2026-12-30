@@ -41,7 +41,7 @@ struct Filters(Copyable, Movable):
 struct Orders(Copyable, Movable):
     var table: SharedTable
     var dt: DeviceTable
-    var ctx: DeviceContext  # (mojoui.devrows' kernels: the device's primary context, as the table's)
+    var ctx: DeviceContext[]  # (mojoui.devrows' kernels: the device's primary context, as the table's)
     var c_id: Int
     var c_day: Int
     var c_region: Int
@@ -61,7 +61,7 @@ struct Orders(Copyable, Movable):
     var sort_ms: Float64
     var upload_ms: Float64
 
-    def __init__(out self, var table: SharedTable, var dt: DeviceTable, var ctx: DeviceContext, first_day: Int, days: Int,
+    def __init__(out self, var table: SharedTable, var dt: DeviceTable, var ctx: DeviceContext[], first_day: Int, days: Int,
                  by_day: SortedKey) raises:
         self.c_id = table.column("id")
         self.c_day = table.column("day")
@@ -178,7 +178,8 @@ struct Answer(Copyable, Movable):
 def money(cents: Int) -> String:
     var s = String(abs(cents) % 100)
     if cents % 100 < 10 and cents % 100 > -10:
-        s = "0" + s
+        var s_new = "0" + s
+        s = s_new^
     var whole = String(abs(cents) // 100)
     var grouped = String("")
     var n = whole.byte_length()

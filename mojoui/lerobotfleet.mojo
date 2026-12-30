@@ -27,6 +27,7 @@ from std.memory import Pointer
 from std.os.path import isdir
 from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, parquet_columns, write_parquet, TEXT as MX_TEXT,
                      INT as MX_INT, BOOL as MX_BOOL, FLOAT as MX_FLOAT, VECTOR as MX_VECTOR)
+from omxcore.fdio import fd_of
 from omxcore.parquet import LV_TEXT, _Mapped, _VecState, _file_size, _finish_vector, _open_file, _plan_columns, _read_footer, _read_vector_chunk
 from omxcore.robot.readers.lerobot import video_relpath
 from omxcore.thrift import ThriftReader
@@ -205,8 +206,8 @@ def _is_own(root: String, path: String) -> Bool:
         return False
     if real.startswith(root + "/"):
         return True
-    var cut = root.rfind("/snapshots/")
-    if cut < 0 or root.find("/", cut + 11) >= 0:
+    var cut = root.rfind("/snapshots/").or_else(-1)
+    if cut < 0 or root.find("/", cut + 11).or_else(-1) >= 0:
         return False
     var repo = String(root[byte=:cut])
     return file_name(repo).startswith("datasets--") and real.startswith(repo + "/blobs/")
@@ -315,7 +316,7 @@ def _present(want: List[String], have: List[String]) -> List[String]:
 
 def _short(camera: String) -> String:
     """observation.images.wrist_left → wrist_left."""
-    return String(camera[byte = camera.rfind(".") + 1 :])
+    return String(camera[byte = camera.rfind(".").or_else(-1) + 1 :])
 
 
 def _tasks_by_index(folder: String) -> Dict[Int, String]:
@@ -363,7 +364,7 @@ def _some_words(path: String, name: String) raises -> Table:
     var n = _file_size(file, path)
     if n < 12:
         raise Error(path + " isn't a Parquet file")
-    var map = _Mapped(file._get_raw_fd(), 0, n, path)
+    var map = _Mapped(fd_of(file), 0, n, path)
     var tail = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=map.data + n - 8)
     var length = 0
     for i in range(4):
@@ -461,8 +462,8 @@ def _in_dataset(template: String, key: String, chunk: Int, file: Int) raises -> 
     var parts = template.split("{")
     for i in range(1, len(parts)):
         var field = String(parts[i])
-        var end = field.find("}")
-        var colon = field.find(":")
+        var end = field.find("}").or_else(-1)
+        var colon = field.find(":").or_else(-1)
         if end < 0 or colon < 0 or colon > end:
             continue  # (no width: video_relpath says what else is wrong)
         var width = String(field[byte = colon + 1 : end]).removesuffix("d")
@@ -599,7 +600,7 @@ def dataset_of(path: String) -> String:
     """The LeRobot dataset a file of it lies in ("": it isn't in one)."""
     var p = path
     for _ in range(7):
-        var cut = p.rfind("/")
+        var cut = p.rfind("/").or_else(-1)
         if cut <= 0:
             return ""
         var up = String(p[byte=:cut])

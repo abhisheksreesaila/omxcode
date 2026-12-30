@@ -25,7 +25,7 @@ def main() raises:
     makedirs(home, exist_ok=True)
     _ = remove_porter(home)
     check(not read_porter(home).configured(), "nothing is set up to begin with")
-    check(porter_json(home).find('"configured": false') >= 0, "the view says so: " + porter_json(home))
+    check(porter_json(home).find('"configured": false').or_else(-1) >= 0, "the view says so: " + porter_json(home))
 
     # an Anthropic key: stored 0600, only its prefix ever answered
     var key = String("sk-ant-api03-notarealkey-0123456789")
@@ -36,15 +36,15 @@ def main() raises:
     check(p.kind == "anthropic" and p.key == key, "it reads back")
     check(p.prefix() == "sk-ant-a… (35 characters)", "the prefix shown: " + p.prefix())
     var view = porter_json(home)
-    check(view.find(key) < 0, "the key must never be in the view: " + view)
-    check(view.find('"has_key": true') >= 0 and view.find("sk-ant-a…") >= 0, "the view says a key is there: " + view)
+    check(view.find(key).or_else(-1) < 0, "the key must never be in the view: " + view)
+    check(view.find('"has_key": true').or_else(-1) >= 0 and view.find("sk-ant-a…").or_else(-1) >= 0, "the view says a key is there: " + view)
 
     # it reaches the agent as environment variables, never on a command line
     check(joined(porter_env(p)) == "ANTHROPIC_API_KEY=" + key, "anthropic env: " + joined(porter_env(p)))
     var gw = Porter("openai-compatible", "https://gw.example/v1", "sk-xyz-0123456789", "big-model")
     var env = joined(porter_env(gw))
     for want in ["ANTHROPIC_BASE_URL=https://gw.example/v1", "ANTHROPIC_AUTH_TOKEN=sk-xyz-0123456789", "ANTHROPIC_MODEL=big-model"]:
-        check(env.find(String(want)) >= 0, "gateway env is missing " + String(want) + ": " + env)
+        check(env.find(String(want)).or_else(-1) >= 0, "gateway env is missing " + String(want) + ": " + env)
     check(joined(porter_env(Porter("claude-code", "", "", ""))) == "", "Claude Code's own login needs no key")
 
     # what is refused
@@ -60,13 +60,13 @@ def main() raises:
     # porting always runs Claude Code: a key only signs it in, so no claude binary refuses the port even with a key
     var link = "https://docs.anthropic.com/en/docs/claude-code"
     var keyed = port_preflight(Porter("anthropic", "", key, ""), "")
-    check(keyed.code == "no_claude" and keyed.message.find(link) >= 0 and keyed.message.find("Install") >= 0,
+    check(keyed.code == "no_claude" and keyed.message.find(link).or_else(-1) >= 0 and keyed.message.find("Install").or_else(-1) >= 0,
           "a key without Claude Code must be refused with the install link: " + keyed.code + " " + keyed.message)
     check(port_preflight(gw, "").code == "no_claude", "a gateway key without Claude Code must be refused")
     var nothing = port_preflight(Porter.none(), "")
-    check(nothing.code == "porter_not_configured" and nothing.message.find(link) >= 0, "nothing set up, no Claude Code: " + nothing.message)
+    check(nothing.code == "porter_not_configured" and nothing.message.find(link).or_else(-1) >= 0, "nothing set up, no Claude Code: " + nothing.message)
     var found = port_preflight(Porter.none(), "/usr/bin/claude")
-    check(found.code == "porter_not_configured" and found.message.find("/usr/bin/claude") >= 0 and found.message.find("API key") >= 0,
+    check(found.code == "porter_not_configured" and found.message.find("/usr/bin/claude").or_else(-1) >= 0 and found.message.find("API key").or_else(-1) >= 0,
           "nothing set up, Claude Code found: " + found.message)
     check(port_preflight(Porter("anthropic", "", key, ""), "/usr/bin/claude").code == "", "a key with Claude Code may port")
     check(port_preflight(Porter("claude-code", "", "", ""), "/usr/bin/claude").code == "", "Claude Code's own login may port")

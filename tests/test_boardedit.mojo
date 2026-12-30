@@ -109,7 +109,7 @@ def making() raises:
     b.drag(100, 100, 300, 120)
     assert_true(b.l.objs[1].kind == INK and (b.l.objs[1].stroke.color >> 24) == 0x55, "a translucent stroke")
     var text = export_json_canvas(b.l, 1, 1)
-    assert_true(text.find('"tool":"highlight"') >= 0 and text.find('"alpha":0.3333') >= 0 and text.find('"type":"shape"') >= 0 and text.find('"cornerRadius":28') >= 0, text)
+    assert_true(text.find('"tool":"highlight"').or_else(-1) >= 0 and text.find('"alpha":0.3333').or_else(-1) >= 0 and text.find('"type":"shape"').or_else(-1) >= 0 and text.find('"cornerRadius":28').or_else(-1) >= 0, text)
     var back = import_json_canvas(text)
     assert_equal(len(back.objs), 2)
     for k in range(2):
@@ -334,7 +334,7 @@ def families() raises:
     l.select_all()
     l.move_by(10, 0)
     var out = export_json_canvas(l, 1, 1)
-    assert_true(out.find('"fontWeight":"bold","fontFamily":"\\"Geist Mono\\", monospace"') >= 0, "written as it was: " + out)
+    assert_true(out.find('"fontWeight":"bold","fontFamily":"\\"Geist Mono\\", monospace"').or_else(-1) >= 0, "written as it was: " + out)
 
 
 def main() raises:

@@ -93,7 +93,7 @@ def fleet_out(path: String) -> String:
     """Where the fleet of `path` is written: in the folder's own `fleet`; for one file, in the `fleet` beside it."""
     if isdir(path):
         return String(path.rstrip("/")) + "/fleet"
-    return (String(path[byte = : path.rfind("/")]) if path.find("/") >= 0 else String(".")) + "/fleet/" + file_stem(path)
+    return (String(path[byte = : path.rfind("/").or_else(-1)]) if path.find("/").or_else(-1) >= 0 else String(".")) + "/fleet/" + file_stem(path)
 
 
 @fieldwise_init
@@ -117,12 +117,13 @@ def not_read(runs: Sheet) -> List[NotRead]:
             continue
         for part in runs.plain_text(c, r).split("); /"):  # (a reason may hold "; " or parentheses; the next topic starts with a slash)
             var p = String(part)
-            var cut = p.find(" (")
+            var cut = p.find(" (").or_else(-1)
             if cut <= 0:
                 continue
             var topic = String(p[byte=:cut])
             if not topic.startswith("/"):
-                topic = "/" + topic
+                var topic_new = "/" + topic
+                topic = topic_new^
             var reason = String(p[byte = cut + 2 :])
             if reason.count("(") < reason.count(")"):  # (the last one's own closing parenthesis)
                 var bare = String(reason[byte = : reason.byte_length() - 1])
@@ -214,7 +215,7 @@ struct FleetJob(JobBody):
         var firsts = List[Float64]()
         for c in out.cameras:
             if c.run == out.hero:
-                videos.append("videos/" + String(c.path[byte = c.path.rfind("/") + 1 :]))
+                videos.append("videos/" + String(c.path[byte = c.path.rfind("/").or_else(-1) + 1 :]))
                 firsts.append(c.first_s)
         f.write(out.out, videos, firsts)
         out.ms = Float64(now_ns() - t0) / 1e6

@@ -45,7 +45,7 @@ def until(item: TrayItem, want: Bool, ms: Int) -> Bool:
 
 def own(name: String) -> Int:
     var n = name
-    var id = Int(gio[c_uint]("g_bus_own_name_on_connection", session_bus_or_0(), Int(n.as_c_string_span().unsafe_ptr()), c_int(0), Int(0), Int(0), Int(0), Int(0)))
+    var id = Int(gio[c_uint]("g_bus_own_name_on_connection", session_bus_or_0(), Int(n.as_c_string_span().ptr()), c_int(0), Int(0), Int(0), Int(0), Int(0)))
     _ = n.byte_length()
     return id
 
@@ -75,16 +75,16 @@ def main() raises:
     count[0] = 0
     var err = List[Int](length=1, fill=0)
     var xml = String(WATCHER_XML)
-    var node = gio[Int]("g_dbus_node_info_new_for_xml", Int(xml.as_c_string_span().unsafe_ptr()), Int(err.unsafe_ptr()))
+    var node = gio[Int]("g_dbus_node_info_new_for_xml", Int(xml.as_c_string_span().ptr()), Int(err.unsafe_ptr()))
     var iname = String("org.kde.StatusNotifierWatcher")
-    var info = gio[Int]("g_dbus_node_info_lookup_interface", node, Int(iname.as_c_string_span().unsafe_ptr()))
+    var info = gio[Int]("g_dbus_node_info_lookup_interface", node, Int(iname.as_c_string_span().ptr()))
     var vt = unsafe_alloc[Int](11)
     var r = on_register
     vt[0] = Pointer(to=r).unsafe_bitcast[Int]()[]
     for k in range(1, 11):
         vt.unsafe_offset(k)[] = 0
     var path = String("/StatusNotifierWatcher")
-    var oid = gio[c_uint]("g_dbus_connection_register_object", bus, Int(path.as_c_string_span().unsafe_ptr()), info, Int(vt), Int(count), Int(0), Int(err.unsafe_ptr()))
+    var oid = gio[c_uint]("g_dbus_connection_register_object", bus, Int(path.as_c_string_span().ptr()), info, Int(vt), Int(count), Int(0), Int(err.unsafe_ptr()))
     if Int(oid) == 0:
         raise Error("pretend watcher: " + gerror_text(err[0]))
     _ = len(err)
@@ -124,7 +124,7 @@ def main() raises:
         iterate(20)
         waited += 20
     var layout = printed(menu[0])
-    if menu_prop.find("/MenuBar") < 0 or layout.find("'Open Tray test'") < 0 or layout.find("'Quit'") < 0:
+    if menu_prop.find("/MenuBar").or_else(-1) < 0 or layout.find("'Open Tray test'").or_else(-1) < 0 or layout.find("'Quit'").or_else(-1) < 0:
         raise Error("menu: Menu property " + menu_prop + ", layout " + layout)
     print("tray menu: ok " + layout, flush=True)
     call_async(item.name, "/MenuBar", "com.canonical.dbusmenu", "Event", "(3, 'clicked', <0>, uint32 0)")

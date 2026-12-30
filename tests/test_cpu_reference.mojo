@@ -49,7 +49,7 @@ def main() raises:
         var w = String(line).split(" ")
         if len(w) == 3 and w[0] == "REF":
             want[String(w[1])] = String(w[2])
-    fh.close()
+    fh^.close()
     assert_equal(len(want), 19, "the base's hashes")
     var font = Font()
     var atlas = GlyphAtlas(font)

@@ -184,7 +184,7 @@ def cut_word(mut s: WebShell, which: Int) raises -> String:
         if len(ws) == 0 or len(s.page.ed.paras) != 1:
             return ""
         var w = ws[which % len(ws)]
-        var at = s.page.ed.paras[0].find(w)
+        var at = s.page.ed.paras[0].find(w).or_else(-1)
         if at < 0:
             return ""
         s.page.ed.move_to(Pos(0, at), False)
@@ -600,7 +600,7 @@ def untouched() raises:
     assert_true(t.refresh() and "w9" in t.board.edit().objs[0].text and t.tools.editing >= 0, "canvas: a new text a save took holds nothing back")
     _ = t.text_in("commit", "ed")
     let_save(t)
-    assert_true("drafted" in row_text(c) and t.save_state == "" and row_text(c).find("draft") == row_text(c).rfind("draft"), "canvas: it is written on, once: " + row_text(c))
+    assert_true("drafted" in row_text(c) and t.save_state == "" and row_text(c).find("draft").or_else(-1) == row_text(c).rfind("draft").or_else(-1), "canvas: it is written on, once: " + row_text(c))
     _ = t.key("Escape", 0)
     let_save(t)
     t.tools.begin_words(t.board.edit(), t.board.edit().objs[0].id)
@@ -711,7 +711,7 @@ def emptied() raises:
             _ = s.text_in("commit", "again")
             let_save(s)
             var row = row_text(c)
-            assert_true(s.save_state == "" and "endagain" in row and "w1" in row and row.find("endagain") == row.rfind("endagain"), "emptied: and what is typed then is saved, once: " + row)
+            assert_true(s.save_state == "" and "endagain" in row and "w1" in row and row.find("endagain").or_else(-1) == row.rfind("endagain").or_else(-1), "emptied: and what is typed then is saved, once: " + row)
             assert_true(("third" in row) == before, "emptied: the other text as it was: " + row)
             s.close()
             _ = s^
@@ -723,11 +723,11 @@ def no_folder() raises:
     var s = WebShell("/proc/nowhere/pnote/notes.db", "paper")
     var sc = Scene(1200, 800, 1.0)
     s.paint(sc, 1200, 800, 1.0)
-    var at = s.boxes.find(".open-problem")
+    var at = s.boxes.find(".open-problem").or_else(-1)
     assert_true(at >= 0, "a notes file that can't be opened: nothing said in the window")
     _ = s.tap(600, 400, 0)
     s.paint(sc, 1200, 800, 1.0)
-    assert_true(s.boxes.find(".open-problem") >= 0 and s.boxes.find("#open-retry") < 0, "still said; no button that does nothing")
+    assert_true(s.boxes.find(".open-problem").or_else(-1) >= 0 and s.boxes.find("#open-retry").or_else(-1) < 0, "still said; no button that does nothing")
     s.close()
 
 

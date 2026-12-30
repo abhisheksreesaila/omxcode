@@ -18,7 +18,7 @@ def _path_mode(name: String, path: String, mode: Int) -> Int:
     if f == 0:
         return -1
     var p = path
-    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().unsafe_ptr()), UInt32(mode)))
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, UInt32) thin abi("C") -> c_int]()[](Int(p.as_c_string_span().ptr()), UInt32(mode)))
     _ = p  # (keep-alive: its bytes were read by address)
     return rc
 
@@ -88,7 +88,7 @@ def write_text_atomic(path: String, text: String) -> Bool:
         return False
     var a = tmp
     var b = path
-    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(a.as_c_string_span().unsafe_ptr()), Int(b.as_c_string_span().unsafe_ptr())))
+    var rc = Int(Pointer(to=f).unsafe_bitcast[def(Int, Int) thin abi("C") -> c_int]()[](Int(a.as_c_string_span().ptr()), Int(b.as_c_string_span().ptr())))
     _ = a  # (keep-alive: read by address)
     _ = b
     return rc == 0
@@ -160,7 +160,7 @@ def write_checks(path: String, names: List[String], ticks: List[Bool]) -> Bool:
     var text = String("")
     for k in range(min(len(names), len(ticks))):
         text += names[k] + ("=1\n" if ticks[k] else "=0\n")
-    var cut = path.rfind("/")
+    var cut = path.rfind("/").or_else(-1)
     return (cut <= 0 or ensure_dir(String(path[byte=0:cut]))) and write_text_atomic(path, text)
 
 

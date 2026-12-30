@@ -59,7 +59,7 @@ def main() raises:
         if (s.role == "toolbar" or s.role == "status-bar" or s.role == "sidebar") and s.outline == p.line and s.outline_w == 1:
             ringed += 1
     assert_equal(ringed, 3)
-    assert_true(t.gtk_css.find(".mui-board-scroll { border: 1px solid") >= 0 and t.gtk_css.find(".mui-board > * { border: 1px solid") >= 0, "GTK rings the sheet and its cards")
-    assert_true(t.web_css.find(".board-scroll { border: 1px solid") >= 0 and t.web_css.find(".board > .object:not([data-tag=cell-editor]) { border: 1px solid") >= 0, "the web too")
-    assert_true(ledger().gtk_css.find("mui-board-scroll") < 0, "ledger isn't bordered")
+    assert_true(t.gtk_css.find(".mui-board-scroll { border: 1px solid").or_else(-1) >= 0 and t.gtk_css.find(".mui-board > * { border: 1px solid").or_else(-1) >= 0, "GTK rings the sheet and its cards")
+    assert_true(t.web_css.find(".board-scroll { border: 1px solid").or_else(-1) >= 0 and t.web_css.find(".board > .object:not([data-tag=cell-editor]) { border: 1px solid").or_else(-1) >= 0, "the web too")
+    assert_true(ledger().gtk_css.find("mui-board-scroll").or_else(-1) < 0, "ledger isn't bordered")
     print("graphite: ok")

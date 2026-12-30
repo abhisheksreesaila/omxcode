@@ -47,7 +47,7 @@ def main() raises:
             f.write(String(h))
         with open(PATH, "r") as f:
             var t = f.read()
-            assert_true(t.find("Secret") < 0 and t.find("plan") < 0 and t.find("你") < 0, "no text in the file")
+            assert_true(t.find("Secret").or_else(-1) < 0 and t.find("plan").or_else(-1) < 0 and t.find("你").or_else(-1) < 0, "no text in the file")
         print("glyphwarm: made, " + String(len(engine()[].image_of)) + " images")
         return
     var w = GlyphWarm(PATH)

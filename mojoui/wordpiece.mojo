@@ -62,7 +62,8 @@ struct Vocab(Movable):
                     continue
                 var sub = String(word[byte=start:end])
                 if start > 0:
-                    sub = "##" + sub
+                    var sub_new = "##" + sub
+                    sub = sub_new^
                 var got = self.ids_of.get(sub)
                 if got:
                     found = got.value()

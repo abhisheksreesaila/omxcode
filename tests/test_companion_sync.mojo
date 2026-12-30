@@ -85,7 +85,7 @@ def main() raises:
     ok = check("a kept plan is this trip's: the same first day and its events (not another trip's, not an empty one)", lis.owns(plan) and not la.owns(plan)
                and not lis.owns(other) and not lis.owns(Journey())) and ok
     ok = check("the road carries the trip's id, kept in the saved plan", plan.trip == lis.trip_id and Journey.from_text(plan.to_text()).trip == lis.trip_id
-               and Journey().to_text().find("trip|") < 0) and ok
+               and Journey().to_text().find("trip|").or_else(-1) < 0) and ok
     var elsewhere = plan.copy()
     elsewhere.trip = "another-trip"
     ok = check("a plan saved for another trip id isn't this trip's, even with the same events", not lis.owns(elsewhere)) and ok

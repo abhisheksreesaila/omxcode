@@ -66,7 +66,7 @@ def main() raises:
     assert_true(feed.words_ready())
     var words = feed.take_words()
     assert_equal(side, 1)
-    assert_true(guarded.find("probe: Python called without its lock on this thread (1 job(s) hold it lent)") >= 0, "guard: " + guarded)
+    assert_true(guarded.find("probe: Python called without its lock on this thread (1 job(s) hold it lent)").or_else(-1) >= 0, "guard: " + guarded)
     python_guard("after")  # (the lock is back: no error)
     print("guard: ok")
     assert_equal(doc.status, "")
