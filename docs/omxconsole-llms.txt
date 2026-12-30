@@ -85,7 +85,7 @@ omxc unshare
 
 Ask the person before you share: it opens a port on their network. Only the `/v1` routes are reachable from outside, and every call still needs a key. Make one key for each app or person (`omxc keys create <app>`), so one can be cancelled without touching the others.
 
-The address is `lan_endpoint` in the reply, `https://<this machine>.local:8443/v1` by default (start `consoled` with `MXC_EXPOSE_PORT` for another port than 8443). If other machines can't find that name, use `omxc share --host <this machine's IP address>`. The certificate is signed by this machine, so copy the file at `ca_path` to each client and point the client at it. Never turn certificate checking off.
+The address is `lan_endpoint` in the reply, `https://<this machine>.local:8443/v1` by default (start `consoled` with `MXC_EXPOSE_PORT` for another port than 8443). If other machines can't find that name, use `omxc share --host <this machine's IP address>`. The certificate is signed by this machine, so copy the file at `ca_path` to each client and point the client at it. Never turn certificate checking off. The first time you share, the certificate takes a few seconds to appear: a TLS error right after `omxc share` means try again.
 
 - curl: `--cacert root.crt`
 - Python (`openai`, `httpx`): `SSL_CERT_FILE=root.crt`

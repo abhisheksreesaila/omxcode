@@ -198,6 +198,10 @@ def m5():
             c, j = omxc(d, "share", "--host", "localhost"); step("share", c == 0 and j.get("lan_endpoint", "").startswith("https://localhost"))
             c, n = omxc(d, "network"); step("network", c == 0 and Path(n["ca_path"]).exists())
             url = j["lan_endpoint"] + "/models"
+            for _ in range(20):  # (a new Caddy makes its certificate first: a second or two; curl says 000 until then)
+                if subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", n["ca_path"], url], capture_output=True, text=True).stdout != "000":
+                    break
+                time.sleep(0.5)
             r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", n["ca_path"], "-H", "Authorization: Bearer " + key, url], capture_output=True, text=True)
             step("https with a key", r.stdout == "200")
             r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", n["ca_path"], url], capture_output=True, text=True)
