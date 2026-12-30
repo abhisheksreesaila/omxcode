@@ -29,7 +29,7 @@
 # Linux and the web host (the `voice` pixi environment: CPython 3.12 with torch, kokoro, onnx-asr, silero-vad).
 
 from std.math import sqrt
-from std.os import setenv
+from std.os import getenv, setenv
 from mojoui.audio import Microphone
 from mojoui.clock import now_ns
 from mojoui.pointer import Part, match_clause, point_event
@@ -130,6 +130,7 @@ struct VoiceLoop(Movable):
     var barge: Bool  # speech over the speaker interrupts it
     var muted: Bool  # the microphone is on but nothing is heard (the app's mute button)
     var hold: Bool  # the app isn't ready for the first question (its model is still warming): READY and the microphone wait
+    var low_spike: Bool  # MOJOUI_LOW_SPIKE=1: load voice first, then parakeet, to avoid overlapping GPU warm-up current spikes
     var loaded: Bool
     var failed_told: Bool
     var _state: Int
@@ -173,10 +174,12 @@ struct VoiceLoop(Movable):
         self.voice = None
         self.ears = None
         self.broken = String("")
+        self.low_spike = getenv("MOJOUI_LOW_SPIKE") == "1"
         try:
             self.ep = Endpointer()  # (loads Silero: a second; the windows open after)
             self.voice = Voice(wait=False)
-            self.ears = SpeechModel("parakeet", wait=False)
+            if not self.low_spike:
+                self.ears = SpeechModel("parakeet", wait=False)
         except e:
             self.broken = String(e)
         self.stream = None
@@ -270,17 +273,25 @@ struct VoiceLoop(Movable):
             out.append(LoopEvent(FAILED, self.broken, now_ns(), 0.0, False))
             return
         try:
-            ref ears = self.ears.value()
             ref voice = self.voice.value()
-            if ears.failed():
-                self.failed_told = True
-                out.append(LoopEvent(FAILED, "the speech model: " + ears.why(), now_ns(), 0.0, False))
-                return
             if voice.failed():
                 self.failed_told = True
                 out.append(LoopEvent(FAILED, "the voice: " + voice.why(), now_ns(), 0.0, False))
                 return
-            if not (ears.ready() and voice.ready()) or self.hold:
+            if not voice.ready():
+                if not self.low_spike and self.ears and self.ears.value().failed():
+                    self.failed_told = True
+                    out.append(LoopEvent(FAILED, "the speech model: " + self.ears.value().why(), now_ns(), 0.0, False))
+                return
+            if not self.ears:
+                self.ears = SpeechModel("parakeet", wait=False)
+                return
+            ref ears = self.ears.value()
+            if ears.failed():
+                self.failed_told = True
+                out.append(LoopEvent(FAILED, "the speech model: " + ears.why(), now_ns(), 0.0, False))
+                return
+            if not ears.ready() or self.hold:
                 return
             self.stream = SpeechStream(ears)
         except e:
