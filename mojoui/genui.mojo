@@ -2269,7 +2269,10 @@ struct GenUi[H: Hub = NoData](Movable):
             return Card(items^, spacing=SPACE_M).fill()
         return Text("")
 
-    def handle(mut self, e: Event, mut state: JDoc, font: Font = Font()) -> UiAction:
+    def handle(mut self, e: Event, mut state: JDoc) -> UiAction:
+        return self.handle(e, state, Font())  # (not a default argument: Mojo 1.3 works those out while compiling, and a Font reads a table kept per process)
+
+    def handle(mut self, e: Event, mut state: JDoc, font: Font) -> UiAction:
         """One of its controls was used: the state edited at its bind, and its action if it has one. `font`: the
         app's (a grid's gestures measure with it; Screens passes its own, made once: a Font costs ~1 ms)."""
         var k = e.message - self.base

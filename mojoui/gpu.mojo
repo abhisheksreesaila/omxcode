@@ -1187,13 +1187,13 @@ struct Table(Movable):
         self.gpu = Gpu(use_gpu)
         self.count = len(columns[0]) if len(columns) > 0 else 0
         self.host = List[Int32](length=8 * self.count, fill=0)
-        for c in range(min(len(columns), 8)):
-            for i in range(self.count):
-                self.host[8 * i + c] = columns[c][i]
-        self.device = None
+        self.device = None  # (every field before the loops: scripts/init_loops.py)
         self.acc = None
         self.acc_groups = 0
         self.uploads = 0
+        for c in range(min(len(columns), 8)):
+            for i in range(self.count):
+                self.host[8 * i + c] = columns[c][i]
         comptime if GPU_BUILD:
             if self.gpu.available() and self.count > 0:
                 try:

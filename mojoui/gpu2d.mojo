@@ -328,14 +328,14 @@ struct GlyphAtlas(Movable):
         self.dyn_y0 = y
         self.lut_y0 = y + DYN_ROWS
         self.height = self.lut_y0 + GAMMA_ROWS
+        self.face_x = [1, 1, 1, 1, 1]  # (every field before the loops: scripts/init_loops.py)
+        self.face_y = ys^
         self.bytes = List[UInt8](length=self.width * self.height, fill=0)
         var gt = gamma_at(gamma_address())
         self.gamma_on = gt[].on
         for r in range(GAMMA_ROWS):
             for i in range(256):
                 self.bytes[(self.lut_y0 + r) * self.width + i] = gt[].bytes[r * 256 + i]
-        self.face_x = [1, 1, 1, 1, 1]
-        self.face_y = ys^
         self._put(font.regular, 0)
         self._put(font.medium, 1)
         self._put(font.display, 2)

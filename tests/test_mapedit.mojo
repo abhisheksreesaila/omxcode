@@ -86,7 +86,7 @@ def marks_drawn() raises:
     m.draw(sc, bx, 0, 0, 1400, 900, 0, skin_named("paper"), "x")
     var t = String("|".join(sc.texts))
     assert_true("Today" in t and "GARDEN" in t and "👍" in t and "1/2" in t and "Goa" not in t, t)
-    assert_true(bx.find("map.due:Today") >= 0 and bx.find("map.tasks:1/2") >= 0 and bx.find("map.folded:1") >= 0 and bx.find("map.vote:up").or_else(-1) >= 0, "boxes")
+    assert_true(bx.find("map.due:Today") >= 0 and bx.find("map.tasks:1/2") >= 0 and bx.find("map.folded:1") >= 0 and bx.find("map.vote:up") >= 0, "boxes")
     assert_true(bx.find("map.idea:Goa") < 0, "hidden")
     var v = m.view(1400, 900)
     assert_equal(m.hit(v[1] + m.topics[5].x * v[0], v[2] + m.topics[5].y * v[0], 1400, 900), -1)

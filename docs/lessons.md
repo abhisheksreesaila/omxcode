@@ -194,3 +194,4 @@ One line per rule that prevents a mistake that happened.
 - A lint that matches a method's name goes blind when the compiler renames it: run it on a known bad line after a compiler move (`ptr_lifetime.py` and `.ptr()`, E1, 2026-12-30).
 - A write that disappears shows up far away (Mojo 1.3 dropped a pollfd's fields; the symptom was 26 connections still open): when a system call sees odd arguments after a compiler move, print the bytes C gets before reading the logic (E1, 2026-12-30; now a rule in `ptr_lifetime.py`).
 - A vendored library's private fields (`h._keys`) keep their names and change their meaning: after an update, grep our code for `._` on its types, and use its public calls (Flare 0.14's headers, E1, 2026-12-30).
+- A test that needs what this machine hasn't got (a GPU) still has to end with a message: when one crashes instead, look, even if it "couldn't pass here" (test_analytics led to Mojo 1.3's destroyed fields, E1, 2026-12-30).
