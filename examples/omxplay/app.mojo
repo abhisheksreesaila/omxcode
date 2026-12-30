@@ -191,7 +191,18 @@ def _is_voxtype_recording(path: String) -> Bool:
         try:
             with open(path, "r") as f:
                 var s = String(f.read().strip())
-                return s != "" and s != "idle"
+                if s == "" or s == "idle":
+                    return False
+            # Guard against a stale state file left behind if the Voxtype daemon exited
+            var slash = path.rfind("/")
+            if slash > 0:
+                var pid_path = String(path[byte = :slash]) + "/pid"
+                if exists(pid_path):
+                    with open(pid_path, "r") as pf:
+                        var pid_s = String(pf.read().strip())
+                        if pid_s != "" and exists("/proc") and not exists("/proc/" + pid_s):
+                            return False
+            return True
         except:
             pass
     return False
@@ -811,7 +822,19 @@ struct Main(App):
     def _live_subtitle(self) -> String:
         if self.voxtype_active:
             return "Paused while Voxtype dictates…"
-        if self.muted and not self.voice_disabled:
+        var is_resting_prompt = (
+            self.caption == ""
+            or self.caption.startswith("Live Talk")
+            or self.caption.startswith("Wake Only")
+        )
+        if (
+            self.muted
+            and not self.voice_disabled
+            and self.pill_state == STATE_LISTEN
+            and not self.busy
+            and self.alert_kind == ALERT_NONE
+            and is_resting_prompt
+        ):
             return "Mic muted — tap mic to talk"
         if not self.voice_disabled:
             var st = self.loop.state()
@@ -856,7 +879,9 @@ struct Main(App):
                     self.mode_label = "TEXT MODE (voice unavailable)"
                     self.caption = e.text
                 elif e.kind == STARTED:
-                    if not self.loop.speaker.playing():
+                    if self.pill_state == STATE_WORK:
+                        self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
+                    elif not self.loop.speaker.playing():
                         self.presence.mode(ORB_LISTEN)
                         self.presence.drive(1.0)
                 elif e.kind == BARGED:
@@ -873,7 +898,7 @@ struct Main(App):
                         print("OMXPLAY IGNORED (voxtype): " + e.text, flush=True)
                         self.loop.end_reply()
                     elif self.pill_state == STATE_LISTEN and not self.busy:
-                        if _is_noise_only_filler(e.text):
+                        if not e.merged and _is_noise_only_filler(e.text):
                             print("OMXPLAY IGNORED (filler): " + e.text, flush=True)
                             self.loop.end_reply()
                         else:
@@ -1057,6 +1082,10 @@ struct Main(App):
                 var j = Json.parse(event.text)
                 var intent = j.text(j.get(0, "intent")) if j.get(0, "intent") >= 0 else String("")
                 var spoken = j.text(j.get(0, "spoken")) if j.get(0, "spoken") >= 0 else String("")
+                var is_draft_cmd = (
+                    event.text.find('"draft_form":true') >= 0
+                    or event.text.find('"draft_form": true') >= 0
+                )
                 if intent == "stop":
                     self._stop_everything("Stopped.")
                     self._speak("Stopped.")
@@ -1100,7 +1129,7 @@ struct Main(App):
                     self.caption = spoken
                     self.presence.drive(0.9)
                     self._speak(spoken)
-                elif intent == "browser_task" and self.pill_state == STATE_LISTEN and self.form_url != "":
+                elif intent == "browser_task" and is_draft_cmd and self.pill_state == STATE_LISTEN and self.form_url != "":
                     self.stopped_by_user = False
                     self.submitted_ok = False
                     self.submit_unconfirmed = False
