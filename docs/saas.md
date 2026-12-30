@@ -221,8 +221,8 @@ user. Not run in Docker yet on this machine (the user can't reach Docker's socke
   evicts the least recently seen down to 90 % of its 100,000-key cap (slowest hit 5–15 ms).
 - `mojoui.browser`: open a page in the system browser as an effect (`App.opens`), GTK and AppKit (D-5718).
 - `mojoui.signin`: the desktop half of sign-in: a loopback listener (libc sockets) and the PKCE verifier (D-5720).
-- Flare carries one vendored patch: the offload of blocking requests (`vendor/patches/flare-0.14-offload.patch`,
-  D-6008), to send upstream. The streaming client's body (D-4775) needs none since Flare 0.14.
+- Flare carries two vendored patches: the offload of blocking requests (`vendor/patches/flare-0.14-offload.patch`,
+  D-6008), to send upstream, and the mutex calls in the engine's form (`flare-0.14-mutex.patch`). The streaming client's body (D-4775) needs none since Flare 0.14.
 
 ## Known limits (read before real users)
 - Closed in goal 60: every request under one lock and the provider calls inside it (D-5714: now a concurrent Handler,

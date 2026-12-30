@@ -4,7 +4,8 @@
 # conflicting signature"). So each function here is declared with the argument types Flare uses (pointers as pointers,
 # c_int / c_uint / c_size_t / c_ssize_t, UInt64 thread ids), and takes mojoui's usual Int addresses. Every other mojoui
 # file calls these; scripts/libc_lint.py fails when one declares a listed symbol itself. The three the omxcore engine
-# declares differently from Flare are looked up at run time instead (_sym), so mojoui builds beside either.
+# declares differently from Flare are looked up at run time instead (_sym), so mojoui builds beside either. The mutex four
+# are the engine's form (an Int address), and vendor/patches/flare-0.14-mutex.patch gives Flare the same.
 
 from std.ffi import external_call, c_int, c_uint, c_size_t, c_ssize_t, c_char
 from std.sys import CompilationTarget, is_defined
@@ -299,19 +300,19 @@ def pthread_join(tid: Int) -> Int:
 
 
 def pthread_mutex_init(mu: Int) -> Int:
-    return Int(external_call["pthread_mutex_init", Int32](Pointer[Int8, MutUntrackedOrigin](unsafe_from_address=mu), Int(0)))
+    return Int(external_call["pthread_mutex_init", Int32](mu, Int(0)))
 
 
 def pthread_mutex_lock(mu: Int) -> Int:
-    return Int(external_call["pthread_mutex_lock", Int32](Pointer[Int8, MutUntrackedOrigin](unsafe_from_address=mu)))
+    return Int(external_call["pthread_mutex_lock", Int32](mu))
 
 
 def pthread_mutex_unlock(mu: Int) -> Int:
-    return Int(external_call["pthread_mutex_unlock", Int32](Pointer[Int8, MutUntrackedOrigin](unsafe_from_address=mu)))
+    return Int(external_call["pthread_mutex_unlock", Int32](mu))
 
 
 def pthread_mutex_destroy(mu: Int) -> Int:
-    return Int(external_call["pthread_mutex_destroy", Int32](Pointer[Int8, MutUntrackedOrigin](unsafe_from_address=mu)))
+    return Int(external_call["pthread_mutex_destroy", Int32](mu))
 
 
 # thread-local storage (mojoui.sqlite's per-thread connections) ----------------------------------------------------------

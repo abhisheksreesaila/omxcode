@@ -14,21 +14,21 @@ comptime _MUTEX_BYTES: Int = 64  # generous upper bound across libc flavours
 
 def _mutex_init(mu: Pointer[UInt8, _]) -> Bool:
     var rc = external_call["pthread_mutex_init", Int32](
-        mu.unsafe_bitcast[Int8](), Int(0)
+        Int(mu), Int(0)
     )
     return rc == Int32(0)
 
 
 def _mutex_destroy(mu: Pointer[UInt8, _]):
-    _ = external_call["pthread_mutex_destroy", Int32](mu.unsafe_bitcast[Int8]())
+    _ = external_call["pthread_mutex_destroy", Int32](Int(mu))
 
 
 def _mutex_lock(mu: Pointer[UInt8, _]):
-    _ = external_call["pthread_mutex_lock", Int32](mu.unsafe_bitcast[Int8]())
+    _ = external_call["pthread_mutex_lock", Int32](Int(mu))
 
 
 def _mutex_unlock(mu: Pointer[UInt8, _]):
-    _ = external_call["pthread_mutex_unlock", Int32](mu.unsafe_bitcast[Int8]())
+    _ = external_call["pthread_mutex_unlock", Int32](Int(mu))
 
 
 struct HandoffQueue(Defaultable, Movable):

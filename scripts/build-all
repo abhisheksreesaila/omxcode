@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything in this repository compiles: every function of the framework (mojo package), every example's Linux app (and the
+# Everything in this repository compiles: every function of the framework (mojo precompile), every example's Linux app (and the
 # programs some keep beside it), one at a time (BUILD_JOBS=4: four), niced. One line each; exit 1 when one doesn't. (Goal 79 broke four modules of other
 # goals without knowing for days: no test of its own builds them.) About eight minutes cold with four.
 cd "$(dirname "$0")/.."
@@ -18,7 +18,7 @@ one() {
 }
 export -f one; export O
 bad=0
-p=$(nice -n 15 pixi run mojo package mojoui -I . -I vendor -o $O/mojoui.mojoc 2>&1 | grep -aE '^[^ ].*error:' | head -3 | cut -c1-200); rm -f $O/mojoui.mojoc
+p=$(nice -n 15 pixi run mojo precompile mojoui -I . -I vendor -o $O/mojoui.mojoc 2>&1 | grep -aE '^[^ ].*error:' | head -3 | cut -c1-200); rm -f $O/mojoui.mojoc
 [ -z "$p" ] && echo "OK   mojoui (every function)" || { echo "FAIL mojoui: $p"; bad=1; }
 for t in consoled_paths consoled_jupyter agui_stream agui_chunks genui; do
   if nice -n 15 pixi run mojo build -I . -I vendor -I examples/consoled tests/test_$t.mojo -o $O/t_$t > $O/t_$t.log 2>&1; then echo "OK   tests/test_$t.mojo"; else echo "FAIL tests/test_$t.mojo"; bad=1; fi
