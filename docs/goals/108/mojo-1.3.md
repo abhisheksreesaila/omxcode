@@ -1,6 +1,6 @@
 # omxconsole on Mojo 1.3 (goal 108 M7)
 
-Result: works on its own branch (30 December 2026). The console, consoled and omxc build; test_consoled_paths, gpu_visible, compat and serve pass; checks M3, M4 and M5 pass; the h2c attack is refused, directly and through Caddy. Not tried: a graphics card, the Mac, the console window by eye. Neon reviewed it (NEEDS WORK, 4 must-fix); the fixes are below.
+Result: works on its own branch (30 December 2026). The console, consoled and omxc build; test_consoled_paths, gpu_visible, compat and serve pass; checks M3, M4 and M5 pass; the h2c attack is refused, directly and through Caddy. Not tried: a graphics card, the Mac, the console window by eye. Neon: NEEDS WORK (4 must-fix, fixed below), then PASS.
 
 Branch `omxconsole-mojo-1-3` = `omx-e1-engine` (the framework on Mojo 1.3, Flare 0.14.1, omxcore f3908df) + `omxconsole-1-0`.
 It can land only after `omx-e1-engine` does.

@@ -16,7 +16,7 @@ project all night (M2). Nothing is pushed or published.
 | M6 the page tells the truth | PASS |
 | M7 Mojo 1.3, on its own branch | PASS: it builds, its tests and M3 to M5 pass, and the attack below is refused. It waits for `omx-e1-engine` to land |
 
-**Review:** Neon, three rounds: needs work (8), needs work (2), PASS. A security audit by Opus found one critical hole.
+**Review:** Neon, three rounds: needs work (8), needs work (2), PASS; the Mojo 1.3 branch: needs work (4), PASS. A security audit by Opus found one critical hole.
 
 ## The security hole
 It is in the download people can get today. With "Make it secure" on, someone on the same network, with no key, could switch
@@ -43,9 +43,10 @@ proxy needs the same fix. With sharing off, the service answers this computer on
 - Four minor review findings, none reachable from the network (D-10819).
 
 ## Found on the way: the other Mojo 1.3 branch
-`omx-e1-engine` (as of cd1ff14c) builds, but `mojoui.serve` there loses the first five headers of every request: keys,
-cookies, and the header that tells a network caller from a local one. Fixed on `omxconsole-mojo-1-3`; that branch needs it
-before it lands (`docs/goals/108/mojo-1.3.md`).
+`omx-e1-engine` (as of cd1ff14c) builds, but the framework there loses the first five headers of every request and reply.
+Servers get no keys, no cookies and not the header that tells a network caller from a local one; downloads that Hugging
+Face sends on to another server fail. Fixed on `omxconsole-mojo-1-3`; that branch needs the same fix before it lands
+(`docs/goals/108/mojo-1.3.md`).
 
 ## Three decisions to look at
 1. D-10815: h2c is off for every app on `mojoui.serve`.
