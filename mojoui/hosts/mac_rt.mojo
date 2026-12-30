@@ -6,11 +6,13 @@
 # only, beside mojoui/hosts/no_gpu_rt.mojo (which owns AsyncRT_DeviceContext_release and AsyncRT_DeviceBuffer_release, as on
 # Android: one export per name, so `mojo precompile mojoui` builds the whole package, D-9002).
 #
-# UNOFFICIAL, as mojo_rt.mojo: signatures read from compiled Mojo 1.2 call sites (arm64). The GPU ones are only reached
+# UNOFFICIAL, as mojo_rt.mojo: signatures read from compiled Mojo 1.2 call sites (arm64); the globals' and Python's from Mojo 1.3's own source. The GPU ones are only reached
 # by Canvas(…).gpu() scenes, which this build can't run: they stop the app with a message instead of misbehaving.
 
 from std.ffi import external_call, c_int
 from std.memory import Pointer
+from std.memory.alloc import alloc, Layout
+from mojoui.shared import get_shared, cas_shared
 
 
 def _stop(what: String):
@@ -74,3 +76,75 @@ def tracy_begin(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) abi("C") -> Int:
 @export("KGEN_CompilerRT_TracyZoneEnd")
 def tracy_end(a: Int) abi("C"):
     pass
+
+
+# The process's globals (Mojo 1.3's lib/CompilerRT/Globals.cpp), kept in mojoui.shared's slots: this object is built with
+# -D MXFRAME_SERIAL, as the app's is, so both find the same table. Never destroyed: the process ends with them.
+comptime SLOT_RT_INDEXED = 380  # three slots: the standard library's numbered globals (0: its Python)
+comptime SLOT_RT_NAMED = 383  # four slots: a _Named each, for the ones with a name (std.tempfile's)
+comptime _Make = def() thin abi("C") -> Int
+comptime _Drop = def(Int) thin abi("C") -> None
+
+
+def _make(f: Int) -> Int:
+    var at = f
+    return Pointer(to=at).unsafe_bitcast[_Make]()[]()
+
+
+@export("KGEN_CompilerRT_GetOrCreateGlobalIndexed")
+def global_indexed(index: Int, init: Int, destroy: Int) abi("C") -> Int:
+    var have = get_shared(SLOT_RT_INDEXED + index)
+    if have != 0:
+        return have
+    var value = _make(init)
+    if cas_shared(SLOT_RT_INDEXED + index, 0, value):
+        return value
+    var at = destroy  # (another thread was first)
+    Pointer(to=at).unsafe_bitcast[_Drop]()[](value)
+    return get_shared(SLOT_RT_INDEXED + index)
+
+
+def _same(a: Int, b: Int, n: Int) -> Bool:
+    for i in range(n):
+        if Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=a + i)[] != Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=b + i)[]:
+            return False
+    return True
+
+
+@fieldwise_init
+struct _Named(Copyable, Movable):
+    var name: Int
+    var length: Int
+    var value: Int
+
+
+@export("KGEN_CompilerRT_GetOrCreateGlobal")
+def global_named(name: Int, length: Int, init: Int, destroy: Int) abi("C") -> Int:
+    for k in range(4):
+        var record = get_shared(SLOT_RT_NAMED + k)
+        if record == 0:
+            if init == 0:
+                return 0
+            var made = alloc(Layout[_Named].single()).unsafe_leak()  # (kept as long as the process)
+            made.unsafe_write(_Named(name, length, _make(init)))
+            record = Int(made)
+            if cas_shared(SLOT_RT_NAMED + k, 0, record):
+                return made[].value
+            record = get_shared(SLOT_RT_NAMED + k)
+        ref r = Pointer[_Named, MutUntrackedOrigin](unsafe_from_address=record)[]
+        if r.length == length and _same(r.name, name, length):
+            return r.value
+    print("omxcode: more named globals than mojoui/hosts/mac_rt.mojo keeps (4)", flush=True)
+    external_call["abort", NoneType]()
+    return 0
+
+
+@export("KGEN_CompilerRT_Python_SetPythonPath")
+def python_path() abi("C") -> Int:
+    """The real one runs python3 to find its library. Here MOJO_PYTHON_LIBRARY names it ("": no error), or Python isn't found."""
+    var name = "MOJO_PYTHON_LIBRARY\0"
+    var named = external_call["getenv", Int](name.unsafe_ptr())
+    _ = name
+    if named != 0:
+        return Int(StaticString("\0").unsafe_ptr())
+    return Int(StaticString("this Mac build, linked on Linux, doesn't look for Python: set MOJO_PYTHON_LIBRARY\0").unsafe_ptr())

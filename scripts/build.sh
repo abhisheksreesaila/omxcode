@@ -364,7 +364,7 @@ build_mac() {
     else apple_objects "$out" arm64-apple-macosx14.0 hosts/mac_main.mojo -D MOJOUI_APPLE_HTTP -D "$jobs"; fi
     # (no Modular runtime in this .app: the stand-ins for what the AppKit host's Metal 2D, hang watch and argv still name
     # since goal 75 (mac_rt), and the GPU fields' release functions (no_gpu_rt, as on Android); D-9002)
-    mojo_build mojoui/hosts/mac_rt.mojo --target-triple arm64-apple-macosx14.0 --emit object -o "$out/mac_rt.o"
+    mojo_build mojoui/hosts/mac_rt.mojo -D MXFRAME_SERIAL --target-triple arm64-apple-macosx14.0 --emit object -o "$out/mac_rt.o"
     mojo_build mojoui/hosts/no_gpu_rt.mojo --target-triple arm64-apple-macosx14.0 --emit object -o "$out/no_gpu_rt.o"
     rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
     pixi run ld64.lld -arch arm64 -e _mojo_entry -dead_strip -no_adhoc_codesign \
