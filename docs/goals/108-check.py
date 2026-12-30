@@ -114,7 +114,7 @@ def m2():
                 omxc(d, "stop", msg.split(":")[0])
         _, got = omxc(d, "search", "")  # (the ones we suggest, the Hub not asked: each must say whether it fits)
         fits = {r["id"]: r["fit"] for r in got["results"]} if isinstance(got, dict) else {}
-        out.append((len(fits) == 6 and None not in fits.values(), f"suggested: {fits or got}"))
+        out.append((len(fits) == 6 and set(fits.values()) <= {"ok", "tight"}, f"suggested: {fits or got}"))
     return all(o for o, _ in out), "; ".join(m for _, m in out)
 
 

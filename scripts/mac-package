@@ -21,7 +21,7 @@ srcs=("examples/$ex"); if [ -f "examples/$ex/companions" ]; then  # (its compani
   srcs+=(scripts/mojo_flare.sh scripts/flare_ffi.sh)
 fi
 if [ -f "examples/$ex/gen_apple.mojo" ]; then  # (goal 101, D-8958: never package Apple files that don't match the app's actions; the Mac's build checks again)
-    bash scripts/gen_apple.sh "$ex" --check || { echo "mac-package: examples/$app's Apple files are stale: run scripts/gen_apple.sh $app"; exit 1; }
+    bash scripts/gen_apple.sh "$ex" --check || { echo "mac-package: examples/$ex's Apple files are stale: run scripts/gen_apple.sh $ex"; exit 1; }
 fi
 src=build/mac-ssh/package-src.tar.gz
 tar -czf "$src" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/web_assets.py scripts/package.sh \

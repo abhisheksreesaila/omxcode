@@ -29,7 +29,7 @@ proxy needs the same fix. With sharing off, the service answers this computer on
 - **Small models with attention heads of 64** (Qwen2.5-0.5B, and by its shape Llama 3.2 1B, not run) make MAX 26.8 ask for far more
   working memory: 14.3 GB, over the model's share. They now read a prompt in smaller steps (D-10822). Llama 3.2 1B also gets a shorter context.
 - **Our own suggested models said "can't tell".** Their design wasn't in our list, and the Hub's answer was dropped. Fixed.
-- Reviewed by a fresh Claude (Gemini was signed out): needs work on tests, which are now stronger. Neon then found that bigger heads (256) were slowed too, and one suggestion still unknown: both fixed.
+- Reviewed by a fresh Claude (Gemini was signed out): needs work on tests, which are now stronger. Neon then found that bigger heads (256) were slowed too, and one suggestion still unknown: both fixed. Neon's check of those fixes (453eb6d5): PASS, two small notes on the scripts, both applied.
 
 ## What changed
 - **Finding models:** search and pull use one judge: design, file format, graphics card, memory. It says "untested" when it
@@ -62,4 +62,4 @@ Face sends on to another server fail. Fixed on `omxconsole-mojo-1-3`; that branc
 ## See it
 `scripts/check 108` in this worktree. The page is `docs/omxconsole.html`; the agents' page is `docs/omxconsole-llms.txt`.
 
-**Next:** the owner tries it, Neon reviews the last fixes, then the new download.
+**Published 30 December 2026** with the owner's yes: the downloads first, then main and the site. **Next:** Mojo 1.3 after January 4.
