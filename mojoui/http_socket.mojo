@@ -88,9 +88,9 @@ def _pool_unlock(base: Int):
 def _socket_clean(fd: Int) -> Bool:
     """True when an idle keep-alive socket has no pending EOF, error, hangup, or unexpected bytes."""
     var pfd = stack_allocation[8, UInt8]()
-    Pointer[c_int, MutUntrackedOrigin](unsafe_from_address=Int(pfd))[] = c_int(fd)
-    Pointer[Int16, MutUntrackedOrigin](unsafe_from_address=Int(pfd) + 4)[] = Int16(POLLIN | POLLERR | POLLHUP)
-    Pointer[Int16, MutUntrackedOrigin](unsafe_from_address=Int(pfd) + 6)[] = Int16(0)
+    pfd.unsafe_bitcast[c_int]()[] = c_int(fd)  # (typed writes: through Pointer(Int(pfd)) Mojo 1.3 drops them)
+    pfd.unsafe_offset(4).unsafe_bitcast[Int16]()[] = Int16(POLLIN | POLLERR | POLLHUP)
+    pfd.unsafe_offset(6).unsafe_bitcast[Int16]()[] = Int16(0)
     var n = libc.poll(Int(pfd), 1, 0)
     return n == 0
 

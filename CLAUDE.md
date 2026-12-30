@@ -54,6 +54,7 @@ The Workbook is a showcase, but the product is the component library. Before bui
 - FFI: scalars and `(ptr, len)` strings only (`s.unsafe_ptr()`, `s.byte_length()`); never structs by value. Exports use `@export` + `abi("C")` and cannot `raise`.
 - (1.3) `String.find`/`rfind` return `Optional[Int]`: write `.or_else(-1)` where an Int is wanted. `s.find(x) == -1` still compiles and is never true.
 - (1.3) A `Pointer` can't be null: `Pointer[T, …](unsafe_from_address=0)` stops the program (SIGILL), it doesn't fail to compile. Check the address first; hand C a real buffer, or call through `dlsym` with Int arguments where it wants NULL (`mojoui/libc.mojo`: `accept4`, `poll`, `posix_spawnp`).
+- (1.3) Write into `stack_allocation` memory through its own pointer (`p.unsafe_bitcast[c_int]()[] = v`, `p.unsafe_offset(4)…`): what goes in through `Pointer[…](unsafe_from_address=Int(p))[] = v` is dropped, without an error. `scripts/ptr_lifetime.py` finds it. (A `List`'s memory is fine either way.)
 - (1.3) A value can't be read and replaced in one call: `s = a + s` and `x.f = x.g()` (when the result refers to `x`) are errors. Use a temporary: `var t = a + s`, then `s = t^`.
 - (1.3) Closures say what they capture (`{imm}`, `{mut x, imm}`); `@parameter` closures and `capturing` are gone. `union`, `guard` and `enum` are keywords.
 - One C symbol has one signature in a whole program, vendored packages included: `pthread_mutex_*` take Int addresses in the engine, Flare (`vendor/patches/`) and `mojoui/libc.mojo`.

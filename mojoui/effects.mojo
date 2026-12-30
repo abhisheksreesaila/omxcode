@@ -263,9 +263,9 @@ def _pool_worker(p: libc.ThreadArg) -> libc.ThreadArg:
             continue
         _A.store(_word(base, 3), _A.load(_word(base, 3)) + 1)  # idle += 1
         _fx_unlock(base)
-        Pointer[c_int, MutUntrackedOrigin](unsafe_from_address=Int(pfd))[] = c_int(pipe_r)
-        Pointer[Int16, MutUntrackedOrigin](unsafe_from_address=Int(pfd) + 4)[] = Int16(1)  # POLLIN
-        Pointer[Int16, MutUntrackedOrigin](unsafe_from_address=Int(pfd) + 6)[] = Int16(0)
+        pfd.unsafe_bitcast[c_int]()[] = c_int(pipe_r)  # (typed writes: through Pointer(Int(pfd)) Mojo 1.3 drops them)
+        pfd.unsafe_offset(4).unsafe_bitcast[Int16]()[] = Int16(1)  # POLLIN
+        pfd.unsafe_offset(6).unsafe_bitcast[Int16]()[] = Int16(0)
         var n = libc.poll(Int(pfd), 1, _FX_IDLE_MS)
         if n > 0:
             # Read exactly 1 byte: poll confirmed data is present (never blocks even if O_NONBLOCK isn't set on Apple

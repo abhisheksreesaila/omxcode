@@ -48,6 +48,11 @@ def code(ln):
     return ln.split("#", 1)[0]
 
 
+STACK = re.compile(r"\bvar\s+(\w+)\s*=\s*(?:unsafe_)?stack_allocation\[")
+# (Mojo 1.3 drops what is written into stack memory through a pointer made again from its address: E1's keep-alive pool polled
+# a record nobody had filled in. Write through the pointer itself: `p.unsafe_bitcast[…]()[] = …`)
+
+
 LOOP = re.compile(r"^\s*(while|for)\b")
 
 
@@ -77,10 +82,14 @@ def scan(path):
         for i in body:
             for m in VAR.finditer(code(lines[i])):
                 locals_.add(m.group(1))
+        stack = {m.group(1) for i in body for m in STACK.finditer(code(lines[i]))}
         for i in body:
             if "ptr-ok" in lines[i]:
                 continue
             c = code(lines[i])
+            for m in re.finditer(r"unsafe_from_address=Int\((\w+)\)[^\]]*\)(?:\.unsafe_offset\([^)]*\))?\[\]\s*=[^=]", c):
+                if m.group(1) in stack:
+                    found.append(f"{path}:{i + 1}: a write into stack memory `{m.group(1)}` through its address as an Int: Mojo 1.3 drops it (write through `{m.group(1)}` itself)")
             for m in PTR.finditer(c):
                 name = m.group(1)
                 if name not in locals_:
