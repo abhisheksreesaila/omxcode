@@ -25,6 +25,7 @@ from std.time import sleep
 from mojoui.app import Event
 from mojoui.canvas import Surface
 from mojoui.charts import fixed
+from mojoui.mediaspan import media_span
 from mojoui.files import file_name
 from mojoui.picture import Picture
 from mojoui.player import Player, clock_text, MESSAGES as PLAYER_MESSAGES, FRAME as PLAYER_FRAME, SCRUB as PLAYER_SCRUB
@@ -51,8 +52,8 @@ comptime IMAGE_TYPES = ".png,.jpg,.jpeg,.webp,.gif,.bmp"
 
 
 def extension(path: String) -> String:
-    """The file's extension, lower case, with its dot (".mp4"); "" when it has none."""
-    var name = file_name(path)
+    """The file's extension, lower case, with its dot (".mp4"; a part of a file's too: "a.mp4#t=1,2"); "" when it has none."""
+    var name = file_name(media_span(path).file)
     var dot = name.rfind(".")
     if dot <= 0:
         return String("")
@@ -108,6 +109,7 @@ struct MediaCard(Movable):
     var lane_w: Float64  # the lane's width in points (its last draw: a tap on it seeks)
     var name: String  # what the card is called when it isn't its file's name ("episode": a card whose file follows a row)
     var announced: Bool  # its opening's end (ready, or a problem) went out in MediaCards.opened
+    var note: String  # what a named card says it plays ("episode 17"); "" is its file's name
     var empty: String  # non-empty when a row-linked card has no video for the selected row (keeps its board slot)
     var empty_hint: String  # secondary guidance shown under `empty`
 
@@ -115,6 +117,7 @@ struct MediaCard(Movable):
         self.path = path
         self.announced = False
         self.name = ""
+        self.note = ""
         self.empty = ""
         self.empty_hint = ""
         self.actions = List[CardAction]()
@@ -178,6 +181,11 @@ struct MediaCard(Movable):
         var inner = max(width - CHROME_W, 1) * size[1] // max(size[0], 1)
         return inner + (CHROME_H if self.kind == OBJ_VIDEO else STILL_CHROME_H)
 
+    def width_for(self, height: Int) -> Int:
+        """height_for the other way round: how wide the card is when it is `height` points tall and its picture fills it."""
+        var size = self.media_size()
+        return max(height - (CHROME_H if self.kind == OBJ_VIDEO else STILL_CHROME_H), 1) * size[0] // max(size[1], 1) + CHROME_W
+
     def title(self) -> String:
         return self.name if self.name != "" else file_name(self.path)
 
@@ -188,7 +196,7 @@ struct MediaCard(Movable):
         if self.problem() != "":
             return "can't be opened"
         if self.name != "" and self.ready():
-            return file_name(self.path) + " · " + clock_text(self.player.value().state.duration if self.player else 0.0)
+            return (self.note if self.note != "" else file_name(self.path)) + " · " + clock_text(self.player.value().state.duration if self.player else 0.0)
         if not self.ready():
             return "opening…"
         var size = self.media_size()

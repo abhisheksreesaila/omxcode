@@ -4,7 +4,7 @@
 # didn't share is read from disk as before; a story.json that names a file outside its folder is refused.
 #   scripts/mxbuild.sh tests/test_starter.mojo -o build/test_starter && build/test_starter
 from mojoui.libc import rename
-from std.testing import assert_equal, assert_true, assert_false
+from std.testing import assert_raises, assert_equal, assert_true, assert_false
 from mojoui.shared import make_dir
 from mojoui.csvio import read_table, shared_import
 from mojoui.starter import Starter, share_starter
@@ -78,6 +78,12 @@ def main() raises:
     assert_equal(g.question_index("missing"), -1)
     assert_equal(g.download_url, "https://omxlabs.tech/#download")
     assert_equal(share_starter(dir), 2)  # warms COUNT(*) + step slice SQL
+
+    # Only a table file is a sheet or a table: a story naming a story opened itself until the stack ended (security audit H2)
+    for bad in ['"sheet": "story.json"', '"sheet": "runs.csv", "tables": ["story.json"]', '"sheet": "notes.omx"']:
+        write(dir + "/story.json", '{"title": "Again", ' + bad + "}")
+        with assert_raises(contains="isn't a .csv, .tsv or .parquet file"):
+            _ = Starter.read(dir)
 
     # A step's broken SQL never aborts share_starter
     write(dir + "/story.json", '{"title": "BadWarm", "sheet": "runs.csv", "tables": ["log.csv"], '

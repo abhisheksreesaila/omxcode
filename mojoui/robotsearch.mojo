@@ -20,7 +20,9 @@ from mojoui.view import (View, Text, Button, Image, VStack, HStack, Spacer, Card
 from mojoui.overlays import Toast
 from mojoui.chip import Badge, BADGE_OK, BADGE_PLAIN
 from mojoui.clipgrid import ClipTile, ClipGrid, clip_message, clip_columns, CLIP_MSGS
-from mojoui.robotpool import RobotPool, PoolEpisode, Clips, Picture, Hit, Exported, export_picks, split_key, scale_rgba
+from mojoui.robotpool import RobotPool, PoolEpisode, Clips, Picture, Hit, Exported, export_picks, split_key, scale_rgba, NOT_ON_A_SERVER
+from mojoui.tableroom import server_tables
+from mojoui.shared import away, environment
 from mojoui.clock import now_ns
 from mojoui.charts import grouped
 
@@ -311,11 +313,20 @@ struct RobotSearch(Movable):
     # ---------- state
 
     def open(mut self, path: String):
-        """Starts reading the pool at `path` (an omxcore moments index)."""
+        """Starts reading the pool at `path` (an omxcore moments index). Where others share the app only the one it was started
+        with (OMX_ROBOT_POOL): a pool is read in this process, unmeasured, and names the datasets to open."""
         if self.opening:
             return
         self.path = path
         self.problem = ""
+        if server_tables():  # (every way in ends here: the picker, OMX_ROBOT_POOL, a share link's visitor)
+            self.problem = NOT_ON_A_SERVER
+            self.version += 1
+            return
+        if away() and path != environment("OMX_ROBOT_POOL"):
+            self.problem = "Only this page's own robot episodes open here: open yours in omxplorer on your own computer"
+            self.version += 1
+            return
         comptime if ROBOTS:
             if self.eng == 0:
                 var a = alloc(Layout[_Engine].single())
@@ -629,7 +640,9 @@ struct RobotSearch(Movable):
             if len(self.picked) > 0:
                 self.search(self.picked.copy(), "")
         elif o == RS_EXPORT:
-            if len(self.picked) > 0 and not self.exporting:
+            if away():  # (each click would write its picks' videos to this machine's disk, for nobody to clean up)
+                self.toast = "Exporting isn't part of a shared page: export picks in omxplorer on your own computer"
+            elif len(self.picked) > 0 and not self.exporting:
                 var folder = self.next_folder()
                 try:
                     makedirs(self.exports_dir, exist_ok=True)
@@ -734,8 +747,9 @@ struct RobotSearch(Movable):
         var picks = " (" + String(n) + ")" if n > 0 else String("")
         controls.append(Button("More like these" + picks, self.base + RS_MORE if n > 0 else 0, PROMINENT if n > 0 else SUBTLE, icon="search").tag("robot-more")
                         .tooltip("Episodes like all your picks at once"))
-        controls.append(Button("Export" + picks, self.base + RS_EXPORT if n > 0 and not self.exporting else 0, SUBTLE, icon="download").tag("robot-export")
-                        .tooltip("The picks as a LeRobot v3 dataset (video linked, not re-encoded)"))
+        if not away():
+            controls.append(Button("Export" + picks, self.base + RS_EXPORT if n > 0 and not self.exporting else 0, SUBTLE, icon="download").tag("robot-export")
+                            .tooltip("The picks as a LeRobot v3 dataset (video linked, not re-encoded)"))
         if n > 0:
             controls.append(Button("Clear", self.base + RS_CLEAR, SUBTLE).tag("robot-clear"))
         var top = VStack(head^, spacing=4).align(START)

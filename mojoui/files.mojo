@@ -5,7 +5,8 @@
 from std.os.path import getsize, isdir, isfile
 from std.sys import CompilationTarget, is_defined
 from std.os import listdir, stat
-from mojoui.shared import environment, make_dir, arguments, serial
+from mojoui.shared import away, environment, make_dir, arguments, serial
+from mojoui.mediaspan import media_span
 from mojoui.libc import file_identity, chmod, unlink, rename, open_append, open_read, fsync, write_fd, close, getpid, clock_gettime, flock
 
 
@@ -34,14 +35,57 @@ def file_exists(path: String) -> Bool:
         return isfile(path)
 
 
+def _hex(b: UInt8) -> Int:
+    var c = Int(b)
+    if 48 <= c <= 57:
+        return c - 48
+    c |= 32
+    return c - 87 if 97 <= c <= 102 else -1
+
+
+def local_path(text: String) -> String:
+    """The path a person or the desktop means: file:///a%20b (a launcher entry's %u, a file pasted from a file manager) and ~/a as full
+    paths; anything else as it is (a file: address of another machine, or one that isn't well formed or isn't UTF-8, too)."""
+    if text.startswith("~/"):
+        return environment("HOME", "~") + String(text[byte=1:])
+    var at = 7 if text.startswith("file:///") else (16 if text.startswith("file://localhost/") else -1)
+    if at < 0:
+        return text
+    var b = text.as_bytes()
+    var out = List[UInt8]()
+    var i = at
+    while i < len(b):
+        if b[i] == 37:  # %
+            var hi = _hex(b[i + 1]) if i + 2 < len(b) else -1
+            var lo = _hex(b[i + 2]) if i + 2 < len(b) else -1
+            if hi < 0 or lo < 0 or hi * 16 + lo == 0:
+                return text
+            out.append(UInt8(hi * 16 + lo))
+            i += 3
+        else:
+            out.append(b[i])
+            i += 1
+    try:
+        return String(from_utf8=Span(out))
+    except:
+        return text
+
+
+def python_host(words: List[String]) -> Bool:
+    """Whether a command line is a Python host's (web.py, agent.py), whose words are its own folders and flags: the program's own
+    name says so (words[0]). The words after it don't: a dataset or a folder may be called python_demo or foo.py."""
+    return len(words) > 0 and (words[0].endswith(".py") or file_name(words[0]).startswith("python"))
+
+
 def file_argument_in(words: List[String], suffixes: List[String]) -> String:
     """The first of `words` after the program's own name (words[0]) that ends in one of `suffixes` (any case) and names
-    a file, or "". A Python host's own words (mojoui/hosts/web.py, its build folder) never match."""
+    a file (a launcher's file:// address too), or "". A Python host's own words (mojoui/hosts/web.py, its build folder) never match."""
     for i in range(1, len(words)):
-        var low = words[i].lower()
+        var path = local_path(words[i])
+        var low = path.lower()
         for s in suffixes:
-            if low.endswith(s.lower()) and file_exists(words[i]):
-                return words[i]
+            if low.endswith(s.lower()) and file_exists(path):
+                return path
     return ""
 
 
@@ -221,12 +265,12 @@ def export_path(folder: String, name: String, ext: String, fallback: String) -> 
 
 
 def media_path_ok(path: String, own: List[String]) -> Bool:
-    """A video or document path read from a table's cell, before the app opens it: anywhere on a desktop; on the public
-    web copy only inside the starter (OMX_STARTER) or one of the visitor's own folders (round 6: a cell naming any .mp4
-    on the server played it, or cut it into a pack)."""
-    if environment("MOJOUI_PUBLIC") != "1":
+    """A video or document path read from a table's cell, before the app opens it: anywhere on a desktop; where other people
+    use it (mojoui.shared.away: the public web copy, a team's server) only inside the starter (OMX_STARTER) or one of the visitor's
+    own folders (round 6: a cell naming any .mp4 on the server played it, or cut it into a pack)."""
+    if not away():
         return True
-    var p = String(path.strip())
+    var p = media_span(String(path.strip())).file  # (a part of a video, "a.mp4#t=1,2", is judged by its file)
     if p == "" or p.find("..") >= 0:
         return p == ""
     var starter = String(environment("OMX_STARTER").rstrip("/"))
@@ -423,9 +467,9 @@ def age_s(path: String) -> Int:
         return -1
 
 
-def keep_under(dir: String, suffix: String, most_bytes: Int) -> Int:
-    """A cache folder's files ending in `suffix` held to most_bytes together: the ones changed longest ago go first. How
-    many went."""
+def keep_under(dir: String, suffix: String, most_bytes: Int, keep: String = "") -> Int:
+    """A cache folder's files ending in `suffix` held to most_bytes together: the ones changed longest ago go first, `keep`
+    (a path: the file just made) never. How many went."""
     var paths = List[String]()
     var sizes = List[Int]()
     var ages = List[Int]()
@@ -435,11 +479,15 @@ def keep_under(dir: String, suffix: String, most_bytes: Int) -> Int:
             var f = String(name)
             if not f.endswith(suffix):
                 continue
-            var st = stat(dir + "/" + f)
-            paths.append(dir + "/" + f)
-            sizes.append(Int(st.st_size))
-            ages.append(Int(st.st_mtimespec.as_nanoseconds()))
-            total += Int(st.st_size)
+            try:  # (one that went meanwhile, or a link to nowhere: the others still count)
+                var st = stat(dir + "/" + f)
+                total += Int(st.st_size)
+                if dir + "/" + f != keep:
+                    paths.append(dir + "/" + f)
+                    sizes.append(Int(st.st_size))
+                    ages.append(Int(st.st_mtimespec.as_nanoseconds()))
+            except:
+                pass
     except:
         pass
     var gone = 0

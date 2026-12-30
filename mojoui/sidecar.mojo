@@ -25,6 +25,9 @@ comptime SIDECAR_MAX_W = 780
 comptime SIDECAR_MIN_H = 160
 comptime SIDECAR_MAX_H = 560
 comptime SIDECAR_HANDLE = 8
+comptime VIDEO_LEAST = 340  # a video card's width at the bottom, at least
+comptime TRACK_LEAST = 420  # a track card's
+comptime WATCH_SHARE = 48  # percent of the window's height make_room() takes at the bottom
 
 
 @fieldwise_init
@@ -37,6 +40,7 @@ struct SidecarState(Copyable, Movable):
     var width: Int  # right-dock width in points (user-resizable)
     var height: Int  # bottom-dock height in points (user-resizable)
     var drag_anchor: Float64  # pointer grab offset inside the 8pt handle (prevents GTK moving-widget jitter)
+    var sized: Bool  # the person set its size: nothing else does from then on
     var handle_hot: Bool  # True while pointer hovers or drags the splitter handle (lights grip in accent)
 
     def __init__(out self):
@@ -46,6 +50,7 @@ struct SidecarState(Copyable, Movable):
         self.width = SIDECAR_DEFAULT_W
         self.height = SIDECAR_DEFAULT_H
         self.drag_anchor = Float64(SIDECAR_HANDLE) * 0.5
+        self.sized = False
         self.handle_hot = False
 
     def is_open(self) -> Bool:
@@ -81,6 +86,16 @@ struct SidecarState(Copyable, Movable):
         self.width = max(SIDECAR_MIN_W, min(self.width, max_w))
         self.height = max(SIDECAR_MIN_H, min(self.height, max_h))
 
+    def make_room(mut self, win_w: Int, win_h: Int) -> Bool:
+        """Something to look at closely is shown (a watched clip): at the bottom it takes about half the window, unless the person has
+        sized it. True when it grew."""
+        if self.sized:
+            return False
+        var old = self.height
+        self.height = max(self.height, win_h * WATCH_SHARE // 100)
+        self.clamp_size(win_w, win_h)
+        return self.height != old
+
     def handle_resize(mut self, event: Event, win_w: Int, win_h: Int) -> Bool:
         """Process HOVER / PRESS / PAN / RELEASE / DOUBLE on the sidecar splitter handle. Returns True when view needs redraw."""
         if event.number == HOVER:
@@ -97,6 +112,7 @@ struct SidecarState(Copyable, Movable):
             self.handle_hot = False
             return True
         if event.number == DOUBLE:
+            self.sized = True  # (its usual size, asked for)
             if self.dock == DOCK_RIGHT:
                 self.width = SIDECAR_DEFAULT_W
             elif self.dock == DOCK_BOTTOM:
@@ -110,6 +126,7 @@ struct SidecarState(Copyable, Movable):
                     return False
                 var old = self.width
                 self.width -= delta
+                self.sized = True
                 self.clamp_size(win_w, win_h)
                 return self.width != old
             elif self.dock == DOCK_BOTTOM:
@@ -118,9 +135,17 @@ struct SidecarState(Copyable, Movable):
                     return False
                 var old = self.height
                 self.height -= delta
+                self.sized = True
                 self.clamp_size(win_w, win_h)
                 return self.height != old
         return False
+
+
+def watched_width(natural: Int, room: Int, videos: Int, tracks: Int) -> Int:
+    """How wide one of `videos` video cards is in a bottom sidecar `room` points wide, beside `tracks` track cards: as wide as its picture
+    is at the cards' height (`natural`), while every card has room; never under VIDEO_LEAST (the row scrolls then)."""
+    var free = room - tracks * (TRACK_LEAST + 10)
+    return max(VIDEO_LEAST, min(natural, free // max(videos, 1) - 10))
 
 
 def draw_sidecar_handle(mut s: Surface, pal: Palette, horizontal: Bool, hot: Bool = False):

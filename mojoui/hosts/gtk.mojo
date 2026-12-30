@@ -5435,7 +5435,7 @@ struct GtkHost[A: App](Movable):
             if op == "view":
                 var busy_now = busy() or self.has_pending or len(webviews_at(self.webviews)[].inbox) > 0
                 return ('{"ok":true,"title":' + json_string(self.rt.app.title()) + ',"design":' + json_string(self.rt.app.theme().id)
-                        + ',"nodes":' + view_to_json(self.rt.shown) + ',"widgets":' + facts_json(self.webviews)
+                        + ',"nodes":' + view_to_json(self.rt.shown.for_agent()) + ',"widgets":' + facts_json(self.webviews)
                         + ',"busy":' + ("true" if busy_now else "false") + "}")
             if op == "regions":  # (where each region and card is in the window, in pixels: mojoui.regions; a recorder frames them)
                 return '{"ok":true,"regions":' + regions_json(self) + "}"
@@ -5448,6 +5448,8 @@ struct GtkHost[A: App](Movable):
                         return ('{"ok":true,"x":' + String(Int(b[0] + 0.5)) + ',"y":' + String(Int(b[1] + 0.5)) + ',"w":' + String(Int(b[2] + 0.5))
                                 + ',"h":' + String(Int(b[3] + 0.5)) + "}")
                 return link_error("nothing tagged " + want + " on the screen")
+            if (op == "event" or op == "gesture" or op == "key" or op == "set") and self.rt.shown.person_dialog():
+                return link_error("a dialog only a person can answer is open")
             if op == "set":
                 var tag = j.text(j.get(0, "tag"))
                 var id = j.number(j.get(0, "id"))
@@ -5458,6 +5460,8 @@ struct GtkHost[A: App](Movable):
             var node = j.number(j.get(0, "node"), -1)
             if node < 0 or node >= len(self.rt.shown.nodes):
                 return link_error("no node " + String(node) + " on the screen")
+            if self.rt.shown.person_only(node):
+                return link_error("only a person can do that")
             if busy() or self.has_pending:
                 return link_error("the screen is being rebuilt: ask again")
             if op == "describe":

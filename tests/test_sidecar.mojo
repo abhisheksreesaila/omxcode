@@ -5,7 +5,8 @@ from std.testing import assert_equal, assert_true
 from mojoui.view import View, Text, PRESS, PAN, DOUBLE
 from mojoui.app import Event
 from mojoui.sidecar import (Sidecar, SidecarState, DOCK_OFF, DOCK_RIGHT, DOCK_BOTTOM,
-                            SIDECAR_DEFAULT_W, SIDECAR_DEFAULT_H, SIDECAR_MIN_W, SIDECAR_MAX_W, SIDECAR_MIN_H)
+                            SIDECAR_DEFAULT_W, SIDECAR_DEFAULT_H, SIDECAR_MIN_W, SIDECAR_MAX_W, SIDECAR_MIN_H,
+                            watched_width, VIDEO_LEAST, TRACK_LEAST)
 
 
 def find_tag(v: View, tag: String) -> Int:
@@ -43,6 +44,21 @@ def main() raises:
     assert_equal(s.height, SIDECAR_MIN_H)
     assert_true(s.handle_resize(Event(1, "", number=DOUBLE, x=100.0, y=4.0), 1440, 900))
     assert_equal(s.height, SIDECAR_DEFAULT_H)
+    # Something watched: about half the window, once, and never against the person's own size
+    assert_true(not s.make_room(1920, 1080))
+    assert_equal(s.height, SIDECAR_DEFAULT_H)
+    var w = SidecarState()
+    w.dock = DOCK_BOTTOM
+    assert_true(w.make_room(1920, 1080))
+    assert_equal(w.height, 518)
+    assert_true(not w.make_room(1920, 1080))
+    _ = w.make_room(1920, 600)
+    assert_equal(w.height, 340)  # (a low window keeps 260 for the table)
+    # A clip's card is as wide as its picture is tall; cards share what there is
+    assert_equal(watched_width(607, 1900, 1, 1), 607)
+    assert_equal(watched_width(607, 1900, 3, 1), (1900 - TRACK_LEAST - 10) // 3 - 10)
+    assert_equal(watched_width(607, 900, 3, 1), VIDEO_LEAST)
+    assert_equal(watched_width(150, 1900, 1, 1), VIDEO_LEAST)
     # Close / explicit close respected
     s.close()
     assert_true(not s.is_open())

@@ -4,6 +4,93 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-29: The link's review (Z1, Neon round 1; branch omx-z1-links)
+- **Setup.** Five findings on bf9207c5, each with a check seen failing on that commit's code first (`tests/test_openlink_app.py names` and `again`, `test_applink`, `test_fleetopen`, `test_file_argument`, `test_open_page.py`). Linux x86-64, CPU only, headless.
+- **Broke, and fixed.**
+  - `omxplorer:secret.csv` opened a file of that name in Documents: the lookup of bare names came before the check for a link. Links are decided first (D-12158).
+  - A second link while the first was being read changed which episode the first one showed; a failed link's episode was picked in the next table. The episode belongs to the job now (D-12159).
+  - A dataset called `python_demo` or `foo.py` made its link vanish: every word of the command line was asked whether it was Python's. Only the program's own name is.
+  - A `file://` address whose bytes aren't UTF-8 became a broken text; it stays as it was written. The page without JavaScript had no download link.
+- **Worked (measured).** The package: 14,580,489 bytes, sha256 `d929a6cc60f2cd4283d2b104ebb65f3011c94b299a7a1dfe94438cddbb02b66a` (the one of 2026-12-28 is replaced). Installed from the tarball into an empty HOME, real Hub: 100 and 95,658 episodes.
+- **Means, about time.** First rows took 8.2 s and 14 s on this run, not 0.9 and 3.3: the test's HOME is on the USB disk, which other builds kept busy (one small flush took 1 s there, 8 ms on the SSD). Yesterday's program was as slow (8.1 s); on a free disk the new one shows droid_100 in 0.7 s. curl took 0.7 s of the 8.
+- **Not done.** As below: no real click in a browser, no Ubuntu or Fedora, no GPU path, no Mac; nothing uploaded or published.
+
+## 2026-12-28: "Open in omxplorer", and a package a stranger can install (robotics round 2, Z1; branch omx-z1-links, from 260a5001)
+- **Setup.** Start has a field, "Open a dataset link or folder". A web page can open the app with `omxplorer://open?hf=owner/name` (and `&episode=n`): `mojoui/applink.mojo` reads it, the Linux install registers it. `docs/open/` is the page a README's badge leads to (not deployed). Linux x86-64, CPU only, headless.
+- **Worked (measured).**
+  - The package: 14,581,336 bytes, sha256 `020f29c8cbe819749f945154d803a9bcbe41fdcfa5aefb4918bad1037c28e311`. Installed into an empty HOME, the desktop's own tools (gio, xdg-mime) give `omxplorer://` links to it.
+  - The installed program, real Hub, empty cache: `omxplorer://open?hf=lerobot/droid_100` shows 100 episodes, first rows 0.9 s after it was asked for (0.1 MB); `hf://lerobot/droid_1.0.1` 95,658 in 3.3 s (11.5 MB, 53 requests). Every library it had open was its own or the system's.
+  - It needs glibc 2.35, GTK 4.14 and libadwaita 1.5 (its newest symbols): what Ubuntu 24.04 and Fedora 40 have. Neither was tried.
+  - 76 links that aren't the one form are refused by `tests/test_applink.mojo`; five of them through the app, the stand-in Hub never asked.
+- **Broke, and fixed.**
+  - The first build took every omxplorer:// link for nothing: the app's settings name is `omxcode`, and it was used as the scheme. The parser's own test gave the scheme by hand and passed; the app's test found it.
+  - `Icon("link")` isn't one of the icons and drew the placeholder; the refusal stood at the bottom of the page, far from the field. Seen on the first screenshot.
+  - The Mojo compiler (`mojo --version` says 1.2.0) segfaulted twice in a row on the Linux build of one version of the source, after its warnings; the web build of the same source passed. One branch fewer in `start_screen` and it built. Not explained.
+  - The launcher's `%f` drops a link: `%u` now, so a CSV from a file manager comes as `file:///…` and is read as its path.
+- **Means.** From a dataset's page to its episodes in two clicks and a few seconds, once the app is installed.
+- **Not done.** The page and the package aren't published (the owner's yes). The package now on the release doesn't know these links: upload it first, then the page. A real click in a browser wasn't tried (it would open a window on the owner's screen): gio and xdg-mime were asked instead. On a Mac no link opens the app. GPU path of the package not run.
+
+## 2026-12-28: What the Hub may say, and two windows at once (L2's review by Neon, round 1; branch omx-l2-hflink)
+- **Setup.** Seven findings on 142895ef, each with a check that was seen failing on that commit's own code (`tests/test_hfdataset.py`: refused, greedy, together; `test_hfdataset.mojo`: spans, greedy, stale; `tests/test_lerobot_hostile.py`).
+- **Broke, and fixed.**
+  - A listing that said 5 TB left a 5 TB file of holes behind. Lengths, sums, pieces, row groups and the disk are checked before a file is made (D-12137).
+  - A body with no length, cut off at the bound, counted as whole. curl's exit code decides now (D-12138).
+  - `a%03d.ppm` still read its siblings, and a pack's PDF and a plugin did for `.jpg` too. image2 is gone (D-12140).
+  - 40,000 row groups, last first, kept the reader busy for more than 25 s, and Stop took 22. It's refused in 2.2 s, most of it the download; 400,000 parts are put in order in well under 2 s.
+  - Two windows opening DROID asked for everything twice (208 requests for 104) and could cut each other's files. One fetches, the other finds it there (D-12139).
+  - Paths in a dataset without features weren't checked, and a listing of folders hid its next page (D-12141).
+- **Worked (measured).** The real Hub as before: 95,658 rows, 11,502,925 bytes in 53 requests, 3.1 to 4.0 s outside the app with builds running; first rows in the app 3.4 s after it's asked for, on the USB disk; again nothing asked, 8 ms and 2.6 s. Episode 18124 plays from the Hub in 2.0 s, 4185 in 1.8 s, again 10 to 15 ms. `scripts/robotdata_tests.sh`: hostile 16 s beside other checks, hub 46 s alone, neither with the network. Linux and web rebuilt; every check of L1 and L2 passes.
+- **Means.** The worst a dataset can do is be refused, in words, with nothing left on the disk but its small files.
+- **Not done.** An open that waits for another window's fetch doesn't say that it's waiting: its progress stands still. curl before 7.75 (2021) isn't supported. Mac not run.
+
+## 2026-12-28: L1's review fixes joined with the link, and its second round (branch omx-l2-hflink; merge 7592449b of omx-l1-lerobot 08492509)
+- **Setup.** Neon's second review of L1, fixed where L1 and L2 meet. Every fix has a check that was seen failing on the code before it (`tests/test_lerobot_hostile.py`, `tests/test_lerobot_away.py`, `tests/test_hfdataset.py`, `tests/test_public_rules.mojo`, `tests/test_web_public.py`'s upload check). Linux x86-64, CPU only, headless.
+- **Broke, and fixed.**
+  - A gripper that moved 1e-307 in a whole dataset put the reader in a loop without an end (100 % CPU). Both ends of the range are checked now, and of the frame rate (D-12135).
+  - A whole file called .mp4 that is an ffconcat or HLS list played the file it lists, on the public copy too. ffmpeg and ffprobe are told what a file may be, in the app, in the upload's check, in a pack's PDF and in a plugin's model (D-12132). mp4, mov, m4v, mkv, webm, avi, png, jpg, bmp, webp and gif open as before.
+  - ffmpeg followed a redirect to any https host. An address is looked up first, one redirect at a time: the same server, or from huggingface.co to its own hosts; ffmpeg follows none (D-12131).
+  - On a team's server without a list of its own, a cell could name a video anywhere on that machine (D-12134). One NULL task cost every episode of its file its task (D-12136). A `meta/episodes` that is a link out of the dataset was walked.
+  - The merge's own: after a clip grew the Sidecar, the next click missed the table until it was painted again. L1's test found it on the merge.
+  - A test of a cancelled pick failed now and then: it timed the first flush of a brand-new cache folder (`fsync` on a busy USB disk, up to 1.9 s, once in a machine's life), not the cancel. The folder is there before the clock starts.
+- **Worked (measured).** A clip from the real Hub with its address looked up first and redirects off: episode 18124 in 1.5 s (1.7 s in the app), 4185 in 1.6 s, again 4 to 12 ms. DROID's list from an empty cache as before: 95,658 rows, 11.5 MB in 53 requests, first rows 3.4 s on the USB disk. Every check of L1 and L2 passes on the merged branch: hostile datasets, v2.1, the fake Hub, away in four modes, the robot apps and their web copies, robot search away in six modes, the fleet, the video checks on goal 39's footage.
+- **Means.** A dataset or a link from a stranger reads its own files and its own server, and nothing else.
+- **Not done.** An ffmpeg without `-max_redirects` may still follow a redirect that the last server gives only to it (https only). Mac not run. The whole of `scripts/check` not run on this branch.
+
+## 2026-12-28: A LeRobot dataset opens from a link (robotics round 2, L2; branch omx-l2-hflink, on L1 at 2034e9bb)
+- **Setup.** `omxplorer hf://lerobot/droid_1.0.1`, or its https://huggingface.co address (command line, `OMX_OPEN`). Linux x86-64, CPU only, headless, the real Hub from a home connection. New: `mojoui/rangefetch.mojo` (parts of remote files by range, with the system's curl), `mojoui/hfdataset.mojo` (a link, its commit, the footers and columns of its Parquet files), `mojoui/lerobothub.mojo` (what an episode table needs; a picked episode's gripper and clip address).
+- **Worked (measured).**
+  - From an empty cache: 95,658 rows, 11.5 MB in 53 requests of the 701 MB of `meta/episodes`; first rows 2.5 s after it's asked for with the cache on the SSD, 3.4 to 3.7 s on the USB disk. Again: nothing asked, 0.7 s on the SSD.
+  - Every value equals pyarrow's reading of the local copy, on the folder fetched from the real Hub (12 columns, 95,658 rows; the same 172 answers to "never closed").
+  - Episode 18124 (8.9 s out of a 457 MB file, wrist camera) and 4185 play, with their gripper, 1.5 to 2.4 s after the pick; again 7 to 14 ms.
+  - Stop keeps what came: a run stopped at 3.7 MB went on with the other 9.2. A public copy and a team's server refuse, and the Hub is never asked (GTK and the browser).
+  - The watched picture is about 580 points wide in a 1920 window (it was about 120).
+- **Broke, and fixed.**
+  - curl's options belong to one transfer: only the last file of a batch followed its redirect, and the others were saved as the redirect's text.
+  - The first live open took 6.7 s: 130 flushes to a USB disk, one a piece. Once a round now: 1.7 to 2.7 s.
+- **Means.** A dataset can be looked at before anyone downloads it: 1.6 % of its episode list, and a clip at a time.
+- **Not done.** No place to paste a link in the window (Open… is a file dialog). Videos of private or gated datasets (ffmpeg isn't given the token; their tables open with HF_TOKEN). On a slow disk a second open takes 2 to 3.5 s: the table's file in the cache is written again. The total in the progress grows once, when the footers have said how large the columns are. Mac not run. **Next small step:** Z1, an "Open in omxplorer" link.
+
+## 2026-12-28: A LeRobot dataset opens as a fleet (robotics round 2, L1; branch omx-l1-lerobot, from 01c2739c)
+- **Setup.** `omxplorer /path/to/dataset`, Open… or Open robot bags… on a folder with `meta/info.json` (v3.x; v2.0 and v2.1 too). Linux x86-64, CPU only, headless; DROID 1.0.1's tables (95,658 episodes, `/mnt/data`, no videos here), droid720 (53,282 episodes, some videos), vifailback (v2.1, 5,202 episodes). New: `mojoui/lerobotfleet.mojo` (the episodes from `meta/episodes` alone), `mojoui/clipcut.mojo` (a part of a video cut into a clip in the cache), `mojoui/episodelist.mojo` (keep / drop lists).
+- **Worked (measured).**
+  - DROID opens to 95,658 rows, first rows 575 to 616 ms after it's asked for in the app. Outside it: read 373 ms warm, 1,450 ms with the files out of the page cache (then 50 ms to write the table, 110 ms to open it).
+  - Every value of every column is equal to pyarrow's reading (`tests/test_lerobotfleet.py`), and the question is too: 172 successes told to put, take, pick… whose gripper moved less than 0.1 (86 under 0.05), about 0.4 s.
+  - A picked episode of droid720 plays its own clip from 0 with its gripper line about 0.5 s after the pick (ffmpeg on two threads), 3 ms the second time. Over http the cut read 19.5 of the file's 208 MB (L2).
+  - Label and learn: 6 labels, 53,282 rows filled in 134 ms; the list exports as Parquet and CSV; the copied `lerobot-edit-dataset` line was run for real on a small dataset (lerobot 0.7.0) and left the original alone.
+- **Broke, and fixed.**
+  - A list of booleans (`stats/…/max` of a success flag) can't be read by omxcore: the mean, a list of one number, says the same (D-12102).
+  - Learn read FLOAT columns as their bits ("-4.621e+18 ≤ reach"); number formats did nothing on FLOAT columns; a 0-to-1 axis read 0, 0, 0, 1, 1 (D-12106, D-12109).
+  - The first pick put the video where the questions were, with no way back: it opens under the table now (D-12108).
+  - On the web the gripper card's header wrapped into its chart (long channel names): the pair reads Measured and Told now.
+  - The Mojo 1.1 compiler segfaulted once on the Linux build after its warnings (the web build of the same code had passed): the same command again.
+  - An episode with neither video nor frames here kept the last episode's gripper on screen: it's taken away, and said.
+- **Review round 1 (Neon: ten items), each seen failing on 2034e9bb first.** `tests/test_lerobot_hostile.py` makes 13 kinds of wrong or hostile dataset and video with pyarrow and ffmpeg; `tests/test_lerobot_away.py` runs the web build as a team's server, the public copy and a share link, with one's own computer as the control.
+  - Seen before the fixes: a number 99,999,999 digits wide in info.json hung the open; a playlist named .mp4 made ffmpeg fetch the address inside it; a line break in an address reached the server; a pipe named tasks.parquet hung it; one inf broke every question; one episode without a task emptied every row's task; a server handed over its own folder in the exported .json.
+  - Found on the way: on a server an episode said it played, with its panel closed (D-12117).
+  - Found, not fixed (older than L1: main's build of 2026-12-23 does it too): on the web, a second file played in the same video card can stay blank while its time runs on. Seen for whole files as well as parts, not every time (one of three picks came back once): after the screen rebuilds, the canvas that replaced the old one gets no pictures (the push stream in `mojoui/hosts/web.py`, by the look of it; cause not proven). Three rows naming three .mp4 files as a starter story, picked one after another, show it.
+- **Means.** The same door, wording and "not read" list serve bags and datasets. What only the frames know (DROID's building, collector_id, date, every signal) is named, not read: that would be 27.6 M frames at open.
+- **Not done.** A question over the frames themselves; a gripper line for grippers that aren't a one-value feature named so; Mac, iPhone and Android not run. **Next small step:** L2, the same folder function from a Hugging Face link.
+
 ## 2026-12-23: Foundational speed pass M0–M6 final sweep (main, at 77fb1254)
 - **Setup.** Re-ran `scripts/bench_framework.py`, `tests/test_web_html_parity.py`, regression checks, and 5-target `hello` builds on clean `main` (`77fb1254`) on Linux x86-64 (CPU only; Mac/iOS/Android cross-built only, not timed on device). The M3 (`omxqua()` dispatch), M4 (`get_shared` / `Look.surface`), M5 (headless GTK 4.24 traces), and M6 (438-node `AgentChat`) micro-profiles are recorded in their own entries immediately below and were not re-timed separately at `77fb1254`.
 - **Measured (`scripts/bench_framework.py --rebuild` and `tests/test_web_html_parity.py`).**

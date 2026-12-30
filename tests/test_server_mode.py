@@ -298,8 +298,13 @@ def test_server_mode_end_to_end():
                 assert json.loads(r.read().decode())["ok"] is True
 
             # Pull pending rebuild HTML for sid_a (now on Import or Sheet screen!)
-            with user_a.open(urllib.request.Request(f"{base}/pending/{sid_a}", data=b"", headers={"Origin": base}, method="POST"), timeout=5) as r:
-                upd_html = r.read().decode("utf-8", "replace")
+            # (a server opens a table in a job, once it's measured: the page is told when it has landed, D-12068)
+            end = time.monotonic() + 15
+            upd_html = ""
+            while "Create table" not in upd_html and time.monotonic() < end:
+                with user_a.open(urllib.request.Request(f"{base}/pending/{sid_a}", data=b"", headers={"Origin": base}, method="POST"), timeout=5) as r:
+                    upd_html = r.read().decode("utf-8", "replace") or upd_html
+                time.sleep(0.1)
             assert "runs" in upd_html.lower()
 
             # Sonnet #1: Click "Create table" (Import → Sheet), then trigger real Save and verify .omx lands in inv_dir!

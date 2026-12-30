@@ -149,3 +149,44 @@ One line per rule that prevents a mistake that happened.
 - A demo's data must give the story's own answers: a sample weighted towards failures turned the release-height finding around (17.5 % vs 20.4 % against 13.7 % vs 12.9 %). Thin the rows that aren't asked about, never the runs (F-007).
 - Before calling live traffic a loop, watch past the clip's end: a playing clip refreshes its readouts ten times a second by design (2026-12-17).
 - An empty name is no name: GTK's popover matched its empty anchor to any untagged view, one inside itself, and recursed until it crashed. A lookup by tag returns nothing for "" (2026-12-17, F-008).
+- `.pixi` symlinked into a worktree: `pixi run -e <env>` sees a new path and relinks the shared env in place (R1 did it to bagcheck). In such a worktree call `.pixi/envs/<env>/bin/python` directly (2026-12-28).
+- Take `~/.cache/omx-build.lock` in one place: a wrapper that locks inside a script that locks waits for itself and stops every build on the machine; `lslocks` names the holder (R1, 2026-12-28).
+- A test's old program is deleted before its rebuild: after a failed or stopped build the old one still prints "ok" (R1, 2026-12-28).
+- An environment variable for a C call comes from `mojoui.shared.environment`, never `getenv` straight: Mojo 1.1's default has no NUL at its end, and GTK showed the memory after it (S1, 2026-12-28).
+- A GTK check's picture (MOJOUI_SHOT, `shot:`) leaves out dialogs and popovers on the test display, where they are windows of their own: grab the display (tests/test_publish.py) (S1, 2026-12-28).
+- A process that opens files someone else can write takes limits before it starts (memory, time, file size, only its own folder: `mojoui/hosts/bagjail.py`), and its test feeds it the file nobody records: a week in 500 bytes, a pipe, a 200 GB sparse file, a name of 140,000 characters (security audit, 2026-12-28).
+- A function that opens a path by its type never opens one that can name another path (a story, a playlist, a manifest) unless the host chose it: it can name itself (audit H2, 2026-12-28).
+- A child process ended by a signal its parent did not send is not a failed input: before writing a permanent "failed", ask who ended it, and test a stop in the middle of the work (Neon on S2, 2026-12-28).
+- A limit on each input isn't a limit on their sum: for anything joined, loaded or kept, cap the whole as well, and test it with many inputs that each pass (security audit round 2, 2026-12-28).
+- What a person agreed to is a content (a hash), not a path: the file at the path can be another one by the time it is sent (audit M5, 2026-12-28).
+- What a file takes in memory can't be told from its size, its cells or its header: read it once in a capped process and use what that took; a check that estimates is a check to get round (security audit round 3, 2026-12-28).
+- An image that copies files by name breaks at start when a module gains an import: start the program from only the image's files in a test (tests/test_image_files.py; Neon on S2, 2026-12-28).
+- A checker's failure is an answer ("no"), never a measurement of 0: refuse on every exit code but success (Neon on S2, 2026-12-28).
+- A mapped file that others can write is a crash they can cause: read a copy of your own, or don't map it (audit round 4 on S2, 2026-12-28).
+- A check must take the same path as what it checks: measure a file by opening it as the app does, everything it carries included (audit round 4 on S2, 2026-12-28).
+- When something starts to load later, a test that says "X is not on the page" passes on the empty page: wait for the content first (S2, 2026-12-28).
+- A feature that fails for another reason is not a feature that is closed: say no on purpose, with a test, before the accident is repaired (audit round 5 on S2, 2026-12-28).
+- A check inside a loop of reads goes by a threshold that only grows (`if done >= next`), never `done % step == 0`: one short read and it never runs again (Neon on S2, 2026-12-28).
+- A rule against other people's input is asked only where other people are (`mojoui.shared.away()`): on a person's own computer the same rule takes their own files away. Test both sides (S2, 2026-12-28).
+- A file's size, times and inode don't prove its bytes are the same (a shared mapping changes them unseen): a safety check is remembered by content, or done again; only a "no" may be kept by them (audit round 6 on S2, 2026-12-28).
+- Mojo 1.1 segfaulted once building the merged omxplorer for Linux after its warnings (the web build of the same code passed, the rebuild passed): a compiler crash on a build that has passed before is retried once before it's bisected (merge 6bf90da9, 2026-12-28).
+- A worktree whose `.pixi` is a symlink builds with a stand-in `pixi` on PATH that runs the shared default env's tools (`pixi run X` → X with that env's bin first), so nothing relinks the shared env (merge, 2026-12-28).
+- A card that follows a picked row is cleared on every way out of the pick, "nothing of it is here" included, or it shows the last row's data under the new row's name (the gripper line, L1, 2026-12-28).
+- A new column kind (FLOAT) is asked for at every place that switches on the kind (format, alignment, Learn, chart axis), with one test value a person would notice (0.1234), not found one by one on screenshots (L1, 2026-12-28).
+- A file from a dataset somebody else made is a stranger's input: check it is a regular file inside the dataset, its size, every number's range and finiteness, and every path before one is built; tell ffmpeg which containers it may read. Copy a case into tests/test_lerobot_hostile.py for each new thing read (L1 review, 2026-12-28).
+- "Plays" in the status line isn't playing: a test of a card asks whether the card is in the view, or looks at the page (L1 review, 2026-12-28).
+- curl's options (-L, --fail, --proto, a header) belong to one transfer: in a `-K` file with `next` between transfers each block repeats them, or only the last one obeys and a redirect's body is saved as the file (L2, 2026-12-28).
+- A new file format on disk is flushed once a round, not once a piece: the first live run on the USB disk is what shows it (L2, 2026-12-28).
+- A test program that clears a cache is run with XDG_CACHE_HOME of its own, by hand too: `test_episodewatch bound` empties the clips folder it finds (L2, 2026-12-28).
+- Every program that opens a file (ffmpeg, ffprobe, in Python too) is told which formats it may read, whole files as well as parts: `grep '"ff' mojoui` when one is found without (L1's review, round 2, 2026-12-28).
+- A guard on a number read from a file has both ends, and a loop that multiplies towards a bound is given a number that reaches it: test with 1e-307 and 5e-324, not only inf (L1's review, round 2, 2026-12-28).
+- A stand-in server answers as the real one does (HEAD, redirects to another host), or the code is tested against a server nobody has (L2, 2026-12-28).
+- What a view was last painted at isn't changed to plan a scroll: put it back, or the click that comes before the next paint misses (`keep_row_seen`; tests/test_lerobot_away.py found it, 2026-12-28).
+- A limit is checked before the first thing it should prevent (a file made, a list filled, a request sent), and what was made for a request that is then refused goes: look at the disk after each refusal in the test, by apparent size too (L2's review, 2026-12-28).
+- A program's exit code is read, for each job when it does several (curl's `%{exitcode}`): "200" and the right number of bytes can be a body cut off at the bound (L2's review, 2026-12-28).
+- A rule by file endings has the endings nobody thought of: ask the file's first bytes, or forbid the thing altogether (image2, L2's review, 2026-12-28).
+- Never `rm -rf` anything, not even a scratch path or `/dev/null`: the owner forbids it; leave temp files in build/ or ask (a developer ran `rm -rf /dev/null` in L1, 2026-12-28; harmless, still against the rule).
+- A parser tested with its name given by hand doesn't test the name the app gives it (`APP` was `omxcode`, the scheme `omxplorer`): one case goes through the built app (Z1, 2026-12-28).
+- "95,658 rows" in the title isn't rows on the screen: before a picture proves a table, wait for its first paint and count its light pixels (Z1, 2026-12-28).
+- "Decided first" is tested with something there to find: the slashless link had a test, but no file of that name lay in Documents, so the lookup before the check wasn't seen (Neon on Z1, 2026-12-29).
+- Two GUI tests started in the same moment can take the same free display number (`scripts/headless.py` looks, then starts), and the first to end takes the other's window with it: run them one after the other (Z1, 2026-12-29).

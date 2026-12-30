@@ -14,7 +14,7 @@ package() {  # package <dir> <version> <extra file…>
   echo "icon $2" > "$1/app.png"; echo "lib" > "$1/lib/a.so"; echo "readme $2" > "$1/README.txt"
   echo font > "$1/fonts/geist/Geist[wght] x.ttf"
   for f in "${@:3}"; do mkdir -p "$(dirname "$1/$f")"; echo "$f $2" > "$1/$f"; done
-  sed -e "s|@EX@|app|g" -e "s|@COMMENT@|An app|g" -e "s|@CATS@|Utility;|g" -e "s|@MIME@||g" -e "s|@DATA@|.apphome/files|g" "$T" > "$1/install.sh"; chmod +x "$1/install.sh"
+  sed -e "s|@EX@|app|g" -e "s|@COMMENT@|An app|g" -e "s|@CATS@|Utility;|g" -e "s|@MIME@|${MIME:-}|g" -e "s|@TOOLS@|${TOOLS:-}|g" -e "s|@DATA@|.apphome/files|g" "$T" > "$1/install.sh"; chmod +x "$1/install.sh"
   relist "$1"
 }
 relist() { (cd "$1" && find . -type f ! -path ./install.sh ! -path ./files.sha256 | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do m=644; [ ! -x "$f" ] || m=755; echo "$(sha256sum < "$f" | cut -d' ' -f1)  $m $f"; done) > "$W/list"; mv "$W/list" "$1/files.sha256"; }
@@ -44,6 +44,7 @@ leaves() {  # leaves <installer> <what it must leave as it is, and name>: instal
 tidy() { [ -z "$(find "$HOME" \( -name '*.installing*' -o -name '*.??????' \) -newer "$W/v1/app" ! -name '*.so' | grep -E '\.[A-Za-z0-9]{6}$' | grep -v '\.(desktop|manifest)$' || true)" ] || fail "left something half done: $(find "$HOME" -name '*.??????')"; }
 package "$W/v1" 1 "only1/old.txt" "data/both.txt"
 package "$W/v2" 2 "new2.txt" "data/both.txt"
+MIME="text/csv;x-scheme-handler/app;" TOOLS="sed no-such-tool" package "$W/vlink" 1
 old_layout() { mkdir -p "$B" "$(dirname "$D")" "$(dirname "$I")"; cp -r "$1/." "$HOME/.local/share/app/"; rm "$HOME/.local/share/app/install.sh"; ln -s "$HOME/.local/share/app/app" "$B/app"
   printf '[Desktop Entry]\nType=Application\nName=app\nComment=An app\nExec=%s %%f\nIcon=app\nTerminal=false\nCategories=Utility;\nMimeType=\n' "$HOME/.local/share/app/app" > "$D"; cp "$1/app.png" "$I"
   { printf '#!/usr/bin/env bash\n%s "%s" "%s" "%s" "%s" "%s"\n' 'rm -rf' "$HOME/.local/share/app" "$B/app" "$D" "$I" "$B/app-uninstall"; printf '[ "$(readlink "%s")" != "%s" ] || rm -f "%s"\necho "app removed"\n' "$B/omxc" "$HOME/.local/share/app/omxc" "$B/omxc"; } > "$B/app-uninstall"; chmod +x "$B/app-uninstall"; }
@@ -172,6 +173,20 @@ home "old layout, a linked folder in it"; old_layout "$W/v1"; mkdir "$HOME/mylib
 home "old layout, its uninstaller edited"; old_layout "$W/v1"; echo "echo mine" >> "$B/app-uninstall"; refuses "$W/v1/install.sh" "$B/app-uninstall"
 home "old layout, a foreign icon"; old_layout "$W/v1"; echo "my icon" > "$I"; leaves "$W/v2/install.sh" "$I" 2
 home "old layout, its launcher entry edited"; old_layout "$W/v1"; echo "Keywords=mine" >> "$D"; ok "$W/v1/install.sh"; grep -q Keywords=mine "$D" || fail "the entry"; grep -q "the launcher entry may start it" "$W/log" && ! grep -q "starts now" "$W/log" && ! grep -q "app launcher" "$W/log" || fail "says what isn't so: $(cat "$W/log")"; [ "$("$HOME/.local/share/app/app")" = "app 1 " ] || fail "what it starts is gone"
+
+# ---------- an app that web pages open by its own scheme (omxplorer, Z1)
+home "links"; ok "$W/v1/install.sh"; ok "$W/vlink/install.sh"  # (over one from before links)
+grep -qxF "MimeType=text/csv;x-scheme-handler/app;" "$D" && grep -qxF "Exec=\"$P/app\" %u" "$D" || fail "the launcher: $(cat "$D")"
+grep -q "uses 'no-such-tool'" "$W/log" && ! grep -q "uses 'sed'" "$W/log" || fail "a tool that isn't there: $(cat "$W/log")"
+if command -v desktop-file-validate > /dev/null; then desktop-file-validate "$D" > "$W/log" 2>&1 || fail "the launcher entry: $(cat "$W/log")"; fi
+if command -v update-desktop-database > /dev/null; then
+  grep -qxF "x-scheme-handler/app=app.desktop;" "$(dirname "$D")/mimeinfo.cache" || fail "the desktop doesn't know the scheme"
+  if command -v gio > /dev/null; then XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" gio mime x-scheme-handler/app 2>&1 | grep -q "app.desktop" || fail "gio doesn't find it"; fi
+  ok "$B/app-uninstall"; [ ! -e "$D" ] && ! grep -q app.desktop "$(dirname "$D")/mimeinfo.cache" || fail "still registered"
+fi
+home "links, over the layout of before"; old_layout "$W/v1"; sed -i 's|^MimeType=$|MimeType=text/csv;|' "$D"; ok "$W/vlink/install.sh"; grep -qF "x-scheme-handler/app" "$D" || fail "the entry of before is taken for somebody's"
+home "links, without the tool"; mkdir "$HOME/few"; for c in bash env sh sed grep sort cmp cp mv ln mkdir rmdir rm readlink dirname basename cat chmod mktemp sha256sum; do ln -s "$(command -v $c)" "$HOME/few/$c"; done
+PATH="$HOME/few" "$W/vlink/install.sh" > "$W/log" 2>&1 && grep -q "need update-desktop-database" "$W/log" || fail "$(cat "$W/log")"
 
 # ---------- the machine
 home "no find"; mkdir "$HOME/nognu"; printf '#!/bin/sh\nexit 1\n' > "$HOME/nognu/find"; chmod +x "$HOME/nognu/find"

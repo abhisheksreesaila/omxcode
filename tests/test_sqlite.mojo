@@ -3,7 +3,8 @@
 # bad SQL raises with SQLite's own message and the connection still works; an FTS5 table finds a prefix query.
 #   pixi run mojo run -I . tests/test_sqlite.mojo
 from std.testing import assert_true, assert_equal
-from std.os import remove
+from std.ffi import external_call, c_int
+from std.os import remove, listdir, makedirs
 from std.os.path import exists
 
 from mojoui.sqlite import Database, fts_prefix_query
@@ -31,6 +32,31 @@ def count_in(path: String, sql: String) raises -> Int:
     return db.count(sql)
 
 
+def finished_file() raises:
+    """A file left in WAL mode, in a folder nobody may write (a ROS 2 bag on a read-only mount): finished=True reads it and
+    leaves nothing beside it."""
+    var folder = environment("TMPDIR", "/tmp") + "/mojoui-test-finished 50%#"
+    if exists(folder):
+        libc_chmod(folder, 0o755)
+    makedirs(folder, exist_ok=True)
+    var path = folder + "/bag?.db3"
+    if exists(path):
+        remove(path)
+    make(path)
+    Database(path).exec("PRAGMA journal_mode = WAL")
+    libc_chmod(folder, 0o555)
+    var db = Database(path, read_only=True, finished=True)
+    assert_equal(db.count("SELECT count(*) FROM t"), 1)
+    assert_equal(len(listdir(folder)), 1)
+    libc_chmod(folder, 0o755)
+    print("sqlite finished: ok")
+
+
+def libc_chmod(path: String, mode: Int):
+    var p = path
+    _ = external_call["chmod", c_int](p.as_c_string_span(), c_int(mode))
+
+
 def main() raises:
     var path = fresh("sqlite")
     # open: made if missing, rows survive a reopen
@@ -38,6 +64,7 @@ def main() raises:
     assert_true(exists(path))
     assert_equal(count_in(path, "SELECT count(*) FROM t"), 1)
     print("sqlite open: ok")
+    finished_file()
 
     var db = Database(path)
     # bind: every kind of value, and back

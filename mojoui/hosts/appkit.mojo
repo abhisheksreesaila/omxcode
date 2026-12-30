@@ -83,7 +83,7 @@ comptime PROF_PATCHES = 6  # how many patches
 comptime PROF_PARTIALS = 7  # how many of the rebuilds were partial (update_part: only the new views built)
 comptime PROF_N = 8
 comptime HOLD_LIVE = Float32(490)  # while the person drags an edge: under AppKit's drag (510), so the drag moves it
-comptime LINGER_NS = 1_000_000_000  # (D-8060) how long the frame clock keeps ticking with nothing to draw: the next event of a gesture meets a running one
+comptime LINGER_NS = 250_000_000  # (D-8060) how long the frame clock keeps ticking with nothing to draw: the next event of a gesture meets a running one
 comptime MASK_SHIFT = 1 << 17  # NSEventModifierFlags
 comptime MASK_OPTION = 1 << 19
 comptime MASK_COMMAND = 1 << 20
@@ -467,6 +467,7 @@ struct AppKitHost[A: App](Movable):
     var g2d_pb: List[CGRect]
     var g2d_pt: List[Int]  # (and when each was committed, ns)
     var g2d_shown_ms: List[Float64]  # commit → handed to Core Animation, per frame shown that way (framebench reads and clears it)
+    var shown_any: Bool  # (MOJOUI_START_LOG) a GPU frame has been handed to Core Animation
     var first_draw_age_ms: Float64  # (D-7988) the process's age when its first canvas picture was drawn (firstscreen:)
     var g2d_done: List[Float64]  # the GPU time of each completed frame, in commit order (framebench reads and clears it)
     var g2d_notify: Bool  # the renderer calls on_gpu2d_done when a committed frame completes
@@ -597,6 +598,7 @@ struct AppKitHost[A: App](Movable):
         self.g2d_pt = List[Int]()
         self.g2d_shown_ms = List[Float64]()
         self.g2d_done = List[Float64]()
+        self.shown_any = False
         self.first_draw_age_ms = -1
         self.g2d_notify = False
         self.g2d_failed = 0
@@ -4155,6 +4157,7 @@ struct AppKitHost[A: App](Movable):
         var frames0 = self.g2d_frames
         if self.ticks == 1:
             self.report.note("frames: first tick")
+            start_log("the main loop is running")
         var micro = Int((seconds - self.last_frame) * 1e6) if self.last_frame > 0 and seconds - self.last_frame < 0.25 else 16667
         self.last_frame = seconds
         self.flush_pans(self_addr)
@@ -4190,6 +4193,31 @@ struct AppKitHost[A: App](Movable):
         if self.link != 0 and not self.link_is_screen and self.ticks % 30 == 0 and self.clock_mode != "timer" and self.on_screen():  # (the window can be seen again: the screen's clock)
             self.stop_frames()
             self.start_frames()
+
+    def draw_first(mut self, self_addr: Int):
+        """The first picture, before the main loop: [NSApp run] first finishes launching (it loads AppKit's Writing Tools
+        library, 60 ms or more on an M4), and the window would stand empty until then. Only the drawing: no frame event, and
+        the linger isn't counted yet; both begin with the main loop's first tick, which draws whatever this left undrawn."""
+        if len(self.canvases) == 0 or self.window == 0:
+            return
+        _ = msg(self.window, "layoutIfNeeded")  # (the canvases' real bounds)
+        self.g2d_defer = True
+        var screens = self.rebuilds + self.resized_in_place
+        var whole = len(self.canvases) > 0
+        var k = 0
+        while k < len(self.canvases):
+            self.draw_canvas(k, self_addr)
+            if self.rebuilds + self.resized_in_place != screens:  # (its draw changed the screen: new views, not laid out; the first tick draws them)
+                whole = False
+                break
+            whole = whole and self.canvases[k].wpx != 0
+            k += 1
+        self.g2d_defer = False
+        self.finish_gpu2d(0)  # (shown now: the next tick is a launch away)
+        _ = msg(self.window, "displayIfNeeded")
+        _ = msg(cls("CATransaction"), "flush")
+        if whole:
+            start_log("the first picture is with the window server")
 
     def finish_frame(mut self):
         """After a frame's draws: the window draws and commits its own views, then GPU frames are shown oldest first,
@@ -4399,6 +4427,7 @@ struct AppKitHost[A: App](Movable):
         self._draw_canvas(k, self_addr)
         if self.first_draw_age_ms < 0 and k < len(self.canvases) and (self.canvases[k].drawn != drawn0 or self.g2d_frames != g0):
             self.first_draw_age_ms = process_age_ms()
+            start_log("the first picture")
 
     def _draw_canvas(mut self, k: Int, self_addr: Int):
         """Asks the app to paint canvas k at its real pixel size (if its size or version changed)."""
@@ -4607,6 +4636,9 @@ struct AppKitHost[A: App](Movable):
         if c.gpu_frames == 0 or (not count and c.gpu_frames == 1):
             self.report.note("canvas node " + String(c.node) + ": drawn by gpu2d on Metal into an IOSurface, shown without a copy")
         self.layer_show(k, c.surfaces[at], bounds)
+        if not self.shown_any:
+            self.shown_any = True
+            start_log("the first picture is shown")
         if count:
             self.canvases[k].next = (at + 1) % len(self.canvases[k].surfaces)
             self.canvases[k].gpu_frames += 1
@@ -8156,6 +8188,14 @@ def on_window_will_close[A: App](target: Int, cmd: Int, notification: Int) abi("
             host_at[A](addr)[].keep_views(addr)
 
 
+def start_log(what: String):
+    """MOJOUI_START_LOG=1: how old the process is at each step of its start (wait: a second's pause at main)."""
+    if env("MOJOUI_START_LOG") == "1":
+        print("START: " + what + " " + one_decimal(process_age_ms()) + " ms", flush=True)
+    elif env("MOJOUI_START_LOG") == "wait" and what == "main":  # (time to attach a profiler: `sample <app> 1 1 -wait` comes 70 ms late)
+        _ = libc.usleep(1_000_000)
+
+
 def make_menu(app: Int, title: String):
     var bar = new("NSMenu")
     var app_item = new("NSMenuItem")
@@ -8182,6 +8222,7 @@ def run[A: App]() -> c_int:
     if command >= 0:
         exit_with(command)  # (the entry points drop run's result; a command's exit code is its answer to a script)
         return c_int(command)
+    start_log("main")
     _ = pool_push()
     var host = alloc(Layout[AppKitHost[A]].single()).unsafe_leak()  # lives as long as the app
     host.unsafe_write(AppKitHost[A]())
@@ -8190,6 +8231,7 @@ def run[A: App]() -> c_int:
         print("mojoui: can't pack host address into a control tag")
         return 1
 
+    start_log("the app's state")
     var app = msg(cls("NSApplication"), "sharedApplication")
     # a regular app: Dock icon and menu bar; MOJOUI_OFFSCREEN=1 (a check on someone's own Mac): an accessory app whose
     # window is never shown or focused, its pictures still drawn by cacheDisplayInRect: (D-5722)
@@ -8302,7 +8344,9 @@ def run[A: App]() -> c_int:
     var clip = new_class("MojoTopClipView", "NSClipView")  # a scroll view's clip: short content at the top
     add_method(clip, "isFlipped", is_flipped, "B@:")
     register_class(clip)
+    start_log("classes")
     register_fonts()
+    start_log("fonts")
     host[].target = msg(c, "new")
     _ = msg(app, "setDelegate:", host[].target)
     _ = msg(app, "setServicesProvider:", host[].target)  # (goal 101: the Services menu's omxService:userData:error:)
@@ -8328,7 +8372,9 @@ def run[A: App]() -> c_int:
     _ = msg(msg(cls("NSDistributedNotificationCenter"), "defaultCenter"), "addObserver:selector:name:object:", host[].target,
             sel("systemAppearance:"), ns_string("AppleInterfaceThemeChangedNotification"), 0)
     host[].rt.marks = watch_hangs()
+    start_log("the window")
     host[].show(addr)
+    start_log("the first screen")
     host[].schedule_effects(addr)  # (what the starting state asked for)
     _ = msg(host[].window, "center")
     place_on_screen(host[].window)
@@ -8339,6 +8385,7 @@ def run[A: App]() -> c_int:
     else:
         _ = msg(host[].window, "setAcceptsMouseMovedEvents:", 1)  # (the canvas's mouseMoved: → HOVER)
         _ = msg(host[].window, "makeKeyAndOrderFront:", 0)
+    start_log("the window is in front")
     if forced != "":  # (a window larger than its screen was shrunk to fit: the runner's screen is 1024 pt wide)
         _ = msg(host[].window, "setContentSize:", Float64(size[0]), Float64(size[1]))
     _ = msg(host[].window, "setDelegate:", host[].target)  # windowDidResize: → App.resize
@@ -8363,5 +8410,10 @@ def run[A: App]() -> c_int:
             elif piece != "":
                 host[].steps.append(piece)
         _ = msg(host[].target, "performSelector:withObject:afterDelay:", sel("testStep:"), ns_number(addr), Float64(2))
+    if not offscreen and steps == "" and env("MOJOUI_FIRST_PICTURE") != "late":  # (late: at the main loop's first turn, as before: A/B)
+        var got = msg[CGRect](msg(host[].window, "contentView"), "bounds")
+        if Int(got.width + 0.5) == size[0] and Int(got.height + 0.5) == size[1]:  # (else shrunk to its screen: App.resize comes first, queued above)
+            host[].draw_first(addr)
+    start_log("the main loop")
     _ = msg(app, "run")
     return 0

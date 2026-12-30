@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<!-- "Open in omxplorer" (robotics round 2, Z1): where READMEs and dataset cards link, as they strip omxplorer:// links.
+     Goes to https://omxlabs.tech/open/ with badge.svg beside it: ?hf=owner/name, and &episode=n. One file, no framework; the look is
+     omxqua's Editorial paper (docs/paper.css, copied small so the page stands alone). The name comes from whoever wrote the link: it is
+     checked by the app's own rules (mojoui/hfdataset.mojo, mojoui/applink.mojo; tests/test_open_page.py) and only ever set as text. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src https://omxlabs.tech; img-src 'self' data:; form-action 'self'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Open in omxplorer</title>
+<meta name="description" content="Open a robot dataset from Hugging Face in omxplorer: every episode in a table, its video when you pick it.">
+<style>
+@font-face{font-family:Geist;src:url(https://omxlabs.tech/omxqua/fonts/geist-variable.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url(https://omxlabs.tech/omxqua/fonts/geist-mono-variable.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Newsreader;src:url(https://omxlabs.tech/omxqua/fonts/newsreader-variable.woff2);font-weight:200 800;font-display:swap}
+:root{--bg:#faf9f4;--surface:#f0efe8;--fg:#20251f;--muted:#545b54;--rule:#cfcec4;--accent:#1d7443;--night:#171d1b;--on-night:#eef0e8;--serif:Newsreader,Georgia,serif;--mono:"Geist Mono",monospace;
+--spring:linear(0,.22 12%,.58 26%,.86 42%,.97 58%,1)}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.6 Geist,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+h1,p,pre{margin:0}a{color:inherit;text-underline-offset:4px;text-decoration-thickness:1px}a:hover{color:var(--accent)}
+button,input{font:inherit;color:inherit}a,button,input,summary{touch-action:manipulation}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:3px}[hidden]{display:none!important}
+.wrap{width:min(820px,88%);margin-inline:auto}
+header .wrap{display:flex;align-items:center;height:82px;border-bottom:1px solid var(--rule)}
+header a{font-size:20px;font-weight:580;letter-spacing:-.04em;text-decoration:none;min-height:48px;display:inline-flex;align-items:center}
+main{padding-block:clamp(44px,7vw,84px) 64px}
+.label{font:500 12.5px/1.4 var(--mono);letter-spacing:.06em;color:var(--accent)}
+h1{font:425 clamp(38px,6vw,64px)/1.05 var(--serif);letter-spacing:-.045em;margin:18px 0 22px;text-wrap:balance}
+h1 em{color:var(--accent);font-weight:400;overflow-wrap:anywhere}
+.lede{font-size:20px;line-height:1.55;color:var(--muted);max-width:32em;text-wrap:pretty}
+.go{display:flex;align-items:center;gap:12px 26px;flex-wrap:wrap;margin-top:32px;font-size:16px;font-weight:510}
+.go a:not(.solid){min-height:48px;display:inline-flex;align-items:center}
+.solid{display:inline-flex;align-items:center;min-height:54px;padding:0 28px;border:0;border-radius:40px;background:var(--fg);color:var(--bg);font-weight:510;font-size:17px;text-decoration:none;white-space:nowrap;cursor:pointer;transition:transform .32s var(--spring),background .2s}
+.solid:hover{background:var(--accent);color:var(--bg)}.solid:active{transform:scale(.96)}
+.note{margin-top:22px;font-size:16px;line-height:1.55;color:var(--muted);max-width:36em}
+.line{display:flex;align-items:center;gap:12px;margin-top:12px;background:var(--night);color:var(--on-night);border-radius:12px;padding:10px 10px 10px 22px}
+.line code{font:15px/1.6 var(--mono);overflow-x:auto;white-space:nowrap;flex:1;padding-block:8px}
+.line button{min-height:48px;min-width:76px;padding:0 18px;border:0;border-radius:30px;background:#2d3632;color:var(--on-night);font-size:15px;cursor:pointer;transition:transform .32s var(--spring),background .2s}
+.line button:hover{background:#3a4540}.line button:active{transform:scale(.96)}
+.part{margin-top:48px;padding-top:22px;border-top:1px solid var(--rule)}.part>p{font-size:16px;color:var(--muted)}
+form{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
+input{flex:1 1 300px;min-height:54px;padding:0 20px;border:1px solid #8b9088;border-radius:12px;background:#fff;font-size:17px}
+summary{cursor:pointer;min-height:54px;display:flex;align-items:center;justify-content:space-between;font-weight:510;font-size:16px;list-style:none}summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font:300 26px Geist;color:var(--accent)}details[open] summary:after{content:"–"}
+@media(max-width:560px){.go .solid,form .solid{width:100%;justify-content:center}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="https://omxlabs.tech/">omxlabs</a></div></header>
+<main class="wrap">
+<p class="label">OMXPLORER · A DATASET ON HUGGING FACE</p>
+
+<div id="found" hidden>
+<h1>Open <em id="name"></em></h1>
+<p class="lede">Every episode in one table: sort it, ask it questions, pick a row to watch it. Only the table is fetched; an episode’s video comes when you pick it.</p>
+<div class="go"><a class="solid" id="open">Open in omxplorer</a><a class="download" href="https://github.com/abhisheksreesaila/omxcode/releases/download/linux-app/omxplorer-linux-x86_64.tar.gz">Download omxplorer for Linux</a><a id="hub">See it on Hugging Face</a></div>
+<p class="note">Nothing opened? The button needs omxplorer installed: unpack the download, run its <code>./install.sh</code>, then press it again. Free, no account.<span id="elsewhere" hidden> Links open the Linux app only, so far.</span></p>
+<div class="part"><p>Or in a terminal:</p><div class="line"><code id="command"></code><button type="button" data-copy="command">Copy</button></div></div>
+</div>
+
+<div id="ask">
+<h1 id="asked">Which dataset?</h1>
+<p class="lede" id="why">A LeRobot dataset on Hugging Face, by its name or its address.</p>
+<form id="form"><input id="hf" name="hf" aria-label="Dataset" placeholder="lerobot/droid_1.0.1" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="solid">Show it</button></form>
+<noscript><p class="note">This page needs JavaScript to read the name. In a terminal: <code>omxplorer hf://owner/name</code></p><div class="go"><a href="https://github.com/abhisheksreesaila/omxcode/releases/download/linux-app/omxplorer-linux-x86_64.tar.gz">Download omxplorer for Linux</a></div></noscript>
+</div>
+
+<details class="part"><summary>Put this button on your dataset card or README</summary>
+<p><img src="badge.svg" alt="Open in omxplorer" width="158" height="28"></p>
+<div class="line"><code id="badge">[![Open in omxplorer](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf=owner/name)</code><button type="button" data-copy="badge">Copy</button></div></details>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const part = /^(?![-.])(?!.*(?:--|\.\.))[A-Za-z0-9._-]{1,96}$/;
+/* "owner/name" when it is a dataset's name by the Hub's rules, else "" */
+function dataset(text) {
+  const p = text.split("/");
+  return p.length === 2 && p.every(x => part.test(x) && !/[-.\n]$/.test(x)) ? text : "";
+}
+/* what a person pastes: hf://owner/name, or the dataset's address */
+function pasted(text) {
+  const m = /^(?:hf:\/\/|(?:https?:\/\/)?(?:www\.)?(?:huggingface\.co|hf\.co)\/datasets\/)([^/?#]+\/[^/?#]+)/i.exec(text.trim());
+  return m ? m[1] : text.trim();
+}
+const asked = new URLSearchParams(location.search);
+const names = asked.getAll("hf"), episodes = asked.getAll("episode");
+const name = names.length === 1 ? dataset(names[0]) : "";
+if (name) {
+  const episode = episodes.length === 1 && /^[0-9]{1,9}$/.test(episodes[0]) ? "&episode=" + episodes[0] : "";
+  $("name").textContent = name;
+  $("open").href = "omxplorer://open?hf=" + name + episode;
+  $("hub").href = "https://huggingface.co/datasets/" + name;
+  $("command").textContent = "omxplorer hf://" + name;
+  $("badge").textContent = $("badge").textContent.replace("owner/name", name);
+  $("elsewhere").hidden = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+  document.title = "Open " + name + " in omxplorer";
+  $("found").hidden = false;
+  $("ask").hidden = true;
+} else if (names.length) {
+  $("asked").textContent = "That isn’t a dataset’s name.";
+  $("why").textContent = "It is an owner and a name, as in lerobot/droid_1.0.1.";
+}
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  location.search = "?hf=" + encodeURIComponent(pasted($("hf").value)).replaceAll("%2F", "/");
+});
+for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("click", async () => {
+  const words = $(b.dataset.copy);
+  try { await navigator.clipboard.writeText(words.textContent); b.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(words); b.textContent = "Ctrl+C"; }
+  setTimeout(() => { b.textContent = "Copy"; }, 1600);
+});
+</script>
+</body>
+</html>

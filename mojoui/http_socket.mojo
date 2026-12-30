@@ -314,7 +314,7 @@ struct SocketTransport(Transport):
         var where = url.host + ":" + String(url.port)
         var addr: UInt32
         try:
-            addr = ipv4(url.host)
+            addr = req.address if req.address != 0 else ipv4(url.host)
         except e:
             return Response.failed(String(e))
         # Only reuse pooled sockets for idempotent methods (safe to retry once if the server silently closed an idle
@@ -561,7 +561,7 @@ struct SocketTransport(Transport):
         var where = url.host + ":" + String(url.port)
         var addr: UInt32
         try:
-            addr = ipv4(url.host)
+            addr = req.address if req.address != 0 else ipv4(url.host)
         except e:
             return Response.failed(String(e))
         var fd = c_int(libc.socket(AF_INET, SOCK_STREAM, 0))

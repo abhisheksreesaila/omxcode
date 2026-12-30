@@ -42,7 +42,7 @@ comptime TK_CLOSE = 2
 comptime TK_MAP = 3
 comptime TRACK_CANVASES = 2  # the chart, the map
 comptime MAX_METRICS = 4  # columns offered in the card's switch
-comptime TIME_NAMES: List[String] = ["t", "time", "seconds", "time_s", "t_s"]
+comptime TIME_NAMES: List[String] = ["t", "time", "seconds", "time_s", "t_s"]  # the first a table has is its clock: t (into the run) before time_s (since 1970)
 
 
 def _normal(name: String) -> String:
@@ -60,15 +60,24 @@ def _normal(name: String) -> String:
     return n^
 
 
-def time_column(sheet: Sheet) -> Int:
-    """The log's time column (t, time, seconds…), else -1."""
-    var names = materialize[TIME_NAMES]()
-    for c in range(sheet.columns()):
-        var n = sheet.name(c).lower()
-        for ref want in names:
-            if n == want:
+def time_column(sheet: Sheet, by: String = "") -> Int:
+    """The log's time column, else -1: `by` when the table has it (a time link's own column), else the first of
+    TIME_NAMES it has, in that order, wherever the column stands."""
+    if by != "":
+        var c = sheet.index(by)
+        if c >= 0 and sheet.kind(c) != TEXT and sheet.kind(c) != BOOL and sheet.kind(c) != DATE:
+            return c
+    for ref want in materialize[TIME_NAMES]():
+        for c in range(sheet.columns()):
+            if sheet.name(c).lower() == want:
                 return c
     return -1
+
+
+def _is_clock(name: String) -> Bool:
+    """Another clock of the log (t beside time_s, t_ns): a straight line, not a channel worth a lane."""
+    var n = name.lower()
+    return n == "t" or n == "t_s" or n == "time_s" or n.endswith("_ns")
 
 
 def is_track(sheet: Sheet) -> Bool:
@@ -84,10 +93,10 @@ def is_track(sheet: Sheet) -> Bool:
     return lat and lon
 
 
-def series_from_sheet(sheet: Sheet) raises -> TimeSeries:
-    """The table as a TimeSeries: its time column, then every number column (positions under mojoui.geo's names).
+def series_from_sheet(sheet: Sheet, by: String = "") raises -> TimeSeries:
+    """The table as a TimeSeries: its time column (time_column(sheet, by)), then every number column (positions under mojoui.geo's names).
     Rows in the table's order; a row with no time is left out."""
-    var tc = time_column(sheet)
+    var tc = time_column(sheet, by)
     if tc < 0:
         raise Error("no time column (t, time or seconds)")
     var keep = List[Int]()
@@ -100,7 +109,7 @@ def series_from_sheet(sheet: Sheet) raises -> TimeSeries:
     var ts = TimeSeries(times^)
     for c in range(sheet.columns()):
         var k = sheet.kind(c)
-        if c == tc or k == TEXT or k == BOOL or k == DATE:
+        if c == tc or k == TEXT or k == BOOL or k == DATE or _is_clock(sheet.name(c)):
             continue
         var values = List[Float64]()
         for r in keep:
@@ -121,13 +130,14 @@ def is_multichannel(series: TimeSeries) -> Bool:
     return False
 
 
-def series_where(sheet: Sheet, key: String, value: String) raises -> Tuple[TimeSeries, List[Mark]]:
+def series_where(sheet: Sheet, key: String, value: String, by: String = "", shift: Float64 = 0.0) raises -> Tuple[TimeSeries, List[Mark]]:
     """The rows of a log table whose `key` column reads `value` (one episode of a fleet's telemetry), as a TimeSeries in
     the log's order; every other text column's non-empty cells become marks (an event column: "close", "open"). Scans the
     log, so only a log of up to SCAN_MOST rows: a longer one raises (index it, mojoui.logindex, and use
-    series_where_indexed)."""
+    series_where_indexed). `by`: the clock's column (a time link's: time_column), `shift`: seconds added to it (the
+    link's offset: the series then runs on the video's own time)."""
     var kc = sheet.index(key)
-    var tc = time_column(sheet)
+    var tc = time_column(sheet, by)
     if kc < 0 or tc < 0:
         raise Error(("no column " + key) if kc < 0 else "no time column (t, time or seconds)")
     var n = sheet.rows()
@@ -144,32 +154,32 @@ def series_where(sheet: Sheet, key: String, value: String) raises -> Tuple[TimeS
         for r in range(n):
             if sheet.alive(r) and sheet.plain_text(kc, r) == value and not sheet.is_null(tc, r):
                 keep.append(r)
-    return _series_of(sheet, kc, tc, keep)
+    return _series_of(sheet, kc, tc, keep, shift)
 
 
-def series_where_indexed(sheet: Sheet, key: String, value: String, index: KeyIndex) raises -> Tuple[TimeSeries, List[Mark]]:
+def series_where_indexed(sheet: Sheet, key: String, value: String, index: KeyIndex, by: String = "", shift: Float64 = 0.0) raises -> Tuple[TimeSeries, List[Mark]]:
     """series_where through a KeyIndex of `key` (built off the UI thread): the rows found in O(1), exactly that key's;
     raises when the index isn't of this log and key, or the log isn't grouped by it (never a guess)."""
     var span = _key_rows(sheet, key, value, index)
-    var tc = time_column(sheet)
+    var tc = time_column(sheet, by)
     if tc < 0:
         raise Error("no time column (t, time or seconds)")
     var keep = List[Int]()
     for r in range(span[0], span[0] + span[1]):
         if sheet.alive(r) and not sheet.is_null(tc, r):
             keep.append(r)
-    return _series_of(sheet, sheet.index(key), tc, keep)
+    return _series_of(sheet, sheet.index(key), tc, keep, shift)
 
 
-def _series_of(sheet: Sheet, kc: Int, tc: Int, keep: List[Int]) raises -> Tuple[TimeSeries, List[Mark]]:
+def _series_of(sheet: Sheet, kc: Int, tc: Int, keep: List[Int], shift: Float64) raises -> Tuple[TimeSeries, List[Mark]]:
     var times = List[Float64]()
     for r in keep:
-        times.append(Float64(sheet.plain_text(tc, r).replace(",", "")))
+        times.append(Float64(sheet.plain_text(tc, r).replace(",", "")) + shift)
     var ts = TimeSeries(times^)
     var marks = List[Mark]()
     for c in range(sheet.columns()):
         var k = sheet.kind(c)
-        if c == tc or c == kc or k == BOOL or k == DATE:
+        if c == tc or c == kc or k == BOOL or k == DATE or (k != TEXT and _is_clock(sheet.name(c))):
             continue
         if k == TEXT:
             for i in range(len(keep)):

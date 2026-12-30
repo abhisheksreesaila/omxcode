@@ -381,6 +381,8 @@ def sf_symbol(name: String) -> String:
     if name == "refresh-cw": return "arrow.clockwise"
     if name == "rotate-ccw": return "arrow.counterclockwise"
     if name == "arrow-up": return "arrow.up"
+    if name == "arrow-left": return "arrow.left"  # (omxplorer: previous marked row)
+    if name == "arrow-right": return "arrow.right"  # (omxplorer: next marked row)
     if name == "sparkles": return "sparkles"
     if name == "wrench": return "wrench.and.screwdriver"
     if name == "circle-alert": return "exclamationmark.circle"

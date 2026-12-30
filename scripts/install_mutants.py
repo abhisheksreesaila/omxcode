@@ -1,15 +1,16 @@
 """The installer with one check taken out at a time (scripts/install_test.sh --mutants): a case must notice each. Every run is in the
 test's own scratch HOMEs; a mutant is the template with one line changed, none of them removes more than one listed file."""
 import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 R = Path(__file__).resolve().parents[1]
 src = (R / "linux/install.sh.in").read_text()
 M = {
     "bin link not looked at": ('*) stop "$bin/$n isn\'t this program\'s" ;; esac', "*) ;; esac"),
     "old layout's bin link not taken for ours": ('"$dest/$n"|"$old/$n") ;;', '"$dest/$n") ;;'),
-    "an edited launcher entry is overwritten": ('&& ! cmp -s -- <(entry "$old/@EX@") "$HOME/$desk"; then put_desk=0; fi', '&& ! grep -q "^Exec=.*@EX@" "$HOME/$desk"; then put_desk=0; fi'),
+    "an edited launcher entry is overwritten": ('&& ! cmp -s -- <(entry "$old/@EX@" before) "$HOME/$desk"; then put_desk=0; fi', '&& ! grep -q "^Exec=.*@EX@" "$HOME/$desk"; then put_desk=0; fi'),
     "a linked launcher entry is replaced": ('if [ -L "$HOME/$desk" ] || [ ! -f "$HOME/$desk" ]; then put_desk=0', 'if [ ! -f "$HOME/$desk" ]; then put_desk=0'),
-    "the old layout's launcher entry isn't known": (' && ! cmp -s -- <(entry "$old/@EX@") "$HOME/$desk"', ""),
+    "the old layout's launcher entry isn't known": (' && ! cmp -s -- <(entry "$old/@EX@" before) "$HOME/$desk"', ""),
     "an icon is always ours": ('if there "$HOME/$icon"; then', "if false; then"),
     "a linked icon is replaced": ('if [ -L "$HOME/$icon" ] || [ ! -f "$HOME/$icon" ]; then put_icon=0', 'if [ ! -f "$HOME/$icon" ]; then put_icon=0'),
     "the uninstaller isn't looked at": ('if there "$HOME/$un"; then', "if false; then"),
@@ -59,19 +60,30 @@ M = {
     "Exec not quoted": ('entry "$(quoted "$dest/@EX@")" > "$work/desk"', 'entry "$dest/@EX@" > "$work/desk"'),
     "Exec quoted once": ("-e 's/\\$/\\\\\\\\$/g'", "-e 's/\\$/\\\\$/g'"),
     "a half file left": ('; if [ -n "$half" ]; then rm -f -- "${half:?}"; fi\'', "'"),
+    "a link's entry takes a file": ('else word="%u"; fi', "fi"),
+    "links aren't registered": ('! update-desktop-database -q "$HOME/$(dirname "$desk")" 2> /dev/null', "false"),
+    "an entry of before links is somebody's": ('<(entry "$old/@EX@" before)', '<(entry "$old/@EX@")'),
+    "a missing tool isn't said": ('command -v "$c" > /dev/null 2>&1 || say "@EX@ uses', 'true || say "@EX@ uses'),
     "works without sha256sum": ("basename sha256sum mktemp", "basename mktemp"),
 }
-bad = 0
-for name, (a, b) in M.items():
+
+
+def try_one(item):
+    name, (a, b) = item
     if src.count(a) != 1:
-        print("BAD  mutant not found:", name, src.count(a)); bad += 1; continue
+        return f"BAD  mutant not found: {name} {src.count(a)}"
     with tempfile.NamedTemporaryFile("w", suffix=".in", delete=False) as f:
         f.write(src.replace(a, b))
-    r = subprocess.run(["timeout", "90", "scripts/install_test.sh"], cwd=R, env=dict(os.environ, TEMPLATE=f.name), capture_output=True, text=True)
+    r = subprocess.run(["timeout", "180", "scripts/install_test.sh"], cwd=R, env=dict(os.environ, TEMPLATE=f.name), capture_output=True, text=True)
     os.unlink(f.name)
     out = (r.stdout.strip().splitlines() or [r.stderr.strip()[-120:]])[-1]
-    noticed = r.returncode not in (0, 124)
-    print("ok  " if noticed else "BAD ", name, "|", out[:150], flush=True)
-    bad += not noticed
+    return ("ok   " if r.returncode not in (0, 124) else "BAD  ") + name + " | " + out[:150]
+
+
+bad = 0
+with ThreadPoolExecutor(4) as pool:  # (scratch HOMEs of their own; four, as builds take four cores)
+    for said in pool.map(try_one, M.items()):
+        print(said, flush=True)
+        bad += said.startswith("BAD")
 print("install_mutants:", "ok" if not bad else f"BAD {bad}", len(M))
 sys.exit(1 if bad else 0)

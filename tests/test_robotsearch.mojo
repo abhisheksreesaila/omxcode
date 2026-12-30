@@ -8,8 +8,9 @@
 #   - device_words (the island at rest on its screen): nothing before the pool opens, the GPU's name when it opened there,
 #     CPU only when it really is on the CPU
 from std.testing import assert_equal, assert_true
-from std.os import makedirs, getenv
-from mojoui.robotsearch import RobotSearch
+from std.os import makedirs, getenv, setenv, unsetenv
+from std.os.path import exists
+from mojoui.robotsearch import RobotSearch, RS_EXPORT
 from mojoui.robotpool import PoolEpisode, Hit, Picture
 from mojoui.clock import now_ns
 
@@ -65,4 +66,18 @@ def main() raises:
     rs.toggle_pick("a/sim:2")
     assert_equal(len(rs.picked), 1)
     assert_equal(rs.picked[0], "b/real:0")
+
+    # where others share the app nobody exports (an unmeasured copy on its disk for each click), and only its own pool opens
+    # (audit round 6)
+    for who in ["MOJOUI_PUBLIC", "OMX_SERVER"]:
+        _ = setenv(who, "1")
+        rs.exports_dir = root + "/not-made"
+        rs.toast = ""
+        rs.handle(9000 + RS_EXPORT, 0, 1000)
+        assert_true(not rs.exporting and not exists(rs.exports_dir), who)
+        assert_equal(rs.toast, "Exporting isn't part of a shared page: export picks in omxplorer on your own computer")
+        rs.open(root + "/mine.parquet")
+        assert_true(not rs.opening, who)
+        assert_equal(rs.problem, "Only this page's own robot episodes open here: open yours in omxplorer on your own computer")
+        _ = unsetenv(who)
     print("robotsearch: ok")

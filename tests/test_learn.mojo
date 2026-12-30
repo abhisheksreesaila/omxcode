@@ -3,7 +3,7 @@
 #   scripts/mxbuild.sh tests/test_learn.mojo -o build/g68/bin/test_learn && build/g68/bin/test_learn
 from std.time import perf_counter_ns
 from std.random import seed, random_float64
-from omxcore import Table, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
+from omxcore import Table, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, FLOAT as MX_FLOAT, INT as MX_INT
 from mojoui.sheet import Sheet
 from mojoui.learn import with_label_column, learn_sheet, learned_name, sure_name, label_rows, LearnPanel
 
@@ -19,7 +19,38 @@ def truth(speed: Float64, person: Float64) -> String:
     return "person ahead" if person < 1.5 else "waiting"
 
 
+def floats() raises:
+    """A column of floats (a Parquet file's; some below 0) is read as its numbers, not as its bits: the rule names a number a person knows."""
+    var t = Table.empty()
+    var a = t.add_column("reach", MX_FLOAT)
+    var b = t.add_column("data_file", MX_TEXT)
+    var c = t.add_column("verdict", MX_TEXT)
+    for r in range(400):
+        var v = Float64(r) / 100.0 - 2.0  # -2 … 1.99: under -0.5 is a drop
+        t.append_float(a, v)
+        t.append_text(b, "/d/file-" + String(r // 200) + ".parquet")
+        if r % 16 == 0:
+            t.append_text(c, "drop" if v < -0.5 else "keep")
+        else:
+            t.append_null(c)
+    t.check()
+    var sheet = Sheet(t^.share(), False)
+    var l = learn_sheet(sheet, "verdict")
+    print("  rule:", l.tree.rule())
+    check("reach < -0." in l.tree.rule() and not ("data_file" in l.tree.rule()), "a rule over reach, in reach's own numbers")
+    var after = Sheet(l.take_table().share(), False)
+    var g = after.index(learned_name("verdict"))
+    var right = 0
+    for r in range(400):
+        right += 1 if after.plain_text(g, r) == ("drop" if Float64(r) / 100.0 - 2.0 < -0.5 else "keep") else 0
+    check(right >= 380, "right on the rows nobody labelled: " + String(right))
+    var beside = with_label_column(after, "mark", "reach")
+    check(beside.index("reach") == 0 and beside.index("mark") == 1 and beside.index("verdict") == 3 and beside.rows() == 400 and beside.is_null(1, 7), "a label column beside another")
+    print("learn-floats: ok")
+
+
 def main() raises:
+    floats()
     seed(7)
     var n = 100_000
     var t = Table.empty()

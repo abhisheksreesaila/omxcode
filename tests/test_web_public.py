@@ -308,7 +308,16 @@ def check_words(web, d):
     web.TABLE_KB = 256 << 10
     why, kb = web.check_upload(Path(d) / "bomb.parquet", str(fake))
     assert "one table" in why and kb >= 900_000, (why, kb)
-    print(f"check_upload: ok ({why})")
+    # a "video" that is a list of other files (ffconcat, HLS) is refused before the app opens it; a video isn't
+    film = ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:d=1:r=10", "-pix_fmt", "yuv420p"]
+    subprocess.run(film + [str(Path(d) / "other.mp4")], check=True)
+    subprocess.run(film + ["-f", "mpegts", str(Path(d) / "other.ts")], check=True)
+    for name, text in {"list.mp4": "ffconcat version 1.0\nfile other.mp4\n", "list.webm": "#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:1,\nother.ts\n#EXT-X-ENDLIST\n"}.items():
+        (Path(d) / name).write_text(text)
+        said = web.check_upload(Path(d) / name, str(fake))
+        assert "isn't a video" in said[0], (name, said)
+    assert web.check_upload(Path(d) / "other.mp4", str(fake)) == ("", 0)
+    print(f"check_upload: ok ({why}; a list of other files called .mp4 is refused)")
 
 
 def main():

@@ -1,5 +1,5 @@
 # mojoui.procstat (goal 79's race): this process's age and resident memory, for hosts' timing and memory steps
-# (firstscreen:, rss:). Linux reads /proc; other systems answer -1 until they get theirs.
+# (firstscreen:, rss:), and any process's memory (mojoui.tableroom). Linux reads /proc; other systems answer -1 until they get theirs.
 
 
 def proc_age_ms() -> Float64:
@@ -16,15 +16,21 @@ def proc_age_ms() -> Float64:
         return -1.0
 
 
-def rss_mb() -> Float64:
+def status_kb(field: String, pid: Int = 0) -> Int:
+    """A line of a process's /proc status in KB (VmRSS: the memory it holds; VmHWM: the most so far), this one's without a
+    `pid`; -1 where there's none. (statm counts in pages, which aren't 4 KB on every machine.)"""
     try:
-        var st = String(open("/proc/self/status", "r").read())
-        for line in st.split("\n"):
-            if String(line).startswith("VmRSS:"):
-                var parts = String(line).split()
-                return Float64(Int(String(parts[1]))) / 1024.0
+        var text: String
+        with open("/proc/" + (String(pid) if pid > 0 else String("self")) + "/status", "r") as f:
+            text = f.read()
+        for line in text.split("\n"):
+            if String(line).startswith(field + ":"):
+                return Int(String(String(line).split()[1]))
     except:
         pass
-    return -1.0
+    return -1
 
 
+def rss_mb() -> Float64:
+    var kb = status_kb("VmRSS")
+    return Float64(kb) / 1024.0 if kb >= 0 else -1.0

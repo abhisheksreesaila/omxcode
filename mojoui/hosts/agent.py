@@ -163,8 +163,16 @@ class Host:
             self.nodes = json.loads(self.mod.view(self.handle))
             self.design = (self.mod.theme(self.handle).split("\x1f")[0] or "native").capitalize()  # the theme's id (D-260)
         self.actions = []
+        self.private = set()  # (in or under a view tagged person-only-…: a yes only a person gives, goal 68, S1; no tool for any of it)
+        todo = [i for i, n in enumerate(self.nodes) if n["name"].startswith("person-only")]
+        while todo:
+            i = todo.pop()
+            if i not in self.private:
+                self.private.add(i)
+                todo.extend(self.nodes[i]["children"])
         self.names = set(CORE)
-        self.walk(0, "")
+        if not any(self.nodes[i]["kind"] == DIALOG and self.nodes[i]["name"].startswith("person-only") for i in self.private):
+            self.walk(0, "")  # (one open: until the person has answered it, nothing here is an agent's to change)
 
     def unique(self, name):
         name = name or "view"
@@ -184,6 +192,8 @@ class Host:
         return a
 
     def walk(self, i, prefix):
+        if i in self.private:
+            return
         n = self.nodes[i]
         k, tag, tip, text = n["kind"], n["name"], n["tip"], n["text"]
         if k == MENUBAR:
@@ -199,8 +209,6 @@ class Host:
                 for c in n["children"]:
                     self.item(c, slug(text) + "-", [text])
         elif k == BUTTON:
-            if tag.startswith("person-only"):  # (a yes only a person gives: a model running its own code, goal 68; no tool for it)
-                return
             if n["msg2"] and n["options"]:  # a file picker
                 self.add(tag or slug(text), i, (tip or f'"{text}": choose a file') + f" (accepts {n['options'][0] or 'any file'})",
                          {"path": prop("string", "the file's path on this machine")}, how="pick", required=("path",), prefix=prefix)
@@ -317,7 +325,7 @@ class Host:
 
     def item(self, i, prefix, path=()):
         n = self.nodes[i]
-        if n["style"] in (1, 2) or n["value"] & DISABLED:  # a separator, a section label, or off
+        if i in self.private or n["style"] in (1, 2) or n["value"] & DISABLED:  # a person's own, a separator, a section label, or off
             return
         if n["children"]:  # a submenu
             for c in n["children"]:
@@ -377,6 +385,9 @@ class Host:
         def walk(i, depth):
             n = self.nodes[i]
             k, text = n["kind"], n["text"]
+            if k == DIALOG and i in self.private:
+                line(depth, f'Dialog "{text}" (only the person at the screen can use it; no tools until they have)')
+                return
             if n.get("hidden") and k != MENU:  # (.hidden(): not on screen, its controls still tools: a ribbon's other tabs, D-7601)
                 line(depth, f"[{n['name'] or 'hidden'}] (not shown; its tools work as listed)")
                 walk_children(i, depth + 1)
@@ -465,7 +476,7 @@ class Host:
 
         def walk(i, group):
             n = self.nodes[i]
-            if n.get("hidden"):  # (not on screen: no words to read)
+            if i in self.private or n.get("hidden"):  # (a person's own; not on screen: no words to read)
                 return
             if n["kind"] in (TEXT, PARAGRAPH):
                 out.append((group + ": " if group else "") + n["text"])
