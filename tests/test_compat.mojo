@@ -5,6 +5,7 @@
 from mojoui.json import Json
 from mojoui.hf import quant_of, weight_bytes
 from compat import judge, judge_files, encoding_of, cap_of, Machine
+from search import _own_format
 
 
 def check(ok: Bool, what: String) raises:
@@ -61,4 +62,22 @@ def main() raises:
     check(judge_files(bare, "Qwen3ForCausalLM", "bfloat16", m3090).fit == "addon", "without the add-on, Qwen3 is only an embedding design")
     check(judge_files(bare, "Qwen3ForCausalLM", "bfloat16", m3090, embeds=True).fit == "ok", "and an embedding model still runs")
     check(judge_files(Json.parse("{}"), "Qwen3ForCausalLM", "bfloat16", m3090).fit == "", "no list yet")
+    # what isn't known stays not known when memory is short, and is never called supported (Neon's review)
+    var busy = Machine(True, "RTX 3090", 86, 8.0, 24.0)
+    var fp8 = judge(cat, "Qwen3ForCausalLM", "float8_e4m3fn", 8_000_000_000, 8_200_000_000, busy)
+    check(fp8.fit == "untested" and not fp8.listed, "FP8 with 8 GB free: " + fp8.fit)
+    var bf16 = judge(cat, "Qwen3ForCausalLM", "bfloat16", 8_000_000_000, 16_400_000_000, busy)
+    check(bf16.fit == "no" and bf16.listed and bf16.why.find("nothing else running") >= 0, "BF16 with 8 GB free: " + bf16.why)
+    var big = judge(cat, "Qwen3ForCausalLM", "float8_e4m3fn", 80_000_000_000, 80_000_000_000, busy)
+    check(big.fit == "no" and not big.listed, "FP8 far too big: " + big.fit)
+    # MAX's own device table (config_enums.py _SUPPORTED_DEVICES), and a GPU older than BF16
+    var f16 = Json.parse('{"LlamaForCausalLM": {"example_repo_ids": ["a/b"], "supported_encodings": ["float16", "bfloat16", "float4_e2m1fnx2"]}}')
+    check(judge_files(f16, "LlamaForCausalLM", "float16", none).fit == "format", "FP16 without a GPU")
+    check(judge_files(f16, "LlamaForCausalLM", "mxfp4", none).fit == "format", "MXFP4 without a GPU")
+    check(judge_files(f16, "LlamaForCausalLM", "bfloat16", Machine(True, "T4", 75, 15.0, 16.0)).fit == "untested", "BF16 on a T4")
+    # MAX's own examples, their pages not read: gpt-oss may be FP4, so nothing is said; Llama's plain weights are plain
+    check(_own_format(cat, "GptOssForCausalLM") == "", "gpt-oss's format isn't guessed")
+    # packed formats: the weights' type decides, not the bits
+    check(encoding_of("compressed-tensors", 8, "I8 BF16", False) == "?compressed-tensors", "INT8 isn't FP8")
+    check(encoding_of("fbgemm_fp8", 0, "F8_E4M3 BF16", False) == "float8_e4m3fn" and encoding_of("modelopt", 0, "F8_E4M3", False) == "float8_e4m3fn", "FP8 by its weights")
     print("compat: ok,", n, "verdicts")

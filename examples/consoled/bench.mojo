@@ -88,7 +88,8 @@ def one_chat(port: Int, key: String, model: String, prompt: String) -> Sample:
                     completion_tokens = j.number(j.get(u, "completion_tokens"), -1)
                 var ch = j.at(j.get(0, "choices"), 0)
                 var delta = j.get(ch, "delta")
-                var said = j.text(j.get(delta, "content")) + j.text(j.get(delta, "reasoning_content")) + j.text(j.get(delta, "reasoning"))
+                var thought = j.text(j.get(delta, "reasoning_content"))
+                var said = j.text(j.get(delta, "content")) + (thought if thought != "" else j.text(j.get(delta, "reasoning")))
                 if ch >= 0 and said != "":  # (a reasoning model's thinking is generated text too)
                     pieces += 1
                     chars += said.byte_length()

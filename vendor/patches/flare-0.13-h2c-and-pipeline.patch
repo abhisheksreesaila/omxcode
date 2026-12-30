@@ -1,0 +1,76 @@
+diff --git a/vendor/flare/http/_reactor/conn_handle.mojo b/vendor/flare/http/_reactor/conn_handle.mojo
+index 7ce346ff..9902af91 100644
+--- a/vendor/flare/http/_reactor/conn_handle.mojo
++++ b/vendor/flare/http/_reactor/conn_handle.mojo
+@@ -46,7 +46,7 @@ and the fuzz corpus.
+ """
+ 
+ from std.collections import List, Optional
+-from std.ffi import c_int, c_size_t, ErrNo, get_errno
++from std.ffi import c_int, c_size_t, ErrNo, external_call, get_errno
+ from std.memory import unsafe_memcpy, stack_allocation, Pointer
+ 
+ from flare.crypto.hmac import base64url_decode
+@@ -1027,7 +1027,11 @@ struct ConnHandle(Movable):
+             # forever re-announcing the upgrade (a busy spin), so both
+             # cases serve the request as HTTP/1.1 and ignore Upgrade.
+             var settings_payload = Optional[List[UInt8]]()
+-            if self.h2c_upgrade_allowed and not self.tls:
++            if (
++                config.h2c_upgrade
++                and self.h2c_upgrade_allowed
++                and not self.tls
++            ):
+                 try:
+                     settings_payload = self._h2c_upgrade_decode_settings(
+                         req.headers
+@@ -1906,8 +1910,24 @@ struct ConnHandle(Movable):
+         connection, as after a WebSocket offload. The function owns the
+         fd from here: it answers and closes it, typically on a thread of
+         its own, so this worker keeps serving every other connection."""
++        # Answers to earlier pipelined requests still set aside go first,
++        # or this one would be read as theirs. They are small (one batch);
++        # a client that won't take them loses the connection.
+         var fd = Int(self._stream._socket.fd)
+-        self._stream._socket.fd = c_int(-1)
++        var sent = 0
++        var tries = 0
++        while sent < len(self.batch_out):
++            try:
++                sent += self._stream.write(Span[UInt8, _](self.batch_out)[sent : len(self.batch_out)])
++            except:
++                tries += 1
++                if tries > 200:
++                    fd = -1
++                    break
++                _ = external_call["usleep", c_int](UInt32(1000))
++        self.batch_out.clear()
++        if fd >= 0:
++            self._stream._socket.fd = c_int(-1)
+         var f = fn_addr
+         var call = Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[]
+         call(fd, arg)
+diff --git a/vendor/flare/http/_server/config.mojo b/vendor/flare/http/_server/config.mojo
+index 785fa49c..0adaf0e2 100644
+--- a/vendor/flare/http/_server/config.mojo
++++ b/vendor/flare/http/_server/config.mojo
+@@ -178,6 +178,11 @@ struct ServerConfig(Copyable):
+     var read_buffer_size: Int
+     var max_header_size: Int
+     var max_body_size: Int
++    var h2c_upgrade: Bool
++    """(omxcode patch, flare-0.13-h2c-and-pipeline) Whether ``Upgrade: h2c`` is
++    honoured on cleartext HTTP/1.1. Off: behind a proxy that forwards the
++    header, a 101 joins the client straight to this server, past whatever
++    paths and keys the proxy enforces."""
+     var max_uri_length: Int
+     var keep_alive: Bool
+     var max_keepalive_requests: Int
+@@ -273,6 +278,7 @@ struct ServerConfig(Copyable):
+         self.read_buffer_size = read_buffer_size
+         self.max_header_size = max_header_size
+         self.max_body_size = max_body_size
++        self.h2c_upgrade = False
+         self.max_uri_length = max_uri_length
+         self.keep_alive = keep_alive
+         self.max_keepalive_requests = max_keepalive_requests

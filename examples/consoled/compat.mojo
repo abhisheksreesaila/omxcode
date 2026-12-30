@@ -22,10 +22,15 @@ comptime UNKNOWN = ""  # not enough is known to say
 comptime ADDON = ["Qwen3ForCausalLM", "Qwen3MoeForCausalLM", "Gemma3ForCausalLM", "Gemma3ForConditionalGeneration"]
 
 
-@fieldwise_init
 struct Verdict(Copyable, Movable):
     var fit: String
     var why: String
+    var listed: Bool  # MAX has this design in this format on this kind of machine (a "no" may only be about size)
+
+    def __init__(out self, fit: String, why: String, listed: Bool = False):
+        self.fit = fit
+        self.why = why
+        self.listed = listed or fit == OK or fit == TIGHT
 
 
 @fieldwise_init
@@ -134,18 +139,22 @@ def judge_files(cat: Json, arch: String, encoding: String, m: Machine, embeds: B
     if encoding == "":
         return Verdict(UNKNOWN, "Its page doesn't say what format its files are in.")
     if encoding.startswith("?"):
-        return Verdict(FORMAT, "MAX can't read " + format_name(encoding) + " files. Look for the original version of this model, or an FP8 one.")
+        return Verdict(FORMAT, "MAX can't read " + format_name(encoding) + " files. Look for the original version of this model.")
+    if encoding == "mxfp4" and not m.gpu:
+        return Verdict(FORMAT, "MXFP4 files need a GPU, and this machine has none MAX can use.")
     if encoding == "mxfp4":
         if not _lists(cat, arch, "float4_e2m1fnx2"):
-            return Verdict(FORMAT, "MAX can't run the MXFP4 version of this design. Look for a BF16 version.")
+            return Verdict(FORMAT, "MAX can't run the MXFP4 version of this design. Look for the original version, stored as BF16.")
         return Verdict(UNTESTED, "MAX lists MXFP4 for this design, but its notes name AMD GPUs for that format. Not tested on "
-                       + m.name + ". A BF16 version is the safer choice, if it fits.")
+                       + m.name + ". A version stored as BF16 (its page says so) is the safer choice, if it fits.")
     if not _lists(cat, arch, encoding):
         if encoding == "float16" and _lists(cat, arch, "bfloat16"):
-            return Verdict(UNTESTED, "Its files are FP16; MAX lists BF16 for this design. It may convert them; not tested.")
+            return Verdict(UNTESTED, "Its files are FP16, an older format; MAX lists BF16 for this design. It may convert them; not tested.")
         return Verdict(FORMAT, "MAX has this design, but not in " + format_name(encoding) + ". Look for the original version of this model.")
     if encoding == "float4_e2m1fnx2":
-        if not m.gpu or (m.cap > 0 and m.cap < 100):
+        if not m.gpu:
+            return Verdict(FORMAT, "NVFP4 files need a GPU, and this machine has none MAX can use.")
+        if m.cap > 0 and m.cap < 100:
             return Verdict(FORMAT, "NVFP4 files need an NVIDIA Blackwell GPU, and " + m.name + " is not one.")
         if m.cap < 100 or m.cap >= 120:
             return Verdict(UNTESTED, "NVFP4 needs a Blackwell GPU. MAX runs it on the data-center ones; not tested on " + m.name + ".")
@@ -158,6 +167,10 @@ def judge_files(cat: Json, arch: String, encoding: String, m: Machine, embeds: B
         return Verdict(FORMAT, "GPTQ files need a GPU, and this machine has none MAX can use.")
     if encoding == "gptq":
         return Verdict(UNTESTED, "MAX lists GPTQ for this design, on one GPU. omxconsole hasn't tested it.")
+    if encoding == "float16" and not m.gpu:
+        return Verdict(FORMAT, "FP16 files need a GPU, and this machine has none MAX can use.")
+    if encoding == "bfloat16" and m.gpu and m.cap > 0 and m.cap < 80:
+        return Verdict(UNTESTED, m.name + " is older than the BF16 format these files use. Not tested on it.")
     return Verdict(OK, "")
 
 
@@ -172,8 +185,10 @@ def judge(cat: Json, arch: String, encoding: String, params: Int, bytes: Int, m:
     if need > m.free_gb:
         var why = "Needs about " + _gb(need) + " GB; " + _gb(m.free_gb) + " GB of " + m.name + "'s memory is free now."
         if need <= m.total_gb * 0.9:
+            if v.fit != OK:
+                return v^  # (it could fit; whether it runs is what isn't known)
             why += " It would fit with nothing else running."
-        return Verdict(NO, why)
+        return Verdict(NO, why, listed=v.fit == OK)
     if v.fit != OK:
         return v^
     if need > m.free_gb * 0.8:

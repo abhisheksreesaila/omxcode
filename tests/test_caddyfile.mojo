@@ -16,7 +16,7 @@ def main() raises:
     for want in ["https://box.local:8443, https://localhost:8443 {", "tls internal", "skip_install_trust",
                  "auto_https disable_redirects", "admin 127.0.0.1:2099", "uri /auth/check", "copy_headers X-Mst-App",
                  "forward_auth 127.0.0.1:", "reverse_proxy 127.0.0.1:", "@api path /v1/models /v1/chat/completions /v1/completions /v1/embeddings",
-                 "respond 400", "respond 404", '{http.request.orig_uri.path}.contains("/.")',
+                 "respond 400", "respond 404", "request_header -Upgrade", "request_header -HTTP2-Settings", "max_size 16777216", '{http.request.orig_uri.path}.contains("/.")',
                  '{http.request.orig_uri.path}.contains("//")', '{http.request.orig_uri}.contains("%")']:
         check(text.find(String(want)) >= 0, "the Caddyfile is missing " + String(want) + ":\n" + text)
     # the admin routes are never forwarded: only the four API paths are

@@ -851,11 +851,11 @@ def m5():
     problems = []
     # beta, with the real hit rate, in the app and on the cover
     app = (ROOT / "examples/console/add.mojo").read_text()
-    if "8 ported and served" not in app or "beta" not in app:
-        problems.append("the port card does not say beta with the real hit rate")
+    if "8 ported and served" not in app or 'Badge("Labs"' not in app:  # ("beta" until goal 108, D-10810)
+        problems.append("the port card does not say Labs with the real hit rate")
     sec = (ROOT / "examples/console/security.mojo").read_text()
-    if "beta" not in sec:
-        problems.append("the network screen does not say beta")
+    if "needs Caddy" not in sec:  # ("beta" until goal 108, D-10810)
+        problems.append("the network screen does not say what it needs")
     cover = (ROOT / "docs/omxconsole.html").read_text()
     for want in ("beta", "8 of 14", "max can't run it?", "caddy"):
         if want not in cover.lower():

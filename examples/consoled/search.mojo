@@ -92,19 +92,25 @@ def memory() -> Tuple[String, Machine]:
 
 
 def verdict_of(e: Entry, cat: Json, m: Machine) -> Verdict:
-    """A model MAX lists itself, its format not read: its design and format are MAX's own word, so only size decides."""
-    if not e.hub and e.encoding == "":
-        return judge(cat, e.arch, "", e.params, e.bytes, m, e.repo.lower().find("embedding") >= 0) if e.arch == "" else judge(cat, e.arch, _own_format(cat, e.arch), e.params, e.bytes, m, e.repo.lower().find("embedding") >= 0)
+    """A model MAX lists itself, its page not read: its design is MAX's own word, its format what MAX runs the design in,
+    when that's plain weights only."""
+    if not e.hub and e.encoding == "" and e.arch != "":
+        return judge(cat, e.arch, _own_format(cat, e.arch), e.params, e.bytes, m, e.repo.lower().find("embedding") >= 0)
     return judge(cat, e.arch, e.encoding, e.params, e.bytes, m, e.repo.lower().find("embedding") >= 0)
 
 
 def _own_format(cat: Json, arch: String) -> String:
-    """bfloat16 when MAX runs the design in it (what its examples are, unless their name says otherwise), else ""."""
+    """bfloat16 (else float32) when MAX runs the design in it, "" when it also runs it in FP8 or FP4: its examples can be
+    either (gpt-oss's own release is MXFP4)."""
     var e = cat.get(cat.get(0, arch), "supported_encodings")
+    var out = String("")
     for k in range(cat.size(e)):
-        if cat.text(cat.at(e, k)) == "bfloat16":
-            return "bfloat16"
-    return ""
+        var one = cat.text(cat.at(e, k))
+        if one == "float8_e4m3fn" or one == "float4_e2m1fnx2":
+            return ""
+        if one == "bfloat16" or (one == "float32" and out == ""):
+            out = one
+    return out
 
 
 def named_format(repo: String) -> String:
@@ -124,10 +130,11 @@ def named_format(repo: String) -> String:
 
 
 def row(e: Entry, v: Verdict, suggestions: String = "[]") -> String:
-    """`supported`: true when it runs here, false when it can't or won't fit in MAX's hands, null when nobody knows."""
+    """`supported`: true when MAX has its design and format on this kind of machine (`fit` says whether it's small
+    enough), false when it hasn't, null when nobody knows."""
     var size = Float64(e.bytes) / 1e9 if e.bytes > 0 else (-1.0 if e.params < 0 else Float64(e.params) * 2 / 1e9)
     var est = needs_gb(e.params, e.bytes)
-    var supported = "true" if v.fit == OK or v.fit == TIGHT or v.fit == NO else ("false" if v.fit == PORT or v.fit == FORMAT or v.fit == ADD_ON else "null")
+    var supported = "true" if v.listed else ("false" if v.fit == PORT or v.fit == FORMAT or v.fit == ADD_ON else "null")
     return ('{"id": ' + json_string(e.id) + ', "repo_id": ' + json_string(e.repo) + ', "source": ' + ('"hf"' if e.hub else '"max"') + ', "architecture": '
             + (json_string(e.arch) if e.arch != "" else "null") + ', "params": ' + (String(e.params) if e.params >= 0 else "null")
             + ', "size_gb": ' + (num(rnd(size, 2)) if size >= 0 else "null") + ', "est_vram_gb": ' + (num(rnd(est, 1)) if est >= 0 else "null")
@@ -213,7 +220,14 @@ def search_json(q: String, home: String) raises -> String:
             picked.resize(20, 0)
         try:  # the Hub's matches after the local ones (most downloaded first)
             for h in hub_search(query, limit=20):
-                if h.id.lower() in seen or len(picked) >= 30:
+                if h.id.lower() in seen:  # (MAX's own example, or a curated one: its page knows its format and size)
+                    for i in range(len(pool)):
+                        if pool[i].repo.lower() == h.id.lower() and pool[i].encoding == "":
+                            pool[i].encoding = encoding_of(h.quant, h.quant_bits, h.dtypes, h.gguf)
+                            pool[i].params = h.params if h.params > 0 else pool[i].params
+                            pool[i].bytes = h.bytes if h.bytes > 0 else pool[i].bytes
+                    continue
+                if len(picked) >= 30:
                     continue
                 seen.append(h.id.lower())
                 pool.append(Entry(h.id, h.id, h.arch if h.arch != "" else arch_of.get(h.id.lower(), ""), h.params if h.params > 0 else params_from_name(h.id), False,

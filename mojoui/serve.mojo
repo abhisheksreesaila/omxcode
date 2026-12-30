@@ -77,6 +77,7 @@ struct Req(Copyable, Movable):
     var param_values: List[String]
     var peer: String  # the socket's peer, as the kernel reported it ("" in a test)
     var client: String  # the client's IP: the peer, or X-Forwarded-For's rightmost untrusted hop from a trusted proxy (mojoui.clientip)
+    var version: String  # "HTTP/1.1", "HTTP/2.0" (as Flare names it; "HTTP/1.1" in a test)
     var rid: String  # this request's id (X-Request-Id on the reply, `rid` in the log)
 
     def __init__(out self, method: String, target: String, body: String = ""):
@@ -91,6 +92,7 @@ struct Req(Copyable, Movable):
         self.param_values = List[String]()
         self.peer = String("")
         self.client = String("")
+        self.version = String("HTTP/1.1")
         self.rid = String("")
 
     def header(self, name: String) -> String:
@@ -514,6 +516,7 @@ struct _Bridge[S: Service](Copyable, FlareHandler):
 
     def serve(self, req: FlareRequest) raises -> FlareResponse:
         var r = Req(req.method, _target(req.url), _text(req.body))
+        r.version = req.version
         if r.path == READY_PATH:  # (Server.start's own probe, never the app's)
             return _flare_reply(Reply.empty())
         for i in range(len(req.headers._keys)):
@@ -573,16 +576,20 @@ def _hand_hook(fd: Int, arg: Int):
 
 
 def _left(fd: Int) -> Bool:
-    """The client closed its end (nothing more to read, and the read says end)."""
+    """The client closed its end. One that only stopped sending (a half-close) counts as gone too: over HTTP/1.1 a client
+    that wants the answer keeps its side open."""
     var p = List[Int32](length=2, fill=0)  # (struct pollfd: fd, events | revents << 16)
     p[0] = Int32(fd)
-    p[1] = 1  # POLLIN
+    var gone = 0x2010 if CompilationTarget.is_linux() else 0x10  # POLLRDHUP (Linux) and POLLHUP: closed, bytes unread or not
+    p[1] = Int32(1 | (gone & 0x2000))  # POLLIN
     var n = libc.poll(Int(p.unsafe_ptr()), 1, 0)
-    _ = len(p)
+    var said = Int(p[1]) >> 16
     if n <= 0:
         return False
+    if said & gone:
+        return True
     var b = List[UInt8](length=1, fill=0)
-    var got = libc.recv(fd, Int(b.unsafe_ptr()), 1, 2)  # MSG_PEEK
+    var got = libc.recv(fd, Int(b.unsafe_ptr()), 1, 2 | (0x40 if CompilationTarget.is_linux() else 0x80))  # MSG_PEEK | MSG_DONTWAIT
     _ = len(b)
     return got == 0 or (got < 0 and get_errno() != ErrNo.EINTR and get_errno() != ErrNo.EAGAIN)
 
@@ -594,16 +601,18 @@ def _hand_run(arg: Int):
     var pipe = Pipe.at(r.pipe)
     var until = now_ns() + r.wait_head_ms * 1_000_000
     var looks = 0
-    while pipe.status() == 0 and now_ns() < until:
+    while pipe.status() == 0 and not pipe.closed() and now_ns() < until:
         _ = libc.poll(0, 0, 1)
         looks += 1
         if looks % 100 == 0 and _left(fd):  # (every tenth of a second: nobody is waiting for this answer any more)
             _hand_free(arg)
             return
-    var status = pipe.status() if pipe.status() > 0 else 504
+    var status = pipe.status() if pipe.status() > 0 else (502 if pipe.closed() else 504)  # (its source ended without a word, or took too long)
     var ctype = pipe.content_type()
     var head = "HTTP/1.1 " + String(status) + " " + _reason(status) + "\r\n"
     for i in range(len(r.names)):
+        if r.names[i].lower() in ["content-length", "transfer-encoding", "connection"]:
+            continue
         var value = ctype if ctype != "" and r.names[i].lower() == "content-type" else r.values[i]
         if header_safe(r.names[i], value):
             head += r.names[i] + ": " + value + "\r\n"

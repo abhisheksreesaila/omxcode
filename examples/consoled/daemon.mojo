@@ -28,7 +28,7 @@ from mojoui.hf import hub_ref
 from ports import Ports, MAX_ATTEMPTS, DEFAULT_ATTEMPTS
 from porter import (Porter, read_porter, write_porter, remove_porter, porter_env, porter_json, kind_problem,
                     test_porter, detect_claude, port_preflight)
-from expose import Exposing, lan_endpoint, default_host, exposed, hostname_ok, NO_CADDY
+from expose import Exposing, lan_endpoint, default_host, exposed, hostname_ok, NO_CADDY, MAX_V1_BODY
 from mojoui.companion import parent_gone
 from bench import Bench, DEFAULT_RUNS, MAX_RUNS
 from mojoui.files import remove_tree
@@ -37,6 +37,8 @@ from meter import meter
 
 
 comptime MAX_ADMIN_BODY = 4096  # (admin_port.py's cap: neither a port nor a porter setting is bigger than this)
+comptime MAX_PER_APP = 32  # (one app's /v1 calls at once, waiting or streaming: the others keep their turn)
+comptime MAX_HELD = 4  # (calls that keep a server worker while they wait: HTTP/2 ones, which can't have a thread of their own)
 comptime MAX_WAITING = 256  # (/v1 calls and loads waiting for a model at once: a thread each, no server worker, D-10804)
 comptime LOAD_WAIT_MS = 600_000  # (a load answers 503 if its server isn't ready by then: the relay's own wait)
 
@@ -48,6 +50,7 @@ struct Open(Copyable, Movable):
     var app: String
     var model: String
     var route: String
+    var held: Bool  # it keeps a server worker until its first bytes (MAX_HELD)
 
 
 @fieldwise_init
@@ -546,6 +549,8 @@ struct Daemon(Service):
                 return error(424, why, "jupyter_missing")
             if self.jupyter.check():
                 return Reply.json(self.jupyter.reply(file, root + "/" + file))
+            if len(self.jupyter.waiting) >= 8:
+                return error(503, "The notebook is already starting; try again shortly.", "jupyter_starting", "server_error")
             # jupyter.py waited for the port before answering; tick answers this one (a first pixi exec downloads)
             var pipe = self.jupyter.wait(file)
             var reply = Reply.stream(pipe, "application/json", wait_head_ms=300_000)
@@ -706,9 +711,9 @@ struct Daemon(Service):
         if route == "models":
             self.store.log_request(now, app, "", "models", 200, -1, -1, -1.0, 0.0, False)
             return Reply.json(self.v1_models())
-        return self.relay(app, route, req.path, req.body, req.header("content-type"), now)
+        return self.relay(app, route, req.path, req.body, req.header("content-type"), now, held=req.version != "HTTP/1.1")
 
-    def relay(mut self, app: String, route: String, path: String, body: String, ctype: String, now: Float64) raises -> Reply:
+    def relay(mut self, app: String, route: String, path: String, body: String, ctype: String, now: Float64, held: Bool = False) raises -> Reply:
         """A /v1 request for `app` on to its model's max serve (started on demand), streamed back."""
         var model = text_field(body, "model")
         if not model:
@@ -719,10 +724,21 @@ struct Daemon(Service):
         if not m:
             self.store.log_request(now, app, name, route, 404, -1, -1, -1.0, 0.0, False)
             return error(404, "The model `" + name + "` is not registered. Add it in omxconsole first.", "model_not_found")
+        if body.byte_length() > MAX_V1_BODY:
+            self.store.log_request(now, app, name, route, 413, -1, -1, -1.0, 0.0, False)
+            return error(413, "That request is over " + String(MAX_V1_BODY >> 20) + " MB.", "request_too_large")
+        var mine = 0
+        var holding = 0
+        for k in range(len(self.open)):
+            mine += 1 if self.open[k].app == app else 0
+            holding += 1 if self.open[k].held and Pipe.at(self.open[k].pipe).status() == 0 else 0
+        if mine >= MAX_PER_APP:
+            self.store.log_request(now, app, name, route, 429, -1, -1, -1.0, 0.0, False)
+            return error(429, "This key already has " + String(mine) + " requests running; wait for one to finish.", "rate_limit_exceeded", "rate_limit_error")
         var waiting = self.waiting()
-        if waiting >= MAX_WAITING:  # (past this many threads, say so rather than grow)
+        if waiting >= MAX_WAITING or len(self.open) >= MAX_WAITING or (held and holding >= MAX_HELD):  # (past this many threads, say so rather than grow)
             self.store.log_request(now, app, name, route, 503, -1, -1, -1.0, 0.0, False)
-            return error(503, String(waiting) + " requests are already waiting for a model to answer; try again shortly.", "model_unavailable", "server_error")
+            return error(503, "Too many requests are already waiting for a model to answer; try again shortly.", "model_unavailable", "server_error")
         var i = self.sup.ensure(m.value())
         var ready = self.sup.check_ready(i)
         self.sup.children[i].in_flight += 1
@@ -731,7 +747,7 @@ struct Daemon(Service):
         up = up^.header("Accept-Encoding", "identity").timeout(600_000)
         var pipe = Pipe(keep_bytes=1 << 20)
         _ = proxy(up^, pipe, "" if ready else self.sup.children[i].base() + "/health", 0 if ready else 600_000)
-        self.open.append(Open(pipe.share().addr, app, name, route))
+        self.open.append(Open(pipe.share().addr, app, name, route, held))
         var reply = Reply.stream(pipe, "application/json", wait_head_ms=630_000)
         pipe.release()
         return reply^

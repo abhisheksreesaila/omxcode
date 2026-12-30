@@ -181,6 +181,17 @@ def m5():
         step("call", s[0] == 200 and b"hello from tiny" in s[1])
         s = g64.http("POST", d.url + "/v1/chat/completions", {"model": "tiny", "messages": []})
         step("no key: 401", s[0] == 401)
+        import socket  # (two requests in one packet, the second one handed to a thread: each gets its own answer, in order)
+        ask = json.dumps({"model": "tiny", "messages": [{"role": "user", "content": "hi"}]})
+        with socket.create_connection(("127.0.0.1", d.port), 10) as two:
+            two.sendall(("GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n" + f"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\n"
+                         f"Content-Type: application/json\r\nContent-Length: {len(ask)}\r\n\r\n{ask}").encode())
+            got = b""
+            while chunk := two.recv(65536):
+                got += chunk
+        step("two requests at once", got.count(b"HTTP/1.1 200") == 2 and got.index(b"hello from tiny") > got.rindex(b"HTTP/1.1 200"))
+        c, j = omxc(d, "share", "--help"); c2, j2 = omxc(d, "share", "10.0.0.1"); c3, j3 = omxc(d, "share", "--host")
+        step("a question or a slip opens nothing", (c, c2, c3) == (0, 2, 2) and omxc(d, "network")[1]["exposed"] is False)
         c, j = omxc(d, "bench", "nope"); step("bench unknown: 1", c == 1)
         c, j = omxc(d, "bench", "--runs"); step("bench usage: 2", c == 2)
         if shutil.which("caddy"):
@@ -191,7 +202,25 @@ def m5():
             step("https with a key", r.stdout == "200")
             r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", n["ca_path"], url], capture_output=True, text=True)
             step("https without: 401", r.stdout == "401")
+            r = subprocess.run([sys.executable, "tests/h2c_tunnel.py", "localhost", caddy["MXC_EXPOSE_PORT"], n["ca_path"], d.admin], cwd=ROOT, capture_output=True, text=True)
+            step("no way past Caddy by a change of protocol", r.returncode == 0 and "SAFE" in r.stdout)
             c, j = omxc(d, "unshare"); step("unshare", c == 0)
+        r = subprocess.run([sys.executable, "tests/h2c_tunnel.py", "127.0.0.1", str(d.port), "-", d.admin], cwd=ROOT, capture_output=True, text=True)
+        step("nor to the daemon itself", r.returncode == 0 and "SAFE" in r.stdout)
+    # one key asks 40 times at once for a model that takes 5 s to start: 32 wait, 8 are told, and another key still gets in
+    slow = wrapper(G / "bin/max-slow", g64.FIX / "fake_max.py", {"FAKE_MAX_DELAY": "5"})
+    with Daemon(home, NOGPU | {"MXC_MAX": slow}) as d:
+        from concurrent.futures import ThreadPoolExecutor
+        keys = [omxc(d, "keys", "create", a)[1]["key"] for a in ("greedy", "other")]
+        def ask(key):
+            return g64.http("POST", d.url + "/v1/chat/completions", {"model": "tiny", "messages": [{"role": "user", "content": "hi"}]}, {"Authorization": "Bearer " + key}, timeout=60)[0]
+        with ThreadPoolExecutor(41) as pool:
+            many = [pool.submit(ask, keys[0]) for _ in range(40)]
+            time.sleep(2)
+            other = pool.submit(ask, keys[1])
+            got = sorted(f.result() for f in many)
+            step(f"32 of 40 calls by one key ({got.count(200)} answered, {got.count(429)} told to wait)", got == [200] * 32 + [429] * 8)
+            step("another key meanwhile", other.result() == 200)
     run = ROOT / "docs/goals/108/agent-run.md"
     failed = [n for n, ok in steps if not ok]
     agent = run.exists() and "Result: worked" in run.read_text()

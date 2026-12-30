@@ -10,7 +10,7 @@ from std.atomic import Atomic
 from std.memory.alloc import unsafe_alloc
 from std.os import makedirs, stat, listdir
 from std.os.path import exists, isdir, getsize, realpath
-from mojoui.hf import quant_of, hub_repo, hub_download, hub_ref, HubRepo, HubFile
+from mojoui.hf import hub_model, HubModel, quant_of, hub_repo, hub_download, hub_ref, HubRepo, HubFile
 from mojoui.http_flare import Transfer
 from mojoui.serve import spawn
 from mojoui.json import Json, json_string
@@ -106,21 +106,30 @@ def max_stamp(max_cmd: String) -> String:
     of the real one): then each start asks again."""
     try:
         var path = realpath(which(String(max_cmd.split(" ")[0])))
-        var lib = String(path[byte = : path.rfind("/bin/")]) + "/lib"
+        var at = path.rfind("/bin/")
+        if at < 0:
+            return ""
+        var lib = String(path[byte = : at]) + "/lib"
+        var names = List[String]()
         for name in listdir(lib):
-            var site = lib + "/" + String(name) + "/site-packages"
-            if name.startswith("python3.") and isdir(site):
-                return site + "|" + String(Int(stat(site).st_mtimespec.as_nanoseconds()))
+            if name.startswith("python3.") and isdir(lib + "/" + String(name) + "/site-packages"):
+                names.append(String(name))
+        sort(names)
+        var out = String("")
+        for name in names:  # (every Python there: which one is MAX's isn't said)
+            var site = lib + "/" + name + "/site-packages"
+            out += site + "|" + String(Int(stat(site).st_mtimespec.as_nanoseconds())) + "|"
+        return out^
     except:
-        pass
-    return ""
+        return ""
 
 
 def put_whole(path: String, text: String) raises:
     """Written beside and renamed: a search reading it meanwhile sees the old list or the new one."""
-    with open(path + ".new", "w") as f:
+    var beside = path + "." + String(Int(now_ns()))  # (its own name: a start and a pull may both be asking)
+    with open(beside, "w") as f:
         f.write(text)
-    if libc.rename(path + ".new", path) != 0:
+    if libc.rename(beside, path) != 0:
         raise Error("could not write " + path)
 
 
@@ -194,7 +203,11 @@ def _ask_work(addr: Int):
 
 def ask_max(home: String, max_cmd: String, var env: List[String]):
     """At start, on a thread of its own: what this MAX runs, when it isn't known yet or MAX was changed (`max list` takes
-    some 20 s), so the first search can already say."""
+    some 20 s), so the first search can already say. A list another install gave is put away first: "not known yet" is
+    truer than the old answer."""
+    var stamp = max_stamp(max_cmd)
+    if stamp != "" and exists(home + "/max_catalog.json") and read_text(home + "/max_catalog.stamp") != stamp:
+        _ = libc.unlink(home + "/max_catalog.json")
     var p = unsafe_alloc[_Ask](1)
     p.unsafe_write(_Ask(home, max_cmd, env^))
     if not spawn[_ask_work](Int(p)):
@@ -399,6 +412,13 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
     for i in range(len(repo.files)):
         if repo.files[i].name == "config.json":
             cfg_at = i
+    var gguf = False
+    var plain = False
+    for f in repo.files:
+        gguf = gguf or f.name.lower().endswith(".gguf")
+        plain = plain or f.name.endswith(".safetensors")
+    if gguf and not plain:
+        raise Error("unsupported: " + repo.id + " won't run here. " + judge_files(Json.parse("{}"), "", "gguf", memory()[1]).why)
     if cfg_at < 0:
         raise Error("unsupported: " + repo.id + " has no config.json: not a transformers model MAX can serve.")
     var r = hub_download(repo, repo.files[cfg_at], folder, job.t)
@@ -415,8 +435,14 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
         var cat = Json.parse(cat_text)
         var here = memory()[1].copy()
         var quant = quant_of(cfg, 0)
-        # (the config names a quantized format; plain weights' dtype, which it needn't, is no reason to refuse)
-        var enc = encoding_of(quant[0], quant[1], "F8_E4M3" if quant[0] == "fp8" or quant[1] == 8 else "", False)
+        var dtypes = String("")
+        try:  # (what the weights are stored as: the Hub's word, the one the search used. Without it, not known: no reason to refuse)
+            dtypes = hub_model(repo.id).dtypes
+        except:
+            pass
+        var enc = encoding_of(quant[0], quant[1], dtypes, False)
+        if dtypes == "" and enc.startswith("?") and quant[0] in ["modelopt", "compressed-tensors", "fbgemm_fp8"]:
+            enc = ""  # (these hold several formats, and only the weights say which)
         var v = judge_files(cat, arch, enc, here, repo.id.lower().find("embedding") >= 0)
         if v.fit == FORMAT or v.fit == ADD_ON:
             raise Error("unsupported: " + repo.id + " won't run here. " + v.why)

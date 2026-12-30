@@ -144,26 +144,37 @@ def hub_search(query: String, limit: Int = 20, task: String = "text-generation")
     var j = _get(path)
     var out = List[HubModel]()
     for i in range(j.size(0)):
-        var m = j.at(0, i)
-        var params = 0
-        var bytes = 0
-        var dtypes = String("")
-        var config = j.get(m, "config")
-        var quant = quant_of(j, config)
-        var st = j.get(m, "safetensors")
-        if st >= 0:
-            params = j.number(j.get(st, "total"))
-            var by = j.get(st, "parameters")
-            if by >= 0:
-                for k in range(j.size(by)):
-                    var n = j.at(by, k)
-                    bytes += weight_bytes(j.number(n), j.key(by, k), quant[1])
-                    dtypes += (" " if dtypes != "" else "") + j.key(by, k)
-        var gated = j.get(m, "gated")
-        out.append(HubModel(j.text(j.get(m, "id")), j.text(j.get(m, "pipeline_tag")), j.number(j.get(m, "downloads")),
-                            j.number(j.get(m, "likes")), params, bytes, _gated(j, gated),
-                            j.text(j.at(j.get(config, "architectures"), 0)), quant[0], quant[1], dtypes, j.get(m, "gguf") >= 0))
+        out.append(_model(j, j.at(0, i)))
     return out^
+
+
+def hub_model(repo: String) raises -> HubModel:
+    """What the Hub says of one model: the same facts a search gives, its weights' formats among them."""
+    var path = "/api/models/" + _path(repo) + "?"
+    for e in ["safetensors", "downloads", "likes", "pipeline_tag", "gated", "config", "gguf"]:
+        path += "&" + uri_component("expand[]") + "=" + e
+    return _model(_get(path), 0)
+
+
+def _model(j: Json, m: Int) -> HubModel:
+    var params = 0
+    var bytes = 0
+    var dtypes = String("")
+    var config = j.get(m, "config")
+    var quant = quant_of(j, config)
+    var st = j.get(m, "safetensors")
+    if st >= 0:
+        params = j.number(j.get(st, "total"))
+        var by = j.get(st, "parameters")
+        if by >= 0:
+            for k in range(j.size(by)):
+                var n = j.at(by, k)
+                bytes += weight_bytes(j.number(n), j.key(by, k), quant[1])
+                dtypes += (" " if dtypes != "" else "") + j.key(by, k)
+    var gated = j.get(m, "gated")
+    return HubModel(j.text(j.get(m, "id")), j.text(j.get(m, "pipeline_tag")), j.number(j.get(m, "downloads")),
+                    j.number(j.get(m, "likes")), params, bytes, _gated(j, gated),
+                    j.text(j.at(j.get(config, "architectures"), 0)), quant[0], quant[1], dtypes, j.get(m, "gguf") >= 0)
 
 
 def hub_repo(repo: String, revision: String = "main") raises -> HubRepo:

@@ -60,6 +60,8 @@ Errors are `{"error": {"message", "type", "code"}}`:
 
 - 401 `invalid_api_key`: make a key with `omxc keys create`.
 - 404 `model_not_found`: the name isn't in `omxc models`.
+- 413 `request_too_large`: over 16 MB.
+- 429 `rate_limit_exceeded`: this key already has 32 calls running. Wait for one to finish.
 - 503 `model_unavailable`: the model could not start, or too many calls are waiting. Read `omxc log <name>`.
 
 ## Measure

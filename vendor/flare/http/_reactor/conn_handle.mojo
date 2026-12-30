@@ -46,7 +46,7 @@ and the fuzz corpus.
 """
 
 from std.collections import List, Optional
-from std.ffi import c_int, c_size_t, ErrNo, get_errno
+from std.ffi import c_int, c_size_t, ErrNo, external_call, get_errno
 from std.memory import unsafe_memcpy, stack_allocation, Pointer
 
 from flare.crypto.hmac import base64url_decode
@@ -1027,7 +1027,11 @@ struct ConnHandle(Movable):
             # forever re-announcing the upgrade (a busy spin), so both
             # cases serve the request as HTTP/1.1 and ignore Upgrade.
             var settings_payload = Optional[List[UInt8]]()
-            if self.h2c_upgrade_allowed and not self.tls:
+            if (
+                config.h2c_upgrade
+                and self.h2c_upgrade_allowed
+                and not self.tls
+            ):
                 try:
                     settings_payload = self._h2c_upgrade_decode_settings(
                         req.headers
@@ -1906,8 +1910,24 @@ struct ConnHandle(Movable):
         connection, as after a WebSocket offload. The function owns the
         fd from here: it answers and closes it, typically on a thread of
         its own, so this worker keeps serving every other connection."""
+        # Answers to earlier pipelined requests still set aside go first,
+        # or this one would be read as theirs. They are small (one batch);
+        # a client that won't take them loses the connection.
         var fd = Int(self._stream._socket.fd)
-        self._stream._socket.fd = c_int(-1)
+        var sent = 0
+        var tries = 0
+        while sent < len(self.batch_out):
+            try:
+                sent += self._stream.write(Span[UInt8, _](self.batch_out)[sent : len(self.batch_out)])
+            except:
+                tries += 1
+                if tries > 200:
+                    fd = -1
+                    break
+                _ = external_call["usleep", c_int](UInt32(1000))
+        self.batch_out.clear()
+        if fd >= 0:
+            self._stream._socket.fd = c_int(-1)
         var f = fn_addr
         var call = Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[]
         call(fd, arg)

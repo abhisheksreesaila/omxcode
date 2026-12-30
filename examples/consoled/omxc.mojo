@@ -54,7 +54,7 @@ Apps and keys (apps call <endpoint> with "Authorization: Bearer <key>")
   omxc keys rotate <app>              replace it (the old one stops working)
   omxc keys delete <app>              revoke it
 
-Port a model MAX can't run yet (beta; uses Claude Code)
+Port a model MAX can't run yet (Labs: an experiment; uses Claude Code)
   omxc port <owner/name> [--attempts <1-5>] [--wait]
   omxc ports;   omxc port-status <id>;   omxc port-cancel <id>
 
@@ -153,11 +153,18 @@ def wait_bench(first: Tuple[Int, String]) raises:
         var r = call("GET", "/admin/bench")
         if r[0] != 200:
             done(r)
-        var now = Json.parse(r[1])
-        if not now.flag(now.get(0, "running")):
-            print(r[1])
+        var over = True
+        var good = False
+        try:
+            var now = Json.parse(r[1])
+            over = not now.flag(now.get(0, "running"))
             var latest = now.get(0, "latest")
-            if now.number(now.get(latest, "id")) != id or now.text(now.get(latest, "status")) != "done":
+            good = now.number(now.get(latest, "id")) == id and now.text(now.get(latest, "status")) == "done"
+        except:
+            pass
+        if over:
+            print(r[1])
+            if not good:
                 exit(1)  # (it failed, or the daemon restarted under it)
             return
         sleep(2.0)
@@ -177,6 +184,9 @@ def main() raises:
         return
     var cmd = a[0]
     var n = len(a)
+    if n == 2 and (a[1] == "--help" or a[1] == "-h"):  # (a question about a command never runs it)
+        print(HELP)
+        return
 
     if cmd == "status":
         done(call("GET", "/admin/status"))
@@ -258,9 +268,13 @@ def main() raises:
     elif cmd == "bench-history":
         done(call("GET", "/admin/bench/history"))
     elif cmd == "share":
+        if n != 1 and not (n == 3 and a[1] == "--host" and not a[2].startswith("-")):  # (it opens a port: nothing is guessed)
+            usage("usage: omxc share [--host <name or IP>]")
         var host = flag_value(a, "--host")
         done(call("POST", "/admin/expose", ('{"host": ' + json_string(host) + "}") if host != "" else String("{}")))
     elif cmd == "unshare":
+        if n != 1:
+            usage("usage: omxc unshare")
         done(call("POST", "/admin/expose/stop", "{}"))
     elif cmd == "network":
         done(call("GET", "/admin/network"))
