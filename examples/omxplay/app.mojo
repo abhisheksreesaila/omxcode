@@ -56,6 +56,7 @@ from mojoui.voiceloop import (
     BARGED,
     READY,
     FAILED,
+    LOOP_LOADING,
     LOOP_HEARING,
     LOOP_THINKING,
     LOOP_SPEAKING,
@@ -81,6 +82,7 @@ comptime TOGGLE_PRESENCE = 15
 comptime TOGGLE_THEME = 16
 comptime PRESENCE_GESTURE = 17
 comptime CLEAR_ALERT = 18
+comptime TOGGLE_WAKE_ONLY = 19
 comptime GOT_HEALTH = 20
 comptime GOT_INTENT = 21
 comptime GOT_START = 22
@@ -184,9 +186,18 @@ def _extract_status(raw: String) -> String:
     return String("")
 
 
-def _is_actionable_mic_utterance(text: String) -> Bool:
-    """Filter casual ambient room chatter while resting in STATE_LISTEN.
-    Typed commands (SEND_SAY) and speech during STATE_WORK / STATE_AIRLOCK bypass this filter."""
+def _is_voxtype_recording(path: String) -> Bool:
+    if path != "" and exists(path):
+        try:
+            with open(path, "r") as f:
+                var s = String(f.read().strip())
+                return s != "" and s != "idle"
+        except:
+            pass
+    return False
+
+
+def _normalize_speech_words(text: String) -> String:
     var low = text.lower()
     var buf = List[UInt8](capacity=low.byte_length())
     var prev_space = True
@@ -202,7 +213,28 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
             prev_space = False
     if len(buf) > 0 and buf[len(buf) - 1] == UInt8(32):
         _ = buf.pop()
-    var s = String(unsafe_from_utf8=buf)
+    return String(unsafe_from_utf8=buf)
+
+
+def _is_noise_only_filler(text: String) -> Bool:
+    var s = _normalize_speech_words(text)
+    return (
+        s == ""
+        or s == "um"
+        or s == "uh"
+        or s == "mm"
+        or s == "hmm"
+        or s == "mhm"
+        or s == "ah"
+        or s == "oh"
+        or s == "eh"
+    )
+
+
+def _is_actionable_mic_utterance(text: String) -> Bool:
+    """Filter casual ambient room chatter while resting in STATE_LISTEN.
+    Typed commands (SEND_SAY) and speech during STATE_WORK / STATE_AIRLOCK bypass this filter."""
+    var s = _normalize_speech_words(text)
     if s == "":
         return False
 
@@ -493,6 +525,12 @@ struct Main(App):
     var voice_ready: Bool
     var voice_disabled: Bool
     var muted: Bool
+    var wake_only: Bool
+    var voxtype_active: Bool
+    var voxtype_cooldown: Int
+    var voxtype_state_path: String
+    var tick_count: Int
+    var told_first_ns: Int
     var typing: Bool
     var form_pop_open: Bool
     var connected: Bool
@@ -550,6 +588,12 @@ struct Main(App):
         self.pill_state = STATE_LISTEN
         self.voice_ready = False
         self.muted = voice_off
+        self.wake_only = environment("OMXPLAY_WAKE_ONLY") == "1"
+        self.voxtype_active = False
+        self.voxtype_cooldown = 0
+        self.voxtype_state_path = environment("XDG_RUNTIME_DIR", "/run/user/1000") + "/voxtype/state"
+        self.tick_count = 0
+        self.told_first_ns = 0
         self.typing = False
         self.form_pop_open = False
         self.connected = False
@@ -568,7 +612,7 @@ struct Main(App):
         self.form_url = environment("OMXPLAY_URL", "")
         self.founder_folder = environment("OMXPLAY_FOLDER", "")
         self.mode_label = "LISTENING · LOADING LOCAL VOICE…" if not voice_off else "LISTENING · TEXT MODE"
-        self.caption = 'Say "open omxplorer" or tap form icon…'
+        self.caption = 'Wake Only — say "Hey omx"…' if self.wake_only else "Live Talk — speak naturally…"
         self.heard = ""
         self.approval_hash = ""
         self.form_action = ""
@@ -764,7 +808,35 @@ struct Main(App):
         )
         self._send_post(GOT_INTENT, "/api/intent", body, 15_000)
 
+    def _live_subtitle(self) -> String:
+        if self.voxtype_active:
+            return "Paused while Voxtype dictates…"
+        if self.muted and not self.voice_disabled:
+            return "Mic muted — tap mic to talk"
+        if not self.voice_disabled:
+            var st = self.loop.state()
+            if st == LOOP_LOADING:
+                return "Loading local voice on GPU…"
+            if st == LOOP_HEARING:
+                return "Listening…"
+            if st == LOOP_THINKING and self.heard != "":
+                return "“" + self.heard + "”"
+        return self.caption
+
     def _tick_voice(mut self):
+        self.tick_count += 1
+        if self.tick_count % 4 == 0:
+            var rec = _is_voxtype_recording(self.voxtype_state_path)
+            if rec:
+                self.voxtype_active = True
+                self.voxtype_cooldown = 40  # ~1.2s tail guard after push-to-talk release
+            else:
+                self.voxtype_active = False
+                if self.voxtype_cooldown > 0:
+                    self.voxtype_cooldown -= 4
+                    if self.voxtype_cooldown < 0:
+                        self.voxtype_cooldown = 0
+
         # Reconnect SSE stream with bounded backoff (handles 10-min MAX_STREAM_MS cleanly)
         if not self.sse_connected and self.token != "":
             self.sse_retry_ticks += 1
@@ -773,7 +845,7 @@ struct Main(App):
                 self.sse_backoff_ticks = min(self.sse_backoff_ticks * 2, 330)
 
         if not self.voice_disabled:
-            self.loop.muted = self.muted
+            self.loop.muted = self.muted or self.voxtype_active
             for ref e in self.loop.tick():
                 if e.kind == READY:
                     self.voice_ready = True
@@ -783,7 +855,11 @@ struct Main(App):
                 elif e.kind == FAILED:
                     self.mode_label = "TEXT MODE (voice unavailable)"
                     self.caption = e.text
-                elif e.kind == BARGED or e.kind == STARTED:
+                elif e.kind == STARTED:
+                    if not self.loop.speaker.playing():
+                        self.presence.mode(ORB_LISTEN)
+                        self.presence.drive(1.0)
+                elif e.kind == BARGED:
                     # Instant barge-in jiggle + stop TTS + interrupt running work
                     self.loop.stop_speaking()
                     self.presence.mode(ORB_LISTEN)
@@ -792,12 +868,43 @@ struct Main(App):
                     if self.busy or self.pill_state == STATE_WORK:
                         self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
                 elif e.kind == HEARD:
-                    if self.pill_state == STATE_LISTEN and not self.busy and not _is_actionable_mic_utterance(e.text):
-                        print("OMXPLAY IGNORED (ambient): " + e.text, flush=True)
+                    if self.voxtype_active or self.voxtype_cooldown > 0 or _is_voxtype_recording(self.voxtype_state_path):
+                        self.voxtype_cooldown = 40
+                        print("OMXPLAY IGNORED (voxtype): " + e.text, flush=True)
                         self.loop.end_reply()
+                    elif self.pill_state == STATE_LISTEN and not self.busy:
+                        if _is_noise_only_filler(e.text):
+                            print("OMXPLAY IGNORED (filler): " + e.text, flush=True)
+                            self.loop.end_reply()
+                        else:
+                            var norm = _normalize_speech_words(e.text)
+                            if norm == "wake mode" or norm == "wake only" or norm == "go to sleep":
+                                self.wake_only = True
+                                self.caption = 'Wake Only — say "Hey omx"…'
+                                self._speak("Switched to wake word mode. Say hey omx whenever you need me.")
+                            elif (
+                                norm == "live mode"
+                                or norm == "live talk"
+                                or norm == "wake up"
+                                or norm == "hey omx wake up"
+                                or norm == "hey omx live talk"
+                            ):
+                                self.wake_only = False
+                                self.caption = "Live Talk — speak naturally…"
+                                self._speak("Live talk is on. Go ahead.")
+                            elif self.wake_only and not _is_actionable_mic_utterance(e.text):
+                                print("OMXPLAY IGNORED (ambient): " + e.text, flush=True)
+                                self.loop.end_reply()
+                            else:
+                                print("OMXPLAY HEARD: " + e.text, flush=True)
+                                self._handle_utterance(e.text)
                     else:
                         print("OMXPLAY HEARD: " + e.text, flush=True)
                         self._handle_utterance(e.text)
+
+            if self.loop.first_ns != self.told_first_ns and self.loop.first_ns > 0:
+                self.told_first_ns = self.loop.first_ns
+                print("OMXPLAY FIRST_AUDIO: ms=" + String(Int(self.loop.first_audio_ms() + 0.5)), flush=True)
 
             var st = self.loop.state()
             if st == LOOP_HEARING:
@@ -834,6 +941,9 @@ struct Main(App):
             self.form_pop_open = False
         elif event.message == CLEAR_ALERT:
             self._clear_alert()
+        elif event.message == TOGGLE_WAKE_ONLY:
+            self.wake_only = not self.wake_only
+            self.caption = 'Wake Only — say "Hey omx"…' if self.wake_only else "Live Talk — speak naturally…"
         elif event.message == TOGGLE_PRESENCE:
             if self.presence.has_mascot():
                 _ = self.presence.toggle()
@@ -1183,6 +1293,14 @@ struct Main(App):
         var top_items = List[View]()
         top_items.append(_status_badge(badge_text, badge_tone))
         top_items.append(Spacer())
+        top_items.append(
+            StagePill(
+                "mic" if not self.wake_only else "bell",
+                "Live Talk" if not self.wake_only else "Wake Only",
+                TOGGLE_WAKE_ONLY,
+                compact=False,
+            )
+        )
         if self.presence.has_mascot():
             var p_label = "Orb" if self.presence.kind == PRESENCE_MASCOT else "Spirit"
             top_items.append(StagePill("sparkles", p_label, TOGGLE_PRESENCE, compact=True))
@@ -1218,7 +1336,7 @@ struct Main(App):
             on_change=DRAFT_CHANGED,
             on_submit=SEND_SAY,
             on_mic=TOGGLE_MUTE,
-            subtitle=self.caption,
+            subtitle=self._live_subtitle(),
             field=self.typing,
             tools=tools^,
             mic="Unmute Mic" if self.muted else "Mute Mic",
