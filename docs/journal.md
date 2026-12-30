@@ -2246,3 +2246,10 @@ and SMTP stand-ins; the SMTP one checked with smtplib in off/starttls/implicit m
 - 11: fetched agent_to_renderer.json at the pinned commit to check the reviewer's claims before acting: version is required and const "1.0" in all six messages, createSurface has additionalProperties false (so theme, and any other key, is invalid). Refused accordingly; explicit-index deltas at the end applied, inside refused; Agent.clear resets the activity fields (D-10655).
 - 13: the checker's upstream comparison treated HTTP 404/500 as offline; now a mismatch (D-10657: stricter, not weaker).
 - `scripts/check 106 M0 M1 M2 M3 M4 M5` on the VM at 73cee283: all six PASS (M2: validate 1.258 ms with the fill-in budget; M3: 44 samples, upstream compared with the stricter check; M4: on GTK and web with no pause before the first run ends, so closing() landed the last save; M5: 184 s). M6 waits for the review.
+
+## Goal 108: omxconsole on MAX 26.8 (2026-12-30)
+- 26.8's Qwen3 and Gemma 3 designs moved to an add-on package, `max-contrib` (PyPI and conda). Without it `max list` still matches Qwen3 through its embedding design, so the judge looks at the name too.
+- Every flag consoled passes is accepted by 26.8. `max serve --help` and `max list --json` take 18 s on a quiet machine, 205 s beside other builds.
+- 26.8 sends about ten tokens a streamed piece: a benchmark that counts "all but one token" reads high by up to ten percent of a 128-token answer.
+- The fifth request waiting for a model used to get a 503, and one slow first word held its worker. Now each waits on a thread of its own: 40 waiting on 4 workers, a request meanwhile 1 ms (tests/test_serve LATE).
+- Two of three weight formats on the Hub's smaller builds (AWQ, GGUF on a GPU) can't run on MAX: said before the download, with what to look for instead.

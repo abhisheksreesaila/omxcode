@@ -24,6 +24,18 @@ def tick_events(addr: Int):
     pipe.release()
 
 
+def late_head(addr: Int):
+    """An upstream that thinks for 1.2 s before its first word, then says two."""
+    var pipe = Pipe.at(addr)
+    _ = libc.poll(0, 0, 1200)
+    pipe.set_head(200, "text/event-stream")
+    pipe.write("data: a\n\n")
+    _ = libc.poll(0, 0, 50)
+    pipe.write("data: b\n\n")
+    pipe.close()
+    pipe.release()
+
+
 struct Api(Service):
     var count: Int
     var port: Int
@@ -74,6 +86,12 @@ struct Api(Service):
             var pipe = Pipe(keep_bytes=4096)
             _ = proxy(Request.get(0, "http://127.0.0.1:" + String(self.port) + "/sse").timeout(5000), pipe)
             var r = Reply.stream(pipe, wait_head_ms=3000)
+            pipe.release()
+            return r^
+        if req.matches("GET", "/late"):
+            var pipe = Pipe()
+            var r = Reply.stream(pipe, wait_head_ms=10_000)
+            _ = spawn[late_head](pipe.share().addr)
             pipe.release()
             return r^
         if req.matches("GET", "/dead"):
@@ -182,6 +200,23 @@ def main() raises:
     var dead = call(Request.get(0, base + "/dead"))
     check(dead.status == 502 and dead.text().find("upstream") >= 0, "a dead upstream: " + String(dead.status) + " " + dead.text())
     print("PROXY: " + String(len(pv)) + " events relayed; dead upstream 502")
+    # 40 clients waiting for a slow first word on 4 workers: none refused, none waits for another, the server still answers
+    var thinking = List[InFlight]()
+    var l0 = now_ns()
+    for _ in range(40):
+        thinking.append(start[Backend](Request.get(0, base + "/late").timeout(10_000)))
+    _ = libc.poll(0, 0, 300)
+    var q0 = now_ns()
+    _ = call(Request.get(0, base + "/items/1"))
+    var meanwhile = (now_ns() - q0) // 1_000_000
+    for i in range(len(thinking)):
+        var a = wait(thinking[i])
+        check(a.status == 200 and a.text() == "data: a\n\ndata: b\n\n" and a.header("content-type") == "text/event-stream",
+              "a slow first word: " + String(a.status) + " " + a.error + " " + a.text())
+    var all_ms = (now_ns() - l0) // 1_000_000
+    check(all_ms < 2600, "40 waits of 1.25 s took " + String(all_ms) + " ms together: they queued")
+    check(meanwhile < 300, "a request while 40 wait took " + String(meanwhile) + " ms")
+    print("LATE: 40 waiting streams in " + String(all_ms) + " ms; a request meanwhile " + String(meanwhile) + " ms")
     up.stop()  # (a Served stops when dropped: kept to here, then the program can end)
     server.stop()
     print("serve: ok")

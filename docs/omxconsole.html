@@ -12,7 +12,7 @@
 </head>
 <body class="px-console">
 <a class="skip" href="#main">Skip to content</a>
-<header class="wrap mast"><a class="brand" href="https://omxlabs.tech/">omxlabs</a><nav><a href="#endpoint">Using it</a><a href="#port">The experiment</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></nav><a class="solid" href="#run">Get started</a></header>
+<header class="wrap mast"><a class="brand" href="https://omxlabs.tech/">omxlabs</a><nav><a href="#endpoint">Using it</a><a href="#agents">For agents</a><a href="#port">Labs</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a></nav><a class="solid" href="#run">Get started</a></header>
 <main id="main">
 <div class="wrap hero"><div>
 <p class="label">omxconsole, a local AI studio</p>
@@ -43,7 +43,7 @@ r = client.chat.completions.create(
 print(r.choices[0].message.content)</pre>
 <p>A model starts on its first request and stops after five idle minutes, so it isn’t holding your graphics memory when nobody is using it. Each app gets its own key, and you can cancel one without touching the others.</p></div></div></section>
 
-<section class="tint" id="port"><div class="wrap essay"><div><p class="label">The experiment</p><h2>What if a model <em>isn’t supported yet?</em></h2></div>
+<section class="tint" id="port"><div class="wrap essay"><div><p class="label">Labs: experiments, not finished features</p><h2>What if a model <em>isn’t supported yet?</em></h2></div>
 <div class="prose"><p>Then an AI agent, Claude Code, tries to write the missing support. It works in a sandbox, and three checks decide whether it succeeded: every weight has a place, the output matches Hugging Face’s, and the model can write text.</p>
 <p>In October I tried this on ten models. <strong>Seven passed.</strong> An eighth passed after I corrected how the check compared text. Two are still blocked.</p>
 <table class="plain words" id="study"><thead><tr><th>Model</th><th>What happened</th></tr></thead><tbody>
@@ -57,17 +57,19 @@ print(r.choices[0].message.content)</pre>
 <tr><td>StableLM 2 1.6B</td><td>Passed after I corrected the text check. <a href="https://github.com/modular/skills/issues/15">The report</a></td></tr>
 <tr><td>BLOOMZ 560M</td><td>Blocked: its output never matched in three attempts</td></tr>
 <tr><td>EXAONE 3.5 2.4B</td><td>Blocked: it needs to run code that comes with the model</td></tr></tbody></table>
-<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. These runs used an earlier, command-line version. With the version built into today’s app I’ve only ported GPT-2. In my last round, five runs finished: four matched the original model and one didn’t. Two more stopped when the program running them crashed, and two of the four started up as a server without help. This feature is a beta.</p></div></div></section>
+<p class="note">13 October 2026, on Linux only. Each model is counted once, however many times it was tried. These runs used an earlier, command-line version. With the version built into today’s app I’ve only ported GPT-2. In my last round, five runs finished: four matched the original model and one didn’t. Two more stopped when the program running them crashed, and two of the four started up as a server without help. Treat it as an experiment.</p>
+<p>A separate research project, <a href="https://github.com/abhisheksreesaila/omxpert">omxpert</a>, asks how large a model a desktop can run well. None of it is in the app yet.</p></div></div></section>
 
 <section id="more"><div class="wrap"><h2>And once <em>it’s running</em></h2>
 <ol class="three"><li id="notebook"><h3>Open it in a notebook</h3><p>Every model comes with a Jupyter notebook that explains how it’s built and calls it for you. Your edits are never overwritten.</p></li>
-<li id="agents"><h3>Let your agent run it</h3><p>A small command, <code>omxc</code>, does what the buttons do. A coding agent can find, download and run a model by itself while you watch.</p></li>
+<li id="agents"><h3>Let your agent run it</h3><p>A small command, <code>omxc</code>, does what the buttons do. Give your coding agent one link, <a href="omxconsole-llms.txt">omxconsole-llms.txt</a>, and it can find, download, run and measure a model while you watch.</p></li>
 <li id="bench"><h3>Measure it the same way</h3><p>One warm-up, then five timed runs through the address your apps use. You see how soon the first word arrives, and how fast the rest follow.</p></li></ol></div></section>
 
 <section class="tint" id="limits"><div class="wrap essay"><div><p class="label">The limits</p><h2>What it <em>doesn’t do yet.</em></h2></div>
-<div class="prose"><p>It’s an alpha. Running models is tested on Linux with one RTX 3090. On a Mac, I’ve only confirmed that the app opens and its service starts.</p>
+<div class="prose"><p>Running models is tested on Linux with RTX 3090 graphics cards. On a Mac, I’ve only confirmed that the app opens and its service starts.</p>
 <p>There’s no chat window. You talk to a model through its address, from another app.</p>
-<p>You can share your models with other computers on your network over HTTPS, but that’s a beta, and you install the web server, Caddy, yourself.</p></div></div></section>
+<p>You can share your models with other computers on your network over HTTPS. You install the web server, Caddy, yourself, and each of the other computers has to trust its certificate once. Sharing over the internet isn’t built in.</p>
+<p>MAX is the only engine. GGUF files, a common format for smaller downloads, don’t run on a graphics card with it, and the app says so before you download one.</p></div></div></section>
 
 <section id="run"><div class="wrap essay"><div><p class="label">Get it</p><h2>Try it <em>on your GPU.</em></h2></div>
 <div class="prose"><p>Install MAX first. On Linux, unpack the download and start it:</p>

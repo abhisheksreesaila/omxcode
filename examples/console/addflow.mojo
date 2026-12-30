@@ -223,7 +223,7 @@ def pick(mut a: Add, mut api: Api, var r: Pick):
     a.notice = NOTICE_NONE
     a.guided, a.refused, a.sandbox, a.note = False, "", False, ""
     a.pa.note = ""
-    if r.fit == "no":
+    if r.fit == "no" or r.fit == "format" or r.fit == "addon":
         a.noticed = r^
         a.notice = NOTICE_WARN
     elif r.fit == "port":
@@ -268,6 +268,13 @@ def finish_pull(mut a: Add, mut api: Api, job: Job, mut out: AddOut):
     if job.status == "unsupported":
         var r = a.run.source.copy()
         show_find(a)
+        var at = job.message.find(" won't run here. ")
+        if at >= 0:  # (pulls.mojo's words: MAX has the design, not these files. Porting wouldn't help)
+            r.fit = "format"
+            r.why = String(job.message[byte = at + 17 :])
+            a.noticed = r^
+            a.notice = NOTICE_WARN
+            return
         r.fit = "port"
         if r.arch == "":  # (a Hub result's architecture is known only once the pull read its config: the card names it)
             r.arch = arch_in(job.message)
@@ -371,7 +378,7 @@ def add_update(mut a: Add, mut api: Api, st: Store, m: Int, event: Event) -> Add
         var k = m - ADD_SUGGEST
         if k < len(a.noticed.suggestions):
             var s = a.noticed.suggestions[k].copy()
-            start_pull(a, api, Pick(s.id, s.repo, "max", s.arch, s.params, s.size_gb, s.est_gb, "ok", List[Sugg]()))
+            start_pull(a, api, Pick(s.id, s.repo, "max", s.arch, s.params, s.size_gb, s.est_gb, "ok", "", List[Sugg]()))
     elif m == ADD_PORT_IT:
         a.pa.note = ""  # (the last refusal's reason goes while this try is asked: a new one says its own)
         a.note = ""

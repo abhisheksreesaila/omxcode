@@ -2,7 +2,7 @@
 # runs on a thread of its own and calls this daemon's /v1 gateway with an in-memory key (app "_bench"), so a cold
 # model loads the way any request loads it. Per model: one warm-up, then `runs` timed chats of a ~512-token prompt
 # (unique per run, so no prefix cache answers) with 128 tokens out, streamed (mojoui.http_flare.stream_timed).
-# Kept per model: decode tok/s = p50 of (n - 1) / (last token - first token), time to first token p50 and p95,
+# Kept per model: decode tok/s = p50 of (n - first piece's) / (last piece - first piece), time to first token p50 and p95,
 # prefill tok/s = prompt tokens / ttft; n and the prompt's tokens from the usage block (counted pieces otherwise).
 
 from std.atomic import Atomic
@@ -72,6 +72,8 @@ def one_chat(port: Int, key: String, model: String, prompt: String) -> Sample:
     var first = -1
     var last = -1
     var pieces = 0
+    var chars = 0  # of the whole answer, and of what came with the first piece
+    var first_chars = 0
     var prompt_tokens = -1
     var completion_tokens = -1
     for k in range(len(s.chunks)):
@@ -85,10 +87,15 @@ def one_chat(port: Int, key: String, model: String, prompt: String) -> Sample:
                     prompt_tokens = j.number(j.get(u, "prompt_tokens"), -1)
                     completion_tokens = j.number(j.get(u, "completion_tokens"), -1)
                 var ch = j.at(j.get(0, "choices"), 0)
-                if ch >= 0 and j.text(j.get(j.get(ch, "delta"), "content")) != "":
+                var delta = j.get(ch, "delta")
+                var said = j.text(j.get(delta, "content")) + j.text(j.get(delta, "reasoning_content")) + j.text(j.get(delta, "reasoning"))
+                if ch >= 0 and said != "":  # (a reasoning model's thinking is generated text too)
                     pieces += 1
+                    chars += said.byte_length()
                     if first < 0:
                         first = s.at_ns[k]
+                    if s.at_ns[k] == first:
+                        first_chars += said.byte_length()
                     last = s.at_ns[k]
             except:
                 pass
@@ -99,7 +106,9 @@ def one_chat(port: Int, key: String, model: String, prompt: String) -> Sample:
     var pt = prompt_tokens if prompt_tokens > 0 else prompt.byte_length() // 4
     var ttft = Float64(first - s.sent_ns) / 1e6
     var decode_s = Float64(last - first) / 1e9
-    var decode = Float64(n - 1) / decode_s if decode_s > 0 and n > 1 else 0.0
+    # the tokens that came after the first piece: MAX 26.8 sends about ten a piece, so "all but one" would be too many
+    var at_first = max(1.0, Float64(n) * Float64(first_chars) / Float64(chars))
+    var decode = (Float64(n) - at_first) / decode_s if decode_s > 0 and Float64(n) > at_first else 0.0
     return Sample(True, "", ttft, Float64(last - s.sent_ns) / 1e6, pt, n, decode, Float64(pt) / (ttft / 1000) if ttft > 0 else 0.0, estimated)
 
 

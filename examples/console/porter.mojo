@@ -207,5 +207,5 @@ def porter_card(p: Porter, at: Int) -> View:
     else:
         body = porter_choice(p, at)
     body.append(Hint("Only a frontier model writes ports: your own local model is never offered. Linux only for now (the sandbox is bubblewrap)."))
-    return Card([CardHead("Porting assistant", sub="for models MAX can't run yet", lead=[IconSquare("hammer", hue=1)], tail=[Badge("beta", BADGE_WARN)]),
+    return Card([CardHead("Porting assistant", sub="for models MAX can't run yet", lead=[IconSquare("hammer", hue=1)], tail=[Badge("Labs", BADGE_WARN)]),
                   CardBody(body^), CardFoot("kept for omxconsole only · the key is never shown again", note=True)])

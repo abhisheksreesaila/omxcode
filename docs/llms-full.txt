@@ -226,12 +226,12 @@ The GPU path runs on NVIDIA under the checks, and on Apple's GPU on the owner's 
 
 ### omxconsole: which models it runs
 
-omxconsole, the second app, runs models on your own GPU through [MAX](https://www.modular.com/max), in the spirit of Ollama and LM Studio. The app and its daemon are Mojo (`examples/console`, `examples/consoled`). Python appears only as programs the daemon starts: `max serve`, Modular's skill scripts and Claude Code.
+omxconsole, the second app, runs models on your own GPU through [MAX](https://www.modular.com/max). The app and its daemon are Mojo (`examples/console`, `examples/consoled`). Python appears only as programs the daemon starts: `max serve`, Modular's skill scripts and Claude Code.
 
 | Kind of model | Status |
 |---|---|
 | **An LLM that MAX already supports** | ✅ Pull it, serve it, chat with it, benchmark it |
-| **An LLM that MAX can't run yet** ("Port it", beta) | ✅ Built. Claude Code writes a MAX architecture for it, starting from the closest one MAX has, then checks that its output matches Hugging Face. On the owner's machine, 8 of 14 models ported and served, all of them 1 to 3 billion parameters. On the Mojo daemon, gpt2 ported end to end on 2026-11-08: 16 minutes, the second attempt matched Hugging Face, then it served through the app's own API. |
+| **An LLM that MAX can't run yet** ("Port it", an experiment) | ✅ Built. Claude Code writes a MAX architecture for it, starting from the closest one MAX has, then checks that its output matches Hugging Face. On the owner's machine, 8 of 14 models ported and served, all of them 1 to 3 billion parameters. On the Mojo daemon, gpt2 ported end to end on 2026-11-08: 16 minutes, the second attempt matched Hugging Face, then it served through the app's own API. |
 | **A PyTorch model that isn't an LLM** (ResNet, SAM, YOLO, robot policies) | ❌ Not in the console. The framework can run some through PyTorch inside the app (`mojoui/visionmodel.mojo`: OWLv2, SAM 2), but nothing is converted to MAX yet ([the research](docs/research/visionmodel-spike.md)) |
 | **scikit-learn and other classic models** | ❌ Not started |
 
@@ -251,7 +251,9 @@ In omxplorer (not omxconsole) a model is a plugin: a folder with `plugin.json` (
 | **Segmenters from the Hub, LLMs** | ❌ Not in Add a model (LLMs: omxconsole) |
 
 
-### omxconsole: notebooks and tools for agents (new)
+### omxconsole: notebooks and tools for agents
+
+Give an agent one link: [omxconsole-llms.txt](docs/omxconsole-llms.txt).
 
 - **📓 Run in Jupyter.** Every model has a notebook: its architecture from `config.json`, its model card, and cells that call your endpoint. The Notebook tab's Run in Jupyter writes it to `~/.mxc/notebooks/<model>.ipynb` (never overwriting your edits) and starts JupyterLab on 127.0.0.1 with its own token. The kernels get `MXC_BASE_URL` and a key that lasts as long as the app, so the cells just run. Without `jupyter` on your PATH it runs one through `pixi exec`, installing nothing; `MXC_JUPYTER` picks your own. Jupyter stops when the app closes.
 - **🤖 `omxc`, tools for agents.** A small command shipped beside the app (`examples/consoled/omxc.mojo`). Each command is one call to omxconsole's admin API, and it prints the JSON reply as it is: a thin pass-through, not another CLI on top of MAX. A coding agent such as Claude Code can find, pull, serve and port models itself while you watch the same state in the app.
@@ -263,6 +265,8 @@ In omxplorer (not omxconsole) a model is a plugin: a folder with `plugin.json` (
 ./omxc serve qwen2.5-0.5b                     # answers once MAX serves it
 ./omxc chat qwen2.5-0.5b "Say hello in five words."
 ./omxc keys create my-app                     # a key for an app; shown once
+./omxc bench qwen2.5-0.5b --wait              # time to first token, tokens per second
+./omxc share                                  # HTTPS on your own network, through Caddy
 ./omxc notebook qwen2.5-0.5b                  # Jupyter's link to the model's notebook
 ```
 

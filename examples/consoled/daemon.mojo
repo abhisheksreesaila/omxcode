@@ -23,7 +23,7 @@ from views import requests_json, bench_json, bench_history_json, pulls_json, por
 from search import search_json
 from learn import notebook_json, ensure_ipynb
 from jupyter import Jupyter
-from pulls import Pulls, ref_problem
+from pulls import Pulls, ref_problem, ask_max
 from mojoui.hf import hub_ref
 from ports import Ports, MAX_ATTEMPTS, DEFAULT_ATTEMPTS
 from porter import (Porter, read_porter, write_porter, remove_porter, porter_env, porter_json, kind_problem,
@@ -37,7 +37,7 @@ from meter import meter
 
 
 comptime MAX_ADMIN_BODY = 4096  # (admin_port.py's cap: neither a port nor a porter setting is bigger than this)
-comptime MAX_WAITING = 4  # (/v1 calls and loads waiting for a model at once; the server has 8 workers)
+comptime MAX_WAITING = 256  # (/v1 calls and loads waiting for a model at once: a thread each, no server worker, D-10804)
 comptime LOAD_WAIT_MS = 600_000  # (a load answers 503 if its server isn't ready by then: the relay's own wait)
 
 
@@ -212,6 +212,7 @@ struct Daemon(Service):
         _ = self.store.db.run("UPDATE bench_runs SET status = 'interrupted', finished_at = ? WHERE status = 'running'", [String(wall_seconds())])
         _ = self.store.db.run("UPDATE pulls SET status = 'failed', message = 'The daemon stopped during this pull; pull again to resume.', finished_at = ? WHERE status = 'running'", [String(wall_seconds())])
         _ = self.store.db.run("UPDATE ports SET status = 'failed', message = 'The daemon stopped during this port; the workspace and log are kept.', finished_at = ? WHERE status = 'running'", [String(wall_seconds())])
+        ask_max(cfg.home, cfg.max_cmd, self.sup.child_env())
         self.cfg = cfg^
         self.started = wall_seconds()
         self.counters_since = self.started
@@ -719,7 +720,7 @@ struct Daemon(Service):
             self.store.log_request(now, app, name, route, 404, -1, -1, -1.0, 0.0, False)
             return error(404, "The model `" + name + "` is not registered. Add it in omxconsole first.", "model_not_found")
         var waiting = self.waiting()
-        if waiting >= MAX_WAITING:  # (each waits on a server worker for its model's first bytes; keep some for the rest)
+        if waiting >= MAX_WAITING:  # (past this many threads, say so rather than grow)
             self.store.log_request(now, app, name, route, 503, -1, -1, -1.0, 0.0, False)
             return error(503, String(waiting) + " requests are already waiting for a model to answer; try again shortly.", "model_unavailable", "server_error")
         var i = self.sup.ensure(m.value())
@@ -766,7 +767,7 @@ struct Daemon(Service):
         return out + "]}"
 
     def waiting(self) -> Int:
-        """Requests holding a server worker while a model starts: /v1 calls before their first bytes, and loads."""
+        """Requests still waiting for a model: /v1 calls before their first bytes, and loads."""
         var n = len(self.loading)
         for k in range(len(self.open)):
             if Pipe.at(self.open[k].pipe).status() == 0:

@@ -6,6 +6,8 @@ FAKE_MAX_GZIP gzips JSON replies when the caller accepts gzip.
 Benchmark knobs (streamed replies): FAKE_MAX_TOKENS_OUT (chunks to stream, capped by max_tokens; unset keeps
 the three words), FAKE_MAX_TTFT_DELAY (s before the first chunk), FAKE_MAX_MODEL_DELAYS ("a=0.004,b=0.01":
 per-model chunk delay), FAKE_MAX_USAGE (end with a usage block when the caller asks for it).
+FAKE_MAX_CHUNK_TOKENS (tokens in each streamed piece, default 1; MAX 26.8 sends about ten; the chunk delay is then per
+piece) and FAKE_MAX_REASONING (that many first pieces arrive as reasoning_content).
 FAKE_MAX_STRICT validates each body with MAX's own request models (extra='forbid'), so an unknown field is a 400
 like the real `max serve`; FAKE_MAX_BODY_LOG appends each body as a JSON line."""
 import json
@@ -93,9 +95,14 @@ class H(BaseHTTPRequestHandler):
         delay = float(delays.get(model, os.environ.get("FAKE_MAX_CHUNK_DELAY", "0")))
         out = os.environ.get("FAKE_MAX_TOKENS_OUT")
         words = ["tok"] * min(int(out), body.get("max_tokens") or int(out)) if out else ["hello", " from ", model]
+        tokens, per = len(words), int(os.environ.get("FAKE_MAX_CHUNK_TOKENS", "1"))
+        if per > 1:
+            words = [" ".join(words[k:k + per]) + " " for k in range(0, tokens, per)]
+        thinking = int(os.environ.get("FAKE_MAX_REASONING", "0"))
         time.sleep(float(os.environ.get("FAKE_MAX_TTFT_DELAY", "0")))
-        for word in words:
-            delta = ({"index": 0, "delta": {"content": word}, "finish_reason": None} if chat else
+        for k, word in enumerate(words):
+            field = "reasoning_content" if k < thinking else "content"
+            delta = ({"index": 0, "delta": {field: word}, "finish_reason": None} if chat else
                      {"index": 0, "text": word, "finish_reason": None})
             chunk = {"id": "cmpl-1", "object": "chat.completion.chunk" if chat else "text_completion",
                      "created": 1, "model": model, "choices": [delta]}
@@ -104,7 +111,7 @@ class H(BaseHTTPRequestHandler):
             time.sleep(delay)
         if os.environ.get("FAKE_MAX_USAGE") and (body.get("stream_options") or {}).get("include_usage"):
             usage = {"prompt_tokens": max(1, len(json.dumps(body.get("messages", ""))) // 4),
-                     "completion_tokens": len(words), "total_tokens": 0}
+                     "completion_tokens": tokens, "total_tokens": 0}
             self.wfile.write(f"data: {json.dumps({'id': 'cmpl-1', 'model': model, 'choices': [], 'usage': usage})}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()

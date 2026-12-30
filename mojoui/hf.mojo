@@ -33,6 +33,11 @@ struct HubModel(Copyable, Movable):
     var params: Int  # from its safetensors index (0: not known)
     var bytes: Int  # its weights' size from the same index, by dtype (0: not known)
     var gated: Bool
+    var arch: String  # its config's first architecture ("Qwen3ForCausalLM"; "" when the Hub has none)
+    var quant: String  # its config's quant_method ("awq", "gptq", "fp8", "modelopt"…; "" unquantized)
+    var quant_bits: Int  # that method's bits per weight, when it says (0: not said)
+    var dtypes: String  # its weights' dtypes, spaced ("BF16 F8_E4M3")
+    var gguf: Bool  # a llama.cpp file repo
 
 
 @fieldwise_init
@@ -103,12 +108,38 @@ def dtype_bytes(dtype: String) -> Int:
     return 2
 
 
+def quant_of(j: Json, config: Int) -> Tuple[String, Int]:
+    """(quant_method, bits) of a model's config: `bits` where it says so (GPTQ, AWQ), else the first config group's
+    num_bits (modelopt, compressed-tensors); ("", 0) for a model that isn't quantized."""
+    var q = j.get(config, "quantization_config")
+    if q < 0:
+        return ("", 0)
+    var bits = j.number(j.get(q, "bits"))
+    if bits == 0:
+        var groups = j.get(q, "config_groups")
+        if groups >= 0 and j.size(groups) > 0:
+            bits = j.number(j.get(j.get(j.at(groups, 0), "weights"), "num_bits"))
+    var method = j.text(j.get(q, "quant_method")).lower()
+    if bits == 0 and method == "mxfp4":
+        bits = 4
+    return (method^, bits)
+
+
+def weight_bytes(n: Int, dtype: String, quant_bits: Int) -> Int:
+    """Bytes of `n` weights the Hub counts under `dtype`. A 4-bit model packs its weights in I32 or U8 words and the Hub
+    counts the weights, not the words: half a byte each, not four."""
+    var d = dtype.upper()
+    if quant_bits == 4 and (d == "I32" or d == "U32" or d == "U8" or d == "I8"):
+        return n // 2
+    return n * dtype_bytes(dtype)
+
+
 def hub_search(query: String, limit: Int = 20, task: String = "text-generation") raises -> List[HubModel]:
     """Models whose name matches `query`, most downloaded first; `task` filters by pipeline tag ("": any)."""
     var path = "/api/models?search=" + uri_component(query) + "&limit=" + String(limit) + "&sort=downloads&direction=-1"
     if task != "":
         path += "&filter=" + uri_component(task)
-    for e in ["safetensors", "downloads", "likes", "pipeline_tag", "gated"]:
+    for e in ["safetensors", "downloads", "likes", "pipeline_tag", "gated", "config", "gguf"]:
         path += "&" + uri_component("expand[]") + "=" + e
     var j = _get(path)
     var out = List[HubModel]()
@@ -116,6 +147,9 @@ def hub_search(query: String, limit: Int = 20, task: String = "text-generation")
         var m = j.at(0, i)
         var params = 0
         var bytes = 0
+        var dtypes = String("")
+        var config = j.get(m, "config")
+        var quant = quant_of(j, config)
         var st = j.get(m, "safetensors")
         if st >= 0:
             params = j.number(j.get(st, "total"))
@@ -123,10 +157,12 @@ def hub_search(query: String, limit: Int = 20, task: String = "text-generation")
             if by >= 0:
                 for k in range(j.size(by)):
                     var n = j.at(by, k)
-                    bytes += j.number(n) * dtype_bytes(j.key(by, k))
+                    bytes += weight_bytes(j.number(n), j.key(by, k), quant[1])
+                    dtypes += (" " if dtypes != "" else "") + j.key(by, k)
         var gated = j.get(m, "gated")
         out.append(HubModel(j.text(j.get(m, "id")), j.text(j.get(m, "pipeline_tag")), j.number(j.get(m, "downloads")),
-                            j.number(j.get(m, "likes")), params, bytes, _gated(j, gated)))
+                            j.number(j.get(m, "likes")), params, bytes, _gated(j, gated),
+                            j.text(j.at(j.get(config, "architectures"), 0)), quant[0], quant[1], dtypes, j.get(m, "gguf") >= 0))
     return out^
 
 

@@ -178,9 +178,9 @@ def security_view(sp: SecurityPage, st: Store, phone: Bool) -> View:
         body.append(ButtonRow([SmallButton("Manage API keys", SEC_KEYS, "key-round"),
                                SmallButton("Click again to stop exposing" if sp.stop_armed else "Stop exposing", SEC_STOP, "unlock", DANGER, armed=sp.stop_armed, off=sp.stop_busy)]))
     else:
-        # beta (goal 64): HTTPS on your own network needs Caddy installed, and each machine trusts the
+        # (goal 64) HTTPS on your own network needs Caddy installed, and each machine trusts the
         # certificate once, so say that before the button rather than after it fails
-        body.append(QuietText("beta: this needs Caddy on this machine (omxconsole does not bundle it), and every "
+        body.append(QuietText("This needs Caddy on this machine (omxconsole does not bundle it), and every "
                               + "device you call from trusts the certificate once."))
         body.append(ButtonRow([SmallButton("Try again" if sp.phase == "fail" else "Make it secure", SEC_SECURE, "lock", FILL)]))
     var cards: List[View] = [Card([head^, CardBody(body^)])]

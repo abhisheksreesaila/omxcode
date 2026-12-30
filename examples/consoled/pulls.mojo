@@ -8,9 +8,9 @@
 
 from std.atomic import Atomic
 from std.memory.alloc import unsafe_alloc
-from std.os import makedirs
-from std.os.path import exists, isdir, getsize
-from mojoui.hf import hub_repo, hub_download, hub_ref, HubRepo, HubFile
+from std.os import makedirs, stat
+from std.os.path import exists, isdir, getsize, realpath
+from mojoui.hf import quant_of, hub_repo, hub_download, hub_ref, HubRepo, HubFile
 from mojoui.http_flare import Transfer
 from mojoui.serve import spawn
 from mojoui.json import Json, json_string
@@ -18,7 +18,8 @@ from mojoui.files import remove_tree
 from mojoui.process import output
 from mojoui.clock import wall_seconds, now_ns
 from store import Store
-from search import CURATED, CURATED_REPOS
+from search import CURATED, CURATED_REPOS, memory
+from compat import judge_files, encoding_of, FORMAT, ADD_ON
 from learn import read_text
 
 comptime _A = Atomic[Scalar[DType.int64]]
@@ -97,11 +98,22 @@ def wanted(repo: HubRepo, shards: List[String]) -> List[Int]:
     return out^
 
 
+def max_stamp(max_cmd: String) -> String:
+    """Which install `max` is: its real path and when it was written ("" when it isn't a file, as `pixi run max`)."""
+    try:
+        var path = realpath(String(max_cmd.split(" ")[0]))
+        return path + "|" + String(Int(stat(path).st_mtimespec.as_nanoseconds()))
+    except:
+        return ""
+
+
 def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = False) -> String:
     """MAX's architectures as JSON ({name: {example_repo_ids, supported_encodings}}): MXC_HOME/max_catalog.json (the
     Python daemon's cache, same file and shape), else, or when `fresh`, `max list --json` again. "" if MAX can't say."""
     var path = home + "/max_catalog.json"
-    if not fresh and exists(path):
+    var stamp = max_stamp(max_cmd)
+    var same = stamp == "" or read_text(home + "/max_catalog.stamp") == stamp  # (another MAX, another list: ask it)
+    if not fresh and same and exists(path):
         var cached = read_text(path)
         if cached != "":
             return cached
@@ -138,11 +150,41 @@ def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = Fals
                     _ = Json.parse(arches)
                     with open(path, "w") as f:
                         f.write(arches)
+                    with open(home + "/max_catalog.stamp", "w") as f:
+                        f.write(stamp)
                 except:
                     return ""
                 return arches^
         i += 1
     return ""
+
+
+struct _Ask(Movable):
+    var home: String
+    var max_cmd: String
+    var env: List[String]
+
+    def __init__(out self, home: String, max_cmd: String, var env: List[String]):
+        self.home = home
+        self.max_cmd = max_cmd
+        self.env = env^
+
+
+def _ask_work(addr: Int):
+    var p = Pointer[_Ask, MutUntrackedOrigin](unsafe_from_address=addr)
+    _ = catalog(p[].home, p[].max_cmd, p[].env)
+    p.unsafe_deinit_pointee()
+    p.unsafe_free()
+
+
+def ask_max(home: String, max_cmd: String, var env: List[String]):
+    """At start, on a thread of its own: what this MAX runs, when it isn't known yet or MAX was changed (`max list` takes
+    some 20 s), so the first search can already say."""
+    var p = unsafe_alloc[_Ask](1)
+    p.unsafe_write(_Ask(home, max_cmd, env^))
+    if not spawn[_ask_work](Int(p)):
+        p.unsafe_deinit_pointee()
+        p.unsafe_free()
 
 
 struct PullJob(Movable):
@@ -356,6 +398,13 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
         cat_text = catalog(job.home, job.max_cmd, job.env, fresh=True)  # (a newer MAX may run it: ask again once)
     if cat_text != "":
         var cat = Json.parse(cat_text)
+        var here = memory()[1].copy()
+        var quant = quant_of(cfg, 0)
+        # (the config names a quantized format; plain weights' dtype, which it needn't, is no reason to refuse)
+        var enc = encoding_of(quant[0], quant[1], "F8_E4M3" if quant[0] == "fp8" or quant[1] == 8 else "", False)
+        var v = judge_files(cat, arch, enc, here, repo.id.lower().find("embedding") >= 0)
+        if v.fit == FORMAT or v.fit == ADD_ON:
+            raise Error("unsupported: " + repo.id + " won't run here. " + v.why)
         if cat.get(0, arch) < 0:
             raise Error("unsupported: " + repo.id + " is a " + (arch if arch != "" else "model with no architecture") + ", which MAX doesn't run.")
         _set(store, job.id, "architecture", "checking MAX runs it…", "architecture", arch + " is supported by MAX")

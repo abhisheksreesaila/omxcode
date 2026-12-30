@@ -30,10 +30,11 @@ struct Gpu(Copyable, Movable):
     var util: Int
     var uuid: String
     var device: Int  # its number among the GPUs CUDA_VISIBLE_DEVICES leaves visible: what `--devices gpu:N` means
+    var cap: String  # its CUDA compute capability ("8.6"; "" when nvidia-smi doesn't say): which formats it runs
 
 
 def parse_smi(text: String) -> List[Gpu]:
-    """nvidia-smi's `index,uuid,name,memory.used,memory.total,utilization.gpu` lines (csv, no header, no units)."""
+    """nvidia-smi's `index,uuid,name,memory.used,memory.total,utilization.gpu[,compute_cap]` lines (csv, no header, no units)."""
     var out = List[Gpu]()
     for line in text.split("\n"):
         var f = String(line).split(",")
@@ -42,7 +43,7 @@ def parse_smi(text: String) -> List[Gpu]:
         try:
             var i = atol(String(f[0]).strip())
             out.append(Gpu(i, String(String(f[2]).strip()), atol(String(f[3]).strip()), atol(String(f[4]).strip()),
-                           atol(String(f[5]).strip()), String(String(f[1]).strip()), i))
+                           atol(String(f[5]).strip()), String(String(f[1]).strip()), i, String(String(f[6]).strip()) if len(f) > 6 else String("")))
         except:
             pass
     return out^
@@ -111,7 +112,7 @@ def device_of(list: List[Gpu], index: Int) -> Int:
 
 def gpus() -> List[Gpu]:
     """nvidia-smi's GPUs that CUDA_VISIBLE_DEVICES leaves visible (none when it isn't there, or none are visible)."""
-    var text = output(["nvidia-smi", "--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"], 3000)
+    var text = output(["nvidia-smi", "--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu,compute_cap", "--format=csv,noheader,nounits"], 3000)
     var cvd = getenv("CUDA_VISIBLE_DEVICES", UNSET)
     return visible_gpus(parse_smi(text), cvd, cvd != UNSET)
 
@@ -122,6 +123,24 @@ def gpus_json(list: List[Gpu]) -> String:
         ref g = list[i]
         s += (", " if i > 0 else "") + '{"index": ' + String(g.index) + ', "name": ' + json_string(g.name) + ', "used_mb": ' + String(g.used_mb) + ', "total_mb": ' + String(g.total_mb) + ', "util": ' + String(g.util) + "}"
     return s + "]"
+
+
+def _kernel() -> String:
+    """/proc/version ("" where there is none: a Mac)."""
+    try:
+        with open("/proc/version", "r") as f:
+            return f.read()
+    except:
+        return ""
+
+
+def capture_off(asked: String, ported: Bool, kernel: String) -> Bool:
+    """Whether to turn MAX's device graph capture off. It makes serving faster, and the Python daemon turned it off
+    everywhere for one reason: it failed under WSL. So: off under WSL and for a ported model (what every port was proved
+    with, D-6404), else MAX decides. MXC_GRAPH_CAPTURE says otherwise: 1 leaves it to MAX, 0 turns it off."""
+    if asked == "1":
+        return False
+    return asked == "0" or ported or kernel.lower().find("microsoft") >= 0
 
 
 def weights_bytes(path: String) -> Int:
@@ -265,7 +284,7 @@ struct Supervisor(Movable):
             if w != "":
                 cmd.append(w)
         cmd += ["serve", "--port", String(port), "--served-model-name", m.name]
-        if getenv("MXC_GRAPH_CAPTURE") != "1":
+        if capture_off(getenv("MXC_GRAPH_CAPTURE"), m.custom_arch_path != "", _kernel()):
             cmd.append("--no-device-graph-capture")
         if device >= 0:
             cmd += ["--devices", "gpu:" + String(device)]
