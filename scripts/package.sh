@@ -155,6 +155,8 @@ EOF
   echo "$out.tar.gz ($(du -h "$out.tar.gz" | cut -f1))"
 elif [[ "$WHAT" == "mac" ]]; then
   app="build/$APP/mac/$NAME.app"; [[ -d "$app" ]] || { echo "build it first: scripts/build.sh $APP mac"; exit 1; }
+  if [[ -f "examples/$APP/companions" ]]; then while read -r c _; do  # (a Mac app cross-built on Linux has none of them: it opens and nothing answers)
+    [[ -z "$c" || -x "$app/Contents/MacOS/$c" ]] || { echo "$app has no $c: build it on a Mac (scripts/mac-package $EX)"; exit 1; }; done < <(grep -v '^#' "examples/$APP/companions"); fi
   stage="dist/mac-$EX"; rm -rf "$stage"; mkdir -p "$stage"
   cp -R "$app" "$stage/$EX.app"
   res="$stage/$EX.app/Contents/Resources"; mkdir -p "$res"

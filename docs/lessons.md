@@ -192,3 +192,4 @@ One line per rule that prevents a mistake that happened.
 - Two GUI tests started in the same moment can take the same free display number (`scripts/headless.py` looks, then starts), and the first to end takes the other's window with it: run them one after the other (Z1, 2026-12-29).
 - A server behind a proxy that checks keys must refuse to change protocol: strip `Upgrade` in the proxy and turn h2c off in the server, and test it with the real proxy, not the config's text (goal 108: /admin was open through Caddy).
 - Never read a vendored library's underscored fields: Flare's `_keys` still compiled after the update and quietly lost five headers. Use its public accessors, and run the server's tests after every vendor update.
+- A Mac app cross-built on Linux has none of its companions: omxconsole opened there and nothing answered. `scripts/package.sh <app> mac` now refuses one; build it with `scripts/mac-package` (goal 108).

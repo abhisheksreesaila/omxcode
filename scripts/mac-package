@@ -15,21 +15,27 @@ key=${MAC_SSH_KEY:-$HOME/.ssh/edx_mac}
 remote=${MAC_SSH_DIR:-omxcode-g54}
 ssh_=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=10 "$host")
 mkdir -p build/mac-ssh dist
-if [ -f "examples/$app/gen_apple.mojo" ]; then  # (goal 101, D-8958: never package Apple files that don't match the app's actions; the Mac's build checks again)
-    bash scripts/gen_apple.sh "$app" --check || { echo "mac-package: examples/$app's Apple files are stale: run scripts/gen_apple.sh $app"; exit 1; }
+ex=$app; case "$app" in omxconsole) ex=console ;; esac  # (a product named apart from its example folder, as in package.sh)
+srcs=("examples/$ex"); if [ -f "examples/$ex/companions" ]; then  # (its companions' folders, and what builds them)
+  while read -r d; do srcs+=("$d"); done < <(grep -v '^#' "examples/$ex/companions" | awk 'NF {print $2}' | xargs -n1 dirname | sort -u)
+  srcs+=(scripts/mojo_flare.sh scripts/flare_ffi.sh)
+fi
+if [ -f "examples/$ex/gen_apple.mojo" ]; then  # (goal 101, D-8958: never package Apple files that don't match the app's actions; the Mac's build checks again)
+    bash scripts/gen_apple.sh "$ex" --check || { echo "mac-package: examples/$app's Apple files are stale: run scripts/gen_apple.sh $app"; exit 1; }
 fi
 src=build/mac-ssh/package-src.tar.gz
 tar -czf "$src" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/web_assets.py scripts/package.sh \
-    LICENSE mojoui themes hosts "examples/$app" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh scripts/gen_apple.sh
+    LICENSE mojoui themes hosts "${srcs[@]}" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh scripts/gen_apple.sh
 "${ssh_[@]}" "mkdir -p $remote/data"
 scp -q -i "$key" "$src" "$host:$remote/data/"
-"${ssh_[@]}" bash -s -- "$app" "$remote" <<'REMOTE'
+"${ssh_[@]}" bash -s -- "$app" "$remote" "$ex" <<'REMOTE'
 set -euo pipefail
 app=$1
+caffeinate -i -w $$ &  # (it sleeps after a minute without a hand on it)
 cd ~/"$2" && tar -xzf data/package-src.tar.gz
 export PATH=$HOME/.pixi/bin:$PATH
 pixi install > install.txt 2>&1 || { tail -20 install.txt; exit 1; }
-MAC_GPU=metal:1 bash scripts/build.sh "$app" mac > build.txt 2>&1 || { tail -30 build.txt; exit 1; }
+MAC_GPU=metal:1 bash scripts/build.sh "$3" mac > build.txt 2>&1 || { tail -30 build.txt; exit 1; }
 bash scripts/package.sh "$app" mac
 codesign --verify --deep "dist/mac-$app/$app.app" && echo "signature: ok (ad-hoc)"
 otool -L "dist/mac-$app/$app.app/Contents/MacOS/"* | grep -v "/usr/lib\|/System\|:$" | sed 's/ (compat.*//' | sort -u

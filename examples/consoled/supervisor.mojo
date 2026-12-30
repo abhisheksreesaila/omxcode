@@ -186,7 +186,7 @@ def memory_fraction(weights: Int, total_mb: Int) -> String:
 def prefill_limits(config: String, weights: Int, fraction: Float64, total_mb: Int) -> Tuple[Int, Int]:
     """(--max-batch-input-tokens, --max-length) for a model from its config.json; 0 leaves that one to MAX.
     On a GPU, MAX 26.8 reads a prompt in steps of up to 8192 tokens. For attention heads of 128 numbers that takes little
-    memory. For others (64 in Qwen2.5-0.5B) it builds the whole table, heads x step x context x 4 bytes: 14 GB there, more
+    memory. For smaller ones (64 in Qwen2.5-0.5B) it builds the whole table, heads x step x context x 4 bytes: 14 GB there, more
     than this model's share, and the start fails after minutes. So the step gets half the room the weights leave, and
     a context that wouldn't fit even with a step of 512 is shortened."""
     try:
@@ -201,8 +201,8 @@ def prefill_limits(config: String, weights: Int, fraction: Float64, total_mb: In
         var head = j.number(j.get(c, "head_dim"))
         if head <= 0:
             head = j.number(j.get(c, "hidden_size")) // heads
-        if head == 128:
-            return (0, 0)
+        if head <= 0 or head >= 128:
+            return (0, 0)  # (128 is measured; 256, as in Gemma 3 and Qwen3.5, is left to MAX: not measured here)
         var room = (fraction * Float64(total_mb) * 1024 * 1024 - Float64(weights) * 1.1 - Float64(MAX_MARGIN)) / 2
         if room <= 0:
             return (0, 0)  # (it won't fit anyway: MAX says so)

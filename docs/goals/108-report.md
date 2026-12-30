@@ -8,7 +8,7 @@ use by another project the night before). Nothing is pushed or published.
 
 | | Result |
 |---|---|
-| M1 MAX 26.8 starts | PASS: 26.8.0, all 8 flags accepted, 134 designs |
+| M1 MAX 26.8 starts | PASS: 26.8.0, all 10 flags accepted, 134 designs |
 | M2 MAX 26.8 on the GPU | PASS on an RTX 3090: Qwen2.5-0.5B ready in 18 s, Qwen3-0.6B in 14 s (both compiled once before), both answer. The first run failed and found a real fault, below |
 | M3 the benchmark is right | PASS: 195 to 196 of 200 tokens a second in all four cases |
 | M4 compatible means it runs here | PASS: 21 verdicts, each "no" with its reason |
@@ -29,7 +29,7 @@ proxy needs the same fix. With sharing off, the service answers this computer on
 - **Small models with attention heads of 64** (Qwen2.5-0.5B, and by its shape Llama 3.2 1B, not run) make MAX 26.8 ask for far more
   working memory: 14.3 GB, over the model's share. They now read a prompt in smaller steps (D-10822). Llama 3.2 1B also gets a shorter context.
 - **Our own suggested models said "can't tell".** Their design wasn't in our list, and the Hub's answer was dropped. Fixed.
-- Reviewed by a fresh Claude (Gemini was signed out): needs work on tests, which are now stronger. The last version still needs Neon.
+- Reviewed by a fresh Claude (Gemini was signed out): needs work on tests, which are now stronger. Neon then found that bigger heads (256) were slowed too, and one suggestion still unknown: both fixed.
 
 ## What changed
 - **Finding models:** search and pull use one judge: design, file format, graphics card, memory. It says "untested" when it
