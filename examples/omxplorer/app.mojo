@@ -3760,7 +3760,7 @@ struct Main(App):
         var heads = List[Float64]()
         for k in range(len(self.media.cards)):
             ref c = self.media.cards[k]
-            if c.kind == OBJ_VIDEO and c.player and v.find(sql_name(c.title())).or_else(-1) >= 0:
+            if c.kind == OBJ_VIDEO and c.player and v.find(sql_name(c.title())) >= 0:
                 heads.append(c.player.value().state.t())
         var fns = materialize[VIDEO_FUNCTIONS]()
         for f in frame_models():
@@ -3828,7 +3828,7 @@ struct Main(App):
         var sec = self.script.applied_section()  # (what the script applied a function to: its clip)
         if sec:
             var v = self.script_videos()
-            var at = v.find(sec.value()[0]).or_else(-1)
+            var at = v.find(sec.value()[0])
             if at >= 0:
                 video = v.paths[at]
                 from_s = sec.value()[1]
@@ -7014,7 +7014,8 @@ struct Main(App):
                 var k = event.number
                 var rects = self.card_rects()
                 if 0 <= k < len(rects):
-                    rects[k] = self.fb.on_drag(k, m == MOVE, event.y, event.dx, event.dy, rects)
+                    var rects_k_new = self.fb.on_drag(k, m == MOVE, event.y, event.dx, event.dy, rects)
+                    rects[k] = rects_k_new^
                     if k == 0:
                         self.table_touched = True
                     if event.text != "live":

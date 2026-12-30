@@ -1,0 +1,192 @@
+"""SQL answers through the whole app, compared with SQLite's: a CSV opened, a question typed and run, its answer exported.
+The questions once came back wrong without an error (totals of an INT and a DOUBLE in one COALESCE or CASE; SELECT * with a
+filter and a correlated EXISTS); tests/test_sql_answers.mojo asks the engine the same.
+    pixi run python tests/test_sql_answers_app.py linux [omxplorer binary]     the desktop app, private display, CPU only
+    pixi run python tests/test_sql_answers_app.py web [web build folder]       the web host in headless Chromium
+"""
+import csv
+import os
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+
+QUESTIONS = {
+    "COALESCE": "SELECT k, COALESCE(SUM(n), AVG(x)) AS v FROM small GROUP BY k ORDER BY k",
+    "CASE": "SELECT k, CASE WHEN COUNT(*) > 300 THEN AVG(x) ELSE SUM(n) END AS v FROM small GROUP BY k ORDER BY k",
+    "HAVING": "SELECT k, COUNT(*) AS v FROM small GROUP BY k HAVING COALESCE(SUM(n), AVG(x)) > 1000 ORDER BY k",
+    "EXISTS": "SELECT * FROM small o WHERE m > 900 AND EXISTS (SELECT 1 FROM small i WHERE i.k = o.k AND i.m = 0) ORDER BY m",
+    "plain": "SELECT k, SUM(n) AS s, AVG(x) AS a, COUNT(*) AS c FROM small GROUP BY k ORDER BY k",
+}
+
+
+def table():
+    """k: four groups, d with no int at all (its SUM is NULL); n an INT, x a DOUBLE; m numbers the rows."""
+    return [("abcd"[min(i % 5, 3)], None if i % 5 >= 3 else i * 37 % 500, i * 13 % 800 + 0.12345678, i) for i in range(1000)]
+
+
+def expected():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE small (k TEXT, n INTEGER, x REAL, m INTEGER)")
+    db.executemany("INSERT INTO small VALUES (?, ?, ?, ?)", table())
+    out = {}
+    for name, sql in QUESTIONS.items():
+        cur = db.execute(sql)
+        out[name] = ([c[0] for c in cur.description], [list(r) for r in cur])
+    return out
+
+
+def same(got, want):
+    if want is None:
+        return got == ""
+    if isinstance(want, str):
+        return got == want
+    try:
+        return abs(float(got) - want) <= 1e-6 * max(1.0, abs(want))
+    except ValueError:
+        return False
+
+
+def judge(name, text, want):
+    """None when the exported CSV holds SQLite's answer, else what's different."""
+    head, *rows = list(csv.reader(text.splitlines()))
+    if head != want[0]:
+        return f"{name}: columns {head}, not {want[0]}"
+    if len(rows) != len(want[1]):
+        return f"{name}: {len(rows)} rows, not {len(want[1])}"
+    for g, w in zip(rows, want[1]):
+        if len(g) != len(w) or not all(same(a, b) for a, b in zip(g, w)):
+            return f"{name}: {g}, not {w}"
+    return None
+
+
+def exported(docs, had, t0):
+    """The CSV an export wrote (whole: its size stays the same twice)."""
+    size = -1
+    while time.time() - t0 < 20:
+        new = [p for p in docs.rglob("*.csv") if p not in had]
+        if new:
+            n = new[0].stat().st_size
+            if n == size and n > 0:
+                text = new[0].read_text()
+                new[0].unlink()
+                return text
+            size = n
+        time.sleep(0.15)
+    raise AssertionError("no export came")
+
+
+def ask_all(docs, ask, save):
+    """ask(sql) runs it in the open query; save() exports its answer."""
+    want, bad = expected(), []
+    for name, sql in QUESTIONS.items():
+        ask(sql)
+        had = set(docs.rglob("*.csv"))
+        save()
+        wrong = judge(name, exported(docs, had, time.time()), want[name])
+        print(f"{name}: " + ("ok" if wrong is None else "WRONG " + wrong), flush=True)
+        if wrong:
+            bad.append(wrong)
+    return bad
+
+
+def linux(binary, tmp, docs):
+    from test_omx_card_pivot import start
+    run = tmp / "run.sh"
+    run.write_text(f'#!/bin/sh\nexec "{Path(binary).resolve()}" "{tmp}/small.csv"\n')
+    run.chmod(0o755)
+    app = start(run, tmp / "linux", {"OMX_CONFIG": f"{tmp}/config", "XDG_DATA_HOME": f"{tmp}/data", "OMX_DOCUMENTS": str(docs)})
+    try:
+        app.until("create-table")
+        app.call("create-table", pause=1.0)
+
+        app.call("insert-sql-query", pause=0.5)
+        app.until("sql")
+
+        def ask(sql):
+            app.call("sql", text=sql)
+            app.call("run-query", pause=0.6)
+            app.until("export-query-1")
+
+        return ask_all(docs, ask, lambda: app.call("export-query-1"))
+    finally:
+        app.close()
+
+
+def web(folder, tmp, docs):
+    import headless
+    from playwright.sync_api import sync_playwright
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = dict(os.environ, OMX_OPEN=f"{tmp}/small.csv", OMX_CONFIG=f"{tmp}/config", XDG_DATA_HOME=f"{tmp}/data", OMX_DOCUMENTS=str(docs))
+    log = tmp / "web.log"
+    srv = subprocess.Popen([sys.executable, "mojoui/hosts/web.py", folder, str(port)], cwd=ROOT, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT,
+                           preexec_fn=headless.with_parent)
+    try:
+        for _ in range(200):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5)
+                break
+            except OSError:
+                time.sleep(0.1)
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            page = b.new_page(viewport={"width": 1920, "height": 1080})
+            try:
+                page.goto(f"http://127.0.0.1:{port}/")
+                page.get_by_role("button", name="Create table").click(timeout=30_000)
+                page.wait_for_timeout(1000)
+
+                page.get_by_text("Queries", exact=True).filter(visible=True).first.click(timeout=10_000)
+                page.locator("[data-tag=run-query]").first.wait_for(timeout=10_000)
+                page.wait_for_timeout(800)
+
+                def ask(sql):
+                    page.locator("textarea[data-tag=sql], [data-tag=sql] textarea").first.fill(sql)
+                    page.locator("[data-tag=run-query]").first.click()
+                    page.wait_for_timeout(1000)
+                    page.locator("[data-tag=export-query-1]").first.wait_for(timeout=20_000)
+
+                return ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click())
+            except BaseException:
+                page.screenshot(path=str(ROOT / "build/sql-answers-web-failed.png"))
+                raise
+            finally:
+                b.close()
+    except BaseException:
+        print(log.read_text()[-2500:])
+        raise
+    finally:
+        srv.send_signal(signal.SIGTERM)
+        srv.wait(timeout=15)
+
+
+def main():
+    host = sys.argv[1]
+    what = sys.argv[2] if len(sys.argv) > 2 else f"build/omxplorer/{host}" + ("/omxplorer" if host == "linux" else "")
+    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="sql-answers-") as d:
+        tmp = Path(d)
+        docs = tmp / "docs"
+        docs.mkdir()
+        with open(tmp / "small.csv", "w", newline="") as f:
+            w = csv.writer(f, lineterminator="\n")
+            w.writerow(["k", "n", "x", "m"])
+            w.writerows([["" if c is None else c for c in r] for r in table()])
+        bad = {"linux": linux, "web": web}[host](what, tmp, docs)
+    if bad:
+        raise SystemExit(f"sql answers ({host}): {len(bad)} of {len(QUESTIONS)} wrong")
+    print(f"sql answers ({host}): ok")
+
+
+if __name__ == "__main__":
+    main()
