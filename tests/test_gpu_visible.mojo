@@ -5,6 +5,7 @@
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
 from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef, capture_off, prefill_limits
 from sandbox import scrub
+from std.os import makedirs
 
 comptime SMI = """0, GPU-950714f3-1dcb-82c4-6f0b-241024860932, NVIDIA GeForce RTX 3090, 60, 24576, 0
 1, GPU-2b0cad02-4be1-3933-8210-861d920e6f28, NVIDIA GeForce RTX 3090, 2913, 24576, 6
@@ -24,11 +25,15 @@ def indices(list: List[Gpu]) -> String:
     return s
 
 
-def devices_arg(cmd: List[String]) -> String:
+def value_of(cmd: List[String], flag: String) -> String:
     for i in range(len(cmd) - 1):
-        if cmd[i] == "--devices":
+        if cmd[i] == flag:
             return cmd[i + 1]
     return "none"
+
+
+def devices_arg(cmd: List[String]) -> String:
+    return value_of(cmd, "--devices")
 
 
 def main() raises:
@@ -49,9 +54,9 @@ def main() raises:
     var a = prefill_limits(q05, 988097824, 0.35, 24576)
     check(a[0] == 1024 and a[1] == 0, "Qwen2.5-0.5B: " + String(a[0]) + ", " + String(a[1]))
     var l1 = prefill_limits('{"num_attention_heads": 32, "hidden_size": 2048, "head_dim": 64, "max_position_embeddings": 131072}', 2471645608, 0.35, 24576)
-    check(l1[0] == 512 and l1[1] >= 32768 and l1[1] < 131072 and l1[1] % 1024 == 0, "Llama 3.2 1B, whose context can't fit: " + String(l1[0]) + ", " + String(l1[1]))
+    check(l1[0] == 512 and l1[1] == 38912, "Llama 3.2 1B, whose context can't fit: " + String(l1[0]) + ", " + String(l1[1]))
     var nested = prefill_limits('{"text_config": ' + q05 + "}", 988097824, 0.35, 24576)
-    check(nested[0] == 1024, "the text part of a model that also sees")
+    check(nested[0] == 1024 and nested[1] == 0, "the text part of a model that also sees")
     var q3 = prefill_limits('{"num_attention_heads": 16, "hidden_size": 1024, "head_dim": 128, "max_position_embeddings": 40960}', 1503300328, 0.35, 24576)
     check(q3[0] == 0 and q3[1] == 0, "heads of 128 keep MAX's own step")
     var tiny = prefill_limits('{"num_attention_heads": 9, "hidden_size": 576, "max_position_embeddings": 2048}', 269060552, 0.35, 24576)
@@ -87,6 +92,15 @@ def main() raises:
     var u = sup.pick_gpu(unset)
     check(u == 2 and device_of(unset, u) == 2, "unset picks the roomiest physical GPU as itself: " + String(u))
     check(devices_arg(sup.command(m, 9000, device_of(unset, u), 24576)) == "gpu:2", "--devices unset")
+    # the limits reach max serve's command line, on a GPU only
+    makedirs("/tmp/g108-small-heads", exist_ok=True)
+    with open("/tmp/g108-small-heads/config.json", "w") as f:
+        f.write('{"num_attention_heads": 32, "hidden_size": 2048, "max_position_embeddings": 131072}')
+    var small = ModelRef("small", "acme/small", "", "/tmp/g108-small-heads", "", 0)
+    var on_gpu = sup.command(small, 9000, 0, 24576)
+    check(value_of(on_gpu, "--max-batch-input-tokens") == "512" and Int(value_of(on_gpu, "--max-length")) >= 38912, "the limits on a GPU")
+    var on_cpu = sup.command(small, 9000, -1, 0)
+    check(value_of(on_cpu, "--max-batch-input-tokens") == "none" and value_of(on_cpu, "--max-length") == "none", "no limits on the processor")
     var none = visible_gpus(all, "-1", True)
     check(sup.pick_gpu(none) == -1 and device_of(none, -1) == -1, "no visible GPU picks none")
     check(devices_arg(sup.command(m, 9000, device_of(none, -1), 0)) == "none", "no visible GPU: no --devices (the CPU path)")

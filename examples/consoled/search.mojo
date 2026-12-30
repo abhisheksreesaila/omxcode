@@ -13,6 +13,7 @@ from compat import Machine, Verdict, judge, encoding_of, needs_gb, cap_of, forma
 
 comptime CURATED = ["qwen2.5-0.5b", "qwen2.5-1.5b", "qwen2.5-3b", "smollm2-1.7b", "llama3.2-1b", "all-minilm-l6"]
 comptime CURATED_REPOS = ["Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-3B-Instruct", "HuggingFaceTB/SmolLM2-1.7B-Instruct", "meta-llama/Llama-3.2-1B-Instruct", "sentence-transformers/all-MiniLM-L6-v2"]
+comptime CURATED_ARCHS = ["Qwen2ForCausalLM", "Qwen2ForCausalLM", "Qwen2ForCausalLM", "LlamaForCausalLM", "LlamaForCausalLM", "BertModel"]  # (their config.json's: MAX's examples needn't name them)
 
 
 @fieldwise_init
@@ -168,7 +169,7 @@ def search_json(q: String, home: String) raises -> String:
         warnings.append("omxconsole is still asking MAX which models it runs, or MAX isn't installed. Search again in a minute.")
     for i in range(len(materialize[CURATED]())):
         var repo = String(materialize[CURATED_REPOS]()[i])
-        pool.append(Entry(String(materialize[CURATED]()[i]), repo, arch_of.get(repo.lower(), ""), params_from_name(repo), True, -1, "float32" if String(materialize[CURATED]()[i]) == "all-minilm-l6" else "bfloat16", False))  # (each one's weights, as its page says)
+        pool.append(Entry(String(materialize[CURATED]()[i]), repo, arch_of.get(repo.lower(), String(materialize[CURATED_ARCHS]()[i])), params_from_name(repo), True, -1, "float32" if String(materialize[CURATED]()[i]) == "all-minilm-l6" else "bfloat16", False))  # (each one's weights, as its page says)
         seen.append(repo.lower())
     if catalog_text != "":
         var order = cat_names.copy()
@@ -225,6 +226,8 @@ def search_json(q: String, home: String) raises -> String:
                         if pool[i].repo.lower() == h.id.lower():
                             var said = encoding_of(h.quant, h.quant_bits, h.dtypes, h.gguf)
                             pool[i].encoding = said if said != "" else pool[i].encoding
+                            if pool[i].arch == "":
+                                pool[i].arch = h.arch
                             pool[i].params = h.params if h.params > 0 else pool[i].params
                             pool[i].bytes = h.bytes if h.bytes > 0 else pool[i].bytes
                     continue

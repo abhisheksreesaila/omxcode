@@ -112,6 +112,10 @@ def m2():
             out.append((ok, msg))
             if ok:
                 omxc(d, "stop", msg.split(":")[0])
+        for ref in ("Qwen/Qwen2.5-1.5B-Instruct", "HuggingFaceTB/SmolLM2-1.7B-Instruct"):  # (suggested by us; MAX's examples don't name them)
+            _, got = omxc(d, "search", ref)
+            fit = next((r["fit"] for r in got["results"] if r["repo_id"] == ref), "not found") if isinstance(got, dict) else str(got)[:100]
+            out.append((fit in ("ok", "tight"), f"{ref}: {fit}"))
     return all(o for o, _ in out), "; ".join(m for _, m in out)
 
 

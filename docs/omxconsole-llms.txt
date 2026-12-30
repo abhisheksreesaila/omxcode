@@ -42,6 +42,8 @@ Reading a search result:
 
 Pick a model with `"fit": "ok"`. For chat, pick one whose name says `Instruct` or `Chat`: a base model only continues text, and the search doesn't tell them apart. A pull that can't work is refused before anything large is downloaded, and says why.
 
+On a GPU, a few small models with a very long context (Llama 3.2 1B, for one) are served with a shorter one so they fit: `omxc log <name>` shows it as `max_seq_len`.
+
 The first load compiles the model and can take minutes; later loads are faster. A model unloads after five idle minutes, and the next call loads it again, so give your HTTP client a timeout of ten minutes.
 
 ## The address

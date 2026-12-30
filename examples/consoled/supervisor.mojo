@@ -212,8 +212,8 @@ def prefill_limits(config: String, weights: Int, fraction: Float64, total_mb: In
         var step = MAX_STEP
         while step > MIN_STEP and row * Float64(context) * Float64(step) > room:
             step //= 2
-        var length = Int(room / (row * Float64(step))) // 1024 * 1024
-        return (step, 0 if length >= context else max(length, 1024))
+        var length = Int(room / (row * Float64(step)))
+        return (step, 0 if length >= context else min(context, max(length // 1024 * 1024, 1024)))
     except:
         return (0, 0)
 

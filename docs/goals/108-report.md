@@ -3,13 +3,13 @@
 **Aim:** the wrapper around MAX does its main jobs well (find a model that runs, serve it, share it on the network,
 measure it), on current MAX, for people and for agents. Porting is an experiment and says so.
 
-**How far:** ready to ship, except one check. MAX 26.8 hasn't been run on a graphics card yet: both were in use by another
-project all night (M2, asked again every few minutes until 04:33). Nothing is pushed or published.
+**How far:** ready to ship; every check passes. MAX 26.8 ran on a graphics card on 30 December in the afternoon (both were in
+use by another project the night before). Nothing is pushed or published.
 
 | | Result |
 |---|---|
 | M1 MAX 26.8 starts | PASS: 26.8.0, all 8 flags accepted, 134 designs |
-| M2 MAX 26.8 on the GPU | **NOT RUN**: `scripts/gpu-free` said no. On the processor alone, SmolLM2-135M was pulled, loaded in 93 s and answered |
+| M2 MAX 26.8 on the GPU | PASS on an RTX 3090: Qwen2.5-0.5B ready in 18 s, Qwen3-0.6B in 14 s (both compiled once before), both answer. The first run failed and found a real fault, below |
 | M3 the benchmark is right | PASS: 195 to 196 of 200 tokens a second in all four cases |
 | M4 compatible means it runs here | PASS: 21 verdicts, each "no" with its reason |
 | M5 an agent, from one link | PASS: 26 commands, 19 steps; Gemini found, pulled and called a model from the page alone. The page was filled in after that run |
@@ -24,6 +24,12 @@ the connection to another protocol (`Upgrade: h2c`), get past Caddy, and use the
 delete models. I ran the attack against a throwaway copy and it worked. It is closed twice, once in Caddy's settings and
 once in the server, and each lock was proven alone (`tests/h2c_tunnel.py`). Any other app that puts `mojoui.serve` behind a
 proxy needs the same fix. With sharing off, the service answers this computer only.
+
+## What the graphics card found
+- **Small models with attention heads of 64** (Qwen2.5-0.5B, and by its shape Llama 3.2 1B, not run) make MAX 26.8 ask for far more
+  working memory: 14.3 GB, over the model's share. They now read a prompt in smaller steps (D-10822). Llama 3.2 1B also gets a shorter context.
+- **Our own suggested models said "can't tell".** Their design wasn't in our list, and the Hub's answer was dropped. Fixed.
+- Reviewed by a fresh Claude (Gemini was signed out): needs work on tests, which are now stronger. The last version still needs Neon.
 
 ## What changed
 - **Finding models:** search and pull use one judge: design, file format, graphics card, memory. It says "untested" when it
@@ -56,4 +62,4 @@ Face sends on to another server fail. Fixed on `omxconsole-mojo-1-3`; that branc
 ## See it
 `scripts/check 108` in this worktree. The page is `docs/omxconsole.html`; the agents' page is `docs/omxconsole-llms.txt`.
 
-**Next:** `pixi run python docs/goals/108-check.py M2` when the graphics cards are free, then the new download.
+**Next:** the owner tries it, Neon reviews the last fixes, then the new download.
