@@ -41,6 +41,7 @@ def main() raises:
     var src = raw.unsafe_ptr().unsafe_bitcast[Float32]()
     for i in range(len(x)):
         x[i] = src[i]
+    _ = raw
     var times = List[Float64]()
     var out = List[Float32]()
     for _ in range(3):

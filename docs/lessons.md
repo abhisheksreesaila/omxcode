@@ -190,3 +190,5 @@ One line per rule that prevents a mistake that happened.
 - "95,658 rows" in the title isn't rows on the screen: before a picture proves a table, wait for its first paint and count its light pixels (Z1, 2026-12-28).
 - "Decided first" is tested with something there to find: the slashless link had a test, but no file of that name lay in Documents, so the lookup before the check wasn't seen (Neon on Z1, 2026-12-29).
 - Two GUI tests started in the same moment can take the same free display number (`scripts/headless.py` looks, then starts), and the first to end takes the other's window with it: run them one after the other (Z1, 2026-12-29).
+- A compiler move that builds isn't a move that runs: Mojo 1.3 stops a program at `Pointer(unsafe_from_address=0)`, which every build accepted (the desktop app fell over at its first accepted connection). After a move, grep what became a run-time check and start each app once (E1, 2026-12-30).
+- A lint that matches a method's name goes blind when the compiler renames it: run it on a known bad line after a compiler move (`ptr_lifetime.py` and `.ptr()`, E1, 2026-12-30).

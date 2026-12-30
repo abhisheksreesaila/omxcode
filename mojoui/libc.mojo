@@ -64,12 +64,27 @@ def listen(fd: Int, backlog: Int) -> Int:
 
 
 def accept(fd: Int, addr: Int, addrlen: Int) -> Int:
-    """macOS's (Linux: accept4); Flare's form (flare/net/_libc.mojo)."""
+    """macOS's (Linux: accept4); Flare's form (flare/net/_libc.mojo). addr and addrlen 0: the peer isn't asked for."""
+    if addr == 0:
+        var peer = List[UInt8](length=128, fill=0)
+        var n = List[UInt32](length=1, fill=128)
+        var c = accept(fd, Int(peer.unsafe_ptr()), Int(n.unsafe_ptr()))
+        _ = len(peer)
+        _ = len(n)
+        return c
     return Int(external_call["accept", c_int](c_int(fd), _p(addr), Pointer[c_uint, MutUntrackedOrigin](unsafe_from_address=addrlen)))
 
 
 def accept4(fd: Int, addr: Int, addrlen: Int, flags: Int) -> Int:
-    """Linux only (Flare declares it there; Apple has no accept4)."""
+    """Linux only (Flare declares it there; Apple has no accept4). addr and addrlen 0: the peer isn't asked for (it goes to
+    a buffer nobody reads: the declaration takes pointers, and a Pointer can't be null)."""
+    if addr == 0:
+        var peer = List[UInt8](length=128, fill=0)
+        var n = List[UInt32](length=1, fill=128)
+        var c = accept4(fd, Int(peer.unsafe_ptr()), Int(n.unsafe_ptr()), flags)
+        _ = len(peer)
+        _ = len(n)
+        return c
     return Int(external_call["accept4", c_int](c_int(fd), _p(addr), Pointer[c_uint, MutUntrackedOrigin](unsafe_from_address=addrlen), c_int(flags)))
 
 
@@ -90,7 +105,9 @@ def getsockopt(fd: Int, level: Int, name: Int, value: Int, length: Int) -> Int:
 
 
 def poll(fds: Int, nfds: Int, timeout_ms: Int) -> Int:
-    return Int(external_call["poll", c_int](_p(fds), c_uint(nfds), c_int(timeout_ms)))
+    """`nfds` pollfds at `fds`. poll(0, 0, ms) sleeps: nothing is read at the address, so any one that isn't null does
+    (Mojo 1.3 stops the program when a Pointer is made of address 0)."""
+    return Int(external_call["poll", c_int](_p(fds if nfds > 0 else 8), c_uint(nfds), c_int(timeout_ms)))
 
 
 def inet_pton(family: Int, var src: String, dst: Int) -> Int:
@@ -186,8 +203,10 @@ def waitpid(pid: Int, status_addr: Int, options: Int) -> Int:
 
 
 def posix_spawnp(pid_addr: Int, file: Int, actions: Int, attr: Int, argv: Int, envp: Int) -> Int:
-    """All addresses: the pid_t out, a C string (searched on PATH), the file actions, the attributes, argv, envp."""
-    return Int(external_call["posix_spawnp", c_int](_p(pid_addr), _p(file), _p(actions), _p(attr), _p(argv), _p(envp)))
+    """All addresses: the pid_t out, a C string (searched on PATH), the file actions, the attributes (0: none, either), argv,
+    envp. Looked up, not declared: the standard library declares it with pointers, which can't be null."""
+    var f = _sym("posix_spawnp")
+    return Int(Pointer(to=f).unsafe_bitcast[def(Int, Int, Int, Int, Int, Int) thin abi("C") -> c_int]()[](pid_addr, file, actions, attr, argv, envp))
 
 
 def posix_spawn_file_actions_init(actions: Int) -> Int:
@@ -276,9 +295,9 @@ ThreadArg) -> ThreadArg`, raising nothing; the argument is an address (Int(arg))
 
 
 def null_arg() -> ThreadArg:
-    """A null ThreadArg (an entry's usual return; a literal 0 trips Pointer's non-null check at compile time)."""
-    var zero = 0
-    return ThreadArg(unsafe_from_address=zero)
+    """A ThreadArg that points at nothing (an entry's usual return, which nobody reads). Address 1, as Flare's own: Mojo 1.3
+    stops the program when a Pointer is made of address 0."""
+    return ThreadArg(unsafe_from_address=1)
 
 
 def pthread_create[entry: ThreadEntry](arg: Int, tid_out: Int) -> Int:

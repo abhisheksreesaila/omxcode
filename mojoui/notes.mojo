@@ -362,6 +362,7 @@ struct NotesIndex(Movable):
             var src = floats.unsafe_ptr().unsafe_bitcast[UInt8]()
             for k in range(len(bytes)):
                 bytes[k] = src[k]
+            _ = floats  # (keep-alive: read by address)
             raw.write_bytes(Span(bytes))
             raw^.close()
         except:

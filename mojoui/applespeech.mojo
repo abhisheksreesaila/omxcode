@@ -47,6 +47,7 @@ def _load():
         var path = String(_FRAMEWORKS) + name + ".framework/" + name
         var c = path.as_c_string_span()
         _ = cfunc("dlopen", Int(c.ptr()), Int32(2 | 8))
+        _ = c
         _ = path.byte_length()
 
 

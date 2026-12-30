@@ -54,6 +54,7 @@ def main() raises:
         for d in range(e.dim):
             c += Float64(v[i * e.dim + d]) * Float64(ref_v[i * e.dim + d])
         worst = min(worst, c)
+    _ = raw
     assert_true(worst >= 0.999, "worst cosine " + String(worst))
     var again = Embedder(pack)
     assert_equal(again.model, e.model)  # (the pack is loaded once per process)

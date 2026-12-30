@@ -46,12 +46,18 @@ The Workbook is a showcase, but the product is the component library. Before bui
   3. **Release notes:** add a dated entry at the top of `CHANGELOG.md` summarizing highlights, measured numbers, sample apps, and links.
   4. **Cover page:** promote the best highlights from the wiki into `docs/index.html`, `README.md`, and any dedicated feature page (e.g., `docs/agents.html`).
 
-## Mojo rules that bite (verified on Mojo 1.1.0)
-- Install: `pixi install` (this repo's `pixi.toml` pins Mojo 1.1); run with `pixi run mojo …`.
+## Mojo rules that bite (verified on Mojo 1.3.0)
+- Install: `pixi install` (this repo's `pixi.toml` pins Mojo 1.3); run with `pixi run mojo …`.
 - `def` only (`fn` is deprecated); no `@value` (use `@fieldwise_init` + explicit traits).
 - Imports use `std.`: `from std.ffi import external_call`, `from std.memory import Pointer`, `from std.memory.alloc import alloc, Layout`.
-- `UnsafePointer` is deprecated: use `Pointer`. Heap state handed to C: `alloc(Layout[T].single())` → `allocation^.unsafe_leak()` → `p.unsafe_write(...)`; back from an address with `Pointer[T, MutUntrackedOrigin](unsafe_from_address=addr)`; free with `unsafe_deinit_pointee()` + `unsafe_free()`.
+- `UnsafePointer` is gone (1.3): use `Pointer`. Heap state handed to C: `alloc(Layout[T].single())` → `allocation^.unsafe_leak()` → `p.unsafe_write(...)`; back from an address with `Pointer[T, MutUntrackedOrigin](unsafe_from_address=addr)`; free with `unsafe_deinit_pointee()` + `unsafe_free()`.
 - FFI: scalars and `(ptr, len)` strings only (`s.unsafe_ptr()`, `s.byte_length()`); never structs by value. Exports use `@export` + `abi("C")` and cannot `raise`.
+- (1.3) `String.find`/`rfind` return `Optional[Int]`: write `.or_else(-1)` where an Int is wanted. `s.find(x) == -1` still compiles and is never true.
+- (1.3) A `Pointer` can't be null: `Pointer[T, …](unsafe_from_address=0)` stops the program (SIGILL), it doesn't fail to compile. Check the address first; hand C a real buffer, or call through `dlsym` with Int arguments where it wants NULL (`mojoui/libc.mojo`: `accept4`, `poll`, `posix_spawnp`).
+- (1.3) A value can't be read and replaced in one call: `s = a + s` and `x.f = x.g()` (when the result refers to `x`) are errors. Use a temporary: `var t = a + s`, then `s = t^`.
+- (1.3) Closures say what they capture (`{imm}`, `{mut x, imm}`); `@parameter` closures and `capturing` are gone. `union`, `guard` and `enum` are keywords.
+- One C symbol has one signature in a whole program, vendored packages included: `pthread_mutex_*` take Int addresses in the engine, Flare (`vendor/patches/`) and `mojoui/libc.mojo`.
+- A `.mojoc` loads only in the Mojo version that built it: the engine package is rebuilt with every compiler move (`vendor/OMXCORE_COMMIT` names both).
 - Linking a Mojo shared library: add `-Xlinker -rpath -Xlinker '$ORIGIN'` (Mojo sets its own RUNPATH).
 - Inspect Mach-O (iOS) objects on Linux with `llvm-nm` / `llvm-objdump`, not GNU `nm`.
 - A buffer whose address goes to C (`Int(list.unsafe_ptr())`) must outlive the call: Mojo ends a value's life at its last use, so put a keep-alive `_ = list` *after the last read* (the `_ = list` itself ends the life there; goal 79's FreeType crash and zeroed axis tags).

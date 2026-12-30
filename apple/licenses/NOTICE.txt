@@ -1,11 +1,14 @@
-omxplorer for Mac (the GPU build) carries four runtime libraries from Modular's Mojo
+omxplorer for Mac (the GPU build) carries seven runtime libraries from Modular's Mojo
 and MAX packages, byte for byte as Modular ships them (not modified, not re-signed),
 in OmxplorerMojo.app/Contents/Frameworks:
 
-  libKGENCompilerRTShared.dylib    from mojo-compiler 1.1.0
-  libAsyncRTRuntimeGlobals.dylib   from mojo-compiler 1.1.0
-  libMSupportGlobals.dylib         from mojo-compiler 1.1.0
-  libAsyncRTMojoBindings.dylib     from max-core 26.6.0
+  libKGENCompilerRTShared.dylib    from mojo-compiler 1.3.0
+  libAsyncRTRuntimeGlobals.so      from mojo-compiler 1.3.0
+  libMSupportGlobals.dylib         from mojo-compiler 1.3.0
+  libLLVMSupport.dylib             from mojo-compiler 1.3.0
+  libMDriverCompilation.dylib      from mojo-compiler 1.3.0
+  libAsyncRTMojoBindings.dylib     from max-core 26.8.0
+  libMDriver.dylib                 from max-core 26.8.0
 
 MAX is licensed by Modular Inc under the Modular MAX Community License.
 Copyright Modular Inc. IN NO EVENT SHALL MODULAR INC BE LIABLE FOR ANY CLAIM,

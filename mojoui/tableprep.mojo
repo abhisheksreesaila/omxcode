@@ -102,7 +102,7 @@ def column_extent(t: Table, c: Int) -> Tuple[Int64, Int64]:
 
     def work(i: Int) {imm}:
         var v = LP(unsafe_from_address=vp)
-        var bits = BP(unsafe_from_address=va)
+        var bits = BP(unsafe_from_address=va if va != 0 else vp)  # (0: no nulls, never read)
         var lo = Int64.MAX
         var hi = Int64.MIN
         for r in range(n * i // tasks, n * (i + 1) // tasks):
@@ -168,7 +168,7 @@ def _ordered(t: Table, key: Int, tie: Int) -> Bool:
 
     def work(i: Int) {imm}:
         var k = LP(unsafe_from_address=kp)
-        var w = LP(unsafe_from_address=tp)
+        var w = LP(unsafe_from_address=tp if tp != 0 else kp)  # (0: no tie column, never read)
         var a = max(n * i // tasks, 1)
         for r in range(a, n * (i + 1) // tasks):
             if k[r] < k[r - 1] or (tp != 0 and k[r] == k[r - 1] and w[r] < w[r - 1]):
@@ -193,7 +193,7 @@ def _radix_pass(n: Int, tasks: Int, src_addr: Int, lo: Int64, shift: Int, bits: 
 
     def count(i: Int) {imm}:
         var v = LP(unsafe_from_address=src_addr)
-        var o = LP(unsafe_from_address=order_in)
+        var o = LP(unsafe_from_address=order_in if order_in != 0 else src_addr)  # (0: the rows as they are, never read)
         var h = LP(unsafe_from_address=hp + 8 * i * buckets)
         for p in range(n * i // tasks, n * (i + 1) // tasks):
             var row = Int(o[p]) if order_in != 0 else p
@@ -209,10 +209,10 @@ def _radix_pass(n: Int, tasks: Int, src_addr: Int, lo: Int64, shift: Int, bits: 
 
     def scatter(i: Int) {imm}:
         var v = LP(unsafe_from_address=src_addr)
-        var o = LP(unsafe_from_address=order_in)
+        var o = LP(unsafe_from_address=order_in if order_in != 0 else src_addr)  # (0: the rows as they are, never read)
         var h = LP(unsafe_from_address=hp + 8 * i * buckets)
-        var out = LP(unsafe_from_address=order_out)
-        var to = LP(unsafe_from_address=dest)
+        var out = LP(unsafe_from_address=order_out if dest == 0 else dest)  # (one of the two is written, the other may be 0)
+        var to = LP(unsafe_from_address=dest if dest != 0 else order_out)
         for p in range(n * i // tasks, n * (i + 1) // tasks):
             var row = Int(o[p]) if order_in != 0 else p
             var d = Int(((v[row] - lo) >> Int64(shift)) & mask)

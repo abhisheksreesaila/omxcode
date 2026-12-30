@@ -428,6 +428,7 @@ def _mac_start(mut mic: Microphone) -> String:
             var path = "/System/Library/Frameworks/" + name + ".framework/" + name
             var c = path.as_c_string_span()
             _ = cfunc("dlopen", Int(c.ptr()), Int32(2 | 8))
+            _ = c
             _ = path.byte_length()
         var pool = pool_push()
         var status = msg(cls("AVCaptureDevice"), "authorizationStatusForMediaType:", _ns_media_audio())  # 0 not determined, 1 restricted, 2 denied, 3 authorized

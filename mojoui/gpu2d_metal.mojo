@@ -785,6 +785,7 @@ struct Metal2D(Movable):
         var path = String("/System/Library/Frameworks/Metal.framework/Metal")
         var cpath = path.as_c_string_span()
         var handle = cfunc("dlopen", Int(cpath.ptr()), 9)  # RTLD_LAZY | RTLD_GLOBAL (looked up: no new import)
+        _ = cpath
         if handle == 0:
             self.why = "no Metal framework"
             return False
@@ -1862,6 +1863,7 @@ def metal_device_name() -> String:
     var path = String("/System/Library/Frameworks/Metal.framework/Metal")
     var cpath = path.as_c_string_span()
     var handle = cfunc("dlopen", Int(cpath.ptr()), 9)
+    _ = cpath
     _ = path.byte_length()
     if handle == 0:
         return ""

@@ -258,7 +258,7 @@ In omxplorer (not omxconsole) a model is a plugin: a folder with `plugin.json` (
 
 Exit codes: 0 done, 1 refused or failed (the JSON says why), 2 usage, 3 omxconsole isn't running. `MXC_PORT` points it at another daemon.
 
-**Why Mojo, honestly.** Mojo is young (1.2). It has a small ecosystem, no official iPhone, Android or WebAssembly target (omxcode cross-compiles with two hand-written runtime functions), and no Windows release yet. Flutter, React Native and the Rust kits are far ahead on maturity, tooling and production users. What none of them has is one readable language from the button to the GPU kernel, with native controls on every platform and an agent built in as a host.
+**Why Mojo, honestly.** Mojo is young (1.3). It has a small ecosystem, no official iPhone, Android or WebAssembly target (omxcode cross-compiles with two hand-written runtime functions), and no Windows release yet. Flutter, React Native and the Rust kits are far ahead on maturity, tooling and production users. What none of them has is one readable language from the button to the GPU kernel, with native controls on every platform and an agent built in as a host.
 
 ## Try it
 

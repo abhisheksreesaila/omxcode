@@ -19,8 +19,8 @@ from pathlib import Path
 
 DEF = re.compile(r"^(\s*)def\s")
 VAR = re.compile(r"\bvar\s+(\w+)\b")
-PTR = re.compile(r"\b(\w+)(?:\.(?:as_c_string_span|as_bytes|as_string_slice)\(\))?\.(?:unsafe_ptr|unsafe_cstr_ptr)\(\)")
-# (`s.as_c_string_span().unsafe_ptr()` borrows s's buffer just the same: mojoui.sqlite opened a freed path on Android, goal 106 C3)
+PTR = re.compile(r"\b(\w+)(?:\.(?:as_c_string_span|as_bytes|as_string_slice)\(\))?\.(?:unsafe_ptr|unsafe_cstr_ptr|ptr)\(\)")
+# (`.ptr()`: a C string's since Mojo 1.3. `s.as_c_string_span().ptr()` borrows s's buffer just the same: mojoui.sqlite opened a freed path on Android, goal 106 C3)
 
 
 def functions(lines):

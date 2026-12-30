@@ -1788,7 +1788,9 @@ def _exe_dir() -> String:
 
 def _exists(path: String) -> Bool:
     var p = path
-    return external_call["access", c_int](p.as_c_string_span().ptr(), c_int(0)) == 0
+    var found = external_call["access", c_int](p.as_c_string_span().ptr(), c_int(0)) == 0
+    _ = p
+    return found
 
 
 def missing_font(path: String, family: String):
