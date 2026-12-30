@@ -4,7 +4,7 @@
 measure it), on current MAX, for people and for agents. Porting is an experiment and says so.
 
 **How far:** ready to ship, except one check. MAX 26.8 hasn't been run on a graphics card yet: both were in use by another
-project all night (M2). Nothing is pushed or published.
+project all night (M2, asked again every few minutes until 04:33). Nothing is pushed or published.
 
 | | Result |
 |---|---|
