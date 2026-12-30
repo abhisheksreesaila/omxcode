@@ -86,10 +86,10 @@ def _failure(e: Error, req: Request) -> String:
     return text + " (" + where + ")"
 
 
-def _headers(h: HeaderMap, mut r: Response):
-    for i in range(len(h._keys)):
-        r.names.append(h._keys[i].lower())
-        r.values.append(h._values[i])
+def _headers(h: HeaderMap, mut r: Response) raises:
+    for i in range(h.len()):
+        r.names.append(h.name_at(i).lower())
+        r.values.append(String(h.value_at(i)))
 
 
 struct FlareTransport(Transport):

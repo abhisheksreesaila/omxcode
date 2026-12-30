@@ -513,9 +513,9 @@ struct _Bridge[S: Service](Copyable, FlareHandler):
         var r = Req(req.method, _target(req.url), _text(req.body))
         if r.path == READY_PATH:  # (Server.start's own probe, never the app's)
             return _flare_reply(Reply.empty())
-        for i in range(len(req.headers._keys)):
-            r.names.append(req.headers._keys[i].lower())
-            r.values.append(req.headers._values[i])
+        for i in range(req.headers.len()):
+            r.names.append(req.headers.name_at(i).lower())
+            r.values.append(String(req.headers.value_at(i)))
         var w = _P(unsafe_from_address=self.state)
         var lock = Int((w + S_LOCK)[])
         var app = Pointer[Self.S, MutUntrackedOrigin](unsafe_from_address=Int((w + S_APP)[]))
@@ -967,9 +967,9 @@ struct _HBridge[H: Handler](Copyable, FlareHandler):
         var r = Req(req.method, _target(req.url), _text(req.body))
         if r.path == READY_PATH:
             return _flare_reply(Reply.empty())
-        for i in range(len(req.headers._keys)):
-            r.names.append(req.headers._keys[i].lower())
-            r.values.append(req.headers._values[i])
+        for i in range(req.headers.len()):
+            r.names.append(req.headers.name_at(i).lower())
+            r.values.append(String(req.headers.value_at(i)))
         r.peer = _peer(req)
         var w = _P(unsafe_from_address=self.state)
         r.client = client_ip(r.peer, r.header_all("x-forwarded-for"), Pointer[TrustedProxies, MutUntrackedOrigin](unsafe_from_address=Int((w + H_PROXIES)[]))[])
