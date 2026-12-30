@@ -4,6 +4,22 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-30: The engine that adds up right: omxcore f3908df (1.0.1), Mojo 1.3, MAX 26.8 (E1, branch omx-e1-engine)
+- **Setup.** The shipped engine (10bf4b8) answered two kinds of question wrong without an error: a total of whole numbers and one of decimals in the same COALESCE or CASE, and `SELECT *` with a filter and a correlated EXISTS. f3908df is right and needs Mojo 1.3 and MAX 26.8. Flare went to 0.14.1 and json to 0.5.0 with it. Linux x86-64, CPU only, headless; an environment of its own (9.0 GB).
+- **Worked (measured).**
+  - `tests/test_sql_answers.mojo` (the engine) and `tests/test_sql_answers_app.py` (the desktop app, the web host in Chromium) compare with SQLite: they failed on the old engine (9 answers; 4 of 5) and pass on the new one.
+  - Speed on the CPU, old and new program in turn on four cores: 25 TPC-H questions at scale 1, 24 rounds: the sum of the medians 475.9 → 460.8 ms; ten questions about robot runs 2.8 → 1.2 ms. All 35 answers the same. Single TPC-H questions moved by up to a tenth either way, others each time.
+  - The Linux package: 15,945,397 bytes (14,580,489 before: 1.3's programs carry seven of Modular's libraries, not four). Installed in an empty HOME, real Hub: 100 and 95,658 episodes.
+- **Broke when compiling.** 875 `find`/`rfind` (an Optional now), UnsafePointer (gone), C strings, closures' capture lists, values used while they're changed: about 1,800 lines in 350 files of our own.
+- **Broke while running, with no compile error.**
+  - A Pointer made of address 0 stops the program: the desktop app fell over at its first connection (D-12601 ff.).
+  - What is written into stack memory through a pointer made again from its address is dropped: poll() got an empty record, kept-alive connections were never closed (`scripts/test_m1.py`; now a rule in `scripts/ptr_lifetime.py`).
+  - In `__init__`, two loops one inside the other that use `self` make the compiler take every field for filled, and it then destroys what isn't there: a crash in `mojoui.gpu`'s Table without a graphics card, and two lists of the desktop's glyph atlas. A fault of Mojo 1.3.0 (1.2 is right): `tests/fixtures/mojo13_init_loops.mojo` is the smallest case, `scripts/init_loops.py` finds the shape and runs first in `scripts/check`.
+  - Flare 0.14 keeps a message's first five headers apart: our code read its private lists and lost Location and X-Forwarded-For.
+- **The Mac.** `scripts/build.sh omxplorer mac` had stopped linking here before this move; it links again (three stand-ins, eight names). Nothing was run on a Mac.
+- **Not done.** No graphics card, no hidden desktop output, no Mac: goal 79's M2–M6 and its Mac halves, goal 75's M2–M5 and the seven Metal tests (their types are checked) wait for them. Nothing uploaded.
+- **Found, older than this.** After a question that ends in an error, Export writes the answer before it. `mojoui.process.file_tail` reads nothing from /proc (its files say they have no size), so omxconsole never recognises its own proxy (`tests/test_port_boundary.mojo`).
+
 ## 2026-12-29: The link's review (Z1, Neon round 1; branch omx-z1-links)
 - **Setup.** Five findings on bf9207c5, each with a check seen failing on that commit's code first (`tests/test_openlink_app.py names` and `again`, `test_applink`, `test_fleetopen`, `test_file_argument`, `test_open_page.py`). Linux x86-64, CPU only, headless.
 - **Broke, and fixed.**
