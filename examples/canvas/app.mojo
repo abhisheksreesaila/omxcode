@@ -79,7 +79,8 @@ struct Main(App):
             else:
                 var k = event.number
                 if 0 <= k < len(self.rects):
-                    self.rects[k] = self.fb.on_drag(k, m == MOVE, event.y, event.dx, event.dy, self.rects)
+                    var moved = self.fb.on_drag(k, m == MOVE, event.y, event.dx, event.dy, self.rects)
+                    self.rects[k] = moved^
                     if event.text != "live":
                         self.fb.end()
                         self.said = self.tags[k] + " " + String(self.rects[k])

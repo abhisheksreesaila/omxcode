@@ -20,10 +20,10 @@ def main() raises:
     assert_equal(len(s.boxes), 2)
     assert_equal(s.boxes[0].label, "banana")
     assert_true(near(s.boxes[0].x0, 549.12) and near(s.boxes[0].y0, 220.32) and near(s.boxes[0].x1, 837.12) and near(s.boxes[0].y1, 535.68), "pixels: " + String(s.boxes[0].x0) + "," + String(s.boxes[0].y0) + "," + String(s.boxes[0].x1) + "," + String(s.boxes[0].y1))
-    assert_equal(s.find("Banana").or_else(-1), 0)
-    assert_equal(s.find("cup").or_else(-1), 1)
-    assert_equal(s.find("a cup of tea").or_else(-1), 1)  # (a label held by the word asked for)
-    assert_equal(s.find("spoon").or_else(-1), -1)
+    assert_equal(s.find("Banana"), 0)
+    assert_equal(s.find("cup"), 1)
+    assert_equal(s.find("a cup of tea"), 1)  # (a label held by the word asked for)
+    assert_equal(s.find("spoon"), -1)
     assert_equal(s.labels(), "banana, cup")
 
     # a reply in pixels (a number past 1000) is read as pixels

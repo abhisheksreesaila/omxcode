@@ -36,8 +36,8 @@ def main() raises:
     assert_equal(todo_list("{}"), '{"open":3,"items":["1. buy milk (done)","2. call mum (done)","3. book the dentist","4. fix the bike","5. send the invoice"]}')
 
     # stop words pick nothing; "bike" picks the one
-    assert_equal(again.find("the").or_else(-1), -1)
-    assert_equal(again.find("bike").or_else(-1), 3)
+    assert_equal(again.find("the"), -1)
+    assert_equal(again.find("bike"), 3)
     assert_equal(again.remove("bike"), "fix the bike")
     assert_equal(len(TodoList(path).items), 4)
     assert_true(todo_remove('{"which":"nothing like it"}').startswith('{"error"'))

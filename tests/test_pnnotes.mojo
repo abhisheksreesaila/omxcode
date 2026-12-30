@@ -672,7 +672,7 @@ def icons() raises:
         _ = s.wheel(700, 500, 0, 4)
         paint(s)
         var t = at(s, ".page-tool:Write")
-        var i = s.boxes.find("[Change icon]").or_else(-1)
+        var i = s.boxes.find("[Change icon]")
         if i >= 0 and t[0] >= s.boxes.r[i * 4] and t[0] < s.boxes.r[i * 4] + s.boxes.r[i * 4 + 2] and t[1] >= s.boxes.r[i * 4 + 1] and t[1] < s.boxes.r[i * 4 + 1] + s.boxes.r[i * 4 + 3]:
             covered += 1
             tap(s, ".page-tool:Write")

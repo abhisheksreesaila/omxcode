@@ -37,8 +37,8 @@ def main() raises:
     var a = reg()
     # declared once: names, schema, manifest
     assert_equal(len(a.list), 5)
-    assert_equal(a.find("search_notes").or_else(-1), 1)
-    assert_equal(a.find("nope").or_else(-1), -1)
+    assert_equal(a.find("search_notes"), 1)
+    assert_equal(a.find("nope"), -1)
     assert_equal(a.list[0].input_schema(),
         '{"type":"object","properties":{"title":{"type":"string","title":"Title","description":"Its title"},"text":{"type":"string","title":"Text"}},"required":["title"],"additionalProperties":false}')
     var m = Json.parse(a.manifest())

@@ -40,7 +40,7 @@ struct Main(App):
     var hello: String
     var ticks: String
     var ticks_final: String
-    var wakes: Int
+    var wake_count: Int
     var stream: SwiftStream
     var prompt: String
     var llm: AppleLlmCall
@@ -67,7 +67,7 @@ struct Main(App):
         self.hello = swift_text1("omx_hello", "swiftdemo") if why == "" else "Swift: " + why
         self.ticks = ""
         self.ticks_final = ""
-        self.wakes = 0
+        self.wake_count = 0
         self.stream = SwiftStream(0)
         self.prompt = "In one sentence: why is the sea blue?"
         self.llm = AppleLlmCall()
@@ -237,7 +237,7 @@ struct Main(App):
             self.intent_search = "…"
             self.run_search = intent_run("search", "milk")
         elif event.message == WOKE:
-            self.wakes += 1
+            self.wake_count += 1
             self._poll_all()
 
     def _stop_speech(mut self):
@@ -253,7 +253,7 @@ struct Main(App):
             Text(self.hello, style=TITLE).tag("hello"),
             Card(
                 Text("Bridge", style=CAPTION),
-                HStack(Button("Stream", on_tap=STREAM, style=PROMINENT), Text("wakes " + String(self.wakes)).tag("wakes"), spacing=12),
+                HStack(Button("Stream", on_tap=STREAM, style=PROMINENT), Text("wakes " + String(self.wake_count)).tag("wakes"), spacing=12),
                 Text(self.ticks if self.ticks != "" else "–").tag("ticks"),
                 Text(self.ticks_final if self.ticks_final != "" else "–").tag("ticks-final"),
             ),

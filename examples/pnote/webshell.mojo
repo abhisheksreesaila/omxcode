@@ -3199,7 +3199,7 @@ struct WebShell(Movable):
         var i = self.note_index(self.current)
         if i < 0 or self.notes[i].secure or not self.doc.may_edit():
             return
-        var k = self.boxes.find(box).or_else(-1)
+        var k = self.boxes.find(box)
         var x = self.boxes.r[4 * k] if k >= 0 else 400.0
         var y = self.boxes.r[4 * k + 1] if k >= 0 else 100.0
         var hh = self.boxes.r[4 * k + 3] if k >= 0 else 40.0
@@ -5578,7 +5578,7 @@ struct WebShell(Movable):
             self.later_tr.append(t^)
             return None
         var reg = pnote_actions()
-        var k = reg.find(c.name).or_else(-1)
+        var k = reg.find(c.name)
         if k >= 0 and reg.list[k].headless():  # (goal 102: the rest of the tools, as MCP and `pnote do` perform them)
             self.settle_open()
             self.flush()

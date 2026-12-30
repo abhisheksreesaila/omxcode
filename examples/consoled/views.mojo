@@ -81,7 +81,7 @@ def models_json(store: Store, mut sup: Supervisor, sizes: Dict[String, Int]) rai
         var name = j.text(j.get(m, "name"))
         var path = j.text(j.get(m, "weights_path"))
         var size = sizes.get(path, -1)
-        var c = sup.find(name).or_else(-1)
+        var c = sup.find(name)
         var state = String("cold")
         var port = String("null")
         var idle = String("null")
@@ -202,7 +202,7 @@ def network_json(store: Store, mut sup: Supervisor, port: Int, lan: String = "")
     var first = True
     while names.step():
         var n = names.text(0)
-        var c = sup.find(n).or_else(-1)
+        var c = sup.find(n)
         models += ("" if first else ", ") + '{"name": ' + json_string(n) + ', "state": ' + json_string(sup.state(n) if c >= 0 else String("cold"))
         models += ', "port": ' + (String(sup.children[c].port) if c >= 0 else String("null")) + ', "recent": ' + String(recent.get(n, 0)) + "}"
         first = False

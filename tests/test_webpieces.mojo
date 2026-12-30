@@ -17,7 +17,7 @@ def check(ok: Bool, what: String) raises:
 
 
 def box(bx: Boxes, name: String) -> List[Float64]:
-    var i = bx.find(name).or_else(-1)
+    var i = bx.find(name)
     if i < 0:
         return [-1.0, -1.0, -1.0, -1.0]
     return [bx.r[i * 4], bx.r[i * 4 + 1], bx.r[i * 4 + 2], bx.r[i * 4 + 3]]

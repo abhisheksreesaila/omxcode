@@ -65,9 +65,9 @@ def main() raises:
         total_ms += ms_since(t1)
         encode_ms += llm.image_ms()
         assert_equal(sight.problem, "")
-        var at = sight.find(name).or_else(-1)
+        var at = sight.find(name)
         if at < 0 and name == "mug":
-            at = sight.find("cup").or_else(-1)  # (the model says cup for a mug: what a person would too)
+            at = sight.find("cup")  # (the model says cup for a mug: what a person would too)
         assert_true(at >= 0, name + " is not among the model's labels: " + sight.labels() + " | " + sight.raw)
         var score = iou(sight.boxes[at], want)
         worst = min(worst, score)

@@ -259,18 +259,24 @@ def main() raises:
     # never arrived, the same card pressed again), and an end() between frames would rebase too (what omxplorer must not do on "view")
     var rb: List[Rect] = [Rect(0, 0, 400, 300)]
     var fr = FreeBoard(200, 120)
-    rb[0] = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP + FIRST_FRAME), 40, 0, rb)
+    var moved = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP + FIRST_FRAME), 40, 0, rb)
+    rb[0] = moved^
     assert_equal(rb[0].w, 440)
-    rb[0] = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP), 60, 0, rb)  # (dx from the press: 400 + 60, not 440 + 60)
+    moved = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP), 60, 0, rb)  # (dx from the press: 400 + 60, not 440 + 60)
+    rb[0] = moved^
     assert_equal(rb[0].w, 460)
-    rb[0] = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP + FIRST_FRAME), 10, 0, rb)  # (a new press on the same card: from 460)
+    moved = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP + FIRST_FRAME), 10, 0, rb)  # (a new press on the same card: from 460)
+    rb[0] = moved^
     assert_equal(rb[0].w, 470)
-    rb[0] = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP), 30, 0, rb)
+    moved = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP), 30, 0, rb)
+    rb[0] = moved^
     assert_equal(rb[0].w, 490)
     # (a host restarting the press mid-drag (a zoom changed: review 3) sends FIRST_FRAME with the offset counted from the last frame
     # it sent: 0 on that frame, so the card stays where it was, then only what the pointer moved since)
-    rb[0] = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP + FIRST_FRAME), 0, 0, rb)
+    moved = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP + FIRST_FRAME), 0, 0, rb)
+    rb[0] = moved^
     assert_equal(rb[0].w, 490)
-    rb[0] = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP), 22, 0, rb)
+    moved = fr.on_drag(0, False, Float64(HANDLE_E + NO_SNAP), 22, 0, rb)
+    rb[0] = moved^
     assert_equal(rb[0].w, 512)
     print("rebase: ok")

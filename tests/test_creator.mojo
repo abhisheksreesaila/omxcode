@@ -60,10 +60,10 @@ def main() raises:
     for i in range(30):
         last = own.hold("panel " + String(i), shared, "made")
     assert_equal(own.count(), 25)  # the app's own and the 24 newest
-    assert_equal(own.find("keeper").or_else(-1), 0)
-    assert_equal(own.find("panel-0").or_else(-1), -1)
-    assert_equal(own.find("panel-5").or_else(-1), -1)
-    assert_true(own.find("panel-6").or_else(-1) >= 0 and own.find("panel-29").or_else(-1) >= 0)
+    assert_equal(own.find("keeper"), 0)
+    assert_equal(own.find("panel-0"), -1)
+    assert_equal(own.find("panel-5"), -1)
+    assert_true(own.find("panel-6") >= 0 and own.find("panel-29") >= 0)
     assert_equal(last, "panel-29")
     # the tools, with no painter and with the fixture notes
     var server = ImageServer.zimage("/nonexistent/sd-server", "/nonexistent", "1", 8190)

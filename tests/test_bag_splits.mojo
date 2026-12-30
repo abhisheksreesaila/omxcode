@@ -78,15 +78,15 @@ def main() raises:
     var split = Bag.open(root + "/split/nav15")
     check(len(split.files) == 5 and split.files[4].messages() == 0 and len(split.problems) == 0, "five files, the last empty")
     check(split.start_ns == whole.start_ns and split.end_ns == whole.end_ns and len(split.topics) == len(whole.topics), "one clock, the same topics")
-    var camera = split.find("/robot/camera/color/image_raw").or_else(-1)
+    var camera = split.find("/robot/camera/color/image_raw")
     for t in whole.topics:
-        var k = split.find(t.name).or_else(-1)
+        var k = split.find(t.name)
         check(k >= 0 and split.topics[k].count == t.count and split.topics[k].type == t.type and split.topics[k].unread == t.unread, t.name)
     check(split.file_at(split.start_ns) == split.files[0].path and split.file_at(split.end_ns) == split.files[3].path, "file_at's ends")
     check(split.file_at(split.files[1].end_ns + 1) == split.files[1].path, "a time between two files is the earlier's")
     makedirs("build/r1", exist_ok=True)
     var v = camera_video(split, camera, "build/r1/split_camera.avi")
-    var w = camera_video(whole, whole.find("/robot/camera/color/image_raw").or_else(-1), "build/r1/whole_camera.avi")
+    var w = camera_video(whole, whole.find("/robot/camera/color/image_raw"), "build/r1/whole_camera.avi")
     check(len(v.times_ns) == 333 and v.times_ns == w.times_ns, "a camera across the files")
     check(open(v.path, "r").read_bytes() == open(w.path, "r").read_bytes(), "the same video, byte for byte")
     print("split-bag: ok", len(split.topics), "topics,", len(split.files), "files,", len(v.times_ns), "pictures")
@@ -96,8 +96,8 @@ def main() raises:
     for i in range(12):
         check(bare.files[i].path.endswith("/nav15_" + String(i) + ".mcap"), "file " + String(i) + " is " + bare.files[i].path)
         check(i == 0 or bare.files[i].start_ns > bare.files[i - 1].end_ns, "in time order")
-    var tf = bare.table(bare.find("/robot/tf").or_else(-1))
-    var tf0 = whole.table(whole.find("/robot/tf").or_else(-1))
+    var tf = bare.table(bare.find("/robot/tf"))
+    var tf0 = whole.table(whole.find("/robot/tf"))
     check(tf.rows == tf0.rows and tf.int_at(0, tf.rows - 1) == tf0.int_at(0, tf0.rows - 1), "tf whole")
     var renamed = Bag.open(root + "/renamed/a")
     check(len(renamed.files) == 2 and renamed.files[0].path.endswith("/z.mcap") and renamed.files[1].path.endswith("/b.mcap"), "metadata.yaml's order")
@@ -145,10 +145,10 @@ def main() raises:
     print("split-fleet: ok", moments.rows(), "moments,", stops.rows(), "stops,", cells, "cells alike")
 
     var odd = Bag.open(root + "/odd/odd")
-    check(len(odd.topics) == 6 and odd.topics[odd.find("/good").or_else(-1)].count == 4, "two channels of a topic are one")
-    var good = odd.table(odd.find("/good").or_else(-1))
+    check(len(odd.topics) == 6 and odd.topics[odd.find("/good")].count == 4, "two channels of a topic are one")
+    var good = odd.table(odd.find("/good"))
     check(good.rows == 4 and good.text_at(1, 3) == "m3" and good.int_at(0, 3) == 1_700_000_000_123_456_792, "the good topic reads")
-    check(odd.table(odd.find("/two").or_else(-1)).note == "xcdr2" and odd.table(odd.find("/two").or_else(-1)).rows == 0, "xcdr2 is said")
+    check(odd.table(odd.find("/two")).note == "xcdr2" and odd.table(odd.find("/two")).rows == 0, "xcdr2 is said")
     var fo = read_fleet(root + "/odd")
     var sk = Sheet(fo.skipped, False)
     var got = String("")
@@ -164,8 +164,8 @@ def main() raises:
     var rows = 0
     for k in range(len(one.topics)):
         var a = one.table(k)
-        var b = db.table(db.find(one.topics[k].name).or_else(-1))
-        check(a.rows == b.rows and a.names == b.names and one.topics[k].count == db.topics[db.find(one.topics[k].name).or_else(-1)].count, one.topics[k].name)
+        var b = db.table(db.find(one.topics[k].name))
+        check(a.rows == b.rows and a.names == b.names and one.topics[k].count == db.topics[db.find(one.topics[k].name)].count, one.topics[k].name)
         for c in range(a.columns()):
             for r in range(a.rows):
                 check(a.text_at(c, r) == b.text_at(c, r), one.topics[k].name + "." + a.names[c] + " row " + String(r))

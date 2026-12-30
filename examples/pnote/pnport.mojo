@@ -606,7 +606,7 @@ def vault_files(mut db: Database, media_dir: String) raises -> FileSet:
 def _resolve(files: FileSet, folder: String, name: String) -> Int:
     """vault._resolve_attachment: the vault path, then next to the canvas, then a unique file of that name anywhere."""
     for cand in [name, folder + "/" + name if folder != "" else name]:
-        var k = files.find(String(cand)).or_else(-1)
+        var k = files.find(String(cand))
         if k >= 0:
             return k
     var base = String(name[byte = name.rfind("/").or_else(-1) + 1 :]).lower()
@@ -652,7 +652,7 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
         var slash = path.rfind("/").or_else(-1)
         var folder = String(path[byte=:slash]) if slash > 0 else String("")
         var stem = String(path[byte = slash + 1 : path.rfind(".").or_else(-1)])
-        var f = files.files[files.find(path).or_else(-1)].copy()
+        var f = files.files[files.find(path)].copy()
         if not f.is_utf8():
             skipped.append(path)
             continue
@@ -728,7 +728,7 @@ def one_file_set(path: String) raises -> FileSet:
                 continue
             var ref_name = String(j.text(j.get(n, "file")).split("#")[0])
             var rel = safe_relative(ref_name)
-            if rel == "" or ext_of_suffix(String(rel[byte = rel.rfind(".").or_else(-1) + 1 :])) == "" or out.find(rel).or_else(-1) >= 0:
+            if rel == "" or ext_of_suffix(String(rel[byte = rel.rfind(".").or_else(-1) + 1 :])) == "" or out.find(rel) >= 0:
                 continue
             var up = dir
             for _ in range(8):

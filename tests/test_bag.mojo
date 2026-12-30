@@ -22,14 +22,14 @@ def fails(path: String, words: String) -> Bool:
 def main() raises:
     makedirs("build/g68/videos", exist_ok=True)
     var r2b = Bag.open("build/bags/r2b_galileo")
-    var k = r2b.find("/front_stereo_camera/left/image_compressed").or_else(-1)
+    var k = r2b.find("/front_stereo_camera/left/image_compressed")
     var v = camera_video(r2b, k, "build/g68/videos/r2b_front_left.mp4")
     var s = VideoSource(v.path)
     check(s.frames == r2b.topics[k].count and s.width == 1920, "h264 video " + String(s.frames) + " frames " + String(s.width))
     print("bag-video-h264: ok", s.frames, "frames", s.width, "x", s.height, s.fps, "fps")
 
     var nav = Bag.open("build/bags/navwareset_15")
-    var j = nav.find("/robot/camera/color/image_raw").or_else(-1)
+    var j = nav.find("/robot/camera/color/image_raw")
     var w = camera_video(nav, j, "build/g68/videos/nav15_front.avi")
     var s2 = VideoSource(w.path)
     check(s2.frames == nav.topics[j].count and w.width == 640 and s2.width == 640, "jpeg video")
@@ -37,7 +37,7 @@ def main() raises:
     check(len(px) == 640 * 480, "a frame's pixels")
     print("bag-video-jpeg: ok", s2.frames, "frames", w.width, "x", w.height)
 
-    var odom = r2b.table(r2b.find("/chassis/odom").or_else(-1))
+    var odom = r2b.table(r2b.find("/chassis/odom"))
     var t = sheet_table(odom, r2b.start_ns)
     check(t.rows() == odom.rows and t.name(0) == "t" and t.index("pose.pose.position.x") > 0 and t.index("t_ns") == t.columns() - 1, "sheet table")
     var x = t.index("twist.twist.linear.x")

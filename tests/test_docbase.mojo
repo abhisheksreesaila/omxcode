@@ -723,11 +723,11 @@ def no_folder() raises:
     var s = WebShell("/proc/nowhere/pnote/notes.db", "paper")
     var sc = Scene(1200, 800, 1.0)
     s.paint(sc, 1200, 800, 1.0)
-    var at = s.boxes.find(".open-problem").or_else(-1)
+    var at = s.boxes.find(".open-problem")
     assert_true(at >= 0, "a notes file that can't be opened: nothing said in the window")
     _ = s.tap(600, 400, 0)
     s.paint(sc, 1200, 800, 1.0)
-    assert_true(s.boxes.find(".open-problem").or_else(-1) >= 0 and s.boxes.find("#open-retry").or_else(-1) < 0, "still said; no button that does nothing")
+    assert_true(s.boxes.find(".open-problem") >= 0 and s.boxes.find("#open-retry") < 0, "still said; no button that does nothing")
     s.close()
 
 

@@ -47,7 +47,7 @@ def main() raises:
     bx.add(".sec-head", 0, 40, 100, 34)
     bx.add("row:a", 10, 45, 50, 20)
     bx.add("#notebook-list", 0, 0, 100, 100)
-    check(bx.find(".sec-head@2").or_else(-1) == 1, "duplicate names")
+    check(bx.find(".sec-head@2") == 1, "duplicate names")
     check(bx.hit(20, 50) == "#notebook-list", "hit: topmost")
     check(bx.hit_any(20, 50, ["row:", ".sec-head"]) == "row:a", "hit_any: actionable")
     # metrics as Blink keeps them
@@ -65,8 +65,8 @@ def main() raises:
     var boxes = pn_boxes()
     draw_desk(sp, Float64(w), Float64(h), 1, paper)
     panel.draw(sp, boxes, 1, paper, Float64(h))
-    check(boxes.find("#sidebar").or_else(-1) >= 0 and boxes.find("row:✈️ Lighthouse trip").or_else(-1) >= 0 and boxes.find(".nav-row:Travel 0").or_else(-1) >= 0, "panel boxes")
-    var r = boxes.find("#rail-new-note").or_else(-1)
+    check(boxes.find("#sidebar") >= 0 and boxes.find("row:✈️ Lighthouse trip") >= 0 and boxes.find(".nav-row:Travel 0") >= 0, "panel boxes")
+    var r = boxes.find("#rail-new-note")
     check(boxes.r[r * 4] == 27 and boxes.r[r * 4 + 1] == 133 and boxes.r[r * 4 + 2] == 258, "Quick note sits where the web's does")
     # (each machine against its own web reference: 148 on Linux, where text advances are whole pixels; on the Mac the
     # title's face is 145.91 wide inside two 1 px borders: build/g79/ref-mac/page.boxes.json)
@@ -79,7 +79,7 @@ def main() raises:
     page.set_markdown("# Lighthouse trip\n\nThree days on the coast in **late May**.\n")
     var pb = pn_boxes()
     page.draw(sc, pb, 300, 66, 1428, 888, 1, "✈️", paper.c2, 14)
-    check(pb.find("[Page tools]").or_else(-1) >= 0 and pb.find(".page-paper").or_else(-1) >= 0, "page boxes")
+    check(pb.find("[Page tools]") >= 0 and pb.find(".page-paper") >= 0, "page boxes")
     # (D-7928) another app: its own brand, action, shelves, skins and no name table: the panel draws its words and the
     # framework's generic names, none of Personal Note's
     var cfg = PanelConfig()
@@ -102,10 +102,10 @@ def main() raises:
     other.active = 7
     var ob = Boxes()
     other.draw(sp, ob, 1, dawn, Float64(h))
-    check(ob.find("panel").or_else(-1) >= 0 and ob.find("panel.brand-name:Field Log").or_else(-1) >= 0 and ob.find("panel.action-key").or_else(-1) >= 0, "another app's panel names")
-    check(ob.find("panel.row:🥾 Ridge walk").or_else(-1) >= 0 and ob.find("panel.group-row:Alps 2027 2 A").or_else(-1) >= 0, "its rows and groups")
-    check(ob.find("panel.skin:Dawn").or_else(-1) >= 0 and ob.find("panel.skin:Dusk").or_else(-1) >= 0 and ob.find("panel.skin:Paper skin").or_else(-1) < 0, "its own skins only")
-    check(ob.find("panel.shelf-head@3").or_else(-1) >= 0 and ob.find("panel.shelf-head@4").or_else(-1) < 0, "the loose shelf and its two shelves: three heads")
+    check(ob.find("panel") >= 0 and ob.find("panel.brand-name:Field Log") >= 0 and ob.find("panel.action-key") >= 0, "another app's panel names")
+    check(ob.find("panel.row:🥾 Ridge walk") >= 0 and ob.find("panel.group-row:Alps 2027 2 A") >= 0, "its rows and groups")
+    check(ob.find("panel.skin:Dawn") >= 0 and ob.find("panel.skin:Dusk") >= 0 and ob.find("panel.skin:Paper skin") < 0, "its own skins only")
+    check(ob.find("panel.shelf-head@3") >= 0 and ob.find("panel.shelf-head@4") < 0, "the loose shelf and its two shelves: three heads")
     for i in range(len(ob.names)):
         var nm = ob.names[i]
         check(not nm.startswith("#") and nm.find("Personal Note").or_else(-1) < 0 and nm.find("Inbox").or_else(-1) < 0 and nm.find("Projects").or_else(-1) < 0, "a Personal Note name leaked: " + nm)
@@ -117,5 +117,5 @@ def main() raises:
     var body = sw.draw(sc, sb, Float64(w), Float64(h), 1, dawn)
     var choices: List[Skin] = [dawn.copy()]
     skin_cards(sc, sb, body[0], body[1], body[2], 1, dawn, "dawn", choices, ["Dawn"])
-    check(sb.find("settings.choice").or_else(-1) >= 0 and sb.find("settings.choice@2").or_else(-1) < 0 and sb.find("settings.title:Look").or_else(-1) >= 0, "another app's settings: one skin card")
+    check(sb.find("settings.choice") >= 0 and sb.find("settings.choice@2") < 0 and sb.find("settings.title:Look") >= 0, "another app's settings: one skin card")
     print("notesshell: ok")
