@@ -167,7 +167,7 @@ def m5():
     home = fresh("home-omxc")
     seed(home, "tiny")
     fake = wrapper(G / "bin/max-plain", g64.FIX / "fake_max.py")
-    caddy = {"MXC_EXPOSE_PORT": str(g64.free_port())}
+    caddy = {"MXC_EXPOSE_PORT": str(g64.free_port()), "XDG_DATA_HOME": str(home / "xdg")}  # (its own certificate authority)
     steps = []
     with Daemon(home, NOGPU | caddy | {"MXC_MAX": fake}) as d:
         def step(name, ok):

@@ -126,7 +126,7 @@ def judge_files(cat: Json, arch: String, encoding: String, m: Machine, embeds: B
     if arch == "":
         return Verdict(UNKNOWN, "Its page doesn't say which design it is, so omxconsole can't tell if MAX has it.")
     if cat.size(0) == 0:
-        return Verdict(UNKNOWN, "omxconsole hasn't been able to ask MAX which designs it has.")
+        return Verdict(UNKNOWN, "MAX hasn't said yet which designs it has. After a first start or an update that takes up to a minute: search again shortly.")
     if cat.get(0, arch) < 0 or (not embeds and _embeddings_only(cat, arch)):
         if arch in materialize[ADDON]():
             return Verdict(ADD_ON, "MAX keeps " + arch + " in its community add-on, which isn't installed. Install max-contrib beside MAX, then try again.")

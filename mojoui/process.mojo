@@ -240,7 +240,7 @@ def file_tail(path: String, max_bytes: Int = 4000) -> String:
             return ""
         var size = getsize(path)
         var start = size - max_bytes if size > max_bytes else 0
-        var n = size - start
+        var n = size - start if size > 0 else max_bytes  # (the kernel's own files, /proc, say 0 and hold text all the same)
         var p = path
         var n_open = String("open")
         var n_pread = String("pread")

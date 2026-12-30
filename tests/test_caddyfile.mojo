@@ -2,7 +2,8 @@
 # the Python version wrote: `tls internal`, the key check as forward_auth to the daemon's /auth/check, only the
 # OpenAI routes forwarded, a path that cleaning would change refused, everything else 404. Offline.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_caddyfile.mojo -o build/test_caddyfile
-from expose import render_caddyfile, hostname_ok, EXPOSE_PORT
+from expose import render_caddyfile, hostname_ok, start_time, EXPOSE_PORT
+from mojoui import libc
 
 
 def check(ok: Bool, what: String) raises:
@@ -29,4 +30,7 @@ def main() raises:
     except:
         raised = True
     check(raised, "a host that could end the site block is refused")
+    # a live process is known by its start time; /proc says its files are empty, and once that read as "not running":
+    # sharing was on and the app said it was off (goal 108)
+    check(start_time(libc.getpid()) != "" and start_time(0) == "", "start_time of a live process")
     print("caddyfile: ok")

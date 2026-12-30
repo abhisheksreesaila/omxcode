@@ -8,7 +8,7 @@
 
 from std.atomic import Atomic
 from std.memory.alloc import unsafe_alloc
-from std.os import makedirs, stat
+from std.os import makedirs, stat, listdir
 from std.os.path import exists, isdir, getsize, realpath
 from mojoui.hf import quant_of, hub_repo, hub_download, hub_ref, HubRepo, HubFile
 from mojoui.http_flare import Transfer
@@ -21,6 +21,8 @@ from store import Store
 from search import CURATED, CURATED_REPOS, memory
 from compat import judge_files, encoding_of, FORMAT, ADD_ON
 from learn import read_text
+from mojoui import libc
+from sandbox import which
 
 comptime _A = Atomic[Scalar[DType.int64]]
 comptime _P = Pointer[Int64, MutUntrackedOrigin]
@@ -99,12 +101,27 @@ def wanted(repo: HubRepo, shards: List[String]) -> List[Int]:
 
 
 def max_stamp(max_cmd: String) -> String:
-    """Which install `max` is: its real path and when it was written ("" when it isn't a file, as `pixi run max`)."""
+    """Which install `max` is, and when a package was last put in it (max-contrib brings designs and leaves `max` itself
+    alone): its real path, and its site-packages' date. "" when that can't be told (`pixi run max`, a launcher in front
+    of the real one): then each start asks again."""
     try:
-        var path = realpath(String(max_cmd.split(" ")[0]))
-        return path + "|" + String(Int(stat(path).st_mtimespec.as_nanoseconds()))
+        var path = realpath(which(String(max_cmd.split(" ")[0])))
+        var lib = String(path[byte = : path.rfind("/bin/")]) + "/lib"
+        for name in listdir(lib):
+            var site = lib + "/" + String(name) + "/site-packages"
+            if name.startswith("python3.") and isdir(site):
+                return site + "|" + String(Int(stat(site).st_mtimespec.as_nanoseconds()))
     except:
-        return ""
+        pass
+    return ""
+
+
+def put_whole(path: String, text: String) raises:
+    """Written beside and renamed: a search reading it meanwhile sees the old list or the new one."""
+    with open(path + ".new", "w") as f:
+        f.write(text)
+    if libc.rename(path + ".new", path) != 0:
+        raise Error("could not write " + path)
 
 
 def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = False) -> String:
@@ -148,10 +165,8 @@ def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = Fals
                 var arches = String(text[byte = start : i + 1])
                 try:
                     _ = Json.parse(arches)
-                    with open(path, "w") as f:
-                        f.write(arches)
-                    with open(home + "/max_catalog.stamp", "w") as f:
-                        f.write(stamp)
+                    put_whole(path, arches)
+                    put_whole(home + "/max_catalog.stamp", stamp)
                 except:
                     return ""
                 return arches^
@@ -172,7 +187,7 @@ struct _Ask(Movable):
 
 def _ask_work(addr: Int):
     var p = Pointer[_Ask, MutUntrackedOrigin](unsafe_from_address=addr)
-    _ = catalog(p[].home, p[].max_cmd, p[].env)
+    _ = catalog(p[].home, p[].max_cmd, p[].env, fresh=max_stamp(p[].max_cmd) == "")
     p.unsafe_deinit_pointee()
     p.unsafe_free()
 
