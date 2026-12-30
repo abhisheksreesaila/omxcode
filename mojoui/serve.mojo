@@ -688,11 +688,13 @@ def _flare_reply(var reply: Reply) raises -> FlareResponse:
         var ctype = String("")
         if reply.wait_head_ms > 0:
             var until = now_ns() + reply.wait_head_ms * 1_000_000
-            while pipe.status() == 0 and now_ns() < until:
+            while pipe.status() == 0 and not pipe.closed() and now_ns() < until:
                 _ = libc.poll(0, 0, 2)
             if pipe.status() > 0:
                 status = pipe.status()
                 ctype = pipe.content_type()
+            elif pipe.closed():
+                status = 502  # (its source ended without a word)
         reply.pipe = 0  # (the source owns the share from here)
         var out = stream_response[_PipeSource](_PipeSource(pipe), status)
         for i in range(len(reply.names)):

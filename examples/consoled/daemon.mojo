@@ -227,7 +227,7 @@ struct Daemon(Service):
         """The original's rule (gateway.py admin_allowed): from this machine (Host is loopback, no proxy headers), the
         admin header present (its value: $MXC_ADMIN_KEY, "1" by default), an Origin (if any) that's loopback too."""
         var ok = req.header("x-mst-admin") == self.cfg.admin and is_loopback(req.header("host"))
-        ok = ok and req.header("x-forwarded-for") == "" and req.header("forwarded") == ""
+        ok = ok and req.header_all("x-forwarded-for") == "" and req.header_all("forwarded") == ""
         var origin = req.header("origin")
         if origin != "":
             var at = origin.find("://")
@@ -715,6 +715,9 @@ struct Daemon(Service):
 
     def relay(mut self, app: String, route: String, path: String, body: String, ctype: String, now: Float64, held: Bool = False) raises -> Reply:
         """A /v1 request for `app` on to its model's max serve (started on demand), streamed back."""
+        if body.byte_length() > MAX_V1_BODY:
+            self.store.log_request(now, app, "", route, 413, -1, -1, -1.0, 0.0, False)
+            return error(413, "That request is over " + String(MAX_V1_BODY >> 20) + " MB.", "request_too_large")
         var model = text_field(body, "model")
         if not model:
             self.store.log_request(now, app, "", route, 400, -1, -1, -1.0, 0.0, False)
@@ -724,9 +727,6 @@ struct Daemon(Service):
         if not m:
             self.store.log_request(now, app, name, route, 404, -1, -1, -1.0, 0.0, False)
             return error(404, "The model `" + name + "` is not registered. Add it in omxconsole first.", "model_not_found")
-        if body.byte_length() > MAX_V1_BODY:
-            self.store.log_request(now, app, name, route, 413, -1, -1, -1.0, 0.0, False)
-            return error(413, "That request is over " + String(MAX_V1_BODY >> 20) + " MB.", "request_too_large")
         var mine = 0
         var holding = 0
         for k in range(len(self.open)):

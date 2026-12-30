@@ -140,6 +140,8 @@ def judge_files(cat: Json, arch: String, encoding: String, m: Machine, embeds: B
         return Verdict(UNKNOWN, "Its page doesn't say what format its files are in.")
     if encoding.startswith("?"):
         return Verdict(FORMAT, "MAX can't read " + format_name(encoding) + " files. Look for the original version of this model.")
+    if encoding == "float16" and not m.gpu:
+        return Verdict(FORMAT, "FP16 files need a GPU, and this machine has none MAX can use.")
     if encoding == "mxfp4" and not m.gpu:
         return Verdict(FORMAT, "MXFP4 files need a GPU, and this machine has none MAX can use.")
     if encoding == "mxfp4":
@@ -167,8 +169,6 @@ def judge_files(cat: Json, arch: String, encoding: String, m: Machine, embeds: B
         return Verdict(FORMAT, "GPTQ files need a GPU, and this machine has none MAX can use.")
     if encoding == "gptq":
         return Verdict(UNTESTED, "MAX lists GPTQ for this design, on one GPU. omxconsole hasn't tested it.")
-    if encoding == "float16" and not m.gpu:
-        return Verdict(FORMAT, "FP16 files need a GPU, and this machine has none MAX can use.")
     if encoding == "bfloat16" and m.gpu and m.cap > 0 and m.cap < 80:
         return Verdict(UNTESTED, m.name + " is older than the BF16 format these files use. Not tested on it.")
     return Verdict(OK, "")

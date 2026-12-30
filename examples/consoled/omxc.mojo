@@ -268,7 +268,7 @@ def main() raises:
     elif cmd == "bench-history":
         done(call("GET", "/admin/bench/history"))
     elif cmd == "share":
-        if n != 1 and not (n == 3 and a[1] == "--host" and not a[2].startswith("-")):  # (it opens a port: nothing is guessed)
+        if n != 1 and not (n == 3 and a[1] == "--host" and a[2] != "" and not a[2].startswith("-")):  # (it opens a port: nothing is guessed)
             usage("usage: omxc share [--host <name or IP>]")
         var host = flag_value(a, "--host")
         done(call("POST", "/admin/expose", ('{"host": ' + json_string(host) + "}") if host != "" else String("{}")))

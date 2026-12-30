@@ -72,7 +72,7 @@ def main() raises:
     check(big.fit == "no" and not big.listed, "FP8 far too big: " + big.fit)
     # MAX's own device table (config_enums.py _SUPPORTED_DEVICES), and a GPU older than BF16
     var f16 = Json.parse('{"LlamaForCausalLM": {"example_repo_ids": ["a/b"], "supported_encodings": ["float16", "bfloat16", "float4_e2m1fnx2"]}}')
-    check(judge_files(f16, "LlamaForCausalLM", "float16", none).fit == "format", "FP16 without a GPU")
+    check(judge_files(f16, "LlamaForCausalLM", "float16", none).fit == "format" and judge_files(cat, "LlamaForCausalLM", "float16", none).fit == "format", "FP16 without a GPU")
     check(judge_files(f16, "LlamaForCausalLM", "mxfp4", none).fit == "format", "MXFP4 without a GPU")
     check(judge_files(f16, "LlamaForCausalLM", "bfloat16", Machine(True, "T4", 75, 15.0, 16.0)).fit == "untested", "BF16 on a T4")
     # MAX's own examples, their pages not read: gpt-oss may be FP4, so nothing is said; Llama's plain weights are plain

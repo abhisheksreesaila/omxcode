@@ -168,7 +168,7 @@ def search_json(q: String, home: String) raises -> String:
         warnings.append("omxconsole is still asking MAX which models it runs, or MAX isn't installed. Search again in a minute.")
     for i in range(len(materialize[CURATED]())):
         var repo = String(materialize[CURATED_REPOS]()[i])
-        pool.append(Entry(String(materialize[CURATED]()[i]), repo, arch_of.get(repo.lower(), ""), params_from_name(repo), True, -1, named_format(repo), False))
+        pool.append(Entry(String(materialize[CURATED]()[i]), repo, arch_of.get(repo.lower(), ""), params_from_name(repo), True, -1, "float32" if String(materialize[CURATED]()[i]) == "all-minilm-l6" else "bfloat16", False))  # (each one's weights, as its page says)
         seen.append(repo.lower())
     if catalog_text != "":
         var order = cat_names.copy()
@@ -222,8 +222,9 @@ def search_json(q: String, home: String) raises -> String:
             for h in hub_search(query, limit=20):
                 if h.id.lower() in seen:  # (MAX's own example, or a curated one: its page knows its format and size)
                     for i in range(len(pool)):
-                        if pool[i].repo.lower() == h.id.lower() and pool[i].encoding == "":
-                            pool[i].encoding = encoding_of(h.quant, h.quant_bits, h.dtypes, h.gguf)
+                        if pool[i].repo.lower() == h.id.lower():
+                            var said = encoding_of(h.quant, h.quant_bits, h.dtypes, h.gguf)
+                            pool[i].encoding = said if said != "" else pool[i].encoding
                             pool[i].params = h.params if h.params > 0 else pool[i].params
                             pool[i].bytes = h.bytes if h.bytes > 0 else pool[i].bytes
                     continue

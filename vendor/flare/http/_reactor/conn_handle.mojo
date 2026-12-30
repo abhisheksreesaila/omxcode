@@ -46,7 +46,7 @@ and the fuzz corpus.
 """
 
 from std.collections import List, Optional
-from std.ffi import c_int, c_size_t, ErrNo, external_call, get_errno
+from std.ffi import c_int, c_size_t, ErrNo, get_errno
 from std.memory import unsafe_memcpy, stack_allocation, Pointer
 
 from flare.crypto.hmac import base64url_decode
@@ -1911,20 +1911,17 @@ struct ConnHandle(Movable):
         fd from here: it answers and closes it, typically on a thread of
         its own, so this worker keeps serving every other connection."""
         # Answers to earlier pipelined requests still set aside go first,
-        # or this one would be read as theirs. They are small (one batch);
-        # a client that won't take them loses the connection.
+        # or this one would be read as theirs. They are small (one batch)
+        # and the worker never waits: a client that is gone, or won't take
+        # them now, loses the connection.
         var fd = Int(self._stream._socket.fd)
         var sent = 0
-        var tries = 0
         while sent < len(self.batch_out):
             try:
                 sent += self._stream.write(Span[UInt8, _](self.batch_out)[sent : len(self.batch_out)])
             except:
-                tries += 1
-                if tries > 200:
-                    fd = -1
-                    break
-                _ = external_call["usleep", c_int](UInt32(1000))
+                fd = -1
+                break
         self.batch_out.clear()
         if fd >= 0:
             self._stream._socket.fd = c_int(-1)
