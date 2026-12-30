@@ -95,11 +95,11 @@ Sharing over the internet is not built in. Use a private network such as Tailsca
 
 ## Every command
 
-`omxc help` prints them all. Each prints the service's JSON reply. Exit codes: 0 done; 1 refused, failed or too slow (the JSON says which); 2 wrong usage; 3 not running.
+`omxc help` prints them all. Each prints the service's JSON reply, except `omxc log`, which prints plain text. Exit codes: 0 done; 1 refused, failed or too slow (the JSON says which); 2 wrong usage; 3 not running.
 
 - Models: `omxc search <text>`, `omxc pull <owner/name>`, `omxc pulls`, `omxc pull-status <id>`, `omxc pull-cancel <id>`, `omxc models`, `omxc remove <name>`
 - Running: `omxc serve <name>`, `omxc stop <name>`, `omxc chat <name> <text>`, `omxc log <name>`, `omxc endpoint`, `omxc status`
-- Measuring: `omxc bench`, `omxc bench-results`, `omxc bench-history`
+- Measuring: `omxc bench <name>`, `omxc bench-results`, `omxc bench-history`
 - Sharing: `omxc share`, `omxc unshare`, `omxc network`
 - Keys: `omxc keys`, `omxc keys create <app>`, `omxc keys rotate <app>`, `omxc keys delete <app>`
 - Learning: `omxc notebook <name>`
