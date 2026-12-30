@@ -1,4 +1,4 @@
-"""The page an "Open in omxplorer" badge leads to (docs/open/index.html, robotics round 2, Z1), in headless Chromium: the names it takes
+"""The page an "Open in omxplorer" badge leads to (site/open/index.html, robotics round 2, Z1), in headless Chromium: the names it takes
 and the link it makes are the app's own (tests/test_applink.mojo's cases), a stranger's words never become markup, and it fits a phone.
   pixi run python tests/test_open_page.py [shots]"""
 import sys
@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "build/z1/shots")
 SHOTS.mkdir(parents=True, exist_ok=True)
-PAGE = (ROOT / "docs/open/index.html").as_uri()
+PAGE = (ROOT / "site/open/index.html").as_uri()
 TAKEN = {"hf=lerobot/droid_1.0.1": "omxplorer://open?hf=lerobot/droid_1.0.1", "hf=a%2Fb": "omxplorer://open?hf=a/b", "hf=a-b/C_d.e&episode=18124": "omxplorer://open?hf=a-b/C_d.e&episode=18124",
          "hf=a/b&episode=1x": "omxplorer://open?hf=a/b", "hf=a/b&path=/etc": "omxplorer://open?hf=a/b"}
 REFUSED = ["", "a", "a/", "/b", "a/b/", "a/b/c", "../../x", "a/..", "a/.b", "a/b.", "a/b-", "a/b--c", "-a/b", "a/b\r\n", "a/b\n", "a/b ", "a/b@main", "a/b#x", "a/b&x=1", "javascript:alert(1)", "javascript:/x", "file:///etc",

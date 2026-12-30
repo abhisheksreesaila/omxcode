@@ -1,5 +1,7 @@
 # Open in omxplorer
 
+Not online yet: it lives outside `docs/`, which GitHub Pages publishes on every push. Moving it back to `docs/open` publishes it (the owner's yes first).
+
 `index.html` and `badge.svg` go to `https://omxlabs.tech/open/`. GitHub READMEs and Hugging Face dataset cards strip `omxplorer://` links, so
 a button there points at this page, and the page's button opens the app.
 
