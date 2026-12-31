@@ -57,6 +57,11 @@ icon_png() {  # icon_png <size> <out.png>
   rsvg-convert -w "$1" -h "$1" "$ICON_SVG" -o "$2"
 }
 
+modular_licence() {  # modular_licence <folder>: Modular's terms in it are the ones the installed MAX ships, letter for letter (each release has its own; D-12611)
+  local site; site=$(compgen -G ".pixi/envs/default/lib/python3*/site-packages" | head -n1 || true)
+  cmp "$1/MODULAR-MAX-LICENSE.txt" "$site/max/_artifact/MAX_LICENSE.txt" >&2 || { echo "the licence in $1 isn't the installed MAX's: read the new terms, then copy them to apple/licenses" >&2; exit 1; }
+  cmp "$1/MODULAR-THIRD-PARTY-NOTICES.txt" "$(compgen -G "$site/max-*.dist-info/Third-Party-Notices" | head -n1 || true)" >&2 || { echo "the third-party notices in $1 aren't the installed MAX's: copy them to apple/licenses" >&2; exit 1; }
+}
 if [[ "$WHAT" == "linux" ]]; then
   bin="build/$APP/linux/$APP"; [[ -x "$bin" ]] || { echo "build it first: scripts/build.sh $APP linux"; exit 1; }
   [[ -x "$bin.bin" ]] && bin="$bin.bin"  # (widgets: $EX is the launcher script, $EX.bin the app)
@@ -125,6 +130,7 @@ RUN
     compgen -G ".pixi/envs/default/lib/python3*/site-packages/$pkg-$ver.dist-info" > /dev/null || { echo "NOTICE.txt says $(basename "$so") is from $pkg $ver; this environment has another version" >&2; exit 1; }
   done
   if compgen -G "$out/fonts/*/OFL.txt" > /dev/null; then sed -i 's|^licenses/LICENSE-Inter.txt, LICENSE-Geist.txt, LICENSE-JetBrainsMono.txt\.$|licenses/LICENSE-Inter.txt, LICENSE-Geist.txt, LICENSE-JetBrainsMono.txt; so are the ones in its folders: OFL-*.txt.|' "$out/NOTICE.txt"; fi
+  modular_licence "$out/licenses"
   for d in "$out"/fonts/*/; do [[ -f "$d/OFL.txt" ]] && cp "$d/OFL.txt" "$out/licenses/OFL-$(basename "$d").txt"; done
   cp LICENSE "$out/LICENSE.txt"
   if [[ "$EX" == saas ]]; then cat >> "$out/NOTICE.txt" <<'NOTE'
@@ -194,6 +200,8 @@ EOF
   notice apple/licenses/NOTICE.txt "$EX.app" > "$stage/NOTICE.txt"
   printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: licenses/LICENSE-*.txt and OFL-*.txt.\n' "$EX" >> "$stage/NOTICE.txt"
   mkdir -p "$stage/licenses"; cp apple/licenses/MODULAR-*.txt mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/licenses/"
+  modular_licence "$stage/licenses"
+  if [[ -d "$stage/$EX.app/Contents/Resources/Licenses" ]]; then modular_licence "$stage/$EX.app/Contents/Resources/Licenses"; fi  # (scripts/build.sh put them there; an older build has older terms)
   for d in "$stage/$EX.app/Contents/Resources/fonts"/*/; do [[ -f "$d/OFL.txt" ]] && cp "$d/OFL.txt" "$stage/licenses/OFL-$(basename "$d").txt"; done
   zip_out="dist/$EX-mac-arm64.zip"; rm -f "$zip_out"
   (cd "$stage" && zip -qry "../$(basename "$zip_out")" "$EX.app" README.txt LICENSE.txt NOTICE.txt licenses)

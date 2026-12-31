@@ -9,15 +9,11 @@ byte for byte as Modular ships them (not modified), in lib/:
   libAsyncRTMojoBindings.so     from max-core 26.8.0
   libMDriver.so                 from max-core 26.8.0
 
-MAX is licensed by Modular Inc under the Modular MAX Community License.
-Copyright Modular Inc. IN NO EVENT SHALL MODULAR INC BE LIABLE FOR ANY CLAIM,
-DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
-ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF MAX OR ANY DERIVATIVE WORK THEREOF.
-
-The licence's full text is in licenses/MODULAR-MAX-COMMUNITY-LICENSE.txt, and Modular's
-third-party notices are in licenses/MODULAR-THIRD-PARTY-NOTICES.txt. (The PyPI wheels these
-libraries come from name "MAX Platform Software License" and carry no licence text; the conda
-packages of the same versions ship the Modular MAX Community License, which is the text included.)
+They are licensed by Modular Inc under the MAX License (last modified October 21, 2026). Its full
+text is in licenses/MODULAR-MAX-LICENSE.txt, and Modular's third-party notices are in
+licenses/MODULAR-THIRD-PARTY-NOTICES.txt: both as Modular ships them in the `max` 26.8.0 package.
+(The mojo-compiler and max-core packages name the same licence, LicenseRef-MAX-Platform-Software-License,
+and carry no text of their own.) Some of their parts have a licence of their own, as section 1.5 says.
 
 It also carries two compression libraries for Parquet files, in lib/, unmodified from
 conda-forge: libzstd.so.1 (zstd 1.5.7, BSD licence: licenses/ZSTD-LICENSE.txt) and
