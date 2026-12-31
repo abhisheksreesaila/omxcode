@@ -9,7 +9,7 @@ A dated record of what was tried, what happened, and what it means. Newest first
 - **Worked (measured).**
   - `tests/test_sql_answers.mojo` (the engine) and `tests/test_sql_answers_app.py` (the desktop app, the web host in Chromium) compare with SQLite: they failed on the old engine (9 answers; 4 of 5) and pass on the new one.
   - Speed on the CPU, old and new program in turn on four cores: 25 TPC-H questions at scale 1, 24 rounds: the sum of the medians 475.9 → 460.8 ms; ten questions about robot runs 2.8 → 1.2 ms. All 35 answers the same. Single TPC-H questions moved by up to a tenth either way, others each time.
-  - The Linux package: 15,945,397 bytes (14,580,489 before: 1.3's programs carry seven of Modular's libraries, not four). Installed in an empty HOME, real Hub: 100 and 95,658 episodes.
+  - The Linux package, with main merged in: 15,997,963 bytes, sha256 `44babc4e48e6c47bf72e0169e1dc698d7ccbe4f878d8be6e6d48340e50b63b65` (14,580,489 bytes before: 1.3's programs carry seven of Modular's libraries, not four). Installed in an empty HOME, real Hub: 100 and 95,658 episodes.
 - **Broke when compiling.** 875 `find`/`rfind` (an Optional now), UnsafePointer (gone), C strings, closures' capture lists, values used while they're changed: about 1,800 lines in 350 files of our own.
 - **Broke while running, with no compile error.**
   - A Pointer made of address 0 stops the program: the desktop app fell over at its first connection (D-12601 ff.).
