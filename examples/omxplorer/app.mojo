@@ -6062,6 +6062,9 @@ struct Main(App):
                         if f.col == self.grid.cur_col:
                             self.sum = f.sum
                             self.count = f.present
+                            self.no_sum = f.no_sum != ""
+                            if self.no_sum:
+                                self.message = "Couldn't total " + self.frame.name(f.col) + ": " + f.no_sum
                             self.milliseconds = f.milliseconds
                             self.ran_gpu = f.on_gpu
                             self.stats = self.figures_cards(f)
@@ -6089,7 +6092,7 @@ struct Main(App):
         """The inspector's cards from a column job's figures."""
         var out = List[Tuple[String, String]]()
         if self.adds_up(f.col):
-            out.append(("Mean", self.frame.format_average(f.col, f.sum, f.present)))
+            out.append(("Mean", self.frame.format_average(f.col, f.sum, f.present) if f.no_sum == "" else String("—")))
             out.append(("Median", self.frame.format_median(f.col, Int64(f.median)) if f.has_median else String("—")))
         out.append(("Empty", grouped(self.frame.rows() - f.present)))
         out.append(("Distinct", grouped(f.distinct) if f.distinct >= 0 else String("—")))

@@ -54,7 +54,9 @@ def big_figures() raises:
         assert_false(f.has_median, s.name(c) + " has a median: " + String(f.median))
     assert_true(figures(s, 0).has_median, "a number keeps its median")
     var ns = read(CSV, "id,t_ns\n1,1777626300000000000\n2,1777626301000000000\n3,\n4,1777626303000000000\n5,1777626304000000000\n6,1777626305000000000\n7,1777626306000000000\n8,1777626307000000000\n")
-    assert_equal(ns.present(1)[0], 7, "values that don't add up are still counted")
+    var f = figures(ns, 1)
+    assert_true(f.no_sum != "" and f.present == 7 and f.distinct == 7, "values that don't add up are still counted: " + f.no_sum)
+    assert_equal(figures(s, 0).no_sum, "")
 
 
 def wide_shape() raises:

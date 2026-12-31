@@ -7,7 +7,7 @@
 
 # (Job and its states are also what apps take from here: an app imports mojoui, never the engine, goal 5's rule)
 from omxcore import Job, JobCtl, JobBody, JobProgress, start_job, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_CANCELLED
-from mojoui.sheet import Sheet, is_dated, BOOL
+from mojoui.sheet import Sheet, Sums, is_dated, BOOL
 from mojoui.uijobs import start_ui_job
 from mojoui.omxfile import Investigation, open_investigation
 from mojoui.reportpage import ReportTile, ReportFilter
@@ -287,6 +287,7 @@ struct ColumnFigures(Copyable, Movable):
     var distinct: Int
     var milliseconds: Float64
     var on_gpu: Bool
+    var no_sum: String  # why it has no total ("": it has one): its numbers pass 64 bits when added up; the rest is there
 
 
 struct ColumnJob(JobBody):
@@ -303,7 +304,14 @@ struct ColumnJob(JobBody):
     def run(mut self, ctl: JobCtl) raises -> ColumnFigures:
         self.sheet.job = ctl
         var t0 = now_ns()
-        var r = self.sheet.totals(self.col)
+        var r = Sums([0], [0], [0], 0, False)
+        var no_sum = String("")
+        try:
+            r = self.sheet.totals(self.col)
+        except e:
+            ctl.check()  # (stopped: nobody asks any more)
+            no_sum = String(e)
+            r.present = self.sheet.present(self.col)
         var med = (0, False)
         var distinct = -1
         if self.stats and not self.sheet.streamed():  # (a streamed file's median and distinct read every row group: they wait for a tile)
@@ -317,7 +325,7 @@ struct ColumnJob(JobBody):
                     pass  # (numbers too large for their median: the rest is still shown, as a small table's; a cancel stops below)
             ctl.check()
             distinct = self.sheet.distinct(self.col)
-        return ColumnFigures(self.col, r.sums[0], r.present[0], med[0], med[1], distinct, Float64(now_ns() - t0) / 1e6, r.on_gpu)
+        return ColumnFigures(self.col, r.sums[0], r.present[0], med[0], med[1], distinct, Float64(now_ns() - t0) / 1e6, r.on_gpu, no_sum)
 
 
 def column_job(sheet: Sheet, col: Int, stats: Bool) -> Job[ColumnFigures]:

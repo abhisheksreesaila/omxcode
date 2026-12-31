@@ -11,11 +11,13 @@ from pathlib import Path
 
 from test_sql_answers_app import ROOT
 
-HEAD = ["id", "at", "day", "ok", "amount"]
-ROWS = [(1, "2026-05-01 09:05:00", "2026-05-01", "true", 10), (2, "2026-05-01 14:30:15", "2026-05-01", "false", 20),
-        (3, "1980-05-02 00:00:00", "2026-05-03", "true", 40), (4, "", "", "", ""), (5, "1980-05-02 00:00:00", "2026-05-03", "true", 40)]
+HEAD = ["id", "at", "day", "ok", "amount", "t_ns", "robot"]
+ROWS = [(1, "2026-05-01 09:05:00", "2026-05-01", "true", 10, 4 * 10**18, "a"), (2, "2026-05-01 14:30:15", "2026-05-01", "false", 20, 4 * 10**18, "b"),
+        (3, "1980-05-02 00:00:00", "2026-05-03", "true", 40, 4 * 10**18 + 2, "a"), (4, "", "", "", "", "", "a"), (5, "1980-05-02 00:00:00", "2026-05-03", "true", 40, 5, "b")]
 COUNTS = {"at": {"Empty": "1", "Distinct": "3"}, "day": {"Empty": "1", "Distinct": "2"}, "ok": {"Empty": "1", "Distinct": "2"},
-          "amount": {"Mean": "27.50", "Median": "30", "Empty": "1", "Distinct": "3"}}
+          "amount": {"Mean": "27.50", "Median": "30", "Empty": "1", "Distinct": "3"},
+          "t_ns": {"Mean": "—", "Median": "—", "Empty": "1", "Distinct": "3"},  # (their sum passes 64 bits, and so does a median with its extra decimal)
+          "robot": {}}
 NAMES = ("Mean", "Median", "Empty", "Distinct")
 
 
@@ -53,6 +55,9 @@ def look(binary, tmp, big):
                 time.sleep(0.2)
                 got = figures(app)
             out[name] = got
+            total = " ".join(n["text"] for n in nodes(app) if "Couldn't total" in n["text"])
+            if ("Couldn't total t_ns" in total) != (name == "t_ns") and name != "robot" or "total robot" in total:
+                out[name] = f"it says {total!r}"
     finally:
         app.close()
     return out
