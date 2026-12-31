@@ -414,8 +414,12 @@ def shape_of(sheet: Sheet, c: Int) raises -> List[Float64]:
         var span = sheet.span(c)
         if not span[2]:
             return List[Float64]()
-        var width = max((Int(span[1]) - Int(span[0]) + BINS) // BINS, 1)
-        var bin = least(greatest((col(sheet.name(c)) - lit(Int(span[0]))) // lit(width), lit(0)), lit(BINS - 1))
+        # (ends more than 64 bits apart, as two times 293 years are: everything in units of 32, whose differences fit)
+        var unit = 1 if Int(span[1]) // 2 - Int(span[0]) // 2 < 1 << 61 else 32
+        var low = Int(span[0]) // unit
+        var width = max((Int(span[1]) // unit - low + BINS) // BINS, 1)
+        var value = col(sheet.name(c)) if unit == 1 else col(sheet.name(c)) // lit(unit)
+        var bin = least(greatest((value - lit(low)) // lit(width), lit(0)), lit(BINS - 1))
         present = sheet.totals(c, bin^, BINS).present.copy()
     var top = 1
     for n in present:

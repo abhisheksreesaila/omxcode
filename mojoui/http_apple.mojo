@@ -70,11 +70,12 @@ struct _Reply(Movable):
         self.done = False
 
 
-def _reply_of(task: Int) -> Pointer[_Reply, MutUntrackedOrigin]:
-    """The reply a task carries (objc_getAssociatedObject(task, @selector(mojo_reply)): an NSNumber of its address). The
-    key is a selector: a unique, permanent address."""
+def _reply_of(task: Int) -> Int:
+    """The address of the reply a task carries (objc_getAssociatedObject(task, @selector(mojo_reply)): an NSNumber of it),
+    0 when it has none: looked at before a Pointer is made of it, which Mojo 1.3 stops at for 0. The key is a selector:
+    a unique, permanent address."""
     var n = cfunc("objc_getAssociatedObject", task, sel("mojo_reply"))
-    return Pointer[_Reply, MutUntrackedOrigin](unsafe_from_address=msg(n, "longLongValue") if n != 0 else 0)
+    return msg(n, "longLongValue") if n != 0 else 0
 
 
 def _read_head(mut r: _Reply, task: Int):
@@ -96,10 +97,11 @@ def _read_head(mut r: _Reply, task: Int):
 def _on_data(delegate: Int, cmd: Int, session: Int, task: Int, data: Int) abi("C"):
     """URLSession:dataTask:didReceiveData: (a piece of the body; there may be several): appended under the task's lock,
     then stream() is woken. Nothing frees the reply before the completion, which comes after the last piece."""
-    var r = _reply_of(task)
+    var reply = _reply_of(task)
     var n = msg(data, "length")
-    if n <= 0 or Int(r) == 0:
+    if n <= 0 or reply == 0:
         return
+    var r = Pointer[_Reply, MutUntrackedOrigin](unsafe_from_address=reply)
     _ = cfunc[Int32]("objc_sync_enter", task)
     _read_head(r[], task)
     var at = len(r[].body)
@@ -115,9 +117,10 @@ def _on_complete(delegate: Int, cmd: Int, session: Int, task: Int, error: Int) a
     """URLSession:task:didCompleteWithError: (the last call for a task, also after a cancel): the status and headers, or
     why it failed, then the semaphores (wake first, sem last). Nothing touches the reply after sem's signal: send() and
     stream() free it (and the semaphores) once they wake from it."""
-    var r = _reply_of(task)
-    if Int(r) == 0:
+    var reply = _reply_of(task)
+    if reply == 0:
         return
+    var r = Pointer[_Reply, MutUntrackedOrigin](unsafe_from_address=reply)
     _ = cfunc[Int32]("objc_sync_enter", task)
     if error != 0:
         var why = from_ns(msg(error, "localizedDescription"))

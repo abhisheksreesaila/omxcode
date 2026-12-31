@@ -119,7 +119,7 @@ from mojoui.scriptpanel import ScriptPanel, SP_RUN, SP_EXPORT, SP_OPEN, SP_CLOSE
 from mojoui.script import is_script
 from mojoui.recipe import Recipe, RecipeJob, read_recipe, next_recipe_folder
 from mojoui.tableroom import server_tables
-from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, OpenedDocument, DocumentJob, document_job, JobCtl, pace, stopped, Job, JOB_RUNNING, JOB_DONE
+from mojoui.sheetjobs import warm_gpu, ChartQueue, ColumnFigures, column_job, take_numbers, Opened, open_job, OpenedDocument, DocumentJob, document_job, JobCtl, pace, stopped, Job, JOB_RUNNING, JOB_DONE, JOB_FAILED
 from mojoui.clock import now_ns, shown_ms
 from mojoui.addmodel import AddModel, AM_ANSWER, AM_RUN, AM_RAN, ADD_MESSAGES
 from mojoui.plugins import find_plugins
@@ -139,13 +139,13 @@ from mojoui.video import VideoSource
 from mojoui.learn import LearnPanel, LP_ADD, LP_LEARN, LP_PICK, LP_ROWS, with_label_column, learn_sheet, label_rows
 from mojoui.draw import rect as draw_rect, with_alpha
 from mojoui.mediacard import MediaCards, CardAction, CARD_MESSAGES, CARD_LANE, OBJ_VIDEO, OBJ_IMAGE, VIDEO_TYPES, IMAGE_TYPES, is_media_file, is_video_file
-from mojoui.tablecard import TableCards, sql_name, ACTION_MIN_W, TC_GRID
+from mojoui.tablecard import TableCards, picked_row, link_text, sql_name, ACTION_MIN_W, TC_GRID
 from mojoui.videocard import VideoWork
 from mojoui.videojobs import expect_analysis, Analyzed, Reel, analyze_job, reel_job, analyzer_names, analyzer_note, analyzer_rows, marks_of, flag_frames, segments_of, flag_columns, matching_column, lookup, codes_of
 from mojoui.videojobs import analyzer_needs_log, use_analysis, INSPECTION
 from mojoui.mediatimeline import MediaTimeline, value_lane
 from mojoui.mediatimeline_jobs import TimelineFeed
-from mojoui.trackcard import TrackCards, is_track, series_from_sheet, series_where, series_where_indexed, time_column, metric_label, metric_unit, last_off_mark, key_rows, row_words, SCAN_MOST
+from mojoui.trackcard import TrackCards, is_track, track_series, series_from_sheet, series_where, series_where_indexed, time_column, metric_label, metric_unit, last_off_mark, key_rows, row_words, SCAN_MOST
 from mojoui.logindex import KeyIndex, KeyIndexJob
 from mojoui.telemetrychart import TelemetryChart
 from mojoui.mapview import MapMark, MARK_PLACE, MARK_FINDING
@@ -1143,6 +1143,8 @@ struct Main(App):
         var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
         if len(self.restore_missing) > 0:
             msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
+        if self.frame.unbuilt != "":
+            msg += " · " + self.frame.unbuilt
         self.message = msg
 
     def open_media(mut self, path: String, card_w: Int = 0):
@@ -2060,7 +2062,7 @@ struct Main(App):
                 var ti = self.tables.named(tr.name)
                 if ti >= 0:
                     try:
-                        var ts = series_from_sheet(self.tables.cards[ti].sheet)
+                        var ts = track_series(self.tables.cards[ti].sheet)
                         var vid = self._resolve_ref_path(tr.video_ref, "", self.restore_data_dir)
                         if vid == "":
                             vid = self.tracks.video_for_log(tr.name, self.media.video_paths())
@@ -2760,21 +2762,7 @@ struct Main(App):
     def row_selection(self, k: Int) -> Selection:
         """Table card k's selected row, whole (every column's text), its selected column's value as the selection's."""
         ref c = self.tables.cards[k]
-        var row = c.grid.cur_row
-        var names = List[String]()
-        var cells = List[String]()
-        for col in range(c.sheet.columns()):
-            names.append(c.sheet.name(col))
-            var knd = c.sheet.kind(col)
-            var use_plain = knd == FLOAT or knd == DECIMAL
-            cells.append((c.sheet.plain_text(col, row) if use_plain else c.sheet.display(col, row)) if row >= 0 else String(""))
-        var col = c.grid.cur_col
-        var cname = c.sheet.name(col) if 0 <= col < c.sheet.columns() else String("")
-        var value = String("")
-        if 0 <= col < c.sheet.columns() and row >= 0:
-            var ck = c.sheet.kind(col)
-            value = c.sheet.plain_text(col, row) if (ck == FLOAT or ck == DECIMAL) else c.sheet.display(col, row)
-        return Selection(c.name, c.name, row, cname, value).with_row(names, cells)
+        return picked_row(c.sheet, c.name, c.grid.cur_row, c.grid.cur_col)
 
     def video_rows(self, k: Int, column: String) -> CardRows:
         """Video card k's analysis rows as mojoui.links reads them (only `column`, t and frame: a selection reads few)."""
@@ -2798,16 +2786,7 @@ struct Main(App):
 
     def sheet_selection(self) -> Selection:
         """The sheet's own table's selected row, whole, as row_selection reads a card's."""
-        var row = self.grid.cur_row
-        var names = List[String]()
-        var cells = List[String]()
-        for col in range(self.frame.columns()):
-            names.append(self.frame.name(col))
-            cells.append(self.frame.display(col, row) if row >= 0 else String(""))
-        var col = self.grid.cur_col
-        var cname = self.frame.name(col) if 0 <= col < self.frame.columns() else String("")
-        var value = self.frame.display(col, row) if 0 <= col < self.frame.columns() and row >= 0 else String("")
-        return Selection(self.name, self.name, row, cname, value).with_row(names, cells)
+        return picked_row(self.frame, self.name, self.grid.cur_row, self.grid.cur_col)
 
     def near_file(self, path: String, table: String) -> String:
         """A path read from a cell: as it is when absolute, else beside the file `table` came from (the sheet's own
@@ -4814,10 +4793,10 @@ struct Main(App):
         self.column_stats()
 
     def column_stats(mut self):
-        """The inspector's cards for the selected number column: Mean, Median, Empty, Distinct (the engine's, recomputed
-        only when the column or its numbers change)."""
+        """The inspector's cards for the selected column: Mean and Median of a number, Empty and Distinct of any but words
+        (the engine's, recomputed only when the column or its numbers change)."""
         var col = self.grid.cur_col
-        if col < 0 or not self.has_table or self.frame.kind(col) == TEXT or is_dated(self.frame.kind(col)) or self.frame.kind(col) == BOOL or not self.inspector_open:
+        if col < 0 or not self.has_table or self.frame.kind(col) == TEXT or not self.inspector_open:
             self.stats = List[Tuple[String, String]]()
             self.stats_key = ""  # (the inspector closed: nothing to show; computed again when it opens)
             return
@@ -4834,17 +4813,18 @@ struct Main(App):
         except:
             pass
         var out = List[Tuple[String, String]]()
-        out.append(("Mean", self.frame.format_average(col, total, present)))
-        var median = String("—")  # (a streamed file: median and distinct read every row group, so they wait for a tile)
-        try:
-            if self.frame.scan:
-                raise Error("streamed")
-            var m = self.frame.median(col)
-            if m[1]:
-                median = self.frame.format_median(col, m[0])
-        except:
-            pass
-        out.append(("Median", median))
+        if self.adds_up(col):
+            out.append(("Mean", self.frame.format_average(col, total, present)))
+            var median = String("—")  # (a streamed file: median and distinct read every row group, so they wait for a tile)
+            try:
+                if self.frame.scan:
+                    raise Error("streamed")
+                var m = self.frame.median(col)
+                if m[1]:
+                    median = self.frame.format_median(col, m[0])
+            except:
+                pass
+            out.append(("Median", median))
         out.append(("Empty", grouped(self.frame.rows() - present)))
         var distinct = String("—")
         try:
@@ -6048,13 +6028,26 @@ struct Main(App):
                                 print("JOB: landed column " + self.frame.name(f.col) + " " + fixed(f.milliseconds, 1) + " ms")
                     except e:
                         self.message = "Couldn't total: " + String(e)
+                elif state == JOB_FAILED:  # (as a small table's: the counts it had were another column's)
+                    self.sum = 0
+                    self.count = 0
+                    try:
+                        _ = job.result()
+                    except e:
+                        self.message = "Couldn't total " + self.frame.name(self.grid.cur_col) + ": " + String(e)
                 self.version += 1
+
+    def adds_up(self, col: Int) -> Bool:
+        """A number column: it has a mean and a median. Words, days, times and yes/no only have counts."""
+        var kind = self.frame.kind(col)
+        return kind != TEXT and kind != BOOL and not is_dated(kind)
 
     def figures_cards(self, f: ColumnFigures) -> List[Tuple[String, String]]:
         """The inspector's cards from a column job's figures."""
         var out = List[Tuple[String, String]]()
-        out.append(("Mean", self.frame.format_average(f.col, f.sum, f.present)))
-        out.append(("Median", self.frame.format_median(f.col, Int64(f.median)) if f.has_median else String("—")))
+        if self.adds_up(f.col):
+            out.append(("Mean", self.frame.format_average(f.col, f.sum, f.present)))
+            out.append(("Median", self.frame.format_median(f.col, Int64(f.median)) if f.has_median else String("—")))
         out.append(("Empty", grouped(self.frame.rows() - f.present)))
         out.append(("Distinct", grouped(f.distinct) if f.distinct >= 0 else String("—")))
         return out^
@@ -8759,7 +8752,7 @@ def fill_rows(mut rows: CardRows, sheet: Sheet):
             continue
         var vals = List[String]()
         for i in at:
-            vals.append(sheet.display(i, r) if i >= 0 else String(""))
+            vals.append(link_text(sheet, i, r) if i >= 0 else String(""))
         rows.add_row(vals)
 
 

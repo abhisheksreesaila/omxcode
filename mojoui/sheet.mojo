@@ -49,6 +49,11 @@ def csv_cell(text: String) -> String:
     return "\"" + text.replace("\"", "\"\"") + "\""
 
 
+def _in_word(text: String, at: Int) -> Bool:
+    var b = Int(text.as_bytes()[at])
+    return b == ord("_") or b == ord(".") or ord("a") <= b <= ord("z") or ord("A") <= b <= ord("Z") or ord("0") <= b <= ord("9")
+
+
 def is_dated(kind: Int) -> Bool:
     """A day, or a day and its time: no number to add up, and grouped by its month, quarter or weekday."""
     return kind == DATE or kind == TIMESTAMP
@@ -192,6 +197,7 @@ struct Sheet(Movable, GridSource):
     var cell_styles: Dict[Int, Int]  # row * STYLE_COLS + column → the cell's own style, over its column's (sparse)
     var style_log: List[StyleChange]  # format changes Undo can take back, newest last (the package logs the rest: edits, merges, formulas)
     var last_undone: String  # what the last undo took back ("a format change", "the formula column x", "an edit")
+    var unbuilt: String  # what an opened workbook's saved formula columns are missing, and why ("": nothing is)
     var job: JobCtl  # the background job this sheet's queries run for (a snapshot's: progress in rows, cancel); JobCtl() for plain calls
 
     def __init__(out self, table: SharedTable, use_gpu: Bool = True) raises:
@@ -201,6 +207,7 @@ struct Sheet(Movable, GridSource):
         self.cell_styles = Dict[Int, Int]()
         self.style_log = List[StyleChange]()
         self.last_undone = ""
+        self.unbuilt = ""
         self.job = JobCtl()
         self.device = None
         self.device_name = "CPU"
@@ -224,6 +231,7 @@ struct Sheet(Movable, GridSource):
         self.cell_styles = Dict[Int, Int]()
         self.style_log = List[StyleChange]()
         self.last_undone = ""
+        self.unbuilt = ""
         self.job = JobCtl()
         self.device = None
         self.device_name = "CPU"
@@ -650,8 +658,29 @@ struct Sheet(Movable, GridSource):
         self.style_log.append(StyleChange(steps^, len(self.frame.log)))
 
     def formula(mut self, text: String) raises -> Int:
-        """A new (or replaced) formula column; Undo takes it back (one step of the package's log, omxcore 2585dc9)."""
+        """A new (or replaced) formula column; Undo takes it back (one step of the package's log, omxcore 2585dc9). A date
+        with a time is refused: the engine would count it in billionths of a second."""
+        var timed = self.time_in_formula(text)
+        if timed != "":
+            raise Error("`" + timed + "` is a date and time, and a formula works with numbers and dates. For the seconds between two times, "
+                        + "ask a query: EXTRACT(EPOCH FROM later - earlier)")
         return self.frame.formula(text)
+
+    def time_in_formula(self, text: String) -> String:
+        """The first date-with-a-time column the formula "name = expression" reads, "" when none."""
+        var at = max(text.find("=").or_else(-1) + 1, 0)
+        var n = text.byte_length()
+        while at < n:
+            var start = at
+            while at < n and _in_word(text, at):  # (a name, or a number: 1.5e3 is one word, never the column e3)
+                at += 1
+            if at == start:
+                at += 1
+                continue
+            var c = self.index(String(text[byte=start:at]))
+            if c >= 0 and self.kind(c) == TIMESTAMP:
+                return self.name(c)
+        return ""
 
     def fits(self, bytes: Int, what: String) raises:
         """Refuses work on a streamed file that would hold more than a quarter of memory, saying how much."""

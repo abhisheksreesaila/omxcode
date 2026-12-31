@@ -25,12 +25,20 @@ pixi run python tests/test_shared_slots.py || exit 1  # (framework mojoui.shared
 pixi run python tests/test_web_mid_rebuild_click.py || exit 1  # (tagged Button click survives background rebuild; double-click stays ignored)
 pixi run python tests/test_web_spotlight.py || exit 1  # (a walkthrough's lit views can be pressed, its dark ones can't; the card beside them)
 pixi run python tests/test_web_shared_lock.py || exit 1  # (the GPU-machine session lock never re-runs init_shared per tab, D-12096)
+pixi run python tests/test_portable.py || exit 1  # (the package gate: no AMD-only instruction, no AVX-512, no one-card GPU code; D-12616)
 scripts/robotdata_tests.sh hostile hub || exit 1  # (LeRobot datasets: hostile ones, v2.1, a link opened from a Hub on this machine; ffmpeg, no network, D-12130)
 CUDA_VISIBLE_DEVICES="" pixi run mojo run -I . -I vendor tests/test_table_cpu.mojo || exit 1  # (a Table without a graphics card; Mojo 1.3 destroyed its fields, D-12610)
 scripts/mxbuild.sh tests/test_sql_answers.mojo -o build/test_sql_answers && CUDA_VISIBLE_DEVICES="" build/test_sql_answers || exit 1  # (answers an older engine got wrong without an error)
 scripts/mxbuild.sh tests/test_csv_times.mojo -o build/test_csv_times && CUDA_VISIBLE_DEVICES="" build/test_csv_times || exit 1  # (a CSV's times, read as whole days without an error before omxcore 1.0.2; D-12614)
-[ -x build/omxplorer/linux/omxplorer ] || scripts/build.sh omxplorer linux || exit 1
+pixi run python tests/test_mac_rt.py || exit 1  # (the Mac build's stand-in for Modular's runtime: its globals)
+scripts/mxbuild.sh tests/test_moments.mojo -o build/test_moments && CUDA_VISIBLE_DEVICES="" build/test_moments || exit 1  # (times in figures, a histogram, formulas, a row that moves its video)
+app=build/omxplorer/linux/omxplorer  # (built again when anything it's made of is newer: an old program would pass in the new one's place)
+if [ ! -x $app ] || [ -n "$(find mojoui themes examples/omxplorer hosts vendor linux scripts/build.sh scripts/target.sh -type f ! -name '*.pyc' -newer $app -print -quit)" ]; then
+  scripts/build.sh omxplorer linux || exit 1
+fi
 pixi run python tests/test_sql_answers_app.py linux || exit 1  # (the same through the whole desktop app, compared with SQLite's)
+pixi run python tests/test_big_times_app.py || exit 1  # (a big table's figures: none of times in billionths of a second, the counts as a small table's)
+pixi run python tests/test_row_video_app.py || exit 1  # (a log's row moves its linked video, whatever its clock is)
 pixi run python tests/test_csv_times_app.py linux || exit 1  # (the times too: the grid, hours, groups, a comparison inside one day)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
 pixi run python scripts/test_m1.py || exit 1  # (FX/job wake isolation, keep-alive reuse, stale retry, 1xx skip, O(N) chunked, warm pool)

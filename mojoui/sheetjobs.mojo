@@ -7,7 +7,7 @@
 
 # (Job and its states are also what apps take from here: an app imports mojoui, never the engine, goal 5's rule)
 from omxcore import Job, JobCtl, JobBody, JobProgress, start_job, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_CANCELLED
-from mojoui.sheet import Sheet
+from mojoui.sheet import Sheet, is_dated, BOOL
 from mojoui.uijobs import start_ui_job
 from mojoui.omxfile import Investigation, open_investigation
 from mojoui.reportpage import ReportTile, ReportFilter
@@ -307,9 +307,14 @@ struct ColumnJob(JobBody):
         var med = (0, False)
         var distinct = -1
         if self.stats and not self.sheet.streamed():  # (a streamed file's median and distinct read every row group: they wait for a tile)
-            ctl.check()
-            var m = self.sheet.median(self.col)
-            med = (Int(m[0]), m[1])
+            var kind = self.sheet.kind(self.col)
+            if kind != BOOL and not is_dated(kind):  # (no middle of yes and no, nor of days: the counts are all they have)
+                ctl.check()
+                try:
+                    var m = self.sheet.median(self.col)
+                    med = (Int(m[0]), m[1])
+                except:
+                    pass  # (numbers too large for their median: the rest is still shown, as a small table's; a cancel stops below)
             ctl.check()
             distinct = self.sheet.distinct(self.col)
         return ColumnFigures(self.col, r.sums[0], r.present[0], med[0], med[1], distinct, Float64(now_ns() - t0) / 1e6, r.on_gpu)

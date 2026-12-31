@@ -32,7 +32,7 @@ from mojoui.tablecard import TableCard, TableCards, query_table, sql_name, add_s
 from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.timeseries import TimeSeries
-from mojoui.trackcard import is_track, series_from_sheet
+from mojoui.trackcard import is_track, track_series
 from mojoui.script import run_script, strip_comments
 from mojoui.sqlname import read_only_sql_refusal
 from mojoui.videoscript import VideoFunctions, VIDEO_FUNCTIONS, applied_marks
@@ -125,7 +125,7 @@ struct TableFileJob(JobBody):
         var sheet = Sheet(imp.table, False)
         var log = Optional[TimeSeries](None)
         if is_track(sheet):
-            log = series_from_sheet(sheet)
+            log = track_series(sheet)
         var font = Font()  # (the job's own: the grid's widths are measured here, not on the UI thread)
         var card = TableCard(file_stem(self.path), sheet^, -1, 0, 0, 0, 0, font, self.pal)
         card.note = "from " + file_name(self.path)

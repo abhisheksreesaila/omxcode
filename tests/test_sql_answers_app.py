@@ -20,9 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
+# (each answer differs from the one before it: an app that answers a question with the last one's rows is caught)
 QUESTIONS = {
     "COALESCE": "SELECT k, COALESCE(SUM(n), AVG(x)) AS v FROM small GROUP BY k ORDER BY k",
-    "CASE": "SELECT k, CASE WHEN COUNT(*) > 300 THEN AVG(x) ELSE SUM(n) END AS v FROM small GROUP BY k ORDER BY k",
+    "CASE": "SELECT k, CASE WHEN COUNT(*) > 300 THEN AVG(x) ELSE SUM(n) END AS w FROM small GROUP BY k ORDER BY k",
     "HAVING": "SELECT k, COUNT(*) AS v FROM small GROUP BY k HAVING COALESCE(SUM(n), AVG(x)) > 1000 ORDER BY k",
     "EXISTS": "SELECT * FROM small o WHERE m > 900 AND EXISTS (SELECT 1 FROM small i WHERE i.k = o.k AND i.m = 0) ORDER BY m",
     "plain": "SELECT k, SUM(n) AS s, AVG(x) AS a, COUNT(*) AS c FROM small GROUP BY k ORDER BY k",
@@ -85,14 +86,23 @@ def exported(docs, had, t0):
     raise AssertionError("no export came")
 
 
-def ask_all(docs, ask, save, questions, want):
-    """ask(sql) runs it in the open query; save() exports its answer."""
+def ask_all(docs, ask, save, error, questions, want):
+    """ask(sql) runs it in the open query; save() exports its answer; error() is what the query says went wrong ("" nothing).
+    A question that fails, or is still running, leaves the last one's rows on screen: they're looked at again for 10 s."""
     bad = []
     for name, sql in questions.items():
         ask(sql)
-        had = set(docs.rglob("*.csv"))
-        save()
-        wrong = judge(name, exported(docs, had, time.time()), want[name])
+        t0 = time.time()
+        while True:
+            had = set(docs.rglob("*.csv"))
+            save()
+            wrong = judge(name, exported(docs, had, time.time()), want[name])
+            said = error()
+            if said:
+                wrong = f"{name}: the query says {said!r}"
+            if wrong is None or time.time() - t0 > 10:
+                break
+            time.sleep(0.5)
         print(f"{name}: " + ("ok" if wrong is None else "WRONG " + wrong), flush=True)
         if wrong:
             bad.append(wrong)
@@ -120,7 +130,10 @@ def linux(binary, tmp, docs, questions, want, look=None):
             app.call("run-query", pause=0.6)
             app.until("export-query-1")
 
-        return ask_all(docs, ask, lambda: app.call("export-query-1"), questions, want)
+        def error():
+            return " ".join(n["text"] for n in app.c_link.call({"op": "view"})["nodes"] if n["name"] == "query-said")
+
+        return ask_all(docs, ask, lambda: app.call("export-query-1"), error, questions, want)
     finally:
         app.close()
 
@@ -163,7 +176,10 @@ def web(folder, tmp, docs, questions, want, look=None):
                     page.wait_for_timeout(1000)
                     page.locator("[data-tag=export-query-1]").first.wait_for(timeout=20_000)
 
-                return ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click(), questions, want)
+                def error():
+                    return " ".join(page.locator("[data-tag=query-said]").all_inner_texts())
+
+                return ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click(), error, questions, want)
             except BaseException:
                 page.screenshot(path=str(ROOT / "build/sql-answers-web-failed.png"))
                 raise

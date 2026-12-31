@@ -22,7 +22,7 @@ from mojoui.app import Event
 from mojoui.canvas import Surface
 from mojoui.charts import grouped
 from mojoui.datagrid import DataGrid, GRID_SELECTED, GRID_HEADER_DRAG, GRID_HEADER_DROP
-from mojoui.links import Follow, LINK_TIME
+from mojoui.links import Follow, Selection, LINK_TIME
 from mojoui.sheet import Sheet, seconds_of, TEXT, DECIMAL, FLOAT, TIMESTAMP
 from mojoui.text import Font
 from mojoui.theme import Palette
@@ -76,6 +76,27 @@ def query_table(mut catalog: Catalog, text: String, ctl: JobCtl = JobCtl(), join
         raise Error(refused)
     var r = sql(catalog, text, o)
     return r.take_table()
+
+
+def link_text(sheet: Sheet, c: Int, row: Int) -> String:
+    """A cell as links compare it: a number with decimals as typed (its column's format rounds it), the rest as shown."""
+    var kind = sheet.kind(c)
+    return sheet.plain_text(c, row) if kind == FLOAT or kind == DECIMAL else sheet.display(c, row)
+
+
+def picked_row(sheet: Sheet, name: String, row: Int, col: Int) -> Selection:
+    """Row `row` of the table called `name`, picked in column `col`, as mojoui.links follows it: every cell as text, and a
+    date with a time in seconds too (a time link's clock, whatever the column's format shows)."""
+    var names = List[String]()
+    var cells = List[String]()
+    var seconds = List[Optional[Float64]]()
+    for c in range(sheet.columns()):
+        names.append(sheet.name(c))
+        cells.append(link_text(sheet, c, row) if row >= 0 else String(""))
+        var timed = row >= 0 and sheet.kind(c) == TIMESTAMP and not sheet.is_null(c, row)
+        seconds.append(Optional(seconds_of(sheet.value(c, row))) if timed else Optional[Float64](None))
+    var here = 0 <= col < sheet.columns()
+    return Selection(name, name, row, names[col] if here else String(""), cells[col] if here else String("")).with_row(names, cells, seconds)
 
 
 struct TableCard(Movable):

@@ -81,7 +81,9 @@ def tracy_end(a: Int) abi("C"):
 # The process's globals (Mojo 1.3's lib/CompilerRT/Globals.cpp), kept in mojoui.shared's slots: this object is built with
 # -D MXFRAME_SERIAL, as the app's is, so both find the same table. Never destroyed: the process ends with them.
 comptime SLOT_RT_INDEXED = 380  # three slots: the standard library's numbered globals (0: its Python)
+comptime RT_INDEXED = 3
 comptime SLOT_RT_NAMED = 383  # four slots: a _Named each, for the ones with a name (std.tempfile's)
+comptime RT_NAMED = 4
 comptime _Make = def() thin abi("C") -> Int
 comptime _Drop = def(Int) thin abi("C") -> None
 
@@ -91,16 +93,25 @@ def _make(f: Int) -> Int:
     return Pointer(to=at).unsafe_bitcast[_Make]()[]()
 
 
+def _drop(f: Int, value: Int):
+    """What a thread made for nothing: another one was first."""
+    if f != 0:
+        var at = f
+        Pointer(to=at).unsafe_bitcast[_Drop]()[](value)
+
+
 @export("KGEN_CompilerRT_GetOrCreateGlobalIndexed")
 def global_indexed(index: Int, init: Int, destroy: Int) abi("C") -> Int:
+    if index < 0 or index >= RT_INDEXED:  # (the slots after these are the named ones: never another global's value)
+        print("omxcode: numbered global", index, "is beyond the", RT_INDEXED, "mojoui/hosts/mac_rt.mojo keeps", flush=True)
+        external_call["abort", NoneType]()
     var have = get_shared(SLOT_RT_INDEXED + index)
     if have != 0:
         return have
     var value = _make(init)
     if cas_shared(SLOT_RT_INDEXED + index, 0, value):
         return value
-    var at = destroy  # (another thread was first)
-    Pointer(to=at).unsafe_bitcast[_Drop]()[](value)
+    _drop(destroy, value)
     return get_shared(SLOT_RT_INDEXED + index)
 
 
@@ -120,7 +131,7 @@ struct _Named(Copyable, Movable):
 
 @export("KGEN_CompilerRT_GetOrCreateGlobal")
 def global_named(name: Int, length: Int, init: Int, destroy: Int) abi("C") -> Int:
-    for k in range(4):
+    for k in range(RT_NAMED):
         var record = get_shared(SLOT_RT_NAMED + k)
         if record == 0:
             if init == 0:
@@ -130,11 +141,13 @@ def global_named(name: Int, length: Int, init: Int, destroy: Int) abi("C") -> In
             record = Int(made)
             if cas_shared(SLOT_RT_NAMED + k, 0, record):
                 return made[].value
+            _drop(destroy, made[].value)
+            made.unsafe_free()  # (three words, nothing to destroy)
             record = get_shared(SLOT_RT_NAMED + k)
         ref r = Pointer[_Named, MutUntrackedOrigin](unsafe_from_address=record)[]
         if r.length == length and _same(r.name, name, length):
             return r.value
-    print("omxcode: more named globals than mojoui/hosts/mac_rt.mojo keeps (4)", flush=True)
+    print("omxcode: more named globals than mojoui/hosts/mac_rt.mojo keeps (" + String(RT_NAMED) + ")", flush=True)
     external_call["abort", NoneType]()
     return 0
 

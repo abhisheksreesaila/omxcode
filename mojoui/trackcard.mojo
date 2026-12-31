@@ -126,6 +126,20 @@ def series_from_sheet(sheet: Sheet, by: String = "") raises -> TimeSeries:
     return ts^
 
 
+comptime CALENDAR = 1e8  # a clock past this many seconds counts from 1970, not from a recording's start (three years of it)
+
+
+def track_series(sheet: Sheet) raises -> TimeSeries:
+    """The table as a track beside a video, whose clock starts at 0: a time of day, or seconds since 1970, counts from the
+    log's first row. (A time link has the log's own clock in its offset: series_from_sheet leaves it as it is.)"""
+    var ts = series_from_sheet(sheet)
+    if len(ts.times) > 0 and (sheet.kind(time_column(sheet)) == TIMESTAMP or ts.times[0] > CALENDAR):
+        var first = ts.times[0]
+        for i in range(len(ts.times)):
+            ts.times[i] -= first
+    return ts^
+
+
 def is_multichannel(series: TimeSeries) -> Bool:
     """A log whose channels come in families (joint_vel_1…7, pos_x/y/z): drawn as stacked lanes (mojoui.telemetrychart)
     rather than one column at a time."""

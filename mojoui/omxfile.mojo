@@ -602,15 +602,7 @@ def _read_document(path: String, mut j: Json, use_gpu: Bool) raises -> Sheet:
     for c in range(sheet.stored()):
         sheet.set_format(c, format_from(j, j.get(j.at(specs, c), "format")))
         sheet.set_column_style(c, style_from(j, j.get(j.at(specs, c), "style")))
-    var formulas = j.get(0, "formulas")
-    for k in range(j.size(formulas)):
-        var c: Int
-        try:
-            c = sheet.formula(j.text(j.get(j.at(formulas, k), "text")))
-        except e:
-            raise Error("can't open " + path + ": a formula column can't be rebuilt: " + String(e))
-        sheet.set_format(c, format_from(j, j.get(j.at(formulas, k), "format")))
-        sheet.set_column_style(c, style_from(j, j.get(j.at(formulas, k), "style")))
+    _rebuild_formulas(sheet, j, path)
     var cells = j.get(0, "cells")  # (missing in files saved before goal 21: no styles)
     for k in range(j.size(cells)):
         var spec = j.at(cells, k)
@@ -882,6 +874,29 @@ def save_investigation(path: String, sheet: Sheet, inv: Investigation, objects: 
         write_parquet(path, sheet.frame.bake(), meta, UNCOMPRESSED)
 
 
+def _rebuild_formulas(mut sheet: Sheet, j: Json, path: String) raises:
+    """The saved formula columns, in their order. One over a column that is now a date with a time (read as its day when
+    the workbook was saved) can't be: sheet.unbuilt says so, and the rows are there without it and those after it (what's
+    saved names a column by its number, so none may take another's place)."""
+    var formulas = j.get(0, "formulas")
+    for k in range(j.size(formulas)):
+        var text = j.text(j.get(j.at(formulas, k), "text"))
+        var timed = sheet.time_in_formula(text) != ""
+        var c: Int
+        try:
+            c = sheet.formula(text)
+        except e:
+            if not timed:
+                raise Error("can't open " + path + ": a formula column can't be rebuilt: " + String(e))
+            var names = List[String]()
+            for i in range(k, j.size(formulas)):
+                names.append(String(j.text(j.get(j.at(formulas, i), "text")).split("=")[0].strip()))
+            sheet.unbuilt = ("Formula columns not rebuilt: " if len(names) > 1 else String("Formula column not rebuilt: ")) + ", ".join(names) + ". " + String(e)
+            return
+        sheet.set_format(c, format_from(j, j.get(j.at(formulas, k), "format")))
+        sheet.set_column_style(c, style_from(j, j.get(j.at(formulas, k), "style")))
+
+
 def _apply_meta_to_sheet(mut sheet: Sheet, j: Json, path: String) raises:
     var specs = j.get(0, "columns")
     if j.size(specs) != sheet.stored():
@@ -892,15 +907,7 @@ def _apply_meta_to_sheet(mut sheet: Sheet, j: Json, path: String) raises:
     for c in range(sheet.stored()):
         sheet.set_format(c, format_from(j, j.get(j.at(specs, c), "format")))
         sheet.set_column_style(c, style_from(j, j.get(j.at(specs, c), "style")))
-    var formulas = j.get(0, "formulas")
-    for k in range(j.size(formulas)):
-        var c: Int
-        try:
-            c = sheet.formula(j.text(j.get(j.at(formulas, k), "text")))
-        except e:
-            raise Error("can't open " + path + ": a formula column can't be rebuilt: " + String(e))
-        sheet.set_format(c, format_from(j, j.get(j.at(formulas, k), "format")))
-        sheet.set_column_style(c, style_from(j, j.get(j.at(formulas, k), "style")))
+    _rebuild_formulas(sheet, j, path)
     var cells = j.get(0, "cells")
     for k in range(j.size(cells)):
         var spec = j.at(cells, k)

@@ -195,16 +195,17 @@ def match_count(a_values: List[String], b_values: List[String]) -> MatchCount:
 @fieldwise_init
 struct Selection(Copyable, Movable):
     """What a person (or an agent) picked: a row of a card's table, its key value in the column picked, and a time when
-    the source has one (-1: none)."""
+    the source has one (seconds on its own clock: below zero too, before 1970 or before a recording's start)."""
 
     var card: String
     var table: String
     var row: Int
     var column: String
     var value: String
-    var time: Float64
+    var time: Optional[Float64]
     var names: List[String]  # the whole row, when the picker knows it (a table card's row): its columns' names …
     var cells: List[String]  # … and their values as text (a key link on another column of the row follows too)
+    var seconds: List[Optional[Float64]]  # … and, for the columns that are a date with a time, the seconds since 1970
 
     def __init__(out self, card: String, table: String, row: Int, column: String, value: String):
         self.card = card
@@ -212,9 +213,10 @@ struct Selection(Copyable, Movable):
         self.row = row
         self.column = column
         self.value = value
-        self.time = -1.0
+        self.time = None
         self.names = List[String]()
         self.cells = List[String]()
+        self.seconds = List[Optional[Float64]]()
 
     @staticmethod
     def at_time(card: String, time: Float64, column: String = "t") -> Selection:
@@ -223,11 +225,27 @@ struct Selection(Copyable, Movable):
         s.time = time
         return s^
 
-    def with_row(var self, names: List[String], cells: List[String]) -> Selection:
-        """The selection carrying its whole row: a key link on any of the row's columns follows (D-1261)."""
+    def with_row(var self, names: List[String], cells: List[String], seconds: List[Optional[Float64]] = []) -> Selection:
+        """The selection carrying its whole row: a key link on any of the row's columns follows (D-1261). `seconds`: a time
+        link's clock where the text isn't a number (mojoui.tablecard.picked_row fills it from a sheet)."""
         self.names = names.copy()
         self.cells = cells.copy()
+        self.seconds = seconds.copy()
         return self^
+
+    def time_in(self, column: String) -> Optional[Float64]:
+        """The selection's time in seconds: its own, else the row's cell in `column` when that is a time or a number."""
+        if self.time:
+            return self.time
+        for i in range(min(len(self.names), len(self.seconds))):
+            if self.names[i] == column and self.seconds[i]:
+                return self.seconds[i]
+        if column not in self.names:
+            return None
+        try:
+            return atof(String(self.value_of(column).replace(",", "").strip()))
+        except:
+            return None  # (an empty cell, or words)
 
     def value_of(self, column: String) -> String:
         """The selection's value in `column`: its own value for its column (or when it names none), else the row's cell
@@ -787,18 +805,10 @@ struct Links(Movable, Sized):
                     q_col.append(there.column)
                     q_val.append(v)
                 elif l.kind == LINK_TIME and first:
-                    var at = sel.time
-                    if at < 0:  # (a table's row carries its time in the link's column: goal 68's moments.time_s ~ a camera)
-                        var here = l.a if mine_a else l.b
-                        var cell = String(sel.value_of(here.column).replace(",", "").strip())
-                        if cell != "" and here.column in sel.names:
-                            try:
-                                at = atof(cell)
-                            except:
-                                at = -1.0
-                    if at < 0:
+                    var at = sel.time_in(l.a.column if mine_a else l.b.column)  # (a table's row carries its time in the link's column: goal 68's moments.time_s ~ a camera)
+                    if not at:
                         continue
-                    var t = l.to_b(at) if mine_a else l.to_a(at)
+                    var t = l.to_b(at.value()) if mine_a else l.to_a(at.value())
                     out.append(Follow(there.card, there.table_name(), LINK_TIME, there.column, "", -1, t, l.label()))
             first = False
         return out^
