@@ -37,13 +37,24 @@ Run models
   omxc endpoint                       the OpenAI-compatible base URL apps use, and how they authenticate
   omxc status                         the daemon, the GPU and what is loaded
 
+Measure
+  omxc bench <model> [<model> ...] [--runs <1-50>] [--wait]
+                                      time to first token and tokens per second, measured through the endpoint; loads
+                                      each model in turn; --wait answers with the results
+  omxc bench-results                  the last run, and the one going now;   omxc bench-history
+
+Share with other machines (needs Caddy installed; every call still needs an app key)
+  omxc share [--host <name or IP>]    open the endpoint on your network over HTTPS (default host: <this machine>.local)
+  omxc unshare                        close it again
+  omxc network                        what is open, and the certificate (ca_path) other machines must trust once
+
 Apps and keys (apps call <endpoint> with "Authorization: Bearer <key>")
   omxc keys                           every app's key (hashes only)
   omxc keys create <app>              a new key; printed once, store it
   omxc keys rotate <app>              replace it (the old one stops working)
   omxc keys delete <app>              revoke it
 
-Port a model MAX can't run yet (beta; uses Claude Code)
+Port a model MAX can't run yet (Labs: an experiment; uses Claude Code)
   omxc port <owner/name> [--attempts <1-5>] [--wait]
   omxc ports;   omxc port-status <id>;   omxc port-cancel <id>
 
@@ -127,6 +138,38 @@ def wait_for(path: String, first: Tuple[Int, String]) raises:
         sleep(2.0)
 
 
+def wait_bench(first: Tuple[Int, String]) raises:
+    """--wait: a benchmark has no page of its own, so poll the one list until nothing runs."""
+    if first[0] < 200 or first[0] >= 300:
+        done(first)
+    var id = 0
+    try:
+        var j = Json.parse(first[1])
+        id = j.number(j.get(0, "id"))
+    except:
+        done(first)
+        exit(1)
+    while True:
+        var r = call("GET", "/admin/bench")
+        if r[0] != 200:
+            done(r)
+        var over = True
+        var good = False
+        try:
+            var now = Json.parse(r[1])
+            over = not now.flag(now.get(0, "running"))
+            var latest = now.get(0, "latest")
+            good = now.number(now.get(latest, "id")) == id and now.text(now.get(latest, "status")) == "done"
+        except:
+            pass
+        if over:
+            print(r[1])
+            if not good:
+                exit(1)  # (it failed, or the daemon restarted under it)
+            return
+        sleep(2.0)
+
+
 def need(n: Int, count: Int, shape: String):
     if n < count:
         usage("usage: omxc " + shape)
@@ -141,6 +184,9 @@ def main() raises:
         return
     var cmd = a[0]
     var n = len(a)
+    if n == 2 and (a[1] == "--help" or a[1] == "-h"):  # (a question about a command never runs it)
+        print(HELP)
+        return
 
     if cmd == "status":
         done(call("GET", "/admin/status"))
@@ -191,6 +237,47 @@ def main() raises:
     elif cmd == "log":
         need(n, 2, "log <model>")
         done(call("GET", "/admin/models/" + uri_component(a[1]) + "/log"))
+    elif cmd == "bench":
+        need(n, 2, "bench <model> [<model> ...] [--runs <1-50>] [--wait]")
+        var names = String("")
+        var k = 1
+        while k < n:
+            if a[k] == "--runs":
+                k += 1
+            elif a[k].startswith("--"):
+                if a[k] != "--wait":
+                    usage("bench takes --runs and --wait, not `" + a[k] + "`")
+            else:
+                names += (", " if names != "" else "") + json_string(a[k])
+            k += 1
+        var body = '{"models": [' + names + "]"
+        if has(a, "--runs"):
+            try:
+                body += ', "runs": ' + String(atol(flag_value(a, "--runs")))
+            except:
+                usage("--runs takes a whole number")
+        if names == "":
+            usage("bench needs at least one model")
+        var r = call("POST", "/admin/bench", body + "}")
+        if has(a, "--wait"):
+            wait_bench(r)
+        else:
+            done(r)
+    elif cmd == "bench-results":
+        done(call("GET", "/admin/bench"))
+    elif cmd == "bench-history":
+        done(call("GET", "/admin/bench/history"))
+    elif cmd == "share":
+        if n != 1 and not (n == 3 and a[1] == "--host" and a[2] != "" and not a[2].startswith("-")):  # (it opens a port: nothing is guessed)
+            usage("usage: omxc share [--host <name or IP>]")
+        var host = flag_value(a, "--host")
+        done(call("POST", "/admin/expose", ('{"host": ' + json_string(host) + "}") if host != "" else String("{}")))
+    elif cmd == "unshare":
+        if n != 1:
+            usage("usage: omxc unshare")
+        done(call("POST", "/admin/expose/stop", "{}"))
+    elif cmd == "network":
+        done(call("GET", "/admin/network"))
     elif cmd == "keys":
         if n == 1:
             done(call("GET", "/admin/keys"))

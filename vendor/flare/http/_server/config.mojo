@@ -76,6 +76,11 @@ struct ServerConfig(Copyable):
     var read_buffer_size: Int
     var max_header_size: Int
     var max_body_size: Int
+    var h2c_upgrade: Bool
+    """(omxcode patch, flare-0.14-h2c-and-pipeline) Whether ``Upgrade: h2c`` is
+    honoured on cleartext HTTP/1.1. Off: behind a proxy that forwards the
+    header, a 101 joins the client straight to this server, past whatever
+    paths and keys the proxy enforces."""
     var max_uri_length: Int
     var keep_alive: Bool
     var max_keepalive_requests: Int
@@ -127,6 +132,7 @@ struct ServerConfig(Copyable):
         self.read_buffer_size = read_buffer_size
         self.max_header_size = max_header_size
         self.max_body_size = max_body_size
+        self.h2c_upgrade = False
         self.max_uri_length = max_uri_length
         self.keep_alive = keep_alive
         self.max_keepalive_requests = max_keepalive_requests

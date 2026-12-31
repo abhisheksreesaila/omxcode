@@ -92,13 +92,26 @@ class Model:
         import onnx_asr
 
         folder = os.environ.get("MOJOUI_PARAKEET_DIR") or None
-        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if self.device.type == "cuda" else ["CPUExecutionProvider"]
+        low_spike = os.environ.get("MOJOUI_LOW_SPIKE") == "1"
+        if self.device.type == "cuda":
+            if low_spike:
+                torch.backends.cudnn.benchmark = False
+                providers = [
+                    ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC"}),
+                    "CPUExecutionProvider",
+                ]
+            else:
+                providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        else:
+            providers = ["CPUExecutionProvider"]
         self.asr = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", folder, quantization="int8", providers=providers)
         self.gpu = torch.cuda.get_device_name(self.device) if self.device.type == "cuda" else "CPU"
         self.lock = threading.Lock()
-        warm = np.random.default_rng(1).normal(0, 0.05, RATE * 2).astype(np.float32)
+        warm_len = (RATE // 2) if low_spike else (RATE * 2)
+        warm = np.random.default_rng(1).normal(0, 0.05, warm_len).astype(np.float32)
         self.transcribe(warm)
-        self.transcribe(warm)
+        if not low_spike:
+            self.transcribe(warm)
         self.load_ms = (time.perf_counter() - t0) * 1000
 
     def transcribe(self, audio):

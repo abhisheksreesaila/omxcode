@@ -20,7 +20,7 @@ comptime TEST_TIMEOUT_MS = 12_000  # a bad key must fail in seconds, not minutes
 comptime CLAUDE_CODE_URL = "https://docs.anthropic.com/en/docs/claude-code"
 comptime INSTALL_CLAUDE = ("Porting runs Claude Code, which was not found on this machine. Install it first (" + CLAUDE_CODE_URL
                            + "), then sign in with its own login or give it an API key. (MXC_CLAUDE can name its full path.)")
-comptime BETA_NOTE = "beta: of the 14 models tried on the owner's machine, 8 ported and served; everything that worked was 1 to 3 billion parameters"
+comptime BETA_NOTE = "An experiment: of the 14 models tried on the owner's machine, 8 ported and served; everything that worked was 1 to 3 billion parameters"
 
 
 @fieldwise_init

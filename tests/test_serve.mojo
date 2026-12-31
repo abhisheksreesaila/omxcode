@@ -5,6 +5,8 @@
 from mojoui.serve import Server, Service, Req, Reply, Pipe, spawn, proxy, decode
 from mojoui.http import Request, Response, Piece
 from mojoui.effects import start, Backend, InFlight
+from mojoui.http_flare import fetch_to_file, Transfer
+from std.os import makedirs
 from mojoui.json import Json, json_string
 from mojoui.clock import now_ns
 from mojoui import libc
@@ -24,12 +26,26 @@ def tick_events(addr: Int):
     pipe.release()
 
 
+def late_head(addr: Int):
+    """An upstream that thinks for 1.2 s before its first word, then says two."""
+    var pipe = Pipe.at(addr)
+    _ = libc.poll(0, 0, 1200)
+    pipe.set_head(200, "text/event-stream")
+    pipe.write("data: a\n\n")
+    _ = libc.poll(0, 0, 50)
+    pipe.write("data: b\n\n")
+    pipe.close()
+    pipe.release()
+
+
 struct Api(Service):
     var count: Int
+    var lates: Int  # (how often /late was handled)
     var port: Int
 
     def __init__(out self):
         self.count = 0
+        self.lates = 0
         self.port = 0
 
     def tick(mut self):
@@ -76,6 +92,17 @@ struct Api(Service):
             var r = Reply.stream(pipe, wait_head_ms=3000)
             pipe.release()
             return r^
+        if req.matches("GET", "/lates"):
+            return Reply.text(String(self.lates))
+        if req.matches("GET", "/late"):
+            self.lates += 1
+            var pipe = Pipe()
+            var r = Reply.stream(pipe, wait_head_ms=10_000)
+            _ = spawn[late_head](pipe.share().addr)
+            pipe.release()
+            return r^
+        if req.matches("GET", "/moved"):  # (as Hugging Face sends a weights file to its CDN)
+            return Reply(302, "text/plain", "").header("Location", "/files/the/weights")
         if req.matches("GET", "/dead"):
             var pipe = Pipe()
             _ = proxy(Request.get(0, "http://127.0.0.1:9/").timeout(2000), pipe)
@@ -123,6 +150,29 @@ def stream(url: String, mut times: List[Int]) raises -> List[Piece]:
 def check(ok: Bool, what: String) raises:
     if not ok:
         raise Error(what)
+
+
+def pipelined(port: Int, text: String) raises -> String:
+    """Everything the server says to `text` sent in one go on one connection, until it closes."""
+    var to: List[UInt8] = [2, 0, UInt8(port >> 8), UInt8(port & 255), 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    var fd = libc.socket(2, 1, 0)
+    var ok = libc.connect(fd, Int(to.unsafe_ptr()), 16)
+    _ = len(to)
+    if fd < 0 or ok != 0:
+        raise Error("pipelined: no connection")
+    var out = List[UInt8](text.as_bytes())
+    _ = libc.send(fd, Int(out.unsafe_ptr()), len(out), 0)
+    _ = len(out)
+    var got = List[UInt8]()
+    var buf = List[UInt8](length=4096, fill=0)
+    while True:
+        var n = libc.recv(fd, Int(buf.unsafe_ptr()), len(buf), 0)
+        if n <= 0:
+            break
+        for i in range(n):
+            got.append(buf[i])
+    _ = libc.close(fd)
+    return String(from_utf8_lossy=Span(got))
 
 
 def main() raises:
@@ -182,6 +232,41 @@ def main() raises:
     var dead = call(Request.get(0, base + "/dead"))
     check(dead.status == 502 and dead.text().find("upstream").or_else(-1) >= 0, "a dead upstream: " + String(dead.status) + " " + dead.text())
     print("PROXY: " + String(len(pv)) + " events relayed; dead upstream 502")
+    # 40 clients waiting for a slow first word on 4 workers: none refused, none waits for another, the server still answers
+    var thinking = List[InFlight]()
+    var l0 = now_ns()
+    for _ in range(40):
+        thinking.append(start[Backend](Request.get(0, base + "/late").timeout(10_000)))
+    _ = libc.poll(0, 0, 300)
+    var q0 = now_ns()
+    _ = call(Request.get(0, base + "/items/1"))
+    var meanwhile = (now_ns() - q0) // 1_000_000
+    for i in range(len(thinking)):
+        var a = wait(thinking[i])
+        check(a.status == 200 and a.text() == "data: a\n\ndata: b\n\n" and a.header("content-type") == "text/event-stream",
+              "a slow first word: " + String(a.status) + " " + a.error + " " + a.text())
+    var all_ms = (now_ns() - l0) // 1_000_000
+    check(all_ms < 2600, "40 waits of 1.25 s took " + String(all_ms) + " ms together: they queued")
+    check(meanwhile < 300, "a request while 40 wait took " + String(meanwhile) + " ms")
+    print("LATE: 40 waiting streams in " + String(all_ms) + " ms; a request meanwhile " + String(meanwhile) + " ms")
+    # two requests in one packet, the second one handed to a thread: both answered, in order, once (goal 108)
+    for extra in ["", "Upgrade: nothing-we-know\r\n"]:  # (Flare reads a request with Upgrade on its slower path)
+        var before = call(Request.get(0, base + "/lates")).text()
+        var both = pipelined(port, "GET /items/first HTTP/1.1\r\nHost: x\r\n" + String(extra) + "\r\nGET /late HTTP/1.1\r\nHost: x\r\n\r\n")
+        var parts = both.split("HTTP/1.1 200")
+        check(len(parts) == 3 and "first" in String(parts[1]) and "data: b" in String(parts[2]) and len(both.split("data: a")) == 2, "pipelined, the second waits (" + String(extra) + "): " + both)
+        _ = libc.poll(0, 0, 300)
+        var after = call(Request.get(0, base + "/lates")).text()
+        check(atol(after) == atol(before) + 1, "a pipelined request was handled " + String(atol(after) - atol(before)) + " times (" + String(extra) + ")")
+    check(call(Request.get(0, base + "/items/1")).status == 200, "the server after a pipelined hand-off")
+    print("PIPELINED: ok")
+    # a download that is sent elsewhere: Location and Content-Length are among the first headers of the reply
+    makedirs("build/g108", exist_ok=True)
+    var moved = Transfer()
+    var f = fetch_to_file(Request.get(0, base + "/moved"), "build/g108/moved.bin", moved)
+    check(f.status == 200 and moved.total() == 11, "a redirected download: " + String(f.status) + " " + f.error + ", total " + String(moved.total()))
+    moved.free()
+    print("MOVED: ok")
     up.stop()  # (a Served stops when dropped: kept to here, then the program can end)
     server.stop()
     print("serve: ok")

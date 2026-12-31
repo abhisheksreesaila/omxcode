@@ -34,6 +34,8 @@ The README, reference, architecture, agent host and components in one file: [llm
 - [Components × platforms](https://abhisheksreesaila.github.io/omxcode/components.md): what exists where, generated from the code
 - [The UI thread](https://abhisheksreesaila.github.io/omxcode/ui-threads.md): why apps don't hang, and the five rules an app (or an agent writing one) follows: slow work is a request, a timer or a job
 
+- [omxconsole for agents](https://omxlabs.tech/omxcode/omxconsole-llms.txt): the app that runs language models on this machine with MAX; its `omxc` command and its OpenAI-compatible address, in one page
+
 ## Optional
 
 - [Decisions](https://abhisheksreesaila.github.io/omxcode/decisions.md): every design decision, with reasons (D-nn)

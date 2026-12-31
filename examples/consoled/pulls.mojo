@@ -8,9 +8,9 @@
 
 from std.atomic import Atomic
 from std.memory.alloc import unsafe_alloc
-from std.os import makedirs
-from std.os.path import exists, isdir, getsize
-from mojoui.hf import hub_repo, hub_download, hub_ref, HubRepo, HubFile
+from std.os import makedirs, stat, listdir
+from std.os.path import exists, isdir, getsize, realpath
+from mojoui.hf import hub_model, HubModel, quant_of, hub_repo, hub_download, hub_ref, HubRepo, HubFile
 from mojoui.http_flare import Transfer
 from mojoui.serve import spawn
 from mojoui.json import Json, json_string
@@ -18,8 +18,11 @@ from mojoui.files import remove_tree
 from mojoui.process import output
 from mojoui.clock import wall_seconds, now_ns
 from store import Store
-from search import CURATED, CURATED_REPOS
+from search import CURATED, CURATED_REPOS, memory
+from compat import judge_files, encoding_of, FORMAT, ADD_ON
 from learn import read_text
+from mojoui import libc
+from sandbox import which
 
 comptime _A = Atomic[Scalar[DType.int64]]
 comptime _P = Pointer[Int64, MutUntrackedOrigin]
@@ -97,11 +100,46 @@ def wanted(repo: HubRepo, shards: List[String]) -> List[Int]:
     return out^
 
 
+def max_stamp(max_cmd: String) -> String:
+    """Which install `max` is, and when a package was last put in it (max-contrib brings designs and leaves `max` itself
+    alone): its real path, and its site-packages' date. "" when that can't be told (`pixi run max`, a launcher in front
+    of the real one): then each start asks again."""
+    try:
+        var path = realpath(which(String(max_cmd.split(" ")[0])))
+        var at = path.rfind("/bin/").or_else(-1)
+        if at < 0:
+            return ""
+        var lib = String(path[byte = : at]) + "/lib"
+        var names = List[String]()
+        for name in listdir(lib):
+            if name.startswith("python3.") and isdir(lib + "/" + String(name) + "/site-packages"):
+                names.append(String(name))
+        sort(names)
+        var out = String("")
+        for name in names:  # (every Python there: which one is MAX's isn't said)
+            var site = lib + "/" + name + "/site-packages"
+            out += site + "|" + String(Int(stat(site).st_mtimespec.as_nanoseconds())) + "|"
+        return out^
+    except:
+        return ""
+
+
+def put_whole(path: String, text: String) raises:
+    """Written beside and renamed: a search reading it meanwhile sees the old list or the new one."""
+    var beside = path + "." + String(Int(now_ns()))  # (its own name: a start and a pull may both be asking)
+    with open(beside, "w") as f:
+        f.write(text)
+    if libc.rename(beside, path) != 0:
+        raise Error("could not write " + path)
+
+
 def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = False) -> String:
     """MAX's architectures as JSON ({name: {example_repo_ids, supported_encodings}}): MXC_HOME/max_catalog.json (the
     Python daemon's cache, same file and shape), else, or when `fresh`, `max list --json` again. "" if MAX can't say."""
     var path = home + "/max_catalog.json"
-    if not fresh and exists(path):
+    var stamp = max_stamp(max_cmd)
+    var same = stamp == "" or read_text(home + "/max_catalog.stamp") == stamp  # (another MAX, another list: ask it)
+    if not fresh and same and exists(path):
         var cached = read_text(path)
         if cached != "":
             return cached
@@ -136,13 +174,45 @@ def catalog(home: String, max_cmd: String, env: List[String], fresh: Bool = Fals
                 var arches = String(text[byte = start : i + 1])
                 try:
                     _ = Json.parse(arches)
-                    with open(path, "w") as f:
-                        f.write(arches)
+                    put_whole(path, arches)
+                    put_whole(home + "/max_catalog.stamp", stamp)
                 except:
                     return ""
                 return arches^
         i += 1
     return ""
+
+
+struct _Ask(Movable):
+    var home: String
+    var max_cmd: String
+    var env: List[String]
+
+    def __init__(out self, home: String, max_cmd: String, var env: List[String]):
+        self.home = home
+        self.max_cmd = max_cmd
+        self.env = env^
+
+
+def _ask_work(addr: Int):
+    var p = Pointer[_Ask, MutUntrackedOrigin](unsafe_from_address=addr)
+    _ = catalog(p[].home, p[].max_cmd, p[].env, fresh=max_stamp(p[].max_cmd) == "")
+    p.unsafe_deinit_pointee()
+    p.unsafe_free()
+
+
+def ask_max(home: String, max_cmd: String, var env: List[String]):
+    """At start, on a thread of its own: what this MAX runs, when it isn't known yet or MAX was changed (`max list` takes
+    some 20 s), so the first search can already say. A list another install gave is put away first: "not known yet" is
+    truer than the old answer."""
+    var stamp = max_stamp(max_cmd)
+    if stamp != "" and exists(home + "/max_catalog.json") and read_text(home + "/max_catalog.stamp") != stamp:
+        _ = libc.unlink(home + "/max_catalog.json")
+    var p = unsafe_alloc[_Ask](1)
+    p.unsafe_write(_Ask(home, max_cmd, env^))
+    if not spawn[_ask_work](Int(p)):
+        p.unsafe_deinit_pointee()
+        p.unsafe_free()
 
 
 struct PullJob(Movable):
@@ -342,6 +412,13 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
     for i in range(len(repo.files)):
         if repo.files[i].name == "config.json":
             cfg_at = i
+    var gguf = False
+    var plain = False
+    for f in repo.files:
+        gguf = gguf or f.name.lower().endswith(".gguf")
+        plain = plain or f.name.endswith(".safetensors")
+    if gguf and not plain:
+        raise Error("unsupported: " + repo.id + " won't run here. " + judge_files(Json.parse("{}"), "", "gguf", memory()[1]).why)
     if cfg_at < 0:
         raise Error("unsupported: " + repo.id + " has no config.json: not a transformers model MAX can serve.")
     var r = hub_download(repo, repo.files[cfg_at], folder, job.t)
@@ -356,6 +433,19 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
         cat_text = catalog(job.home, job.max_cmd, job.env, fresh=True)  # (a newer MAX may run it: ask again once)
     if cat_text != "":
         var cat = Json.parse(cat_text)
+        var here = memory()[1].copy()
+        var quant = quant_of(cfg, 0)
+        var dtypes = String("")
+        try:  # (what the weights are stored as: the Hub's word, the one the search used. Without it, not known: no reason to refuse)
+            dtypes = hub_model(repo.id).dtypes
+        except:
+            pass
+        var enc = encoding_of(quant[0], quant[1], dtypes, False)
+        if dtypes == "" and enc.startswith("?") and quant[0] in ["modelopt", "compressed-tensors", "fbgemm_fp8"]:
+            enc = ""  # (these hold several formats, and only the weights say which)
+        var v = judge_files(cat, arch, enc, here, repo.id.lower().find("embedding").or_else(-1) >= 0)
+        if v.fit == FORMAT or v.fit == ADD_ON:
+            raise Error("unsupported: " + repo.id + " won't run here. " + v.why)
         if cat.get(0, arch) < 0:
             raise Error("unsupported: " + repo.id + " is a " + (arch if arch != "" else "model with no architecture") + ", which MAX doesn't run.")
         _set(store, job.id, "architecture", "checking MAX runs it…", "architecture", arch + " is supported by MAX")

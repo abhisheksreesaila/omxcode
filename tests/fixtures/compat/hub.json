@@ -1,0 +1,295 @@
+[
+ {
+  "id": "Qwen/Qwen2.5-0.5B-Instruct",
+  "config": {
+   "architectures": [
+    "Qwen2ForCausalLM"
+   ]
+  },
+  "want": {
+   "3090": "ok"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 494032768
+   },
+   "total": 494032768,
+   "totalFileSize": 988097824
+  },
+  "gb": 0.99
+ },
+ {
+  "id": "Qwen/Qwen2.5-7B-Instruct",
+  "config": {
+   "architectures": [
+    "Qwen2ForCausalLM"
+   ]
+  },
+  "want": {
+   "3090": "tight",
+   "b200": "ok"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 7615616512
+   },
+   "total": 7615616512,
+   "totalFileSize": 15231299640
+  },
+  "gb": 15.23
+ },
+ {
+  "id": "Qwen/Qwen3-14B",
+  "config": {
+   "architectures": [
+    "Qwen3ForCausalLM"
+   ]
+  },
+  "want": {
+   "3090": "no",
+   "b200": "ok"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 14768307200
+   },
+   "total": 14768307200,
+   "totalFileSize": 29536702154
+  },
+  "gb": 29.54
+ },
+ {
+  "id": "Qwen/Qwen3-8B-FP8",
+  "config": {
+   "architectures": [
+    "Qwen3ForCausalLM"
+   ],
+   "quantization_config": {
+    "quant_method": "fp8"
+   }
+  },
+  "want": {
+   "3090": "untested",
+   "b200": "ok",
+   "cpu": "format"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 1244967936,
+    "F8_E4M3": 6945767424
+   },
+   "total": 8190735360,
+   "totalFileSize": 9436684631
+  },
+  "gb": 9.44
+ },
+ {
+  "id": "Qwen/Qwen3-8B-AWQ",
+  "config": {
+   "architectures": [
+    "Qwen3ForCausalLM"
+   ],
+   "quantization_config": {
+    "bits": 4,
+    "quant_method": "awq"
+   }
+  },
+  "want": {
+   "3090": "format",
+   "b200": "format"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 1244967936,
+    "I32": 6945767424
+   },
+   "total": 8190735360,
+   "totalFileSize": 6098655893
+  },
+  "gb": 6.1
+ },
+ {
+  "id": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+  "config": {
+   "architectures": [
+    "Qwen2ForCausalLM"
+   ],
+   "quantization_config": {
+    "bits": 4,
+    "quant_method": "gptq"
+   }
+  },
+  "want": {
+   "3090": "format"
+  },
+  "safetensors": {
+   "parameters": {
+    "I32": 6525288448,
+    "F16": 1090328064
+   },
+   "total": 7615616512,
+   "totalFileSize": 5575456565
+  },
+  "gb": 5.58
+ },
+ {
+  "id": "hugging-quants/Meta-Llama-3.1-8B-Instruct-GPTQ-INT4",
+  "config": {
+   "architectures": [
+    "LlamaForCausalLM"
+   ],
+   "quantization_config": {
+    "bits": 4,
+    "quant_method": "gptq"
+   }
+  },
+  "want": {
+   "3090": "untested",
+   "cpu": "format"
+  },
+  "safetensors": {
+   "parameters": {
+    "I32": 6979321856,
+    "F16": 1052315648
+   },
+   "total": 8031637504,
+   "totalFileSize": 5735816068
+  },
+  "gb": 5.74
+ },
+ {
+  "id": "nvidia/Qwen3-8B-NVFP4",
+  "config": {
+   "architectures": [
+    "Qwen3ForCausalLM"
+   ],
+   "quantization_config": {
+    "quant_method": "modelopt",
+    "config_groups": {
+     "group_0": {
+      "targets": [
+       "Linear"
+      ],
+      "weights": {
+       "num_bits": 4
+      }
+     }
+    },
+    "ignore": [
+     "lm_head"
+    ]
+   }
+  },
+  "want": {
+   "3090": "format",
+   "5090": "format"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 1244967936,
+    "U8": 6945767424
+   },
+   "total": 4717851648,
+   "totalFileSize": 6397171463
+  },
+  "gb": 6.4
+ },
+ {
+  "id": "openai/gpt-oss-20b",
+  "config": {
+   "architectures": [
+    "GptOssForCausalLM"
+   ],
+   "quantization_config": {
+    "quant_method": "mxfp4",
+    "modules_to_not_convert": [
+     "model.layers.*.self_attn",
+     "model.layers.*.mlp.router",
+     "model.embed_tokens",
+     "lm_head"
+    ]
+   }
+  },
+  "want": {
+   "3090": "untested"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 1804459584,
+    "U8": 19110297600
+   },
+   "total": 20914757184,
+   "totalFileSize": 13761353259
+  },
+  "gb": 13.76
+ },
+ {
+  "id": "google/gemma-3-4b-it",
+  "config": {
+   "architectures": [
+    "Gemma3ForConditionalGeneration"
+   ]
+  },
+  "want": {
+   "3090": "ok"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 4300079472
+   },
+   "total": 4300079472,
+   "totalFileSize": 8600368438
+  },
+  "gb": 8.6
+ },
+ {
+  "id": "HuggingFaceTB/SmolLM3-3B",
+  "config": {
+   "architectures": [
+    "SmolLM3ForCausalLM"
+   ]
+  },
+  "want": {
+   "3090": "port"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 3075098624
+   },
+   "total": 3075098624,
+   "totalFileSize": 6150261907
+  },
+  "gb": 6.15
+ },
+ {
+  "id": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+  "config": {},
+  "want": {
+   "3090": "format"
+  },
+  "gguf": {
+   "architecture": "llama"
+  }
+ },
+ {
+  "id": "Qwen/Qwen3.5-9B",
+  "config": {
+   "architectures": [
+    "Qwen3_5ForConditionalGeneration"
+   ]
+  },
+  "want": {
+   "3090": "no",
+   "5090": "ok"
+  },
+  "safetensors": {
+   "parameters": {
+    "BF16": 9653100528,
+    "F32": 3840
+   },
+   "total": 9653104368,
+   "totalFileSize": 19306390537
+  },
+  "gb": 19.31
+ }
+]

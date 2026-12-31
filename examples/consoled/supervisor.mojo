@@ -7,13 +7,16 @@ from std.os.path import exists, isdir, join, getsize
 from std.os import listdir
 from mojoui.process import Process, healthy, file_tail, output
 from mojoui.clock import now_ns
-from mojoui.json import json_string
+from mojoui.json import Json, json_string
 from flare.tcp import TcpListener
 from flare.net import SocketAddr
 
 comptime DEFAULT_FRACTION = 0.35
 comptime MAX_FRACTION = 0.9
 comptime KV_HEADROOM = 4 * 1024 * 1024 * 1024
+comptime MAX_MARGIN = 1024 * 1024 * 1024  # (what MAX keeps free of a GPU share, its memory ledger's margin)
+comptime MAX_STEP = 8192  # (MAX's --max-batch-input-tokens when nobody says)
+comptime MIN_STEP = 512
 comptime MIN_FREE_GPU_MB = 4096
 comptime LOG_TAIL_BYTES = 2000
 
@@ -30,10 +33,11 @@ struct Gpu(Copyable, Movable):
     var util: Int
     var uuid: String
     var device: Int  # its number among the GPUs CUDA_VISIBLE_DEVICES leaves visible: what `--devices gpu:N` means
+    var cap: String  # its CUDA compute capability ("8.6"; "" when nvidia-smi doesn't say): which formats it runs
 
 
 def parse_smi(text: String) -> List[Gpu]:
-    """nvidia-smi's `index,uuid,name,memory.used,memory.total,utilization.gpu` lines (csv, no header, no units)."""
+    """nvidia-smi's `index,uuid,name,memory.used,memory.total,utilization.gpu[,compute_cap]` lines (csv, no header, no units)."""
     var out = List[Gpu]()
     for line in text.split("\n"):
         var f = String(line).split(",")
@@ -42,7 +46,7 @@ def parse_smi(text: String) -> List[Gpu]:
         try:
             var i = atol(String(f[0]).strip())
             out.append(Gpu(i, String(String(f[2]).strip()), atol(String(f[3]).strip()), atol(String(f[4]).strip()),
-                           atol(String(f[5]).strip()), String(String(f[1]).strip()), i))
+                           atol(String(f[5]).strip()), String(String(f[1]).strip()), i, String(String(f[6]).strip()) if len(f) > 6 else String("")))
         except:
             pass
     return out^
@@ -111,7 +115,7 @@ def device_of(list: List[Gpu], index: Int) -> Int:
 
 def gpus() -> List[Gpu]:
     """nvidia-smi's GPUs that CUDA_VISIBLE_DEVICES leaves visible (none when it isn't there, or none are visible)."""
-    var text = output(["nvidia-smi", "--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"], 3000)
+    var text = output(["nvidia-smi", "--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu,compute_cap", "--format=csv,noheader,nounits"], 3000)
     var cvd = getenv("CUDA_VISIBLE_DEVICES", UNSET)
     return visible_gpus(parse_smi(text), cvd, cvd != UNSET)
 
@@ -122,6 +126,36 @@ def gpus_json(list: List[Gpu]) -> String:
         ref g = list[i]
         s += (", " if i > 0 else "") + '{"index": ' + String(g.index) + ', "name": ' + json_string(g.name) + ', "used_mb": ' + String(g.used_mb) + ', "total_mb": ' + String(g.total_mb) + ', "util": ' + String(g.util) + "}"
     return s + "]"
+
+
+def _read(path: String) -> String:
+    """A small text file ("" when it isn't there)."""
+    try:
+        with open(path, "r") as f:
+            return f.read()
+    except:
+        return ""
+
+
+def _fraction(text: String) -> Float64:
+    try:
+        return atof(text)
+    except:
+        return DEFAULT_FRACTION
+
+
+def _kernel() -> String:
+    """/proc/version ("" where there is none: a Mac)."""
+    return _read("/proc/version")
+
+
+def capture_off(asked: String, ported: Bool, kernel: String) -> Bool:
+    """Whether to turn MAX's device graph capture off. It makes serving faster, and the Python daemon turned it off
+    everywhere for one reason: it failed under WSL. So: off under WSL and for a ported model (what every port was proved
+    with, D-6404), else MAX decides. MXC_GRAPH_CAPTURE says otherwise: 1 leaves it to MAX, 0 turns it off."""
+    if asked == "1":
+        return False
+    return asked == "0" or ported or kernel.lower().find("microsoft").or_else(-1) >= 0
 
 
 def weights_bytes(path: String) -> Int:
@@ -147,6 +181,41 @@ def memory_fraction(weights: Int, total_mb: Int) -> String:
         return String(DEFAULT_FRACTION)
     var r = Float64(Int(min(MAX_FRACTION, need) * 100 + 0.5)) / 100
     return String(r)
+
+
+def prefill_limits(config: String, weights: Int, fraction: Float64, total_mb: Int) -> Tuple[Int, Int]:
+    """(--max-batch-input-tokens, --max-length) for a model from its config.json; 0 leaves that one to MAX.
+    On a GPU, MAX 26.8 reads a prompt in steps of up to 8192 tokens. For attention heads of 128 numbers that takes little
+    memory. For smaller ones (64 in Qwen2.5-0.5B) it builds the whole table, heads x step x context x 4 bytes: 14 GB there, more
+    than this model's share, and the start fails after minutes. So the step gets half the room the weights leave, and
+    a context that wouldn't fit even with a step of 512 is shortened."""
+    try:
+        var j = Json.parse(config)
+        var c = 0
+        if j.get(c, "num_attention_heads") < 0 and j.get(c, "text_config") >= 0:
+            c = j.get(c, "text_config")
+        var heads = j.number(j.get(c, "num_attention_heads"))
+        var context = j.number(j.get(c, "max_position_embeddings"))
+        if heads <= 0 or context <= 0 or total_mb <= 0:
+            return (0, 0)
+        var head = j.number(j.get(c, "head_dim"))
+        if head <= 0:
+            head = j.number(j.get(c, "hidden_size")) // heads
+        if head <= 0 or head >= 128:
+            return (0, 0)  # (128 is measured; 256, as in Gemma 3 and Qwen3.5, is left to MAX: not measured here)
+        var room = (fraction * Float64(total_mb) * 1024 * 1024 - Float64(weights) * 1.1 - Float64(MAX_MARGIN)) / 2
+        if room <= 0:
+            return (0, 0)  # (it won't fit anyway: MAX says so)
+        var row = Float64(heads) * 4
+        if room >= row * Float64(context) * Float64(min(MAX_STEP, context)):
+            return (0, 0)
+        var step = MAX_STEP
+        while step > MIN_STEP and row * Float64(context) * Float64(step) > room:
+            step //= 2
+        var length = Int(room / (row * Float64(step)))
+        return (step, 0 if length >= context else min(context, max(length // 1024 * 1024, 1024)))
+    except:
+        return (0, 0)
 
 
 def free_port() raises -> Int:
@@ -265,12 +334,21 @@ struct Supervisor(Movable):
             if w != "":
                 cmd.append(w)
         cmd += ["serve", "--port", String(port), "--served-model-name", m.name]
-        if getenv("MXC_GRAPH_CAPTURE") != "1":
+        if capture_off(getenv("MXC_GRAPH_CAPTURE"), m.custom_arch_path != "", _kernel()):
             cmd.append("--no-device-graph-capture")
         if device >= 0:
             cmd += ["--devices", "gpu:" + String(device)]
         var frac = getenv("MXC_GPU_MEMORY_FRACTION")
-        cmd += ["--device-memory-utilization", frac if frac != "" else memory_fraction(weights_bytes(m.weights_path), total_mb)]
+        var weights = weights_bytes(m.weights_path)
+        if frac == "":
+            frac = memory_fraction(weights, total_mb)
+        cmd += ["--device-memory-utilization", frac]
+        if device >= 0 and m.weights_path != "":
+            var limits = prefill_limits(_read(join(m.weights_path, "config.json")), weights, _fraction(frac), total_mb)
+            if limits[0] > 0:
+                cmd += ["--max-batch-input-tokens", String(limits[0])]
+            if limits[1] > 0:
+                cmd += ["--max-length", String(limits[1])]
         if m.custom_arch_path != "":
             cmd += ["--custom-architectures", m.custom_arch_path]
         if m.weights_path != "" and isdir(m.weights_path):

@@ -15,8 +15,10 @@
 #   scripts/check 101 [M1 … M8]     goal 101's (docs/goals/101-check.py: the action registry; Siri, Shortcuts, Spotlight and other Mac features in pnote)
 #   scripts/check 104 [M0 … M5]     goal 104's (docs/goals/104-check.py: text like Chromium, gamma, quarter-pixel glyphs on the Mac, crisp lines)
 #   scripts/check 106 [M0 … M6]     goal 106's (docs/goals/106-check.py: AG-UI at CopilotKit 2.0's level: own components, A2UI, threads, quickstart)
+#   scripts/check 108 [M1 … M7]     goal 108's (docs/goals/108-check.py: omxconsole on MAX 26.8; needs no GPU except M2, which asks gpu-free itself)
 set -uo pipefail
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = 108 ]; then shift; exec pixi run python docs/goals/108-check.py "$@"; fi  # (one app's checks: none of the framework's below)
 pixi run python scripts/ptr_lifetime.py || exit 1  # (a local's address handed to C with no later use: the pollfd lesson, four times; D-8938)
 pixi run python scripts/init_loops.py || exit 1  # (Mojo 1.3 destroys a field that has no value yet, after nested loops in __init__; D-12610)
 pixi run python tests/test_shared_slots.py || exit 1  # (framework mojoui.shared slots named and unique in 87..511; apps in 0..86)

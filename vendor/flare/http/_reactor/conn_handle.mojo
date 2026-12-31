@@ -1305,7 +1305,11 @@ struct ConnHandle(Movable):
                         idle_timeout_ms=0,
                     )
             var settings_payload = Optional[List[UInt8]]()
-            if self.h2c_upgrade_allowed and not self.tls:
+            if (
+                config.h2c_upgrade
+                and self.h2c_upgrade_allowed
+                and not self.tls
+            ):
                 try:
                     settings_payload = self._h2c_upgrade_decode_settings(
                         self._req.headers
@@ -2294,16 +2298,35 @@ struct ConnHandle(Movable):
         connection, as after a WebSocket offload. The function owns the
         fd from here: it answers and closes it, typically on a thread of
         its own, so this worker keeps serving every other connection.
-        False: an ordinary response, or no hand-off here (TLS, or answers
-        to earlier pipelined requests still to be written), and the
+        False: an ordinary response, or no hand-off here (TLS), and the
         response goes out as it is."""
         if resp.offload_fn == 0:
             return False
-        if self.tls or len(self.write_buf) > 0:
+        if self.tls:
             resp.refuse_offload()
             return False
+        # (flare-0.14-h2c-and-pipeline) Answers to earlier pipelined
+        # requests go first, or this one would be read as theirs. The
+        # worker never waits: a client that is gone, or won't take them
+        # now, loses the connection (this handle keeps the fd and closes
+        # it; the function gets -1 and only frees what it holds). The
+        # buffer is emptied either way, so ``_end_pass`` sees nothing left
+        # to flush and the caller's ``done`` stands.
         var fd = Int(self._stream._socket.fd)
-        self._stream._socket.fd = c_int(-1)
+        while self.write_pos < len(self.write_buf):
+            var n = 0
+            try:
+                n = self._stream.write(Span[UInt8, _](self.write_buf)[self.write_pos : len(self.write_buf)])
+            except:
+                n = 0
+            if n <= 0:
+                fd = -1
+                break
+            self.write_pos += n
+        self.write_buf.clear()
+        self.write_pos = 0
+        if fd >= 0:
+            self._stream._socket.fd = c_int(-1)
         var f = resp.offload_fn
         resp.offload_fn = 0
         Pointer(to=f).unsafe_bitcast[def(Int, Int) thin -> None]()[](fd, resp.offload_arg)

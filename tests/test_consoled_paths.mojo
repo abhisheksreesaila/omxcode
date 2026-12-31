@@ -5,8 +5,9 @@
 from std.os import makedirs
 from std.os.path import exists
 from daemon import owned_folder
-from pulls import remove_parts
+from pulls import remove_parts, catalog, max_stamp
 from mojoui.files import remove_tree
+from mojoui import libc
 
 comptime DIR = "build/g55/test_consoled_paths"
 
@@ -33,4 +34,25 @@ def main() raises:
     check(exists(DIR + "/model.safetensors") and exists(DIR + "/sub/a.json"), "remove_parts removed a whole file")
     check(not exists(DIR + "/model.safetensors.part") and not exists(DIR + "/sub/b.bin.part"), "remove_parts left a .part")
     remove_tree(DIR)
-    print("consoled paths: ok (owned_folder, remove_parts)")
+    # the list of designs is asked again when a package lands beside MAX (goal 108: max-contrib leaves `max` itself alone)
+    var env = String(DIR) + "/env"
+    makedirs(env + "/bin", exist_ok=True)
+    makedirs(env + "/lib/python3.13/site-packages/max", exist_ok=True)
+    var list = env + "/list.json"
+    with open(env + "/bin/max", "w") as f:
+        f.write("#!/bin/sh\ncat " + list + "\n")
+    _ = libc.chmod(env + "/bin/max", 0o755)
+    with open(list, "w") as f:
+        f.write('{"architectures": {"LlamaForCausalLM": {}}}')
+    var max = env + "/bin/max"
+    var stamp = max_stamp(max)
+    check(stamp != "" and max_stamp("no-such-program") == "", "max_stamp: " + stamp)
+    check(catalog(DIR, max, List[String]()).find("Llama").or_else(-1) >= 0, "the first list")
+    with open(list, "w") as f:
+        f.write('{"architectures": {"Qwen3ForCausalLM": {}}}')
+    check(catalog(DIR, max, List[String]()).find("Llama").or_else(-1) >= 0, "the same MAX: the kept list")
+    makedirs(env + "/lib/python3.13/site-packages/max_contrib", exist_ok=True)
+    check(max_stamp(max) != stamp, "a new package changes the stamp")
+    check(catalog(DIR, max, List[String]()).find("Qwen3").or_else(-1) >= 0, "a new package: asked again")
+    remove_tree(DIR)
+    print("consoled paths: ok (owned_folder, remove_parts, the list of designs)")

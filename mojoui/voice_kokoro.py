@@ -88,15 +88,21 @@ class Voice:
     def _load(self, device):
         try:
             global torch
+            import os
             import torch
             _espeak_data_path()
             from kokoro import KPipeline
 
+            low_spike = os.environ.get("MOJOUI_LOW_SPIKE") == "1"
             dev = device if torch.cuda.is_available() and device == "cuda" else "cpu"
+            if low_spike and dev == "cuda":
+                torch.backends.cudnn.benchmark = False
             self.pipe = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M", device=dev)
             self.gpu = torch.cuda.get_device_name(torch.device(dev)) if dev == "cuda" else "CPU"
-            for _ in range(3):  # warm-up: CUDA kernels, the first-call graph
-                for _a in self._synth("Warming up."):
+            warm_passes = 1 if low_spike else 3
+            warm_phrase = "Hi." if low_spike else "Warming up."
+            for _ in range(warm_passes):  # warm-up: CUDA kernels, the first-call graph
+                for _a in self._synth(warm_phrase):
                     pass
             threading.Thread(target=self._run, daemon=True).start()
             self.load_ms = (time.perf_counter() - self._t0) * 1000

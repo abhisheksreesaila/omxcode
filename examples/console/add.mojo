@@ -38,7 +38,7 @@ comptime DEFAULT_SUB = "Search the MAX catalog and Hugging Face · every result 
 comptime ORDER: List[String] = ["check", "fetch", "compile", "serve", "smoke"]
 comptime LABELS: List[String] = ["Check hardware", "Fetch the model", "Compile graph", "Serve on localhost", "Smoke test"]
 comptime FILTER_TITLES: List[String] = ["All", "Fits", "Needs porting"]
-comptime PORT_BETA = ("beta: of the 14 models tried while this was built, 8 ported and served, and everything that worked was 1 to 3 "
+comptime PORT_BETA = ("An experiment: of the 14 models tried while this was built, 8 ported and served, and everything that worked was 1 to 3 "
                       + "billion parameters. Expect to finish some ports by hand.")
 comptime PORT_NOTE = ("“Port it” runs Claude Code with Modular’s import-model skill, unattended and in a sandbox: it reads the config, writes the model "
                       + "as a MAX graph, checks it against the reference and fixes what fails. It may take a while, often several minutes and sometimes "
@@ -128,7 +128,8 @@ struct Pick(Copyable, Movable):
     var params: Float64  # -1 unknown
     var size_gb: Float64
     var est_gb: Float64
-    var fit: String  # ok, tight, no, port; "" unknown
+    var fit: String  # ok, tight, no, port, format, addon, untested; "" unknown (consoled's compat.mojo)
+    var why: String  # the daemon's reason, in plain words ("" for ok)
     var suggestions: List[Sugg]
 
 
@@ -145,7 +146,7 @@ def read_pick(j: Json, r: Int) -> Pick:
                         real_of(j, j.get(x, "size_gb")), real_of(j, j.get(x, "est_vram_gb"))))
     var repo = j.text(j.get(r, "repo_id"))
     return Pick(j.text(j.get(r, "id")), repo, j.text(j.get(r, "source"), "max"), j.text(j.get(r, "architecture")), real_of(j, j.get(r, "params")),
-                real_of(j, j.get(r, "size_gb")), real_of(j, j.get(r, "est_vram_gb")), j.text(j.get(r, "fit")), sug^)
+                real_of(j, j.get(r, "size_gb")), real_of(j, j.get(r, "est_vram_gb")), j.text(j.get(r, "fit")), j.text(j.get(r, "why")), sug^)
 
 
 @fieldwise_init
@@ -409,7 +410,7 @@ def setup_stages(run: Run, now: Float64) -> List[Stage]:
 # ---------- the screen's state ----------
 
 comptime NOTICE_NONE = 0
-comptime NOTICE_WARN = 1  # too big
+comptime NOTICE_WARN = 1  # too big, or files MAX can't use here
 comptime NOTICE_PORT = 2  # needs porting
 
 
@@ -471,7 +472,7 @@ struct Add(Copyable, Movable):
         self.mem_free = 0
         self.mem_total = 0
         self.notice = NOTICE_NONE
-        self.noticed = Pick("", "", "", "", -1, -1, -1, "", List[Sugg]())
+        self.noticed = Pick("", "", "", "", -1, -1, -1, "", "", List[Sugg]())
         self.pa = Porter()
         self.guided = False
         self.refused = ""
@@ -481,7 +482,7 @@ struct Add(Copyable, Movable):
         self.running = False
         self.flow = 0
         self.aborted = False
-        self.run = Run("pull", Pick("", "", "", "", -1, -1, -1, "", List[Sugg]()), "", "", 0)
+        self.run = Run("pull", Pick("", "", "", "", -1, -1, -1, "", "", List[Sugg]()), "", "", 0)
         self.pull_id = 0
         self.port_id = 0
         self.waiting = False
@@ -530,7 +531,13 @@ def fit_chip(fit: String) -> Tuple[String, String]:
         return ("no", "too big")
     if fit == "port":
         return ("port", "needs porting")
-    return ("inst", "size unknown")
+    if fit == "format":
+        return ("no", "wrong format")
+    if fit == "addon":
+        return ("tight", "needs an add-on")
+    if fit == "untested":
+        return ("tight", "not tested here")
+    return ("inst", "can't tell")
 
 
 def fit_tone(key: String) -> Int:
@@ -576,6 +583,16 @@ def results_view(a: Add) -> View:
     return VStack(items^, spacing=0).align(START).fill().tag("results")
 
 
+def suggested(r: Pick) -> View:
+    """Up to three models that do run here, to pick instead."""
+    var picks: List[View] = []
+    for k in range(len(r.suggestions)):
+        var s = r.suggestions[k].copy()
+        picks.append(SuggestionTile([SmallButton(s.repo, ADD_SUGGEST + k, look=TEXT), Text("fits · ~" + trim1(s.est_gb) + " GB").tag("status-good"),
+                                     Text(joined([arch_short(s.arch), params_text(s.params), size_text(s.size_gb)])).tag("result-meta")]))
+    return SuggestionRow(picks^)
+
+
 def warn_card(a: Add) -> View:
     """The "this one won't fit" card: need against free, and smaller models to pick instead (warnView)."""
     var r = a.noticed.copy()
@@ -584,16 +601,17 @@ def warn_card(a: Add) -> View:
     var gpu = a.mem_name if a.mem_name != "" else String("this machine")
     var pct = min(100.0, free / r.est_gb * 100) if r.est_gb > 0 else 100.0
     var heading = (name + " needs ~" + trim1(r.est_gb) + " GB. You have " + trim1(free) + " GB free.") if r.est_gb > 0 else (name + " will not fit in the " + trim1(free) + " GB you have free.")
+    if r.fit == "format" or r.fit == "addon":  # (memory has nothing to do with it: the reason, then what does run)
+        var said: List[View] = [Text(r.why)]
+        if len(r.suggestions) > 0:
+            said.append(suggested(r))
+        return Card([CardHead(name + (" won't run here." if r.fit == "format" else " needs an add-on."), lead=[IconSquare("triangle-alert", tone=WARN)],
+                              tail=[Badge("nothing downloaded", BADGE_WARN, dot=True)]), CardBody(said^), CardFoot("checked against MAX and " + gpu, note=True)])
     var body: List[View] = [QuietText("omxconsole checks before downloading weights you cannot use. Pick a smaller model that fits, or free memory by stopping a running one."),
                             Meter("needs", 100, True, ("~" + trim1(r.est_gb) + " GB") if r.est_gb > 0 else String("?")),
                             Meter(gpu, Int(pct), False, trim1(free) + " GB")]
     if len(r.suggestions) > 0:
-        var picks: List[View] = []
-        for k in range(len(r.suggestions)):
-            var s = r.suggestions[k].copy()
-            picks.append(SuggestionTile([SmallButton(s.repo, ADD_SUGGEST + k, look=TEXT), Text("fits · ~" + trim1(s.est_gb) + " GB").tag("status-good"),
-                                         Text(joined([arch_short(s.arch), params_text(s.params), size_text(s.size_gb)])).tag("result-meta")]))
-        body.append(SuggestionRow(picks^))
+        body.append(suggested(r))
     else:
         body.append(QuietText("Nothing smaller in the catalog fits either."))
     return Card([CardHead(heading, lead=[IconSquare("triangle-alert", tone=WARN)], tail=[Badge("nothing downloaded", BADGE_WARN, dot=True)]),
@@ -626,7 +644,7 @@ def port_card(a: Add) -> View:
             if a.pa.asked and a.pa.found == "":  # (a key can't stand in for Claude Code: it only signs Claude Code in)
                 body.append(ButtonRow([SmallButton("Installed it? Check again", ADD_PORT_IT, "refresh-cw", FILL)]))
     return Card([CardHead(last_part(mref) + " uses " + (r.arch if r.arch != "" else String("an architecture")) + ", which MAX cannot run yet.",
-                          lead=[IconSquare("hammer", hue=1)], tail=[Badge("beta", BADGE_WARN), Badge("architecture check")]),
+                          lead=[IconSquare("hammer", hue=1)], tail=[Badge("Labs", BADGE_WARN), Badge("architecture check")]),
                  CardBody(body^)])
 
 

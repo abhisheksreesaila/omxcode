@@ -3,8 +3,9 @@
 # chosen GPU passed as its number among the visible ones (MAX/CUDA renumber them from 0). None visible serves
 # exactly as a machine without a GPU does (no --devices). The port sandbox keeps the variable. Offline.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
-from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef
+from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef, capture_off, prefill_limits
 from sandbox import scrub
+from std.os import makedirs
 
 comptime SMI = """0, GPU-950714f3-1dcb-82c4-6f0b-241024860932, NVIDIA GeForce RTX 3090, 60, 24576, 0
 1, GPU-2b0cad02-4be1-3933-8210-861d920e6f28, NVIDIA GeForce RTX 3090, 2913, 24576, 6
@@ -24,17 +25,49 @@ def indices(list: List[Gpu]) -> String:
     return s
 
 
-def devices_arg(cmd: List[String]) -> String:
+def value_of(cmd: List[String], flag: String) -> String:
     for i in range(len(cmd) - 1):
-        if cmd[i] == "--devices":
+        if cmd[i] == flag:
             return cmd[i + 1]
     return "none"
+
+
+def devices_arg(cmd: List[String]) -> String:
+    return value_of(cmd, "--devices")
 
 
 def main() raises:
     var all = parse_smi(SMI)
     check(len(all) == 3 and all[1].uuid == "GPU-2b0cad02-4be1-3933-8210-861d920e6f28" and all[1].used_mb == 2913, "parse_smi")
     check(indices(all) == "0>0 1>1 2>2 ", "physical order: " + indices(all))
+    # compute_cap, the GPU's generation, when nvidia-smi is asked for it (goal 108); without it, "" (not known)
+    var one = parse_smi("0, GPU-1, NVIDIA GeForce RTX 3090, 60, 24576, 0, 8.6")
+    check(len(one) == 1 and one[0].cap == "8.6" and all[0].cap == "", "compute_cap")
+    # MAX's device graph capture is left on, except where it was seen to fail (goal 108)
+    check(not capture_off("", False, "7.2.15-1-omarchy"), "plain Linux leaves graph capture to MAX")
+    check(capture_off("", False, "5.15.90.1-microsoft-standard-WSL2"), "off under WSL")
+    check(capture_off("", True, "7.2.15"), "off for a ported model")
+    check(not capture_off("1", True, "x-Microsoft-x") and capture_off("0", False, "7.2.15"), "MXC_GRAPH_CAPTURE decides")
+    # small attention heads: MAX 26.8 builds the whole attention table, heads x step x context x 4 bytes, so the step shrinks
+    # to fit half the room this model's share leaves (found on a 3090: Qwen2.5-0.5B asked 14.3 GB at the default 8192)
+    var q05 = '{"num_attention_heads": 14, "hidden_size": 896, "max_position_embeddings": 32768}'
+    var a = prefill_limits(q05, 988097824, 0.35, 24576)
+    check(a[0] == 1024 and a[1] == 0, "Qwen2.5-0.5B: " + String(a[0]) + ", " + String(a[1]))
+    var l1 = prefill_limits('{"num_attention_heads": 32, "hidden_size": 2048, "head_dim": 64, "max_position_embeddings": 131072}', 2471645608, 0.35, 24576)
+    check(l1[0] == 512 and l1[1] == 38912, "Llama 3.2 1B, whose context can't fit: " + String(l1[0]) + ", " + String(l1[1]))
+    var nested = prefill_limits('{"text_config": ' + q05 + "}", 988097824, 0.35, 24576)
+    check(nested[0] == 1024 and nested[1] == 0, "the text part of a model that also sees")
+    var q3 = prefill_limits('{"num_attention_heads": 16, "hidden_size": 1024, "head_dim": 128, "max_position_embeddings": 40960}', 1503300328, 0.35, 24576)
+    check(q3[0] == 0 and q3[1] == 0, "heads of 128 keep MAX's own step")
+    var wide = prefill_limits('{"text_config": {"num_attention_heads": 8, "head_dim": 256, "max_position_embeddings": 131072}}', 8600000000, 0.53, 24576)
+    check(wide[0] == 0 and wide[1] == 0, "heads of 256 (Gemma 3) keep MAX's own step")
+    var unsaid = prefill_limits('{"num_attention_heads": 16, "max_position_embeddings": 32768}', 988097824, 0.35, 24576)
+    check(unsaid[0] == 0 and unsaid[1] == 0, "a config that doesn't give the head's size keeps MAX's own step")
+    var tiny = prefill_limits('{"num_attention_heads": 9, "hidden_size": 576, "max_position_embeddings": 2048}', 269060552, 0.35, 24576)
+    check(tiny[0] == 0 and tiny[1] == 0, "a short context fits as it is")
+    for bad in ["", "not json", "{}", '{"num_attention_heads": 0, "hidden_size": 64, "max_position_embeddings": 1024}']:
+        var b = prefill_limits(String(bad), 1000, 0.35, 24576)
+        check(b[0] == 0 and b[1] == 0, "nothing to say about: " + String(bad))
     # unset: every GPU, numbered as nvidia-smi does
     check(indices(visible_gpus(all, "", False)) == "0>0 1>1 2>2 ", "unset")
     # a list of indices, in CUDA's order, renumbered from 0
@@ -63,6 +96,15 @@ def main() raises:
     var u = sup.pick_gpu(unset)
     check(u == 2 and device_of(unset, u) == 2, "unset picks the roomiest physical GPU as itself: " + String(u))
     check(devices_arg(sup.command(m, 9000, device_of(unset, u), 24576)) == "gpu:2", "--devices unset")
+    # the limits reach max serve's command line, on a GPU only
+    makedirs("/tmp/g108-small-heads", exist_ok=True)
+    with open("/tmp/g108-small-heads/config.json", "w") as f:
+        f.write('{"num_attention_heads": 32, "hidden_size": 2048, "max_position_embeddings": 131072}')
+    var small = ModelRef("small", "acme/small", "", "/tmp/g108-small-heads", "", 0)
+    var on_gpu = sup.command(small, 9000, 0, 24576)
+    check(value_of(on_gpu, "--max-batch-input-tokens") == "512" and 38912 <= Int(value_of(on_gpu, "--max-length")) < 131072, "the limits on a GPU")
+    var on_cpu = sup.command(small, 9000, -1, 0)
+    check(value_of(on_cpu, "--max-batch-input-tokens") == "none" and value_of(on_cpu, "--max-length") == "none", "no limits on the processor")
     var none = visible_gpus(all, "-1", True)
     check(sup.pick_gpu(none) == -1 and device_of(none, -1) == -1, "no visible GPU picks none")
     check(devices_arg(sup.command(m, 9000, device_of(none, -1), 0)) == "none", "no visible GPU: no --devices (the CPU path)")

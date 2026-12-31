@@ -1,0 +1,81 @@
+{
+ "Gemma3ForConditionalGeneration": {
+  "example_repo_ids": [
+   "google/gemma-3-4b-it",
+   "google/gemma-3-4b-pt",
+   "google/gemma-3-12b-it",
+   "google/gemma-3-12b-pt",
+   "google/gemma-3-27b-it",
+   "google/gemma-3-27b-pt"
+  ],
+  "supported_encodings": [
+   "bfloat16",
+   "float8_e4m3fn"
+  ]
+ },
+ "GptOssForCausalLM": {
+  "example_repo_ids": [
+   "openai/gpt-oss-20b",
+   "openai/gpt-oss-120b",
+   "unsloth/gpt-oss-20b-BF16"
+  ],
+  "supported_encodings": [
+   "bfloat16",
+   "float4_e2m1fnx2"
+  ]
+ },
+ "LlamaForCausalLM": {
+  "example_repo_ids": [
+   "meta-llama/Llama-3.1-8B-Instruct",
+   "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+   "meta-llama/Llama-Guard-3-8B",
+   "meta-llama/Llama-3.2-1B-Instruct",
+   "meta-llama/Llama-3.2-3B-Instruct",
+   "deepseek-ai/deepseek-coder-6.7b-instruct",
+   "modularai/Llama-3.1-8B-Instruct-GGUF"
+  ],
+  "supported_encodings": [
+   "bfloat16",
+   "float32",
+   "q4_0",
+   "q6_k",
+   "float8_e4m3fn",
+   "float4_e2m1fnx2",
+   "q4_k",
+   "gptq"
+  ]
+ },
+ "Qwen2ForCausalLM": {
+  "example_repo_ids": [
+   "Qwen/Qwen2.5-7B-Instruct",
+   "Qwen/QwQ-32B"
+  ],
+  "supported_encodings": [
+   "bfloat16",
+   "float32"
+  ]
+ },
+ "Qwen3ForCausalLM": {
+  "example_repo_ids": [
+   "Qwen/Qwen3-8B",
+   "Qwen/Qwen3-30B-A3B"
+  ],
+  "supported_encodings": [
+   "bfloat16",
+   "float32",
+   "float8_e4m3fn"
+  ]
+ },
+ "Qwen3_5ForConditionalGeneration": {
+  "example_repo_ids": [
+   "Qwen/Qwen3.5-27B",
+   "Qwen/Qwen3.8-27B"
+  ],
+  "supported_encodings": [
+   "bfloat16",
+   "float32",
+   "float8_e4m3fn",
+   "float4_e2m1fnx2"
+  ]
+ }
+}

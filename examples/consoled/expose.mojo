@@ -16,6 +16,7 @@ from sandbox import which, scrub, env_names
 from sysinfo import hostname
 
 comptime EXPOSE_PORT = 8443
+comptime MAX_V1_BODY = 16 * 1024 * 1024  # (bytes of one /v1 request: long chats and pictures fit)
 
 
 def expose_port() raises -> Int:
@@ -73,6 +74,9 @@ def render_caddyfile(hosts: List[String], port: Int) raises -> String:
         api += (" " if api != "" else "") + String(p)
     return ("{\n\tadmin " + CADDY_ADMIN + "\n\tskip_install_trust\n\tauto_https disable_redirects\n}\n\n"
             + sites + " {\n\ttls internal\n"
+            + "\t# no change of protocol: a 101 would join the caller to the daemon, past the paths and the key below.\n"
+            + "\trequest_header -Upgrade\n\trequest_header -HTTP2-Settings\n"
+            + "\trequest_body {\n\t\tmax_size " + String(MAX_V1_BODY) + "\n\t}\n"
             + "\t# reverse_proxy forwards the raw path while `path` matches the cleaned one, so refuse any\n"
             + "\t# path that cleaning would change: /anthropic/../v1/models must not reach the daemon.\n"
             + "\t@unclean expression `" + unclean + "`\n\thandle @unclean {\n\t\trespond 400\n\t}\n"
