@@ -4,6 +4,16 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-31: The engine in two packages, public names only: omxcore d59d3d51 (1.0.3; F-313, branch omx-clean-engine)
+- **Setup.** omxcore split robotics out of its core: `vendor/omxcore.mojoc` (the core) and `vendor/omxcore_robot.mojoc` (robotics on top). First on 91bb3ff1, then all of it again on d59d3d51, which is 1.0.3. Mojo 1.3.0. Linux x86-64, CPU only, headless.
+- **Worked.**
+  - The app reaches into no private name of the engine: `read_parquet_text` replaces `_some_words` in `mojoui/lerobotfleet.mojo`, `parquet_column_ranges` replaces the footer walk in `mojoui/hfdataset.mojo`. The app is about 55 lines shorter.
+  - `scripts/robotdata_tests.sh hostile hub`, `test_robot_import`, `test_robotpool`, `test_robotsearch`, `test_sql_answers`, `test_csv_times`, `test_table_cpu` pass. The desktop app: `test_lerobot_app.py watch` (droid720, with videos) and `demo` (DROID 1.0.1, 95,658 episodes), `test_sql_answers_app.py`, `test_csv_times_app.py` pass.
+  - A Hub file refused for its row groups no longer leaves its first 4 bytes queued.
+- **Broke.** `test_robot_import` waits for ever when Flare doesn't find its shims: built with `mxbuild.sh` instead of `mojo_flare.sh`, or run inside another project's pixi environment. The client's timeout doesn't end it. Not from this change (df78af42 does it too), not fixed.
+- **The Mac.** `scripts/build.sh omxplorer mac` links once `apple/sdk/macos/libSystem.tbd` lists `___udivti3` (new in 1.0.3; macOS has it). Built, not started on a Mac.
+- **Not done.** No web host, none of the GPU half of `scripts/check` (another project had the GPU).
+
 ## 2026-12-31: A package that runs on Intel too, and times wherever a number was expected (E1's review)
 - **Setup.** Two readings of the engine's move found faults in the package and around the new kind of column. Each was made to fail first. Linux x86-64, CPU only, headless; an Intel processor imitated by `qemu-x86_64-static -cpu Skylake-Client-v3`.
 - **Broke, and fixed: the package.**

@@ -23,14 +23,10 @@
 
 from std.collections import Dict
 from std.os import listdir
-from std.memory import Pointer
 from std.os.path import isdir
-from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, parquet_columns, write_parquet, TEXT as MX_TEXT,
+from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, read_parquet_text, parquet_columns, write_parquet, TEXT as MX_TEXT,
                      INT as MX_INT, BOOL as MX_BOOL, FLOAT as MX_FLOAT, VECTOR as MX_VECTOR)
-from omxcore.fdio import fd_of
-from omxcore.parquet import LV_TEXT, _Mapped, _VecState, _file_size, _finish_vector, _open_file, _plan_columns, _read_footer, _read_vector_chunk
-from omxcore.robot.readers.lerobot import video_relpath
-from omxcore.thrift import ThriftReader
+from omxcore_robot.readers.lerobot import video_relpath
 from mojoui import libc
 from mojoui.charts import grouped
 from mojoui.clipcut import cache_home
@@ -356,42 +352,6 @@ struct _Part(Movable):
         self.extra = Table.empty()
 
 
-def _some_words(path: String, name: String) raises -> Table:
-    """A column of lists of one string a row as TEXT, a row whose list is empty, or holds a NULL, as NULL. omxcore's own read_parquet
-    refuses the whole column for one such row; its page reader takes any row that comes to less than a string for a NULL one when the
-    level that tells them apart is above every level there is. (A raise on the way lets go of the file too: _Mapped's destructor.)"""
-    var file = _open_file(path)
-    var n = _file_size(file, path)
-    if n < 12:
-        raise Error(path + " isn't a Parquet file")
-    var map = _Mapped(fd_of(file), 0, n, path)
-    var tail = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=map.data + n - 8)
-    var length = 0
-    for i in range(4):
-        length |= Int(tail.unsafe_offset(i)[]) << (8 * i)
-    if length <= 0 or length > n - 12:
-        raise Error(path + " isn't a Parquet file")
-    var r = ThriftReader(map.data + n - 8 - length, length)
-    var footer = _read_footer(r)
-    var plan = _plan_columns(path, footer.leaves, List[String](), List[Int](), [name], True)
-    if len(plan.nested) != 1 or plan.nested[0].vtype != LV_TEXT:
-        raise Error(name + " isn't a list of strings")
-    var column = plan.nested[0].copy()
-    column.def_at_rep = column.max_def + 1
-    var state = _VecState()
-    var t = Table.empty()
-    _ = t.add_column(name, MX_TEXT)
-    for g in range(len(footer.groups)):
-        if column.chunk >= len(footer.groups[g]):
-            raise Error(path + " is damaged")
-        _ = _read_vector_chunk(map.data, n, footer.groups[g][column.chunk], column, t.cols[0], state)
-    _finish_vector(t.cols[0], column, state)
-    map.release()
-    _ = file^
-    t.check()
-    return t^
-
-
 def _read_tasks(path: String, have: List[String], rows: Int) -> List[Table]:
     """Where the file's episodes say their task: `tasks`, then (while a row still has none) the flat `task`, then the lowest
     task_index. A column that can't be read (several tasks an episode) is left out."""
@@ -406,7 +366,7 @@ def _read_tasks(path: String, have: List[String], rows: Int) -> List[Table]:
             except e:
                 if name != "tasks":
                     raise e^
-                t = _some_words(path, name)
+                t = read_parquet_text(path, name)  # (a row with no words is NULL, where read_parquet refuses the column)
             if t.rows() != rows:
                 continue
             var all = True

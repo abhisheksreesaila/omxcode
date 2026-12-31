@@ -9,9 +9,9 @@
 #   var made = pool.export(picks, "exports/my_set")        # one LeRobot v3 folder per dataset the picks come from
 from std.collections import Dict
 from omxcore import Catalog, SharedTable, sql, gpu_available
-from omxcore.robot import open_dataset, Dataset, MomentIndex, SearchQuery, export, frames_at, engine_context
+from omxcore_robot import open_dataset, Dataset, MomentIndex, SearchQuery, export, frames_at, engine_context
 from max.gpu.host import DeviceContext
-from omxcore.robot.index import QUERY_LIKE, DEVICE_GPU, DEVICE_CPU
+from omxcore_robot.index import QUERY_LIKE, DEVICE_GPU, DEVICE_CPU
 from mojoui.clock import now_ns
 from mojoui.hfcache import hf_snapshot
 from mojoui.tableroom import server_tables
