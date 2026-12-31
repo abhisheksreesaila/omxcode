@@ -4,6 +4,7 @@ and stops at an instruction it doesn't have, as the real one does.
 Headless, its own HOME, no graphics card. omxplorer opens a CSV with a date and a time and makes the table; omxconsole's server
 answers /v1/models and /admin/models on a free port, letter for letter as on an AMD processor; any app opens its window and is
 still there afterwards. Exit 0: it ran, or NOT RUN is printed (no qemu-x86_64-static here); exit 1: it stopped."""
+import json
 import os
 import resource
 import shutil
@@ -120,8 +121,10 @@ def answers(folder, cpu, tmp):
     env = {"MXC_HOME": str(home), "MXC_PORT": str(port), "MXC_ADMIN_KEY": "intel-run", "MXC_MAX": "/nonexistent/max"}
     r = Ran(cpu, [folder / "consoled"], tmp, env)
 
+    key = ""  # (an app's key, made below: /v1 is for those who have one)
+
     def ask(path):
-        q = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"X-Mst-Admin": "intel-run"})
+        q = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"X-Mst-Admin": "intel-run", "Authorization": f"Bearer {key}"})
         try:
             with urllib.request.urlopen(q, timeout=60) as a:
                 return a.status, a.read().decode()
@@ -131,8 +134,21 @@ def answers(folder, cpu, tmp):
     def listening():
         with socket.socket() as s:
             return s.connect_ex(("127.0.0.1", port)) == 0
+
+    def omxc(*words):
+        """What the command prints (qemu's own warnings left out)."""
+        c = Ran(cpu, [folder / "omxc", *words], tmp, env)
+        try:
+            c.p.wait(WAIT)
+        except subprocess.TimeoutExpired:
+            c.stop()
+        if c.p.returncode != 0:
+            raise SystemExit(f"intel: omxc {words[0]} on {cpu}: {c.why()}")
+        return "\n".join(l for l in c.log.read_text().splitlines() if not l.startswith("qemu-"))
     try:
         r.until(listening, f"consoled on {cpu}")
+        made = omxc("keys", "create", "intel-run")
+        key = json.loads(made[made.index("{"):])["key"]
         out = []
         for path in ("/v1/models", "/admin/models"):
             try:
@@ -140,11 +156,7 @@ def answers(folder, cpu, tmp):
             except (OSError, urllib.error.URLError) as e:
                 time.sleep(1)
                 raise SystemExit(f"intel: consoled at {path} on {cpu}: {r.why() or e}")
-        c = Ran(cpu, [folder / "omxc", "models"], tmp, env)
-        c.until(lambda: c.p.poll() == 0 or c.why(), "omxc")
-        if c.p.returncode != 0:
-            raise SystemExit(f"intel: omxc on {cpu}: {c.why()}")
-        return out + [("omxc models", 0, c.log.read_text())]
+        return out + [("omxc models", 0, omxc("models"))]
     finally:
         r.stop()
 
