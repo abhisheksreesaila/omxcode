@@ -74,7 +74,7 @@ def money2(x: Float64) -> String:
     return ("-" if x < 0 else "") + numfixed(Int64(a * 100.0 + 0.5), 2, 2, True)
 from mojoui.datagrid import (DataGrid, GRID_SELECTED, GRID_COLUMN, GRID_EDIT, GRID_READ_ONLY, GRID_REDRAW, GRID_FITTED, GRID_RESIZED,
                              GRID_TYPED, GRID_CLEAR, GRID_CANCEL, GRID_COMMIT)
-from mojoui.sheet import Sheet, placeholder_sheet, blank_table, INT, FLOAT, DECIMAL, TEXT, DATE, BOOL
+from mojoui.sheet import Sheet, placeholder_sheet, blank_table, is_dated, INT, FLOAT, DECIMAL, TEXT, BOOL
 from omxcore import Table
 from mojoui.shared import away as shared_away, environment, make_dir
 from mojoui.files import file_name, file_stem, file_size, file_exists, file_argument, local_path, read_recent, remember, read_setting, write_setting, adopt_config, visitor_path_ok, export_path, media_path_ok
@@ -4817,7 +4817,7 @@ struct Main(App):
         """The inspector's cards for the selected number column: Mean, Median, Empty, Distinct (the engine's, recomputed
         only when the column or its numbers change)."""
         var col = self.grid.cur_col
-        if col < 0 or not self.has_table or self.frame.kind(col) == TEXT or self.frame.kind(col) == DATE or self.frame.kind(col) == BOOL or not self.inspector_open:
+        if col < 0 or not self.has_table or self.frame.kind(col) == TEXT or is_dated(self.frame.kind(col)) or self.frame.kind(col) == BOOL or not self.inspector_open:
             self.stats = List[Tuple[String, String]]()
             self.stats_key = ""  # (the inspector closed: nothing to show; computed again when it opens)
             return
@@ -6646,7 +6646,7 @@ struct Main(App):
         elif m == FORMAT:
             var f = self.column_format()
             var kind = self.frame.kind(self.grid.cur_col) if self.grid.cur_col >= 0 else TEXT
-            if kind == DATE:
+            if is_dated(kind):
                 f.style = AUTO if event.number == 0 else DATE_LONG + event.number - 1
             else:
                 f.style = event.number
@@ -6731,7 +6731,7 @@ struct Main(App):
         elif m == FMT_NUMBER or m == FMT_CURRENCY or m == FMT_PERCENT:
             var col = self.ctx_col if self.ctx_col >= 0 else self.grid.cur_col
             self.ctx_col = -1
-            if col >= 0 and self.frame.kind(col) != TEXT and self.frame.kind(col) != DATE:
+            if col >= 0 and self.frame.kind(col) != TEXT and not is_dated(self.frame.kind(col)):
                 if col != self.grid.cur_col:  # (the context menu's column: select it, keeping a whole-column selection whole)
                     self.grid.select(max(self.grid.cur_row, 0), col)
                 var f = self.frame.format_of(col)
@@ -8334,7 +8334,7 @@ struct Main(App):
             head.append(Text("A format applies to the whole column: the cells, the totals below, and everything that reads it.", CAPTION))
             sections.append(Section("Column", head))
             var fmt = List[View]()
-            if kind == DATE:
+            if is_dated(kind):
                 fmt.append(Dropdown(materialize[DATE_STYLES](), 0 if f.style == AUTO else f.style - DATE_LONG + 1, FORMAT).fill().label("Date format"))
             elif kind == TEXT:
                 fmt.append(Text("Text", CAPTION))

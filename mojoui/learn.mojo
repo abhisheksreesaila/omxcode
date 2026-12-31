@@ -17,7 +17,7 @@
 from std.time import perf_counter_ns
 from omxcore import Table, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT, DATE as MX_DATE, BOOL as MX_BOOL
 from mojoui.app import Event
-from mojoui.sheet import Sheet, TEXT as SHEET_TEXT, DECIMAL as SHEET_DECIMAL, FLOAT as SHEET_FLOAT
+from mojoui.sheet import Sheet, TEXT as SHEET_TEXT, DECIMAL as SHEET_DECIMAL, FLOAT as SHEET_FLOAT, TIMESTAMP as SHEET_TIMESTAMP, seconds_of
 from mojoui.tree import Features, DecisionTree, HeldOut, learn_tree, held_out
 from mojoui.view import (View, Text, Button, TextField, TextArea, VStack, HStack, Spacer, CAPTION, HEADLINE, PROMINENT, SUBTLE,
                          CENTER, START, TONE_ACCENT, TONE_WARN)
@@ -90,6 +90,8 @@ def features_of(sheet: Sheet, label: String) -> Features:
             for r in range(n):
                 if sheet.is_null(c, r):
                     v.append(nan)
+                elif kind == SHEET_TIMESTAMP:
+                    v.append(seconds_of(sheet.value(c, r)))
                 else:  # (a FLOAT cell is its float64's bits: mojoui.sheet)
                     v.append(Float64(from_bits=UInt64(sheet.value(c, r))) if kind == SHEET_FLOAT else Float64(sheet.value(c, r)) / div)
             f.add_number(name, v^)

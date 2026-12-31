@@ -6,7 +6,7 @@
 from mojoui.view import View, Text, Button, Canvas, VStack, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, START, NO_MSG
 from omxcore import Expr, col, lit, least, greatest
 from mojoui.clock import shown_ms
-from mojoui.sheet import Sheet, TEXT, DECIMAL, INT, DATE, BOOL
+from mojoui.sheet import Sheet, is_dated, day_of, TEXT, DECIMAL, INT, BOOL, TIMESTAMP, NS_PER_DAY
 from mojoui.sentence import Word, Sentence, sentence_text, sentence_lines
 from mojoui.chartview import ChartView
 from mojoui.pivot import PivotTable
@@ -150,15 +150,18 @@ def calendar_key(obj: SheetObject, sheet: Sheet) raises -> Tuple[Expr, Int, List
     """A date column's month, quarter or weekday as a dense group key (0 … n-1, the first month of its span first), how
     many groups, and their labels ("Jan 2025", "Q1 2025", "Mon"). Dates are day numbers: the year and month come from
     Howard Hinnant's civil-from-days arithmetic in whole numbers, so the engine groups them like any key."""
+    var kind = sheet.kind(obj.group)
     var d = col(sheet.name(obj.group))
+    if kind == TIMESTAMP:  # (its day: whole days since 1970, rounded down, so 1969's evenings stay in 1969)
+        d = d // lit(NS_PER_DAY)
     var labels = List[String]()
     if obj.part == PART_WEEKDAY:
         for w in materialize[WEEKDAYS]():
             labels.append(w)
         return (((d + lit(3)) % lit(7) + lit(7)) % lit(7), 7, labels^)  # (1970-01-01 was a Thursday: Monday is 0)
     var span = sheet.span(obj.group)
-    var a = civil(Int(span[0])) if span[2] else (1970, 1, 1)
-    var b = civil(Int(span[1])) if span[2] else (1970, 1, 1)
+    var a = civil(Int(day_of(span[0], kind))) if span[2] else (1970, 1, 1)
+    var b = civil(Int(day_of(span[1], kind))) if span[2] else (1970, 1, 1)
     var z = d + lit(719468)
     var era = z // lit(146097)
     var doe = z - era * lit(146097)
@@ -447,7 +450,7 @@ def number_columns(sheet: Sheet) -> List[Int]:
 def date_columns(sheet: Sheet) -> List[Int]:
     var out = List[Int]()
     for c in range(sheet.stored()):
-        if sheet.kind(c) == DATE:
+        if is_dated(sheet.kind(c)):
             out.append(c)
     return out^
 

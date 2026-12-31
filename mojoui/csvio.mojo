@@ -2,14 +2,15 @@
 #
 # MX frame's own readers (no Python). CSV (`mxframe.read_csv`): memory-mapped, parsed in parallel, types inferred from
 # the first rows. Types: integers → INT; decimals → DECIMAL (2 places if every value has at most 2, else 4); ISO dates
-# and times → DATE; true/false → BOOL; anything else → TEXT (a dictionary). An empty cell is a null.
+# → DATE, with a time in any of them → TIMESTAMP (the whole column, also when the first time comes after those rows);
+# true/false → BOOL; anything else → TEXT (a dictionary). An empty cell is a null.
 # Parquet (`read_parquet`) carries its types. A Parquet file whose table wouldn't fit the memory budget (D-184) isn't
 # read: it's opened for streaming (`scan_parquet`: the footer and the dictionaries), and the sheet reads its rows a row
 # group at a time (mojoui.sheet).
 
 from omxcore import (read_csv as mx_read_csv, CsvOptions, CsvResult, Table, SharedTable, ColumnKind, read_parquet,
                      scan_parquet, ParquetScan, JobCtl)
-from mojoui.sheet import INT, DECIMAL, TEXT, DATE, BOOL, FLOAT, float_cell
+from mojoui.sheet import INT, DECIMAL, TEXT, DATE, BOOL, FLOAT, TIMESTAMP, float_cell, moment_text
 from mojoui.numformat import date_text, decimal_text
 from mojoui.shared import environment, memory_bytes, get_shared, put_shared, keep, at
 from mojoui.tableroom import hold_table
@@ -21,7 +22,7 @@ struct CsvColumn(Copyable, Movable):
     """What the Import step shows about one column."""
 
     var name: String
-    var kind: Int  # INT, DECIMAL, TEXT, DATE, BOOL, FLOAT
+    var kind: Int  # INT, DECIMAL, TEXT, DATE, BOOL, FLOAT, TIMESTAMP
     var scale: Int
     var empty: Int  # empty cells (nulls); -1: not counted (a streamed file)
     var distinct: Int  # TEXT: values in its dictionary (0 for numbers)
@@ -57,6 +58,8 @@ def kind_name(kind: Int) -> String:
         return "Decimal"
     if kind == DATE:
         return "Date"
+    if kind == TIMESTAMP:
+        return "Date and time"
     if kind == BOOL:
         return "Yes/No"
     if kind == FLOAT:
@@ -127,6 +130,8 @@ def cell_text(t: Table, c: Int, row: Int) -> String:
         return t.text_of(c, Int(v))
     if kind == DATE:
         return date_text(v)
+    if kind == TIMESTAMP:
+        return moment_text(v, t.scale(c))
     if kind == DECIMAL:
         return decimal_text(v, t.scale(c))
     if kind == BOOL:

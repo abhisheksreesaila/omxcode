@@ -85,10 +85,10 @@ def exported(docs, had, t0):
     raise AssertionError("no export came")
 
 
-def ask_all(docs, ask, save):
+def ask_all(docs, ask, save, questions, want):
     """ask(sql) runs it in the open query; save() exports its answer."""
-    want, bad = expected(), []
-    for name, sql in QUESTIONS.items():
+    bad = []
+    for name, sql in questions.items():
         ask(sql)
         had = set(docs.rglob("*.csv"))
         save()
@@ -99,7 +99,8 @@ def ask_all(docs, ask, save):
     return bad
 
 
-def linux(binary, tmp, docs):
+def linux(binary, tmp, docs, questions, want, look=None):
+    """The questions through the desktop app over <tmp>/small.csv; look(app) first, once its table is on the sheet."""
     from test_omx_card_pivot import start
     run = tmp / "run.sh"
     run.write_text(f'#!/bin/sh\nexec "{Path(binary).resolve()}" "{tmp}/small.csv"\n')
@@ -108,6 +109,8 @@ def linux(binary, tmp, docs):
     try:
         app.until("create-table")
         app.call("create-table", pause=1.0)
+        if look:
+            look(app)
 
         app.call("insert-sql-query", pause=0.5)
         app.until("sql")
@@ -117,12 +120,13 @@ def linux(binary, tmp, docs):
             app.call("run-query", pause=0.6)
             app.until("export-query-1")
 
-        return ask_all(docs, ask, lambda: app.call("export-query-1"))
+        return ask_all(docs, ask, lambda: app.call("export-query-1"), questions, want)
     finally:
         app.close()
 
 
-def web(folder, tmp, docs):
+def web(folder, tmp, docs, questions, want, look=None):
+    """The same through the web host in headless Chromium; look(page) first."""
     import headless
     from playwright.sync_api import sync_playwright
     with socket.socket() as s:
@@ -146,6 +150,8 @@ def web(folder, tmp, docs):
                 page.goto(f"http://127.0.0.1:{port}/")
                 page.get_by_role("button", name="Create table").click(timeout=30_000)
                 page.wait_for_timeout(1000)
+                if look:
+                    look(page)
 
                 page.get_by_text("Queries", exact=True).filter(visible=True).first.click(timeout=10_000)
                 page.locator("[data-tag=run-query]").first.wait_for(timeout=10_000)
@@ -157,7 +163,7 @@ def web(folder, tmp, docs):
                     page.wait_for_timeout(1000)
                     page.locator("[data-tag=export-query-1]").first.wait_for(timeout=20_000)
 
-                return ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click())
+                return ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click(), questions, want)
             except BaseException:
                 page.screenshot(path=str(ROOT / "build/sql-answers-web-failed.png"))
                 raise
@@ -182,7 +188,7 @@ def main():
             w = csv.writer(f, lineterminator="\n")
             w.writerow(["k", "n", "x", "m"])
             w.writerows([["" if c is None else c for c in r] for r in table()])
-        bad = {"linux": linux, "web": web}[host](what, tmp, docs)
+        bad = {"linux": linux, "web": web}[host](what, tmp, docs, QUESTIONS, expected())
     if bad:
         raise SystemExit(f"sql answers ({host}): {len(bad)} of {len(QUESTIONS)} wrong")
     print(f"sql answers ({host}): ok")

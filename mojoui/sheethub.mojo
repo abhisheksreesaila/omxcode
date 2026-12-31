@@ -9,7 +9,7 @@
 from std.memory import ArcPointer
 from mojoui.datahub import Hub, Grouped
 from mojoui.datagrid import DataGrid
-from mojoui.sheet import Sheet, TEXT
+from mojoui.sheet import Sheet, is_dated, TEXT
 from mojoui.numformat import grouped
 from mojoui.json import json_string
 from mojoui.canvas import Surface
@@ -55,7 +55,7 @@ struct SheetHub(Hub):
             ref sh = self.sheets[k][]
             var cols = String("[")
             for c in range(sh.columns()):
-                cols += ("," if c > 0 else "") + '{"name":' + json_string(sh.name(c)) + ',"kind":"' + ("text" if sh.kind(c) == TEXT else "number") + '"}'
+                cols += ("," if c > 0 else "") + '{"name":' + json_string(sh.name(c)) + ',"kind":"' + ("text" if sh.kind(c) == TEXT else ("date" if is_dated(sh.kind(c)) else "number")) + '"}'
             out += ("," if k > 0 else "") + '{"name":' + json_string(self.names[k]) + ',"rows":' + String(sh.rows()) + ',"columns":' + cols + "]}"
         return out + "]"
 
@@ -70,6 +70,8 @@ struct SheetHub(Hub):
             return Grouped(none^, List[Float64](), "", "value must be a number column of " + json_string(self.names[k]) + " (or combine: count)")
         if v >= 0 and sh.kind(v) == TEXT:
             return Grouped(none^, List[Float64](), "", "value must be a number column, not the text column " + json_string(value))
+        if v >= 0 and is_dated(sh.kind(v)) and how != "count":
+            return Grouped(none^, List[Float64](), "", "value must be a number column, not the date column " + json_string(value))
         var groups = sh.word_count(g)
         try:
             var sums = sh.totals(v if v >= 0 else g, col(sh.name(g)), groups)

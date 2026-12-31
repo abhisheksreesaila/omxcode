@@ -23,7 +23,7 @@ from mojoui.canvas import Surface
 from mojoui.charts import grouped
 from mojoui.datagrid import DataGrid, GRID_SELECTED, GRID_HEADER_DRAG, GRID_HEADER_DROP
 from mojoui.links import Follow, LINK_TIME
-from mojoui.sheet import Sheet, TEXT, DECIMAL, FLOAT
+from mojoui.sheet import Sheet, seconds_of, TEXT, DECIMAL, FLOAT, TIMESTAMP
 from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, SET_TO, SECONDARY
@@ -153,7 +153,7 @@ struct TableCard(Movable):
         return grouped(rows) + (" row" if rows == 1 else " rows") + " · " + String(cols) + (" column" if cols == 1 else " columns")
 
     def number_at(self, c: Int, row: Int) -> Float64:
-        """Column c at `row` as Float64 without formatting to text when numeric."""
+        """Column c at `row` as Float64 without formatting to text when numeric (a date with a time: seconds since 1970)."""
         var kind = self.sheet.kind(c)
         if kind == FLOAT:
             return Float64(from_bits=UInt64(self.sheet.value(c, row)))
@@ -162,6 +162,8 @@ struct TableCard(Movable):
             for _ in range(self.sheet.scale(c)):
                 scale *= 10.0
             return Float64(self.sheet.value(c, row)) / scale
+        if kind == TIMESTAMP:
+            return seconds_of(self.sheet.value(c, row))
         if kind != TEXT:
             return Float64(self.sheet.value(c, row))
         try:

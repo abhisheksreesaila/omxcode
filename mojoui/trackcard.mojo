@@ -23,7 +23,7 @@ from mojoui.chartview import ChartView
 from mojoui.charts import fixed, fitted_floor
 from mojoui.mapview import MapView, MapMark, MARK_PLACE, MARK_FINDING
 from mojoui.player import clock_text
-from mojoui.sheet import Sheet, TEXT, BOOL, DATE
+from mojoui.sheet import Sheet, is_dated, seconds_of, TEXT, BOOL, DATE, TIMESTAMP
 from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.files import file_stem
@@ -74,6 +74,13 @@ def time_column(sheet: Sheet, by: String = "") -> Int:
     return -1
 
 
+def _time_at(sheet: Sheet, tc: Int, r: Int) raises -> Float64:
+    """The clock at row r in seconds (a column of dates with times: since 1970)."""
+    if sheet.kind(tc) == TIMESTAMP:
+        return seconds_of(sheet.value(tc, r))
+    return Float64(sheet.plain_text(tc, r).replace(",", ""))
+
+
 def _is_clock(name: String) -> Bool:
     """Another clock of the log (t beside time_s, t_ns): a straight line, not a channel worth a lane."""
     var n = name.lower()
@@ -105,11 +112,11 @@ def series_from_sheet(sheet: Sheet, by: String = "") raises -> TimeSeries:
             keep.append(r)
     var times = List[Float64]()
     for r in keep:
-        times.append(Float64(sheet.plain_text(tc, r).replace(",", "")))
+        times.append(_time_at(sheet, tc, r))
     var ts = TimeSeries(times^)
     for c in range(sheet.columns()):
         var k = sheet.kind(c)
-        if c == tc or k == TEXT or k == BOOL or k == DATE or _is_clock(sheet.name(c)):
+        if c == tc or k == TEXT or k == BOOL or is_dated(k) or _is_clock(sheet.name(c)):
             continue
         var values = List[Float64]()
         for r in keep:
@@ -174,12 +181,12 @@ def series_where_indexed(sheet: Sheet, key: String, value: String, index: KeyInd
 def _series_of(sheet: Sheet, kc: Int, tc: Int, keep: List[Int], shift: Float64) raises -> Tuple[TimeSeries, List[Mark]]:
     var times = List[Float64]()
     for r in keep:
-        times.append(Float64(sheet.plain_text(tc, r).replace(",", "")) + shift)
+        times.append(_time_at(sheet, tc, r) + shift)
     var ts = TimeSeries(times^)
     var marks = List[Mark]()
     for c in range(sheet.columns()):
         var k = sheet.kind(c)
-        if c == tc or c == kc or k == BOOL or k == DATE or (k != TEXT and _is_clock(sheet.name(c))):
+        if c == tc or c == kc or k == BOOL or is_dated(k) or (k != TEXT and _is_clock(sheet.name(c))):
             continue
         if k == TEXT:
             for i in range(len(keep)):
@@ -224,7 +231,7 @@ def last_off_mark(sheet: Sheet, key: String, value: String, index: KeyIndex) rai
     for r in range(span[0], span[0] + span[1]):
         if not sheet.alive(r) or sheet.is_null(tc, r):
             continue
-        var t = Float64(sheet.plain_text(tc, r).replace(",", ""))
+        var t = _time_at(sheet, tc, r)
         last = t
         for c in range(sheet.columns()):
             if c == kc or sheet.kind(c) != TEXT:
@@ -241,7 +248,7 @@ def row_words(sheet: Sheet, row: Int, most: Int = 16) -> String:
     var out = List[String]()
     for c in range(sheet.columns()):
         var k = sheet.kind(c)
-        if k == TEXT or k == BOOL or k == DATE or len(out) >= most:
+        if k == TEXT or k == BOOL or is_dated(k) or len(out) >= most:
             continue
         out.append(sheet.name(c) + " " + sheet.plain_text(c, row))
     return ", ".join(out)

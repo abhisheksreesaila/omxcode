@@ -9,8 +9,8 @@
 
 from mojoui.tableroom import hold_table, Held
 from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED, JobCtl,
-                     INT as MX_INT, DECIMAL as MX_DECIMAL, TEXT as MX_TEXT, DATE as MX_DATE, BOOL as MX_BOOL, FLOAT as MX_FLOAT)
-from mojoui.sheet import Sheet, placeholder_sheet, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT
+                     INT as MX_INT, DECIMAL as MX_DECIMAL, TEXT as MX_TEXT, DATE as MX_DATE, BOOL as MX_BOOL, FLOAT as MX_FLOAT, TIMESTAMP as MX_TIMESTAMP)
+from mojoui.sheet import Sheet, placeholder_sheet, is_dated, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT, TIMESTAMP
 from mojoui.csvio import streams, read_table, shared_import
 from mojoui.files import file_exists, file_name
 from mojoui import libc
@@ -67,6 +67,8 @@ def _schema_stub_table(sheet: Sheet) raises -> Table:
             _ = t.add_column(sheet.name(c), MX_INT)
         elif k == DATE:
             _ = t.add_column(sheet.name(c), MX_DATE)
+        elif k == TIMESTAMP:
+            _ = t.add_column(sheet.name(c), MX_TIMESTAMP, sheet.scale(c))
         elif k == BOOL:
             _ = t.add_column(sheet.name(c), MX_BOOL)
         elif k == FLOAT:
@@ -164,6 +166,8 @@ def deserialize_inline_table(j: Json, node: Int, use_gpu: Bool = False) raises -
             _ = t.add_column(name, MX_INT)
         elif k == DATE:
             _ = t.add_column(name, MX_DATE)
+        elif k == TIMESTAMP:
+            _ = t.add_column(name, MX_TIMESTAMP, s)
         elif k == BOOL:
             _ = t.add_column(name, MX_BOOL)
         elif k == FLOAT:
@@ -461,7 +465,7 @@ def read_spec(j: Json, node: Int, mut o: SheetObject, sheet: Sheet):
     o.order = order if ORDER_TABLE <= order <= ORDER_AZ else ORDER_TABLE
     o.top = max(j.number(j.get(node, "top"), 0), 0)
     var part = j.number(j.get(node, "part"), 0)
-    o.part = part if 0 <= part <= 3 and (part == 0 or (0 <= o.group < sheet.columns() and sheet.kind(o.group) == DATE)) else 0
+    o.part = part if 0 <= part <= 3 and (part == 0 or (0 <= o.group < sheet.columns() and is_dated(sheet.kind(o.group)))) else 0
     var only = j.number(j.get(node, "only_col"), -1)
     o.only_col = -1  # (every row, unless the file names a filter it still can)
     var nc = j.number(j.get(node, "num_col"), -1)
@@ -663,7 +667,7 @@ def open_document(path: String, mut objects: List[SheetObject], mut tiles: List[
         var value = j.number(j.get(o, "value"), -1)
         var group = j.number(j.get(o, "group"), -1)
         var across = j.number(j.get(o, "across"), -1)
-        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and sheet.kind(group) == DATE and 1 <= j.number(j.get(o, "part"), 0) <= 3  # (a chart of a date's months)
+        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(o, "part"), 0) <= 3  # (a chart of a date's months)
         if (kind != OBJ_CHART and kind != OBJ_PIVOT) or not is_number(sheet, value) or not (is_text(sheet, group) or dated) or not (across == -1 or is_text(sheet, across)):
             continue
         var obj = SheetObject.chart(value, group, j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340))
@@ -681,7 +685,7 @@ def open_document(path: String, mut objects: List[SheetObject], mut tiles: List[
         var col = j.number(j.get(t, "col"), -1)
         var group = j.number(j.get(t, "group"), -1)
         var column_ok = (0 <= col < sheet.columns()) if (kind == TILE_DISTINCT or kind == TILE_COUNT) else is_number(sheet, col)  # (distinct and count: any column)
-        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and sheet.kind(group) == DATE and 1 <= j.number(j.get(t, "part"), 0) <= 3
+        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(t, "part"), 0) <= 3
         if not (TILE_SUM <= kind <= TILE_LAST) or not column_ok or (kind == TILE_CHART and not (is_text(sheet, group) or dated)):
             continue
         var tile = new_tile(kind, col, group)
@@ -990,7 +994,7 @@ def _open_investigation(path: String, mut inv: Investigation, mut objects: List[
         var value = j.number(j.get(o, "value"), -1)
         var group = j.number(j.get(o, "group"), -1)
         var across = j.number(j.get(o, "across"), -1)
-        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and sheet.kind(group) == DATE and 1 <= j.number(j.get(o, "part"), 0) <= 3
+        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(o, "part"), 0) <= 3
         if (kind != OBJ_CHART and kind != OBJ_PIVOT) or not is_number(sheet, value) or not (is_text(sheet, group) or dated) or not (across == -1 or is_text(sheet, across)):
             continue
         var obj = SheetObject.chart(value, group, j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340))
@@ -1008,7 +1012,7 @@ def _open_investigation(path: String, mut inv: Investigation, mut objects: List[
         var col = j.number(j.get(t, "col"), -1)
         var group = j.number(j.get(t, "group"), -1)
         var column_ok = (0 <= col < sheet.columns()) if (kind == TILE_DISTINCT or kind == TILE_COUNT) else is_number(sheet, col)
-        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and sheet.kind(group) == DATE and 1 <= j.number(j.get(t, "part"), 0) <= 3
+        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(t, "part"), 0) <= 3
         if not (TILE_SUM <= kind <= TILE_LAST) or not column_ok or (kind == TILE_CHART and not (is_text(sheet, group) or dated)):
             continue
         var tile = new_tile(kind, col, group)

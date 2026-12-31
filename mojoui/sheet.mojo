@@ -17,6 +17,7 @@ from std.os import abort
 from std.memory import ArcPointer
 from std.collections import Dict
 from omxcore import float_text
+from omxcore.output import timestamp_text
 from omxcore.frame import FORMULA  # (a formula step in the package's undo log)
 from omxcore import (Frame as MxFrame, Table, SharedTable, DeviceTable, Query, Expr, col, sum, count, min_of, max_of, count_distinct, median, percentile,
                      AUTO as MX_AUTO, GPU as MX_GPU, CPU as MX_CPU, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, DATE as MX_DATE,
@@ -34,6 +35,9 @@ comptime TEXT = 2
 comptime DATE = 3
 comptime BOOL = 4
 comptime FLOAT = 5  # float64 (MX frame 321870f, F-157): the value holds the float's bits; shown, not summed yet
+comptime TIMESTAMP = 7  # a date with its time: nanoseconds since 1970 (scale TS_UTC: the file gave a zone, it's shown in UTC with a Z)
+comptime TS_UTC = 1
+comptime NS_PER_DAY = 86_400_000_000_000
 comptime STYLE_COLS = 1 << 16  # a cell override's key: row * STYLE_COLS + column
 
 
@@ -43,6 +47,26 @@ def csv_cell(text: String) -> String:
     if text.find(",").or_else(-1) < 0 and text.find("\"").or_else(-1) < 0 and text.find("\n").or_else(-1) < 0 and text.find("\r").or_else(-1) < 0:
         return text
     return "\"" + text.replace("\"", "\"\"") + "\""
+
+
+def is_dated(kind: Int) -> Bool:
+    """A day, or a day and its time: no number to add up, and grouped by its month, quarter or weekday."""
+    return kind == DATE or kind == TIMESTAMP
+
+
+def moment_text(v: Int64, scale: Int) -> String:
+    """A TIMESTAMP value as it reads back: "2026-05-01 09:05:00", its fraction when it has one, a Z when it's UTC."""
+    return timestamp_text(v, scale == TS_UTC)
+
+
+def day_of(v: Int64, kind: Int) -> Int64:
+    """A dated value's day since 1970 (a time before 1970 belongs to the day it fell on)."""
+    return v // NS_PER_DAY if kind == TIMESTAMP else v
+
+
+def seconds_of(v: Int64) -> Float64:
+    """A TIMESTAMP value as seconds since 1970: a log's clock (Float64 keeps a quarter of a microsecond today)."""
+    return Float64(v // 1_000_000_000) + Float64(v % 1_000_000_000) / 1e9
 
 
 def float_cell(v: Int64) -> String:
@@ -354,6 +378,8 @@ struct Sheet(Movable, GridSource):
             f = ColumnFormat(NUMBER, -1, True, False, "$")
         if kind == DATE:
             return date_text(v) if f.is_auto() else format_date(v, f)
+        if kind == TIMESTAMP:
+            return moment_text(v, self.scale(c)) if f.is_auto() else format_date(day_of(v, kind), f)
         if kind == TEXT:
             return String(v)
         if kind == BOOL:
@@ -374,6 +400,8 @@ struct Sheet(Movable, GridSource):
             return self.text_of(c, v)
         if kind == DATE:
             return date_text(v)
+        if kind == TIMESTAMP:
+            return moment_text(v, self.scale(c))
         if kind == DECIMAL:
             return decimal_text(v, self.scale(c))
         if kind == BOOL:
@@ -430,6 +458,8 @@ struct Sheet(Movable, GridSource):
             return self.format_value(c, v)
         if kind == DATE:
             return date_text(v)
+        if kind == TIMESTAMP:
+            return moment_text(v, self.scale(c))
         if kind == DECIMAL:
             return decimal_text(v, self.scale(c))
         if kind == FLOAT:  # (its value is the float's bits: the cell shows the number, D-995)
@@ -668,9 +698,10 @@ struct Sheet(Movable, GridSource):
         if key:
             q = q^.group_by(key.value().copy(), groups)
         var v = col(self.name(value))
-        q = q^.agg(sum(v), count(), count(v))
+        var adds = self.kind(value) != TIMESTAMP  # (moments don't add up, and a few of them pass 64 bits: their sum stays 0)
+        q = q^.agg(sum(v) if adds else count(v), count(), count(v))
         var r = q^.compute(self.mode, self.job)
-        var sums = Sums(r.values(0), r.counts.copy(), r.values(2), r.milliseconds, r.device == MX_GPU)
+        var sums = Sums(r.values(0) if adds else List[Int](length=len(r.counts), fill=0), r.counts.copy(), r.values(2), r.milliseconds, r.device == MX_GPU)
         self.notes[].last_gpu = sums.on_gpu
         if plain:
             self.notes[].plain[value] = sums.copy()
@@ -774,6 +805,8 @@ struct Sheet(Movable, GridSource):
             return "Aa"
         if kind == DATE:
             return "date"
+        if kind == TIMESTAMP:
+            return "time"
         if kind == BOOL:
             return "bool"
         if kind == INT:
@@ -791,6 +824,8 @@ struct Sheet(Movable, GridSource):
         var kind = self.kind(c)
         if kind == DATE:
             return 104
+        if kind == TIMESTAMP:
+            return 176
         if kind == TEXT and c < self.stored() and self.scan:
             return 118  # (a streamed file's words aren't read just to size a column)
         if kind == TEXT and c < self.stored():

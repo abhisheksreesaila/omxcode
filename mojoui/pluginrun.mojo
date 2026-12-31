@@ -18,7 +18,7 @@ from mojoui.pygil import python_enter as _pygil_enter, python_exit, python_start
 from mojoui.json import Json, J_ARRAY, J_STRING, json_string
 from mojoui.plugins import Plugin, PluginIO
 from mojoui.treefile import Forest
-from mojoui.sheet import Sheet, TEXT as SHEET_TEXT, DECIMAL as SHEET_DECIMAL
+from mojoui.sheet import Sheet, TEXT as SHEET_TEXT, DECIMAL as SHEET_DECIMAL, TIMESTAMP as SHEET_TIMESTAMP, seconds_of
 
 
 # ------------------------------------------------------------------------------------------------- Python's side
@@ -369,6 +369,8 @@ struct TabularAnswer(Movable):
 def _value(sheet: Sheet, c: Int, r: Int) -> Float64:
     if sheet.is_null(c, r):
         return Float64(0) / Float64(0)
+    if sheet.kind(c) == SHEET_TIMESTAMP:
+        return seconds_of(sheet.value(c, r))
     var div = 1.0
     if sheet.kind(c) == SHEET_DECIMAL:
         for _ in range(sheet.scale(c)):

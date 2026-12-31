@@ -133,6 +133,7 @@ def start(binary, out, env=None):
     spec.loader.exec_module(agent)
     app.c_link = agent.Link(app.sock)
     app.slug = agent.slug
+    app.canvas_kind = agent.CANVAS
     return app
 
 
