@@ -263,8 +263,7 @@ struct QueryBook(Movable):
                                      on_change=msg_base + QB_ASK, on_submit=msg_base + QB_RUN).fill().tag("ask"))
         right_items.append(TextArea(q.sql, "SELECT … FROM … JOIN LINKED …", msg_base + QB_SQL, height=eh).fill().tag("sql"))
         if q.error != "":
-            var warn_msg = q.error + (" (showing last successful result)" if has_res else "")
-            right_items.append(Text(warn_msg, CAPTION).tone(TONE_WARN).tag("query-said"))
+            right_items.append(Text(q.error, CAPTION).tone(TONE_WARN).tag("query-said"))
         if split_canvas >= 0:
             right_items.append(Canvas(split_canvas, handle_version, on_gesture=msg_base + QB_RESIZE_SPLIT, hover=True)
                                .fill().height(QB_HANDLE).cursor("ns-resize").tag("qb-split-handle")

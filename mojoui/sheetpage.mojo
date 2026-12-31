@@ -409,7 +409,7 @@ def shape_of(sheet: Sheet, c: Int) raises -> List[Float64]:
     16 equal bins between its smallest and largest value. Empty cells aren't counted."""
     var present: List[Int]
     if sheet.kind(c) == TEXT:
-        present = sheet.totals(c, col(sheet.name(c)), sheet.word_count(c)).present.copy()
+        present = sheet.present(c, col(sheet.name(c)), sheet.word_count(c))
     else:
         var span = sheet.span(c)
         if not span[2]:
@@ -420,7 +420,7 @@ def shape_of(sheet: Sheet, c: Int) raises -> List[Float64]:
         var width = max((Int(span[1]) // unit - low + BINS) // BINS, 1)
         var value = col(sheet.name(c)) if unit == 1 else col(sheet.name(c)) // lit(unit)
         var bin = least(greatest((value - lit(low)) // lit(width), lit(0)), lit(BINS - 1))
-        present = sheet.totals(c, bin^, BINS).present.copy()
+        present = sheet.present(c, bin^, BINS)
     var top = 1
     for n in present:
         top = max(top, n)

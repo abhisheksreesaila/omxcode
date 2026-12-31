@@ -10,7 +10,7 @@
 from mojoui.tableroom import hold_table, Held
 from omxcore import (write_parquet, read_parquet, scan_parquet, ParquetScan, Table, UNCOMPRESSED, JobCtl,
                      INT as MX_INT, DECIMAL as MX_DECIMAL, TEXT as MX_TEXT, DATE as MX_DATE, BOOL as MX_BOOL, FLOAT as MX_FLOAT, TIMESTAMP as MX_TIMESTAMP)
-from mojoui.sheet import Sheet, placeholder_sheet, is_dated, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT, TIMESTAMP
+from mojoui.sheet import Sheet, WaitingFormula, WaitingSpec, placeholder_sheet, is_dated, INT, DECIMAL, TEXT, BOOL, DATE, FLOAT, TIMESTAMP
 from mojoui.csvio import streams, read_table, shared_import
 from mojoui.files import file_exists, file_name
 from mojoui import libc
@@ -227,6 +227,12 @@ struct SavedTableRef(Copyable, Movable):
     var w: Int
     var h: Int
     var inline_json: String  # JSON from serialize_inline_table ("" when external-only)
+    var old_answer: Bool  # a query's rows, kept when it was asked again and failed (TableCard.old_answer)
+
+    def __init__(out self, name: String, source_ref: String, abs_path: String, sql: String, note: String, x: Int, y: Int, w: Int,
+                 h: Int, inline_json: String):
+        """A table that holds what it says it does."""
+        self = Self(name, source_ref, abs_path, sql, note, x, y, w, h, inline_json, False)
 
 
 @fieldwise_init
@@ -409,8 +415,12 @@ def metadata(sheet: Sheet, objects: List[SheetObject], tiles: List[ReportTile], 
     for f in range(sheet.columns() - stored):
         meta += ("," if f > 0 else "") + '{"text": ' + json_string(sheet.frame.formula_text(stored + f))
         meta += ', "format": ' + format_json(sheet.format_of(stored + f)) + ', "style": ' + String(sheet.column_style(stored + f).bits) + "}"
+    var later = sheet.waiting_to_save()  # (after the sheet's own: nothing there reads them)
+    for f in range(len(later)):
+        meta += ("," if sheet.columns() - stored + f > 0 else "") + '{"text": ' + json_string(later[f].text)
+        meta += ', "format": ' + format_json(later[f].format) + ', "style": ' + String(later[f].style) + ', "waiting": true}'
     meta += '], "cells": ['  # (column, row as saved: removed rows don't count, bits)
-    var cells = sheet.styled_cells()
+    var cells = sheet.styled_cells(later)
     var row = 0
     var saved = 0  # rows alive before `row`
     var first = True
@@ -437,12 +447,31 @@ def metadata(sheet: Sheet, objects: List[SheetObject], tiles: List[ReportTile], 
         meta += ("," if k > 0 else "") + ('{"kind": ' + String(o.kind) + ', "x": ' + String(o.x) + ', "y": ' + String(o.y) + ', "w": ' + String(o.w)
                                           + ', "h": ' + String(o.h) + ', "value": ' + String(o.value) + ', "group": ' + String(o.group)
                                           + ', "across": ' + String(o.across) + ', "style": ' + String(o.style) + spec_json(o, sheet) + "}")
+    meta += _waiting_json(sheet, sheet.waiting.objects, later, len(objects) == 0)
     meta += '], "report": {"tiles": ['
     for k in range(len(tiles)):
         meta += ("," if k > 0 else "") + '{"kind": ' + String(tiles[k].kind) + ', "col": ' + String(tiles[k].col) + ', "group": ' + String(tiles[k].group) + spec_json(tiles[k].chart, sheet) + "}"
+    meta += _waiting_json(sheet, sheet.waiting.tiles, later, len(tiles) == 0)
     meta += '], "filter": {"col": ' + String(filter.col) + ', "word": '
     meta += json_string(sheet.text_of(filter.col, Int64(filter.code)) if filter.col >= 0 else "") + "}}}"
     return meta
+
+
+def _waiting_json(sheet: Sheet, specs: List[WaitingSpec], later: List[WaitingFormula], var first: Bool) -> String:
+    """The charts or tiles that wait, as they were saved, their columns under the numbers this file gives them. One that reads a
+    formula taken off the sheet since goes with it, as a shown one does."""
+    var out = String("")
+    for spec in specs:
+        var one = spec.body
+        var gone = False
+        for c in spec.columns:
+            var n = sheet.saved_number(c[1], c[2], later)
+            gone = gone or n == -2
+            one += ("," if one != "" else "") + json_string(c[0]) + ":" + String(n)
+        if not gone:
+            out += ("" if first else ",") + "{" + one + "}"
+            first = False
+    return out^
 
 
 def spec_json(o: SheetObject, sheet: Sheet) -> String:
@@ -458,7 +487,13 @@ def spec_json(o: SheetObject, sheet: Sheet) -> String:
 
 
 def read_spec(j: Json, node: Int, mut o: SheetObject, sheet: Sheet):
-    """The keys spec_json wrote, each checked (an unknown value keeps the default)."""
+    """The keys spec_json wrote, each checked (an unknown value keeps the default, a condition that isn't here is left out)."""
+    _ = _read_whole_spec(j, node, o, sheet, List[Int]())
+
+
+def _read_whole_spec(j: Json, node: Int, mut o: SheetObject, sheet: Sheet, columns: List[Int]) -> Bool:
+    """read_spec, its columns through `columns` (_saved_columns). False when it has a condition this table can't ask: without it
+    the chart would count every row."""
     var combine = j.number(j.get(node, "combine"), COMBINE_SUM)
     o.combine = combine if COMBINE_SUM <= combine <= COMBINE_P90 else COMBINE_SUM
     var order = j.number(j.get(node, "order"), ORDER_TABLE)
@@ -466,9 +501,9 @@ def read_spec(j: Json, node: Int, mut o: SheetObject, sheet: Sheet):
     o.top = max(j.number(j.get(node, "top"), 0), 0)
     var part = j.number(j.get(node, "part"), 0)
     o.part = part if 0 <= part <= 3 and (part == 0 or (0 <= o.group < sheet.columns() and is_dated(sheet.kind(o.group)))) else 0
-    var only = j.number(j.get(node, "only_col"), -1)
+    var only = _here(columns, j.number(j.get(node, "only_col"), -1))
     o.only_col = -1  # (every row, unless the file names a filter it still can)
-    var nc = j.number(j.get(node, "num_col"), -1)
+    var nc = _here(columns, j.number(j.get(node, "num_col"), -1))
     var op = j.number(j.get(node, "num_op"), 0)
     o.num_col = -1
     o.num_op = 0
@@ -487,6 +522,9 @@ def read_spec(j: Json, node: Int, mut o: SheetObject, sheet: Sheet):
                 if sheet.text_of(only, Int64(code)) == word:
                     o.only_col = only
                     o.only_code = code
+    var asked = j.number(j.get(node, "only_col"), -1) >= 0
+    var asked_number = j.number(j.get(node, "num_col"), -1) >= 0 and op != 0
+    return (o.only_col >= 0 or not asked) and (o.num_col >= 0 or not asked_number)
 
 
 def save_omx(path: String, sheet: Sheet, objects: List[SheetObject] = [], tiles: List[ReportTile] = [],
@@ -593,23 +631,7 @@ def _read_document(path: String, mut j: Json, use_gpu: Bool) raises -> Sheet:
         except e:
             raise Error("can't open " + path + ": " + String(e))
         sheet = Sheet(table^.share(), use_gpu)
-    var specs = j.get(0, "columns")
-    if j.size(specs) != sheet.stored():
-        raise Error("can't open " + path + ": it describes " + String(j.size(specs)) + " columns but stores " + String(sheet.stored()))
-    for c in range(sheet.stored()):
-        if j.text(j.get(j.at(specs, c), "name")) != sheet.name(c):
-            raise Error("can't open " + path + ": column " + String(c + 1) + " is described as another name than it is stored under")
-    for c in range(sheet.stored()):
-        sheet.set_format(c, format_from(j, j.get(j.at(specs, c), "format")))
-        sheet.set_column_style(c, style_from(j, j.get(j.at(specs, c), "style")))
-    _rebuild_formulas(sheet, j, path)
-    var cells = j.get(0, "cells")  # (missing in files saved before goal 21: no styles)
-    for k in range(j.size(cells)):
-        var spec = j.at(cells, k)
-        var c = j.number(j.at(spec, 0), -1)
-        var row = j.number(j.at(spec, 1), -1)
-        if 0 <= c < sheet.columns() and 0 <= row < sheet.rows():
-            sheet.set_cell_style(c, row, style_from(j, j.at(spec, 2)))
+    _apply_meta_to_sheet(sheet, j, path)
     return sheet^
 
 
@@ -617,6 +639,123 @@ def style_from(j: Json, node: Int) -> Int:
     """A saved style's bits, or plain if it isn't a style this code knows."""
     var bits = j.number(node, 0) if node >= 0 else 0
     return bits if bits & ~ALL_PARTS == 0 and bits >= 0 else 0
+
+
+def _here(columns: List[Int], saved: Int) -> Int:
+    """A saved column's number on this sheet (`columns`: _saved_columns; empty: as it is); -1 when it isn't on it."""
+    if saved < 0:
+        return -1
+    if len(columns) == 0:
+        return saved
+    return columns[saved] if saved < len(columns) else -1
+
+
+def _saved_columns(j: Json, sheet: Sheet) -> List[Int]:
+    """For each column the file has (stored, then its formulas): its number on this sheet, -1 for a formula that waits."""
+    var out = List[Int]()
+    for c in range(sheet.stored()):
+        out.append(c)
+    var formulas = j.get(0, "formulas")
+    for k in range(j.size(formulas)):
+        out.append(sheet.index(_formula_name(j, k)))
+    return out^
+
+
+def _formula_name(j: Json, k: Int) -> String:
+    return String(j.text(j.get(j.at(j.get(0, "formulas"), k), "text")).split("=")[0].strip())
+
+
+def _is_column_key(key: String) -> Bool:
+    return key in ["value", "group", "across", "col", "only_col", "num_col"]
+
+
+def _in_file(j: Json, node: Int, columns: List[Int]) -> Bool:
+    """Every column a saved chart or tile names is one the file has (else it's damaged, and left out as it always was)."""
+    for i in range(j.size(node)):
+        if _is_column_key(j.key(node, i)) and j.number(j.at(node, i), -1) >= len(columns):
+            return False
+    return True
+
+
+def _waiting_spec(j: Json, node: Int, sheet: Sheet) -> WaitingSpec:
+    var body = String("")
+    var columns = List[Tuple[String, Int, String]]()
+    for i in range(j.size(node)):
+        var key = j.key(node, i)
+        if _is_column_key(key):
+            var c = max(j.number(j.at(node, i), -1), -1)
+            columns.append((key, c, _formula_name(j, c - sheet.stored()) if c >= sheet.stored() else String("")))
+        else:
+            body += ("," if body != "" else "") + json_string(key) + ":" + j.dump(j.at(node, i))
+    return WaitingSpec(body, columns^)
+
+
+def _read_page(j: Json, mut sheet: Sheet, mut objects: List[SheetObject], mut tiles: List[ReportTile], mut filter: ReportFilter,
+               mut tab_names: List[String], mut canvas: List[Int]):
+    """The canvas, the tabs' names, the sheet's charts and pivots, the Report and its filter, as saved. A chart, pivot or tile
+    whose value, group or condition isn't on this sheet waits (sheet.waiting): it isn't shown, least of all without its
+    condition, and saving writes it back."""
+    var columns = _saved_columns(j, sheet)
+    tab_names = List[String]()
+    canvas = List[Int]()  # (goal 78: [zoom, table x, y, w, h, touched] for a free canvas; empty: an older file, which opens tiled)
+    var cv = j.get(0, "canvas")
+    if cv >= 0 and j.number(j.get(cv, "free")) == 1:
+        var t = j.get(cv, "table")
+        if j.size(t) == 4:
+            canvas.append(max(25, min(j.number(j.get(cv, "zoom"), 100), 200)))
+            for k in range(4):
+                canvas.append(max(j.number(j.at(t, k)), 0))
+            canvas.append(j.number(j.get(cv, "touched"), 1))
+    var tabs = j.get(0, "tabs")
+    for k in range(min(j.size(tabs), 2)):
+        var name = j.text(j.at(tabs, k))
+        tab_names.append(name if name.byte_length() <= 64 else "")
+    objects = List[SheetObject]()
+    var specs = j.get(0, "objects")
+    for k in range(j.size(specs)):
+        var o = j.at(specs, k)
+        var kind = j.number(j.get(o, "kind"))
+        if (kind != OBJ_CHART and kind != OBJ_PIVOT) or not _in_file(j, o, columns):
+            continue
+        var value = _here(columns, j.number(j.get(o, "value"), -1))
+        var group = _here(columns, j.number(j.get(o, "group"), -1))
+        var across = _here(columns, j.number(j.get(o, "across"), -1))
+        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(o, "part"), 0) <= 3  # (a chart of a date's months)
+        var whole = is_number(sheet, value) and (is_text(sheet, group) or dated) and (j.number(j.get(o, "across"), -1) < 0 or is_text(sheet, across))
+        var obj = SheetObject.chart(value, group, j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340))
+        obj.kind = kind
+        obj.across = across
+        obj.style = j.number(j.get(o, "style"))
+        if _read_whole_spec(j, o, obj, sheet, columns) and whole:
+            objects.append(obj^)
+        else:
+            sheet.waiting.objects.append(_waiting_spec(j, o, sheet))
+    tiles = List[ReportTile]()
+    var report = j.get(0, "report")
+    var tile_specs = j.get(report, "tiles")
+    for k in range(j.size(tile_specs)):
+        var t = j.at(tile_specs, k)
+        var kind = j.number(j.get(t, "kind"), -1)
+        if not (TILE_SUM <= kind <= TILE_LAST) or not _in_file(j, t, columns):
+            continue
+        var col = _here(columns, j.number(j.get(t, "col"), -1))
+        var group = _here(columns, j.number(j.get(t, "group"), -1))
+        var column_ok = (0 <= col < sheet.columns()) if (kind == TILE_DISTINCT or kind == TILE_COUNT) else is_number(sheet, col)  # (distinct and count: any column)
+        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(t, "part"), 0) <= 3
+        var whole = column_ok and (kind != TILE_CHART or is_text(sheet, group) or dated)
+        if whole:
+            var tile = new_tile(kind, col, group)
+            if _read_whole_spec(j, t, tile.chart, sheet, columns):
+                tiles.append(tile^)
+                continue
+        sheet.waiting.tiles.append(_waiting_spec(j, t, sheet))
+    var f = j.get(report, "filter")
+    var fcol = j.number(j.get(f, "col"), -1)
+    filter = ReportFilter(-1, 0)
+    if is_text(sheet, fcol):
+        var code = sheet.code_of(fcol, j.text(j.get(f, "word")))
+        if code >= 0:
+            filter = ReportFilter(fcol, code)
 
 
 def open_document(path: String, mut objects: List[SheetObject], mut tiles: List[ReportTile], mut filter: ReportFilter) raises -> Sheet:
@@ -637,59 +776,7 @@ def open_document(path: String, mut objects: List[SheetObject], mut tiles: List[
     table doesn't have (or a kind this code doesn't know) is left out rather than trusted."""
     var j = Json()
     var sheet = read_document(path, j, True)
-    tab_names = List[String]()
-    canvas = List[Int]()  # (goal 78: [zoom, table x, y, w, h, touched] for a free canvas; empty: an older file, which opens tiled)
-    var cv = j.get(0, "canvas")
-    if cv >= 0 and j.number(j.get(cv, "free")) == 1:
-        var t = j.get(cv, "table")
-        if j.size(t) == 4:
-            canvas.append(max(25, min(j.number(j.get(cv, "zoom"), 100), 200)))
-            for k in range(4):
-                canvas.append(max(j.number(j.at(t, k)), 0))
-            canvas.append(j.number(j.get(cv, "touched"), 1))
-    var tabs = j.get(0, "tabs")  # (missing in files saved before goal 21)
-    for k in range(min(j.size(tabs), 2)):
-        var name = j.text(j.at(tabs, k))
-        tab_names.append(name if name.byte_length() <= 64 else "")
-    objects = List[SheetObject]()
-    var specs = j.get(0, "objects")
-    for k in range(j.size(specs)):
-        var o = j.at(specs, k)
-        var kind = j.number(j.get(o, "kind"))
-        var value = j.number(j.get(o, "value"), -1)
-        var group = j.number(j.get(o, "group"), -1)
-        var across = j.number(j.get(o, "across"), -1)
-        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(o, "part"), 0) <= 3  # (a chart of a date's months)
-        if (kind != OBJ_CHART and kind != OBJ_PIVOT) or not is_number(sheet, value) or not (is_text(sheet, group) or dated) or not (across == -1 or is_text(sheet, across)):
-            continue
-        var obj = SheetObject.chart(value, group, j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340))
-        obj.kind = kind
-        obj.across = across
-        obj.style = j.number(j.get(o, "style"))
-        read_spec(j, o, obj, sheet)
-        objects.append(obj^)
-    tiles = List[ReportTile]()
-    var report = j.get(0, "report")
-    var tile_specs = j.get(report, "tiles")
-    for k in range(j.size(tile_specs)):
-        var t = j.at(tile_specs, k)
-        var kind = j.number(j.get(t, "kind"), -1)
-        var col = j.number(j.get(t, "col"), -1)
-        var group = j.number(j.get(t, "group"), -1)
-        var column_ok = (0 <= col < sheet.columns()) if (kind == TILE_DISTINCT or kind == TILE_COUNT) else is_number(sheet, col)  # (distinct and count: any column)
-        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(t, "part"), 0) <= 3
-        if not (TILE_SUM <= kind <= TILE_LAST) or not column_ok or (kind == TILE_CHART and not (is_text(sheet, group) or dated)):
-            continue
-        var tile = new_tile(kind, col, group)
-        read_spec(j, t, tile.chart, sheet)
-        tiles.append(tile^)
-    var f = j.get(report, "filter")
-    var fcol = j.number(j.get(f, "col"), -1)
-    filter = ReportFilter(-1, 0)
-    if is_text(sheet, fcol):
-        var code = sheet.code_of(fcol, j.text(j.get(f, "word")))
-        if code >= 0:
-            filter = ReportFilter(fcol, code)
+    _read_page(j, sheet, objects, tiles, filter, tab_names, canvas)
     return sheet^
 
 
@@ -706,6 +793,8 @@ def _investigation_json(inv: Investigation) -> String:
                 + ',"abs_path":' + json_string(t.abs_path) + ',"sql":' + json_string(t.sql)
                 + ',"note":' + json_string(t.note) + ',"x":' + String(t.x) + ',"y":' + String(t.y)
                 + ',"w":' + String(t.w) + ',"h":' + String(t.h))
+        if t.old_answer:
+            out += ',"old_answer":true'
         if t.inline_json != "":
             out += ',"inline":' + t.inline_json
         out += "}"
@@ -794,7 +883,7 @@ def _parse_investigation(j: Json, mut inv: Investigation):
             j.text(j.get(o, "name")), j.text(j.get(o, "source_ref")), j.text(j.get(o, "abs_path")),
             j.text(j.get(o, "sql")), j.text(j.get(o, "note")),
             j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 320),
-            j.dump(inl) if inl >= 0 else String(""),
+            j.dump(inl) if inl >= 0 else String(""), j.flag(j.get(o, "old_answer")),
         ))
     var ms = j.get(node, "media")
     for k in range(j.size(ms)):
@@ -875,26 +964,32 @@ def save_investigation(path: String, sheet: Sheet, inv: Investigation, objects: 
 
 
 def _rebuild_formulas(mut sheet: Sheet, j: Json, path: String) raises:
-    """The saved formula columns, in their order. One over a column that is now a date with a time (read as its day when
-    the workbook was saved) can't be: sheet.unbuilt says so, and the rows are there without it and those after it (what's
-    saved names a column by its number, so none may take another's place)."""
+    """The saved formula columns, in their order. One over a column that is a date with a time can't be built (the engine that
+    saved it counted in billionths of a second, or read the days alone); it waits (sheet.waiting), and so do those that read it.
+    The rest are built: what's saved names a column by its number, which _saved_columns turns into the one it has here."""
     var formulas = j.get(0, "formulas")
     for k in range(j.size(formulas)):
-        var text = j.text(j.get(j.at(formulas, k), "text"))
-        var timed = sheet.time_in_formula(text) != ""
-        var c: Int
-        try:
-            c = sheet.formula(text)
-        except e:
-            if not timed:
-                raise Error("can't open " + path + ": a formula column can't be rebuilt: " + String(e))
-            var names = List[String]()
-            for i in range(k, j.size(formulas)):
-                names.append(String(j.text(j.get(j.at(formulas, i), "text")).split("=")[0].strip()))
-            sheet.unbuilt = ("Formula columns not rebuilt: " if len(names) > 1 else String("Formula column not rebuilt: ")) + ", ".join(names) + ". " + String(e)
-            return
-        sheet.set_format(c, format_from(j, j.get(j.at(formulas, k), "format")))
-        sheet.set_column_style(c, style_from(j, j.get(j.at(formulas, k), "style")))
+        var spec = j.at(formulas, k)
+        var text = j.text(j.get(spec, "text"))
+        var why = String("")
+        var c = -1
+        var waits = sheet.waits_in_formula(text)
+        if not waits:
+            try:
+                c = sheet.formula(text)
+            except e:
+                why = String(e)
+                if sheet.time_in_formula(text) == "" and not j.flag(j.get(spec, "waiting")):
+                    raise Error("can't open " + path + ": a formula column can't be rebuilt: " + why)
+        var format = format_from(j, j.get(spec, "format"))
+        var style = style_from(j, j.get(spec, "style"))
+        if c >= 0:
+            sheet.set_format(c, format)
+            sheet.set_column_style(c, style)
+        else:
+            if sheet.waiting.why == "":
+                sheet.waiting.why = why
+            sheet.waiting.formulas.append(WaitingFormula(_formula_name(j, k), text, format^, style, List[Tuple[Int, Int]]()))
 
 
 def _apply_meta_to_sheet(mut sheet: Sheet, j: Json, path: String) raises:
@@ -908,13 +1003,23 @@ def _apply_meta_to_sheet(mut sheet: Sheet, j: Json, path: String) raises:
         sheet.set_format(c, format_from(j, j.get(j.at(specs, c), "format")))
         sheet.set_column_style(c, style_from(j, j.get(j.at(specs, c), "style")))
     _rebuild_formulas(sheet, j, path)
-    var cells = j.get(0, "cells")
+    var columns = _saved_columns(j, sheet)
+    var waits = List[Int]()  # (for each formula of the file: which of those that wait it is)
+    var n = 0
+    for c in range(sheet.stored(), len(columns)):
+        waits.append(n)
+        n += 1 if columns[c] < 0 else 0
+    var cells = j.get(0, "cells")  # (missing in files saved before goal 21: no styles)
     for k in range(j.size(cells)):
         var spec = j.at(cells, k)
-        var c = j.number(j.at(spec, 0), -1)
+        var saved = j.number(j.at(spec, 0), -1)
         var row = j.number(j.at(spec, 1), -1)
-        if 0 <= c < sheet.columns() and 0 <= row < sheet.rows():
-            sheet.set_cell_style(c, row, style_from(j, j.at(spec, 2)))
+        if not (0 <= saved < len(columns) and 0 <= row < sheet.rows()):
+            continue
+        if columns[saved] >= 0:
+            sheet.set_cell_style(columns[saved], row, style_from(j, j.at(spec, 2)))
+        elif waits[saved - sheet.stored()] < len(sheet.waiting.formulas):
+            sheet.waiting.formulas[waits[saved - sheet.stored()]].cells.append((row, style_from(j, j.at(spec, 2))))
 
 
 def _ref_path_allowed(path: String, has_allowed: Bool, allowed_paths: List[String]) -> Bool:
@@ -978,60 +1083,7 @@ def _open_investigation(path: String, mut inv: Investigation, mut objects: List[
                 inv.missing_refs.append(inv.source_ref if inv.source_ref != "" else file_name(resolved))
         else:
             inv.missing_refs.append(inv.source_ref if inv.source_ref != "" else (file_name(inv.source_abs) if inv.source_abs != "" else String("primary table")))
-    # Reuse format-2 parsing for canvas, tabs, objects, report tiles & filter
-    tab_names = List[String]()
-    canvas = List[Int]()
-    var cv = j.get(0, "canvas")
-    if cv >= 0 and j.number(j.get(cv, "free")) == 1:
-        var t = j.get(cv, "table")
-        if j.size(t) == 4:
-            canvas.append(max(25, min(j.number(j.get(cv, "zoom"), 100), 200)))
-            for k in range(4):
-                canvas.append(max(j.number(j.at(t, k)), 0))
-            canvas.append(j.number(j.get(cv, "touched"), 1))
-    var tabs = j.get(0, "tabs")
-    for k in range(min(j.size(tabs), 2)):
-        var name = j.text(j.at(tabs, k))
-        tab_names.append(name if name.byte_length() <= 64 else "")
-    objects = List[SheetObject]()
-    var specs = j.get(0, "objects")
-    for k in range(j.size(specs)):
-        var o = j.at(specs, k)
-        var kind = j.number(j.get(o, "kind"))
-        var value = j.number(j.get(o, "value"), -1)
-        var group = j.number(j.get(o, "group"), -1)
-        var across = j.number(j.get(o, "across"), -1)
-        var dated = kind == OBJ_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(o, "part"), 0) <= 3
-        if (kind != OBJ_CHART and kind != OBJ_PIVOT) or not is_number(sheet, value) or not (is_text(sheet, group) or dated) or not (across == -1 or is_text(sheet, across)):
-            continue
-        var obj = SheetObject.chart(value, group, j.number(j.get(o, "x")), j.number(j.get(o, "y")), j.number(j.get(o, "w"), 520), j.number(j.get(o, "h"), 340))
-        obj.kind = kind
-        obj.across = across
-        obj.style = j.number(j.get(o, "style"))
-        read_spec(j, o, obj, sheet)
-        objects.append(obj^)
-    tiles = List[ReportTile]()
-    var report = j.get(0, "report")
-    var tile_specs = j.get(report, "tiles")
-    for k in range(j.size(tile_specs)):
-        var t = j.at(tile_specs, k)
-        var kind = j.number(j.get(t, "kind"), -1)
-        var col = j.number(j.get(t, "col"), -1)
-        var group = j.number(j.get(t, "group"), -1)
-        var column_ok = (0 <= col < sheet.columns()) if (kind == TILE_DISTINCT or kind == TILE_COUNT) else is_number(sheet, col)
-        var dated = kind == TILE_CHART and 0 <= group < sheet.columns() and is_dated(sheet.kind(group)) and 1 <= j.number(j.get(t, "part"), 0) <= 3
-        if not (TILE_SUM <= kind <= TILE_LAST) or not column_ok or (kind == TILE_CHART and not (is_text(sheet, group) or dated)):
-            continue
-        var tile = new_tile(kind, col, group)
-        read_spec(j, t, tile.chart, sheet)
-        tiles.append(tile^)
-    var f = j.get(report, "filter")
-    var fcol = j.number(j.get(f, "col"), -1)
-    filter = ReportFilter(-1, 0)
-    if is_text(sheet, fcol):
-        var code = sheet.code_of(fcol, j.text(j.get(f, "word")))
-        if code >= 0:
-            filter = ReportFilter(fcol, code)
+    _read_page(j, sheet, objects, tiles, filter, tab_names, canvas)
     return sheet^
 
 

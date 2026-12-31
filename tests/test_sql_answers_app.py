@@ -1,6 +1,7 @@
 """SQL answers through the whole app, compared with SQLite's: a CSV opened, a question typed and run, its answer exported.
 The questions once came back wrong without an error (totals of an INT and a DOUBLE in one COALESCE or CASE; SELECT * with a
-filter and a correlated EXISTS); tests/test_sql_answers.mojo asks the engine the same.
+filter and a correlated EXISTS); tests/test_sql_answers.mojo asks the engine the same. Then a question that fails: the answer
+before it stays on screen, says so, and can't be exported as this one's (on the desktop also after a save and a reopening).
     pixi run python tests/test_sql_answers_app.py linux [omxplorer binary]     the desktop app, private display, CPU only
     pixi run python tests/test_sql_answers_app.py web [web build folder]       the web host in headless Chromium
 """
@@ -71,6 +72,9 @@ def judge(name, text, want):
     return None
 
 
+REFUSED = "SELECT k, nosuch FROM small"  # (no such column)
+
+
 def exported(docs, had, t0):
     """The CSV an export wrote (whole: its size stays the same twice)."""
     size = -1
@@ -85,6 +89,29 @@ def exported(docs, had, t0):
             size = n
         time.sleep(0.15)
     raise AssertionError("no export came")
+
+
+def failed_question(ask, error, old, offered, good):
+    """After a question that fails the card says it still shows the answer before, and offers no Export; an answer brings it back."""
+    ask(REFUSED)
+    t0 = time.time()
+    while not error() and time.time() - t0 < 10:
+        time.sleep(0.3)
+    bad = []
+    if not error():
+        bad.append("failed question: no error is shown")
+    if "question before" not in old():
+        bad.append(f"failed question: the old answer says {old()!r}, not that it's the question before's")
+    if offered():
+        bad.append("failed question: Export still writes the answer before it")
+    ask(good)
+    t0 = time.time()
+    while (error() or old() or not offered()) and time.time() - t0 < 10:
+        time.sleep(0.3)
+    if error() or old() or not offered():
+        bad.append(f"the question after a failed one: error {error()!r}, old {old()!r}, Export {offered()}")
+    print("a failed question: " + ("ok" if not bad else "WRONG " + "; ".join(bad)), flush=True)
+    return bad
 
 
 def ask_all(docs, ask, save, error, questions, want):
@@ -129,12 +156,32 @@ def linux(binary, tmp, docs, questions, want, look=None):
         def ask(sql):
             app.call("sql", text=sql)
             app.call("run-query", pause=0.6)
-            app.until("export-query-1")
+            app.until("table-query-1")
 
-        def error():
-            return " ".join(n["text"] for n in app.c_link.call({"op": "view"})["nodes"] if n["name"] == "query-said")
+        def said(name):
+            return " ".join(n["text"] for n in app.c_link.call({"op": "view"})["nodes"] if n["name"] == name)
 
-        return ask_all(docs, ask, lambda: app.call("export-query-1"), error, questions, want)
+        def offered():
+            return "export-query-1" in app.tools()
+
+        bad = ask_all(docs, ask, lambda: app.call("export-query-1"), lambda: said("query-said"), questions, want)
+        if questions is not QUESTIONS:
+            return bad
+        bad += failed_question(ask, lambda: said("query-said"), lambda: said("old-answer"), offered, QUESTIONS["plain"])
+        ask(REFUSED)
+        app.call("file-save", pause=2.0)
+        saved = sorted(docs.rglob("*.omx"))
+    finally:
+        app.close()
+    if len(saved) != 1:
+        return bad + [f"{len(saved)} workbooks saved, not one"]
+    run.write_text(f'#!/bin/sh\nexec "{Path(binary).resolve()}" "{saved[0]}"\n')
+    app = start(run, tmp / "again", {"OMX_CONFIG": f"{tmp}/config2", "XDG_DATA_HOME": f"{tmp}/data", "OMX_DOCUMENTS": str(docs)})
+    try:
+        app.until("table-query-1")
+        again = "question before" in said("old-answer") and "export-query-1" not in app.tools()
+        print("reopened after a failed question: " + ("ok" if again else f"WRONG old answer {said('old-answer')!r}, Export {offered()}"), flush=True)
+        return bad if again else bad + ["reopened after a failed question"]
     finally:
         app.close()
 
@@ -175,12 +222,16 @@ def web(folder, tmp, docs, questions, want, look=None):
                     page.locator("textarea[data-tag=sql], [data-tag=sql] textarea").first.fill(sql)
                     page.locator("[data-tag=run-query]").first.click()
                     page.wait_for_timeout(1000)
-                    page.locator("[data-tag=export-query-1]").first.wait_for(timeout=20_000)
+                    page.locator("[data-tag=table-query-1]").first.wait_for(timeout=20_000)
 
-                def error():
-                    return " ".join(page.locator("[data-tag=query-said]").all_inner_texts())
+                def said(name):
+                    return " ".join(page.locator(f"[data-tag={name}]").all_inner_texts())
 
-                return ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click(), error, questions, want)
+                bad = ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click(), lambda: said("query-said"), questions, want)
+                if questions is QUESTIONS:
+                    bad += failed_question(ask, lambda: said("query-said"), lambda: said("old-answer"),
+                                           lambda: page.locator("[data-tag=export-query-1]").count() > 0, QUESTIONS["plain"])
+                return bad
             except BaseException:
                 page.screenshot(path=str(ROOT / "build/sql-answers-web-failed.png"))
                 raise
@@ -207,7 +258,7 @@ def main():
             w.writerows([["" if c is None else c for c in r] for r in table()])
         bad = {"linux": linux, "web": web}[host](what, tmp, docs, QUESTIONS, expected())
     if bad:
-        raise SystemExit(f"sql answers ({host}): {len(bad)} of {len(QUESTIONS)} wrong")
+        raise SystemExit(f"sql answers ({host}): {len(bad)} wrong")
     print(f"sql answers ({host}): ok")
 
 

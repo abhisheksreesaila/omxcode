@@ -2,18 +2,23 @@
 # little histogram, a formula, a workbook reopened with one, a log's row that moves its video, a log's card beside a video.
 # Each once counted in billionths of a second, or went quiet. Every part runs; the ones that are wrong are named at the end.
 #   scripts/mxbuild.sh tests/test_moments.mojo -o build/test_moments && build/test_moments
+from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false
-from omxcore import Catalog, JobCtl
+from omxcore import Catalog, JobCtl, Table
+from mojoui.cellstyle import BOLD, ITALIC
+from mojoui.numformat import ColumnFormat, CURRENCY
 from mojoui.csvio import read_csv
+from mojoui.json import Json
 from mojoui.links import Links, Link, End, Selection
-from mojoui.omxfile import save_investigation, open_investigation, open_omx, Investigation
-from mojoui.reportpage import ReportTile, ReportFilter
-from mojoui.sheet import Sheet, DATE, INT, TIMESTAMP
+from mojoui.logindex import build_key_index
+from mojoui.omxfile import save_investigation, open_investigation, open_omx, read_meta, Investigation
+from mojoui.reportpage import ReportTile, ReportFilter, new_tile, TILE_SUM, TILE_CHART
+from mojoui.sheet import Sheet, DATE, INT, TIMESTAMP, STYLE_COLS
 from mojoui.sheetjobs import ColumnJob, ColumnFigures
-from mojoui.sheetpage import SheetObject, shape_of
+from mojoui.sheetpage import SheetObject, shape_of, compute, NUM_OVER
 from mojoui.tablecard import add_sheet, query_table, picked_row
 from mojoui.tablejobs import TableFileJob
-from mojoui.trackcard import series_from_sheet
+from mojoui.trackcard import series_from_sheet, track_series, last_off_mark, TrackCards
 from themes.liquid import liquid_palette
 
 comptime CSV = "build/test_moments.csv"
@@ -48,6 +53,8 @@ def big_figures() raises:
         assert_equal(f.distinct, 1 if c == 1 else 2, s.name(c) + ": distinct")
         assert_false(f.has_median, s.name(c) + " has a median: " + String(f.median))
     assert_true(figures(s, 0).has_median, "a number keeps its median")
+    var ns = read(CSV, "id,t_ns\n1,1777626300000000000\n2,1777626301000000000\n3,\n4,1777626303000000000\n5,1777626304000000000\n6,1777626305000000000\n7,1777626306000000000\n8,1777626307000000000\n")
+    assert_equal(ns.present(1)[0], 7, "values that don't add up are still counted")
 
 
 def wide_shape() raises:
@@ -64,6 +71,9 @@ def wide_shape() raises:
     assert_equal(whole[0], 1.0)
     assert_equal(whole[15], 1.0)
     assert_equal(whole[8] + whole[7], 1.0)
+    # two of them in one bar: their sum passes 64 bits, their count doesn't
+    var two = shape_of(read(CSV, "id,n\n1,-9000000000000000000\n2,9000000000000000000\n3,9000000000000000000\n"), 1)
+    assert_true(len(two) == 16 and two[0] == 0.5 and two[15] == 1.0, String(len(two)) + " bars")
 
 
 def formulas() raises:
@@ -85,38 +95,215 @@ def formulas() raises:
     assert_equal(took.display(0, 0), "261000.0")
 
 
+def early_seconds() raises:
+    """The query the formula names, for times before 1970 and across it, and one time's own seconds (an error after April
+    1970 before omxcore 1.0.3); parts of a time and the latest rows, whose fast paths came with it."""
+    var s = read(CSV, "id,earlier,later\n"
+                      "1,1960-01-01 00:00:00,1960-01-02 06:30:01\n"
+                      "2,1969-12-31 23:59:58.500,1970-01-01 00:00:01\n"
+                      "3,1959-07-04 12:00:00,2026-05-01 10:00:00\n"
+                      "4,,1970-04-20 00:00:00\n")
+    var catalog = Catalog()
+    add_sheet(catalog, "t", s.frame)
+    var a = Sheet(query_table(catalog, "SELECT EXTRACT(EPOCH FROM later - earlier) AS took, EXTRACT(EPOCH FROM earlier - later) AS back,"
+                              + " EXTRACT(EPOCH FROM earlier) AS at, EXTRACT(EPOCH FROM later) AS until, EXTRACT(HOUR FROM earlier) AS h FROM t ORDER BY id").share(), False)
+    var want: List[String] = ["109801.0", "-109801.0", "-315619200.0", "-315509399.0", "0",
+                              "2.5", "-2.5", "-1.5", "1.0", "23",
+                              "2108844000.0", "-2108844000.0", "-331214400.0", "1777629600.0", "12",
+                              "", "", "", "9417600.0", ""]
+    for i in range(len(want)):
+        assert_equal(a.plain_text(i % 5, i // 5), want[i], "row " + String(i // 5 + 1) + ", column " + a.name(i % 5))
+    var last = Sheet(query_table(catalog, "SELECT id FROM t ORDER BY earlier DESC NULLS LAST LIMIT 2").share(), False)
+    assert_equal(last.plain_text(0, 0) + last.plain_text(0, 1), "21")
+    var months = Sheet(query_table(catalog, "SELECT EXTRACT(YEAR FROM earlier) AS y, COUNT(*) AS n FROM t WHERE earlier IS NOT NULL GROUP BY EXTRACT(YEAR FROM earlier) ORDER BY y").share(), False)
+    assert_equal(months.plain_text(0, 0) + " " + months.plain_text(0, 1) + " " + months.plain_text(0, 2), "1959 1960 1969")
+
+
+struct Page(Movable):
+    """An opened workbook: its sheet and what's on its page."""
+
+    var s: Sheet
+    var objects: List[SheetObject]
+    var tiles: List[ReportTile]
+
+    def __init__(out self) raises:
+        var inv = Investigation()
+        self.objects = List[SheetObject]()
+        self.tiles = List[ReportTile]()
+        var filter = ReportFilter(-1, 0)
+        var tabs = List[String]()
+        var canvas = List[Int]()
+        self.s = open_investigation(OMX, inv, self.objects, self.tiles, filter, tabs, canvas, use_gpu=False)
+        assert_equal(len(inv.missing_refs), 0, "its rows are there")
+
+    def chart(self, k: Int) raises -> String:
+        """What chart k says: its value and group, its condition, its labels and sums."""
+        var o = self.objects[k].copy()
+        compute(o, self.s)
+        var out = self.s.name(o.value) + " by " + self.s.name(o.group)
+        if o.num_op != 0:
+            out += " where " + self.s.name(o.num_col)
+        for i in range(len(o.labels)):
+            out += " " + o.labels[i] + "=" + self.s.format_value(o.value, Int64(o.sums[i]), total=True)
+        return out^
+
+    def save(self) raises:
+        save_investigation(OMX, self.s, Investigation(), self.objects, self.tiles)
+
+
 def reopened() raises:
     """A workbook that points at its CSV, saved when its times were read as days: the formula over them isn't rebuilt, and
-    the workbook says so; its rows and the formula before it are there. Those after it aren't: a chart names its columns
-    by number, and none may slip into another's place."""
-    var days = read(CSV, "id,ordered,shipped\n1,2026-05-01,2026-05-04\n2,2026-05-01,2026-05-05\n")
+    the workbook says so; its rows, the other formulas and the chart on one of them are there."""
+    var days = read(CSV, "id,ordered,shipped,robot\n1,2026-05-01,2026-05-04,a\n2,2026-05-01,2026-05-05,b\n")
     _ = days.formula("twice = id * 2")
     _ = days.formula("took = shipped - ordered")
     _ = days.formula("thrice = id * 3")
-    assert_equal(days.display(4, 0), "3")
+    assert_equal(days.display(5, 0), "3")
     var inv = Investigation()
     inv.ref_only = True
     inv.source_abs = CSV
-    save_investigation(OMX, days, inv, [SheetObject.chart(5, 0, 0, 0)])
-    var now = read(CSV, "id,ordered,shipped\n1,2026-05-01 10:00:00,2026-05-04 10:00:00\n2,2026-05-01 10:00:00,2026-05-05 10:00:00\n")
+    save_investigation(OMX, days, inv, [SheetObject.chart(6, 3, 0, 0), SheetObject.chart(5, 3, 0, 0)])
+    var now = read(CSV, "id,ordered,shipped,robot\n1,2026-05-01 10:00:00,2026-05-04 10:00:00,a\n2,2026-05-01 10:00:00,2026-05-05 10:00:00,b\n")
     assert_equal(now.kind(1), TIMESTAMP)
-    var back = Investigation()
-    var objects = List[SheetObject]()
-    var tiles = List[ReportTile]()
-    var filter = ReportFilter(-1, 0)
-    var tabs = List[String]()
-    var canvas = List[Int]()
-    var s = open_investigation(OMX, back, objects, tiles, filter, tabs, canvas, use_gpu=False)
-    assert_equal(s.rows(), 2)
-    assert_equal(len(back.missing_refs), 0, "its CSV is there")
-    assert_equal(s.columns(), 4)
-    assert_equal(s.display(3, 1), "4")
-    assert_true("took" in s.unbuilt and "`shipped` is a date and time" in s.unbuilt and "thrice" in s.unbuilt, "says: " + s.unbuilt)
-    assert_equal(len(objects), 0)
-    # one whose rows are inside it opens too
+    var p = Page()
+    assert_equal(p.s.rows(), 2)
+    assert_equal(p.s.columns(), 6)
+    assert_equal(p.s.name(5) + " " + p.s.display(4, 1) + " " + p.s.display(5, 1), "thrice 4 6")
+    var said = p.s.waiting.words()
+    assert_true("took" in said and "`shipped` is a date and time" in said and "thrice" not in said and "1 chart" in said, "says: " + said)
+    assert_equal(len(p.objects), 1)
+    assert_equal(p.chart(0), "thrice by robot a=3 b=6", "its column had another number in the file")
+    # one whose rows are inside it opens too, with nothing to say
     var whole = read(CSV, "id,ordered\n1,2026-05-01 10:00:00\n")
     save_investigation(OMX, whole, Investigation(), [])
-    assert_equal(open_omx(OMX, False).unbuilt, "")
+    assert_equal(open_omx(OMX, False).waiting.words(), "")
+
+
+def older_workbook(path: String) raises:
+    """A workbook an earlier version made: its rows inside, a formula over times (it took one), one that reads that, and one that
+    has nothing to do with it; charts and tiles on each, and charts with a condition on each."""
+    var s = read(CSV, "region,started,ended,revenue,cost\n"
+                      "north,2026-05-01 10:00:00,2026-05-01 10:00:40,500.00,100.00\n"
+                      "north,2026-05-01 10:00:00,2026-05-01 10:00:50,120.00,100.00\n"
+                      "south,2026-05-01 10:00:00,2026-05-01 10:01:30,300.00,150.00\n")
+    _ = s.frame.formula("secs = (ended - started) // 1000000000")  # (what that version asked its engine)
+    _ = s.frame.formula("mins = secs * 60")
+    _ = s.formula("margin = revenue - cost")
+    var money = ColumnFormat(CURRENCY, 2, True, False, "$")
+    s.set_format(7, money)
+    s.set_format(5, money)
+    s.set_column_style(7, BOLD)
+    s.set_cell_style(5, 1, BOLD)
+    s.set_cell_style(7, 2, ITALIC)
+    var over = SheetObject.chart(3, 0, 10, 20)  # (revenue by region, where margin is over 100)
+    over.num_col = 7
+    over.num_op = NUM_OVER
+    over.num_lo = 10000
+    over.num_hi = 10000
+    var slow = over.copy()  # (the same where secs is over 45)
+    slow.num_col = 5
+    slow.num_lo = 45
+    slow.num_hi = 45
+    slow.x = 77
+    var tile = new_tile(TILE_CHART, 3, 0)
+    tile.chart = slow.copy()
+    save_investigation(path, s, Investigation(), [over^, slow^, SheetObject.chart(5, 0, 0, 0), SheetObject.chart(7, 0, 0, 0)],
+                       [new_tile(TILE_SUM, 7, 0), new_tile(TILE_SUM, 6, 0), tile^])
+
+
+def nothing_lost() raises:
+    """older_workbook() opened, changed, saved and opened again: what can be shown is right, what can't is said, never
+    shown without its condition, and still in the file, its numbers those it has there."""
+    older_workbook(OMX)
+    for turn in range(3):  # (opened, then changed, saved and opened again, twice)
+        var p = Page()
+        var said = p.s.waiting.words()
+        assert_equal(p.s.columns(), 6 + turn, "margin, and what was added")
+        assert_equal(p.s.name(5) + " " + p.s.frame.formula_text(5) + " " + p.s.display(5, 0), "margin margin = revenue - cost $400.00")
+        assert_true(p.s.column_style(5).bits == BOLD and p.s.cell_styles.get(2 * STYLE_COLS + 5).or_else(0) == ITALIC, "margin's look")
+        assert_true("secs, mins" in said and "4 charts and tiles" in said and "margin" not in said, "says: " + said)
+        assert_equal(len(p.objects), 2, "charts")
+        assert_equal(p.chart(0), "revenue by region where margin north=500.00 south=300.00")
+        assert_equal(p.chart(1), "margin by region north=$420.00 south=$150.00")
+        assert_equal(len(p.tiles), 1)
+        assert_equal(p.s.name(p.tiles[0].col), "margin")
+        ref w = p.s.waiting
+        assert_equal(w.formulas[0].text + " / " + w.formulas[1].text, "secs = (ended - started) // 1000000000 / mins = secs * 60")
+        assert_true(w.formulas[0].format.style == CURRENCY and len(w.formulas[0].cells) == 1 and w.formulas[0].cells[0][0] == 1, "secs' look")
+        assert_equal(len(w.objects), 2)
+        assert_equal(len(w.tiles), 2)
+        assert_true('"x":77' in w.objects[0].body, w.objects[0].body)
+        _ = p.s.formula("extra" + String(turn) + " = revenue * 2")
+        p.save()
+    # the version that took it opens this file as it was: every formula has its place, and what's saved names them by it
+    var j = Json()
+    var table = Table()
+    j = read_meta(OMX, table)
+    var names = List[String]()
+    for c in ["region", "started", "ended", "revenue", "cost"]:
+        names.append(c)
+    var formulas = j.get(0, "formulas")
+    for k in range(j.size(formulas)):
+        names.append(String(j.text(j.get(j.at(formulas, k), "text")).split(" =")[0]))
+    var objects = j.get(0, "objects")
+    var seen = List[String]()
+    for k in range(j.size(objects)):
+        var o = j.at(objects, k)
+        var only = j.number(j.get(o, "num_col"), -1)
+        seen.append(names[j.number(j.get(o, "value"))] + ("" if only < 0 else " where " + names[only]))
+    assert_equal(", ".join(seen), "revenue where margin, margin, revenue where secs, secs")
+    # its name taken by a formula of now: the old one is let go, and the chart that asks for it has the new one
+    var p = Page()
+    _ = p.s.formula("secs = cost // 10")
+    p.save()
+    var q = Page()
+    assert_true(q.s.waiting.words() == "" and q.s.index("mins") >= 0, "nothing waits: " + q.s.waiting.words())
+    assert_equal(len(q.objects), 4)
+    assert_equal(len(q.tiles), 3)
+
+
+def names_of_functions() raises:
+    """A time column called min or max: a formula's min() and max() are the functions, never that column."""
+    var s = read(CSV, "min,max,a,b\n2026-05-01 10:00:00,2026-05-04 10:00:00,1,2\n")
+    assert_equal(s.kind(1), TIMESTAMP)
+    var c = s.formula("peak = max(a, b) - min(a, b)")
+    assert_equal(s.display(c, 0), "1")
+
+
+def last_event() raises:
+    """The last "off" event of a recording on the time link's clock: the video's own time, whatever the log's clock is; an
+    event before the clock's zero is one too; none is said by the row."""
+    var log = read(LOG, "run,time,t,gripper\n"
+                        "a,2026-05-01 09:05:00,100,close\n"
+                        "a,2026-05-01 09:05:12,112,open\n"
+                        "a,2026-05-01 09:05:20,120,\n"
+                        "b,1969-12-31 23:59:50,5,open\n"
+                        "b,1969-12-31 23:59:58,6,\n"
+                        "c,2026-05-01 09:05:00,7,\n")
+    var ix = build_key_index(log, "run")
+    var m = last_off_mark(log, "run", "a", ix, "time", -1777626300.0)
+    assert_true(abs(m[0] - 12.0) < 1e-5 and m[1] == 1 and abs(m[2] - 20.0) < 1e-5, "12 s into the video, not " + String(m[0]))
+    var n = last_off_mark(log, "run", "a", ix, "t", -100.0)
+    assert_true(abs(n[0] - 12.0) < 1e-9 and n[1] == 1, "its link's own column: " + String(n[0]))
+    var early = last_off_mark(log, "run", "b", ix, "time")
+    assert_true(early[1] == 3 and abs(early[0] + 10.0) < 1e-9, "before 1970: row " + String(early[1]))
+    assert_equal(last_off_mark(log, "run", "c", ix, "time")[1], -1, "no event")
+
+
+def track_on_its_link() raises:
+    """A log with a time link to its video runs on that link's clock, as its lane does; one whose offset isn't set, or with no
+    link, counts from its first row."""
+    var log = read(LOG, "time,t,lat,lon\n2026-05-01 09:05:00,100,1.5,2.5\n2026-05-01 09:05:10,110,1.6,2.6\n")
+    assert_equal(log.kind(1), INT)
+    var t = track_series(log, "time", -1777626310.0).times.copy()
+    assert_true(abs(t[0] + 10.0) < 1e-5 and abs(t[1]) < 1e-5, "the video began at the second row: " + String(t[0]))
+    assert_true(abs(track_series(log, "time").times[0]) < 1e-5, "no link: from its first row")
+    assert_true(abs(track_series(log, "time", 0.0).times[1] - 10.0) < 1e-5, "a link with no offset yet: from its first row")
+    assert_equal(track_series(log, "t", -100.0).times[1], 10.0, "the link's own column")
+    var cards = TrackCards(4200, 250, 2)
+    var k = cards.add("log", track_series(log), "/v/run.mp4", 0, 0, 900, 400)
+    cards.cards[k].retime(track_series(log, "time", -1777626310.0), "time")
+    assert_true(abs(cards.cards[k].series.at("lat", 0.0) - 1.6) < 1e-5, "at 0:00 it is on its second row")
 
 
 def row_to_video() raises:
@@ -162,6 +349,9 @@ def track_beside_video() raises:
 
 
 def main() raises:
+    if len(argv()) > 2 and String(argv()[1]) == "older":  # (tests/test_waiting_app.py opens it in the app)
+        older_workbook(String(argv()[2]))
+        return
     var bad = List[String]()
     try:
         big_figures()
@@ -176,9 +366,29 @@ def main() raises:
     except e:
         bad.append("a formula: " + String(e))
     try:
+        early_seconds()
+    except e:
+        bad.append("seconds before 1970: " + String(e))
+    try:
         reopened()
     except e:
         bad.append("a reopened workbook: " + String(e))
+    try:
+        nothing_lost()
+    except e:
+        bad.append("a workbook saved again: " + String(e))
+    try:
+        names_of_functions()
+    except e:
+        bad.append("min and max: " + String(e))
+    try:
+        last_event()
+    except e:
+        bad.append("a pack's last event: " + String(e))
+    try:
+        track_on_its_link()
+    except e:
+        bad.append("a track on its link: " + String(e))
     try:
         row_to_video()
     except e:
@@ -190,5 +400,5 @@ def main() raises:
     for b in bad:
         print("WRONG " + b)
     if len(bad) > 0:
-        raise Error(String(len(bad)) + " of 6 parts are wrong")
+        raise Error(String(len(bad)) + " of 11 parts are wrong")
     print("MOMENTS TESTS PASSED")

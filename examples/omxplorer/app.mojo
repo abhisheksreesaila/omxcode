@@ -500,6 +500,7 @@ struct Main(App):
     var clip_version: Int
     var sum: Int  # the selected column's total and count (GPU, with the session's edits)
     var count: Int
+    var no_sum: Bool  # its numbers pass 64 bits when added up: a dash, not a 0
     var milliseconds: Float64
     var recent: List[String]
     var version: Int
@@ -704,6 +705,7 @@ struct Main(App):
         self.message = ""
         self.sum = 0
         self.count = 0
+        self.no_sum = False
         self.clip_text = ""
         self.stats = List[Tuple[String, String]]()
         self.stats_key = ""
@@ -1143,8 +1145,9 @@ struct Main(App):
         var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
         if len(self.restore_missing) > 0:
             msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
-        if self.frame.unbuilt != "":
-            msg += " · " + self.frame.unbuilt
+        var waits = self.frame.waiting.words()
+        if waits != "":
+            msg += " · " + waits
         self.message = msg
 
     def open_media(mut self, path: String, card_w: Int = 0):
@@ -1478,6 +1481,8 @@ struct Main(App):
             self.answer_landed(a.take())
             self.ask_story_run()
         elif asked and not self.work.running_query():  # (it failed, or was stopped: what waited for it is asked now)
+            if self.work.problem != "":  # (said before the next one is asked: it takes the question's name)
+                self.question_failed(self.work.problem.copy())
             self.ask_story_run()
             if self.story.tour_active and not self.story_asks(self.query_name):  # (the walkthrough's own failed one isn't asked again)
                 self.ask_tour_question()
@@ -1493,8 +1498,6 @@ struct Main(App):
         if self.work.problem != "":
             if self.query_open:
                 self.query_said = self.work.problem
-            if self.dest == DEST_QUERIES or asked:
-                self.qb.record_error(self.work.problem)
             if self.script.open:
                 self.script.said = self.work.problem
             self.message = self.work.problem
@@ -1771,6 +1774,7 @@ struct Main(App):
                 self.media.clear_lane(k)
         if self.story.tour_active:
             return
+        self.sync_tracks()
         for l in self.links.items:
             if l.kind != LINK_TIME:
                 continue
@@ -1807,6 +1811,29 @@ struct Main(App):
             except e:
                 self.message = "Couldn't paint " + log + " under the video: " + String(e)
         self.huge_lane = huge
+
+    def sync_tracks(mut self):
+        """A log's own card runs on its time link's clock, as its lane under the video and its followed row do; without a
+        link it counts from its first row. (A log sliced by a key link has its slice there, already on that clock.)"""
+        for k in range(len(self.tracks)):
+            var name = self.tracks.cards[k].name
+            var t = self.tables.find(name)
+            var v = self.time_linked_video(name)
+            var linked = v >= 0 and self.media.cards[v].path == self.tracks.cards[k].video
+            var clock = self.video_clock(name) if linked else (String(""), 0.0)
+            var now = clock[0] + " " + String(clock[1]) if linked else String("")
+            if t < 0 or now == self.tracks.cards[k].link or self.tables.cards[t].sheet.rows() > SCAN_MOST:
+                continue
+            var keyed = False
+            for ref kl in self.links.items:
+                if kl.kind == LINK_KEY and kl.touches(name):
+                    keyed = True
+            if keyed:
+                continue
+            try:
+                self.tracks.cards[k].retime(track_series(self.tables.cards[t].sheet, clock[0], clock[1] if linked else Optional[Float64](None)), now)
+            except e:
+                self.message = "Couldn't put " + name + " on its video's clock: " + String(e)
 
     def key_linked(self, table: String, column: String) -> Bool:
         """A key link has an end on `table` (its card, or the table it resolved to) at `column`."""
@@ -1966,6 +1993,7 @@ struct Main(App):
                     var sh = deserialize_inline_table(Json.parse(t.inline_json), 0, False)
                     var k = self.tables.add(t.name, sh^, t.x, t.y, t.w, t.h, self.font, self.pal)
                     self.tables.cards[k].note = t.note if t.note != "" else t.sql
+                    self.tables.cards[k].old_answer = t.old_answer
                     var resolved_src = self._resolve_ref_path(t.source_ref, t.abs_path, data_dir)
                     if resolved_src != "":
                         self.tables.cards[k].source = resolved_src
@@ -3313,7 +3341,8 @@ struct Main(App):
                 if f.column == "file" and frame_t < 0:  # (a row's own clip: the frame at its log's last release)
                     var path = self.near_file(f.value, sel.table)
                     if is_video_file(path) and file_exists(media_span(path).file):
-                        var at_t = -1.0
+                        var at_t = 0.0
+                        var marked = False
                         var dur = 0.0
                         for ref g in follows:
                             var t = self.tables.find(g.table)
@@ -3322,15 +3351,17 @@ struct Main(App):
                             if not self.log_index or self.log_index_table != g.table:
                                 continue  # (the log's index is built by its first slice: without it no row is read here)
                             try:  # (cheap per row: the time and event cells of its rows, then one row's numbers)
-                                var m = last_off_mark(self.tables.cards[t].sheet, g.column, g.value, self.log_index.value())
-                                at_t = m[0]
+                                var clock = self.video_clock(g.table)  # (on the video's own time, as its slice on the page is)
+                                var m = last_off_mark(self.tables.cards[t].sheet, g.column, g.value, self.log_index.value(), clock[0], clock[1])
+                                marked = m[1] >= 0
+                                at_t = max(m[0], 0.0)  # (an event before the video starts: its first frame)
                                 dur = m[2]
                                 if m[1] >= 0:
                                     log_said = g.table + " at " + clock_text(at_t) + ": " + row_words(self.tables.cards[t].sheet, m[1])
                             except:
                                 pass
                         frame_video = path
-                        frame_t = at_t if at_t >= 0 else dur / 2
+                        frame_t = at_t if marked else max(dur, 0.0) / 2
                         frame_no = -1
                 for v in range(len(self.media)):
                     var vt = self.video_table(v)
@@ -3659,15 +3690,24 @@ struct Main(App):
         self.say(Activity.done(file_name(r.path), fixed(r.seconds, 1) + " s reel · " + fixed(r.milliseconds / 1000.0, 1) + " s"))
         self.version += 1
 
+    def question_failed(mut self, said: String):
+        """The question asked last failed (`said`: why). The card with its name keeps the answer before, and says so."""
+        self.query_said = said
+        self.qb.record_error(said)
+        self.tables.keeps_old(self.asked_name())
+
+    def asked_name(self) -> String:
+        """The card a question's answer lands in: the query's name."""
+        var called = String(self.query_name.strip())
+        return called if called != "" else String("Query 1")
+
     def run_query(mut self):
         """The Query dialog's SQL over the sheet's tables (its own and every card's), as a
         job: the answer lands as a table card named as asked (run again under the same name: the same card)."""
-        var called = String(self.query_name.strip())
-        if called == "":
-            called = "Query 1"
+        var called = self.asked_name()
         var text = self.query_text
         if is_script(text) and self.public:  # (the public copy: one SELECT at a time, inside the question's budgets)
-            self.query_said = "The web copy asks one SELECT at a time"
+            self.question_failed("The web copy asks one SELECT at a time")
             self.message = self.query_said
             self.version += 1
             return
@@ -3689,14 +3729,13 @@ struct Main(App):
             else:
                 text = self.book.sql_for(asked)
                 if text == "":
-                    self.query_said = "No SQL for that question yet: write it once below, and the question will run it from then on"
+                    self.question_failed("No SQL for that question yet: write it once below, and the question will run it from then on")
                     self.version += 1
                     return
         try:
             text = implied_sql(text, self.links)  # (JOIN LINKED: the joins the sheet's key links imply)
         except e:
-            self.query_said = String(e)
-            self.qb.record_error(self.query_said)
+            self.question_failed(String(e))
             self.message = String(e)
             self.version += 1
             return
@@ -3707,9 +3746,8 @@ struct Main(App):
             self.query_said = "Running…"
             self.say(Activity.running(called, 0.0, "SQL in the background"))
         else:
-            self.query_said = self.work.problem
+            self.question_failed(self.work.problem.copy())
             self.work.problem = ""
-            self.qb.record_error(self.query_said)
         self.version += 1
 
     def script_videos(self) -> VideoFunctions:
@@ -3940,8 +3978,7 @@ struct Main(App):
                 self.tour_layout(reveal=True)
                 self.ask_tour_question()
         except e:
-            self.query_said = String(e)
-            self.qb.record_error(self.query_said)
+            self.question_failed(String(e))
         self.version += 1
 
     def seek_to_row(mut self, row: Int):
@@ -4763,16 +4800,17 @@ struct Main(App):
     def totals(mut self):
         """The selected column's sum and count of values over every row (edits included)."""
         var col = self.grid.cur_col
+        self.no_sum = False
+        if self.col_job:  # (the column before it: cancelled, kept until its thread stops: it reads the GPU copy)
+            var old = self.col_job.take()
+            old.cancel()
+            self.col_orphans.append(old^)
         if col < 0 or not self.has_table or self.frame.kind(col) == TEXT:
             self.sum = 0
             self.count = self.frame.rows()
             self.column_stats()
             return
         if self.big():  # (a column job: the status bar and the inspector fill in when it lands; the window stays live)
-            if self.col_job:  # (the column before it: cancelled, kept until its thread stops: it reads the GPU copy)
-                var old = self.col_job.take()
-                old.cancel()
-                self.col_orphans.append(old^)
             self.col_job = column_job(self.frame, col, self.inspector_open)
             self.col_started = now_ns()
             self.stats = List[Tuple[String, String]]()
@@ -4789,6 +4827,7 @@ struct Main(App):
         except e:
             self.sum = 0
             self.count = 0
+            self.no_sum = True
             self.message = "Couldn't total " + self.frame.name(col) + ": " + String(e)
         self.column_stats()
 
@@ -4804,17 +4843,20 @@ struct Main(App):
         if key == self.stats_key:
             return
         self.stats_key = key
-        var total = 0  # (the column's own totals: the status bar's may be a block's, goal 25 M4)
-        var present = 0
-        try:
+        var mean = String("—")
+        var empty = String("—")
+        try:  # (the column's own totals: the status bar's may be a block's, goal 25 M4)
             var r = self.frame.totals(col)
-            total = r.sums[0]
-            present = r.present[0]
+            mean = self.frame.format_average(col, r.sums[0], r.present[0])
+            empty = grouped(self.frame.rows() - r.present[0])
         except:
-            pass
+            try:  # (the numbers are too large for their sum: it has no mean, and as many empty cells as it has)
+                empty = grouped(self.frame.rows() - self.frame.present(col)[0])
+            except:
+                pass
         var out = List[Tuple[String, String]]()
         if self.adds_up(col):
-            out.append(("Mean", self.frame.format_average(col, total, present)))
+            out.append(("Mean", mean))
             var median = String("—")  # (a streamed file: median and distinct read every row group, so they wait for a tile)
             try:
                 if self.frame.scan:
@@ -4825,7 +4867,7 @@ struct Main(App):
             except:
                 pass
             out.append(("Median", median))
-        out.append(("Empty", grouped(self.frame.rows() - present)))
+        out.append(("Empty", empty))
         var distinct = String("—")
         try:
             if self.frame.scan:
@@ -6031,6 +6073,7 @@ struct Main(App):
                 elif state == JOB_FAILED:  # (as a small table's: the counts it had were another column's)
                     self.sum = 0
                     self.count = 0
+                    self.no_sum = True
                     try:
                         _ = job.result()
                     except e:
@@ -6084,7 +6127,7 @@ struct Main(App):
         if m == BUDGET_TICK:
             if self.work.check_budget():
                 self.message = self.work.problem
-                self.query_said = self.work.problem
+                self.question_failed(self.work.problem.copy())
                 self.say(Activity.error("Stopped", self.work.problem))
                 self.version += 1
             return
@@ -6779,7 +6822,7 @@ struct Main(App):
                     var inl = serialize_inline_table(c.sheet) if c.sheet.rows() <= INLINE_MAX_ROWS else String("")
                     if inl == "" and sref == "" and sabs == "":
                         omitted += 1
-                    inv.tables.append(SavedTableRef(c.name, sref, sabs, sql_txt, c.note, c.x, c.y, c.w, c.h, inl))
+                    inv.tables.append(SavedTableRef(c.name, sref, sabs, sql_txt, c.note, c.x, c.y, c.w, c.h, inl, c.old_answer))
                 # Media cards + live playhead
                 for k in range(len(self.media)):
                     ref c = self.media.cards[k]
@@ -6841,6 +6884,9 @@ struct Main(App):
                 self.message = "Saved " + file_name(path) if self.public else "Saved " + path
                 if omitted > 0:
                     self.message += " (" + String(omitted) + " large or local card" + ("s" if omitted != 1 else "") + " not embedded)"
+                var waits = self.frame.waiting.words()
+                if waits != "":
+                    self.message += " · " + waits
                 self.hand_over(path)
             except e:
                 self.message = "Couldn't save: " + String(e)
@@ -8371,8 +8417,8 @@ struct Main(App):
         items.append("Rows " + grouped(self.frame.rows()))
         items.append("Columns " + String(self.frame.columns()))
         if col >= 0 and (self.frame.kind(col) == INT or self.frame.kind(col) == DECIMAL):
-            items.append("Sum " + self.frame.format_value(col, Int64(self.sum), total=True))
-            items.append("Average " + self.frame.format_average(col, self.sum, self.count))
+            items.append("Sum " + ("—" if self.no_sum else self.frame.format_value(col, Int64(self.sum), total=True)))
+            items.append("Average " + ("—" if self.no_sum else self.frame.format_average(col, self.sum, self.count)))
         if self.message != "":
             items.append(self.message)
         if self.frame.read_problem() != "":

@@ -129,14 +129,21 @@ def series_from_sheet(sheet: Sheet, by: String = "") raises -> TimeSeries:
 comptime CALENDAR = 1e8  # a clock past this many seconds counts from 1970, not from a recording's start (three years of it)
 
 
-def track_series(sheet: Sheet) raises -> TimeSeries:
-    """The table as a track beside a video, whose clock starts at 0: a time of day, or seconds since 1970, counts from the
-    log's first row. (A time link has the log's own clock in its offset: series_from_sheet leaves it as it is.)"""
-    var ts = series_from_sheet(sheet)
-    if len(ts.times) > 0 and (sheet.kind(time_column(sheet)) == TIMESTAMP or ts.times[0] > CALENDAR):
-        var first = ts.times[0]
+def track_series(sheet: Sheet, by: String = "", shift: Optional[Float64] = None) raises -> TimeSeries:
+    """The table as a track beside a video, whose clock starts at 0. `by` and `shift`: the time link's column, and the
+    seconds to add to it for the video's own time. Without a link, or with one that leaves the log at a date (an offset
+    not set yet), a time of day, or seconds since 1970, counts from the log's first row."""
+    var ts = series_from_sheet(sheet, by)
+    if len(ts.times) == 0:
+        return ts^
+    var first = ts.times[0]
+    var dated = sheet.kind(time_column(sheet, by)) == TIMESTAMP or first > CALENDAR
+    var add = -first if dated else 0.0
+    if shift and not (dated and abs(first + shift.value()) > CALENDAR):
+        add = shift.value()
+    if add != 0.0:
         for i in range(len(ts.times)):
-            ts.times[i] -= first
+            ts.times[i] += add
     return ts^
 
 
@@ -232,20 +239,23 @@ def key_rows(sheet: Sheet, key: String, value: String, index: KeyIndex) raises -
     return _key_rows(sheet, key, value, index)
 
 
-def last_off_mark(sheet: Sheet, key: String, value: String, index: KeyIndex) raises -> Tuple[Float64, Int, Float64]:
+def last_off_mark(sheet: Sheet, key: String, value: String, index: KeyIndex, by: String = "", shift: Float64 = 0.0) raises -> Tuple[Float64, Int, Float64]:
     """For one recording of an indexed log: the time and row of its last "off" event (a text cell that isn't close, on or
-    start: a gripper opening), else (-1, -1); and the recording's last time. Reads only the time and text columns of its
-    rows (a pack asks this per row: cheap, no TimeSeries)."""
+    start: a gripper opening), else (0, -1): the row says whether there is one, a time may be below 0; and the
+    recording's last time. `by` and `shift` as series_where's (the time link's: times on the video's own clock). Reads only
+    the time and text columns of its rows (a pack asks this per row: cheap, no TimeSeries)."""
     var span = _key_rows(sheet, key, value, index)
-    var tc = time_column(sheet)
+    var tc = time_column(sheet, by)
+    if tc < 0:
+        raise Error("no time column (t, time or seconds)")
     var kc = sheet.index(key)
-    var at = -1.0
+    var at = 0.0
     var row = -1
     var last = 0.0
     for r in range(span[0], span[0] + span[1]):
         if not sheet.alive(r) or sheet.is_null(tc, r):
             continue
-        var t = _time_at(sheet, tc, r)
+        var t = _time_at(sheet, tc, r) + shift
         last = t
         for c in range(sheet.columns()):
             if c == kc or sheet.kind(c) != TEXT:
@@ -283,6 +293,7 @@ struct TrackCard(Movable):
     var chart_size: Tuple[Float64, Float64]  # points, from the chart's last draw (taps)
     var note: String
     var lanes: Optional[TelemetryChart]  # a multichannel log: stacked lanes instead of one column (is_multichannel)
+    var link: String  # the time link its clock is set by ("" none: it counts from its first row); see retime
 
     def __init__(out self, name: String, var series: TimeSeries, video: String, slot: Int, x: Int, y: Int, w: Int, h: Int):
         self.name = name
@@ -302,9 +313,17 @@ struct TrackCard(Movable):
         self.chart_size = (400.0, 200.0)
         self.note = ""
         self.lanes = None
+        self.link = ""
         if is_multichannel(self.series):
             self.lanes = TelemetryChart(self.series.copy())
             self.metric = 1  # (Smoothed)
+
+    def retime(mut self, var series: TimeSeries, link: String):
+        """The same log on another clock: its time link was made, changed or removed (`link`: what it is now)."""
+        self.series = series^
+        self.link = link
+        if self.lanes:
+            self.lanes = TelemetryChart(self.series.copy())
 
     def mark(mut self, var marks: List[Mark]):
         """Events on a multichannel card's lanes (series_where's marks)."""

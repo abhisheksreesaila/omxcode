@@ -26,13 +26,14 @@ from mojoui.links import Follow, Selection, LINK_TIME
 from mojoui.sheet import Sheet, seconds_of, TEXT, DECIMAL, FLOAT, TIMESTAMP
 from mojoui.text import Font
 from mojoui.theme import Palette
-from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, SET_TO, SECONDARY
+from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, TONE_WARN, SET_TO, SECONDARY
 from omxcore import Catalog, Table, sql, PlannerOptions, JobCtl, Frame as MxFrame
 from mojoui.sqlname import sql_name, read_only_sql_refusal  # (kept importable from here; links.mojo needs it without omxcore)
 
 comptime COMPACT_W = 560  # a card narrower than this shows its buttons as icons (goal 62)
 comptime STACK_W = 420  # … and narrower than this, on a row of their own under its title
 comptime TABLE_ROW_H = 30  # that row's height
+comptime OLD_ANSWER = "The answer to the question before"  # (a card that keeps_old)
 comptime ACTION_MIN_W = 460  # a card with its own action (act_with): its name, size, the action, Export CSV and Remove in one title bar
 comptime TABLE_MESSAGES = 4  # a card's block: its grid's gestures (0), Export CSV (1), close (2), its action (3)
 comptime TC_GRID = 0
@@ -113,6 +114,7 @@ struct TableCard(Movable):
     var source: String  # the file it was read from ("" none): a relative path in a cell is read beside it
     var note: String  # where it came from ("from orders.csv", "a query"), shown under the title ("": none)
     var stamp: Int  # which card this is (TableCards counts them up): a replaced table gets a new one
+    var old_answer: Bool  # its question was asked again and failed (keeps_old): these rows answer the one before
     var action: String  # one quiet action in its title bar ("": none): its label, icon, tag (an agent's tool) and tooltip
     var action_icon: String
     var action_tag: String
@@ -145,6 +147,7 @@ struct TableCard(Movable):
         self.note = ""
         self.stamp = 0
         self.source = ""
+        self.old_answer = False
         self.action = ""
         self.action_icon = ""
         self.action_tag = ""
@@ -450,6 +453,13 @@ struct TableCards(Movable, Sized):
         self.made += 1
         self.cards[k].stamp = self.made
 
+    def keeps_old(mut self, name: String):
+        """The question behind the card called `name` was asked again and failed: its rows are the answer before. The card
+        says so and offers no Export until an answer replaces it (adopt, add)."""
+        var k = self.find(name)
+        if k >= 0:
+            self.cards[k].old_answer = True
+
     def named(self, name: String) -> Int:
         """The card called exactly `name` (find also takes SQL names, which can be another card's), else -1."""
         for k in range(len(self.cards)):
@@ -573,7 +583,7 @@ struct TableCards(Movable, Sized):
                         self.drag_column = c.sheet.grid_name(c.grid.drag_col)
                         self.drag_x = Float64(c.x + GRID_LEFT) + event.x
                         self.drag_y = Float64(c.y + GRID_TOP) + event.y
-                elif which == TC_EXPORT:  # (asked here, written by the app's job: a million rows take a second)
+                elif which == TC_EXPORT and not self.cards[k].old_answer:  # (asked here, written by the app's job: a million rows take a second)
                     self.export_asked = k
                     self.export_path = folder + "/" + self.sql_name_of(k) + ".csv"
                 elif which == TC_CLOSE:
@@ -645,6 +655,8 @@ struct TableCards(Movable, Sized):
         var parts = List[View]()
         parts.append(Text(c.name, HEADLINE).tag("table-title").tooltip(c.facts() + (" · " + c.note if c.note != "" else String(""))))
         parts.append(Text(grouped(rows) + (" row" if rows == 1 else " rows"), CAPTION).tone(TONE_ACCENT))  # (as the sheet's own table says it)
+        if c.old_answer:
+            parts.append(Text(OLD_ANSWER, CAPTION).tone(TONE_WARN).tag("old-answer").tooltip("The last question failed. Run one that works to export its answer"))
         parts.append(Spacer())
         if c.note != "" and c.w >= 560:  # (where it came from, when there's room: else in the title's tooltip)
             parts.append(Text(c.note, CAPTION))
@@ -657,8 +669,9 @@ struct TableCards(Movable, Sized):
             acts.append(Button(c.action, self.msg(k) + TC_ACTION, style, icon=c.action_icon).tag(c.action_tag).tooltip(c.action_tip))
         for t in tools:
             acts.append(t.copy())
-        acts.append(Button("Export CSV", self.msg(k) + TC_EXPORT, style, icon="download").tag("export-" + name.replace("_", "-"))
-                    .tooltip("Save " + c.name + " as " + name + ".csv in your documents"))
+        if not c.old_answer:  # (its file would pass for the answer to the question that failed)
+            acts.append(Button("Export CSV", self.msg(k) + TC_EXPORT, style, icon="download").tag("export-" + name.replace("_", "-"))
+                        .tooltip("Save " + c.name + " as " + name + ".csv in your documents"))
         acts.append(Button("Remove", self.msg(k) + TC_CLOSE, ICON_ONLY, icon="close").tag("close-" + name.replace("_", "-")).tooltip("Close " + c.name))
         var row = List[View]()
         if c.w < STACK_W:

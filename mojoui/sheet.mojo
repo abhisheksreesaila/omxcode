@@ -54,6 +54,25 @@ def _in_word(text: String, at: Int) -> Bool:
     return b == ord("_") or b == ord(".") or ord("a") <= b <= ord("z") or ord("A") <= b <= ord("Z") or ord("0") <= b <= ord("9")
 
 
+def formula_words(text: String) -> List[String]:
+    """The names (and numbers) the formula "name = expression" reads, `min` and `max` left out: the engine takes those for its
+    functions before it looks for a column."""
+    var out = List[String]()
+    var at = max(text.find("=").or_else(-1) + 1, 0)
+    var n = text.byte_length()
+    while at < n:
+        var start = at
+        while at < n and _in_word(text, at):  # (a name, or a number: 1.5e3 is one word, never the column e3)
+            at += 1
+        if at == start:
+            at += 1
+            continue
+        var word = String(text[byte=start:at])
+        if word != "min" and word != "max":
+            out.append(word^)
+    return out^
+
+
 def is_dated(kind: Int) -> Bool:
     """A day, or a day and its time: no number to add up, and grouped by its month, quarter or weekday."""
     return kind == DATE or kind == TIMESTAMP
@@ -185,6 +204,65 @@ def placeholder_sheet() -> Sheet:
         return plain_sheet(Table.empty().share(), False)
 
 
+@fieldwise_init
+struct WaitingFormula(Copyable, Movable):
+    """A saved formula column that can't be built over this table now (a date with a time in it, or a formula that is itself
+    waiting): kept as it was saved, its styled cells as (row, bits)."""
+
+    var name: String
+    var text: String
+    var format: ColumnFormat
+    var style: Int
+    var cells: List[Tuple[Int, Int]]
+
+
+@fieldwise_init
+struct WaitingSpec(Copyable, Movable):
+    """A saved chart, pivot or Report tile whose value, group or condition isn't here: `body` is what its JSON said beside its
+    columns, `columns` each of those as (key, number, formula name): the name when it's a formula's, whose number moves."""
+
+    var body: String
+    var columns: List[Tuple[String, Int, String]]
+
+
+struct Waiting(Copyable, Movable):
+    """What an opened workbook holds that this table can't show now. It isn't on the page, and saving writes it back
+    (mojoui.omxfile): open the workbook again over a table that has what it needs, and it's there."""
+
+    var formulas: List[WaitingFormula]
+    var objects: List[WaitingSpec]
+    var tiles: List[WaitingSpec]
+    var why: String  # why the first formula can't be built
+
+    def __init__(out self):
+        self.formulas = List[WaitingFormula]()
+        self.objects = List[WaitingSpec]()
+        self.tiles = List[WaitingSpec]()
+        self.why = ""
+
+    def names(self, name: String) -> Bool:
+        for f in self.formulas:
+            if f.name == name:
+                return True
+        return False
+
+    def words(self) -> String:
+        """What isn't shown and why, for the line under the page ("": nothing waits)."""
+        var n = len(self.formulas)
+        var cards = len(self.objects) + len(self.tiles)
+        if n + cards == 0:
+            return String("")
+        var out = String("")
+        if n > 0:
+            out = "Formula columns not rebuilt: " if n > 1 else String("Formula column not rebuilt: ")
+            for k in range(n):
+                out += (", " if k > 0 else "") + self.formulas[k].name
+            out += ". " + self.why + ". "
+        if cards > 0:
+            out += String(cards) + (" chart or tile isn't shown: a column or a condition it needs isn't here. " if cards == 1 else " charts and tiles aren't shown: a column or a condition they need isn't here. ")
+        return out + "Saving keeps " + ("it" if n + cards == 1 else "them") + " in the workbook"
+
+
 struct Sheet(Movable, GridSource):
     var frame: MxFrame
     var formats: List[ColumnFormat]  # per column (stored, then formulas): how its values read; AUTO = by type
@@ -197,7 +275,7 @@ struct Sheet(Movable, GridSource):
     var cell_styles: Dict[Int, Int]  # row * STYLE_COLS + column → the cell's own style, over its column's (sparse)
     var style_log: List[StyleChange]  # format changes Undo can take back, newest last (the package logs the rest: edits, merges, formulas)
     var last_undone: String  # what the last undo took back ("a format change", "the formula column x", "an edit")
-    var unbuilt: String  # what an opened workbook's saved formula columns are missing, and why ("": nothing is)
+    var waiting: Waiting  # what an opened workbook holds that this table can't show now; saved again with it
     var job: JobCtl  # the background job this sheet's queries run for (a snapshot's: progress in rows, cancel); JobCtl() for plain calls
 
     def __init__(out self, table: SharedTable, use_gpu: Bool = True) raises:
@@ -207,7 +285,7 @@ struct Sheet(Movable, GridSource):
         self.cell_styles = Dict[Int, Int]()
         self.style_log = List[StyleChange]()
         self.last_undone = ""
-        self.unbuilt = ""
+        self.waiting = Waiting()
         self.job = JobCtl()
         self.device = None
         self.device_name = "CPU"
@@ -231,7 +309,7 @@ struct Sheet(Movable, GridSource):
         self.cell_styles = Dict[Int, Int]()
         self.style_log = List[StyleChange]()
         self.last_undone = ""
-        self.unbuilt = ""
+        self.waiting = Waiting()
         self.job = JobCtl()
         self.device = None
         self.device_name = "CPU"
@@ -578,15 +656,20 @@ struct Sheet(Movable, GridSource):
         """A cell's own style, as read from a file (not logged)."""
         self.cell_styles[row * STYLE_COLS + c] = bits
 
-    def styled_cells(self) -> List[Tuple[Int, Int, Int]]:
-        """Every cell override as (column, row, bits), in row then column order (a file writes them)."""
+    def styled_cells(self, later: List[WaitingFormula] = []) -> List[Tuple[Int, Int, Int]]:
+        """Every cell override as (column, row, bits), in row then column order (a file writes them), with those of the
+        formulas saved after the sheet's own (`later`: waiting_to_save())."""
+        var bits = self.cell_styles.copy()
+        for k in range(min(len(later), STYLE_COLS - self.columns())):
+            for cell in later[k].cells:
+                bits[cell[0] * STYLE_COLS + self.columns() + k] = cell[1]
         var out = List[Tuple[Int, Int, Int]]()
         var keys = List[Int]()
-        for e in self.cell_styles.items():
+        for e in bits.items():
             keys.append(e.key)
         sort(keys)
         for key in keys:
-            out.append((key % STYLE_COLS, key // STYLE_COLS, self.cell_styles.get(key).value()))
+            out.append((key % STYLE_COLS, key // STYLE_COLS, bits.get(key).value()))
         return out^
 
     def restyle(mut self, c: Int, row: Int, mask: Int, value: Int):
@@ -668,19 +751,39 @@ struct Sheet(Movable, GridSource):
 
     def time_in_formula(self, text: String) -> String:
         """The first date-with-a-time column the formula "name = expression" reads, "" when none."""
-        var at = max(text.find("=").or_else(-1) + 1, 0)
-        var n = text.byte_length()
-        while at < n:
-            var start = at
-            while at < n and _in_word(text, at):  # (a name, or a number: 1.5e3 is one word, never the column e3)
-                at += 1
-            if at == start:
-                at += 1
-                continue
-            var c = self.index(String(text[byte=start:at]))
+        for word in formula_words(text):
+            var c = self.index(word)
             if c >= 0 and self.kind(c) == TIMESTAMP:
                 return self.name(c)
         return ""
+
+    def waits_in_formula(self, text: String) -> Bool:
+        """The formula reads one that is waiting."""
+        for word in formula_words(text):
+            if self.waiting.names(word):
+                return True
+        return False
+
+    def waiting_to_save(self) -> List[WaitingFormula]:
+        """The formulas that wait, less those whose name a column of this sheet has taken since: written after the sheet's own."""
+        var out = List[WaitingFormula]()
+        for f in self.waiting.formulas:
+            if self.index(f.name) < 0:
+                out.append(f.copy())
+        return out^
+
+    def saved_number(self, number: Int, formula: String, later: List[WaitingFormula]) -> Int:
+        """The number a waiting card's column is saved under: a stored column's own, a formula's by its name (`later`: waiting_to_save());
+        -2 when that formula is gone."""
+        if formula == "":
+            return number
+        var c = self.index(formula)
+        if c >= 0:
+            return c
+        for k in range(len(later)):
+            if later[k].name == formula:
+                return self.columns() + k
+        return -2
 
     def fits(self, bytes: Int, what: String) raises:
         """Refuses work on a streamed file that would hold more than a quarter of memory, saying how much."""
@@ -735,6 +838,13 @@ struct Sheet(Movable, GridSource):
         if plain:
             self.notes[].plain[value] = sums.copy()
         return sums^
+
+    def present(self, c: Int, key: Optional[Expr] = None, groups: Int = 1) raises -> List[Int]:
+        """How many values column c has, per group of `key` as totals() has it, and no sum: one can pass 64 bits where a count can't."""
+        var q = self.query()
+        if key:
+            q = q^.group_by(key.value().copy(), groups)
+        return q^.agg(count(col(self.name(c)))).compute(self.mode, self.job).values(0)
 
     def distinct(self, c: Int, filter: Optional[Expr] = None) raises -> Int:
         """How many different values column c holds over the rows `filter` keeps (empty cells don't count; text: different
