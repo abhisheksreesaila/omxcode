@@ -4,8 +4,8 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
-## 2026-12-31: The engine in two packages, public names only: omxcore 91bb3ff1 (F-313, branch omx-clean-engine)
-- **Setup.** omxcore split robotics out of its core: `vendor/omxcore.mojoc` (the core) and `vendor/omxcore_robot.mojoc` (robotics on top). 91bb3ff1 is on omxcore's local main, not on GitHub yet. Mojo 1.3.0. Linux x86-64, CPU only, headless.
+## 2026-12-31: The engine in two packages, public names only: omxcore d59d3d51 (1.0.3; F-313, branch omx-clean-engine)
+- **Setup.** omxcore split robotics out of its core: `vendor/omxcore.mojoc` (the core) and `vendor/omxcore_robot.mojoc` (robotics on top). First on 91bb3ff1, then all of it again on d59d3d51, which is 1.0.3. Mojo 1.3.0. Linux x86-64, CPU only, headless.
 - **Worked.**
   - The app reaches into no private name of the engine: `read_parquet_text` replaces `_some_words` in `mojoui/lerobotfleet.mojo`, `parquet_column_ranges` replaces the footer walk in `mojoui/hfdataset.mojo`. The app is about 55 lines shorter.
   - `scripts/robotdata_tests.sh hostile hub`, `test_robot_import`, `test_robotpool`, `test_robotsearch`, `test_sql_answers`, `test_csv_times`, `test_table_cpu` pass. The desktop app: `test_lerobot_app.py watch` (droid720, with videos) and `demo` (DROID 1.0.1, 95,658 episodes), `test_sql_answers_app.py`, `test_csv_times_app.py` pass.
