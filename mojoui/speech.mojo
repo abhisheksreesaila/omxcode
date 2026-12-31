@@ -129,8 +129,8 @@ def _py_transcribe(id: Int, addr: Int, n: Int) raises -> String:
     return String(py=_backend().OBJECTS[id].transcribe_address(addr, n))
 
 
-def _py_feed(id: Int, addr: Int, n: Int, captured_ns: Int) raises:
-    _ = _backend().OBJECTS[id].feed_address(addr, n, captured_ns)
+def _py_feed(id: Int, addr: Int, n: Int, captured_ns: Int, flush: Bool = False) raises:
+    _ = _backend().OBJECTS[id].feed_address(addr, n, captured_ns, flush)
 
 
 def _py_poll(id: Int) raises -> List[SpeechEvent]:
@@ -270,7 +270,7 @@ struct SpeechStream(Movable):
             raise Error(_NOT_HERE)
 
 
-    def feed_address(self, addr: Int, n: Int, captured_ns: Int = 0) raises:
+    def feed_address(self, addr: Int, n: Int, captured_ns: Int = 0, flush: Bool = False) raises:
         """n float32 samples at addr (copied before it returns). captured_ns: when the last of them was captured
         (Microphone.captured_ns), so a FINAL's end_ns is when the words were spoken, not when they were handed over."""
         comptime if CompilationTarget.is_linux():
@@ -278,7 +278,7 @@ struct SpeechStream(Movable):
                 return
             var g = _enter()
             try:
-                _py_feed(self._id, addr, n, captured_ns)
+                _py_feed(self._id, addr, n, captured_ns, flush)
             except e:
                 _fail(g, e)
             _leave(g)
@@ -286,8 +286,8 @@ struct SpeechStream(Movable):
             raise Error(_NOT_HERE)
 
 
-    def feed(self, samples: List[Float32], captured_ns: Int = 0) raises:
-        self.feed_address(Int(samples.unsafe_ptr()), len(samples), captured_ns)
+    def feed(self, samples: List[Float32], captured_ns: Int = 0, flush: Bool = False) raises:
+        self.feed_address(Int(samples.unsafe_ptr()), len(samples), captured_ns, flush)
 
     def flush(self) raises:
         """Ends the utterance in progress now (Stop pressed): its FINAL follows without waiting for a pause."""

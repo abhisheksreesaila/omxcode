@@ -272,6 +272,14 @@ struct Endpointer(Movable):
         _leave(g)
         return out^
 
+    def reset(self) raises:
+        var g = _enter()
+        try:
+            _py_call("vad_silero.py", "mojoui_vad_silero", self._id, "reset")
+        except e:
+            _fail(g, e)
+        _leave(g)
+
     def close(self) raises:
         var g = _enter()
         try:
