@@ -266,7 +266,7 @@ Exit codes: 0 done, 1 refused or failed (the JSON says why), 2 usage, 3 omxconso
 
 ## Try it
 
-You need x86-64 Linux with GTK 4 and libadwaita 1.7+, [pixi](https://pixi.sh), and an NVIDIA GPU for the GPU path and the models (without one, the CPU path runs the same code).
+You need x86-64 Linux (a processor with AVX2: about 2013 and later) with GTK 4 and libadwaita 1.7+, [pixi](https://pixi.sh), and an NVIDIA GPU (a T4, an RTX 20 or newer) for the GPU path and the models (without one, the CPU path runs the same code).
 
 ```bash
 git clone https://github.com/abhisheksreesaila/omxcode && cd omxcode

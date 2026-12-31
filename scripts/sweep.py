@@ -20,7 +20,7 @@ FLARE_IMPORTS = re.compile(r"^\s*(from|import)\s+(flare|mojoui\.serve|mojoui\.ht
 
 
 SOURCES = ["mojoui", "themes", "hosts", "examples", "tests", "vendor", "scripts/build.sh", "scripts/mxbuild.sh",
-           "scripts/mxlink.sh", "scripts/mojo_flare.sh", "scripts/flare_ffi.sh", "pixi.toml", "pixi.lock"]
+           "scripts/mxlink.sh", "scripts/target.sh", "scripts/mojo_flare.sh", "scripts/flare_ffi.sh", "pixi.toml", "pixi.lock"]
 
 
 def stamp(root):

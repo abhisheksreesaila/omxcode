@@ -256,7 +256,7 @@ def main_mac_local(runs):
     print("MACRACE: " + str(MAC_OUT / "mac.json"), flush=True)
 
 
-MAC_FILES = ["pixi.toml", "pixi.lock", "scripts/build.sh", "scripts/mxlink.sh", "scripts/web_assets.py", "scripts/agui_bench.py",
+MAC_FILES = ["pixi.toml", "pixi.lock", "scripts/build.sh", "scripts/mxlink.sh", "scripts/target.sh", "scripts/web_assets.py", "scripts/agui_bench.py",
              "scripts/agui_agent.py", "scripts/agui_scenarios.py", "scripts/drive.py", "mojoui", "themes", "hosts", "examples/agentchat",
              "apple", "vendor", "fonts", "bridge/mac_ime.m", "bridge/swift", "scripts/swift_bridge.sh", "bench/copilotkit2"]
 

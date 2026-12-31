@@ -24,7 +24,7 @@ if [ -f "examples/$ex/gen_apple.mojo" ]; then  # (goal 101, D-8958: never packag
     bash scripts/gen_apple.sh "$ex" --check || { echo "mac-package: examples/$ex's Apple files are stale: run scripts/gen_apple.sh $ex"; exit 1; }
 fi
 src=build/mac-ssh/package-src.tar.gz
-tar -czf "$src" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/web_assets.py scripts/package.sh \
+tar -czf "$src" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/target.sh scripts/web_assets.py scripts/package.sh \
     LICENSE mojoui themes hosts "${srcs[@]}" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh scripts/gen_apple.sh
 "${ssh_[@]}" "mkdir -p $remote/data"
 scp -q -i "$key" "$src" "$host:$remote/data/"

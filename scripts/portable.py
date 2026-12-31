@@ -1,0 +1,56 @@
+"""Refuses a Linux package that only runs on machines like the one it was built on (scripts/package.sh; D-12616).
+  python3 scripts/portable.py FOLDER     exit 1 and the reasons when a program in it holds
+    - SSE4A (insertq, extrq, movntss, movntsd): AMD's own, Intel's processors stop there. Looked for in the libraries too.
+    - zmm registers (AVX-512) in our own programs: few desktop processors have them. The libraries of Modular, OpenSSL and
+      libdeflate have such code and choose at run time.
+    - GPU code finished for one card (a cubin, ELF machine 190): it must be PTX, which the driver compiles for the card it finds."""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SSE4A = r"[[:space:]](insertq|extrq|movntss|movntsd)[[:space:]]"  # (whole words: vpextrq is AVX and fine)
+
+
+def found(path, pattern):
+    """The first disassembled line of `path` that matches ("" none)."""
+    dis = subprocess.Popen(["objdump", "-d", "--no-show-raw-insn", str(path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    hit = subprocess.run(["grep", "-aE", pattern], stdin=dis.stdout, capture_output=True, text=True)
+    dis.stdout.close()
+    said = dis.stderr.read().decode(errors="replace")
+    if dis.wait() != 0:
+        raise SystemExit(f"portable: objdump can't read {path}: {said[:200]}")
+    return hit.stdout.splitlines()[0].strip() if hit.stdout else ""
+
+
+def cubins(data):
+    """How many finished GPU programs (ELF images for machine 190) lie inside a program."""
+    return sum(1 for m in re.finditer(rb"\x7fELF\x02", data) if m.start() > 0 and int.from_bytes(data[m.start() + 18:m.start() + 20], "little") == 190)
+
+
+def problems(folder):
+    out, seen = [], 0
+    for f in sorted(p for p in Path(folder).rglob("*") if p.is_file() and not p.is_symlink()):
+        with f.open("rb") as h:
+            if h.read(4) != b"\x7fELF":
+                continue
+        seen += 1
+        ours = ".so" not in f.name or f.name.startswith("libflare_")
+        if hit := found(f, SSE4A):
+            out.append(f"{f.name}: an instruction only AMD's processors have: {hit}")
+        if ours and (hit := found(f, "%zmm")):
+            out.append(f"{f.name}: AVX-512, which most desktop processors don't have: {hit}")
+        if ours and (n := cubins(f.read_bytes())):
+            out.append(f"{f.name}: {n} GPU programs finished for one kind of card (no PTX a driver could compile for another)")
+    if not seen:
+        out.append(f"no program in {folder}")
+    return out, seen
+
+
+if __name__ == "__main__":
+    bad, seen = problems(sys.argv[1])
+    for b in bad:
+        print("portable: " + b, file=sys.stderr)
+    if bad:
+        sys.exit("portable: not to be packaged. Build with scripts/build.sh, which targets every x86-64 processor with AVX2 (scripts/target.sh)")
+    print(f"portable: ok ({seen} programs and libraries: no SSE4A, no AVX-512 of ours, GPU code any newer card's driver can compile)")

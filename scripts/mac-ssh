@@ -29,7 +29,7 @@ remote=${MAC_SSH_DIR:-omxcode-g54}  # (the folder its pixi environment was made 
 stamp=$(date +%Y%m%d-%H%M%S)
 out=build/mac-ssh/$app-$stamp
 mkdir -p "$out"
-tar -czf "$out/src.tar.gz" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/web_assets.py \
+tar -czf "$out/src.tar.gz" --exclude=__pycache__ pixi.toml pixi.lock scripts/build.sh scripts/mxlink.sh scripts/target.sh scripts/web_assets.py \
     mojoui themes hosts "examples/$app" apple vendor fonts bridge/mac_ime.m bridge/swift scripts/swift_bridge.sh scripts/gen_apple.sh
 "${ssh_[@]}" "mkdir -p $remote/data && find $remote/data -maxdepth 1 -type f \\( -name '*.db-wal' -o -name '*.db-shm' \\) -exec rm -f {} +"  # (a database copied in fresh must not meet the last run's write-ahead log: SQLite would apply it)
 grep -v '^#' "$steps_file" | paste -sd';' - | sed 's/;;*/;/g; s/^;//; s/;$//' > "$out/steps.txt"  # (a file: ssh's remote shell would split the steps at each ;)

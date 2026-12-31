@@ -19,7 +19,7 @@ case "$EX" in
   omxplorer) META="Tables, charts and 100 million rows, written once in Mojo|Office;Spreadsheet;|text/csv;x-scheme-handler/omxplorer;|./$EX            (or ./$EX path/to/file.csv)
 A robot dataset on Hugging Face, without downloading it:   ./$EX hf://lerobot/droid_1.0.1
 (or paste its link on the Start screen; a LeRobot folder or ROS 2 bags on this machine: ./$EX /path/to/folder)
-Queries use an NVIDIA GPU when the driver is there, the CPU otherwise." ;;
+Queries use an NVIDIA GPU (a T4, an RTX 20 or newer) when its driver is there, the CPU otherwise." ;;
   sketch) META="Pressure ink with pan and zoom, written once in Mojo|Graphics;||./$EX" ;;
   jot) META="Notes in a SQLite file, searched as you type, written once in Mojo|Office;Utility;||./$EX
 Notes are kept in ~/.config/jot/jot.db." ;;
@@ -61,6 +61,31 @@ modular_licence() {  # modular_licence <folder>: Modular's terms in it are the o
   local site; site=$(compgen -G ".pixi/envs/default/lib/python3*/site-packages" | head -n1 || true)
   cmp "$1/MODULAR-MAX-LICENSE.txt" "$site/max/_artifact/MAX_LICENSE.txt" >&2 || { echo "the licence in $1 isn't the installed MAX's: read the new terms, then copy them to apple/licenses" >&2; exit 1; }
   cmp "$1/MODULAR-THIRD-PARTY-NOTICES.txt" "$(compgen -G "$site/max-*.dist-info/Third-Party-Notices" | head -n1 || true)" >&2 || { echo "the third-party notices in $1 aren't the installed MAX's: copy them to apple/licenses" >&2; exit 1; }
+}
+inside() { grep -qaE "$1" "${@:2}"; }  # inside <pattern> <programs>: compiled into one of them (their symbols say)
+
+credits() {  # credits <licences folder> <notice> <where the licences are, as the notice says it> <programs>: code and drawings other people made that are IN the programs (not libraries beside them), with their licences (D-12617)
+  local dir=$1 to=$2 at=$3; shift 3
+  mkdir -p "$dir"
+  cp mojoui/hosts/static/icons/LICENSE "$dir/LUCIDE-LICENSE.txt"; cp vendor/LICENSES/skia-BSD-3-Clause.txt "$dir/SKIA-LICENSE.txt"; cp vendor/LICENSES/gpui-Apache-2.0.txt "$dir/GPUI-LICENSE.txt"
+  cat >> "$to" <<PARTS
+
+Compiled into the program itself, with the licence texts in $at:
+  Lucide's icons (lucide.dev), ISC licence, some of them from Feather, MIT: LUCIDE-LICENSE.txt
+  Skia's mask gamma tables, ported to Mojo (Copyright (c) 2011 Google Inc.), BSD 3-Clause: SKIA-LICENSE.txt
+  the rounded-box shadow of GPUI (Copyright 2022-2025 Zed Industries, Inc.), Apache License 2.0: GPUI-LICENSE.txt.
+    Changed: exact along the straight middle, exact-weight slices at the corners, columns above the diagonal.
+PARTS
+  if inside 'omxcore::' "$@" || grep -qx omxcore "examples/$APP/needs" 2>/dev/null; then
+    echo "  omxcore (github.com/abhisheksreesaila/omxcore), the query engine, under the same MIT licence as $EX: LICENSE.txt" >> "$to"
+  fi
+  if inside 'flare::|(^|[^:_[:alnum:]])json::' "$@" || grep -qx flare "examples/$APP/needs" 2>/dev/null; then
+    cp vendor/LICENSES/flare.txt "$dir/FLARE-LICENSE.txt"; cp vendor/LICENSES/json.txt "$dir/JSON-LICENSE.txt"; cp vendor/LICENSES/json-NOTICE.txt "$dir/JSON-NOTICE.txt"
+    cat >> "$to" <<PARTS
+  Flare, the HTTP server and client (Copyright (c) 2025 Ehsan M. Kermani), MIT: FLARE-LICENSE.txt
+  json, its parser (Copyright (c) 2025 Ehsan M. Kermani), MIT: JSON-LICENSE.txt, with its own notice in JSON-NOTICE.txt
+PARTS
+  fi
 }
 if [[ "$WHAT" == "linux" ]]; then
   bin="build/$APP/linux/$APP"; [[ -x "$bin" ]] || { echo "build it first: scripts/build.sh $APP linux"; exit 1; }
@@ -141,6 +166,9 @@ https://zlib.net/zlib_license.html), libdeflate (MIT, https://github.com/ebigger
 libgcc_s (GPL-3.0 with the GCC Runtime Library Exception); Flare's shims (libflare_*.so) are MIT (vendor/flare).
 NOTE
   fi
+  progs=("${exes[@]}"); if [[ "$EX" == saas ]]; then progs+=("$out/saas-server"); fi
+  credits "$out/licenses" "$out/NOTICE.txt" "licenses/" "${progs[@]}"
+  python3 scripts/portable.py "$out"  # (refused when it would only run on processors or graphics cards like this machine's)
   icon_png 256 "$out/$EX.png"
   # install.sh: the program in a folder that holds the program and nothing else, a manifest of what it put there, and
   # nothing ever removed that isn't in a manifest it wrote (review 6, P1: the one before removed ~/.local/share/<app>, where
@@ -157,13 +185,15 @@ ${NOTE:+$NOTE
 }Install it:    ./install.sh     (the program in ~/.local/lib/$EX, a launcher entry, ~/.local/bin/$EX)
 ${links}Update it:     the newer package's ./install.sh
 Remove it:     $EX-uninstall    (the program only: what you made with it stays where it is)
+Processor:     any x86-64 one with AVX2 (Intel's since about 2013, AMD's since about 2015); it does not run on an older one.
 Built for a recent Linux with GTK 4 and libadwaita$(readelf -d "$bin" 2>/dev/null | grep -q webkit || [[ "$EX" == widgets ]] && echo ", plus WebKitGTK 6.0") (Ubuntu 24.04 or Fedora 40 should do; not yet tried on either).
-Licences: LICENSE.txt (MIT, $EX's own code); NOTICE.txt (the bundled libraries); licenses/OFL-*.txt (the fonts, SIL OFL 1.1).
+Licences: LICENSE.txt (MIT, $EX's own code); NOTICE.txt (what others made: libraries, icons, code) with its texts in licenses/.
 EOF
   work_list="$(mktemp)"
   # what is in it, its sha256 and its mode: what install.sh installs, and nothing else (review 8). No name a person's things are kept under
   if (cd "$out" && find . \( -name '*.db' -o -name '*.db-*' -o -name '*-wal' -o -name '*-shm' -o -name '*.sqlite*' -o -name unsaved -o -name snaps -o -type l \)) | grep .; then echo "not to be packaged"; exit 1; fi
   (cd "$out" && find . -type f ! -path ./install.sh ! -path ./files.sha256 | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do m=644; [[ ! -x "$f" ]] || m=755; echo "$(sha256sum < "$f" | cut -d' ' -f1)  $m $f"; done) > "$work_list"; mv "$work_list" "$out/files.sha256"; chmod 644 "$out/files.sha256"
+  CUDA_VISIBLE_DEVICES="" pixi run python -B scripts/intel_run.py "$out" "$EX"  # (once, as an Intel processor would run it; says NOT RUN without qemu)
   rm -f "$out.tar.gz"; tar --owner=0 --group=0 --numeric-owner -C dist -czf "$out.tar.gz" "$(basename "$out")"
   echo "$out.tar.gz ($(du -h "$out.tar.gz" | cut -f1))"
 elif [[ "$WHAT" == "mac" ]]; then
@@ -184,6 +214,7 @@ elif [[ "$WHAT" == "mac" ]]; then
          -e "s#<key>CFBundleDisplayName</key><string>[^<]*</string>#<key>CFBundleDisplayName</key><string>$EX</string>#" \
          -e "s#<key>CFBundlePackageType</key>#<key>CFBundleIconFile</key><string>$EX</string>\n\t<key>CFBundlePackageType</key>#" "$plist" && rm -f "$plist.orig"  # (-i.orig: BSD sed on a Mac too)
   for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || { notice apple/licenses/NOTICE.txt "$EX.app"; printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: LICENSE-*.txt and */OFL.txt beside them.\n' "$EX"; } > "$f"; done
+  for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || credits "$(dirname "$f")" "$f" "this folder" "$stage/$EX.app/Contents/MacOS"/*; done
   cp mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/$EX.app/Contents/Resources/fonts/" 2>/dev/null || true
   rm -rf "$stage/$EX.app/Contents/_CodeSignature"
   if command -v codesign >/dev/null; then codesign --force --sign - "$stage/$EX.app"; else rcodesign sign "$stage/$EX.app" >/dev/null; fi
@@ -199,6 +230,8 @@ EOF
   cp LICENSE "$stage/LICENSE.txt"
   notice apple/licenses/NOTICE.txt "$EX.app" > "$stage/NOTICE.txt"
   printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: licenses/LICENSE-*.txt and OFL-*.txt.\n' "$EX" >> "$stage/NOTICE.txt"
+  progs=("$stage/$EX.app/Contents/MacOS"/*)
+  credits "$stage/licenses" "$stage/NOTICE.txt" "licenses/" "${progs[@]}"
   mkdir -p "$stage/licenses"; cp apple/licenses/MODULAR-*.txt mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/licenses/"
   modular_licence "$stage/licenses"
   if [[ -d "$stage/$EX.app/Contents/Resources/Licenses" ]]; then modular_licence "$stage/$EX.app/Contents/Resources/Licenses"; fi  # (scripts/build.sh put them there; an older build has older terms)
