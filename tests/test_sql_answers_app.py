@@ -26,6 +26,7 @@ QUESTIONS = {
     "CASE": "SELECT k, CASE WHEN COUNT(*) > 300 THEN AVG(x) ELSE SUM(n) END AS w FROM small GROUP BY k ORDER BY k",
     "HAVING": "SELECT k, COUNT(*) AS v FROM small GROUP BY k HAVING COALESCE(SUM(n), AVG(x)) > 1000 ORDER BY k",
     "EXISTS": "SELECT * FROM small o WHERE m > 900 AND EXISTS (SELECT 1 FROM small i WHERE i.k = o.k AND i.m = 0) ORDER BY m",
+    "no match": "SELECT DISTINCT k, m FROM small o WHERE m > 900 AND m > (SELECT COALESCE(SUM(n), 0) FROM small i WHERE i.m - 1 = o.m) ORDER BY k, m",
     "plain": "SELECT k, SUM(n) AS s, AVG(x) AS a, COUNT(*) AS c FROM small GROUP BY k ORDER BY k",
 }
 

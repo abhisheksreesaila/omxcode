@@ -4,6 +4,23 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-31: A package that runs on Intel too, and times wherever a number was expected (E1's review)
+- **Setup.** Two readings of the engine's move found faults in the package and around the new kind of column. Each was made to fail first. Linux x86-64, CPU only, headless; an Intel processor imitated by `qemu-x86_64-static -cpu Skylake-Client-v3`.
+- **Broke, and fixed: the package.**
+  - `mojo build` aims at the processor it runs on. The packages were made on a Ryzen: omxplorer held one AMD-only instruction (insertq) in the CSV reader's date parser and stopped with SIGILL at the first date on the imitated Intel; omxconsole's server stopped at its first request. The downloads that are out now do the same.
+  - Its GPU code was finished machine code for one generation of cards (sm_86).
+  - Every build script reads `scripts/target.sh` now: x86-64-v3 and sm_75. `scripts/package.sh` refuses SSE4A, AVX-512 of ours and one-card GPU code (`scripts/portable.py`, tested by `tests/test_portable.py`), then runs the package as an Intel processor (`scripts/intel_run.py`; NOT RUN without qemu) (D-12616).
+  - Lucide, Skia's mask gamma, GPUI's shadow, omxcore, Flare and json are named in the packages that hold them, with their texts (D-12617).
+- **Broke, and fixed: times** (`tests/test_moments.mojo`; the app: `tests/test_big_times_app.py`, `tests/test_row_video_app.py`).
+  - A big table's figures: a mean of 0.00 and a median in nanoseconds, or nothing and no word (D-12619).
+  - A formula counted nanoseconds. Refused now, with the query that gives seconds; a workbook that has one opens and says so (D-12618).
+  - A histogram over more than 292 years passed 64 bits and vanished.
+  - A log's row didn't move its video when its clock was a time (D-12620); a track beside a video started 56 years after it (D-12621).
+- **Broke, and fixed: the rest.** The Apple HTTP transport made a Pointer from 0 before it looked (1.3 stops there); the Mac runtime stand-in answered a fourth numbered global with another global's slot and leaked what a second thread made (`tests/test_mac_rt.py`). `scripts/check` ran whatever omxplorer was in `build/`. The SQL test's CASE question passed when it wasn't answered.
+- **Worked (measured).** The new engine built for this Ryzen and for x86-64-v3, in turn on four cores: ten questions about robot runs, 8 rounds, 0.994 of the time; a CSV of a million rows, 11 quiet rounds, 139.5 → 124.2 ms (dates) and 171.5 → 154.3 ms (times). The answers are the same. TPC-H, the old engine and the new one both for v3: 1013.5 → 1115.4 ms (10 % slower), but in 4 rounds only, at a load of 2 to 10 and at twice a calm machine's times, so it says little; the machine was never calm enough to ask again. **Open: TPC-H on an idle machine.**
+- **The packages.** omxplorer: 15,818,397 bytes, sha256 `89ed6330cb9733b736ad3bffa9ff089174ebae65adcc152dfcf0bb165a4474b7` (instead of `effe8057…`). omxconsole: 24,517,412 bytes, sha256 `3f0f18be6805c3938fe25115f4d9d7a2bdcd19fe0ab31f5d0e08c6f410321dc2`; `/v1/models` and `/admin/models` answer on the imitated Intel as on AMD. Nothing uploaded.
+- **Not done.** No graphics card: that the package's PTX runs there without the environment's libraries is the engine's own finding (its wheel carries the same seven libraries and ran on a T4 and a 3090), not seen with this package. No real Intel processor. The Mac and iPhone builds link; nothing was run there.
+
 ## 2026-12-30: The engine that adds up right and keeps the time: omxcore 548d1224 (1.0.2), Mojo 1.3, MAX 26.8 (E1, branch omx-e1-engine)
 - **Setup.** The shipped engine (10bf4b8) answered two kinds of question wrong without an error: a total of whole numbers and one of decimals in the same COALESCE or CASE, and `SELECT *` with a filter and a correlated EXISTS. f3908df (1.0.1) is right about both and needs Mojo 1.3 and MAX 26.8; it still read `2026-05-01 09:05:00` in a CSV as the date alone, as every engine before it had. 548d1224 (1.0.2) keeps the time; between the two only its CSV reader changed. Flare went to 0.14.1 and json to 0.5.0 with it. Linux x86-64, CPU only, headless; an environment of its own (9.0 GB).
 - **Worked (measured).**
@@ -26,7 +43,7 @@ A dated record of what was tried, what happened, and what it means. Newest first
 - **Not done.** No graphics card, no hidden desktop output, no Mac: goal 79's M2–M6 and its Mac halves, goal 75's M2–M5 and the seven Metal tests (their types are checked) wait for them. Nothing uploaded. Porting a model with omxconsole was proved with MAX 26.7 and is unverified on 26.8.
 - **Found, older than this.**
   - A stopped server closed its listening socket twice, and the second time it was the next server's (`mojoui.serve`, D-12613). The same on 1.2; the new timing made `tests/test_handler.mojo` fail every time. Fixed; `tests/test_served.mojo` shows it.
-  - After a question that ends in an error, Export writes the answer before it. Not fixed.
+  - After a question that ends in an error, Export writes the answer before it. Not fixed. (It hid something: a check of ours exported after a correlated subquery the engine refuses in words, `i.m = o.m + 1`, and compared the answer before it. Written `i.m - 1 = o.m` it runs and is right; it's in the test now.)
   - `tests/test_omx_card_pivot.py` is about an older screen: Insert > Table opens a tab now, and its pivot comes in the side panel. It stops at its first step on the old program too; it isn't in `scripts/check`. The pivot itself comes, made from that table (seen, its numbers not compared).
 
 ## 2026-12-29: The link's review (Z1, Neon round 1; branch omx-z1-links)
