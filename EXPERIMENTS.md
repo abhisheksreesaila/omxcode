@@ -4,6 +4,15 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-31: The engine in two packages, public names only: omxcore 91bb3ff1 (F-313, branch omx-clean-engine)
+- **Setup.** omxcore split robotics out of its core: `vendor/omxcore.mojoc` (the core) and `vendor/omxcore_robot.mojoc` (robotics on top). 91bb3ff1 is on omxcore's local main, not on GitHub yet. Mojo 1.3.0. Linux x86-64, CPU only, headless.
+- **Worked.**
+  - The app reaches into no private name of the engine: `read_parquet_text` replaces `_some_words` in `mojoui/lerobotfleet.mojo`, `parquet_column_ranges` replaces the footer walk in `mojoui/hfdataset.mojo`. The app is about 55 lines shorter.
+  - `scripts/robotdata_tests.sh hostile hub`, `test_robot_import`, `test_robotpool`, `test_robotsearch`, `test_sql_answers`, `test_csv_times`, `test_table_cpu` pass. The desktop app: `test_lerobot_app.py watch` (droid720, with videos) and `demo` (DROID 1.0.1, 95,658 episodes), `test_sql_answers_app.py`, `test_csv_times_app.py` pass.
+  - A Hub file refused for its row groups no longer leaves its first 4 bytes queued.
+- **Broke.** `test_robot_import` waits for ever when Flare doesn't find its shims: built with `mxbuild.sh` instead of `mojo_flare.sh`, or run inside another project's pixi environment. The client's timeout doesn't end it. Not from this change (df78af42 does it too), not fixed.
+- **Not done.** No Mac, no web host, none of the GPU half of `scripts/check` (another project had the GPU).
+
 ## 2026-12-30: The engine that adds up right: omxcore f3908df (1.0.1), Mojo 1.3, MAX 26.8 (E1, branch omx-e1-engine)
 - **Setup.** The shipped engine (10bf4b8) answered two kinds of question wrong without an error: a total of whole numbers and one of decimals in the same COALESCE or CASE, and `SELECT *` with a filter and a correlated EXISTS. f3908df is right and needs Mojo 1.3 and MAX 26.8. Flare went to 0.14.1 and json to 0.5.0 with it. Linux x86-64, CPU only, headless; an environment of its own (9.0 GB).
 - **Worked (measured).**

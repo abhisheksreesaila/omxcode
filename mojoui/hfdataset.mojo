@@ -16,9 +16,7 @@
 # says @main asks again: that's how to get a newer version. HF_TOKEN, when set, is sent to the Hub alone.
 
 from std.os.path import isfile
-from omxcore import JobCtl
-from omxcore.parquet import _read_footer, _subtree_end
-from omxcore.thrift import ThriftReader
+from omxcore import JobCtl, parquet_column_ranges
 from mojoui import libc
 from mojoui.clipcut import cache_home
 from mojoui.files import private_write
@@ -292,33 +290,13 @@ struct HubDataset(Movable):
         omxcore's read_parquet(path, columns) reads: the same parser says where they are."""
         var at = self._footer_at(file)
         var data = self.store.part(file, at[0], at[0] + at[1])
-        var r = ThriftReader(Int(data.unsafe_ptr()), len(data))
-        var footer = _read_footer(r)
-        _ = len(data)  # (keep-alive: read by address)
-        var wanted = List[Bool]()  # (one a leaf, as a row group lists its columns)
-        var i = 1
-        while i < len(footer.leaves):
-            var end = _subtree_end(file, footer.leaves, i, 0)
-            var yes = footer.leaves[i].name in columns
-            for k in range(i, end):
-                if footer.leaves[k].children == 0:
-                    wanted.append(yes)
-            i = end
-        self.store.want(file, 0, 4)  # (its first four bytes: a reader looks at them)
+        var ranges = parquet_column_ranges(data, at[0], columns, "Hugging Face: " + self.repo + "'s " + file)
         ctl.check()
-        if len(footer.groups) > MOST_GROUPS:
-            raise Error("Hugging Face: " + self.repo + "'s " + file + " is in " + String(len(footer.groups)) + " row groups: more than " + String(MOST_GROUPS) + " aren't read")
-        for ref group in footer.groups:
-            if len(group) != len(wanted):
-                raise Error("Hugging Face: " + self.repo + "'s " + file + " has a row group that isn't like its columns")
-            for c in range(len(group)):
-                if not wanted[c] or group[c].size <= 0:
-                    continue
-                ref m = group[c]
-                var lo = m.dict_off if 0 < m.dict_off < m.data_off else m.data_off
-                if lo < 4 or m.size > at[0] - lo:
-                    raise Error("Hugging Face: " + self.repo + "'s " + file + " has a column outside the file")
-                self.store.want(file, lo, lo + m.size)
+        if ranges.row_groups > MOST_GROUPS:
+            raise Error("Hugging Face: " + self.repo + "'s " + file + " is in " + String(ranges.row_groups) + " row groups: more than " + String(MOST_GROUPS) + " aren't read")
+        self.store.want(file, 0, 4)  # (its first four bytes: a reader looks at them)
+        for i in range(len(ranges.starts)):
+            self.store.want(file, ranges.starts[i], ranges.ends[i])
 
 
 def _source(repo: String, sha: String) -> Source:

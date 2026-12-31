@@ -1,10 +1,10 @@
-# Goal 71 M0: omxcore 5194d77's robot surface (`from omxcore.robot import open_dataset, MomentIndex, export`) in one program
+# Goal 71 M0: omxcore 5194d77's robot surface (`from omxcore_robot import open_dataset, MomentIndex, export`) in one program
 # with Flare and its json, as omxplorer links them. A mojoui.serve service answers GET /like/<episode> with a search by
 # example over the pool's index (the engine's moments index, on the GPU when there is one); the client parses the reply with
 # Flare's json and checks it against the same search made directly. Then a dataset opens where the HF cache keeps it.
 #   G71_INDEX: the pool's index.parquet (omxcore's build/robotics/index.parquet)
-from omxcore.robot import open_dataset, MomentIndex, SearchQuery, export
-from omxcore.robot.index import QUERY_LIKE
+from omxcore_robot import open_dataset, MomentIndex, SearchQuery, export
+from omxcore_robot.index import QUERY_LIKE
 from omxcore import SharedTable
 from mojoui.serve import Server, Service, Req, Reply
 from mojoui.http import Request, Response
