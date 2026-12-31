@@ -8,6 +8,8 @@ from mojoui.effects import start, Backend, InFlight
 from mojoui.clock import now_ns
 from mojoui import libc
 from std.os import listdir
+from flare.net import SocketAddr
+from flare.tcp import TcpStream
 
 
 def check(ok: Bool, what: String) raises:
@@ -77,6 +79,33 @@ def stop_then_drop(workers: Int) raises:
     check(gone_within(port, 2000), "nothing answers on the port after stop()")
 
 
+def listens(port: Int) -> Bool:
+    """A new connection is taken (answers() may use one it kept)."""
+    try:
+        var c = TcpStream.connect(SocketAddr.localhost(UInt16(port)))
+        c.close()
+        return True
+    except:
+        return False
+
+
+def closes_once(workers: Int) raises:
+    """A stopped server's socket is closed once: the next servers have its descriptor's number by the time it is let go."""
+    var old = Server.start(Api(), workers=workers)
+    check(answers(old.port), "the old server answers")
+    old.stop()
+    while not old.stopped():
+        _ = libc.poll(0, 0, 5)
+    var a = Server.start(Api(), workers=1)
+    var b = Server.start(Api(), workers=1)
+    check(listens(a.port) and listens(b.port), "the new servers listen")
+    _ = old^
+    _ = libc.poll(0, 0, 100)
+    check(listens(a.port) and listens(b.port), "letting a stopped server go closed a running one's socket")
+    a.stop()
+    b.stop()
+
+
 def main() raises:
     var base_threads = threads()
     for w in [1, 4]:
@@ -84,6 +113,9 @@ def main() raises:
         check(gone_within(port, 3000), "dropped without stop() (" + String(w) + " workers): the port still answers")
         stop_then_drop(w)
     print("DROP, STOP: ok (1 and 4 workers)")
+    closes_once(1)
+    closes_once(4)
+    print("CLOSED ONCE: ok")
     var rss0 = rss_kb()
     for i in range(30):
         if i % 2 == 0:

@@ -645,7 +645,8 @@ def _hex_len(n: Int) -> String:
     var out = String("")
     var v = n
     while v > 0:
-        out = String(digits[byte = v % 16 : v % 16 + 1]) + out
+        var longer = String(digits[byte = v % 16 : v % 16 + 1]) + out
+        out = longer^
         v //= 16
     return out if out != "" else String("0")
 
@@ -870,6 +871,7 @@ struct _Run[S: Service](Movable):
     var workers: Int
     var refs: Scalar[DType.int64]   # (atomic: 2 at the start, the Served and the thread)
     var ended: Scalar[DType.int64]  # (atomic: 1 once serve() returned)
+    var closed: Scalar[DType.int64]  # (atomic: 1 once the Served closed the listening socket)
 
     def __init__(out self, var srv: HttpServer, state: Int, workers: Int):
         self.srv = srv^
@@ -877,10 +879,13 @@ struct _Run[S: Service](Movable):
         self.workers = workers
         self.refs = 2
         self.ended = 0
+        self.closed = 0
 
 
 def _close_run[S: Service](addr: Int):
-    Pointer[_Run[S], MutUntrackedOrigin](unsafe_from_address=addr)[].srv.close()
+    var job = Pointer[_Run[S], MutUntrackedOrigin](unsafe_from_address=addr)
+    _ = _A.fetch_add(_P(unsafe_from_address=Int(Pointer(to=job[].closed))), 1)
+    job[].srv.close()
 
 
 def _ended_run[S: Service](addr: Int) -> Bool:
@@ -891,6 +896,9 @@ def _ended_run[S: Service](addr: Int) -> Bool:
 def _release_run[S: Service](addr: Int):
     var job = Pointer[_Run[S], MutUntrackedOrigin](unsafe_from_address=addr)
     if _A.fetch_add(_P(unsafe_from_address=Int(Pointer(to=job[].refs))), -1) == 1:
+        if _A.load(_P(unsafe_from_address=Int(Pointer(to=job[].closed)))) > 0:
+            job[].srv._listener._socket.fd = -1  # (closed by stop(), on another thread than the loop's; the loop, done, can put
+            # the old number back, and a second close() takes whatever socket has it by now: the next server's. D-12613)
         job.unsafe_deinit_pointee()
         job.unsafe_free()
 
@@ -1368,6 +1376,7 @@ struct _HRun[H: Handler](Movable):
     var workers: Int
     var refs: Scalar[DType.int64]
     var ended: Scalar[DType.int64]
+    var closed: Scalar[DType.int64]
 
     def __init__(out self, var srv: HttpServer, state: Int, workers: Int):
         self.srv = srv^
@@ -1375,10 +1384,13 @@ struct _HRun[H: Handler](Movable):
         self.workers = workers
         self.refs = 2
         self.ended = 0
+        self.closed = 0
 
 
 def _hclose_run[H: Handler](addr: Int):
-    Pointer[_HRun[H], MutUntrackedOrigin](unsafe_from_address=addr)[].srv.close()
+    var job = Pointer[_HRun[H], MutUntrackedOrigin](unsafe_from_address=addr)
+    _ = _A.fetch_add(_P(unsafe_from_address=Int(Pointer(to=job[].closed))), 1)
+    job[].srv.close()
 
 
 def _hended_run[H: Handler](addr: Int) -> Bool:
@@ -1389,6 +1401,8 @@ def _hended_run[H: Handler](addr: Int) -> Bool:
 def _hrelease_run[H: Handler](addr: Int):
     var job = Pointer[_HRun[H], MutUntrackedOrigin](unsafe_from_address=addr)
     if _A.fetch_add(_P(unsafe_from_address=Int(Pointer(to=job[].refs))), -1) == 1:
+        if _A.load(_P(unsafe_from_address=Int(Pointer(to=job[].closed)))) > 0:
+            job[].srv._listener._socket.fd = -1  # (as _release_run)
         job.unsafe_deinit_pointee()
         job.unsafe_free()
 
