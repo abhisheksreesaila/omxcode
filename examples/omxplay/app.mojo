@@ -93,6 +93,8 @@ comptime GOT_COOP = 26
 comptime GOT_CLOSE = 27
 comptime SSE_EVENT = 28
 comptime SSE_END = 29
+comptime CLEAR_RESULT = 30
+comptime REOPEN_RESULT_URL = 31
 
 comptime STATE_LISTEN = 0
 comptime STATE_WORK = 1
@@ -350,6 +352,14 @@ def _is_actionable_mic_utterance(text: String) -> Bool:
         or s.startswith("go to ")
         or s.startswith("visit ")
         or s.startswith("navigate ")
+        or s.startswith("pull up ")
+        or s.startswith("bring up ")
+        or s.startswith("fetch ")
+        or s.startswith("what time")
+        or s.startswith("what day")
+        or s.startswith("how is the weather")
+        or s.startswith("hows the weather")
+        or s.startswith("tell me the weather")
         or s == "stop"
         or s.startswith("stop ")
         or s == "cancel"
@@ -551,6 +561,10 @@ struct Main(App):
     var alert_kind: Int
     var alert_title: String
     var alert_detail: String
+    var result_title: String
+    var result_body: String
+    var result_url: String
+    var result_query: String
     var coop: Bool
     var busy: Bool
     var stopped_by_user: Bool
@@ -615,6 +629,10 @@ struct Main(App):
         self.alert_kind = ALERT_NONE
         self.alert_title = ""
         self.alert_detail = ""
+        self.result_title = ""
+        self.result_body = ""
+        self.result_url = ""
+        self.result_query = ""
         self.coop = False
         self.busy = False
         self.stopped_by_user = False
@@ -649,7 +667,8 @@ struct Main(App):
             return (560, 316 + alert_h)
         if self.form_pop_open:
             return (560, 344 + alert_h)
-        return (560, 156 + alert_h)
+        var res_h = 188 if self.result_body != "" else 0
+        return (560, 156 + alert_h + res_h)
 
     def appearance(mut self, dark: Bool):
         if not self.theme_pinned:
@@ -724,9 +743,16 @@ struct Main(App):
         self.alert_title = ""
         self.alert_detail = ""
 
+    def _clear_result(mut self):
+        self.result_title = ""
+        self.result_body = ""
+        self.result_url = ""
+        self.result_query = ""
+
     def _stop_everything(mut self, reason: String):
         self.loop.stop_speaking()
         self.loop.end_reply()
+        self._clear_result()
         var had_session = self.pill_state != STATE_LISTEN or self.busy or self.approval_hash != ""
         self.busy = False
         self.submitting = False
@@ -783,6 +809,7 @@ struct Main(App):
                 if j.get(first, "question") >= 0:
                     self.missing_question = j.text(j.get(first, "question"))
             self.form_pop_open = False
+            self._clear_result()
             self.pill_state = STATE_AIRLOCK
             self.work_progress = 100
             if self.missing_question != "":
@@ -967,6 +994,11 @@ struct Main(App):
             self.form_pop_open = False
         elif event.message == CLEAR_ALERT:
             self._clear_alert()
+        elif event.message == CLEAR_RESULT:
+            self._clear_result()
+        elif event.message == REOPEN_RESULT_URL:
+            if self.result_url != "":
+                self._handle_utterance("open " + self.result_url)
         elif event.message == TOGGLE_WAKE_ONLY:
             self.wake_only = not self.wake_only
             self.caption = 'Wake Only — say "Hey omx"…' if self.wake_only else "Live Talk — speak naturally…"
@@ -999,6 +1031,7 @@ struct Main(App):
             self._handle_utterance(t)
         elif event.message == START_FORM and self.form_url != "" and not self.busy:
             self.form_pop_open = False
+            self._clear_result()
             self.stopped_by_user = False
             self.submitted_ok = False
             self.submit_unconfirmed = False
@@ -1040,6 +1073,7 @@ struct Main(App):
             self._send_post(GOT_APPROVE, "/api/approve", body, 30_000)
         elif event.message == CLOSE_WIPE:
             self.loop.stop_speaking()
+            self._clear_result()
             self.busy = False
             self.submitting = False
             self.submitted_ok = False
@@ -1126,6 +1160,56 @@ struct Main(App):
                     self.loop.end_reply()
                 elif spoken != "":
                     self._clear_alert()
+                    var is_non_review_public = (
+                        self.pill_state == STATE_LISTEN
+                        and (
+                            intent == "open_url"
+                            or intent == "web_search"
+                            or intent == "open_app"
+                            or intent == "focus_app"
+                            or intent == "answer"
+                            or intent == "public_lookup"
+                            or intent == "local_time"
+                            or intent == "assistant_ping"
+                            or intent == "chat"
+                        )
+                    )
+                    if is_non_review_public:
+                        var link_url = String("")
+                        if j.get(0, "source_url") >= 0:
+                            link_url = j.text(j.get(0, "source_url"))
+                        elif j.get(0, "target") >= 0:
+                            var cand_u = j.text(j.get(0, "target"))
+                            if cand_u.startswith("https://") or cand_u.startswith("http://"):
+                                link_url = cand_u
+                        if link_url == "" and j.get(0, "answer") >= 0:
+                            var ans_node = j.get(0, "answer")
+                            var items_node = j.get(ans_node, "items")
+                            if items_node >= 0 and j.size(items_node) > 0:
+                                var item0 = j.at(items_node, 0)
+                                if j.get(item0, "url") >= 0:
+                                    var item_u = j.text(j.get(item0, "url"))
+                                    if item_u.startswith("https://"):
+                                        link_url = item_u
+                        var card_head = String("REPLY")
+                        if intent == "open_url":
+                            card_head = "OPENED IN BROWSER"
+                        elif intent == "web_search":
+                            card_head = "OPENED WEB SEARCH"
+                        elif intent == "open_app" or intent == "focus_app":
+                            card_head = "DESKTOP APP"
+                        elif intent == "answer" or intent == "public_lookup":
+                            card_head = "LIVE LOOKUP"
+                        elif intent == "local_time":
+                            card_head = "LOCAL CLOCK"
+                        self.result_title = card_head
+                        self.result_body = spoken
+                        self.result_url = link_url
+                        self.result_query = self.heard
+                        print(
+                            '[omxplay] "' + self.heard + '" -> ' + spoken + (" (" + link_url + ")" if link_url != "" else ""),
+                            flush=True,
+                        )
                     self.mode_label = "DONE · " + intent.upper()
                     self.caption = spoken
                     self.presence.drive(0.9)
@@ -1280,6 +1364,7 @@ struct Main(App):
                         self.mode_label = "LISTENING · LOCAL VOICE"
                         self.caption = "Stopped — ready when you are."
                 elif event.name == "wiped":
+                    self._clear_result()
                     self.submitted_ok = False
                     self.submit_unconfirmed = False
                     self.submitting = False
@@ -1395,7 +1480,32 @@ struct Main(App):
             ).align(START).fill().tag("stage-card")
             body_items.append(alert_card^)
 
-        # 3. Unfolded Form Setup Drawer (only mounted when form trigger is tapped)
+        # 3. Visible Live Action / Lookup Result Card in Resting Island
+        if self.pill_state == STATE_LISTEN and not self.form_pop_open and self.result_body != "":
+            var res_icon = String("message-square")
+            if self.result_title == "OPENED IN BROWSER" or self.result_title == "OPENED WEB SEARCH":
+                res_icon = "external-link"
+            elif self.result_title == "DESKTOP APP":
+                res_icon = "zap"
+            elif self.result_title == "LIVE LOOKUP":
+                res_icon = "globe"
+            var head_row = List[View]()
+            head_row.append(_section_head(res_icon, self.result_title).grow())
+            if self.result_url != "":
+                head_row.append(Button("Open Page", on_tap=REOPEN_RESULT_URL))
+            head_row.append(Button("Dismiss", CLEAR_RESULT, ICON_ONLY, "x"))
+            var res_body = List[View]()
+            if self.result_query != "":
+                res_body.append(Text('You: “' + self.result_query + '”', style=CAPTION))
+            res_body.append(Text(self.result_body))
+            if self.result_url != "":
+                res_body.append(Text(self.result_url, style=CAPTION))
+            var res_items = List[View]()
+            res_items.append(HStack(head_row^, spacing=SPACE_S).align(CENTER).fill())
+            res_items.append(Scroll(VStack(res_body^, spacing=4).fill(), height=108).fill())
+            body_items.append(VStack(res_items^, spacing=6).align(START).fill().tag("stage-card"))
+
+        # 3b. Unfolded Form Setup Drawer (only mounted when form trigger is tapped)
         if self.form_pop_open and self.pill_state == STATE_LISTEN:
             var drawer = VStack(
                 HStack(
