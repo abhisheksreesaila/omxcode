@@ -19,7 +19,7 @@ NAME="$(tr '[:lower:]' '[:upper:]' <<< "${EX:0:1}")${EX:1}Mojo"   # hello → He
 BUNDLE_ID="${BUNDLE_PREFIX:-com.mojoui}.$EX"
 MOJO=(pixi run mojo build -I "examples/$EX" -I . -I vendor)
 source scripts/target.sh  # TARGET: the processor and card a program built for this machine is for (never a cross build's, --target-triple)
-# An example that uses the omxcore engine package (vendor/omxcore.mojoc, vendor/OMXCORE_COMMIT; its needs file says omxcore) links its Parquet codecs.
+# An example that uses the omxcore engine (vendor/omxcore.mojoc, vendor/omxcore_robot.mojoc, vendor/OMXCORE_COMMIT; its needs file says omxcore) links its Parquet codecs.
 LINK=()
 if grep -qx omxcore "examples/$EX/needs" 2>/dev/null && [ "$(uname)" != Darwin ]; then source scripts/mxlink.sh; fi  # (Linux's codecs)
 

@@ -3,10 +3,15 @@ before it (STABLE.md), and the package doesn't build byte for byte the same twic
 byte in size and ~400K bytes inside), so "vendor is the archive's build" means:
   - vendor/OMXCORE_COMMIT names the pinned commit or a later stable one;
   - build/omxcore-src holds exactly that commit's `git archive` (diffed file by file) and a package built from it;
-  - vendor/omxcore.mojoc (and, since d59d3d51, vendor/omxcore_robot.mojoc) is that build's size within 0.1 % (builds of one commit differ by bytes; the stable
-    commits' packages by megabytes: 2.2 MB at 1889b7f, 4.0 MB at 321870f)."""
+  - vendor/omxcore.mojoc is that build's size within 0.1 % (builds of one commit differ by bytes; the stable
+    commits' packages by megabytes: 2.2 MB at 1889b7f, 4.0 MB at 321870f).
+Since d59d3d51 (Mojo 1.3.0) one commit builds the same bytes in any folder: vendor/omxcore.mojoc and
+vendor/omxcore_robot.mojoc must be that build, byte for byte.
+    pixi run python scripts/engine_lineage.py [commit]      the vendored engine (at least `commit`): says so, or what's wrong"""
+import filecmp
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -65,7 +70,16 @@ def vendored_at_least(pin):
     for n in names:
         if not (ROOT / "vendor" / n).exists():
             return f"vendor/{n} is missing"
+        if split and not filecmp.cmp(ROOT / "vendor" / n, out / n, shallow=False):
+            return f"vendor/{n} isn't the package {want}'s archive builds: their bytes differ"
         vs, bs = (ROOT / "vendor" / n).stat().st_size, (out / n).stat().st_size
         if abs(vs - bs) > bs * 0.001:
             return f"vendor/{n} ({vs:,} bytes) isn't a build of {want} (its archive builds {bs:,})"
     return None
+
+
+if __name__ == "__main__":
+    wrong = vendored_at_least(sys.argv[1] if len(sys.argv) > 1 else LINEAGE[-1])
+    if wrong:
+        raise SystemExit("engine lineage: " + wrong)
+    print("engine lineage: vendor holds " + (ROOT / "vendor/OMXCORE_COMMIT").read_text().split()[0] + "'s build")

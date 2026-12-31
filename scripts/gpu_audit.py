@@ -119,9 +119,9 @@ def apple_blockers(files):
 
 
 def mxframe_files(path):
-    commit = (ROOT / "vendor" / "OMXCORE_COMMIT").read_text().split(" main ")[1].split()[0]
+    commit = (ROOT / "vendor" / "OMXCORE_COMMIT").read_text().split()[0]
     out = Path(tempfile.mkdtemp(prefix="mxframe-src-"))
-    a = subprocess.run(f"git -C {path} archive {commit} mojo kernels_aot | tar -x -C {out}", shell=True, capture_output=True, text=True)
+    a = subprocess.run(f"git -C {path} archive {commit} mojo | tar -x -C {out}", shell=True, capture_output=True, text=True)
     if a.returncode != 0:
         return None, f"can't read MX frame {commit} from {path}: {a.stderr.strip()[:200]}"
     return list(out.rglob("*.mojo")), commit
