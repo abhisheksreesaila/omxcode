@@ -88,7 +88,22 @@ class Voice:
     def _load(self, device):
         try:
             global torch
+            import importlib.machinery
             import os
+            try:
+                with open("/proc/self/maps", "r", encoding="utf-8", errors="ignore") as _mf:
+                    if "libLLVMSupport.so" in _mf.read():
+                        _orig_pf = importlib.machinery.PathFinder.find_spec
+
+                        @classmethod
+                        def _no_triton_spec(cls, fullname, path=None, target=None):
+                            if fullname == "triton" or fullname.startswith("triton."):
+                                return None
+                            return _orig_pf(fullname, path, target)
+
+                        importlib.machinery.PathFinder.find_spec = _no_triton_spec
+            except OSError:
+                pass
             import torch
             _espeak_data_path()
             from kokoro import KPipeline

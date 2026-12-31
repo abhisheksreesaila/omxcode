@@ -590,6 +590,7 @@ struct Main(App):
                 pass
         var voice_off = environment("OMXPLAY_NO_VOICE") == "1"
         self.loop = VoiceLoop()
+        self.loop.barge = environment("OMXPLAY_BARGE_IN", "1") != "0"
         self.voice_disabled = voice_off
         if voice_off:
             self.loop.hold = True
@@ -842,6 +843,8 @@ struct Main(App):
                 return "Loading local voice on GPU…"
             if st == LOOP_HEARING:
                 return "Listening…"
+            if st == LOOP_SPEAKING and not self.loop.barge:
+                return self.caption if self.caption != "" else "Speaking · press Esc to stop"
             if st == LOOP_THINKING and self.heard != "":
                 return "“" + self.heard + "”"
         return self.caption
@@ -879,9 +882,7 @@ struct Main(App):
                     self.mode_label = "TEXT MODE (voice unavailable)"
                     self.caption = e.text
                 elif e.kind == STARTED:
-                    if self.pill_state == STATE_WORK:
-                        self._stop_everything("Stopped on voice barge-in. Tell me what to do next.")
-                    elif not self.loop.speaker.playing():
+                    if not self.loop.speaker.playing():
                         self.presence.mode(ORB_LISTEN)
                         self.presence.drive(1.0)
                 elif e.kind == BARGED:
