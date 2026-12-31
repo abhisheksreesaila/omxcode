@@ -17,8 +17,13 @@ A dated record of what was tried, what happened, and what it means. Newest first
   - In `__init__`, two loops one inside the other that use `self` make the compiler take every field for filled, and it then destroys what isn't there: a crash in `mojoui.gpu`'s Table without a graphics card, and two lists of the desktop's glyph atlas. A fault of Mojo 1.3.0 (1.2 is right): `tests/fixtures/mojo13_init_loops.mojo` is the smallest case, `scripts/init_loops.py` finds the shape and runs first in `scripts/check`.
   - Flare 0.14 keeps a message's first five headers apart: our code read its private lists and lost Location and X-Forwarded-For.
 - **The Mac.** `scripts/build.sh omxplorer mac` had stopped linking here before this move; it links again (three stand-ins, eight names). Nothing was run on a Mac.
-- **Not done.** No graphics card, no hidden desktop output, no Mac: goal 79's M2–M6 and its Mac halves, goal 75's M2–M5 and the seven Metal tests (their types are checked) wait for them. Nothing uploaded.
-- **Found, older than this.** After a question that ends in an error, Export writes the answer before it. `mojoui.process.file_tail` reads nothing from /proc (its files say they have no size), so omxconsole never recognises its own proxy (`tests/test_port_boundary.mojo`).
+- **The phones: built on 1.3, not run on it.** hello and trips cross-build for the iPhone, its Simulator and Android (both processors); Android's libraries need nothing its version 10 doesn't have. trips' iPhone link lacked three of libSystem's names (pipe, fcntl, usleep), before this move too. No phone, no Simulator, no emulator was started.
+- **Main merged in** (goal 108's console, omxplay): both on 1.3, the h2c and pipelining patch in its Flare 0.14 form.
+- **The licence moved too.** MAX 26.8 comes under the MAX License of October 21, 2026; the first package of this move still carried August's text. Both texts are 26.8.0's own now, and `scripts/package.sh` refuses any that isn't the installed MAX's (D-12611).
+- **Not done.** No graphics card, no hidden desktop output, no Mac: goal 79's M2–M6 and its Mac halves, goal 75's M2–M5 and the seven Metal tests (their types are checked) wait for them. Nothing uploaded. Porting a model with omxconsole was proved with MAX 26.7 and is unverified on 26.8.
+- **Found, older than this.**
+  - A stopped server closed its listening socket twice, and the second time it was the next server's (`mojoui.serve`, D-12613). The same on 1.2; the new timing made `tests/test_handler.mojo` fail every time. Fixed; `tests/test_served.mojo` shows it.
+  - After a question that ends in an error, Export writes the answer before it. Not fixed.
 
 ## 2026-12-29: The link's review (Z1, Neon round 1; branch omx-z1-links)
 - **Setup.** Five findings on bf9207c5, each with a check seen failing on that commit's code first (`tests/test_openlink_app.py names` and `again`, `test_applink`, `test_fleetopen`, `test_file_argument`, `test_open_page.py`). Linux x86-64, CPU only, headless.

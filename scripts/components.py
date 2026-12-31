@@ -942,7 +942,7 @@ def render():
            "",
            "✅ implemented and run by a check on that platform · 🔨 implemented, builds, never run there · ❌ not implemented",
            "",
-           "iPhone builds are signed but haven't run on hardware yet; the Mac runs single apps over scripts/mac-ssh (✅ there only where such a check runs it); Android runs on the emulator.",
+           "iPhone builds are signed but haven't run on hardware yet; the Mac runs single apps over scripts/mac-ssh (✅ there only where such a check runs it); Android runs on the emulator. What ✅ says of the Mac, the iPhone and Android was seen on Mojo 1.2: on Mojo 1.3 (since 2026-12-30) they are built, not yet run.",
            "",
            "## Components",
            "",
