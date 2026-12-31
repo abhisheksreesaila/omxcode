@@ -12,8 +12,8 @@ What building didn't catch and running did:
 2. **Flare 0.14 lost the first five headers.** Its HeaderMap keeps them in fields of their own; mojoui read the private list
    `_keys`, which holds only the rest. In `mojoui/serve.mojo` no API key, cookie or X-Forwarded-For reached an app; in
    `mojoui/http_flare.mojo` no Location or Content-Length came back, so a Hugging Face download that is sent on to another
-   server fails (`test_serve` shows it: 302 on the old code). Fixed here with `len()`, `name_at()` and `value_at()`. **`omx-e1-engine` still has both faults** (as of
-   cd1ff14c): every app on `mojoui.serve` needs the fix, or a call from the network can look local.
+   server fails (`test_serve` shows it: 302 on the old code). Fixed here with `len()`, `name_at()` and `value_at()`. (`omx-e1-engine` had both faults as of
+   cd1ff14c and fixed them in 6b5489f3: on `mojoui.serve` a call from the network could look local.)
 3. Source changes: `String.find()` returns an Optional, `CStringSpan.unsafe_ptr()` is `.ptr()`, and an argument may not
    alias the value being assigned.
 4. The h2c fix needs a patch of its own there (`vendor/patches/flare-0.14-h2c-and-pipeline.patch`). Neon

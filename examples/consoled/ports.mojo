@@ -1147,10 +1147,10 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
         _ = output(["git", "-C", ctx.skills_root, "checkout", "-q", "--detach", tip], 60_000)
     var head = String(output(["git", "-C", ctx.skills_root, "rev-parse", "HEAD"], 30_000).strip())
     if tip == "" or head != tip or (rev.byte_length() == 40 and head != rev):
-        return Fail("could not check Modular's skills out at " + want + (", the commit that matches the serving MAX" if rev != "" else "")
+        return Fail("could not check Modular's skills out at " + want + (", the commit our ports were proved with" if rev != "" else "")
                     + " (HEAD is " + head + "): " + String(fetched[byte = : min(300, fetched.byte_length())]), False, "", 0)
     if rev != "":
-        w.say("-- Modular's skills at " + head[byte = : 7] + ", the commit that matches the serving MAX")
+        w.say("-- Modular's skills at " + head[byte = : 7] + ", the commit our ports were proved with (on MAX 26.7; not tried with a later one yet)")
     if not isdir(ctx.skills_root + "/" + ENTRY_SKILL):
         return Fail("Modular's skills in " + ctx.skills_root + " have no " + ENTRY_SKILL + " skill", False, "", 0)
     ctx.serving_max = max_version(job.max_cmd)

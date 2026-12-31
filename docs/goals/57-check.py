@@ -280,7 +280,7 @@ def m0():
     if env.is_symlink() or not env.is_dir():
         return False, ".pixi isn't this worktree's own directory"
     v = run(["pixi", "run", "mojo", "--version"]).stdout
-    if " 1.2" not in v:
+    if " 1.3" not in v:
         return False, "mojo is " + v.strip()
     for src, labels in [("tests/test_serve.mojo", []), ("tests/test_https.mojo", []), ("tests/test_hash.mojo", [])]:
         ok, why = mojo_test(src, labels)

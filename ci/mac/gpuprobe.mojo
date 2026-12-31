@@ -6,7 +6,7 @@ from max.gpu import global_idx
 from max.gpu.host import DeviceContext
 
 
-def add_index(data: UnsafePointer[Float32, MutAnyOrigin], n: Int32):
+def add_index(data: Pointer[Float32, MutAnyOrigin], n: Int32):
     var i = Int(global_idx.x)
     if i < Int(n):
         data.unsafe_offset(i)[] = data.unsafe_offset(i)[] + Float32(i)

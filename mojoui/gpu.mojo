@@ -28,7 +28,6 @@ comptime Params = SIMD[DType.float32, 4]  # four numbers your pixel function can
 comptime PixelFn = def(Int, Int, Int, Int, Params) thin -> UInt32
 
 
-# (GPU kernels still take UnsafePointer in MAX 26.6; the deprecation warning is expected.)
 # (Params goes in as four scalars and is rebuilt here: Metal fails to compile a kernel that reads a SIMD argument, modular/modular#7490,
 # "Failed to create compute pipeline state", seen on GitHub's Mac with ci/mac/pixelprobe.mojo, D-5311.)
 def _pixels_kernel[f: PixelFn](dst: Pointer[UInt32, MutAnyOrigin], w32: Int32, h32: Int32, p0: Float32, p1: Float32, p2: Float32, p3: Float32):
@@ -55,7 +54,7 @@ def _pixels_bgra_kernel[f: PixelFn](dst: Pointer[UInt32, MutAnyOrigin], w32: Int
 
 # A pixel function that also reads the app's own data on the GPU (Gpu.set_data: textures, data cubes, lookup tables,
 # packed however the app likes), with eight knobs:
-#   def shade(x: Int, y: Int, width: Int, height: Int, k: Knobs, data: UnsafePointer[UInt32, MutAnyOrigin]) -> UInt32
+#   def shade(x: Int, y: Int, width: Int, height: Int, k: Knobs, data: Pointer[UInt32, MutAnyOrigin]) -> UInt32
 comptime DataPixelFn = def(Int, Int, Int, Int, SIMD[DType.float32, 8], Pointer[UInt32, MutAnyOrigin]) thin -> UInt32
 
 

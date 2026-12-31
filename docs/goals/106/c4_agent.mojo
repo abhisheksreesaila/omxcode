@@ -181,7 +181,7 @@ def main() raises:
         var ms = Float64(now_ns() - t0) / 1e6
         var error = String("")
         for ref e in events:
-            if e.find('"RUN_ERROR"') >= 0:
+            if e.find('"RUN_ERROR"').or_else(-1) >= 0:
                 error = e
         # the reply: every message of the turn (the model's words and tool calls, each call's result), from the history
         var reply = String("[")

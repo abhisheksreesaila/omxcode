@@ -13,6 +13,8 @@ comptime SKILLS_REPO = "https://github.com/modular/skills"
 # The skills commit the owner's 14 real runs used (2026-10-12). Modular's HEAD follows MAX nightly: on 2026-10-29 its
 # gate scripts moved to `max.functional`, which the pinned serving MAX (26.7) doesn't have, so a pull from HEAD
 # failed every port at the build gate (D-6416). Move this together with the serving MAX, never alone.
+# UNVERIFIED since MAX 26.8 (2026-12-30): these skills and the serve flags below were proved with 26.7, and no port has been
+# run with 26.8. Prove a port again before trusting one, and move the commit if its gates ask for it.
 comptime SKILLS_REV = "c77190849f2029459082b3e1092134558ff787ab"
 comptime ENTRY_SKILL = "import-model"
 comptime FALLBACK_DONOR = "LlamaForCausalLM"

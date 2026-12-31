@@ -474,8 +474,8 @@ def m0():
     env = ROOT / ".pixi"
     if env.is_symlink() or not env.is_dir():
         return False, ".pixi isn't this worktree's own directory"
-    if " 1.2" not in run(["pixi", "run", "mojo", "--version"]).stdout:
-        return False, "mojo isn't 1.2"
+    if " 1.3" not in run(["pixi", "run", "mojo", "--version"]).stdout:
+        return False, "mojo isn't 1.3"
     r = run(["pixi", "run", "python", "docs/goals/57-check.py", "M1", "M2", "M3", "M4"], 5400)
     (OUT / "m0-57.txt").write_text(r.stdout + r.stderr)
     res = {k: re.search(rf"^{k}: (\w+)  (.*)$", r.stdout, re.M) for k in ("M1", "M2", "M3", "M4")}

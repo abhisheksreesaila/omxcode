@@ -14,38 +14,38 @@ from std.sys import argv
 from mojoui.gpu import Gpu, Params
 
 
-def k_1d(dst: UnsafePointer[UInt32, MutAnyOrigin], n: Int32):
+def k_1d(dst: Pointer[UInt32, MutAnyOrigin], n: Int32):
     var i = Int(global_idx.x)
     if i < Int(n):
         dst.unsafe_offset(i)[] = UInt32(i)
 
 
-def k_2d(dst: UnsafePointer[UInt32, MutAnyOrigin], w: Int32, h: Int32):
+def k_2d(dst: Pointer[UInt32, MutAnyOrigin], w: Int32, h: Int32):
     var x = Int(global_idx.x)
     var y = Int(global_idx.y)
     if x < Int(w) and y < Int(h):
         dst.unsafe_offset(y * Int(w) + x)[] = UInt32(x + y)
 
 
-def k_simd(dst: UnsafePointer[UInt32, MutAnyOrigin], n: Int32, p: Params):
+def k_simd(dst: Pointer[UInt32, MutAnyOrigin], n: Int32, p: Params):
     var i = Int(global_idx.x)
     if i < Int(n):
         dst.unsafe_offset(i)[] = UInt32(Int(p[0]) + i)
 
 
-def k_simd_int32(dst: UnsafePointer[UInt32, MutAnyOrigin], n: Int32, p: Params):
+def k_simd_int32(dst: Pointer[UInt32, MutAnyOrigin], n: Int32, p: Params):
     var i = Int(global_idx.x)
     if i < Int(n):
         dst.unsafe_offset(i)[] = UInt32(Int32(p[0])) + UInt32(i)
 
 
-def k_simd_uint(dst: UnsafePointer[UInt32, MutAnyOrigin], n: Int32, p: Params):
+def k_simd_uint(dst: Pointer[UInt32, MutAnyOrigin], n: Int32, p: Params):
     var i = Int(global_idx.x)
     if i < Int(n):
         dst.unsafe_offset(i)[] = UInt32(p[0]) + UInt32(i)
 
 
-def k_float_int(dst: UnsafePointer[UInt32, MutAnyOrigin], n: Int32):
+def k_float_int(dst: Pointer[UInt32, MutAnyOrigin], n: Int32):
     var i = Int(global_idx.x)
     if i < Int(n):
         dst.unsafe_offset(i)[] = UInt32(Int(Float32(i) * 0.5))
@@ -139,7 +139,7 @@ def try_render[f: def(Int, Int, Int, Int, Params) thin -> UInt32](name: String):
         print("FAIL", name, ":", String(e).split("\n")[0])
 
 
-def launch1[k: def(UnsafePointer[UInt32, MutAnyOrigin], Int32) thin -> None](name: String) raises:
+def launch1[k: def(Pointer[UInt32, MutAnyOrigin], Int32) thin -> None](name: String) raises:
     var ctx = DeviceContext()
     var buf = ctx.enqueue_create_buffer[DType.uint32](3072)
     try:
@@ -150,7 +150,7 @@ def launch1[k: def(UnsafePointer[UInt32, MutAnyOrigin], Int32) thin -> None](nam
         print("FAIL", name, ":", String(e).split("\n")[0])
 
 
-def launch_p[k: def(UnsafePointer[UInt32, MutAnyOrigin], Int32, Params) thin -> None](name: String) raises:
+def launch_p[k: def(Pointer[UInt32, MutAnyOrigin], Int32, Params) thin -> None](name: String) raises:
     var ctx = DeviceContext()
     var buf = ctx.enqueue_create_buffer[DType.uint32](3072)
     try:
