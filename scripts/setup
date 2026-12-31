@@ -55,7 +55,7 @@ APP=build/omxplorer/linux/omxplorer
 if [ "$(uname)" = Darwin ]; then APP=$(ls -d build/omxplorer/mac/*.app 2>/dev/null | head -1); fi
 # (what the build reads: the sources, the pinned Mojo (pixi.lock), the build scripts; not __pycache__, which the data
 # step's Python leaves in mojoui/ after the build)
-newer=$( [ -n "$APP" ] && [ -e "$APP" ] && find examples/omxplorer mojoui themes hosts vendor bridge pixi.toml pixi.lock \
+newer=$( [ -n "$APP" ] && [ -e "$APP" ] && find examples/omxplorer mojoui themes hosts vendor linux bridge fonts pixi.toml pixi.lock \
   scripts/build.sh scripts/web_assets.py scripts/mxlink.sh scripts/target.sh -newer "$APP" -type f -not -path '*/__pycache__/*' -print -quit 2>/dev/null)
 if [ -n "$APP" ] && [ -e "$APP" ] && [ -z "$newer" ]; then
   skip build "omxplorer" "up to date ($APP)"

@@ -4,6 +4,17 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-31: The two joined: the package for every processor, on omxcore d59d3d51 (1.0.3) (merge 98e4e22e)
+- **Setup.** The two entries below in one program. Linux x86-64, CPU only, headless.
+- **The engine is what it says.** Built again here from the commit's archive: both packages come out byte for byte as they are in `vendor/`. `scripts/engine_lineage.py` compares the bytes since this commit (Mojo 1.3 builds the same twice; older ones didn't) and says so when it's run; before, running it did nothing.
+- **Broke, and fixed: Export after a question that failed** wrote the answer before it, with no word on the card. The card now says "The answer to the question before" and has no Export until a question works; a saved workbook keeps that. A failed export or import no longer shows as the query's error (D-12623; `tests/test_old_answer.mojo`, `tests/test_sql_answers_app.py`).
+- **EXTRACT(EPOCH FROM ...) before 1970.** A time's own seconds and those between two times are right in 1959, 1960, across 1970 and after (`tests/test_moments.mojo`); the words a refused formula gives hold.
+- **Broke, and fixed: a reopened workbook lost work.** One refused formula took every formula after it along; a chart with a condition on one of those stayed without the condition and counted every row; Save then wrote the file without any of it. Now only that formula and what reads it wait: they aren't shown, the message says so, and Save writes them back (D-12624; `tests/test_moments.mojo`: opened, changed, saved and opened again, twice).
+- **Broke, and fixed: a time in the wrong clock.** An export pack took the log's own time of the last event as the video's (493785:05:12 into a 20 s video): it uses the time link's column and offset now, and an event before zero counts. A track beside a video runs on its time link's clock too.
+- **Broke, and fixed: small ones.** A number column whose sum passes 64 bits said every row was empty, and had no histogram; a failed total named the column selected since; `max(a, b)` was refused when a time column is called max.
+- **Broke, and fixed: the package.** OpenSSL, Brotli, libdeflate, zlib and GCC's libraries travelled in omxconsole's without a name or a licence, CodeMirror and ECharts in widgets' (`scripts/notices.py`, `tests/test_notices.py`; D-12625). widgets couldn't be packaged where qemu is. The Intel run's window could talk to an omxconsole this person runs; it has its own now. AVX-512 on the smaller registers passed the gate. `scripts/check` kept an app older than the pinned Mojo.
+@@RESULTS@@
+
 ## 2026-12-31: The engine in two packages, public names only: omxcore d59d3d51 (1.0.3; F-313, branch omx-clean-engine)
 - **Setup.** omxcore split robotics out of its core: `vendor/omxcore.mojoc` (the core) and `vendor/omxcore_robot.mojoc` (robotics on top). First on 91bb3ff1, then all of it again on d59d3d51, which is 1.0.3. Mojo 1.3.0. Linux x86-64, CPU only, headless.
 - **Worked.**
@@ -53,7 +64,7 @@ A dated record of what was tried, what happened, and what it means. Newest first
 - **Not done.** No graphics card, no hidden desktop output, no Mac: goal 79's M2–M6 and its Mac halves, goal 75's M2–M5 and the seven Metal tests (their types are checked) wait for them. Nothing uploaded. Porting a model with omxconsole was proved with MAX 26.7 and is unverified on 26.8.
 - **Found, older than this.**
   - A stopped server closed its listening socket twice, and the second time it was the next server's (`mojoui.serve`, D-12613). The same on 1.2; the new timing made `tests/test_handler.mojo` fail every time. Fixed; `tests/test_served.mojo` shows it.
-  - After a question that ends in an error, Export writes the answer before it. Not fixed. (It hid something: a check of ours exported after a correlated subquery the engine refuses in words, `i.m = o.m + 1`, and compared the answer before it. Written `i.m - 1 = o.m` it runs and is right; it's in the test now.)
+  - After a question that ends in an error, Export writes the answer before it. (Fixed on 2026-12-31, D-12623. It hid something: a check of ours exported after a correlated subquery the engine refuses in words, `i.m = o.m + 1`, and compared the answer before it. Written `i.m - 1 = o.m` it runs and is right; it's in the test now.)
   - `tests/test_omx_card_pivot.py` is about an older screen: Insert > Table opens a tab now, and its pivot comes in the side panel. It stops at its first step on the old program too; it isn't in `scripts/check`. The pivot itself comes, made from that table (seen, its numbers not compared).
 
 ## 2026-12-29: The link's review (Z1, Neon round 1; branch omx-z1-links)

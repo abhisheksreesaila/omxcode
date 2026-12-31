@@ -1,7 +1,7 @@
 """Refuses a Linux package that only runs on machines like the one it was built on (scripts/package.sh; D-12616).
   python3 scripts/portable.py FOLDER     exit 1 and the reasons when a program in it holds
     - SSE4A (insertq, extrq, movntss, movntsd): AMD's own, Intel's processors stop there. Looked for in the libraries too.
-    - zmm registers (AVX-512) in our own programs: few desktop processors have them. The libraries of Modular, OpenSSL and
+    - AVX-512 in our own programs, on zmm registers or on the smaller ones: few desktop processors have it. The libraries of Modular, OpenSSL and
       libdeflate have such code and choose at run time.
     - GPU code finished for one card (a cubin, ELF machine 190): it must be PTX, which the driver compiles for the card it finds."""
 import re
@@ -10,6 +10,11 @@ import sys
 from pathlib import Path
 
 SSE4A = r"[[:space:]](insertq|extrq|movntss|movntsd)[[:space:]]"  # (whole words: vpextrq is AVX and fine)
+
+
+AVX512 = (r"%zmm|%[xy]mm(1[6-9]|2[0-9]|3[01])|%k[0-7]"  # (its registers: AVX2 has xmm and ymm 0 to 15 and no masks)
+          r"|[[:space:]](vpmullq|vextract[fi](32x4|64x2)|vinsert[fi](32x4|64x2)|vpternlog[dq]|vperm[ti]2(b|w|d|q|ps|pd)|vpabsq|vpsraq|vp(min|max)[su]q|vprolv?[dq]|vprorv?[dq]"
+          r"|vmovdq[au](8|16|32|64)|vcvt(u?qq2p[sd]|t?p[sd]2u?qq|udq2p[sd]|t?p[sd]2udq|usi2s[sd]|t?s[sd]2usi))[lq]?[[:space:]]")  # (its instructions on those)
 
 
 def found(path, pattern):
@@ -38,7 +43,7 @@ def problems(folder):
         ours = ".so" not in f.name or f.name.startswith("libflare_")
         if hit := found(f, SSE4A):
             out.append(f"{f.name}: an instruction only AMD's processors have: {hit}")
-        if ours and (hit := found(f, "%zmm")):
+        if ours and (hit := found(f, AVX512)):
             out.append(f"{f.name}: AVX-512, which most desktop processors don't have: {hit}")
         if ours and (n := cubins(f.read_bytes())):
             out.append(f"{f.name}: {n} GPU programs finished for one kind of card (no PTX a driver could compile for another)")

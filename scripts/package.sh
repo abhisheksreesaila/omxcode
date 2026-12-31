@@ -87,6 +87,16 @@ PARTS
 PARTS
   fi
 }
+beside() {  # beside <libraries' folder> <notice> <licences folder> <folder with webview/, "" none>: the libraries and scripts of others that lie beside the program; refused when one of them isn't named (D-12625)
+  pixi run python -B scripts/notices.py libraries "$1" "$2" "$3"
+  local web="examples/$APP/web" from
+  if [[ -n "$4" && -d "$4/webview" ]]; then
+    for from in "build/$APP/npm/node_modules" build/_shared/npm/node_modules; do
+      if [[ "$from" == build/_shared/* && ! -f "$web/shared.json" ]] || [[ "$from" == "build/$APP/"* && ! -f "$web/package.json" ]]; then continue; fi
+      pixi run python -B scripts/notices.py scripts "$from" "$2" "$3"
+    done
+  fi
+}
 if [[ "$WHAT" == "linux" ]]; then
   bin="build/$APP/linux/$APP"; [[ -x "$bin" ]] || { echo "build it first: scripts/build.sh $APP linux"; exit 1; }
   [[ -x "$bin.bin" ]] && bin="$bin.bin"  # (widgets: $EX is the launcher script, $EX.bin the app)
@@ -158,14 +168,7 @@ RUN
   modular_licence "$out/licenses"
   for d in "$out"/fonts/*/; do [[ -f "$d/OFL.txt" ]] && cp "$d/OFL.txt" "$out/licenses/OFL-$(basename "$d").txt"; done
   cp LICENSE "$out/LICENSE.txt"
-  if [[ "$EX" == saas ]]; then cat >> "$out/NOTICE.txt" <<'NOTE'
-
-saas-server also bundles, from conda-forge, unmodified: OpenSSL 3 (libssl, libcrypto; Apache-2.0,
-https://www.openssl.org/source/license.html), Brotli (MIT, https://github.com/google/brotli), zlib (zlib licence,
-https://zlib.net/zlib_license.html), libdeflate (MIT, https://github.com/ebiggers/libdeflate), and GCC's libstdc++ and
-libgcc_s (GPL-3.0 with the GCC Runtime Library Exception); Flare's shims (libflare_*.so) are MIT (vendor/flare).
-NOTE
-  fi
+  beside "$out/lib" "$out/NOTICE.txt" "$out/licenses" "$out"
   progs=("${exes[@]}"); if [[ "$EX" == saas ]]; then progs+=("$out/saas-server"); fi
   credits "$out/licenses" "$out/NOTICE.txt" "licenses/" "${progs[@]}"
   python3 scripts/portable.py "$out"  # (refused when it would only run on processors or graphics cards like this machine's)
@@ -214,6 +217,7 @@ elif [[ "$WHAT" == "mac" ]]; then
          -e "s#<key>CFBundleDisplayName</key><string>[^<]*</string>#<key>CFBundleDisplayName</key><string>$EX</string>#" \
          -e "s#<key>CFBundlePackageType</key>#<key>CFBundleIconFile</key><string>$EX</string>\n\t<key>CFBundlePackageType</key>#" "$plist" && rm -f "$plist.orig"  # (-i.orig: BSD sed on a Mac too)
   for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || { notice apple/licenses/NOTICE.txt "$EX.app"; printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: LICENSE-*.txt and */OFL.txt beside them.\n' "$EX"; } > "$f"; done
+  for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || beside "$stage/$EX.app/Contents/Frameworks" "$f" "$(dirname "$f")" ""; done
   for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || credits "$(dirname "$f")" "$f" "this folder" "$stage/$EX.app/Contents/MacOS"/*; done
   cp mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/$EX.app/Contents/Resources/fonts/" 2>/dev/null || true
   rm -rf "$stage/$EX.app/Contents/_CodeSignature"
@@ -231,6 +235,7 @@ EOF
   notice apple/licenses/NOTICE.txt "$EX.app" > "$stage/NOTICE.txt"
   printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: licenses/LICENSE-*.txt and OFL-*.txt.\n' "$EX" >> "$stage/NOTICE.txt"
   progs=("$stage/$EX.app/Contents/MacOS"/*)
+  beside "$stage/$EX.app/Contents/Frameworks" "$stage/NOTICE.txt" "$stage/licenses" ""
   credits "$stage/licenses" "$stage/NOTICE.txt" "licenses/" "${progs[@]}"
   mkdir -p "$stage/licenses"; cp apple/licenses/MODULAR-*.txt mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/licenses/"
   modular_licence "$stage/licenses"

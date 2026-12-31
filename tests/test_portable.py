@@ -13,13 +13,21 @@ CUBIN = "__attribute__((used)) const unsigned char gpu[64] = {0x7f, 'E', 'L', 'F
 SSE4A = '__asm__ volatile("insertq $0x18, $0x8, %%xmm1, %%xmm3" ::: "xmm3");'
 AVX = '__asm__ volatile("vpextrq $1, %%xmm1, %%rax" ::: "rax");'
 ZMM = '__asm__ volatile("vpxorq %%zmm1, %%zmm1, %%zmm1" ::: "xmm1");'
+YMM = '__asm__ volatile("vpmullq %%ymm3, %%ymm1, %%ymm1" ::: "xmm1");'
+YMM_HIGH = '__asm__ volatile("vpmovsxdq %%xmm2, %%ymm24" ::: "xmm1");'
+MASK = '__asm__ volatile("kmovw %%eax, %%k1" ::: "eax");'
+AVX2 = '__asm__ volatile("vpmulld %%ymm3, %%ymm1, %%ymm1; vextracti128 $1, %%ymm15, %%xmm2; vpermq $1, %%ymm1, %%ymm1; vcvtdq2pd %%xmm1, %%ymm1; vmovdqa %%ymm1, %%ymm2" ::: "xmm1", "xmm2");'
 
 CASES = [  # what, file name, top of the file, in main, the reason it's refused for ("": taken)
     ("a plain program", "app", "", "", ""),
     ("AVX's vpextrq", "app", "", AVX, ""),
     ("SSE4A", "app", "", SSE4A, "only AMD's"),
     ("SSE4A in a library", "libother.so.1", "", SSE4A, "only AMD's"),
+    ("AVX2's widest", "app", "", AVX2, ""),
     ("AVX-512 in a program", "app", "", ZMM, "AVX-512"),
+    ("AVX-512 on a ymm register", "app", "", YMM, "AVX-512"),
+    ("AVX-512's ymm24", "app", "", YMM_HIGH, "AVX-512"),
+    ("AVX-512's masks", "app", "", MASK, "AVX-512"),
     ("AVX-512 in a library that chooses", "libother.so.1", "", ZMM, ""),
     ("GPU code for one card", "app", CUBIN % 190, "", "one kind of card"),
     ("another ELF image", "app", CUBIN % 62, "", ""),
