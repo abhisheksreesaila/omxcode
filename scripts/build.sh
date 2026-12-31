@@ -357,6 +357,13 @@ build_mac() {
       mojo_build hosts/mac_gpu_main.mojo -D MOJOUI_MAC_GPU -D "$jobs" --target-accelerator "$MAC_GPU" -o "$app/Contents/MacOS/$NAME" "${frameworks[@]}"
     fi
     bundle_runtime "$app"
+    if grep -qx omxcore "examples/$EX/needs" 2>/dev/null; then
+      # the engine's Metal compiler (vendor/omx_metal_jit.m, omxcore's c/ at OMXCORE_COMMIT), which it opens at run time by
+      # @rpath: without it Apple's shader compiler refuses most of its kernels and a total on the GPU fails (omxcore F-291;
+      # omxplorer's Sum said 0.00, 2026-12-31). A build without it is no GPU build: it stops here
+      xcrun clang -O3 -fobjc-arc -shared -mmacosx-version-min=14.0 -install_name @rpath/libomxmetal.dylib \
+        -framework Metal -framework Foundation vendor/omx_metal_jit.m -o "$app/Contents/Frameworks/libomxmetal.dylib" || return 1
+    fi
     companions_mac "$app"
   else
     echo "== Mac ($EX): AppKit, arm64 macOS 14+ (https through NSURLSession)"
