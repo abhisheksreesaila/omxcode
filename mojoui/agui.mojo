@@ -445,7 +445,8 @@ struct Agent(Movable):
                 if self.ended == "open":
                     self.ended = "error: " + e.error
             elif e.number < 200 or e.number >= 300:
-                self.ended = "error: the agent answered " + String(e.number) + (": " + e.text if e.text.byte_length() <= 300 else String(""))
+                if self.ended == "open":  # (a RUN_ERROR said why already, in words: not its raw reply)
+                    self.ended = "error: the agent answered " + String(e.number) + (": " + e.text if e.text.byte_length() <= 300 else String(""))
             elif self.ended == "open":
                 self.ended = "error: the stream ended without RUN_FINISHED"
             return EV_STREAM_END

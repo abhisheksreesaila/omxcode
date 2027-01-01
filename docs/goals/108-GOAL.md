@@ -18,6 +18,7 @@ January 3 freeze (A to D of the brief). It ends at ready to ship.
 | M6 | The page tells the truth | no "alpha"; what is tested and what isn't, in plain words; porting and omxpert under Labs |
 | M7 | Mojo 1.3 | on its own branch: consoled and the console build and their tests pass, or the exact blocker is recorded. Stop-if: anything red on January 2 at 18:00 waits |
 | M8 | Plain reasons | a model that cannot start gives its reason, and a guessed token count gives no speed (added 1 January 2027, after the review; fails on the 1.0 download) |
+| M9 | Quitting frees the memory | a stopped daemon takes its models with it, also with 256 open files allowed (a Mac) and when a model ignores SIGTERM (added 1 January 2027: the first 1 January Mac build left MAX running) |
 
 **Judged (by Neon, from the output alone):** 1. Does each refused model say why in words a non-specialist follows?
 2. Could an agent start from llms.txt with no other page? 3. Does the page claim anything the checks don't show?

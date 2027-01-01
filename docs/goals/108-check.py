@@ -284,7 +284,40 @@ def m8():
     return good, f"{code} {said[:200]} | tok/s {speeds}"
 
 
-MILESTONES = [("M1", m1), ("M2", m2), ("M2C", m2c), ("M3", m3), ("M4", m4), ("M5", m5), ("M6", m6), ("M7", m7), ("M8", m8)]
+def m9():
+    """Quitting frees the memory: a daemon told to stop takes its models with it, with a Mac's 256 open files, and a model
+    that ignores SIGTERM is gone before the app stops waiting (10 s)."""
+    import signal
+    said, good = [], True
+    for name, trap in (("polite", ""), ("stubborn", "trap '' TERM\n")):
+        home = fresh("home-quit-" + name)
+        seed(home, "one")
+        pid_file = G / ("pid-" + name)
+        pid_file.unlink(missing_ok=True)
+        fake = Path(wrapper(G / ("bin/max-quit-" + name), g64.FIX / "fake_max.py", {"FAKE_MAX_PID_FILE": str(pid_file)}))
+        fake.write_text(fake.read_text().replace("#!/bin/sh\n", "#!/bin/sh\n" + trap))
+        d = Daemon(home, NOGPU | {"MXC_MAX": str(fake)})
+        log = open(G / "quit.log", "w")
+        d.p = subprocess.Popen(["/bin/sh", "-c", f'ulimit -n 256; exec "{BIN / "consoled"}"'], cwd=ROOT, env=d.env(), stdout=log, stderr=log)
+        g64.wait_port(d.port, 30)
+        code, _ = omxc(d, "serve", "one")
+        pid = int(pid_file.read_text())
+        t0 = time.time()
+        d.p.send_signal(signal.SIGTERM)
+        try:
+            d.p.wait(30)
+        except subprocess.TimeoutExpired:
+            d.p.kill()
+        took = time.time() - t0
+        left = Path(f"/proc/{pid}").exists() and ") Z" not in Path(f"/proc/{pid}/stat").read_text()
+        if left:
+            os.kill(pid, signal.SIGKILL)
+        good = good and code == 0 and not left and took < 9
+        said.append(f"{name}: {'LEFT RUNNING' if left else 'gone'} after {took:.1f} s")
+    return good, ", ".join(said)
+
+
+MILESTONES = [("M1", m1), ("M2", m2), ("M2C", m2c), ("M3", m3), ("M4", m4), ("M5", m5), ("M6", m6), ("M7", m7), ("M8", m8), ("M9", m9)]
 
 
 def main():

@@ -102,6 +102,7 @@ def main() raises:
     # the daemon's no is the reason shown
     _ = c.update(Event(c.chat.base + C_ENDED, '{"error": {"message": "Model `m` failed to start: no room"}}', 503))
     assert_true(c.chat.errored())
+    assert_true("no room" in c.chat.agent.ended and "{" not in c.chat.agent.ended and "503" not in c.chat.agent.ended)  # (words, not the raw reply)
     assert_true("no room" in c.chat.agent.ended)
     # an error inside a stream that then ends well stays an error
     c.chat.send("again")

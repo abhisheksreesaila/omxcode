@@ -455,13 +455,16 @@ struct Supervisor(Movable):
         return True
 
     def stop_all_now(mut self):
-        """At exit: every child stopped and waited for (SIGKILL after 10 s)."""
+        """At exit: every child told to stop, then waited for, 6 s in all (then SIGKILL): less than the 10 s the app gives this
+        daemon (Companion.stop), or a slow model would outlive both."""
         while len(self.children) > 0:
             var c = self.children.pop()
-            _ = c.proc.stop(10_000)
+            c.proc.begin_stop()
+            self.stopping.append(c^)
+        var until = now_ns() + 6_000_000_000
         while len(self.stopping) > 0:
             var p = self.stopping.pop()
-            _ = p.proc.stop(10_000)
+            _ = p.proc.stop(max(50, (until - now_ns()) // 1_000_000))
 
     def sweep(mut self):
         """Forget children that ended; unload ready ones idle past their keep_alive (none in flight)."""
