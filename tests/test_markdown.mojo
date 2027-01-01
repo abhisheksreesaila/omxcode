@@ -245,7 +245,17 @@ def corpus() raises:
     assert_equal(roles[0].font_size, 20.0)
 
 
+def line_breaks() raises:
+    """A reply (tables=True) keeps its line breaks, as chat apps do; a notebook's words flow, as its original's."""
+    var poem = "Rain falls,\nsoft and slow."
+    if plain_text(parse_markdown(poem, True)[0].spans) != poem:
+        raise Error("a reply's line break went")
+    if plain_text(parse_markdown(poem)[0].spans) != "Rain falls, soft and slow.":
+        raise Error("a notebook's words don't flow")
+
+
 def main() raises:
     notebook()
+    line_breaks()
     corpus()
     print("markdown: ok")
