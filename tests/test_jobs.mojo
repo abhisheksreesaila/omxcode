@@ -3,9 +3,9 @@
 # nobody drains never block the waker (the write end is non-blocking: a full pipe means a wake is pending); and
 # rect_of() answers [] when no host registered a lookup.
 #   scripts/mxbuild.sh tests/test_jobs.mojo -o build/test_jobs && build/test_jobs
-from std.ffi import external_call, c_int
 from std.testing import assert_equal, assert_true
 from omxcore import JobBody, JobCtl, JOB_RUNNING
+from mojoui import libc
 from mojoui.uijobs import wake_pipe, drain_wakes, wake_ui, start_ui_job
 from mojoui.geometry import rect_of
 
@@ -29,9 +29,9 @@ def readable(fd: Int) -> Bool:
     var pfd = List[Int32](length=2, fill=0)
     pfd[0] = Int32(fd)
     pfd[1] = 1
-    var n = external_call["poll", c_int](Int(pfd.unsafe_ptr()), Int(1), c_int(0))
+    var n = libc.poll(Int(pfd.unsafe_ptr()), 1, 0)
     _ = len(pfd)
-    return Int(n) == 1
+    return n == 1
 
 
 def main() raises:

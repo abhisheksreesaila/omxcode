@@ -3,13 +3,13 @@
 # moving canvas has no frames to poll on) hears it. Before goal 62 they were started without the wake and only the frame
 # poll found them.
 #   scripts/mxbuild.sh tests/test_sheetjobs_wake.mojo -o build/test_sheetjobs_wake && build/test_sheetjobs_wake
-from std.ffi import external_call, c_int
 from std.testing import assert_true
 from mojoui.clock import now_ns
 from mojoui.csvio import read_csv
 from mojoui.sheet import Sheet
 from mojoui.shared import make_dir
 from mojoui.sheetpage import SheetObject
+from mojoui import libc
 from mojoui.uijobs import wake_pipe, drain_wakes
 from mojoui.sheetjobs import chart_job, column_job, open_job, warm_gpu, stopped, Job, JOB_RUNNING
 
@@ -19,9 +19,9 @@ def readable(fd: Int, wait_ms: Int) -> Bool:
     var pfd = List[Int32](length=2, fill=0)
     pfd[0] = Int32(fd)
     pfd[1] = 1
-    var n = external_call["poll", c_int](Int(pfd.unsafe_ptr()), Int(1), c_int(wait_ms))
+    var n = libc.poll(Int(pfd.unsafe_ptr()), 1, wait_ms)
     _ = len(pfd)
-    return Int(n) == 1
+    return n == 1
 
 
 def empty(fd: Int):
