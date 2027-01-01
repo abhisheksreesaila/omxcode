@@ -3283,3 +3283,4 @@ A log's clock is the first of t, time, seconds, time_s, t_s it has, in that orde
       var r = read_csv("p.csv"); var t = Frame(r.take_table().share())
       _ = t.formula("total = price × 2")  # stops the process here; `raises` can't catch it
   ```
+- D-12630 · The stand-in for MAX in goal 108's sharing check (docs/goals/64/fake_max.py) lets 2048 connections wait, as MAX's own server does · the burst of 40 now and then had one 502: with Python's 5 waiting connections the system dropped 2 to 45 of them in every burst (counted, TcpExt ListenOverflows), with 2048 none, and 16 bursts of 16 were right. The check itself is as strict as it was · yes

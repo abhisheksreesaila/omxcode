@@ -132,4 +132,5 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+ThreadingHTTPServer.request_queue_size = 2048  # (as many waiting connections as uvicorn, MAX's server, allows: with Python's own 5 the system dropped some of a burst of 40, D-12630)
 ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
