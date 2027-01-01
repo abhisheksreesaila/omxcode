@@ -21,8 +21,9 @@ from omxcore.output import timestamp_text
 from omxcore.frame import FORMULA  # (a formula step in the package's undo log)
 from omxcore import (Frame as MxFrame, Table, SharedTable, DeviceTable, Query, Expr, col, sum, count, min_of, max_of, count_distinct, median, percentile,
                      AUTO as MX_AUTO, GPU as MX_GPU, CPU as MX_CPU, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, DATE as MX_DATE,
-                     gpu_available, ParquetScan, frame_snapshot, JobCtl)
+                     gpu_available, ParquetScan, frame_snapshot, JobCtl, PlannerOptions, QueryResult)
 from mojoui.datagrid import GridSource
+from mojoui.gputurn import take_gpu_turn, give_gpu_turn
 from mojoui.cellstyle import CellStyle, ALL_PARTS
 from mojoui.shared import memory_bytes
 from mojoui.numformat import (ColumnFormat, format_number, format_date, date_text, parse_decimal, decimal_text, AUTO, NUMBER, PERCENT,
@@ -256,6 +257,11 @@ struct Waiting(Copyable, Movable):
         return False
 
 
+def untouched(frame: MxFrame) -> Bool:
+    """A frame in memory with no edits, appended or removed rows, merges or formulas: its shared table is all of it."""
+    return not frame.scan and len(frame.cells) == 0 and len(frame.added) == 0 and len(frame.removed) == 0 and len(frame.aliases) == 0 and len(frame.formulas) == 0
+
+
 struct Sheet(Movable, GridSource):
     var frame: MxFrame
     var formats: List[ColumnFormat]  # per column (stored, then formulas): how its values read; AUTO = by type
@@ -320,7 +326,8 @@ struct Sheet(Movable, GridSource):
     def snapshot(self) -> Sheet:
         """A sheet of its own with this one's edits, formulas and formats as they are now, for a background job: the
         caller goes on editing this one. It shares the table and the GPU copy (read only: a DeviceTable is a shared
-        handle) and the file, not the notes. Don't release() this sheet while a job holds its snapshot."""
+        handle) and the file, not the notes. When this sheet lets its copy go (release), the card's memory is given back
+        once the last snapshot is done."""
         var out = Sheet(self.scan.value(), False) if self.scan else plain_sheet(self.frame.base, False)  # (its base was checked when this sheet was made)
         out.frame = frame_snapshot(self.frame)
         out.formats = self.formats.copy()
@@ -343,10 +350,16 @@ struct Sheet(Movable, GridSource):
         return self.notes[].problem
 
     def release(mut self):
-        """Gives the GPU copy back (the document closed or was replaced)."""
-        if self.device:
-            self.device.value().release()
+        """Lets the GPU copy go (the document closed or was replaced). Its memory is given back when nobody holds it any more:
+        a question still running over a snapshot reads it to its end, where freeing it here would take it away (D-12641)."""
         self.device = None
+
+    def on_card(self) -> Optional[DeviceTable]:
+        """The GPU copy a question in SQL may use (mojoui.tablecard.ask_sql), from the engine's own number of rows (a million)
+        on. None for a small table, one edited since it was read (the copy doesn't hold the edits), or none on the card."""
+        if not self.device or self.mode == MX_CPU or self.rows() < PlannerOptions().gpu_min_rows or not untouched(self.frame):
+            return None
+        return self.device
 
     def table(self) -> SharedTable:
         return self.frame.base
@@ -858,6 +871,23 @@ struct Sheet(Movable, GridSource):
             q = q^.on_device(self.device.value())
         return q^
 
+    def answered(self, q: Query) raises -> QueryResult:
+        """`q` answered on the card or the CPU as `mode` says, with the card's turn taken (mojoui.gputurn). The CPU answers
+        when the card is busy or fails: its memory is full, or it is gone."""
+        if not self.device or self.mode == MX_CPU:
+            return q.compute(self.mode, self.job)
+        if not take_gpu_turn(self.job, self.mode == MX_GPU):
+            return q.compute(MX_CPU, self.job)
+        try:
+            var r = q.compute(self.mode, self.job)
+            give_gpu_turn()
+            return r^
+        except e:
+            give_gpu_turn()
+            if self.mode == MX_GPU or self.job.cancelled():
+                raise e^
+        return q.compute(MX_CPU, self.job)  # (a fault of the question itself is said again here)
+
     def totals(self, value: Int, key: Optional[Expr] = None, groups: Int = 1, filter: Optional[Expr] = None) raises -> Sums:
         """Sum of column `value` (a formula column too), the rows and the non-empty rows, per group of `key`
         (0 … groups-1; none: one group), over the rows `filter` keeps. The session's edits are included.
@@ -879,7 +909,7 @@ struct Sheet(Movable, GridSource):
         var v = col(self.name(value))
         var adds = self.kind(value) != TIMESTAMP  # (moments don't add up, and a few of them pass 64 bits: their sum stays 0)
         q = q^.agg(sum(v) if adds else count(v), count(), count(v))
-        var r = q^.compute(self.mode, self.job)
+        var r = self.answered(q)
         var sums = Sums(r.values(0) if adds else List[Int](length=len(r.counts), fill=0), r.counts.copy(), r.values(2), r.milliseconds, r.device == MX_GPU)
         self.notes[].last_gpu = sums.on_gpu
         if plain:
@@ -891,7 +921,7 @@ struct Sheet(Movable, GridSource):
         var q = self.query()
         if key:
             q = q^.group_by(key.value().copy(), groups)
-        return q^.agg(count(col(self.name(c)))).compute(self.mode, self.job).values(0)
+        return self.answered(q^.agg(count(col(self.name(c))))).values(0)
 
     def distinct(self, c: Int, filter: Optional[Expr] = None) raises -> Int:
         """How many different values column c holds over the rows `filter` keeps (empty cells don't count; text: different
@@ -948,7 +978,7 @@ struct Sheet(Movable, GridSource):
     def span(self, c: Int) raises -> Tuple[Int64, Int64, Bool]:
         """The smallest and largest value of column c over its non-empty rows (False: there are none)."""
         var v = col(self.name(c))
-        var r = self.query().agg(min_of(v), max_of(v)).compute(self.mode, self.job)
+        var r = self.answered(self.query().agg(min_of(v), max_of(v)))
         if not r.present(0, 0):
             return (Int64(0), Int64(0), False)
         return (Int64(r.values(0)[0]), Int64(r.values(1)[0]), True)

@@ -3931,6 +3931,7 @@ struct Main(App):
 
     def answer_landed(mut self, var a: Answer):
         var ms = a.milliseconds
+        var place = a.place
         var called = a.card.name
         try:
             var w = self.card_width(a.card.sheet.columns())
@@ -3960,7 +3961,7 @@ struct Main(App):
                     self.links.derive(Link.key(End(called, c), End(self.name, c), BY_AGENT))
             if len(self.links) > 0:
                 self.tables.cards[k].act_with("Export pack", "download", "export-pack", "A PDF and a video clip for every row of " + self.tables.cards[k].name + ": what its links reach (the video's frame, the document's page, the linked rows), in your documents' pack folder")
-            self.query_said = grouped(self.tables.cards[k].sheet.rows()) + " rows in " + fixed(shown_ms(ms), 1) + " ms"
+            self.query_said = grouped(self.tables.cards[k].sheet.rows()) + " rows in " + fixed(shown_ms(ms), 1) + " ms" + place
             self.query_open = False
             self.qb.record_success(called, self.tables.cards[k].sheet.rows(), ms)
             self.refresh_report_source(called)

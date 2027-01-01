@@ -9,7 +9,7 @@
 #   work.export(sheet, path)                            # Export CSV of any sheet (a card's, the page's)
 #   work.script(tables, text, page_name, page, videos)  # a script (mojoui.script) over the cards, the page and the videos
 #   on App.jobs_message:  var f = work.take_file()      # Optional[TableFile]: tables.adopt(f.take().take_card(), x, y, w, h)
-#                         var a = work.take_answer()    # Optional[Answer]: a.card (named as asked), a.milliseconds
+#                         var a = work.take_answer()    # Optional[Answer]: a.card (named as asked), a.milliseconds, a.place (" on Tesla T4")
 #                         var e = work.take_export()    # Optional[Exported]: e.path, e.rows
 #                         var r = work.take_script()    # Optional[ScriptAnswer]: r.cards (one per named result), r.log, r.problem
 #                         work.problem                  # why the last one failed ("": none)
@@ -17,7 +17,7 @@
 # Tracing (MOJOUI_TRACE / MOJOUI_TEST) prints one line as each lands: `JOB: query landed in 12.3 ms (4 rows)`,
 # `JOB: table landed big.csv in 812.0 ms (1,000,000 rows)`, `JOB: export landed big.csv in 640.2 ms (1,000,000 rows)`.
 
-from omxcore import Job, JobBody, JobCtl, Catalog, Table, SharedTable, JOB_RUNNING, TEXT
+from omxcore import Job, JobBody, JobCtl, Catalog, Table, SharedTable, PlannerOptions, JOB_RUNNING, TEXT
 from mojoui.uijobs import start_ui_job
 from std.time import sleep
 from mojoui.shared import environment, count_add, count_of
@@ -29,6 +29,7 @@ from mojoui.files import file_name, file_stem
 from mojoui.sheet import Sheet
 from mojoui.sheetjobs import stopped
 from mojoui.tablecard import TableCard, TableCards, query_table, sql_name, add_sheet
+from mojoui.cardsql import ask_sql, cards_of, card_name, place_words
 from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.timeseries import TimeSeries
@@ -66,10 +67,12 @@ struct Answer(Movable):
 
     var card: TableCard
     var milliseconds: Float64
+    var place: String  # where it ran, after the time: " on Tesla T4", " on CPU" (the engine's own word)
 
-    def __init__(out self, var card: TableCard, milliseconds: Float64):
+    def __init__(out self, var card: TableCard, milliseconds: Float64, place: String = ""):
         self.card = card^
         self.milliseconds = milliseconds
+        self.place = place
 
     def take_card(deinit self) -> TableCard:
         return self.card^
@@ -122,7 +125,7 @@ struct TableFileJob(JobBody):
         var imp = read_table(self.path, ctl, wait_s=WAIT_S)
         if imp.streamed():
             raise Error("it's bigger than memory: open it as the sheet's own table instead")
-        var sheet = Sheet(imp.table, False)
+        var sheet = Sheet(imp.table, public_rows() == 0 and imp.table.rows() >= PlannerOptions().gpu_min_rows)  # (big enough to be asked on the card: its copy goes there once, off the UI thread)
         var log = Optional[TimeSeries](None)
         if is_track(sheet):
             log = track_series(sheet)
@@ -181,6 +184,7 @@ struct QueryJob(JobBody):
                         maxword = max(maxword, w.byte_length())
         var held = take_question()  # (public: one of the server's places for questions, held until the engine ends, even past a stop)
         var table: SharedTable
+        var place = String("")
         try:
             if cap > 0 and self.room > 0:  # (round 5: the answer's real bytes, strings included, are what's budgeted)
                 var star = 0
@@ -244,7 +248,17 @@ struct QueryJob(JobBody):
                     raise Error("the answer would take more than " + grouped(self.room >> 20) + " MB (" + grouped(table.columns()) + " columns, "
                                 + grouped(real >> 20) + " MB in " + grouped(table.rows()) + " rows), more than the web copy keeps for it: ask for fewer columns or rows")
             else:
-                table = query_table(catalog, capped_sql(self.text, cap), ctl, public_join_bytes(), public_threads(), public_sort_bytes()).share()
+                var o = PlannerOptions()
+                o.job = ctl
+                if cap > 0:  # (the public copy: its budgets, and never a card)
+                    o.join_budget = public_join_bytes()
+                    o.threads = public_threads()
+                    o.sort_budget = public_sort_bytes()
+                else:
+                    o.device_tables = cards_of(self.sheets)
+                var got = ask_sql(catalog, capped_sql(self.text, cap), o^)
+                place = place_words(got.place, card_name(self.sheets))
+                table = got^.take_table().share()
         except e:  # (the engine's words for a join past its budget name its options: the visitor gets plain ones)
             give_back_question(held)
             if cap > 0 and String(e).find("join_budget").or_else(-1) >= 0:
@@ -258,7 +272,7 @@ struct QueryJob(JobBody):
         var font = Font()
         var card = TableCard(self.called, answer^, -1, 0, 0, 0, 0, font, self.pal)
         card.note = "a query"
-        return Answer(card^, ms)
+        return Answer(card^, ms, place)
 
 
 struct ScriptJob(JobBody):
@@ -285,7 +299,10 @@ struct ScriptJob(JobBody):
             add_sheet(catalog, self.names[i], self.sheets[i].frame)
         self.videos.add_to(catalog)
         var fns = ModelFunctions(self.videos.copy())  # (the videos' functions and the models: mojoui.models)
-        var run = run_script(self.text, catalog, fns, self.taken)
+        var o = PlannerOptions()
+        o.job = ctl
+        o.device_tables = cards_of(self.sheets)
+        var run = run_script(self.text, catalog, fns, self.taken, o, card_name(self.sheets))
         var font = Font()
         var cards = List[TableCard]()
         for i in range(len(run.names)):

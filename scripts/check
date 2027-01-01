@@ -58,6 +58,7 @@ scripts/build.sh keeper linux && pixi run python tests/test_keeper_odd_app.py ||
 pixi run python tests/test_row_video_app.py || exit 1  # (a log's row moves its linked video, whatever its clock is)
 pixi run python tests/test_csv_times_app.py linux || exit 1  # (the times too: the grid, hours, groups, a comparison inside one day)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")
+scripts/mxbuild.sh tests/test_gpu_sql.mojo -o build/test_gpu_sql && build/test_gpu_sql || exit 1  # (a question over a big table: on the card, said so, and the processor's answer; D-12641)
 pixi run python scripts/test_m1.py || exit 1  # (FX/job wake isolation, keep-alive reuse, stale retry, 1xx skip, O(N) chunked, warm pool)
 pixi run python tests/test_web_html_parity.py || exit 1  # (30-kind Mojo HTML parity, security checks, partial/patch, 0 view() hot path)
 pixi run mojo run -I . -I vendor tests/test_m3_core.mojo || exit 1  # (variadic containers, resolve_layout cache freshness, diff, theme cache)

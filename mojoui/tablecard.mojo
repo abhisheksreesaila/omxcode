@@ -23,12 +23,13 @@ from mojoui.canvas import Surface
 from mojoui.charts import grouped
 from mojoui.datagrid import DataGrid, GRID_SELECTED, GRID_HEADER_DRAG, GRID_HEADER_DROP
 from mojoui.links import Follow, Selection, LINK_TIME
-from mojoui.sheet import Sheet, seconds_of, TEXT, DECIMAL, FLOAT, TIMESTAMP
+from mojoui.cardsql import ask_sql
+from mojoui.sheet import Sheet, seconds_of, untouched, TEXT, DECIMAL, FLOAT, TIMESTAMP
 from mojoui.text import Font
 from mojoui.theme import Palette
 from mojoui.view import View, Text, Button, Canvas, HStack, Spacer, Card, HEADLINE, CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, TONE_WARN, SET_TO, SECONDARY
-from omxcore import Catalog, Table, sql, PlannerOptions, JobCtl, Frame as MxFrame
-from mojoui.sqlname import sql_name, read_only_sql_refusal  # (kept importable from here; links.mojo needs it without omxcore)
+from omxcore import Catalog, Table, PlannerOptions, JobCtl, Frame as MxFrame
+from mojoui.sqlname import sql_name  # (kept importable from here; links.mojo needs it without omxcore)
 
 comptime COMPACT_W = 560  # a card narrower than this shows its buttons as icons (goal 62)
 comptime STACK_W = 420  # … and narrower than this, on a row of their own under its title
@@ -52,7 +53,7 @@ def add_sheet(mut catalog: Catalog, name: String, frame: MxFrame) raises:
     made it the build side: goal 47's fleet ⨝ telemetry questions ran 5–12× slower than on 834ef9a. A plain table's
     filter is counted first (D-7006). A column of 128-bit totals is refused either way, as add_frame refuses it."""
     frame.refuse_wide()
-    if not frame.scan and len(frame.cells) == 0 and len(frame.added) == 0 and len(frame.removed) == 0 and len(frame.aliases) == 0 and len(frame.formulas) == 0:
+    if untouched(frame):
         catalog.add_table(name, frame.base)
     else:
         catalog.add_frame(name, frame)
@@ -72,11 +73,7 @@ def query_table(mut catalog: Catalog, text: String, ctl: JobCtl = JobCtl(), join
         o.threads = threads
     if sort_budget > 0:
         o.sort_budget = sort_budget
-    var refused = read_only_sql_refusal(text)
-    if refused != "":
-        raise Error(refused)
-    var r = sql(catalog, text, o)
-    return r.take_table()
+    return ask_sql(catalog, text, o^).take_table()
 
 
 def link_text(sheet: Sheet, c: Int, row: Int) -> String:

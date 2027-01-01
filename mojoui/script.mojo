@@ -19,8 +19,8 @@
 # another person reruns on their own data.
 
 from std.time import perf_counter_ns
-from omxcore import Catalog, Table, SharedTable, sql
-from mojoui.sqlname import read_only_sql_refusal
+from omxcore import Catalog, Table, SharedTable, PlannerOptions
+from mojoui.cardsql import ask_sql, place_words
 from mojoui.utf8 import head
 
 comptime STMT_SQL = 0
@@ -269,10 +269,12 @@ def _short(s: String, most: Int = 72) -> String:
     return head(one, most) + "…"
 
 
-def run_script[F: ScriptFunctions](text: String, mut catalog: Catalog, mut functions: F, taken: List[String] = List[String]()) -> ScriptRun:
+def run_script[F: ScriptFunctions](text: String, mut catalog: Catalog, mut functions: F, taken: List[String] = List[String](),
+                                 options: PlannerOptions = PlannerOptions(), card: String = "the GPU") -> ScriptRun:
     """Every statement in order over `catalog`; each result joins the catalog under its name, so later statements read
     it. Stops at the first problem ("line N: …"), keeping the results before it. `taken`: names the catalog's own
-    tables hold (a result may not hide one: "line N: x is a table here already")."""
+    tables hold (a result may not hide one: "line N: x is a table here already"). `options`: the job it runs for and the
+    tables on the graphics card (mojoui.cardsql.cards_of); each line of the log says where its statement ran (`card`: its name)."""
     var run = ScriptRun()
     var statements: List[Statement]
     try:
@@ -294,23 +296,22 @@ def run_script[F: ScriptFunctions](text: String, mut catalog: Catalog, mut funct
             if name in taken:
                 raise Error(name + " is a table here already: give the result another name")
             var t: Table
+            var place = String("")  # (a function says nothing of its own)
             if st.kind == STMT_FN:
                 if not functions.has(st.fn_name):
                     raise Error("no function " + st.fn_name)
                 t = functions.call(st.fn_name, st.args, catalog)
             else:
-                var refused = read_only_sql_refusal(st.text)
-                if refused != "":
-                    raise Error(refused)
-                var answer = sql(catalog, st.text)
-                t = answer.take_table()
+                var answer = ask_sql(catalog, st.text, options.copy())
+                place = place_words(answer.place, card)
+                t = answer^.take_table()
             var rows = t.rows()
             var shared = t^.share()
             catalog.add_table(name, shared)  # (a fresh answer: a plain table, its filters counted before a join, D-7006)
             run.names.append(name)
             run.tables.append(shared)
             var ms = Float64(perf_counter_ns() - t0) / 1e6
-            run.log.append(name + " = " + _short(st.text) + " → " + String(rows) + " rows in " + String(Int(ms * 10.0 + 0.5) // 10) + "." + String(Int(ms * 10.0 + 0.5) % 10) + " ms")
+            run.log.append(name + " = " + _short(st.text) + " → " + String(rows) + " rows in " + String(Int(ms * 10.0 + 0.5) // 10) + "." + String(Int(ms * 10.0 + 0.5) % 10) + " ms" + place)
         except e:
             run.problem = "line " + String(st.line) + ": " + String(e)
             run.line = st.line
