@@ -18,6 +18,8 @@ from mojoui.view import (View, Text, Button, FilePicker, HStack, VStack, Spacer,
 
 comptime RIBBON_HEAD_H = 36  # the tab row's height (an app bar's)
 comptime RIBBON_BAND_H = 62  # a band's height, compact & symmetrical
+comptime RIBBON_VIEWS_H = 40  # a group of dropdowns alone stands as high as a group of tools, so their captions share a line
+comptime RIBBON_VIEW_PAD = 10  # each side of a dropdown on a band: the room a tool's own padding gives its title
 comptime RIBBON_BAND_COMPACT_H = 40  # a band's height in compact mode (icons only, no captions)
 
 
@@ -102,10 +104,12 @@ def group_view(g: RibbonGroup, compact: Bool) -> View:
     for t in g.tools:
         row.append(tool_view(t, compact))
     for v in g.views:
-        row.append(v.copy())
+        row.append(HStack(v.copy()).align(CENTER).padding(0, 4 if compact else RIBBON_VIEW_PAD))
     var tools = HStack(row^, spacing=2).align(CENTER)
     if compact:
         return tools^.tag("ribbon-group")
+    if len(g.tools) == 0:  # (tools have the theme's own height)
+        tools = tools^.height(RIBBON_VIEWS_H)
     return VStack(tools^, HStack(Text(g.caption, CAPTION).tag("ribbon-caption")), spacing=2).align(CENTER).height(RIBBON_BAND_H - 6).tag("ribbon-group")
 
 

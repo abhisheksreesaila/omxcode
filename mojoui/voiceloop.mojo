@@ -130,7 +130,7 @@ struct VoiceLoop(Movable):
     var barge: Bool  # speech over the speaker interrupts it
     var muted: Bool  # the microphone is on but nothing is heard (the app's mute button)
     var hold: Bool  # the app isn't ready for the first question (its model is still warming): READY and the microphone wait
-    var low_spike: Bool  # MOJOUI_LOW_SPIKE=1: load voice first, then parakeet, to avoid overlapping GPU warm-up current spikes
+    var low_spike: Bool  # MOJOUI_LOW_SPIKE=1: load parakeet first, then voice, to avoid overlapping GPU warm-up current spikes
     var loaded: Bool
     var failed_told: Bool
     var _state: Int
@@ -162,6 +162,9 @@ struct VoiceLoop(Movable):
     var due: List[Scheduled]  # points waiting for the audio that names them
     var bursts: List[Burst]
     var last_point: String  # the part last pointed at (the same one is not sent twice running)
+    var queued_speech: List[String]  # sentences buffered while ears are READY and Kokoro finishes warming
+    var speaker_tail_ns: Int  # room-reverb cooldown after speaker playback when barge is off
+    var was_playing: Bool
 
     def __init__(out self, sink: String = "", parakeet_dir: String = ""):
         """sink: the speaker's output ($MOJOUI_AUDIO_SINK if empty); parakeet_dir: the recogniser's files, unless
@@ -177,9 +180,9 @@ struct VoiceLoop(Movable):
         self.low_spike = getenv("MOJOUI_LOW_SPIKE") == "1"
         try:
             self.ep = Endpointer()  # (loads Silero: a second; the windows open after)
-            self.voice = Voice(wait=False)
+            self.ears = SpeechModel("parakeet", wait=False)  # load ears first so mic is READY in ~2.7 s
             if not self.low_spike:
-                self.ears = SpeechModel("parakeet", wait=False)
+                self.voice = Voice(wait=False)
         except e:
             self.broken = String(e)
         self.stream = None
@@ -217,6 +220,9 @@ struct VoiceLoop(Movable):
         self.due = List[Scheduled]()
         self.bursts = List[Burst]()
         self.last_point = String("")
+        self.queued_speech = List[String]()
+        self.speaker_tail_ns = 0
+        self.was_playing = False
 
     def state(self) -> Int:
         return self._state
@@ -273,16 +279,6 @@ struct VoiceLoop(Movable):
             out.append(LoopEvent(FAILED, self.broken, now_ns(), 0.0, False))
             return
         try:
-            ref voice = self.voice.value()
-            if voice.failed():
-                self.failed_told = True
-                out.append(LoopEvent(FAILED, "the voice: " + voice.why(), now_ns(), 0.0, False))
-                return
-            if not voice.ready():
-                if not self.low_spike and self.ears and self.ears.value().failed():
-                    self.failed_told = True
-                    out.append(LoopEvent(FAILED, "the speech model: " + self.ears.value().why(), now_ns(), 0.0, False))
-                return
             if not self.ears:
                 self.ears = SpeechModel("parakeet", wait=False)
                 return
@@ -291,7 +287,18 @@ struct VoiceLoop(Movable):
                 self.failed_told = True
                 out.append(LoopEvent(FAILED, "the speech model: " + ears.why(), now_ns(), 0.0, False))
                 return
-            if not ears.ready() or self.hold:
+            if not ears.ready():
+                if self.voice and self.voice.value().failed():
+                    self.failed_told = True
+                    out.append(LoopEvent(FAILED, "the voice: " + self.voice.value().why(), now_ns(), 0.0, False))
+                return
+            if not self.voice:
+                self.voice = Voice(wait=False)
+            elif self.voice.value().failed():
+                self.failed_told = True
+                out.append(LoopEvent(FAILED, "the voice: " + self.voice.value().why(), now_ns(), 0.0, False))
+                return
+            if self.hold:
                 return
             self.stream = SpeechStream(ears)
         except e:
@@ -316,10 +323,35 @@ struct VoiceLoop(Movable):
         if self.muted:
             self.since = total
             return
+        var playing = self.speaker.playing()
+        if not self.barge:
+            var now_t = now_ns()
+            if playing:
+                self.speaker_tail_ns = now_t + 350_000_000
+                if not self.was_playing:
+                    self.was_playing = True
+                    self.ep.value().reset()
+                if self._state == LOOP_HEARING:
+                    self._state = LOOP_LISTENING
+                self.since = total
+                return
+            if now_t < self.speaker_tail_ns:
+                if self.was_playing:
+                    self.was_playing = False
+                    self.ep.value().reset()
+                if self._state == LOOP_HEARING:
+                    self._state = LOOP_LISTENING
+                self.since = total
+                return
+            if self.was_playing:
+                self.was_playing = False
+                self.ep.value().reset()
+                if self._state == LOOP_HEARING:
+                    self._state = LOOP_LISTENING
         var got = self.mic.read(self.since)
         self.since = total
         ref ep = self.ep.value()
-        ep.feed(got, self.mic.captured_ns(total - 1), self.speaker.playing() and self.barge)
+        ep.feed(got, self.mic.captured_ns(total - 1), playing)
         for e in ep.poll():
             if e.kind == EP_START:
                 self.over_speaker = len(e.samples) > 0 and e.samples[0] > 0.5
@@ -343,8 +375,7 @@ struct VoiceLoop(Movable):
                 self.recognising = True
                 self._state = LOOP_THINKING
                 ref s = self.stream.value()
-                s.feed(e.samples, e.ns)
-                s.flush()
+                s.feed(e.samples, e.ns, True)
 
     def recognise(mut self, mut out: List[LoopEvent]) raises:
         if not self.recognising or not self.stream:
@@ -367,6 +398,8 @@ struct VoiceLoop(Movable):
         self.active = True
         self.spoken = False
         self.handed = False
+        self.queued_speech = List[String]()
+        self.floor = self.last_job
         self.said = 0
         self.finished = 0
         self.closed = False
@@ -399,6 +432,8 @@ struct VoiceLoop(Movable):
         self.active = True
         self.spoken = False
         self.handed = False
+        self.queued_speech = List[String]()
+        self.floor = self.last_job
         self.said = 0
         self.finished = 0
         self.closed = False
@@ -426,8 +461,14 @@ struct VoiceLoop(Movable):
 
     def speak(mut self, sentence: String):
         try:
-            self.last_job = self.voice.value().say(sentence)
-            self.said += 1
+            if not self.voice:
+                self.voice = Voice(wait=False)
+            if self.voice.value().ready():
+                self.last_job = self.voice.value().say(sentence)
+                self.said += 1
+            elif not self.voice.value().failed():
+                self.queued_speech.append(sentence)
+                self.said += 1
         except:
             pass
 
@@ -435,7 +476,21 @@ struct VoiceLoop(Movable):
         """Hands the mouth's finished clauses to the speaker, and stamps the first sound of the reply."""
         if not self.voice:
             return
-        for c in self.voice.value().poll():
+        ref v = self.voice.value()
+        if v.failed():
+            self.queued_speech = List[String]()
+            self.finished = self.said
+            if not self.failed_told:
+                self.failed_told = True
+                raise Error("the voice: " + v.why())
+            return
+        if not v.ready():
+            return
+        if len(self.queued_speech) > 0:
+            for q in self.queued_speech:
+                self.last_job = v.say(q)
+            self.queued_speech = List[String]()
+        for c in v.poll():
             if c.job <= self.floor:
                 continue  # (a clause of a reply that was cancelled: nothing of it is played or counted)
             if c.done:
@@ -514,8 +569,8 @@ struct VoiceLoop(Movable):
             return
         if self._state == LOOP_THINKING and self.spoken:
             self._state = LOOP_SPEAKING
-        var sounded = not self.handed or self.speaker.failed() or (self.spoken and not self.speaker.playing())  # (the device opens a moment after play())
-        if self.active and self.closed and self.finished >= self.said and sounded and not self.recognising:
+        var sounded = len(self.queued_speech) == 0 and (not self.handed or self.speaker.failed() or (self.spoken and not self.speaker.playing()))  # (the device opens a moment after play())
+        if self.active and self.closed and len(self.queued_speech) == 0 and self.finished >= self.said and sounded and not self.recognising:
             self.active = False  # the reply has been said, every clause of it
             if self._state == LOOP_SPEAKING or self._state == LOOP_THINKING:
                 self._state = LOOP_LISTENING
@@ -526,10 +581,11 @@ struct VoiceLoop(Movable):
         """Silence now: the speaker's queue and device buffer, the mouth's unmade clauses, the sentence in hand."""
         self.speaker.stop()
         try:
-            if self.voice:
+            if self.voice and self.voice.value().ready():
                 self.voice.value().cancel()
         except:
             pass
+        self.queued_speech = List[String]()
         self.floor = self.last_job
         self.handed = False
         self.due = List[Scheduled]()

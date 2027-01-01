@@ -66,6 +66,21 @@ class Model:
 
     def _load_now(self, name, device, half):
         global torch
+        import importlib.machinery
+        try:
+            with open("/proc/self/maps", "r", encoding="utf-8", errors="ignore") as _mf:
+                if "libLLVMSupport.so" in _mf.read():
+                    _orig_pf = importlib.machinery.PathFinder.find_spec
+
+                    @classmethod
+                    def _no_triton_spec(cls, fullname, path=None, target=None):
+                        if fullname == "triton" or fullname.startswith("triton."):
+                            return None
+                        return _orig_pf(fullname, path, target)
+
+                    importlib.machinery.PathFinder.find_spec = _no_triton_spec
+        except OSError:
+            pass
         import torch
 
         t0 = self._t0
@@ -89,9 +104,23 @@ class Model:
         it brings the cuDNN that onnxruntime's CUDA provider needs). Files: $MOJOUI_PARAKEET_DIR (a folder with the
         encoder/decoder .int8.onnx files), else onnx_asr's Hugging Face cache."""
         import os
+        from pathlib import Path
         import onnx_asr
 
         folder = os.environ.get("MOJOUI_PARAKEET_DIR") or None
+        if folder is None:
+            hf_hub = Path(os.environ.get("HF_HUB_CACHE") or (Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"))
+            snaps_dir = hf_hub / "models--istupakov--parakeet-tdt-0.6b-v3-onnx" / "snapshots"
+            if snaps_dir.is_dir():
+                for cand in sorted(snaps_dir.iterdir(), reverse=True):
+                    if (
+                        (cand / "config.json").is_file()
+                        and (cand / "encoder-model.int8.onnx").is_file()
+                        and (cand / "decoder_joint-model.int8.onnx").is_file()
+                        and (cand / "vocab.txt").is_file()
+                    ):
+                        folder = str(cand)
+                        break
         low_spike = os.environ.get("MOJOUI_LOW_SPIKE") == "1"
         if self.device.type == "cuda":
             if low_spike:
@@ -151,13 +180,14 @@ class Stream:
         self.cv = threading.Condition()
         self.stopped = False
         self.flushing = False
+        self.segmented_flush = False
         self.timed = False  # feeds carry capture times
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
     # ---- the caller's side (quick; under the condition's lock only to append) ----
 
-    def feed_address(self, addr, n, captured_ns=0):
+    def feed_address(self, addr, n, captured_ns=0, flush=False):
         """captured_ns: when the last of these samples was captured (a microphone's clock, CLOCK_MONOTONIC); 0: now."""
         samples = from_address(addr, n)
         now = int(captured_ns) or time.perf_counter_ns()
@@ -168,6 +198,9 @@ class Stream:
             self.buf[self.n:self.n + n] = samples
             self.n += n
             self.arrived.append((self.n, now))
+            if flush:
+                self.flushing = True
+                self.segmented_flush = True
             self.cv.notify()
 
     def poll(self):
@@ -214,8 +247,28 @@ class Stream:
                 if self.stopped:
                     return
                 flush, self.flushing = self.flushing, False
+                seg_flush, self.segmented_flush = self.segmented_flush, False
                 n = self.n
                 buf = self.buf
+            if seg_flush:
+                # Pre-segmented utterance from Silero VAD (VoiceLoop): transcribe the whole clip directly
+                # so quiet desk-mic speech (< ON_RMS) and soft leading words are never dropped.
+                if n > 0:
+                    text = self.model.transcribe(buf[0:n].copy())
+                    end_ns = self._arrival(n - 1)
+                else:
+                    text = ""
+                    end_ns = 0
+                shown = time.perf_counter_ns()
+                self._emit("final", text, end_ns, shown)
+                start, loud, tentative = -1, 0, None
+                with self.cv:
+                    keep = min(n, self.n)
+                    self.buf = np.concatenate([self.buf[keep:self.n], np.zeros(RATE * 60, dtype=np.float32)])
+                    self.n -= keep
+                    self.arrived = [(u - keep, t) for u, t in self.arrived if u > keep]
+                    pos = 0
+                continue
             while pos + FRAME <= n:
                 rms = float(np.sqrt(np.mean(np.square(buf[pos:pos + FRAME]))))
                 pos += FRAME
@@ -242,7 +295,7 @@ class Stream:
                     text = self.model.transcribe(buf[start:end].copy())
                     shown = time.perf_counter_ns()
                 self._emit("final", text, end_ns, shown)
-                start, tentative = -1, None
+                start, loud, tentative = -1, 0, None
                 # forget what the next utterance won't need
                 with self.cv:
                     keep = pos

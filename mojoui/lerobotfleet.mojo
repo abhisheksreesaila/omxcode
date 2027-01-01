@@ -195,7 +195,8 @@ comptime TEMPLATE_MOST = 512  # bytes of a path template, and of a camera's name
 
 def _is_own(root: String, path: String) -> Bool:
     """A regular file of the dataset at `root` (a real path), links followed: one that leads out of it isn't, except to where the
-    Hugging Face cache keeps the same dataset's files (<datasets--name>/snapshots/<commit> is all links into its own blobs)."""
+    Hugging Face cache keeps the same dataset's files (<datasets--name>/snapshots/<commit> is all links into its own blobs; a newer
+    cache keeps each file once for every dataset, in <hub>/blobs/<two digits>/<hash>, and the dataset's own blobs are links to that)."""
     if libc.file_mode(path) & 0o170000 != 0o100000:
         return False
     var real = libc.realpath(path)
@@ -207,7 +208,19 @@ def _is_own(root: String, path: String) -> Bool:
     if cut < 0 or root.find("/", cut + 11).or_else(-1) >= 0:
         return False
     var repo = String(root[byte=:cut])
-    return file_name(repo).startswith("datasets--") and real.startswith(repo + "/blobs/")
+    if not file_name(repo).startswith("datasets--"):
+        return False
+    if real.startswith(repo + "/blobs/"):
+        return True
+    # the shared store beside it: only a file named by its hash, in its place there (never another dataset's folder)
+    var hub = String(repo[byte=:repo.byte_length() - file_name(repo).byte_length()])  # (ends in "/")
+    var hash = file_name(real)
+    if hash.byte_length() != 64:
+        return False
+    for b in hash.as_bytes():
+        if not (48 <= Int(b) <= 57 or 97 <= Int(b) <= 102):  # 0-9 a-f
+            return False
+    return real == hub + "blobs/" + head(hash, 2) + "/" + hash
 
 
 def _own_text(root: String, name: String, most: Int) raises -> String:

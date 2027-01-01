@@ -15,6 +15,7 @@ frames over the speaker's own voice are a barge-in. The rules are omx-local's, w
 """
 
 import ctypes
+import importlib.machinery
 import threading
 import time
 
@@ -22,6 +23,32 @@ import numpy as np
 
 FRAME = 512
 RATE = 16000
+_TRITON_GUARDED = False
+
+
+def _guard_mojo_llvm_triton_conflict():
+    """Inside a compiled Mojo binary, Modular's libLLVMSupport.so is already in the global symbol table;
+    prevent transitive transformers/torch imports from dlopen'ing Triton's conflicting libtriton.so."""
+    global _TRITON_GUARDED
+    if _TRITON_GUARDED:
+        return
+    _TRITON_GUARDED = True
+    try:
+        with open("/proc/self/maps", "r", encoding="utf-8", errors="ignore") as fh:
+            maps = fh.read()
+    except OSError:
+        return
+    if "libLLVMSupport.so" not in maps:
+        return
+    orig_pf = importlib.machinery.PathFinder.find_spec
+
+    @classmethod
+    def _patched_find_spec(cls, fullname, path=None, target=None):
+        if fullname == "triton" or fullname.startswith("triton."):
+            return None
+        return orig_pf(fullname, path, target)
+
+    importlib.machinery.PathFinder.find_spec = _patched_find_spec
 
 
 def from_address(addr, n):
@@ -33,6 +60,7 @@ def from_address(addr, n):
 class Endpointer:
     def __init__(self, start_frames=2, end_frames=None, barge_frames=None, preroll_frames=10, on=0.5, off=0.35):
         import os
+        _guard_mojo_llvm_triton_conflict()
         import torch
         from silero_vad import load_silero_vad
 
@@ -64,8 +92,20 @@ class Endpointer:
         self.fed = 0
         self.events = []
         self.stopped = False
+        self.resetting = False
+        self.gen = 0
         self.timed = False
         threading.Thread(target=self._run, daemon=True).start()
+
+    def reset(self):
+        with self.cv:
+            self.gen += 1
+            self.buf = np.zeros(0, dtype=np.float32)
+            self.arrived = []
+            self.fed = 0
+            self.events = []
+            self.resetting = True
+            self.cv.notify()
 
     def feed_address(self, addr, n, captured_ns=0, playing=False):
         samples = from_address(addr, n)
@@ -88,15 +128,15 @@ class Endpointer:
             self.cv.notify()
 
     def _when(self, sample, base):
-        """(ns, playing) of absolute `sample` (base: the absolute index of buf[0])."""
+        """(ns, playing) of absolute `sample` (caller must hold self.cv)."""
         for upto, t, playing in self.arrived:
             if upto > sample:
                 return int(t - (upto - 1 - sample) * 1e9 / RATE), playing
         last = self.arrived[-1] if self.arrived else (0, time.perf_counter_ns(), False)
         return last[1], last[2]
 
-    def _emit(self, kind, ns, audio=None):
-        with self.cv:
+    def _emit_locked(self, gen, kind, ns, audio=None):
+        if gen == self.gen and not self.resetting:
             self.events.append((kind, ns, audio if audio is not None else np.zeros(0, dtype=np.float32)))
 
     def _run(self):
@@ -105,47 +145,57 @@ class Endpointer:
         barged = False
         pre = []  # (frame, absolute start)
         utt = []
-        first = 0  # absolute sample of the utterance's first speech frame
         pos = 0  # absolute index of the next frame
         torch = self.torch
         while True:
             with self.cv:
-                while not self.stopped and len(self.buf) < FRAME:
+                while not self.stopped and not self.resetting and len(self.buf) < FRAME:
                     self.cv.wait(0.05)
                 if self.stopped:
                     return
+                if self.resetting:
+                    self.resetting = False
+                    in_speech = False
+                    run = quiet = 0
+                    barged = False
+                    pre = []
+                    utt = []
+                    pos = 0
+                    self.model.reset_states()
+                    continue
+                gen = self.gen
                 frame, self.buf = self.buf[:FRAME], self.buf[FRAME:]
             start, pos = pos, pos + FRAME
             p = float(self.model(torch.from_numpy(frame), RATE).item())
             with self.cv:
+                if gen != self.gen or self.resetting:
+                    continue
                 ns, playing = self._when(pos - 1, 0)
-            if not in_speech:
-                pre.append(frame)
-                pre = pre[-self.preroll_frames:]
-                run = run + 1 if p >= self.on else 0
-                if run >= self.start_frames:
-                    in_speech, quiet, barged = True, 0, False
-                    utt = list(pre)
-                    first_ns, _ = self._when(pos - run * FRAME, 0)
-                    self._emit("start", first_ns, np.array([1.0 if playing else 0.0], dtype=np.float32))
-            else:
-                utt.append(frame)
-                if p < self.off:
-                    quiet += 1
-                    run = 0
-                    if quiet >= self.end_frames:
-                        in_speech, pre = False, []
-                        end_ns, _ = self._when(pos - quiet * FRAME - 1, 0)
-                        self._emit("end", end_ns, np.concatenate(utt))
-                        utt = []
-                        self.model.reset_states()
+                if not in_speech:
+                    pre.append(frame)
+                    pre = pre[-self.preroll_frames:]
+                    run = run + 1 if p >= self.on else 0
+                    if run >= self.start_frames:
+                        in_speech, quiet, barged = True, 0, False
+                        utt = list(pre)
+                        first_ns, _ = self._when(pos - run * FRAME, 0)
+                        self._emit_locked(gen, "start", first_ns, np.array([1.0 if playing else 0.0], dtype=np.float32))
                 else:
-                    quiet = 0
-                    run += 1
-            if in_speech and playing and not barged and run >= self.barge_frames:
-                barged = True
-                self._emit("barge", ns)
-            if self.arrived and self.arrived[0][0] <= start:
-                with self.cv:
-                    while len(self.arrived) > 1 and self.arrived[1][0] <= start:
-                        self.arrived.pop(0)
+                    utt.append(frame)
+                    if p < self.off:
+                        quiet += 1
+                        run = 0
+                        if quiet >= self.end_frames:
+                            in_speech, pre = False, []
+                            end_ns, _ = self._when(pos - quiet * FRAME - 1, 0)
+                            self._emit_locked(gen, "end", end_ns, np.concatenate(utt))
+                            utt = []
+                            self.model.reset_states()
+                    else:
+                        quiet = 0
+                        run += 1
+                if in_speech and playing and not barged and run >= self.barge_frames:
+                    barged = True
+                    self._emit_locked(gen, "barge", ns)
+                while len(self.arrived) > 1 and self.arrived[1][0] <= start:
+                    self.arrived.pop(0)

@@ -202,19 +202,26 @@ def cut_with_ellipsis(w: Int):
     _ = msg(w, "setAttributedStringValue:", words)
 
 
-def svg_icon(name: String, size: Float64) -> Int:
+def svg_icon(name: String, size: Float64, lead: Float64 = 0) -> Int:
     """A Lucide icon, the same drawing GTK and the web show, as a template NSImage (tinted like a symbol; NSImage reads
-    SVG itself on macOS 14+); 0 if the name isn't one of mojoui's icons."""
+    SVG itself on macOS 14+); 0 if the name isn't one of mojoui's icons. lead: empty points before it, part of the image."""
     var svg = lucide_svg(name)
     if svg == "":
         return 0
+    if lead > 0:
+        var room = lead * 24 / size  # (in the drawing's 24 units)
+        svg = svg.replace("viewBox='0 0 24 24'", "viewBox='" + String(-room) + " 0 " + String(24 + room) + " 24'").replace(
+            "width='24' height='24'", "width='" + String(24 + room) + "' height='24'")
     var bytes = List[UInt8](svg.replace("currentColor", "#000000").as_bytes())
     var image = msg(msg(cls("NSImage"), "alloc"), "initWithData:", ns_data(bytes))
     if image == 0:
         return 0
-    _ = msg(image, "setSize:", size, size)
+    _ = msg(image, "setSize:", size + lead, size)
     _ = msg(image, "setTemplate:", 1)
     return image
+
+
+comptime TOOL_PAD = 10  # points each side of a ribbon tool's title (Liquid's GTK sheet: 8, and the button's border)
 
 
 def look_font(family: String, weight: Int, size: Float64, tabular: Bool = False) -> Int:
@@ -1008,8 +1015,11 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(w, "setBordered:", 0)
                 if tool:
                     _ = msg(w, "setFont:", look_font(self.look.type.family, 500, c.tool_font, self.look.type.tabular) if self.skinned else msg(cls("NSFont"), "systemFontOfSize:", Float64(11)))
+                    # its words and room each side, as GTK's and the web's padding: a bare button is as wide as its words,
+                    # and a ribbon's titles ran together (the look's tool_w is only the least it is)
+                    var words = Int(msg[CGPoint](msg(w, "attributedTitle"), "size").x + 0.999)
+                    _ = msg(msg(msg(w, "widthAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(max(words + 2 * TOOL_PAD, c.tool_w))), "setActive:", 1)
                     if c.tool_w > 0:
-                        _ = msg(msg(msg(w, "widthAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(c.tool_w)), "setActive:", 1)
                         _ = msg(msg(msg(w, "heightAnchor"), "constraintGreaterThanOrEqualToConstant:", Float64(c.tool_h)), "setActive:", 1)
                 elif inline:  # the icon, then the title, one line, the look's height and side padding (GTK: padding 0 10px)
                     _ = msg(w, "setFont:", look_font(self.look.type.family, 500, c.inline_font, self.look.type.tabular) if self.skinned else msg(cls("NSFont"), "systemFontOfSize:", Float64(12)))
@@ -1041,6 +1051,8 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(w, "setAlignment:", 0)  # NSTextAlignmentLeft
                 if node.hint != "":
                     _ = msg(w, "setImagePosition:", 7)  # NSImageLeading: icon, then title, from the leading edge
+                    if drawn and self.surface_at(node.name) < 0 and image != 0 and not symbol:  # (inside the pill's own padding: the cell put it on its edge)
+                        _ = msg(w, "setImage:", svg_icon(node.hint, glyph, Float64(max(c.button_pad - 2, 0))))
         elif node.kind == FIELD:
             # (.secret(): NSSecureTextField, AppKit's masked field, which also keeps the text off the pasteboard)
             w = msg(cls(String("NSSecureTextField") if node.style == FIELD_SECRET else String("NSTextField")), "textFieldWithString:", ns_string(node.text))
@@ -1126,7 +1138,14 @@ struct AppKitHost[A: App](Movable):
                 _ = msg(w, "setContentCompressionResistancePriority:forOrientation:", Float32(1), orientation)
             if not sized:
                 prefer(w, "widthAnchor", Float64(320))
-            if not node.sized_height():
+            if not node.sized_height() and self.in_row(i) and self.given_height(self.parents[i]) and (node.fills or self.rt.shown.nodes[self.parents[i]].align_items == STRETCH):
+                # stretched down its row it is as tall as the row; the default only counts where nothing else gives a
+                # height (at prefer's 480 the 8 pt handle beside omxplorer's Queries pulled the page down to its least
+                # height, 351, over the 251 by which the ribbon above keeps its own: 2026-12-31)
+                var least = msg(msg(w, "heightAnchor"), "constraintEqualToConstant:", Float64(240))
+                _ = msg(least, "setPriority:", Float32(200))
+                _ = msg(least, "setActive:", 1)
+            elif not node.sized_height():
                 prefer(w, "heightAnchor", Float64(240))
             # presses, drags and clicks come from mouseDown:/mouseDragged:/mouseUp: (on_canvas_mouse_*): a pan
             # recognizer began only after the pointer had moved, and pressed where it had moved to, so a drag-select
@@ -1841,7 +1860,8 @@ struct AppKitHost[A: App](Movable):
             var given = node.fills or (i < len(self.parents) and self.parents[i] >= 0 and self.rt.shown.nodes[self.parents[i]].align_items == STRETCH)
             var words = cn.kind == TEXT or cn.kind == PARAGRAPH
             hug(child, Float32(251 if (not vertical and words and not given) else 1), vertical, again)
-        elif cn.kind == MENUBAR and vertical:  # (it lives in the system menu bar: its empty view took the column's whole height)
+        elif cn.kind == MENUBAR:  # (it lives in the system menu bar: its empty view took the column's whole height, or in
+            # a row, a ribbon's head, half its free width: the tabs stood mid-window)
             _ = msg(child, "setHidden:", 1)
         elif cn.kind == SPACER:  # (a growing view first, if there is one)
             hug(child, Float32(2 if grows else 1), vertical, again)
@@ -1858,6 +1878,13 @@ struct AppKitHost[A: App](Movable):
             hug(child, Float32(490 if wrapping and not vertical else 750), vertical, again)
         if not vertical and not cn.fills and node.align_items != STRETCH and cn.h == 0:  # in a row not told to stretch: its own height (a trail in a 60 pt bar stood 60 high)
             hug(child, Float32(740), True, again)  # (740: at 750 a model page's head stood 81 high, run 40263008055; a column's 750 squeezed wrapping words)
+        if not vertical and self.given_height(i) and cn.kind == VSTACK and cn.h == 0 and (cn.fills or node.align_items == STRETCH):
+            # (a column stretched down a row that grows is as tall as the row, not as its views: at its own 750 it held the
+            # row to them as firmly as the ribbon over it kept its height, and the ribbon took the free room: 2026-12-31.
+            # 200: under the 251 by which that ribbon shrinks to fit)
+            for v in [child, self.widgets[c] if c < len(self.widgets) else 0]:  # (child may be a plain view holding the stack: a margin's)
+                if v != 0 and (msg(v, "respondsToSelector:", sel("setHuggingPriority:forOrientation:")) & 0xFF) != 0:
+                    _ = msg(v, "setHuggingPriority:forOrientation:", Float32(200), 1)
         var wrapper = node.kind == DRAG or node.kind == DROP or node.kind == EMBED or node.kind == WEBCOMP  # (its one view across it: the web's align-items: stretch, D-494)
         var spans = vertical and (cn.kind == SCROLL or cn.kind == TABLE)  # (a Scroll spans its column: the web's .scroll { width: 100% }, D-502; a Table too: table.table { width: 100% })
         if not vertical and cn.kind == TABLE and not cn.grows:  # (in a row, a Table takes the row: its width 100 %, a side-scroll's flex: 1 0 auto)
@@ -2091,12 +2118,12 @@ struct AppKitHost[A: App](Movable):
         self.tick_ch.append(ch)
 
     def icon_spaced(self, w: Int, said: Int, k: Int) -> Int:
-        """A role button's title as shown beside its icon: the role's gap between them (the web's 6 pt unless the role
+        """A drawn button's title as shown beside its icon: its role's gap between them (the web's 6 pt unless the role
         names one), where AppKit leaves only its own ~2 pt (the console's Restart, its tabs). A hair space kerned by the
         difference opens it (a word joiner's kern was dropped: run 40425105160); `said` (no joiner) stays what the width is measured from (D-552, D-561)."""
-        if k < 0 or msg(w, "image") == 0 or msg(said, "length") == 0:
+        if msg(w, "image") == 0 or msg(said, "length") == 0:
             return said
-        var gap = Float64(self.look.surfaces[k].gap) if self.look.surfaces[k].gap >= 0 else Float64(6)
+        var gap = Float64(self.look.surfaces[k].gap) if k >= 0 and self.look.surfaces[k].gap >= 0 else Float64(6)
         var spaced = msg(msg(cls("NSMutableAttributedString"), "alloc"), "initWithString:attributes:", ns_string(ICON_GAP_MARK),
                          msg(said, "attributesAtIndex:effectiveRange:", 0, 0))
         var hair = msg[CGPoint](spaced, "size").x  # (the hair space's own width counts toward the gap)
@@ -3133,8 +3160,10 @@ struct AppKitHost[A: App](Movable):
                     var had = msg(w, "attributedTitle") if kind == BUTTON else 0
                     if had != 0 and msg(had, "length") > 0:
                         var attrs = msg(had, "attributesAtIndex:effectiveRange:", msg(had, "length") - 1, 0)  # (its words' own, not an icon gap's joiner, D-561)
-                        var role = self.surface_at(self.rt.shown.nodes[p.node].name) if self.rt.shown.nodes[p.node].name != "" and from_ns(msg(had, "string")).startswith(ICON_GAP_MARK) else -1
-                        _ = msg(w, "setAttributedTitle:", self.icon_spaced(w, msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(p.text), attrs), role))
+                        var said = msg(msg(cls("NSAttributedString"), "alloc"), "initWithString:attributes:", ns_string(p.text), attrs)
+                        if from_ns(msg(had, "string")).startswith(ICON_GAP_MARK):  # (only a title that had the gap: a tool's icon is over its words)
+                            said = self.icon_spaced(w, said, self.surface_at(self.rt.shown.nodes[p.node].name) if self.rt.shown.nodes[p.node].name != "" else -1)
+                        _ = msg(w, "setAttributedTitle:", said)
                     elif w != 0 and msg[Int8](w, "respondsToSelector:", sel("setTitle:")) != 0:  # (a view with no title: an exception here ended the turn, D-10733)
                         _ = msg(w, "setTitle:", ns_string(p.text))
             elif p.op == SET_VALUE and (kind == TOGGLE or kind == DROPDOWN or kind == SLIDER or kind == PROGRESS):
@@ -3196,6 +3225,16 @@ struct AppKitHost[A: App](Movable):
     def in_row(self, i: Int) -> Bool:
         """Whether node i sits in an HStack."""
         return i < len(self.parents) and self.parents[i] >= 0 and self.rt.shown.nodes[self.parents[i]].kind == HSTACK
+
+    def given_height(self, i: Int) -> Bool:
+        """Whether row i's height comes from the room it's given, not from its views: it grows down its column, or it is
+        stretched down a row that does (omxplorer's side panel: a handle and a column in a row, in the page's row)."""
+        var at = i
+        while self.in_row(at):
+            if not self.rt.shown.nodes[at].fills and self.rt.shown.nodes[self.parents[at]].align_items != STRETCH:
+                return False
+            at = self.parents[at]
+        return self.rt.shown.nodes[at].grows and self.rt.shown.nodes[at].h == 0
 
     def measure_of(self, role: Int) -> Float64:
         """A role's measure (Surface.max_chars) in points: that many "0"s of the role's own font, as CSS's ch."""
@@ -3949,6 +3988,19 @@ struct AppKitHost[A: App](Movable):
                 for q in range(min(msg(cs, "count"), 40)):
                     var c = msg(cs, "objectAtIndex:", q)
                     out += line[byte=0 : depth * 2] + "  ~ " + String(Int(msg[Float32](c, "priority"))) + " " + from_ns(msg(c, "description")).replace("\n", " ") + "\n"
+                # and what it and the views around it hold weakly there but don't get (AppKit's list leaves out what lost)
+                var up = w
+                for level in range(6):
+                    if up == 0:
+                        break
+                    var own_cs = msg(up, "constraints")
+                    for q in range(msg(own_cs, "count")):
+                        var c = msg(own_cs, "objectAtIndex:", q)
+                        var pr = msg[Float32](c, "priority")
+                        var attr = msg(c, "firstAttribute")  # (3 top, 4 bottom, 8 height, 10 centre Y)
+                        if pr < Float32(999) and (attr == 3 or attr == 4 or attr == 8 or attr == 10) == (axis == 1):
+                            out += line[byte=0 : depth * 2] + "  ~ up" + String(level) + " " + String(Int(pr)) + " " + from_ns(msg(c, "description")).replace("\n", " ") + "\n"
+                    up = msg(up, "superview")
             var kids = n.children.copy()
             var j = len(kids) - 1
             while j >= 0:

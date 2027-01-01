@@ -75,6 +75,12 @@ def vendored_at_least(pin):
         vs, bs = (ROOT / "vendor" / n).stat().st_size, (out / n).stat().st_size
         if abs(vs - bs) > bs * 0.001:
             return f"vendor/{n} ({vs:,} bytes) isn't a build of {want} (its archive builds {bs:,})"
+    jit = "omx_metal_jit.m"  # (the engine's Metal compiler, source: a Mac GPU build compiles it beside the app, scripts/build.sh)
+    for f in ((ROOT / "vendor" / jit), (src / "c" / jit)) if split else ():
+        if not f.exists():
+            return f"{f.relative_to(ROOT)} is missing"
+    if split and (ROOT / "vendor" / jit).read_bytes() != (src / "c" / jit).read_bytes():
+        return f"vendor/{jit} isn't {want}'s c/{jit}"
     return None
 
 

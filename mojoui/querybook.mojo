@@ -233,7 +233,7 @@ struct QueryBook(Movable):
                           .fill().align(START).tag("qb-item-" + String(k)))
         left_items.append(VStack(q_rows, spacing=2).fill().align(STRETCH))
         left_items.append(Divider().fill())
-        left_items.append(Text("Tables & Columns", HEADLINE))
+        left_items.append(HStack(Text("Tables & Columns", HEADLINE), Spacer()).fill().align(CENTER).height(24))
         var s_rows = List[View]()
         for line in schema_lines:
             s_rows.append(Text(line, CAPTION))

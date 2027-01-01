@@ -250,7 +250,7 @@ def liquid_css(p: Palette) -> String:
         + w + "menubutton.mui-menu > button { font-size: 13px; padding: 3px 10px; border-radius: 8px; color: " + body + "; transition: background 150ms " + spring + "; }\n"
         + w + "menubutton.mui-menu > button:hover, " + w + "menubutton.mui-menu > button:checked { background: " + hover + "; color: " + ink + "; }\n"
         # compact, symmetrically padded ribbon tools
-        + w + "button.mui-tool { font-weight: 500; color: " + body + "; background: transparent; box-shadow: none; min-height: 38px; padding: 3px 8px; border-radius: 6px;"
+        + w + "button.mui-tool { font-weight: 500; color: " + body + "; background: transparent; box-shadow: none; min-height: 38px; padding: 0 8px; border-radius: 6px;"
         + " transition: background 150ms " + spring + ", transform 150ms " + spring + "; }\n"
         + w + "button.mui-tool:hover { background: " + hover + "; } " + w + "button.mui-tool:active { transform: scale(0.97); }\n"
         + w + "button.mui-tool-on, " + w + "button.mui-tool-on:hover { background: " + hex_of(p.accent_wash) + "; color: " + accent + "; }\n"

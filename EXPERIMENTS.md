@@ -33,6 +33,16 @@ A dated record of what was tried, what happened, and what it means. Newest first
 - **Goal 108's burst of 40** now and then had one 502: the stand-in for MAX let only 5 connections wait, and the system dropped the rest. With 2048, as MAX's server has, 16 bursts of 16 are right (D-12630).
 - **Not run.** Anything on a graphics card, a real Intel computer, a Mac or a phone, and `scripts/check` from end to end (its steps were run one by one).
 
+## 2026-12-31: omxplorer on the owner's Mac: the empty half of Queries, the crowded ribbon, always CPU (branch omx-clean-engine)
+- **Setup.** M4, macOS 27.2.1, over ssh, the window never shown (`MOJOUI_OFFSCREEN=1`). A native build there from a small pixi environment (mojo, max-core, lld, node, esbuild: 0.9 GB; the app's own is several).
+- **Queries stood in the lower half of the window.** The ribbon keeps its height by a weak pull (251). Two views pulled the page's row down harder: a column stretched down it hugged its views at 750, and the 8 pt drag handle, a Canvas, wanted 240 pt at 480. Both give way now where the row's height is given to it (`AppKitHost.given_height`).
+  - Two fixes made from reading the code did nothing. `MOJOUI_CONSTRAINTS=ribbon,querybook` now also lists the constraints that lost, which named the canvas's neighbours and led to it.
+- **Ribbon.** Tools are their words and 10 pt each side; a menu bar in a row takes no room (the tabs stood mid-window); plus and the arrows are Lucide's on every host; captions share a line.
+- **Always CPU.** An app linked on Linux has no Metal code. The first native build totalled 0.00: Apple's shader compiler refuses most of the engine's kernels (omxcore F-291), and the engine's own compiler, `libomxmetal.dylib`, wasn't in the app. `scripts/build.sh` builds it in from `vendor/omx_metal_jit.m`. One million rows: 114,007,922.00 on the GPU as on the CPU, about 10 ms once warm.
+- **Every dataset of a newer Hugging Face cache was refused** ("has no meta/episodes/*.parquet"), on Linux too: the cache keeps files once for all datasets in `hub/blobs/<2>/<hash>`. Four real ones open now; a link anywhere else is still refused (`tests/test_lerobot_hostile.py links`).
+- **Broke on the way.** Opening a robot dataset stopped the Mac app (a hugging call to a view that isn't a stack); the review's fix for the side panel brought the gap back (`sized_height()` is true for a view that grows down its column). Both caught by the same scripted run, both fixed.
+- **Not fixed.** When a GPU total fails, a tile still shows 0.00 beside the error in the status bar.
+
 ## 2026-12-31: The engine in two packages, public names only: omxcore d59d3d51 (1.0.3; F-313, branch omx-clean-engine)
 - **Setup.** omxcore split robotics out of its core: `vendor/omxcore.mojoc` (the core) and `vendor/omxcore_robot.mojoc` (robotics on top). First on 91bb3ff1, then all of it again on d59d3d51, which is 1.0.3. Mojo 1.3.0. Linux x86-64, CPU only, headless.
 - **Worked.**

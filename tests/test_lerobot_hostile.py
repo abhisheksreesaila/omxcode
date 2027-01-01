@@ -132,6 +132,33 @@ def case_links(tmp):
     (d / "meta/episodes/chunk-000/file-001.parquet").symlink_to(other / "meta/episodes/chunk-000/file-000.parquet")
     t, _ = read(d)
     assert len(t["episode"]) == 4, "a snapshot's link out of its own blobs was read"
+    # a newer cache: each file once for all datasets in hub/blobs/<two digits>/<hash>, the dataset's own blobs links to it
+    # (every dataset such a cache holds was refused: "has no meta/episodes/*.parquet", 2026-12-31)
+    hub = tmp / "shared/hub"
+    repo = hub / "datasets--me--mine"
+    d = v3(repo / "snapshots/0123abcd")
+    (repo / "blobs").mkdir()
+
+    def share(f, digest, own):
+        (hub / "blobs" / digest[:2]).mkdir(parents=True, exist_ok=True)
+        f.rename(hub / "blobs" / digest[:2] / digest)
+        (repo / "blobs" / own).symlink_to(f"../../blobs/{digest[:2]}/{digest}")
+        f.symlink_to(os.path.relpath(repo / "blobs" / own, f.parent))
+
+    share(d / "meta/info.json", "0a" * 32, "info")
+    share(d / "meta/episodes/chunk-000/file-000.parquet", "1b" * 32, "episodes")
+    t, _ = read(d)
+    assert len(t["episode"]) == 4, "a dataset in the shared store wasn't read"
+    # out of the store's own layout, or into another dataset's folder: still nobody's
+    away = v3(hub / "datasets--you--yours/snapshots/9") / "meta/episodes/chunk-000/file-000.parquet"
+    beside = [hub / "blobs/loose.parquet", hub / "blobs/ff" / ("1b" * 32), hub / "blobs/zz" / ("zz" * 32)]
+    for f in beside:  # (not in a folder, in another hash's folder, not a hash)
+        f.parent.mkdir(exist_ok=True)
+        shutil.copy(away, f)
+    for k, target in enumerate([away] + beside):
+        (d / f"meta/episodes/chunk-000/file-00{k + 1}.parquet").symlink_to(target)
+    t, _ = read(d)
+    assert len(t["episode"]) == 4, "a link beside the shared store's files was read"
 
 
 def case_pipes(tmp):
