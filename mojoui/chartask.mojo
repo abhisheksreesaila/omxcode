@@ -122,18 +122,22 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
         var after = last(t)
         if (before == "-" or before == "−") and not less:
             less = True
-            t = String(t[byte = before.byte_length() :])  # (a whole character)
+            var rest = String(t[byte = before.byte_length() :])  # (a whole character)
+            t = rest^
         elif is_sign(before) and signs == 0:
             signs = 1
-            t = String(t[byte = before.byte_length() :])  # (a whole character)
+            var rest = String(t[byte = before.byte_length() :])  # (a whole character)
+            t = rest^
         elif is_sign(after) and signs == 0:
             signs = 1
-            t = String(t[byte = : t.byte_length() - after.byte_length()])  # (a whole character)
+            var rest = String(t[byte = : t.byte_length() - after.byte_length()])  # (a whole character)
+            t = rest^
         else:
             break
     if t.endswith("k") or t.endswith("m") or t.endswith("%"):
         shift += 3 if t.endswith("k") else (6 if t.endswith("m") else -2)
-        t = String(t[byte = : t.byte_length() - 1])
+        var rest = String(t[byte = : t.byte_length() - 1])
+        t = rest^
     var plain = plain_number(t)
     if not plain:
         return None
@@ -145,9 +149,11 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
     while shift < 0:  # (a place the column hasn't: fine while it is 0)
         if not digits.endswith("0"):
             return None
-        digits = String(digits[byte = : digits.byte_length() - 1])
+        var rest = String(digits[byte = : digits.byte_length() - 1])
+        digits = rest^
         shift += 1
-    digits = String(digits.lstrip("0"))
+    var rest = String(digits.lstrip("0"))
+    digits = rest^
     if digits == "":
         return 0
     if digits.byte_length() + shift > 18:  # (past what a column holds)

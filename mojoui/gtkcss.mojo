@@ -31,23 +31,24 @@ def named_colours(sheet: String) -> String:
     for part in sheet.replace("var(--accent-bg-color)", "@accent_bg_color").replace("var(--accent-color)", "@accent_color").replace("var(--accent-fg-color)", "@accent_fg_color").split(":root {"):
         var rest = String(part)
         if not first:
-            var end = rest.find("}")
+            var end = rest.find("}").or_else(-1)
             if end < 0:
                 out += ":root {" + rest
                 continue
             for piece in String(rest[byte=:end]).split(";"):
                 var line = String(String(piece).strip())
-                var colon = line.find(":")
+                var colon = line.find(":").or_else(-1)
                 if line.startswith("--") and colon > 2:
                     colours += "@define-color " + String(line[byte=2:colon]).replace("-", "_") + " " + String(String(line[byte=colon + 1:]).strip()) + ";\n"
-            rest = String(rest[byte=end + 1:])
+            var after = String(rest[byte=end + 1:])
+            rest = after^
         first = False
         out += rest
     while True:  # (`window.x { …; --accent-fg-color: #000; }`)
-        var at = out.find("--accent-")
+        var at = out.find("--accent-").or_else(-1)
         if at < 0:
             break
-        var end = out.find(";", at)
+        var end = out.find(";", at).or_else(-1)
         if end < 0:
             break
         out = String(out[byte=:at]) + String(out[byte=end + 1:])
