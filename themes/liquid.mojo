@@ -93,10 +93,12 @@ def liquid_look(p: Palette) -> Look:
     var row = Surface("inspector-row", 0, -1, -1, -1, -1, -1, -1, -1, -1, [], 0, 0, 0, 30, "", 0, 0, 0, 0, 0, 0, 0, False)
     var inspector = dock(p, "inspector", 0, 0, p.card)
     inspector.pad_top, inspector.pad_x, inspector.pad_bottom = 10, 10, 10
+    var section_title = words("section-title", 0, 600, 0, 0.5)
+    section_title.one_line = True  # ("COLUMN STATS" broke in two beside free room: GTK measured the words without their tracking)
     var surfaces: List[Surface] = [header^, row^, toolbar^, inspector^, tabs^, tab_on^, status^, bar^,
                                    dock(p, "sidebar", 0, 0),  # (the side rail, mojoui.sheetchrome.Rail; its edge line: liquid_css)
                                    card(p, "table", 16, 10, 12, 12), card(p, "tile", 16, 16, 18, 16), words("sentence-line", 15, 600, p.ink),
-                                   words("section-title", 0, 600, 0, 0.5), words("stat-value", 15, 600, p.ink), words("kpi-fact", 12, 0, p.ink3),
+                                   section_title^, words("stat-value", 15, 600, p.ink), words("kpi-fact", 12, 0, p.ink3),
                                    chip("stat-card", p.raised, p.line_strong, 0, 0, 12, -1, -1), chip("kpi-note", p.raised, p.line, 12, p.ink2, 999, 2, 10),
                                    slot("add-tile", p.line_strong, 16, 120, p.ink3)]
     var value = words("kpi-value", 34, 600, 0, -0.8)  # (a Report tile's figure: GTK's and the web's title-1 in a tile)

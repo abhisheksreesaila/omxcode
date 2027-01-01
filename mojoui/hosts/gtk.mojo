@@ -11,6 +11,7 @@
 from mojoui.shared import arguments, exit_with
 from mojoui.pastefile import paste_png_path, written_paste
 from mojoui.look import look_gtk_css
+from mojoui.gtkcss import for_this_gtk, SEGMENTS
 from mojoui.procstat import proc_age_ms, rss_mb
 from mojoui.shared import ensure_shared
 from std.ffi import external_call, c_int, c_char, c_uint
@@ -2207,6 +2208,8 @@ struct GtkHost[A: App](Movable):
             else:  # (libadwaita before 1.7: linked toggle buttons, one chosen at a time)
                 w = external_call["gtk_box_new", Int](c_int(HORIZONTAL), c_int(0))
                 add_class(w, "linked")
+                add_class(w, SEGMENTS)  # (what a theme's toggle-group rules style here: mojoui.gtkcss)
+                external_call["gtk_widget_set_hexpand", NoneType](w, c_int(0))  # (its buttons share the width it is given, as AdwToggleGroup's do; it asks for none)
                 var first = 0
                 for j in range(len(node.options)):
                     var label = node.options[j]
@@ -2216,6 +2219,7 @@ struct GtkHost[A: App](Movable):
                     else:
                         external_call["gtk_toggle_button_set_group", NoneType](b, first)
                     external_call["gtk_toggle_button_set_active", NoneType](b, c_int(1 if j == node.value else 0))
+                    external_call["gtk_widget_set_hexpand", NoneType](b, c_int(1))
                     set_node(b, i)
                     set_index(b, j)
                     connect(b, "toggled", on_seg_button[Self.A], self_addr)
@@ -3305,6 +3309,7 @@ struct GtkHost[A: App](Movable):
         self.refresh_fit_nodes()
         var sheet = theme.gtk_css + (look_gtk_css(theme.look, "window." + theme.id + " ") if theme.id != "" else String(""))  # (the look's rules after the theme's own)
         sheet += board_gtk_css(theme.palette, "window." + theme.id + " " if theme.id != "" else "", theme.look.motion.ease)  # (a Board's tones and the link UI's pieces, from any palette)
+        sheet = for_this_gtk(sheet, Int(external_call["gtk_get_minor_version", c_uint]()), toggle_groups())
         if sheet != "":
             self.skin_provider = external_call["gtk_css_provider_new", Int]()
             external_call["gtk_css_provider_load_from_string", NoneType](self.skin_provider, sheet.as_c_string_span())

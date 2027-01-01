@@ -1,0 +1,40 @@
+# mojoui.gtkcss: what a theme's sheet becomes on Ubuntu 24.04's GTK 4.14 and libadwaita 1.5 (D-12635), and that a newer GTK gets it untouched.
+#   scripts/mxbuild.sh tests/test_gtkcss.mojo -o build/test_gtkcss && build/test_gtkcss
+from std.testing import assert_equal, assert_true
+from mojoui.gtkcss import for_this_gtk
+from mojoui.palette import Palette
+from themes.liquid import liquid
+from themes.omxqua import omxqua
+from themes.skins import skin
+
+
+def count(text: String, what: String) -> Int:
+    return len(text.split(what)) - 1
+
+
+def check(name: String, sheet: String) raises:
+    """Every chosen-option rule reaches the stand-in, the accent is a named colour, nothing 4.14 can't parse is left."""
+    assert_equal(for_this_gtk(sheet, 16, True), sheet, name + ": changed on a GTK that reads it")
+    var old = for_this_gtk(sheet, 14, False)
+    var chosen = count(sheet, "toggle-group > toggle:checked")
+    assert_true(chosen > 0, name + ": the theme marks no chosen option")
+    assert_equal(count(old, "box.mui-segments > button.toggle:checked"), chosen, name)
+    for what in ["toggle-group", ":root", "--accent-"]:
+        assert_equal(count(old, what), 0, name + ": " + what)
+    for colour in ["accent_bg_color #", "accent_color #", "accent_fg_color #"]:
+        assert_equal(count(old, "@define-color " + colour), 1, name + ": " + colour)
+    assert_equal(count(old, "{"), count(old, "}"), name + ": braces")
+    assert_equal(count(old, "{"), count(sheet, "{") - 1, name + ": a rule was lost")  # (:root's own)
+
+
+def main() raises:
+    assert_equal(for_this_gtk(":root { --accent-bg-color: #fff; --accent-color: #eee; }\nw { color: red; --accent-fg-color: #000; }\ntoggle-group > toggle:checked { top: 0; }\n", 14, False),
+                 "@define-color accent_bg_color #fff;\n@define-color accent_color #eee;\n\nw { color: red;  }\nbox.mui-segments > button.toggle:checked { top: 0; }\n")
+    assert_equal(for_this_gtk("a { color: var(--accent-color); }", 14, True), "a { color: @accent_color; }")
+    assert_equal(for_this_gtk(":root { --accent-color: #eee; }", 18, False), ":root { --accent-color: #eee; }")  # (variables, and no toggle group)
+    for dark in [False, True]:
+        var q = omxqua(dark)
+        check("omxqua", q.gtk_css)
+        check("liquid", liquid(q.palette).gtk_css)
+        check("skin", skin("ledger", q.palette).gtk_css)
+    print("gtkcss: ok")
