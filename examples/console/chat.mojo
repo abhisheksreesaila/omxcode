@@ -50,14 +50,14 @@ def delta_of(data: String) -> Tuple[String, String, String]:
 
 
 struct ModelChat(Movable):
-    var chat: AgentChat
+    var chat: AgentChat[]
     var model: String
     var turn: Int
     var thinking: Bool  # the reply's thinking is open
     var talking: Bool  # the reply's words are open
 
     def __init__(out self, model: String = ""):
-        self.chat = AgentChat("model:", base=CHAT_BASE, canvas_base=CHAT_CANVAS, title=model, welcome="Runs on this computer. Nothing you write here leaves it.",
+        self.chat = AgentChat[]("model:", base=CHAT_BASE, canvas_base=CHAT_CANVAS, title=model, welcome="Runs on this computer. Nothing you write here leaves it.",
                               offer_ui=False)
         self.chat.suggest("Explain what you can help with")
         self.chat.suggest("Write a short poem about the sea")

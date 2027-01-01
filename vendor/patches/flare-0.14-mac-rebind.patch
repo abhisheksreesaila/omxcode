@@ -1,0 +1,35 @@
+diff --git i/vendor/flare/tcp/listener.mojo w/vendor/flare/tcp/listener.mojo
+index df4cdcc6..de9e2fe2 100644
+--- i/vendor/flare/tcp/listener.mojo
++++ w/vendor/flare/tcp/listener.mojo
+@@ -1,6 +1,8 @@
+ """TCP listener: a socket bound and listening for incoming connections."""
+ 
+ from std.ffi import c_int, c_uint, get_errno, ErrNo
++from std.sys import CompilationTarget
++from std.time import sleep
+ from std.memory import stack_allocation
+ 
+ from ..net import (
+@@ -93,10 +95,20 @@ struct TcpListener(Movable):
+ 
+         var sa = _build_sockaddr_in(addr)
+         var rc = _bind(sock.fd, sa[0], sa[1])
++        comptime if CompilationTarget.is_macos():
++            # A server closes its first listener and binds its workers' on the same port. On a Mac a program being
++            # started at that moment (posix_spawn copies the descriptors before it closes them) still holds the old one
++            # for a few milliseconds, and the bind is refused: about one start in four. Asked again for up to a second.
++            var tries = 0
++            while rc < 0 and get_errno() == ErrNo.EADDRINUSE and tries < 40:
++                sleep(0.025)
++                rc = _bind(sock.fd, sa[0], sa[1])
++                tries += 1
++        var bind_errno = get_errno()
+         sa[0].unsafe_free()
+ 
+         if rc < 0:
+-            var e = get_errno()
++            var e = bind_errno
+             var s = String(addr)
+             if e == ErrNo.EADDRINUSE:
+                 raise AddressInUse(s, Int(e.value))
