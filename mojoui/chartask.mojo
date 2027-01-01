@@ -88,13 +88,17 @@ def is_sign(w: String) -> Bool:
 
 
 def amount_at(w: List[String], i: Int, sheet: Sheet, c: Int, mut took: Int) -> Optional[Int]:
-    """The number at word i, whose currency sign may be a word of its own ("€ 1,000"); took: how many words it is."""
+    """The number at word i, whose currency sign may be a word of its own, before it or after ("€ 1,000", "1,000 €"); took: how
+    many words it is."""
     took = 1
     if i < len(w) and is_sign(w[i]):
         took = 2
     if i + took > len(w):
         return None
-    return amount_of(w[i + took - 1], sheet, c)
+    var v = amount_of(w[i + took - 1], sheet, c)
+    if took == 1 and i + 1 < len(w) and is_sign(w[i + 1]):
+        took = 2
+    return v
 
 
 def is_comparison(w: String) -> Bool:

@@ -135,6 +135,8 @@ def main() raises:
         check("over " + String(amount), s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
     check("under £ 500", s, "Sum of amount by region, in data order, every region, amount under 500.00, as bars")
     check("more than € 4.5", s, "Sum of amount by region, in data order, every region, amount over 4.50, as bars")
+    for both in ["between 100 € and 200 €", "between € 100 and 200 €", "between 100€ and 200 €"]:
+        check(both, s, "Sum of amount by region, in data order, every region, amount between 100.00 and 200.00, as bars")
     check("between € 100 and € 200", s, "Sum of amount by region, in data order, every region, amount between 100.00 and 200.00, as bars")
     check("between 100 and £ 200", s, "Sum of amount by region, in data order, every region, amount between 100.00 and 200.00, as bars")
     for nothing in ["over €", "over -", "over $ please", "between € and €", "between € 100 and €", "qty under € 2.5"]:
