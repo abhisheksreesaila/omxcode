@@ -67,10 +67,12 @@ def main():
             os.rename(at + UEB + b"%d.md" % i, notes / f"comes{i}.md")
         time.sleep(0.3)
         assert "KEEPER SCAN: done" not in said(), "the scan ended before the renames: this run shows nothing, more NOTES are needed"
-        wait("a second scan", lambda: said().count("KEEPER SCAN: done") >= 2, 120)
-        assert indexed("%/goes%") == 0, f"{indexed('%/goes%')} notes that left are still found"
-        assert indexed("%/comes%") == MOVED, f"{indexed('%/comes%')} of {MOVED} notes that came are found"
-        time.sleep(1)
+        wait("the first scan's end", lambda: "KEEPER SCAN: done" in said(), 120)
+        end = time.monotonic() + 60
+        while (indexed("%/goes%"), indexed("%/comes%")) != (0, MOVED):
+            assert time.monotonic() < end, f"{indexed('%/goes%')} notes that left are still found, {indexed('%/comes%')} of {MOVED} that came are"
+            time.sleep(0.2)
+        time.sleep(2)  # (the scan that brought them in has ended)
         scans = said().count("KEEPER SCAN: start")
         with open(at + UEB + b".log", "w") as f:
             f.write("not a note\n")
