@@ -27,6 +27,7 @@ from mojoui.cellstyle import CellStyle, ALL_PARTS
 from mojoui.shared import memory_bytes
 from mojoui.numformat import (ColumnFormat, format_number, format_date, date_text, parse_decimal, decimal_text, AUTO, NUMBER, PERCENT,
                               CURRENCY)
+from mojoui.utf8 import first
 
 # column kinds as the app reads them (the package's ColumnKind values)
 comptime INT = 0
@@ -51,7 +52,7 @@ def csv_cell(text: String) -> String:
 
 def _in_word(text: String, at: Int) -> Bool:
     var b = Int(text.as_bytes()[at])
-    return b == ord("_") or b == ord(".") or ord("a") <= b <= ord("z") or ord("A") <= b <= ord("Z") or ord("0") <= b <= ord("9")
+    return b == ord("_") or b == ord(".") or b >= 128 or ord("a") <= b <= ord("z") or ord("A") <= b <= ord("Z") or ord("0") <= b <= ord("9")
 
 
 def formula_words(text: String) -> List[String]:
@@ -71,6 +72,15 @@ def formula_words(text: String) -> List[String]:
         if word != "min" and word != "max":
             out.append(word^)
     return out^
+
+
+def far_letter(text: String) -> String:
+    """The first character outside ASCII behind the = of the formula "name = expression", "" when none."""
+    var b = text.as_bytes()
+    for i in range(text.find("=").or_else(-1) + 1, len(b)):
+        if b[i] >= 128:
+            return first(text, i)
+    return ""
 
 
 def is_dated(kind: Int) -> Bool:
@@ -733,6 +743,10 @@ struct Sheet(Movable, GridSource):
         else:
             self.restyle(c, row, ALL_PARTS, 0)
 
+        var far = far_letter(text)
+        if far != "":  # (the engine's formula reader stops the program there: D-12629)
+            raise Error("`" + far + "` can't be read in a formula: it takes the letters a to z, numbers and + - * / % ( ). For a column "
+                        + "with other letters in its name, ask a query: SELECT \"größe\" * 2 AS twice FROM …")
     def change_format(mut self, c: Int, f: ColumnFormat):
         """A column's number format, changed by the user (Undo takes it back; set_format doesn't log)."""
         var steps = List[StyleStep]()
