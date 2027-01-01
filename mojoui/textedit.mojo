@@ -21,6 +21,7 @@ from mojoui.graphemes import prev_grapheme, next_grapheme, erase_start, typed_te
 from mojoui.text import Font, Face, REGULAR, MEDIUM, MONO, MONO_BOLD, LEFT
 from mojoui.scene import Painter
 from mojoui.history import History, Undoable
+from mojoui.utf8 import boundary
 
 comptime SHIFT = 1
 comptime CTRL = 2
@@ -427,8 +428,9 @@ struct TextEdit(Movable):
         return out^
 
     def clamp(self, p: Pos) -> Pos:
+        """p in the text, before a whole character: a place kept while the words changed may be inside one now."""
         var para = min(max(p.para, 0), len(self.paras) - 1)
-        return Pos(para, min(max(p.byte, 0), self.paras[para].byte_length()))
+        return Pos(para, boundary(self.paras[para], p.byte))
 
     def replace_raw(mut self, var a: Pos, var b: Pos, text: String) -> Pos:
         """Bytes a..b become text (which may hold newlines). Returns where the inserted text ends. No history."""

@@ -613,6 +613,16 @@ struct PageSheet(Movable):
             return String(l[byte=0:self.ed.caret.byte]) + self.preedit + String(l[byte=self.ed.caret.byte:])
         return self.ed.paras[i]
 
+    def shown_byte(self, para: Int, byte: Int) -> Int:
+        """A place in paragraph `para`'s text as its place in shown_text."""
+        return byte + self.preedit.byte_length() if para == self.ed.caret.para and byte >= self.ed.caret.byte else byte
+
+    def text_byte(self, para: Int, shown: Int) -> Int:
+        """A place in paragraph `para`'s shown_text as its place in the text: in the composition, the caret's."""
+        if para != self.ed.caret.para or shown <= self.ed.caret.byte:
+            return shown
+        return max(shown - self.preedit.byte_length(), self.ed.caret.byte)
+
     def part(self, segs: List[Seg], a: Int, b: Int) -> List[Seg]:
         """The pieces of bytes [a, b)."""
         var out = List[Seg]()
@@ -890,8 +900,8 @@ struct PageSheet(Movable):
             self.at_end = False
         else:
             var b = self.byte_at(para, v, goal)
-            self.ed.move_to(Pos(para, b), extend)
             self.at_end = b == self.laid[para].lines[v].end
+            self.ed.move_to(Pos(para, self.text_byte(para, b)), extend)
             self.goal_x = goal
         self.follow = True
 
@@ -900,7 +910,7 @@ struct PageSheet(Movable):
         var p = self.ed.caret
         var at = self.vline_of(p, self.at_end)
         var l = self.laid[p.para].lines[at]
-        self.ed.move_to(Pos(p.para, l.end if end else l.start), extend)
+        self.ed.move_to(Pos(p.para, self.text_byte(p.para, l.end if end else l.start)), extend)
         self.at_end = end
         self.goal_x = -1
         self.follow = True
@@ -919,9 +929,7 @@ struct PageSheet(Movable):
         while v + 1 < len(self.laid[para].lines) and y >= self.tops[para] + self.laid[para].lines[v + 1].top:
             v += 1
         var b = self.byte_at(para, v, x - self.text_x)
-        if self.preedit != "":  # (a press while composing: the composition isn't text yet)
-            b = min(b, self.ed.paras[para].byte_length())
-        return (Pos(para, b), b == self.laid[para].lines[v].end)
+        return (Pos(para, self.text_byte(para, b)), b == self.laid[para].lines[v].end)  # (a composition isn't text yet)
 
     def on_words(mut self, x: Float64, y: Float64) -> Bool:
         """(x, y) is on a shown line with words, from 6 px before them to 28 px past them: the web's onText (a press there
@@ -1109,7 +1117,7 @@ struct PageSheet(Movable):
         for para in range(min(len(self.tops), len(self.ed.paras))):
             var n = self.ed.paras[para].byte_length()
             if pos <= base + n:
-                var byte = pos - base
+                var byte = self.shown_byte(para, pos - base)
                 var v = self.vline_of(Pos(para, byte), False)
                 var l = self.laid[para].lines[v]
                 var x = self.text_x + (0.0 if self.ink.marks[i].margin else self.width_of(self.laid[para].segs, l.start, byte))
@@ -1156,7 +1164,7 @@ struct PageSheet(Movable):
                                 var d = (x - at) * (x - at) + (y - ly) * (y - ly)
                                 if d < best_d:
                                     best_d = d
-                                    best = (base + woff, base + woff + w.byte_length(), cx - wx, cy - top - self._char_top(para, vi, woff))
+                                    best = (base + self.text_byte(para, woff), base + self.text_byte(para, woff + w.byte_length()), cx - wx, cy - top - self._char_top(para, vi, woff))
                             wx += ww + measure(sg.style, " ")
                             woff += w.byte_length() + 1
                         px += measure(sg.style, sg.text)

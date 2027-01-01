@@ -154,9 +154,15 @@ struct PageInk(Movable):
         var f = 0
         while f < n and a[f] == b[f]:
             f += 1
+        while f > 0 and f < len(a) and (Int(a[f]) & 0xC0) == 0x80:  # (two letters may share their first bytes, or their last: whole ones only)
+            f -= 1
+        while f > 0 and f < len(b) and (Int(b[f]) & 0xC0) == 0x80:
+            f -= 1
         var k = 0
         while k < n - f and a[len(a) - 1 - k] == b[len(b) - 1 - k]:
             k += 1
+        while k > 0 and (Int(a[len(a) - k]) & 0xC0) == 0x80:
+            k -= 1
         var t = len(a) - k  # [f, t) became `ins` bytes
         var ins = len(b) - k - f
         var was = _hash(self.text)
