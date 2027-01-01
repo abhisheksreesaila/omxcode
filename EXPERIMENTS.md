@@ -4,6 +4,16 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2027-01-01: omxconsole for people who don't know it: models on a Mac, a Chat tab, Install MAX, a signed download (branch omxconsole-mac)
+- **Setup.** M4, 16 GB, macOS 27.2.1, over ssh, with the PATH an app opened from the Finder has; the window's pictures from MOJOUI_TEST.
+- **The released Mac app was broken three ways, and only running it showed any of them.** Its service started 16 times in 24 (now 32 of 32, and 12 of 12 signed: Flare tries its port again for a second). A model's page was empty: a plain view for a Route took the column's free height. And the app aborted when a model's state changed beside a label whose words had changed.
+  - That abort: AppKit files an observer under the observed view's class; the host changed a label's class later, in a stack that was already watching it. Labels get their class when they're made now. Any omxcode Mac app could hit it.
+- **MAX 26.8 runs models on the M4**, and needs all of Xcode (its `metal` tool); the Command Line Tools aren't enough. `max` alone can't serve: `max-serve` and `max-contrib` too. Memory on a Mac is a share of what is free now, so the service works that out at each start.
+- **Done on the Mac, in the app:** Install MAX from an empty home, search, download, chat (from cold, and a second turn), benchmark (qwen2.5-0.5b: 24 tokens a second), logs; over HTTPS through Caddy a call without a key gets 401 and the admin pages 404.
+- **The chat said 3 tokens a second where the benchmark said 24:** MAX sends about 10 tokens in a piece and pieces were counted. The chat asks for the real count; a guessed one is never shown as a speed.
+- **Signing works from Linux** with `rcodesign`: `scripts/mac-sign-here`, 30 s. "Notarized Developer ID" on the Mac, with the download's quarantine mark on it.
+- **Not done.** macOS 15 or 26, a Mac with 8 GB, a first MAX download over a slow line.
+
 ## 2026-12-31: A Mac app other people can install: signing, notarizing, the macOS it needs (branch mac-signing)
 - **Setup.** M4, macOS 27.2.1, over ssh. No Developer ID certificate on the Mac yet, so the signature is a dry run.
 - **Found: the native Mac build opened on macOS 27.2 and newer only**, while Info.plist said 14. The linker takes the building Mac's version unless told. Now `MACOSX_DEPLOYMENT_TARGET`, and `scripts/mac-sign` refuses an app where the two differ.

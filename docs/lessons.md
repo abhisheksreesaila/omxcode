@@ -199,3 +199,5 @@ One line per rule that prevents a mistake that happened.
 - A server behind a proxy that checks keys must refuse to change protocol: strip `Upgrade` in the proxy and turn h2c off in the server, and test it with the real proxy, not the config's text (goal 108: /admin was open through Caddy).
 - Never read a vendored library's underscored fields: Flare's `_keys` still compiled after the update and quietly lost five headers. Use its public accessors, and run the server's tests after every vendor update.
 - A Mac app cross-built on Linux has none of its companions: omxconsole opened there and nothing answered. `scripts/package.sh <app> mac` now refuses one; build it with `scripts/mac-package` (goal 108).
+- "It opens" is not "it works": before a download goes out, drive the packaged app through what a new person does (install, add, chat), from an empty home, on that system, and look at every page (omxconsole's Mac download: empty pages, one start in three failing, 2027-01-01).
+- Never change an AppKit object's class once something may observe it: do it where the object is made.
