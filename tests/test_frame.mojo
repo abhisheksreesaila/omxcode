@@ -194,4 +194,18 @@ def main() raises:
     assert_equal(len(mf.aliases), 0)
     # keys never collide across columns, even past 65,536 codes
     assert_true(Frame.alias_key(2, 70000) != Frame.alias_key(3, 4464))
+    # a letter outside ASCII in a formula is refused, naming it (it once stopped the program)
+    var few = Columns()
+    var cents = Column("cents", INT)
+    cents.values = [5, 7]
+    few.add(cents^)
+    var typed = Frame(share(few^))
+    for q in ["x = é", "x = cents + é", "x = cents é", "x = 2é", "x = cents × 2", "x = 日本", "x = cents 😀", "é"]:
+        var why = String("")
+        try:
+            _ = typed.formula(q)
+        except e:
+            why = String(e)
+        assert_true(why != "", "refused: " + q)
+    assert_equal(typed.name(typed.formula("été = cents * 2")), "été")
     print("FRAME TESTS PASSED")

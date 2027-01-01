@@ -2,6 +2,8 @@
 The questions once came back wrong without an error (totals of an INT and a DOUBLE in one COALESCE or CASE; SELECT * with a
 filter and a correlated EXISTS); tests/test_sql_answers.mojo asks the engine the same. Then a question that fails: the answer
 before it stays on screen, says so, and can't be exported as this one's (on the desktop also after a save and a reopening).
+The same again with letters outside ASCII in the file's name, its columns, its values and the questions: one such letter in a
+question once ended the program, for a web host's every visitor.
     pixi run python tests/test_sql_answers_app.py linux [omxplorer binary]     the desktop app, private display, CPU only
     pixi run python tests/test_sql_answers_app.py web [web build folder]       the web host in headless Chromium
 """
@@ -25,11 +27,31 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""
 QUESTIONS = {
     "COALESCE": "SELECT k, COALESCE(SUM(n), AVG(x)) AS v FROM small GROUP BY k ORDER BY k",
     "CASE": "SELECT k, CASE WHEN COUNT(*) > 300 THEN AVG(x) ELSE SUM(n) END AS w FROM small GROUP BY k ORDER BY k",
+    "CASE or nothing": "SELECT k, CASE WHEN COUNT(*) > 300 THEN AVG(x) ELSE NULL END AS v FROM small GROUP BY k ORDER BY k",
+    "COALESCE per row": "SELECT k, SUM(COALESCE(n, x)) AS v FROM small GROUP BY k ORDER BY k",
+    "a rate": "SELECT k, AVG(CASE WHEN n > 250 THEN 1 ELSE 0 END) AS v FROM small GROUP BY k ORDER BY k",
     "HAVING": "SELECT k, COUNT(*) AS v FROM small GROUP BY k HAVING COALESCE(SUM(n), AVG(x)) > 1000 ORDER BY k",
     "EXISTS": "SELECT * FROM small o WHERE m > 900 AND EXISTS (SELECT 1 FROM small i WHERE i.k = o.k AND i.m = 0) ORDER BY m",
     "no match": "SELECT DISTINCT k, m FROM small o WHERE m > 900 AND m > (SELECT COALESCE(SUM(n), 0) FROM small i WHERE i.m - 1 = o.m) ORDER BY k, m",
     "plain": "SELECT k, SUM(n) AS s, AVG(x) AS a, COUNT(*) AS c FROM small GROUP BY k ORDER BY k",
 }
+
+# (the table of a file called café 日本.csv: SQL knows it as caf)
+ALPHABETS = {
+    "é in quotes": "SELECT \"città\", COUNT(*) AS n FROM caf WHERE \"città\" = 'café' GROUP BY \"città\"",
+    "many in quotes": "SELECT \"città\", MIN(id) AS a, MAX(id) AS b FROM caf WHERE \"città\" IN ('a, \"b\", café', 'naïve, \"test\" 日本語', '😀') GROUP BY \"città\" ORDER BY a",
+    "in a comment": "SELECT COUNT(*) AS n FROM caf WHERE id > 3 -- né 日本語 😀",
+    "a comment in front": "-- 😀日本語é\nSELECT SUM(id) AS s FROM caf",
+    "column names": "SELECT \"数 😀\" AS \"größe é\", \"città\" AS \"日本\" FROM caf WHERE \"数 😀\" > 20 ORDER BY id",
+    "LIKE": "SELECT id FROM caf WHERE \"città\" LIKE '%日本%' ORDER BY id",
+    "plain": "SELECT id, \"città\" FROM caf ORDER BY id",
+}
+NO_COLUMN = "SELECT \"né日\" FROM caf WHERE \"città\" = 'é'"
+
+
+def other_table():
+    words = ["café", "日本語", "😀", 'a, "b", café', 'naïve, "test" 日本語', "plain", "é"]
+    return [(i, words[i * 5 % 7], i * 7 % 50) for i in range(30)]
 
 
 def table():
@@ -37,12 +59,14 @@ def table():
     return [("abcd"[min(i % 5, 3)], None if i % 5 >= 3 else i * 37 % 500, i * 13 % 800 + 0.12345678, i) for i in range(1000)]
 
 
-def expected():
+def expected(questions):
     db = sqlite3.connect(":memory:")
     db.execute("CREATE TABLE small (k TEXT, n INTEGER, x REAL, m INTEGER)")
     db.executemany("INSERT INTO small VALUES (?, ?, ?, ?)", table())
+    db.execute('CREATE TABLE caf (id INTEGER, "città" TEXT, "数 😀" INTEGER)')
+    db.executemany("INSERT INTO caf VALUES (?, ?, ?)", other_table())
     out = {}
-    for name, sql in QUESTIONS.items():
+    for name, sql in questions.items():
         cur = db.execute(sql)
         out[name] = ([c[0] for c in cur.description], [list(r) for r in cur])
     return out
@@ -91,9 +115,9 @@ def exported(docs, had, t0):
     raise AssertionError("no export came")
 
 
-def failed_question(ask, error, old, offered, good):
+def failed_question(ask, error, old, offered, refused, good):
     """After a question that fails the card says it still shows the answer before, and offers no Export; an answer brings it back."""
-    ask(REFUSED)
+    ask(refused)
     t0 = time.time()
     while not error() and time.time() - t0 < 10:
         time.sleep(0.3)
@@ -137,11 +161,12 @@ def ask_all(docs, ask, save, error, questions, want):
     return bad
 
 
-def linux(binary, tmp, docs, questions, want, look=None):
-    """The questions through the desktop app over <tmp>/small.csv; look(app) first, once its table is on the sheet."""
+def linux(binary, tmp, docs, questions, want, look=None, refused="", file="small.csv"):
+    """The questions through the desktop app over <tmp>/<file>; look(app) first, once its table is on the sheet. Last `refused`,
+    a question that fails."""
     from test_omx_card_pivot import start
     run = tmp / "run.sh"
-    run.write_text(f'#!/bin/sh\nexec "{Path(binary).resolve()}" "{tmp}/small.csv"\n')
+    run.write_text(f'#!/bin/sh\nexec "{Path(binary).resolve()}" "{tmp}/{file}"\n')
     run.chmod(0o755)
     app = start(run, tmp / "linux", {"OMX_CONFIG": f"{tmp}/config", "XDG_DATA_HOME": f"{tmp}/data", "OMX_DOCUMENTS": str(docs)})
     try:
@@ -165,10 +190,10 @@ def linux(binary, tmp, docs, questions, want, look=None):
             return "export-query-1" in app.tools()
 
         bad = ask_all(docs, ask, lambda: app.call("export-query-1"), lambda: said("query-said"), questions, want)
-        if questions is not QUESTIONS:
+        if not refused:
             return bad
-        bad += failed_question(ask, lambda: said("query-said"), lambda: said("old-answer"), offered, QUESTIONS["plain"])
-        ask(REFUSED)
+        bad += failed_question(ask, lambda: said("query-said"), lambda: said("old-answer"), offered, refused, questions["plain"])
+        ask(refused)
         app.call("file-save", pause=2.0)
         saved = sorted(docs.rglob("*.omx"))
     finally:
@@ -186,14 +211,14 @@ def linux(binary, tmp, docs, questions, want, look=None):
         app.close()
 
 
-def web(folder, tmp, docs, questions, want, look=None):
+def web(folder, tmp, docs, questions, want, look=None, refused="", file="small.csv"):
     """The same through the web host in headless Chromium; look(page) first."""
     import headless
     from playwright.sync_api import sync_playwright
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = dict(os.environ, OMX_OPEN=f"{tmp}/small.csv", OMX_CONFIG=f"{tmp}/config", XDG_DATA_HOME=f"{tmp}/data", OMX_DOCUMENTS=str(docs))
+    env = dict(os.environ, OMX_OPEN=f"{tmp}/{file}", OMX_CONFIG=f"{tmp}/config", XDG_DATA_HOME=f"{tmp}/data", OMX_DOCUMENTS=str(docs))
     log = tmp / "web.log"
     srv = subprocess.Popen([sys.executable, "mojoui/hosts/web.py", folder, str(port)], cwd=ROOT, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT,
                            preexec_fn=headless.with_parent)
@@ -228,9 +253,9 @@ def web(folder, tmp, docs, questions, want, look=None):
                     return " ".join(page.locator(f"[data-tag={name}]").all_inner_texts())
 
                 bad = ask_all(docs, ask, lambda: page.locator("[data-tag=export-query-1]").first.click(), lambda: said("query-said"), questions, want)
-                if questions is QUESTIONS:
+                if refused:
                     bad += failed_question(ask, lambda: said("query-said"), lambda: said("old-answer"),
-                                           lambda: page.locator("[data-tag=export-query-1]").count() > 0, QUESTIONS["plain"])
+                                           lambda: page.locator("[data-tag=export-query-1]").count() > 0, refused, questions["plain"])
                 return bad
             except BaseException:
                 page.screenshot(path=str(ROOT / "build/sql-answers-web-failed.png"))
@@ -248,15 +273,18 @@ def web(folder, tmp, docs, questions, want, look=None):
 def main():
     host = sys.argv[1]
     what = sys.argv[2] if len(sys.argv) > 2 else f"build/omxplorer/{host}" + ("/omxplorer" if host == "linux" else "")
-    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="sql-answers-") as d:
-        tmp = Path(d)
-        docs = tmp / "docs"
-        docs.mkdir()
-        with open(tmp / "small.csv", "w", newline="") as f:
-            w = csv.writer(f, lineterminator="\n")
-            w.writerow(["k", "n", "x", "m"])
-            w.writerows([["" if c is None else c for c in r] for r in table()])
-        bad = {"linux": linux, "web": web}[host](what, tmp, docs, QUESTIONS, expected())
+    bad = []
+    for file, columns, rows, questions, refused in [("small.csv", ["k", "n", "x", "m"], table(), QUESTIONS, REFUSED),
+                                                    ("café 日本.csv", ["id", "città", "数 😀"], other_table(), ALPHABETS, NO_COLUMN)]:
+        with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="sql-answers-") as d:
+            tmp = Path(d)
+            docs = tmp / "docs"
+            docs.mkdir()
+            with open(tmp / file, "w", newline="") as f:
+                w = csv.writer(f, lineterminator="\n")
+                w.writerow(columns)
+                w.writerows([["" if c is None else c for c in r] for r in rows])
+            bad += {"linux": linux, "web": web}[host](what, tmp, docs, questions, expected(questions), refused=refused, file=file)
     if bad:
         raise SystemExit(f"sql answers ({host}): {len(bad)} wrong")
     print(f"sql answers ({host}): ok")

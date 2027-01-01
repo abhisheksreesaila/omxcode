@@ -113,6 +113,7 @@ from pnactions import pnote_actions, ACTIVITY
 from pnstore import agent_append_page, AgentWrite
 from pnport import backup_json, import_backup, vault_files, import_vault, media_dir_of, PortResult, one_file_set
 from std.os.path import isdir
+from mojoui.utf8 import same_at
 
 comptime S_PAGE = 0
 comptime S_CANVAS = 1
@@ -5334,7 +5335,9 @@ struct WebShell(Movable):
             t = _cut5^
         if t == "jam" or t.endswith(" jam"):
             ending = True
-            var cut = words.lower().rfind("jam").or_else(-1)
+            var cut = words.byte_length() - 3  # (looked for in the words themselves: their small letters may be longer, İ)
+            while cut > 0 and not same_at(words, cut, "jam", any_case=True):
+                cut -= 1
             rest = String(String(words[byte = 0:cut]).strip())
         if rest != "":
             self.jam_said.append(rest)

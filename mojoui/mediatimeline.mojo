@@ -54,6 +54,7 @@ from mojoui.view import (View, Button, Canvas, Text, HStack, VStack, Card, Space
                          TOOL_INLINE, TOOL_INLINE_ON, SUBTLE, PROMINENT, PLAIN, NO_MSG, CENTER, START, END, PAN, ZOOM, TAP,
                          PRESS, RELEASE, KEY, SET_TO)
 from mojoui.charts import fixed
+from mojoui.utf8 import capital
 
 # ---------- messages, from msg_base ----------
 comptime M_PLAY = 0
@@ -1009,7 +1010,7 @@ struct MediaTimeline(Movable):
         if object_kind != "":
             self.lanes.append(objects_from_table(table, object_kind, object_label, flag_word))
         if blur_kind != "":
-            self.lanes.append(markers_from_table(table, blur_kind, blur_noun[byte=0:1].upper() + String(blur_noun[byte=1:]), shape=SHAPE_DOTS))
+            self.lanes.append(markers_from_table(table, blur_kind, capital(blur_noun), shape=SHAPE_DOTS))
         self.blur_kind = blur_kind
         self.blur_noun = blur_noun
         self.mark_kind = object_kind

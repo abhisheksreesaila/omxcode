@@ -3,6 +3,7 @@
 # order, the other top-level members, every number as spelled (mojoui.objectlayer.export_json_canvas).
 from mojoui.jsonedit import members, elements, find_member
 from mojoui.shared import serial
+from mojoui.utf8 import boundary, same_at
 
 
 struct CanvasSource(Copyable, Movable):
@@ -104,11 +105,11 @@ def undecorated(text: String) -> String:
             if not (48 <= c <= 57 or 97 <= c <= 102):
                 hexes = False
                 break
-        if not hexes or String(text[byte = h + 64 : h + 69]) != '.svg"':
+        if not hexes or not same_at(text, h + 64, '.svg"'):
             continue
         # (whose node it is: its pn's type comes right after it, as both apps write it; an image's file is the person's)
         var end = h + 69
-        var rest = String(text[byte = end : min(n, end + 40)])
+        var rest = String(text[byte = end : boundary(text, end + 40)])
         if rest.replace(" ", "").startswith(',"pn":{"type":"image"') or not rest.replace(" ", "").startswith(',"pn":{"type":'):
             continue
         out += String(text[byte=at:q]) + '""'

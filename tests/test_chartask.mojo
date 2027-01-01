@@ -208,4 +208,13 @@ def main() raises:
     assert_equal(slot_text(two_dates, s2, SLOT_GROUP), "month of shipped")
     assert_equal(ask_reply(ask(two_dates, s2, "by quarter of day")), "Took by quarter of day")
     assert_true("month of day" in chart_choices(two_dates, s2, SLOT_GROUP), "two date columns: each named in the choices")
+    # a word that begins outside ASCII isn't an amount, and isn't cut in two (it once stopped the program)
+    var far = fresh()
+    for w in ["over ñandú", "over 😀", "only café", "by 地域", "é"]:
+        _ = ask(far, s, w)
+        assert_equal(far.num_op, 0, w)
+    for w in ["over €1,000", "over 1,000€", "over £1k", "over $1,000"]:
+        var paid = fresh()
+        _ = ask(paid, s, w)
+        assert_equal(slot_text(paid, s, SLOT_FILTER), "amount over 1,000.00", w)
     print("CHARTASK TESTS PASSED")

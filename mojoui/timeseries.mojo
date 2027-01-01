@@ -9,6 +9,8 @@
 #
 # It holds no file format: examples/media reads a CSV with mojoui.csvio and fills one.
 
+from mojoui.utf8 import capital
+
 
 struct TimeSeries(Copyable, Movable):
     var times: List[Float64]
@@ -110,7 +112,7 @@ def metric_label(name: String) -> String:
     var words = name.replace("_", " ")
     if words.byte_length() == 0:
         return words^
-    return String(words[byte=0:1]).upper() + String(words[byte=1:])
+    return capital(words)
 
 
 def metric_unit(name: String) -> String:

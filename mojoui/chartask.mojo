@@ -8,6 +8,7 @@
 
 from mojoui.sheet import Sheet, TEXT, BOOL, DECIMAL
 from mojoui.numformat import parse_decimal
+from mojoui.utf8 import first
 from mojoui.sheetpage import (SheetObject, COMBINE_SUM, COMBINE_AVERAGE, COMBINE_COUNT, COMBINE_MEDIAN, COMBINE_P90, ORDER_TABLE, ORDER_LARGEST, ORDER_SMALLEST, ORDER_AZ,
                               CHART_BAR, CHART_LINE, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP, SLOT_FILTER, SLOT_MARK,
                               FILTER_WORDS, SLOTS, number_columns, text_columns, slot_text, number_words, NUM_OVER, NUM_UNDER, NUM_BETWEEN, NUM_ANY, NUM_AT_LEAST, NUM_AT_MOST,
@@ -64,7 +65,7 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
         extra = 3 if t.endswith("k") else 6
         var digits = String(t[byte = : t.byte_length() - 1])
         t = digits
-    if t == "" or not (is_digit(String(t[byte=0:1])) or t.startswith("$") or t.startswith("-")):
+    if t == "" or not (is_digit(first(t)) or first(t) in "$€£₹-"):
         return None
     var scale = sheet.scale(c) if sheet.kind(c) == DECIMAL else 0
     try:

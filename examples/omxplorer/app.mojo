@@ -180,6 +180,7 @@ from mojoui.pdfsource import Box
 from mojoui.texttable import TextTable
 from mojoui.pack import Pack, PackJob, Clip, Packed
 from mojoui.uijobs import start_ui_job
+from mojoui.utf8 import capital
 
 # screens
 comptime START_SCREEN = 0
@@ -432,13 +433,6 @@ comptime COMPACT_W = 1100  # narrower windows: the ribbon's tools show only thei
 comptime FX_H = 42  # the formula bar and its gap (the report has none: its page is that much taller)
 comptime SYMBOLS: List[String] = ["$", "€", "£", "₹"]
 comptime NEGATIVE_STYLES: List[String] = ["−1,234", "(1,234)"]
-
-
-def capital(s: String) -> String:
-    """s with its first letter a capital ("median amount by region" → "Median amount by region")."""
-    if s.byte_length() == 0:
-        return s
-    return String(s[byte=:1]).upper() + String(s[byte=1:])
 
 
 struct Main(App):

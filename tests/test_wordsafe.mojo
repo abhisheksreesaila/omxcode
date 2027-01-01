@@ -273,6 +273,12 @@ def echoes() raises:
     var plain = undecorated(dec)
     assert_true('"file":"","pn":{"type":"ink"' in plain and '"file":"","pn":{"type":"shape"' in plain and "media/" + hexes + '.svg","pn":{"type":"image"' in plain, "an image's own file stays: " + plain)
     assert_equal(undecorated(plain), plain)
+    # letters outside ASCII right behind the name, at every distance: cut where a character ends (it once stopped the program)
+    for k in range(45):
+        for w in ["é", "日", "😀"]:
+            for tail in ['.svg"', '.svg' + w, '.pn']:
+                var far = '{"file":"media/' + hexes + tail + String("x") * k + String(w) * 20 + '"}'
+                assert_equal(undecorated(far), far)
     var s = WebShell(DB, "paper")
     s.create("canvas", "Board")
     var id = s.current

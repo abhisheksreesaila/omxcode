@@ -14,6 +14,7 @@ from std.memory import Pointer, stack_allocation
 from std.memory.alloc import alloc, Layout
 from mojoui.datagrid import GridSource
 from mojoui.numformat import ColumnFormat, format_number, format_date, date_text, parse_decimal, decimal_text, AUTO, NUMBER, PERCENT, CURRENCY
+from mojoui.utf8 import first, same_at
 
 comptime INT = 0
 comptime DECIMAL = 1
@@ -288,10 +289,10 @@ struct Compiler:
         self.skip()
         if self.pos >= self.text.byte_length():
             return ""
-        return String(self.text[byte=self.pos:self.pos + 1])
+        return first(self.text, self.pos)
 
     def skip(mut self):
-        while self.pos < self.text.byte_length() and String(self.text[byte=self.pos:self.pos + 1]) == " ":
+        while same_at(self.text, self.pos, " "):
             self.pos += 1
 
     def emit(mut self, op: Int, arg: Int64 = 0):
@@ -336,7 +337,7 @@ struct Compiler:
                     s = 2
             elif c == "/":
                 self.pos += 1
-                if self.pos < self.text.byte_length() and String(self.text[byte=self.pos:self.pos + 1]) == "/":
+                if same_at(self.text, self.pos, "/"):
                     self.pos += 1
                     var rhs = len(self.code)
                     var s2 = self.factor()
@@ -384,7 +385,7 @@ struct Compiler:
         if (ord("0") <= o <= ord("9")) or c == ".":
             var start = self.pos
             while self.pos < self.text.byte_length():
-                var ch = String(self.text[byte=self.pos:self.pos + 1])
+                var ch = first(self.text, self.pos)
                 var oc = Int(ch.as_bytes()[0])
                 if (ord("0") <= oc <= ord("9")) or ch == ".":
                     self.pos += 1
@@ -398,7 +399,7 @@ struct Compiler:
         if o == ord("_") or (ord("a") <= o <= ord("z")) or (ord("A") <= o <= ord("Z")):
             var start = self.pos
             while self.pos < self.text.byte_length():
-                var ch = String(self.text[byte=self.pos:self.pos + 1])
+                var ch = first(self.text, self.pos)
                 var oc = Int(ch.as_bytes()[0])
                 if oc == ord("_") or (ord("a") <= oc <= ord("z")) or (ord("A") <= oc <= ord("Z")) or (ord("0") <= oc <= ord("9")):
                     self.pos += 1

@@ -33,6 +33,7 @@ from mojoui.applespeech2 import analyzer_begin, analyzer_feed, analyzer_end, ana
 from mojoui.clock import now_ns
 from mojoui.hfcache import hf_hub_cache
 from mojoui import libc
+from mojoui.utf8 import last
 
 comptime TALK_NONE = 0
 comptime TALK_START = 1
@@ -123,7 +124,7 @@ struct DictationText(Copyable, Movable):
     var active: Bool
     var partial: String
     var said: String  # what this session committed (for the person's word count, and a check)
-    var last: String  # the character before the caret (one grapheme's worth is enough: is it a space?)
+    var last: String  # the character before the caret (is it a space?)
 
     def __init__(out self):
         self.active = False
@@ -136,7 +137,7 @@ struct DictationText(Copyable, Movable):
         self.active = True
         self.partial = ""
         self.said = ""
-        self.last = String(before_caret[byte = before_caret.byte_length() - 1 :]) if before_caret.byte_length() > 0 else ""
+        self.last = last(before_caret)
 
     def _spaced(self, words: String) -> String:
         return words if _is_space(self.last) else " " + words
@@ -153,7 +154,7 @@ struct DictationText(Copyable, Movable):
             return Put("", "")
         var put = self._spaced(text)
         self.said += (" " if self.said != "" else "") + text
-        self.last = String(text[byte = text.byte_length() - 1 :])
+        self.last = last(text)
         return Put(put^, "")
 
     def finish(mut self) -> Put:

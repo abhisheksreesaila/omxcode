@@ -28,6 +28,7 @@ from mojoui.theme import Palette, Theme
 from themes.omarchy import omarchy
 from mojoui.datagrid import (DataGrid, GRID_NONE, GRID_REDRAW, GRID_SELECTED, GRID_COLUMN, GRID_EDIT, GRID_READ_ONLY,
                              GRID_FITTED, GRID_RESIZED, GRID_TYPED, GRID_CLEAR, GRID_CANCEL, GRID_COMMIT, GRID_HEADER_H, GRID_ROW_H, GRID_GUTTER, GRID_BAR_W)
+from mojoui.utf8 import capital
 
 comptime SOURCE_PREFIX = "contoso:"  # + the row count: the shared table's source name (a workbook file names it instead of copying it)
 comptime SAMPLE = "examples/workbook/contoso.mxwb"
@@ -557,7 +558,7 @@ struct Main(App):
             return "Revenue"
         if vname == "quantity":
             return "Units"
-        return String(vname[byte=0:1]).upper() + String(vname[byte=1:])
+        return capital(vname)
 
     def pivot_title(self, o: Obj) -> String:
         return self.value_label(o.c) + " by " + self.dim_names()[o.a] + " and " + self.dim_names()[o.b]

@@ -17,6 +17,7 @@ from mojoui.fonttext import TextStyle, measure, line_metrics, baseline_in, ALIGN
 from mojoui.strokeicon import draw_icon
 from mojoui.canvas import rgba
 from std.math import sqrt, exp
+from mojoui.utf8 import first
 
 comptime UI = "Geist"
 comptime MONO = "Geist Mono"
@@ -878,7 +879,7 @@ struct NotesPanel(Movable):
         if nb.icon == "":
             p.rect(x + 6, y + 6, 18, 18, nb.color, 6)
             var lst = TextStyle(UI, 600, False, 11)
-            var letter = String(nb.name[byte=0:1]).upper()
+            var letter = first(nb.name).upper()
             text_at(p, lst, letter, x + 15, y + 6, 18, rgba(255, 255, 255), ALIGN_CENTER)
         else:
             draw_icon(p, nb.icon, x + 7, y + 7, 16, k, nb.color)
@@ -892,7 +893,7 @@ struct NotesPanel(Movable):
         if not pointed:  # (its + and … stand there)
             text_at(p, cst, cnt, x + w - 8 - 14 - 9 - tw, y + 9.5, 11, sk.ui_muted)
         draw_icon(p, "chevron-down" if nb.id in self.open_books else "chevron-right", x + w - 8 - 14, y + 8, 14, k, with_alpha(fg, 0.7))
-        bx.add("panel.group-row:" + nb.name + " " + cnt + (" " + String(nb.name[byte=0:1]).upper() if nb.icon == "" else ""), x, y, w, 30)
+        bx.add("panel.group-row:" + nb.name + " " + cnt + (" " + first(nb.name).upper() if nb.icon == "" else ""), x, y, w, 30)
 
 
 def draw_tool_dock[P: Painter](mut p: P, mut bx: Boxes, x: Float64, y: Float64, labels: List[String], icons: List[String], k: Float64, sk: Skin,

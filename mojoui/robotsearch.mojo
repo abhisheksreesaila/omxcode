@@ -25,6 +25,7 @@ from mojoui.tableroom import server_tables
 from mojoui.shared import away, environment
 from mojoui.clock import now_ns
 from mojoui.charts import grouped
+from mojoui.utf8 import capital
 
 comptime RS_FILTER = 0       # the robot filter (event.number: 0 every robot, i + 1 pool.robots[i])
 comptime RS_MORE = 1         # More like these (the picks)
@@ -167,7 +168,7 @@ def robot_name(r: String) -> String:
         return "SO-" + n
     if r.byte_length() == 0:
         return "robot"
-    return String(r[byte=:1]).upper() + String(r[byte=1:])
+    return capital(r)
 
 
 def set_name(d: String) -> String:

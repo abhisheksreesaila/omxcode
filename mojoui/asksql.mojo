@@ -14,6 +14,7 @@
 
 from mojoui.links import Links, Link, End, LINK_KEY
 from mojoui.sqlname import quote_ident, column_ref
+from mojoui.utf8 import same_at
 
 
 def _norm(text: String) -> String:
@@ -67,22 +68,21 @@ struct AskBook(Movable, Sized):
 
 
 def _is_word(b: UInt8) -> Bool:
-    return (b >= UInt8(97) and b <= UInt8(122)) or (b >= UInt8(65) and b <= UInt8(90)) or (b >= UInt8(48) and b <= UInt8(57)) or b == UInt8(95)
+    """A byte of a name: a letter (every byte of one outside ASCII, so a name is never cut inside one), a digit or _."""
+    return (b >= UInt8(97) and b <= UInt8(122)) or (b >= UInt8(65) and b <= UInt8(90)) or (b >= UInt8(48) and b <= UInt8(57)) or b == UInt8(95) or b >= UInt8(128)
 
 
 def _find_word(text: String, word: String, start: Int = 0) -> Int:
     """Where `word` (case ignored) stands alone in `text` from `start` (outside quotes), else -1."""
-    var low = text.lower()
-    var w = word.lower()
-    var bytes = low.as_bytes()
-    var n = low.byte_length()
-    var m = w.byte_length()
+    var bytes = text.as_bytes()
+    var n = text.byte_length()
+    var m = word.byte_length()
     var quoted = False
     var i = 0
     while i + m <= n:
         if bytes[i] == UInt8(39):
             quoted = not quoted
-        if not quoted and i >= start and String(low[byte = i : i + m]) == w:
+        if not quoted and i >= start and same_at(text, i, word, any_case=True):
             var before = i == 0 or not _is_word(bytes[i - 1])
             var after = i + m == n or not _is_word(bytes[i + m])
             if before and after:

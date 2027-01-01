@@ -23,6 +23,7 @@ from mojoui.signal import smooth, steps, span_of
 from mojoui.text import Font, MEDIUM, REGULAR, MONO, RIGHT
 from mojoui.theme import Palette, mix
 from mojoui.timeseries import TimeSeries
+from mojoui.utf8 import capital
 
 comptime AXES: List[String] = ["x", "y", "z", "w", "roll", "pitch", "yaw"]
 comptime GUTTER = 132.0  # points: the lane titles and values, left of the plots
@@ -72,7 +73,7 @@ def family_title(family: String) -> String:
         out += (" " if out.byte_length() > 0 else "") + word
     if out.byte_length() == 0:
         return out^
-    return String(out[byte=0:1]).upper() + String(out[byte=1:])
+    return capital(out)
 
 
 struct Lane(Copyable, Movable):

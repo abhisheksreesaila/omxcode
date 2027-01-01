@@ -96,3 +96,25 @@ def main() raises:
     assert_equal(implied_sql("SELECT b.y FROM a JOIN LINKED", hostile), "SELECT b.y FROM a")  # (no link: no join; the engine
     # says b isn't there)
     print("chain: ok")
+    other_alphabets()
+
+
+def other_alphabets() raises:
+    """Letters outside ASCII anywhere in the question, at every distance before and behind the words looked for: in quotes, in a
+    comment, as a name. The question comes back as it was, or with its joins (it once stopped the program)."""
+    var links = Links()
+    _ = links.add(Link.key(End("caf", "città"), End("b", "日本")))
+    for w in ["café", "日本語", "😀", "é", "İ", "naïve, \"x\" 日本"]:
+        for k in range(8):
+            var pad = String("x") * k
+            var said = "'" + pad + w + pad + "'"
+            for q in ["SELECT n FROM caf WHERE c = " + said, "SELECT n FROM caf -- " + pad + w + pad, "SELECT n AS \"" + pad + w + pad + "\" FROM caf", pad + w + pad]:
+                assert_equal(implied_sql(q, links), q)
+                _ = lineage(q)
+            assert_equal(implied_sql("SELECT b.日本 FROM caf JOIN linked WHERE c = " + said, links),
+                         'SELECT b.日本 FROM caf JOIN "b" ON "caf"."città" = "b"."日本" WHERE c = ' + said)
+    var lin = lineage("SELECT caf.città, 'é' AS e, caf.n AS 数 FROM caf")
+    assert_equal(len(lin), 2)
+    assert_equal(lin[0].source + " " + lin[1].column, "città 数")
+    assert_equal(implied_sql("SELECT 1 FROM caf WHERE éLINKED = 1", links), "SELECT 1 FROM caf WHERE éLINKED = 1", "part of a name isn't the word")
+    print("other alphabets: ok")
