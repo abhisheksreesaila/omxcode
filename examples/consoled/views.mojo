@@ -293,7 +293,7 @@ struct Row(Copyable, Movable):
 
 def rows_since(store: Store, since: Float64, models_only: Bool) raises -> List[Row]:
     var out = List[Row]()
-    var q = store.db.prepare("SELECT ts, coalesce(model, ''), status, ttft_ms, duration_ms, completion_tokens, model IS NULL FROM requests WHERE ts >= ?" + (" AND model IS NOT NULL" if models_only else ""))
+    var q = store.db.prepare("SELECT ts, coalesce(model, ''), status, ttft_ms, duration_ms, CASE WHEN estimated THEN NULL ELSE completion_tokens END, model IS NULL FROM requests WHERE ts >= ?" + (" AND model IS NOT NULL" if models_only else ""))
     q.bind(1, since)
     var nan = Float64(0) / Float64(0)
     while q.step():
@@ -321,6 +321,7 @@ def stats(rows: List[Row], p95: Bool = True) -> String:
             continue
         if r.ttft == r.ttft:
             ttft.append(r.ttft)
+            # (a count guessed from a stream's pieces isn't a speed: MAX sends about 10 tokens a piece, so it read a tenth)
             if r.completion >= 2 and r.duration - r.ttft > 0:
                 tps.append(Float64(r.completion - 1) / ((r.duration - r.ttft) / 1000))
     return ('"requests": ' + String(len(rows)) + ', "errors": ' + String(errors) + ', "ttft_p50_ms": ' + opt(pct(ttft.copy(), 0.5), 1)

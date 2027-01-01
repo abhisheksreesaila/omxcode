@@ -623,7 +623,7 @@ struct Daemon(Service):
                 var stream = j.flag(j.get(0, "stream"))
                 var most = CHAT_MAX_TOKENS if stream else TRY_MAX_TOKENS
                 var cap = min(j.number(mt) if mt >= 0 else most, most)
-                body = '{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "messages": ' + messages_json(j, msgs) + ', "max_tokens": ' + String(cap) + ', "n": 1' + (', "stream": true' if stream else "") + "}"
+                body = '{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "messages": ' + messages_json(j, msgs) + ', "max_tokens": ' + String(cap) + ', "n": 1' + (', "stream": true, "stream_options": {"include_usage": true}' if stream else "") + "}"
             except:
                 return error(400, "Send JSON with `model`, a non-empty `messages` list and optionally `max_tokens` (a positive integer, capped at " + String(TRY_MAX_TOKENS) + ") and `stream`.", "invalid_request_body")
             return self.relay("console", "chat", "/v1/chat/completions", body, "application/json", wall_seconds())
