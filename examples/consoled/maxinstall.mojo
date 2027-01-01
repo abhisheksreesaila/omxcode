@@ -47,9 +47,9 @@ def max_dir(home: String) -> String:
 
 
 def own_max(home: String) -> String:
-    """The `max` this console installed ("" when it hasn't, or didn't finish)."""
+    """The `max` this console installed ("" when it hasn't, didn't finish, or an older console put an older one there)."""
     var path = max_dir(home) + "/.pixi/envs/default/bin/max"
-    return path if exists(max_dir(home) + "/ready") and exists(path) else String("")
+    return path if String(read_text(max_dir(home) + "/ready").strip()) == MAX_VERSION and exists(path) else String("")
 
 
 def manifest(platform: String) -> String:
@@ -93,6 +93,8 @@ struct MaxInstall(Movable):
         with open(dir + "/pixi.toml", "w") as f:
             f.write(manifest("osx-arm64" if mac else "linux-64"))
         self.problem = ""
+        with open(self.log(), "w") as f:  # (a retry's first step, or its reason, isn't the last try's)
+            f.write("")
         # (this process's own pixi and conda variables would point the install at another project)
         var env: List[String] = ["OMX_MAX_DIR=" + dir, "OMX_MAX_VERSION=" + String(MAX_VERSION), "OMX_PIXI=" + String(PIXI),
                                  "OMX_PIXI_FILE=" + ("pixi-aarch64-apple-darwin.tar.gz" if mac else "pixi-x86_64-unknown-linux-musl.tar.gz"),

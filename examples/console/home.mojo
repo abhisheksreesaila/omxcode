@@ -16,6 +16,7 @@ from mojoui.words import MonoLine, MonoText, Strong, QuietText
 from mojoui.buttons import FlatButton, PrimaryButton, TextAction, NameLink
 from mojoui.fields import SearchField, OutlinedField
 from mojoui.lists import SplitView, ListCount, ListBody, ListEmpty, CardGrid, SelectionBar, NameCell, CellStack
+from std.sys import CompilationTarget
 from mojoui.json import json_string
 from mojoui.feedback import Note, EmptyState
 from data import Store, Model, Row, row_of, sorted_models, kind_name, kind_hue, hardware, short_endpoint, KINDS, KIND_NAMES, KIND_HUES
@@ -266,6 +267,8 @@ def install_banner(st: Store, phone: Bool) -> View:
         for part in st.max_problem.split(". "):  # (a sentence a line: a label doesn't wrap)
             lines.append(String(part))
     elif st.max_terms != "":
+        if CompilationTarget.is_macos():
+            lines.append("On a Mac it also needs Xcode, free in the App Store.")
         lines.append("By installing it you accept Modular's terms: " + st.max_terms.replace("https://www.", ""))
     return HStack(Note([Icon("triangle-alert" if st.max_problem != "" else "download", 16), banner_lines(lines),
                         FlatButton("Install MAX" if st.max_problem == "" else "Try again", INSTALL_MAX, "download", filled=True, compact=phone)]).grow(), spacing=0).fill().tag("max-banner")

@@ -1,6 +1,8 @@
 # The console's messages: one range per screen, so a new screen (M6: Add, Keys, Gateway, Security, Settings) takes a
 # range of its own here and a file of its own, and app.mojo hands it its messages.
 
+from mojoui.agentchat import C_SCREENS, MAX_UIS, MAX_CONTROLS, MAX_SURFACES
+
 # the shell (app.mojo, topbar.mojo)
 comptime ROUTE = 1
 comptime POLL_CORE = 2  # core.js: every 3 s
@@ -161,6 +163,7 @@ comptime ADD_LAST = 7999
 
 # Chat (chat.mojo): mojoui.agentchat's own range
 comptime CHAT_BASE = 20_000
+comptime CHAT_SPAN = C_SCREENS + MAX_UIS * MAX_CONTROLS + MAX_SURFACES * MAX_CONTROLS  # (AgentChat.owns: two ranges side by side, used in turn)
 
 # canvases
 comptime CHAT_CANVAS = 2000  # + the chat's

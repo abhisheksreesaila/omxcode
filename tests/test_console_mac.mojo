@@ -7,7 +7,7 @@ from std.sys import CompilationTarget
 from mac import parse_vm_stat, graphics_mb, longer_path, mac_memory
 from supervisor import mac_fraction, mac_too_full
 from maxinstall import own_max, manifest, last_line, MaxInstall
-from chat import chat_body, delta_of, ModelChat
+from chat import chat_body, delta_of, ModelChat, finished
 from mojoui.agentchat import C_PIECE, C_ENDED, C_TYPED, C_SEND
 from mojoui.app import Event
 from mojoui.clock import now_ns
@@ -100,9 +100,34 @@ def main() raises:
     _ = c.update(Event(c.chat.base + C_ENDED, '{"error": {"message": "Model `m` failed to start: no room"}}', 503))
     assert_true(c.chat.errored())
     assert_true("no room" in c.chat.agent.ended)
-    # another model's tab: another conversation
+    # an error inside a stream that then ends well stays an error
+    c.chat.send("again")
+    _ = c.requests(api)
+    _ = c.update(Event(c.chat.base + C_PIECE, '{"error": {"message": "out of memory"}}', 0))
+    _ = c.update(Event(c.chat.base + C_ENDED, "", 200))
+    assert_true(c.chat.errored() and "out of memory" in c.chat.agent.ended)
+    # so does a stream that just stops
+    c.chat.send("and again")
+    _ = c.requests(api)
+    _ = c.update(Event(c.chat.base + C_PIECE, '{"choices":[{"delta":{"content":"Hal"}}]}', 0))
+    _ = c.update(Event(c.chat.base + C_ENDED, "", 200))
+    assert_true(c.chat.errored() and "before it finished" in c.chat.agent.ended)
+    assert_true(finished('{"choices":[{"delta":{},"finish_reason":"length"}]}') and not finished('{"choices":[{"delta":{},"finish_reason":null}]}'))
+    # another model's tab: another conversation; a reply still coming is stopped, and nothing of it lands in the new one
     c.enter("m")
     assert_true(len(c.chat.agent.messages) > 0)
+    c.chat.send("a long one")
+    _ = c.requests(api)
+    var old = c.chat.base
     c.enter("n")
     assert_equal(len(c.chat.agent.messages), 0)
+    sent = c.requests(api)
+    assert_equal(len(sent), 1)
+    assert_true(sent[0].cancels)
+    assert_false(c.update(Event(old + C_PIECE, '{"choices":[{"delta":{"content":"late"}}]}', 0)))
+    _ = c.update(Event(c.chat.base + C_TYPED, "hi", 0))
+    _ = c.update(Event(c.chat.base + C_SEND, "", 0))
+    assert_equal(len(c.requests(api)), 1)
+    assert_false(c.update(Event(old + C_ENDED, "", 200)))
+    assert_true(c.chat.agent.running)
     print("console on a Mac: ok")

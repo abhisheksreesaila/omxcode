@@ -4,7 +4,7 @@
 # speaks OpenAI: requests() turns one call into the other, and update() turns the pieces back.
 
 from mojoui.view import View, Text, VStack, HStack, CAPTION, START, CENTER
-from mojoui.agentchat import AgentChat, C_PIECE, C_ENDED
+from mojoui.agentchat import AgentChat, C_PIECE, C_ENDED, C_STOP
 from mojoui.app import Event
 from mojoui.http import Request
 from mojoui.canvas import Surface
@@ -14,7 +14,7 @@ from mojoui.panel import CardNote
 from mojoui.feedback import Note
 from api import Api, LOAD_TIMEOUT_MS
 from data import Model
-from msgs import CHAT_BASE, CHAT_CANVAS
+from msgs import CHAT_BASE, CHAT_SPAN, CHAT_CANVAS
 
 
 def chat_body(model: String, roles: List[String], texts: List[String]) -> String:
@@ -49,15 +49,31 @@ def delta_of(data: String) -> Tuple[String, String, String]:
         return ("", "", "")
 
 
+def finished(data: String) -> Bool:
+    """A stream's piece says the reply is whole: its finish_reason, or OpenAI's [DONE]."""
+    if data.strip() == "[DONE]":
+        return True
+    try:
+        var j = Json.parse(data)
+        var choices = j.get(0, "choices")
+        return choices >= 0 and j.size(choices) > 0 and j.text(j.get(j.at(choices, 0), "finish_reason")) != ""
+    except:
+        return False
+
+
 struct ModelChat(Movable):
     var chat: AgentChat[]
     var model: String
     var turn: Int
     var thinking: Bool  # the reply's thinking is open
     var talking: Bool  # the reply's words are open
+    var said_why: Bool  # the reply brought its own error: its end doesn't make it whole
+    var complete: Bool  # the model said it had finished (finish_reason)
+    var left: List[Request]  # the last conversation's stop, to send
+    var odd: Bool  # which of the two message ranges this conversation has: what still comes for the one before isn't this one's
 
-    def __init__(out self, model: String = ""):
-        self.chat = AgentChat[]("model:", base=CHAT_BASE, canvas_base=CHAT_CANVAS, title=model, welcome="Runs on this computer. Nothing you write here leaves it.",
+    def __init__(out self, model: String = "", odd: Bool = False):
+        self.chat = AgentChat[]("model:", base=CHAT_BASE + (CHAT_SPAN if odd else 0), canvas_base=CHAT_CANVAS, title=model, welcome="Runs on this computer. Nothing you write here leaves it.",
                               offer_ui=False)
         self.chat.suggest("Explain what you can help with")
         self.chat.suggest("Write a short poem about the sea")
@@ -65,14 +81,22 @@ struct ModelChat(Movable):
         self.turn = 0
         self.thinking = False
         self.talking = False
+        self.said_why = False
+        self.complete = False
+        self.left = List[Request]()
+        self.odd = odd
 
     def enter(mut self, model: String):
         """The tab of `model` opens: its conversation if it's the one that was here, else a new one."""
         if self.model != model:
-            self = ModelChat(model)
+            _ = self.chat.update(Event(self.chat.base + C_STOP, "", 0))  # (a reply still coming stops: nobody reads it)
+            var left = self.chat.requests()
+            self = ModelChat(model, not self.odd)
+            self.left = left^
 
     def requests(mut self, api: Api) -> List[Request]:
-        var out = List[Request]()
+        var out = self.left^
+        self.left = List[Request]()
         for r in self.chat.requests():
             if r.cancels:
                 out.append(r.copy())
@@ -85,6 +109,8 @@ struct ModelChat(Movable):
             self.turn += 1
             self.thinking = False
             self.talking = False
+            self.said_why = False
+            self.complete = False
             out.append(api.admin(Request.post_json(r.msg, api.base + "/admin/try/chat", chat_body(self.model, roles, texts))
                                  .header("Accept", "text/event-stream").stream(self.chat.base + C_ENDED).tagged(r.id).limit(64 << 20, 3_600_000), LOAD_TIMEOUT_MS))
         return out^
@@ -109,8 +135,10 @@ struct ModelChat(Movable):
         if e.message == self.chat.base + C_PIECE:
             var d = delta_of(e.text)
             var id = json_string("reply-" + String(self.turn))
-            if d[2] != "":
+            self.complete = self.complete or finished(e.text)
+            if d[2] != "" and not self.said_why:
                 self.close()
+                self.said_why = True
                 self.say('{"type": "RUN_ERROR", "message": ' + json_string(d[2]) + "}")
             if d[1] != "":
                 var thought = '"thought-' + String(self.turn) + '"'
@@ -129,7 +157,11 @@ struct ModelChat(Movable):
         if e.message == self.chat.base + C_ENDED:
             var whole = e.error == "" and e.number >= 200 and e.number < 300
             self.close()
-            if whole:
+            if self.said_why:
+                pass
+            elif whole and not self.complete:  # (the stream just stopped: `max serve` went away)
+                self.say('{"type": "RUN_ERROR", "message": "The model stopped before it finished. Its log says why."}')
+            elif whole:
                 self.say('{"type": "RUN_FINISHED"}')
             elif e.error == "":  # (the daemon or MAX said no, and why)
                 var why = delta_of(e.text)[2]

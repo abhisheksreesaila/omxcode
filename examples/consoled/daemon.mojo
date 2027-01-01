@@ -613,7 +613,8 @@ struct Daemon(Service):
             return Reply.json('{"name": ' + json_string(req.param("name")) + ', "state": "cold"}')
         if req.matches("POST", "/admin/try/chat"):
             # gateway.py admin_try_chat: one chat as the console (no app key), max_tokens capped, one completion
-            try:
+            var body: String
+            try:  # (only the request's shape: what relay() says, a model too big for the memory now, is the answer)
                 var j = Json.parse(req.body)
                 var msgs = j.get(0, "messages")
                 var mt = j.get(0, "max_tokens")
@@ -622,24 +623,25 @@ struct Daemon(Service):
                 var stream = j.flag(j.get(0, "stream"))
                 var most = CHAT_MAX_TOKENS if stream else TRY_MAX_TOKENS
                 var cap = min(j.number(mt) if mt >= 0 else most, most)
-                var body = '{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "messages": ' + messages_json(j, msgs) + ', "max_tokens": ' + String(cap) + ', "n": 1' + (', "stream": true' if stream else "") + "}"
-                return self.relay("console", "chat", "/v1/chat/completions", body, "application/json", wall_seconds())
+                body = '{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "messages": ' + messages_json(j, msgs) + ', "max_tokens": ' + String(cap) + ', "n": 1' + (', "stream": true' if stream else "") + "}"
             except:
                 return error(400, "Send JSON with `model`, a non-empty `messages` list and optionally `max_tokens` (a positive integer, capped at " + String(TRY_MAX_TOKENS) + ") and `stream`.", "invalid_request_body")
+            return self.relay("console", "chat", "/v1/chat/completions", body, "application/json", wall_seconds())
         if req.matches("POST", "/admin/try/complete"):
             # the same for a plain completion (no chat template): a ported base model's smoke test (gpt2 has no
             # chat template, so /admin/try/chat fails it with MAX's "Value error" though it serves; D-6418)
-            try:
+            var body: String
+            try:  # (only the request's shape: what relay() says, a model too big for the memory now, is the answer)
                 var j = Json.parse(req.body)
                 var mt = j.get(0, "max_tokens")
                 if j.kind(j.get(0, "model")) != J_STRING or j.kind(j.get(0, "prompt")) != J_STRING or (mt >= 0 and (not j.is_whole(mt) or j.number(mt) <= 0)):
                     raise Error("shape")
                 var cap = min(j.number(mt) if mt >= 0 else TRY_MAX_TOKENS, TRY_MAX_TOKENS)
-                var body = ('{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "prompt": ' + json_string(j.text(j.get(0, "prompt")))
+                body = ('{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "prompt": ' + json_string(j.text(j.get(0, "prompt")))
                             + ', "max_tokens": ' + String(cap) + ', "n": 1}')
-                return self.relay("console", "completions", "/v1/completions", body, "application/json", wall_seconds())
             except:
                 return error(400, "Send JSON with `model`, a `prompt` and optionally `max_tokens` (a positive integer, capped at " + String(TRY_MAX_TOKENS) + ").", "invalid_request_body")
+            return self.relay("console", "completions", "/v1/completions", body, "application/json", wall_seconds())
         if req.matches("POST", "/admin/shutdown"):
             self.stopping = True
             return Reply.json('{"stopping": true}')
