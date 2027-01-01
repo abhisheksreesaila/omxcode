@@ -44,6 +44,7 @@ fi
 pixi run python tests/test_sql_answers_app.py linux || exit 1  # (the same through the whole desktop app, compared with SQLite's)
 pixi run python tests/test_big_times_app.py || exit 1  # (a big table's figures: none of times in billionths of a second, the counts as a small table's)
 pixi run python tests/test_waiting_app.py || exit 1  # (a workbook with a formula this version cannot build keeps it when it is saved; D-12624)
+pixi run python tests/test_raw_name_app.py || exit 1  # (a file whose name isn't UTF-8: the app says so and goes on; D-12628)
 pixi run python tests/test_row_video_app.py || exit 1  # (a log's row moves its linked video, whatever its clock is)
 pixi run python tests/test_csv_times_app.py linux || exit 1  # (the times too: the grid, hours, groups, a comparison inside one day)
 scripts/gpu-free || exit 75  # (never beside another project's GPU job: three power-offs; no waiting, no "anyway")

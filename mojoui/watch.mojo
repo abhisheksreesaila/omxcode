@@ -135,7 +135,10 @@ def _cstr(s: String) -> Int:
 
 
 def _from_c(addr: Int) -> String:
-    return whole_c_text(addr)  # (a file's name is bytes on Linux: one that isn't UTF-8 is listed with U+FFFD, and doesn't open)
+    """A path's own bytes, which needn't be UTF-8 on Linux: for the watcher's records, which carry them as they are (never cut)."""
+    if addr == 0:
+        return String("")
+    return String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr))
 
 
 def _errno() -> Int:
@@ -203,7 +206,7 @@ def list_dir(path: String) -> List[Tuple[String, Bool]]:
         if e == 0:
             break
         var t = Int(Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=e + type_at)[])
-        var name = _from_c(e + name_at)
+        var name = whole_c_text(e + name_at)  # (a name that isn't UTF-8 is listed with U+FFFD, and doesn't open)
         if name == "." or name == "..":
             continue
         var kind = entry_kind(t, path + "/" + name)

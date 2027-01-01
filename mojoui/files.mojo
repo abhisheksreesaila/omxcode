@@ -79,12 +79,12 @@ def python_host(words: List[String]) -> Bool:
 
 def file_argument_in(words: List[String], suffixes: List[String]) -> String:
     """The first of `words` after the program's own name (words[0]) that ends in one of `suffixes` (any case) and names
-    a file (a launcher's file:// address too), or "". A Python host's own words (mojoui/hosts/web.py, its build folder) never match."""
+    a file (a launcher's file:// address too), or "". A name that isn't UTF-8 is given as it reads (with U+FFFD): the app says why it can't. A Python host's own words (mojoui/hosts/web.py, its build folder) never match."""
     for i in range(1, len(words)):
         var path = local_path(words[i])
         var low = path.lower()
         for s in suffixes:
-            if low.endswith(s.lower()) and file_exists(path):
+            if low.endswith(s.lower()) and (file_exists(path) or "\uFFFD" in path):
                 return path
     return ""
 

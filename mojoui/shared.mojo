@@ -19,6 +19,7 @@ from std.memory.alloc import alloc, unsafe_alloc, Layout
 from std.atomic import Atomic
 from mojoui import libc
 from mojoui.clock import now_ns
+from mojoui.utf8 import whole_text
 
 
 comptime _SLOTS = 512
@@ -162,7 +163,7 @@ def arguments() -> List[String]:
     """The command line's words, the program's own name first (apps import this rather than std.sys, D-767)."""
     var out = List[String]()
     for a in argv():
-        out.append(String(a))
+        out.append(whole_text(a.as_bytes()))  # (a file's name there may be any bytes)
     return out^
 
 

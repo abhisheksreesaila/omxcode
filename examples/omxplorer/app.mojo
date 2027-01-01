@@ -1017,6 +1017,10 @@ struct Main(App):
             self.message = "That file isn't part of this shared investigation"
             self.version += 1
             return
+        if "\uFFFD" in path and libc.realpath(path) == "":  # (Linux takes any bytes as a name; one that isn't UTF-8 is shown, and can't be opened)
+            self.message = "The name of " + file_name(path) + " isn't UTF-8 text: rename it, then open it again"
+            self.version += 1
+            return
         if is_media_file(path):
             self.open_media(path)
             return
