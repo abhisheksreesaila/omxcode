@@ -386,6 +386,7 @@ build_mac() {
   plist_extra "$app/Contents/Info.plist"
   if [ "$(uname)" = Darwin ] && [ -n "${MAC_GPU:-}" ]; then  # (the oldest macOS this build runs on, above)
     sed -i.orig -e "s#<key>LSMinimumSystemVersion</key><string>[^<]*<#<key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET<#" "$app/Contents/Info.plist" && rm -f "$app/Contents/Info.plist.orig"
+    unset MACOSX_DEPLOYMENT_TARGET  # (`all` builds the phone's next)
   fi
   mkdir -p "$app/Contents/Resources/fonts"; cp mojoui/hosts/static/fonts/*.ttf "$app/Contents/Resources/fonts/"
   [ -d fonts ] && cp -R fonts/* "$app/Contents/Resources/fonts/"  # (mojoui.fonttext's faces, OFL, with their licences: goal 79)

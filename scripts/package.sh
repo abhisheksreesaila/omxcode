@@ -184,7 +184,7 @@ elif [[ "$WHAT" == "mac" ]]; then
   plist="$stage/$EX.app/Contents/Info.plist"
   sed -i.orig -e "s#<key>CFBundleName</key><string>[^<]*</string>#<key>CFBundleName</key><string>$TITLE</string>#" \
          -e "s#<key>CFBundleDisplayName</key><string>[^<]*</string>#<key>CFBundleDisplayName</key><string>$TITLE</string>#" \
-         -e "s#<key>CFBundlePackageType</key>#<key>CFBundleIconFile</key><string>$EX</string>\n\t<key>CFBundlePackageType</key>#" "$plist" && rm -f "$plist.orig"  # (-i.orig: BSD sed on a Mac too)
+         -e "s#<key>CFBundlePackageType</key>#<key>CFBundleIconFile</key><string>$EX</string><key>CFBundlePackageType</key>#" "$plist" && rm -f "$plist.orig"  # (-i.orig: BSD sed on a Mac too)
   [[ -z "$MAC_ID" ]] || { sed -i.orig -e "s#<key>CFBundleIdentifier</key><string>[^<]*</string>#<key>CFBundleIdentifier</key><string>$MAC_ID</string>#" "$plist" && rm -f "$plist.orig"; }
   for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || { notice apple/licenses/NOTICE.txt "$EX.app"; printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: LICENSE-*.txt and */OFL.txt beside them.\n' "$EX"; } > "$f"; done
   cp mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/$EX.app/Contents/Resources/fonts/" 2>/dev/null || true
