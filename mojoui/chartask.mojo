@@ -413,8 +413,10 @@ def number_condition(mut spec: SheetObject, sheet: Sheet, c: Int, w: List[String
         var then_took = 0
         var lo = amount_at(w, i + 1, sheet, c, first_took)
         var and_at = i + 1 + first_took
-        var hi = amount_at(w, and_at + 1, sheet, c, then_took) if joined(w, and_at, 1) == "and" else Optional[Amount](None)
-        if lo and hi and not one_unit_for_both(lo.value(), hi.value()):
+        var hi = Optional[Amount](None)
+        if joined(w, and_at, 1) == "and":
+            hi = amount_at(w, and_at + 1, sheet, c, then_took)
+        if Bool(lo) and Bool(hi) and not one_unit_for_both(lo.value(), hi.value()):
             spec.num_col = c
             spec.num_op = NUM_BETWEEN
             spec.num_lo = min(lo.value().value, hi.value().value)
