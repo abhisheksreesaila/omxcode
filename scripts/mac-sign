@@ -5,7 +5,7 @@
 #                                                 the keychain, and `xcrun notarytool store-credentials omx-notary`.
 #   scripts/mac-sign --dry-run <path/to/App.app>  the same hardened app, signed for this Mac only: to test that it runs
 #                                                 under Apple's rules. Nothing is sent to Apple.
-# Env: SIGN_ID (the certificate's name, when there are several), NOTARY_PROFILE (default omx-notary).
+# Env: SIGN_ID (the certificate's fingerprint, when there are several), NOTARY_PROFILE (default omx-notary).
 # Output: signed/<Name>.app and signed/<Name>.dmg beside the app, <Name> as Info.plist shows it. The app itself is left as it was.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
