@@ -63,9 +63,14 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
     var extra = 0
     if t.endswith("k") or t.endswith("m"):
         extra = 3 if t.endswith("k") else 6
-        var digits = String(t[byte = : t.byte_length() - 1])
-        t = digits
+        var number = String(t[byte = : t.byte_length() - 1])
+        t = number
     if t == "" or not (is_digit(first(t)) or first(t) in "$€£₹-"):
+        return None
+    var has_digit = False
+    for b in t.as_bytes():
+        has_digit = has_digit or 48 <= Int(b) <= 57
+    if not has_digit:  # (a sign alone, "€" or "-": parse_decimal reads it as 0)
         return None
     var scale = sheet.scale(c) if sheet.kind(c) == DECIMAL else 0
     try:
@@ -76,6 +81,16 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
         return Int(fine // unit)
     except:
         return None
+
+
+def amount_at(w: List[String], i: Int, sheet: Sheet, c: Int, mut took: Int) -> Optional[Int]:
+    """The number at word i, whose currency sign may be a word of its own ("€ 1,000"); took: how many words it is."""
+    took = 1
+    if i < len(w) and (w[i] == "$" or w[i] == "€" or w[i] == "£" or w[i] == "₹"):
+        took = 2
+    if i + took > len(w):
+        return None
+    return amount_of(w[i + took - 1], sheet, c)
 
 
 def is_comparison(w: String) -> Bool:
@@ -93,7 +108,8 @@ def number_condition(mut spec: SheetObject, sheet: Sheet, c: Int, w: List[String
     var under = one == "under" or one == "below" or one == "<" or two == "less than" or two == "at most" or one == "<="
     var skip = 2 if (two == "more than" or two == "greater than" or two == "less than" or two == "at least" or two == "at most") else 1
     if over or under:
-        var v = amount_of(w[i + skip], sheet, c) if i + skip < len(w) else Optional[Int](None)
+        var took = 0
+        var v = amount_at(w, i + skip, sheet, c, took)
         if not v:
             return 0
         var inclusive = two == "at least" or two == "at most" or one == ">=" or one == "<="
@@ -103,16 +119,19 @@ def number_condition(mut spec: SheetObject, sheet: Sheet, c: Int, w: List[String
             spec.num_lo = v.value()
         else:
             spec.num_hi = v.value()
-        return skip + 1
-    if one == "between" and i + 3 < len(w) and w[i + 2] == "and":
-        var lo = amount_of(w[i + 1], sheet, c)
-        var hi = amount_of(w[i + 3], sheet, c)
+        return skip + took
+    if one == "between":
+        var first_took = 0
+        var then_took = 0
+        var lo = amount_at(w, i + 1, sheet, c, first_took)
+        var and_at = i + 1 + first_took
+        var hi = amount_at(w, and_at + 1, sheet, c, then_took) if joined(w, and_at, 1) == "and" else Optional[Int](None)
         if lo and hi:
             spec.num_col = c
             spec.num_op = NUM_BETWEEN
             spec.num_lo = min(lo.value(), hi.value())
             spec.num_hi = max(lo.value(), hi.value())
-            return 4
+            return 2 + first_took + then_took
     return 0
 
 
