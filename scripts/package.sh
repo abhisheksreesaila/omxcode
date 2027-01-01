@@ -159,13 +159,14 @@ ${NOTE:+$NOTE
 }Install it:    ./install.sh     (the program in ~/.local/lib/$EX, a launcher entry, ~/.local/bin/$EX)
 ${links}Update it:     the newer package's ./install.sh
 Remove it:     $EX-uninstall    (the program only: what you made with it stays where it is)
-Built for a recent Linux with GTK 4 and libadwaita$(readelf -d "$bin" 2>/dev/null | grep -q webkit || [[ "$EX" == widgets ]] && echo ", plus WebKitGTK 6.0") (Ubuntu 24.04 or Fedora 40 should do; not yet tried on either).
+Built for a recent Linux with GTK 4 and libadwaita$(readelf -d "$bin" 2>/dev/null | grep -q webkit || [[ "$EX" == widgets ]] && echo ", plus WebKitGTK 6.0") (Ubuntu 24.04 or Fedora 40 should do).
 Licences: LICENSE.txt (MIT, $EX's own code); NOTICE.txt (the bundled libraries); licenses/OFL-*.txt (the fonts, SIL OFL 1.1).
 EOF
   work_list="$(mktemp)"
   # what is in it, its sha256 and its mode: what install.sh installs, and nothing else (review 8). No name a person's things are kept under
   if (cd "$out" && find . \( -name '*.db' -o -name '*.db-*' -o -name '*-wal' -o -name '*-shm' -o -name '*.sqlite*' -o -name unsaved -o -name snaps -o -type l \)) | grep .; then echo "not to be packaged"; exit 1; fi
   (cd "$out" && find . -type f ! -path ./install.sh ! -path ./files.sha256 | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do m=644; [[ ! -x "$f" ]] || m=755; echo "$(sha256sum < "$f" | cut -d' ' -f1)  $m $f"; done) > "$work_list"; mv "$work_list" "$out/files.sha256"; chmod 644 "$out/files.sha256"
+  python3 scripts/portable.py "$out"  # (refused when it would only run on processors or graphics cards like this machine's)
   rm -f "$out.tar.gz"; tar --owner=0 --group=0 --numeric-owner -C dist -czf "$out.tar.gz" "$(basename "$out")"
   echo "$out.tar.gz ($(du -h "$out.tar.gz" | cut -f1))"
 elif [[ "$WHAT" == "mac" ]]; then

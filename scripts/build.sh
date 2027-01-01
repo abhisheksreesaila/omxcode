@@ -18,12 +18,7 @@ test -f "$SRC" || { echo "no $SRC" >&2; exit 2; }
 NAME="$(tr '[:lower:]' '[:upper:]' <<< "${EX:0:1}")${EX:1}Mojo"   # hello → HelloMojo
 BUNDLE_ID="${BUNDLE_PREFIX:-com.mojoui}.$EX"
 MOJO=(pixi run mojo build -I "examples/$EX" -I . -I vendor)
-# A machine whose CPU Mojo can't name (Railway's builders: "target 'unknown' is not supported") builds with MOJO_TARGET_CPU set
-# (Dockerfile.web: x86-64-v3). Host builds only: a cross build (--target-triple) leaves it unset.
-[ -n "${MOJO_TARGET_CPU:-}" ] && MOJO+=(--target-cpu "$MOJO_TARGET_CPU")
-# A machine with no GPU leaves Mojo no accelerator to compile kernels for (the same error): MOJO_TARGET_ACCELERATOR names one
-# (Dockerfile.web: nvidia:sm_80; the hosted copy has no GPU, so its kernels never run, they only have to compile).
-[ -n "${MOJO_TARGET_ACCELERATOR:-}" ] && MOJO+=(--target-accelerator "$MOJO_TARGET_ACCELERATOR")
+source scripts/target.sh  # TARGET: the processor and card a program built for this machine is for (never a cross build's, --target-triple)
 # An example that uses the omxcore engine package (vendor/omxcore.mojoc, vendor/OMXCORE_COMMIT; its needs file says omxcore) links its Parquet codecs.
 LINK=()
 if grep -qx omxcore "examples/$EX/needs" 2>/dev/null && [ "$(uname)" != Darwin ]; then source scripts/mxlink.sh; fi  # (Linux's codecs)
@@ -58,7 +53,7 @@ companions() {  # companions <dir>: examples/$EX/companions' programs built besi
     [ -n "$name" ] || continue
     echo "   companion: $name ($src)"
     if [ "$kind" = flare ]; then scripts/mojo_flare.sh build "$src" -o "$1/$name" || return 1
-    else mojo_build "$src" -o "$1/$name" || return 1; fi
+    else mojo_build "${TARGET[@]}" "$src" -o "$1/$name" || return 1; fi
   done
 }
 
@@ -74,7 +69,7 @@ build_linux() {
     flare=(-D MOJOUI_FLARE -Xlinker -rpath -Xlinker '$ORIGIN' -Xlinker -rpath -Xlinker "$PWD/build/flare/lib")
     echo "   (https through Flare)"
   fi
-  mojo_build hosts/linux_main.mojo "${debug[@]}" -o "$out/$EX" \
+  mojo_build "${TARGET[@]}" hosts/linux_main.mojo "${debug[@]}" -o "$out/$EX" \
     -Xlinker -lgtk-4 -Xlinker -ladwaita-1 -Xlinker -lgobject-2.0 -Xlinker -lglib-2.0 -Xlinker -lgio-2.0 -Xlinker -lfontconfig -Xlinker -lpango-1.0 "${LINK[@]}" "${flare[@]}"
   mkdir -p "$out/fonts"; cp mojoui/hosts/static/fonts/*.ttf "$out/fonts/"  # the app's own fonts, beside the binary (D-155)
   [ -d fonts ] && cp -R fonts/* "$out/fonts/"  # (mojoui.fonttext's faces with their OFL licences, as the Mac's: a copy outside the checkout drew no words without them, review 6)
@@ -125,7 +120,7 @@ build_web() {
   echo "== Web ($EX): Mojo Python module for FastHTML"
   local apple=()  # (macOS: mojoui's media code calls the Objective-C runtime by name; the library must link it, goal 106 C6)
   if [ "$(uname)" = Darwin ]; then apple=(-Xlinker -lobjc -Xlinker -framework -Xlinker Foundation); fi
-  mojo_build hosts/web_main.mojo --emit shared-lib ${LINK[@]+"${LINK[@]}"} ${apple[@]+"${apple[@]}"} -o "$out/mojoui_app.so"
+  mojo_build ${TARGET[@]+"${TARGET[@]}"} hosts/web_main.mojo --emit shared-lib ${LINK[@]+"${LINK[@]}"} ${apple[@]+"${apple[@]}"} -o "$out/mojoui_app.so"
   # Its JavaScript and CSS (docs/js.md), for every app: examples/$EX/web/widgets/* bundled by esbuild into $out/assets
   # by content hash (a web/package.json is installed first with npm ci from its lockfile, into build/$EX/npm), then
   # the lint: every asset App.web_assets() lists was bundled, and nothing else is there
@@ -291,7 +286,7 @@ companions_mac() {  # companions_mac <app>: on a Mac, examples/$EX/companions bu
         install_name_tool -add_rpath @loader_path "$fw/$(basename "$so")"
       done
     else
-      mojo_build "$src" -o "$1/Contents/MacOS/$name"
+      mojo_build ${TARGET[@]+"${TARGET[@]}"} "$src" -o "$1/Contents/MacOS/$name"
     fi
     bundle_runtime "$1" "$1/Contents/MacOS/$name"
   done < "examples/$EX/companions"

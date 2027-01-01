@@ -58,11 +58,11 @@ from std.sys.intrinsics import llvm_intrinsic
 def prefix_xor64(x: UInt64) -> UInt64:
     """Per-bit prefix XOR over 64 bits.
 
-    Uses hardware `pclmulqdq` (`clmul(x, ~0)`) on x86_64 targets with
-    AVX2+ (every Haswell/Zen+ CPU supports PCLMULQDQ), falling back to
+    Uses hardware `pclmulqdq` (`clmul(x, ~0)`) on x86_64 targets that
+    have it (x86-64-v3 doesn't name it: AVX2 alone isn't enough), falling back to
     the branchless six-shift Hillis-Steele scan elsewhere.
     """
-    comptime if CompilationTarget.has_avx2():
+    comptime if CompilationTarget._has_feature["pclmul"]():
         var a = SIMD[DType.int64, 2](Int64(x), 0)
         var b = SIMD[DType.int64, 2](-1, 0)
         var res = llvm_intrinsic["llvm.x86.pclmulqdq", SIMD[DType.int64, 2]](
