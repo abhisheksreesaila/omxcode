@@ -108,5 +108,6 @@ if __name__ == "__main__":
                 bad.append(part.__name__)
                 print(f"{part.__name__}: WRONG {type(e).__name__}: {e}", flush=True)
                 for log in sorted(Path(tmp).glob("*.log")):  # (gone with the folder: how it ended is said here)
-                    print("  " + "\n  ".join(log.read_text(errors="replace").splitlines()[-8:]), flush=True)
+                    lines = log.read_text(errors="replace").splitlines()
+                    print("  " + "\n  ".join([line for line in lines[:-8] if "Assert Error" in line] + lines[-8:]), flush=True)
     sys.exit(1 if bad else 0)
