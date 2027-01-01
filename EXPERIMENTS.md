@@ -4,6 +4,14 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2026-12-31: A Mac app other people can install: signing, notarizing, the macOS it needs (branch mac-signing)
+- **Setup.** M4, macOS 27.2.1, over ssh. No Developer ID certificate on the Mac yet, so the signature is a dry run.
+- **Found: the native Mac build opened on macOS 27.2 and newer only**, while Info.plist said 14. The linker takes the building Mac's version unless told. Now `MACOSX_DEPLOYMENT_TARGET`, and `scripts/mac-sign` refuses an app where the two differ.
+- **14 can't be had:** Mojo 1.3 writes its Metal kernels for macOS 15 (AIR 2.7) and the build stops at 14. A native build says 15; the cross build from Linux (no GPU) still says 14.
+- **Worked.** `scripts/mac-sign --dry-run`: the app under Apple's hardened runtime, with one permission (the microphone), ran both scripted runs; 1,000,000 rows totalled 114,007,922.00 on the GPU.
+- **Name and id.** Om Explorer, `tech.omxlabs.omxplorer` (was OmxplorerMojo, `com.mojoui.omxplorer`). The id can't change once an app is out.
+- **Not done.** The real signature, Apple's check, the .dmg (they need the certificate: `scripts/mac-sign-setup`), a start on macOS 15 or 26, a Mac that never saw the app.
+
 ## 2026-12-31: omxplorer on the owner's Mac: the empty half of Queries, the crowded ribbon, always CPU (branch omx-clean-engine)
 - **Setup.** M4, macOS 27.2.1, over ssh, the window never shown (`MOJOUI_OFFSCREEN=1`). A native build there from a small pixi environment (mojo, max-core, lld, node, esbuild: 0.9 GB; the app's own is several).
 - **Queries stood in the lower half of the window.** The ribbon keeps its height by a weak pull (251). Two views pulled the page's row down harder: a column stretched down it hugged its views at 750, and the 8 pt drag handle, a Canvas, wanted 240 pt at 480. Both give way now where the row's height is given to it (`AppKitHost.given_height`).

@@ -47,6 +47,8 @@ esac
 case "$EX" in omxplorer) TOOLS="curl ffmpeg"; USES="curl (7.75 or newer: datasets from Hugging Face) and ffmpeg (with ffprobe: videos)" ;; *) TOOLS=""; USES="" ;; esac
 # where an app keeps what a person makes, under HOME, besides ~/.local/share/<app> and ~/.config/<app> (the installer keeps off all of them)
 case "$EX" in omxconsole) DATA=".mxc" ;; saas) DATA=".local/share/saas-data .config/omxcode" ;; omxplorer) DATA="Documents/omxplorer" ;; *) DATA="" ;; esac
+# a Mac app's name as people read it, and the id macOS knows it by (permissions and updates hang on it: never change one that went out)
+case "$EX" in omxplorer) TITLE="Om Explorer"; MAC_ID="tech.omxlabs.omxplorer" ;; *) TITLE="$EX"; MAC_ID="" ;; esac
 notice() {  # notice <template> <app bundle's name on a Mac>: this app's own: its name, and only the libraries it carries
   sed -e "s/OmxplorerMojo\.app/$2/g" -e "s/omxplorer/$EX/g" "$1"
 }
@@ -180,15 +182,16 @@ elif [[ "$WHAT" == "mac" ]]; then
     cp apple/mac/app.icns "$res/$EX.icns"  # (a Mac runner has no SVG renderer: the same icon, rendered on Linux)
   fi
   plist="$stage/$EX.app/Contents/Info.plist"
-  sed -i.orig -e "s#<key>CFBundleName</key><string>[^<]*</string>#<key>CFBundleName</key><string>$EX</string>#" \
-         -e "s#<key>CFBundleDisplayName</key><string>[^<]*</string>#<key>CFBundleDisplayName</key><string>$EX</string>#" \
+  sed -i.orig -e "s#<key>CFBundleName</key><string>[^<]*</string>#<key>CFBundleName</key><string>$TITLE</string>#" \
+         -e "s#<key>CFBundleDisplayName</key><string>[^<]*</string>#<key>CFBundleDisplayName</key><string>$TITLE</string>#" \
          -e "s#<key>CFBundlePackageType</key>#<key>CFBundleIconFile</key><string>$EX</string>\n\t<key>CFBundlePackageType</key>#" "$plist" && rm -f "$plist.orig"  # (-i.orig: BSD sed on a Mac too)
+  [[ -z "$MAC_ID" ]] || { sed -i.orig -e "s#<key>CFBundleIdentifier</key><string>[^<]*</string>#<key>CFBundleIdentifier</key><string>$MAC_ID</string>#" "$plist" && rm -f "$plist.orig"; }
   for f in "$stage/$EX.app/Contents/Resources/Licenses/NOTICE.txt" "$stage/$EX.app/Contents/Resources/NOTICE.txt"; do [[ ! -f "$f" ]] || { notice apple/licenses/NOTICE.txt "$EX.app"; printf '\nThe fonts in %s.app/Contents/Resources/fonts are under the SIL Open Font License 1.1: LICENSE-*.txt and */OFL.txt beside them.\n' "$EX"; } > "$f"; done
   cp mojoui/hosts/static/fonts/LICENSE-*.txt "$stage/$EX.app/Contents/Resources/fonts/" 2>/dev/null || true
   rm -rf "$stage/$EX.app/Contents/_CodeSignature"
   if command -v codesign >/dev/null; then codesign --force --sign - "$stage/$EX.app"; else rcodesign sign "$stage/$EX.app" >/dev/null; fi
   cat > "$stage/README.txt" <<EOF
-$EX for Mac (Apple silicon, macOS 14 or newer)
+$EX for Mac (Apple silicon, macOS $(sed -n 's#.*<key>LSMinimumSystemVersion</key><string>\([0-9]*\).*#\1#p' "$plist") or newer)
 Unzip it, drag $EX.app into Applications, open it.
 The first start: this app is signed for this Mac only (ad-hoc), not notarized by Apple, so macOS refuses a double click on a
 downloaded copy ("Apple could not verify…"). Open System Settings > Privacy & Security, scroll down to "$EX was blocked" and
@@ -206,6 +209,7 @@ EOF
   zip_out="dist/$EX-mac-arm64.zip"; rm -f "$zip_out"
   (cd "$stage" && zip -qry "../$(basename "$zip_out")" "$EX.app" README.txt LICENSE.txt NOTICE.txt licenses)
   echo "$zip_out ($(du -h "$zip_out" | cut -f1))"
+  echo "for other people's Macs: scripts/mac-sign $stage/$EX.app, on the Mac"
 else
   echo "linux or mac"; exit 1
 fi

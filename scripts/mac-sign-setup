@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The once-only part of signing Mac apps, for the owner, in Terminal on the Mac. It walks through the two things only they
+# can do (a certificate, a password for Apple's notary), checks each, and can be run again: what is done is skipped.
+#   scripts/mac-sign-setup [path/to/App.app]     with an app: signs it when everything is ready (scripts/mac-sign)
+# Nothing typed here is written to a file: the certificate and the password stay in this Mac's keychain.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"; profile="${NOTARY_PROFILE:-omx-notary}"
+[ "$(uname)" = Darwin ] || { echo "run this on the Mac"; exit 2; }
+certs() { security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | sort -u; }
+wait_() { printf '\n%s' "$1"; read -r _; }
+
+echo "Step 1 of 2: the certificate"
+while [ -z "$(certs)" ]; do
+  cat <<'T'
+
+  1. Xcode opens now. In its menu: Xcode > Settings > Accounts (Apple Accounts in newer versions).
+  2. If your developer account isn't listed: + > Apple Account, and sign in.
+  3. Pick the account, then your team, then "Manage Certificates...".
+  4. + (bottom left) > "Developer ID Application". Not "Apple Development" and not "Developer ID Installer".
+     Greyed out? Only the team's Account Holder can make one.
+T
+  open -a Xcode
+  wait_ "Press Return when it's in the list. "
+  [ -n "$(certs)" ] || echo "Not in this Mac's keychain yet."
+done
+echo "  ok: $(certs | tr '\n' ' ')"
+
+echo; echo "Step 2 of 2: a password for Apple's check"
+while ! xcrun notarytool history --keychain-profile "$profile" > /dev/null 2>&1; do
+  team="$(certs | head -1 | sed -n 's/.*(\([A-Z0-9]*\))$/\1/p')"
+  cat <<'T'
+
+  1. Your browser opens account.apple.com. Sign in with the same Apple Account.
+  2. Sign-In and Security > App-Specific Passwords > + . Call it: omx notary
+  3. Copy the password it shows (like abcd-efgh-ijkl-mnop). It's only for this, not your Apple password.
+T
+  wait_ "Press Return to open it. "; open "https://account.apple.com/account/manage"
+  printf '\nYour Apple Account email: '; read -r id
+  echo "Now paste that password (it doesn't show as you paste):"
+  xcrun notarytool store-credentials "$profile" --apple-id "$id" --team-id "$team" || echo "Apple didn't take it. Try again, or Ctrl+C to stop."
+done
+echo "  ok: Apple's notary answers"
+
+if [ $# -gt 0 ]; then
+  echo; echo "Signing $(basename "$1"). If macOS asks whether codesign may use the key: your Mac password, then Always Allow."
+  exec "$here/mac-sign" "$1"
+fi
+echo; echo "Ready: scripts/mac-sign <App.app>"
