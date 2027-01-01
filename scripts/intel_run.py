@@ -1,10 +1,12 @@
 """Runs a packaged Linux app once as an Intel processor would (D-12616): qemu imitates one (Skylake: AVX2, no AVX-512, no SSE4A)
-and stops at an instruction it doesn't have, as the real one does.
+and stops at an instruction it doesn't have, as the real one does. On a machine whose own processor is an Intel one the app runs
+on that too, without imitation. It says which was done.
   pixi run python scripts/intel_run.py dist/omxplorer-linux-x86_64 [omxplorer]      (the folder; the app's name when it isn't in the folder's)
 Headless, its own HOME, no graphics card. omxplorer opens a CSV with a date and a time and makes the table, and
 answers questions in accented, Chinese, Arabic and emoji text over another; omxconsole's server
 answers /v1/models and /admin/models on a free port, letter for letter as on an AMD processor, and its window talks to that
-server, never to one this person runs; any app opens its window and is still there afterwards. Exit 0: it ran, or NOT RUN is printed (no qemu-x86_64-static here); exit 1: it stopped."""
+server, never to one this person runs; any app opens its window and is still there afterwards. Exit 0: it ran; exit 1: it stopped, or it couldn't be run at all (no
+qemu-x86_64-static and no Intel processor, or no Xvfb)."""
 import json
 import os
 import resource
@@ -22,22 +24,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 INTEL, AMD = "Skylake-Client-v3", "EPYC"
+HERE = "this processor"  # (no imitation)
 CSV = "id,day,at,amount\n1,2026-05-01,2026-05-01 09:05:00,10\n2,2026-05-02,2026-05-02 14:30:15,20\n"
 WAIT = 180  # (imitated, on a busy machine: tens of times slower than the real one)
 
 
 class Ran:
-    """A program on an imitated processor; `why()` says how it ended ("" still running)."""
+    """A program on an imitated processor, or on HERE; `why()` says how it ended ("" still running)."""
 
     def __init__(self, cpu, argv, tmp, extra):
-        home = tmp / ("home-" + cpu + "-" + Path(argv[0]).name)
+        home = tmp / ("home-" + cpu.replace(" ", "-") + "-" + Path(argv[0]).name)
         home.mkdir(exist_ok=True)
         # (no session bus: an app that runs once would find the person's own copy there and open that one's window instead)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "LD_", "CONDA", "PYTHON", "MOJO", "PIXI", "OMX_", "MXC_", "DBUS_"))}
         env |= {"HOME": str(home), "XDG_DATA_HOME": str(home / "d"), "XDG_CONFIG_HOME": str(home / "c"), "XDG_CACHE_HOME": str(home / "k"),
                 "PATH": "/usr/bin:/bin", "CUDA_VISIBLE_DEVICES": "", "GSK_RENDERER": "cairo", "GDK_DISABLE": "gl,vulkan"} | extra
         self.log = tmp / (home.name + ".log")
-        self.p = subprocess.Popen(["qemu-x86_64-static", "-cpu", cpu, *map(str, argv)], cwd="/", env=env, stdout=self.log.open("w"),
+        self.p = subprocess.Popen([*([] if cpu == HERE else ["qemu-x86_64-static", "-cpu", cpu]), *map(str, argv)], cwd="/", env=env, stdout=self.log.open("w"),
                                   stderr=subprocess.STDOUT, start_new_session=True)
 
     def why(self):
@@ -68,22 +71,22 @@ class Ran:
                     pass
 
 
-def window(folder, name, tmp):
+def window(folder, cpu, name, tmp):
     """The app's window opens and stays; omxplorer reads the dated CSV and makes its table; omxconsole finds the server beside it."""
     import headless
     from agent_client import Client
     if not headless.ensure():
-        return "NOT RUN (no Xvfb in this environment)"
+        raise SystemExit("intel: NOT RUN (no Xvfb in this environment)")
     csv = tmp / "dates.csv"
     csv.write_text(CSV)
     sock = tmp / "app.sock"
     app = folder / (name + ".bin")  # (the program itself, when `name` is a script that starts it: widgets)
     if not app.exists():
         app = folder / name
-    server = served(folder, INTEL, tmp, "mxc-window") if (folder / "consoled").exists() else None
+    server = served(folder, cpu, tmp, "mxc-window") if (folder / "consoled").exists() else None
     r = None
     try:
-        r = Ran(INTEL, [app] + ([csv] if name == "omxplorer" else []), tmp, {"MOJOUI_AGENT_SOCKET": str(sock), "MOJOUI_WINDOW": "1000x700"} | (server[1] if server else {}))
+        r = Ran(cpu, [app] + ([csv] if name == "omxplorer" else []), tmp, {"MOJOUI_AGENT_SOCKET": str(sock), "MOJOUI_WINDOW": "1000x700"} | (server[1] if server else {}))
         r.until(sock.exists, name + "'s window")
         said = "its window opens"
         if server:
@@ -124,7 +127,7 @@ LETTER_QUESTIONS = {
 }
 
 
-def letters(folder, tmp):
+def letters(folder, cpu, tmp):
     """omxplorer opens that CSV and answers those questions; each exported answer has to be SQLite's."""
     import csv
     import sqlite3
@@ -133,7 +136,7 @@ def letters(folder, tmp):
     sys.path.insert(0, str(ROOT / "tests"))
     from test_sql_answers_app import ask_all
     if not headless.ensure():
-        return "NOT RUN (no Xvfb in this environment)"
+        raise SystemExit("intel: NOT RUN (no Xvfb in this environment)")
     docs = tmp / "docs"
     docs.mkdir()
     with open(tmp / LETTERS, "w", newline="", encoding="utf-8") as f:
@@ -147,7 +150,7 @@ def letters(folder, tmp):
         want[name] = ([c[0] for c in cur.description], [list(r) for r in cur])
         assert want[name][1], f"{name}: a question with no answer shows nothing"
     sock = tmp / "letters.sock"
-    r = Ran(INTEL, [folder / "omxplorer", tmp / LETTERS], tmp, {"MOJOUI_AGENT_SOCKET": str(sock), "MOJOUI_WINDOW": "1000x700", "OMX_DOCUMENTS": str(docs)})
+    r = Ran(cpu, [folder / "omxplorer", tmp / LETTERS], tmp, {"MOJOUI_AGENT_SOCKET": str(sock), "MOJOUI_WINDOW": "1000x700", "OMX_DOCUMENTS": str(docs)})
     try:
         r.until(sock.exists, "omxplorer's window on " + LETTERS)
         c = Client(attach=sock)
@@ -257,25 +260,39 @@ def answers(folder, cpu, tmp):
         r.stop()
 
 
+def real_intel():
+    """This machine's processor, when it's an Intel one ("" otherwise)."""
+    said = dict(l.split(":", 1) for l in Path("/proc/cpuinfo").read_text().split("\n\n")[0].splitlines() if ":" in l)
+    said = {k.strip(): v.strip() for k, v in said.items()}
+    return said.get("model name", "an Intel processor") if said.get("vendor_id") == "GenuineIntel" else ""
+
+
 def main():
     folder = Path(sys.argv[1]).resolve()
     name = sys.argv[2] if len(sys.argv) > 2 else folder.name.removesuffix("-linux-x86_64")
-    if not shutil.which("qemu-x86_64-static"):
-        print("intel: NOT RUN (no qemu-x86_64-static on this machine: install qemu-user-static)")
-        return
+    here, qemu = real_intel(), bool(shutil.which("qemu-x86_64-static"))
+    if not here and not qemu:
+        raise SystemExit("intel: NOT RUN: no qemu-x86_64-static here (install qemu-user-static) and this isn't an Intel processor")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    with tempfile.TemporaryDirectory(prefix="intel-", dir=os.environ.get("XDG_RUNTIME_DIR")) as tmp:
-        tmp = Path(tmp)
-        said = []
-        if (folder / "consoled").exists():
-            intel, amd = answers(folder, INTEL, tmp), answers(folder, AMD, tmp)
-            if intel != amd or [a[1] for a in intel] != [200, 200, 0]:
-                raise SystemExit(f"intel: the answers differ from an AMD processor's, or aren't answers: {intel} | {amd}")
-            said.append("consoled answers /v1/models and /admin/models as on AMD, omxc too")
-        said.append(window(folder, name, tmp))
-        if name == "omxplorer":
-            said.append(letters(folder, tmp))
-        print(f"intel: ok ({INTEL}, imitated): " + "; ".join(said))
+    said = {}  # what the console's server answered, by processor: the same on each
+    for cpu, name_of_it in [(HERE, here)] * bool(here) + [(INTEL, INTEL + ", imitated")] * qemu:
+        with tempfile.TemporaryDirectory(prefix="intel-", dir=os.environ.get("XDG_RUNTIME_DIR")) as tmp:
+            tmp = Path(tmp)
+            did = []
+            if (folder / "consoled").exists():
+                for one in (cpu, AMD) if qemu and not said else (cpu,):
+                    said[one] = answers(folder, one, tmp)
+                    if said[one] != next(iter(said.values())) or [a[1] for a in said[one]] != [200, 200, 0]:
+                        raise SystemExit(f"intel: the answers differ between processors, or aren't answers: {said}")
+                did.append("consoled answers /v1/models and /admin/models, omxc too" + (", as on AMD" if AMD in said else ""))
+            did.append(window(folder, cpu, name, tmp))
+            if name == "omxplorer":
+                did.append(letters(folder, cpu, tmp))
+            print(f"intel: ok ({name_of_it}): " + "; ".join(did), flush=True)
+    if not here:
+        print("intel: imitated only: this machine has no Intel processor of its own")
+    if not qemu:
+        print("intel: on this processor only: no qemu-x86_64-static here, so nothing was imitated")
 
 
 if __name__ == "__main__":

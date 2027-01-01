@@ -27,6 +27,7 @@ pixi run python tests/test_web_mid_rebuild_click.py || exit 1  # (tagged Button 
 pixi run python tests/test_web_spotlight.py || exit 1  # (a walkthrough's lit views can be pressed, its dark ones can't; the card beside them)
 pixi run python tests/test_web_shared_lock.py || exit 1  # (the GPU-machine session lock never re-runs init_shared per tab, D-12096)
 pixi run python tests/test_portable.py || exit 1  # (the package gate: no AMD-only instruction, no AVX-512, no one-card GPU code; D-12616)
+pixi run python tests/test_intel_run.py || exit 1  # (… and that it is run as on an Intel processor, real or imitated; D-12634)
 pixi run python tests/test_notices.py || exit 1  # (every library beside a packaged program is named with its licence; D-12625)
 scripts/robotdata_tests.sh hostile hub || exit 1  # (LeRobot datasets: hostile ones, v2.1, a link opened from a Hub on this machine; ffmpeg, no network, D-12130)
 CUDA_VISIBLE_DEVICES="" pixi run mojo run -I . -I vendor tests/test_table_cpu.mojo || exit 1  # (a Table without a graphics card; Mojo 1.3 destroyed its fields, D-12610)

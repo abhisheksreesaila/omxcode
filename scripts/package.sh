@@ -196,7 +196,12 @@ EOF
   # what is in it, its sha256 and its mode: what install.sh installs, and nothing else (review 8). No name a person's things are kept under
   if (cd "$out" && find . \( -name '*.db' -o -name '*.db-*' -o -name '*-wal' -o -name '*-shm' -o -name '*.sqlite*' -o -name unsaved -o -name snaps -o -type l \)) | grep .; then echo "not to be packaged"; exit 1; fi
   (cd "$out" && find . -type f ! -path ./install.sh ! -path ./files.sha256 | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do m=644; [[ ! -x "$f" ]] || m=755; echo "$(sha256sum < "$f" | cut -d' ' -f1)  $m $f"; done) > "$work_list"; mv "$work_list" "$out/files.sha256"; chmod 644 "$out/files.sha256"
-  CUDA_VISIBLE_DEVICES="" pixi run python -B scripts/intel_run.py "$out" "$EX"  # (once, as an Intel processor would run it; says NOT RUN without qemu)
+  # once as an Intel processor runs it; a package that wasn't run so isn't made, unless INTEL_RUN=skip says it's no release
+  if [[ "${INTEL_RUN:-}" == skip ]]; then
+    printf '\n!!! NOT FOR RELEASE: %s was never run as on an Intel processor (INTEL_RUN=skip) !!!\n\n' "$out" >&2
+  else
+    CUDA_VISIBLE_DEVICES="" pixi run python -B scripts/intel_run.py "$out" "$EX"
+  fi
   rm -f "$out.tar.gz"; tar --owner=0 --group=0 --numeric-owner -C dist -czf "$out.tar.gz" "$(basename "$out")"
   echo "$out.tar.gz ($(du -h "$out.tar.gz" | cut -f1))"
 elif [[ "$WHAT" == "mac" ]]; then
