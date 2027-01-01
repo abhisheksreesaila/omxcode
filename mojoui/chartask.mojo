@@ -7,8 +7,7 @@
 #   var said = ask(chart, sheet, "top 3, unpaid, as a line")   # said.understood, said.skipped, said.changed (slots)
 
 from mojoui.sheet import Sheet, TEXT, BOOL, DECIMAL
-from mojoui.numformat import parse_decimal
-from mojoui.utf8 import first
+from mojoui.utf8 import first, last
 from mojoui.sheetpage import (SheetObject, COMBINE_SUM, COMBINE_AVERAGE, COMBINE_COUNT, COMBINE_MEDIAN, COMBINE_P90, ORDER_TABLE, ORDER_LARGEST, ORDER_SMALLEST, ORDER_AZ,
                               CHART_BAR, CHART_LINE, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP, SLOT_FILTER, SLOT_MARK,
                               FILTER_WORDS, SLOTS, number_columns, text_columns, slot_text, number_words, NUM_OVER, NUM_UNDER, NUM_BETWEEN, NUM_ANY, NUM_AT_LEAST, NUM_AT_MOST,
@@ -28,9 +27,10 @@ struct AskResult(Copyable, Movable):
 
 def words_of(phrase: String) -> List[String]:
     """Lower-case words: commas, full stops and semicolons are breaks, except inside a number ("1,000", "2.5");
-    "a-z" stays one word."""
+    "a-z" stays one word. Two numbers with such a break between them have an "and" there: "5, 100" isn't "5 100"."""
     var out = List[String]()
     var cur = String("")
+    var broken = False  # a comma, a full stop… since the last word
     var chars = List[String]()
     for ch in phrase.lower().codepoint_slices():
         chars.append(String(ch))
@@ -40,11 +40,15 @@ def words_of(phrase: String) -> List[String]:
         if in_number:
             cur += c
             continue
-        if c == " " or c == "," or c == ";" or c == "." or c == "\t" or c == "!" or c == "?":
+        if c == " " or c == "\u00a0" or c == "\u202f" or c == "," or c == ";" or c == "." or c == "\t" or c == "!" or c == "?":
             if cur != "":
                 out.append(cur)
             cur = ""
+            broken = broken or not (c == " " or c == "\u00a0" or c == "\u202f" or c == "\t")
         else:
+            if broken and is_digit(c) and len(out) > 0 and is_digit(last(out[len(out) - 1])):
+                out.append("and")
+            broken = False
             cur += c
     if cur != "":
         out.append(cur)
@@ -55,32 +59,105 @@ def is_digit(c: String) -> Bool:
     return c.byte_length() == 1 and c >= "0" and c <= "9"
 
 
-def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
-    """A number the person typed ("1,000", "$1,000", "2.5", "1k", "1.5m") in column c's stored units, exactly; none if it
-    isn't one, or if it has more places than the column keeps (2.5 on a whole-number column: not rounded behind
-    their back)."""
-    var t = word
-    var extra = 0
-    if t.endswith("k") or t.endswith("m"):
-        extra = 3 if t.endswith("k") else 6
-        var number = String(t[byte = : t.byte_length() - 1])
-        t = number
-    if t == "" or not (is_digit(first(t)) or first(t) in "$€£₹-"):
-        return None
-    var has_digit = False
-    for b in t.as_bytes():
-        has_digit = has_digit or 48 <= Int(b) <= 57
-    if not has_digit:  # (a sign alone, "€" or "-": parse_decimal reads it as 0)
-        return None
-    var scale = sheet.scale(c) if sheet.kind(c) == DECIMAL else 0
-    try:
-        var fine = parse_decimal(t, scale + extra + 6)  # (six more places than needed: a fraction the column can't keep shows)
-        var unit = Int64(10) ** Int64(6)
-        if fine % unit != 0:
+def plain_number(written: String) -> Optional[String]:
+    """A number as people write it, as digits with at most one full stop: "1,000", "1 000" and "1.000.000" are whole, "2.5" and
+    "2,50" have places, "1,000.50" and "1.000,50" both. None when it isn't one, or when it has two readings: "1.000" is one or
+    a thousand, and a chart must not pick one behind the person's back ("1,000" is a thousand: it is how the app writes it)."""
+    var groups = List[String]()  # the digits between the marks
+    var marks = List[String]()
+    var cur = String("")
+    for ch in written.codepoint_slices():
+        var c = String(ch)
+        if is_digit(c):
+            cur += c
+        elif (c == "," or c == "." or c == " ") and cur != "":
+            groups.append(cur)
+            marks.append(c)
+            cur = ""
+        else:
             return None
-        return Int(fine // unit)
-    except:
+    if cur == "":
         return None
+    groups.append(cur)
+    var n = len(marks)
+    if n == 0:
+        return groups[0]
+    var mark = marks[n - 1]
+    var tail = groups[n].byte_length()
+    var places = False  # the last mark is the decimal one
+    if n == 1:
+        var whole = groups[0].byte_length()
+        if mark == "," and tail != 3 or mark == "." and (tail != 3 or whole > 3):
+            places = mark == "." or tail < 3  # ("2,50"; "1,0000" is neither)
+            if not places:
+                return None
+        elif mark != " " and groups[0] == "0":  # ("0.125", "0,125")
+            places = True
+        elif mark == ".":
+            return None
+    else:
+        places = mark != " " and marks[0] != mark
+    var grouped = n - 1 if places else n  # how many of the marks are between thousands
+    for i in range(grouped):
+        if marks[i] != marks[0] or groups[i + 1].byte_length() != 3:
+            return None
+    if grouped > 0 and (groups[0].byte_length() > 3 or first(groups[0]) == "0"):
+        return None
+    var out = String("")
+    for i in range(grouped + 1):
+        out += groups[i]
+    return out + "." + groups[n] if places else out
+
+
+def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
+    """A number the person typed ("1,000", "$1,000", "2.5", "2,50 €", "1k", "1.5m", "5%") in column c's stored units, exactly; none
+    if it isn't one, if it can be read two ways, or if it has more places than the column keeps (2.5 on a whole-number column: not
+    rounded behind their back)."""
+    var t = word
+    var shift = sheet.scale(c) if sheet.kind(c) == DECIMAL else 0
+    var less = False
+    var signs = 0
+    while True:  # (what stands before and after the digits, each once)
+        var before = first(t)
+        var after = last(t)
+        if (before == "-" or before == "−") and not less:
+            less = True
+            t = String(t[byte = before.byte_length() :])  # (a whole character)
+        elif is_sign(before) and signs == 0:
+            signs = 1
+            t = String(t[byte = before.byte_length() :])  # (a whole character)
+        elif is_sign(after) and signs == 0:
+            signs = 1
+            t = String(t[byte = : t.byte_length() - after.byte_length()])  # (a whole character)
+        else:
+            break
+    if t.endswith("k") or t.endswith("m") or t.endswith("%"):
+        shift += 3 if t.endswith("k") else (6 if t.endswith("m") else -2)
+        t = String(t[byte = : t.byte_length() - 1])
+    var plain = plain_number(t)
+    if not plain:
+        return None
+    var parts = plain.value().split(".")
+    var digits = String(parts[0])
+    if len(parts) == 2:
+        digits += String(parts[1])
+        shift -= parts[1].byte_length()
+    while shift < 0:  # (a place the column hasn't: fine while it is 0)
+        if not digits.endswith("0"):
+            return None
+        digits = String(digits[byte = : digits.byte_length() - 1])
+        shift += 1
+    digits = String(digits.lstrip("0"))
+    if digits == "":
+        return 0
+    if digits.byte_length() + shift > 18:  # (past what a column holds)
+        return None
+    var v = 0
+    for d in digits.as_bytes():
+        v = v * 10 + Int(d) - 48
+    for _ in range(shift):
+        v *= 10
+    return -v if less else v
 
 
 def is_sign(w: String) -> Bool:
@@ -88,16 +165,21 @@ def is_sign(w: String) -> Bool:
 
 
 def amount_at(w: List[String], i: Int, sheet: Sheet, c: Int, mut took: Int) -> Optional[Int]:
-    """The number at word i, whose currency sign may be a word of its own, before it or after ("€ 1,000", "1,000 €"); took: how
-    many words it is."""
+    """The number at word i, whose currency sign may be a word of its own, before it or after ("€ 1,000", "1,000 €"), and whose
+    thousands may be words of their own ("1 000 000"); took: how many words it is."""
     took = 1
-    if i < len(w) and is_sign(w[i]):
+    var before = i < len(w) and is_sign(w[i])
+    if before:
         took = 2
     if i + took > len(w):
         return None
-    var v = amount_of(w[i + took - 1], sheet, c)
-    if took == 1 and i + 1 < len(w) and is_sign(w[i + 1]):
-        took = 2
+    var number = w[i + took - 1]
+    while i + took < len(w) and is_digit(first(w[i + took])):  # ("1 000"; "1 00" is no number, and none of it is taken for one)
+        number += " " + w[i + took]
+        took += 1
+    var v = amount_of(number, sheet, c)
+    if not before and i + took < len(w) and is_sign(w[i + took]):
+        took += 1
     return v
 
 

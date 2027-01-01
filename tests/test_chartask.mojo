@@ -133,6 +133,23 @@ def main() raises:
     # … with its currency sign, close to it or apart, on either side (a sign alone was read as 0: "over € 1,000" gave over 0)
     for amount in ["$1,000", "$ 1,000", "€1,000", "€ 1,000", "£ 1,000", "₹ 1,000", "€ 1k", "1,000 €"]:
         check("over " + String(amount), s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
+    # … as it's written elsewhere: understood when it has one reading, left alone and said when it has two or none
+    for thousand in ["1 000", "1\u00a0000", "€ 1 000", "1 000 €", "€1 000", "1.000,00", "1,000.00", "1 000,00", "€1.000,00"]:
+        check("over " + String(thousand), s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
+    for some in ["2,50", "2,5", "€ 2,50", "2,50 €", "2.50", "2.500000"]:
+        check("over " + String(some), s, "Sum of amount by region, in data order, every region, amount over 2.50, as bars")
+    for million in ["1.000.000", "1,000,000", "1 000 000", "1m", "1 000k"]:
+        check("under " + String(million), s, "Sum of amount by region, in data order, every region, amount under 1,000,000.00, as bars")
+    check("under 0,125k", s, "Sum of amount by region, in data order, every region, amount under 125.00, as bars")
+    check("between 1 000 and 2 000", s, "Sum of amount by region, in data order, every region, amount between 1,000.00 and 2,000.00, as bars")
+    check("over 5, 100", s, "Sum of amount by region, in data order, every region, amount over 5.00, as bars")  # (two numbers)
+    check("qty over 1 000", s, "Sum of amount by region, in data order, every region, qty over 1,000, as bars")
+    check("qty over 1,5", s, base)
+    for unclear in ["1.000", "€1.000", "€ 1.000", "1.000 €", "1,00,000", "1 00", "1 0000", "1,0000", "1.000.00", "0.000.000", "1,000,50", "2€50", "1.5.2", "1.000k"]:
+        var left = fresh()
+        var told = ask(left, s, "over " + String(unclear))
+        assert_equal(left.num_op, 0, "“over " + String(unclear) + "” filters nothing")
+        assert_true("over" in told.skipped, "“over " + String(unclear) + "” is said as not understood")
     check("under £ 500", s, "Sum of amount by region, in data order, every region, amount under 500.00, as bars")
     check("more than € 4.5", s, "Sum of amount by region, in data order, every region, amount over 4.50, as bars")
     for both in ["between 100 € and 200 €", "between € 100 and 200 €", "between 100€ and 200 €"]:
