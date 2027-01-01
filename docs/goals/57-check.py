@@ -286,7 +286,7 @@ def m0():
         ok, why = mojo_test(src, labels)
         if not ok:
             return False, f"{src}: {why}"
-    return True, "own env, Mojo 1.2, serve/https/hash pass"
+    return True, "own env, Mojo 1.3, serve/https/hash pass"
 
 
 def m1():

@@ -485,7 +485,7 @@ def m0():
     m2 = res["M2"]
     if not m2 or not (m2.group(1) == "PASS" or (m2.group(1) == "FAIL" and m2.group(2).startswith("the invited viewer"))):
         return False, f"goal 57's M2 may fail only at the silent invite: {m2.group(0) if m2 else 'no result'}"
-    return True, f"own env, Mojo 1.2; goal 57 M1, M3, M4 PASS, M2 {m2.group(1)} ({'at the silent invite, replaced by M5' if m2.group(1) == 'FAIL' else 'whole'})"
+    return True, f"own env, Mojo 1.3; goal 57 M1, M3, M4 PASS, M2 {m2.group(1)} ({'at the silent invite, replaced by M5' if m2.group(1) == 'FAIL' else 'whole'})"
 
 
 def scenario(name, smtp_mode="off", extra=None):

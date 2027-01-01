@@ -52,8 +52,12 @@ companions() {  # companions <dir>: examples/$EX/companions' programs built besi
   grep -v '^#' "examples/$EX/companions" | while read -r name src kind; do
     [ -n "$name" ] || continue
     echo "   companion: $name ($src)"
-    if [ "$kind" = flare ]; then scripts/mojo_flare.sh build "$src" -o "$1/$name" || return 1
-    else mojo_build "${TARGET[@]}" "$src" -o "$1/$name" || return 1; fi
+    # (started from a file of its own: Mojo writes the whole path of a program's main file and of the files beside it into the
+    # program, and only what -I finds stays relative; a shipped program names no folder of this computer, D-12627)
+    local start="build/$EX/start/start_$name.mojo"; mkdir -p "build/$EX/start"
+    printf 'from %s import main as run\n\n\ndef main() raises:\n    run()\n' "$(basename "$src" .mojo)" > "$start"
+    if [ "$kind" = flare ]; then scripts/mojo_flare.sh build -I "$(dirname "$src")" "$start" -o "$1/$name" || return 1
+    else mojo_build "${TARGET[@]}" -I "$(dirname "$src")" "$start" -o "$1/$name" || return 1; fi
   done
 }
 
