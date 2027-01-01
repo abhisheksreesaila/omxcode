@@ -53,6 +53,7 @@ pixi run python tests/test_big_times_app.py || exit 1  # (a big table's figures:
 pixi run python tests/test_waiting_app.py || exit 1  # (a workbook with a formula this version cannot build keeps it when it is saved; D-12624)
 pixi run python tests/test_raw_name_app.py || exit 1  # (a file whose name isn't UTF-8: the app says so and goes on; D-12628)
 pixi run python tests/test_odd_folder_app.py || exit 1  # (… and the same folders in the app, bags and PDFs; D-12632)
+pixi run python tests/test_look_app.py || exit 1  # (what GTK draws itself is in the accent, light and dark: run it on Ubuntu 24.04's GTK 4.14 too; D-12635)
 scripts/build.sh keeper linux && pixi run python tests/test_keeper_odd_app.py || exit 1  # (Keeper: names that change while it scans)
 pixi run python tests/test_row_video_app.py || exit 1  # (a log's row moves its linked video, whatever its clock is)
 pixi run python tests/test_csv_times_app.py linux || exit 1  # (the times too: the grid, hours, groups, a comparison inside one day)
