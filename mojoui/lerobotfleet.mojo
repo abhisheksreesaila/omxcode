@@ -30,7 +30,7 @@ from mojoui import libc
 from mojoui.charts import grouped
 from mojoui.clipcut import cache_home
 from mojoui.files import file_name
-from mojoui.folder import Names, names_in, odd_words
+from mojoui.folder import Names, names_in, left_words
 from mojoui.hash import sha256_hex
 from mojoui.hfdataset import hub_file
 from mojoui.json import Json, json_string, J_ARRAY, J_BOOL
@@ -268,17 +268,19 @@ def lerobot_out(folder: String) -> String:
     return cache_home() + "/lerobot/" + file_name(real) + "-" + head(sha256_hex(real), 8)
 
 
-def _parquets(root: String, dir: String, mut out: List[String], mut left_out: List[String], depth: Int = 0):
+def _parquets(root: String, dir: String, mut out: List[String], mut left_out: List[SkippedFeature], depth: Int = 0):
     """The dataset's own Parquet files under dir by name (chunk-000/file-000.parquet). A folder that is a link isn't followed, and
-    `dir` itself is walked only where it lies in the dataset. Entries whose names aren't text go to left_out, as they read."""
+    `dir` itself is walked only where it lies in the dataset. Entries whose names aren't text and folders that can't be opened go to left_out."""
     if root == "" or not libc.realpath(dir).startswith(root + "/"):
         return
     var here: Names
     try:
         here = names_in(dir)
     except:
+        left_out.append(SkippedFeature(String(dir.removeprefix(root + "/")), "meta/episodes", "couldn't be opened"))
         return
-    left_out.extend(here.odd.copy())
+    for n in here.odd:
+        left_out.append(SkippedFeature(n, "meta/episodes", "its name isn't UTF-8 text: rename it"))
     for n in here.names:
         var p = dir + "/" + n
         if n.endswith(".parquet") and _is_own(root, p):
@@ -656,12 +658,14 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         if not _is_own(root, files[0]):
             raise Error(root + " has no meta/episodes.jsonl: nothing says which episodes it holds")
     else:
-        var left_out = List[String]()
+        var left_out = List[SkippedFeature]()
         _parquets(root, root + "/meta/episodes", files, left_out)
         if len(files) == 0:
-            raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds" + ("; " + odd_words(len(left_out)) if len(left_out) > 0 else String("")))
-        for n in left_out:
-            out.skipped.append(SkippedFeature(n, "meta/episodes", "its name isn't UTF-8 text: rename it"))
+            var why = List[String]()
+            for s in left_out:
+                why.append(s.name + ": " + s.reason)
+            raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds" + ("; " + left_words(why) if len(why) > 0 else String("")))
+        out.skipped.extend(left_out^)
     ctl.add_total(len(files))
     var have = _v2_columns(root, features) if v2 else parquet_columns(files[0])
     if not ("episode_index" in have and "length" in have):

@@ -11,12 +11,14 @@ from std.testing import assert_equal, assert_true
 from mojoui.documentset import documents_in
 from mojoui.files import file_name, remove_tree
 from mojoui.fleet import bag_folders
-from mojoui.folder import names_in, odd_words
+from mojoui.folder import names_in, odd_words, left_words
+from mojoui.notes import notes_in
+from mojoui.process import output
 from mojoui.watch import list_dir, walk_files
 
 from folderkit import BILL, DATA, RUN, UEB, folder, put, whole
 
-comptime PARTS = ["names", "pdfs", "bags", "walk"]
+comptime PARTS = ["names", "pdfs", "bags", "shut", "walk", "notes"]
 
 
 def names() raises:
@@ -80,6 +82,35 @@ def bags() raises:
     remove_tree(dir)
 
 
+def shut() raises:
+    """A folder that can't be opened may hold a bag: it is named, and not taken for one."""
+    var dir = folder("shut")
+    put(dir, "walk/walk_0.mcap")
+    put(dir, "run2/run2_0.mcap")
+    _ = output(["chmod", "000", dir + "/run2"])
+    var left_out = List[String]()
+    var found = bag_folders(dir, left_out)
+    _ = output(["chmod", "700", dir + "/run2"])
+    assert_equal(len(found), 1)
+    assert_equal(", ".join(left_out), dir + "/run2: couldn't be opened")
+    assert_equal(left_words(left_out), left_out[0])
+    assert_equal(left_words(["a", "b", "c", "d", "e"]), "a; b; c; and 2 more")
+    remove_tree(dir)
+
+
+def notes() raises:
+    """A folder of notes: the ones with such a name are counted, a hidden one isn't."""
+    var dir = folder("notes")
+    put(dir, "a.md")
+    put(dir, String(UEB) + ".md")
+    put(dir, ".hidden/" + String(UEB) + ".md")
+    put(dir, String(UEB) + ".pdf")
+    var found = notes_in(dir)
+    assert_equal(", ".join(found[0]), "a.md")
+    assert_equal(found[1], 1)
+    remove_tree(dir)
+
+
 def walk() raises:
     """What a first scan finds: a file under such a folder is counted, never handed over as text."""
     var dir = folder("walk")
@@ -109,8 +140,12 @@ def run(part: String) raises:
         pdfs()
     elif part == "bags":
         bags()
+    elif part == "shut":
+        shut()
     elif part == "walk":
         walk()
+    elif part == "notes":
+        notes()
     else:
         raise Error("no part called " + part)
 

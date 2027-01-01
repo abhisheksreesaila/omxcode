@@ -117,6 +117,30 @@ def _fnv(text: String) -> String:
     return out^
 
 
+def notes_in(root: String) -> Tuple[List[String], Int]:
+    """A folder's notes: relative paths of the readable types under the size limit, sorted (so two scans, and two machines,
+    agree), and how many more there are whose names aren't text, hidden ones aside."""
+    var odd = List[String]()
+    var found = List[String]()
+    var suffixes = List[String]()
+    for s in [".md", ".txt", ".org", ".MD", ".TXT", ".ORG"]:
+        suffixes.append(String(s))
+    for full in walk_files(root, suffixes, odd):
+        var rel = String(full[byte = root.byte_length() + 1 :])
+        if _hidden(rel) or not _readable_type(rel):
+            continue
+        var st = file_stamp(full)
+        if st[1] < 0 or st[1] > MAX_BYTES:
+            continue
+        found.append(rel)
+    sort(found)
+    var left_out = 0
+    for path in odd:
+        if not _hidden(String(path.removeprefix(root + "/"))):  # (a hidden one is never read, whatever its name)
+            left_out += 1
+    return (found^, left_out)
+
+
 struct NotesIndex(Movable):
     var root: String  # the folder, resolved
     var embedder: Embedder
@@ -164,27 +188,10 @@ struct NotesIndex(Movable):
         return self.cache + "/" + _fnv(self.root)
 
     def listing(mut self) -> List[String]:
-        """The notes the folder holds now: relative paths of the readable types under the size limit, sorted (so two scans, and
-        two machines, agree). Those whose names aren't text, hidden ones aside, are counted (`left_out`)."""
-        var odd = List[String]()
-        var found = List[String]()
-        var suffixes = List[String]()
-        for s in [".md", ".txt", ".org", ".MD", ".TXT", ".ORG"]:
-            suffixes.append(String(s))
-        for full in walk_files(self.root, suffixes, odd):
-            var rel = String(full[byte = self.root.byte_length() + 1 :])
-            if _hidden(rel) or not _readable_type(rel):
-                continue
-            var st = file_stamp(full)
-            if st[1] < 0 or st[1] > MAX_BYTES:
-                continue
-            found.append(rel)
-        sort(found)
-        self.left_out = 0
-        for path in odd:
-            if not _hidden(String(path.removeprefix(self.root + "/"))):  # (a hidden one is never read, whatever its name)
-                self.left_out += 1
-        return found^
+        """The notes the folder holds now (notes_in); how many more it can't read for their names is in `left_out`."""
+        var found = notes_in(self.root)
+        self.left_out = found[1]
+        return found[0].copy()
 
     def stamp_of(self, rel: String) -> String:
         var st = file_stamp(self.root + "/" + rel)

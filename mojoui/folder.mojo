@@ -51,3 +51,18 @@ def odd_words(n: Int) -> String:
 def odd_path(path: String) -> String:
     """One of them, in a list of what wasn't read."""
     return path + ": its name isn't UTF-8 text, so it wasn't read: rename it"
+
+
+def shut_path(path: String) -> String:
+    """A folder that couldn't be listed, in the same list: what it holds isn't known, and that is said."""
+    return path + ": couldn't be opened"
+
+
+def left_words(reasons: List[String]) -> String:
+    """What was left out and why, for one message: the first three, then how many more ("" for none)."""
+    var out = String("")
+    for i in range(min(len(reasons), 3)):
+        out += ("; " if i > 0 else "") + reasons[i]
+    if len(reasons) > 3:
+        out += "; and " + String(len(reasons) - 3) + " more"
+    return out

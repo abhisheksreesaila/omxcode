@@ -216,6 +216,21 @@ def case_task_that_is_null(tmp):
     assert t["task"] == ["x", "y", "Open", None], t["task"]
 
 
+def case_left_out(tmp):
+    """A file whose name isn't UTF-8 and a folder that can't be opened in meta/episodes: the rest opens, and both are in skipped.csv's list."""
+    f = v3(tmp / "a")
+    (Path(os.fsdecode(os.fsencode(f) + b"/meta/episodes/\x83f.parquet"))).write_bytes(b"x")
+    shut = f / "meta/episodes/chunk-001"
+    shut.mkdir()
+    shut.chmod(0)
+    try:
+        t, said = read(f)
+    finally:
+        shut.chmod(0o700)
+    assert len(t["episode"]) == 4, t
+    assert "its name isn't UTF-8 text: rename it" in said and "meta/episodes/chunk-001 [meta/episodes] couldn't be opened" in said, said
+
+
 def opened(folder):
     """Whether anyone listed `folder` since this was called (inotify): a function to ask."""
     c = ctypes.CDLL(None, use_errno=True)

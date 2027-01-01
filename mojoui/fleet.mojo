@@ -31,7 +31,7 @@ from std.os import makedirs
 from std.os.path import isdir, exists
 from omxcore import Table, SharedTable, JobCtl, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
 from mojoui.bag import Bag, BagTable, is_bag_file, is_mcap, is_db3, inside_folder, BAG_INT, BAG_FLOAT, BAG_TEXT
-from mojoui.folder import Names, names_in, odd_path, odd_words
+from mojoui.folder import Names, names_in, odd_path, shut_path, left_words
 from mojoui.sheet import Sheet
 from mojoui import libc
 from mojoui.json import json_string
@@ -219,18 +219,15 @@ def _is_bag(path: String) -> Bool:
     return files and (metadata or named)
 
 
-def _holds_bag_file(folder: String) -> Bool:
-    """An .mcap or .db3 lies in the folder (its path as it is: nothing is cut here)."""
-    try:
-        var here = names_in(folder)
-        for s in here.names:
-            if is_bag_file(s):
-                return True
-        for s in here.odd:
-            if is_bag_file(s):
-                return True
-    except:
-        pass
+def _holds_bag_file(folder: String) raises -> Bool:
+    """An .mcap or .db3 lies in the folder (its path as it is: nothing is cut here). Raises when it can't be opened."""
+    var here = names_in(folder)
+    for s in here.names:
+        if is_bag_file(s):
+            return True
+    for s in here.odd:
+        if is_bag_file(s):
+            return True
     return False
 
 
@@ -248,7 +245,8 @@ def bag_folders(folder: String) -> List[String]:
 
 
 def bag_folders(folder: String, mut left_out: List[String]) -> List[String]:
-    """The same; a bag whose name isn't text goes to left_out, in words for the list of what wasn't read."""
+    """The same; a bag whose name isn't text and a folder that can't be opened go to left_out, in words for the list of what
+    wasn't read."""
     var out = List[String]()
     if _is_bag(folder):
         out.append(folder)
@@ -257,16 +255,23 @@ def bag_folders(folder: String, mut left_out: List[String]) -> List[String]:
     try:
         here = names_in(folder)
     except:
+        left_out.append(shut_path(folder))
         return out^
     var base = String(folder.rstrip("/")) + "/"
     for n in here.names:
         var p = base + n
-        if _holds_bag_file(p) if isdir(p) else is_bag_file(n):
-            out.append(p)
+        try:
+            if _holds_bag_file(p) if isdir(p) else is_bag_file(n):
+                out.append(p)
+        except:
+            left_out.append(shut_path(p))
     for i in range(len(here.odd)):
         var p = base + here.raw[i]
-        if _holds_bag_file(p) if isdir(p) else is_bag_file(here.odd[i]):
-            left_out.append(odd_path(base + here.odd[i]))
+        try:
+            if _holds_bag_file(p) if isdir(p) else is_bag_file(here.odd[i]):
+                left_out.append(odd_path(base + here.odd[i]))
+        except:
+            left_out.append(shut_path(base + here.odd[i]))
     return out^
 
 
@@ -330,9 +335,9 @@ def _read_run(path: String, mut problems: List[String]) raises -> _RunData:
     var base = String(whole[byte = whole.rfind("/").or_else(-1) + 1 :])
     var name = base
     if is_mcap(base):
-        name = String(base[byte = : base.byte_length() - 5])
+        name = String(base[byte = : base.byte_length() - 5])  # (ascii: is_mcap: its suffix)
     elif is_db3(base):
-        name = String(base[byte = : base.byte_length() - 4])
+        name = String(base[byte = : base.byte_length() - 4])  # (ascii: is_db3: its suffix)
     var bag = Bag.open(path)
     var length = bag.end_ns - bag.start_ns  # (both 0 or more: Bag.open)
     if length > LONGEST_S * 1_000_000_000:
@@ -491,7 +496,7 @@ def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     var left_out = List[String]()
     var paths = bag_folders(root, left_out)
     if len(paths) == 0:
-        raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)" + ("; " + odd_words(len(left_out)) if len(left_out) > 0 else String("")))
+        raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)" + ("; " + left_words(left_out) if len(left_out) > 0 else String("")))
     var f = read_bags(folder, paths, ctl)
     f.problems.extend(left_out^)
     if len(f.runs) == 0:

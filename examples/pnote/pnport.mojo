@@ -654,7 +654,7 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
         var stem = String(path[byte = slash + 1 : path.rfind(".").or_else(-1)])
         var f = files.files[files.find(path)].copy()
         if not f.is_utf8():
-            skipped.append(path)
+            skipped.append(path + ": its text isn't UTF-8")
             continue
         var text = f.text()
         var canvas: String
@@ -664,7 +664,7 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
                 if j.kind(0) != J_OBJECT:
                     raise Error("not an object")
             except:
-                skipped.append(path)
+                skipped.append(path + ": not a JSON Canvas")
                 continue
             # (pictures by their vault path, as data URLs: canvas_for_import keeps them in the media folder)
             var ms = members(text, 0, text.byte_length())
@@ -694,16 +694,15 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
         var title = stem if stem != "" else String("Untitled note")
         notes_json += ("," if notes_json != "" else "") + '{"notebookResourceId":' + json_string(key) + ',"noteType":"canvas","title":' + json_string(title) + ',"content":' + canvas + ',"pageState":{"columns":1,"rows":1}}'
         count += 1
+    for s in files.skipped:
+        skipped.append(s)
     if count == 0:
-        var why = String("")
-        if len(files.skipped) > 0:
-            why = "; " + String(len(files.skipped)) + " skipped, the first: " + files.skipped[0]
-        raise Error("No .canvas or .md files found" + why)
+        if len(skipped) > 0:
+            raise Error("No note could be read: " + String(len(skipped)) + " skipped, the first: " + skipped[0])
+        raise Error("No .canvas or .md files found")
     var j = Json.parse('{"notebooks":[' + nb_json + '],"notes":[' + notes_json + "]}")
     var res = import_snapshot(db, media_dir, j, j.get(0, "notebooks"), j.get(0, "notes"))
     res.skipped = skipped^
-    for s in files.skipped:
-        res.skipped.append(s)
     return res^
 
 

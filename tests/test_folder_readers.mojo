@@ -20,20 +20,25 @@ comptime PARTS = ["fleet", "metadata", "import", "plugins", "migrations", "envir
 
 
 def fleet() raises:
-    """A folder of bags, none of them one inside: the error lists every one, those with such a name too."""
+    """A folder of bags, none of them one inside: the error lists every one, those with such a name too, and a folder that can't
+    be opened."""
     var dir = folder("fleet")
     put(dir, "walk/walk_0.mcap")
     put(dir, String(DATA) + "/run.mcap")
     put(dir, String(RUN) + ".MCAP")
     put(dir, String(BILL) + "/notes.txt")
     put(dir, "inner/" + String(RUN) + ".db3")
+    put(dir, "shut/shut_0.mcap")
+    _ = output(["chmod", "000", dir + "/shut"])
     var said = String("")
     try:  # (it raises: no run is left)
         _ = read_fleet(dir)
     except e:
         said = String(e)
+    _ = output(["chmod", "700", dir + "/shut"])
     whole(said)
     assert_equal(len(said.split("rename it")) - 1, 3, said)
+    assert_true("/shut: couldn't be opened" in said, said)
     remove_tree(dir)
 
 
