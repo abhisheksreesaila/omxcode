@@ -4,6 +4,15 @@ A dated record of what was tried, what happened, and what it means. Newest first
 
 ---
 
+## 2027-01-01: Names that aren't text, inside a folder (written and read; NOT built or run yet)
+- **Setup.** Code and tests only: nothing of this entry has been compiled. What is said here is what the code is meant to do, until the tests named below have run, first on the code before (they must fail there), then on this.
+- **Broke: one odd name in a picked folder ended omxplorer.** The file that is opened was checked; the folder's list wasn't. A folder of PDFs, a folder of bags, and a bag's `metadata.yaml` with one byte that isn't UTF-8 each did it. Folders are listed in one place now, `mojoui/folder.mojo`, and what is left out is said on the screen (D-12632; `tests/test_folders.mojo`, `tests/test_odd_folder_app.py`).
+- **Broke: left out without a word.** A vault import, a LeRobot dataset, notes, the keeper and plugins passed such a file over silently. They count it and say so; a migration refuses. The watcher keeps a name's own bytes, so what happens inside such a folder is an event again, and whoever reads the event decides.
+- **Broke: a wrong answer.** "over € 1,000", with a space, filtered to over 0. The sign and the number are read together now; a sign with no number after it is no condition (`tests/test_chartask.mojo`).
+- **Smaller.** An agent's date field whose value isn't a date no longer cuts a "time" out of it; a child process gets its environment byte for byte; a mail server's reply code must be three digits; `utf8.head` and `utf8.first` give nothing for a length or place below 0.
+- **The check that should have named these.** `scripts/char_cuts.py` passed the cuts behind some of them: it now reads named sizes, starts counted from the end, and a bare `listdir` (`tests/test_char_cuts.py`, run: passes).
+- **Next.** Build, the new tests on the old and the new code, then the engine's 1.0.4.
+
 ## 2026-12-31: The two joined: the package for every processor, on omxcore d59d3d51 (1.0.3) (merge 98e4e22e)
 - **Setup.** The two entries below in one program. Linux x86-64, CPU only, headless.
 - **The engine is what it says.** Built again here from the commit's archive: both packages come out byte for byte as they are in `vendor/`. `scripts/engine_lineage.py` compares the bytes since this commit (Mojo 1.3 builds the same twice; older ones didn't) and says so when it's run; before, running it did nothing.
