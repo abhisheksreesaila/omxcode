@@ -22,7 +22,6 @@
 # max), so success goes by the mean, which is a number: over 0 when any frame is true.
 
 from std.collections import Dict
-from std.os import listdir
 from std.os.path import isdir
 from omxcore import (Table, SharedTable, JobCtl, UNCOMPRESSED, read_parquet, read_parquet_text, parquet_columns, write_parquet, TEXT as MX_TEXT,
                      INT as MX_INT, BOOL as MX_BOOL, FLOAT as MX_FLOAT, VECTOR as MX_VECTOR)
@@ -31,6 +30,7 @@ from mojoui import libc
 from mojoui.charts import grouped
 from mojoui.clipcut import cache_home
 from mojoui.files import file_name
+from mojoui.folder import Names, names_in, odd_words
 from mojoui.hash import sha256_hex
 from mojoui.hfdataset import hub_file
 from mojoui.json import Json, json_string, J_ARRAY, J_BOOL
@@ -255,24 +255,23 @@ def lerobot_out(folder: String) -> String:
     return cache_home() + "/lerobot/" + file_name(real) + "-" + head(sha256_hex(real), 8)
 
 
-def _parquets(root: String, dir: String, mut out: List[String], depth: Int = 0):
+def _parquets(root: String, dir: String, mut out: List[String], mut left_out: List[String], depth: Int = 0):
     """The dataset's own Parquet files under dir by name (chunk-000/file-000.parquet). A folder that is a link isn't followed, and
-    `dir` itself is walked only where it lies in the dataset."""
+    `dir` itself is walked only where it lies in the dataset. Entries whose names aren't text go to left_out, as they read."""
     if root == "" or not libc.realpath(dir).startswith(root + "/"):
         return
-    var names = List[String]()
+    var here: Names
     try:
-        for n in listdir(dir):
-            names.append(String(n))
+        here = names_in(dir)
     except:
         return
-    sort(names)
-    for n in names:
+    left_out.extend(here.odd.copy())
+    for n in here.names:
         var p = dir + "/" + n
         if n.endswith(".parquet") and _is_own(root, p):
             out.append(p)
         elif depth < 4 and isdir(p) and libc.realpath(p) == libc.realpath(dir) + "/" + n:
-            _parquets(root, p, out, depth + 1)
+            _parquets(root, p, out, left_out, depth + 1)
 
 
 def _features(j: Json) -> List[Feature]:
@@ -644,9 +643,12 @@ def read_lerobot(folder: String, ctl: JobCtl = JobCtl()) raises -> LeRobotFleet:
         if not _is_own(root, files[0]):
             raise Error(root + " has no meta/episodes.jsonl: nothing says which episodes it holds")
     else:
-        _parquets(root, root + "/meta/episodes", files)
+        var left_out = List[String]()
+        _parquets(root, root + "/meta/episodes", files, left_out)
         if len(files) == 0:
-            raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds")
+            raise Error(root + " has no meta/episodes/*.parquet: nothing says which episodes it holds" + ("; " + odd_words(len(left_out)) if len(left_out) > 0 else String("")))
+        for n in left_out:
+            out.skipped.append(SkippedFeature(n, "meta/episodes", "its name isn't UTF-8 text: rename it"))
     ctl.add_total(len(files))
     var have = _v2_columns(root, features) if v2 else parquet_columns(files[0])
     if not ("episode_index" in have and "length" in have):

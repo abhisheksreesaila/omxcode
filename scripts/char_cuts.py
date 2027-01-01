@@ -2,11 +2,17 @@
 ("String span ends on N which is not a codepoint boundary"), in a release build too, and a é in a file's name is enough. An end
 that was found (find(), a loop that stopped at an ASCII byte) is never there; a number of bytes is. So this names the cuts whose
 end is a number, or a place plus a number or a length, and mojoui/utf8.mojo has what to write instead (one byte alone,
-`[byte = i : i + 1]`, isn't named: nearly all are digits; first(text, i) is the whole character there):
+`[byte = i : i + 1]`, isn't named: nearly all are digits; first(text, i) is the whole character there). A size that has a name
+counts as a number (most, keep, limit, a constant), and so does a start counted from the end:
 
   text[byte = :40], text[byte = a : min(n, a + 40)]   head(text, 40), or boundary(text, a + 40) as the end
   text[byte = 0:1], text[byte = :1]                    first(text); with .upper() and the rest behind it: capital(text)
   text[byte = i : i + m] == word                       same_at(text, i, word)
+  text[byte = text.byte_length() - 40 :]                tail(text, 40), or last(text) for one character
+
+It also names std's listdir, whose names are a folder's own bytes: a cut beside one that isn't UTF-8 stops the program too.
+mojoui.folder.names_in gives those that are text and counts the others; where every entry matters and nothing is shown or cut (a
+folder deleted, a size added up) the line says so: `# (raw: why)`.
 
   pixi run python scripts/char_cuts.py [files or folders…]     # default: mojoui/ themes/ examples/ hosts/
 
@@ -18,6 +24,9 @@ from pathlib import Path
 
 CUT = re.compile(r"\[\s*byte\s*=\s*([^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*)\]")
 NUMBER = re.compile(r"^\d+$")
+FROM_END = re.compile(r"byte_length\(\)\s*-\s*\w+$")
+SIZE = re.compile(r"^((\w+_)?(most|keep|limit|max|cap|chars|bytes)|[A-Z][A-Z0-9_]*)$")  # a size by its name: most, FEEDBACK_CHARS
+LISTING = re.compile(r"(?<!\w)listdir\(")
 PLUS = re.compile(r"^(?P<from>.+?)\s*\+\s*(?P<n>\w+(\.byte_length\(\))?)$")
 
 
@@ -34,11 +43,13 @@ def ends(inside):
 
 
 def blind(a, b, line):
-    """Why the cut's end b is one nobody looked at, "" when it isn't."""
-    if NUMBER.match(b) and b != "0":
+    """Why one of the cut's ends is one nobody looked at, "" when none is."""
+    if NUMBER.match(b) and b != "0" or SIZE.match(b):
         return f"its end is byte {b}"
+    if FROM_END.search(a):
+        return "its start is counted from the end"
     low = re.match(r"^min\((.*)\)$", b)
-    if low and re.search(r"(^|[,+]\s*)\d{2,}\s*($|,)", low.group(1)):
+    if low and ("byte_length()" in low.group(1) or re.search(r"(^|[,+]\s*)\d{2,}\s*($|,)", low.group(1))):
         return f"its end is {b}"
     plus = PLUS.match(b)
     if plus and plus["from"].strip() == (a or "0") and re.search(r"\]\s*\)*\s*(==|!=)", line):
@@ -56,6 +67,9 @@ def main():
             text = line.split("  #")[0]
             if text.lstrip().startswith("#"):
                 continue
+            if LISTING.search(text) and "(raw:" not in line:
+                bad += 1
+                print(f"{f}:{i + 1}: listdir: names as their own bytes: mojoui.folder.names_in, or say why each is needed\n    {line.strip()[:170]}")
             for m in CUT.finditer(text):
                 two = ends(m.group(1))
                 if two is None:
@@ -65,7 +79,7 @@ def main():
                 if why and "(ascii:" not in line:
                     bad += 1
                     print(f"{f}:{i + 1}: {m.group(0)}: {why}\n    {line.strip()[:170]}")
-    print(f"char_cuts: {bad} of {seen} cuts at a byte nobody looked for" if bad else f"char_cuts: ok ({seen} cuts in {len(files)} files)")
+    print(f"char_cuts: {bad} places in {len(files)} files ({seen} cuts)" if bad else f"char_cuts: ok ({seen} cuts in {len(files)} files)")
     return 1 if bad else 0
 
 

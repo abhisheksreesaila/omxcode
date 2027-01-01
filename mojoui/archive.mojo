@@ -18,7 +18,9 @@
 from std.os import makedirs
 from std.os.path import isdir
 from mojoui.files import file_exists
+from mojoui.folder import odd_path
 from mojoui.pngread import inflate_raw
+from mojoui.utf8 import is_text, whole_text
 from mojoui.watch import list_dir
 
 
@@ -315,11 +317,14 @@ def read_folder(root: String, limits: Limits = Limits()) raises -> FileSet:
                 found.append(path)
     sort(found)
     for path in found:
+        if not is_text(path):  # (a folder's name, or its own; the folder is walked all the same, so each file is counted)
+            out.skipped.append(odd_path(whole_text(path.as_bytes())))
+            continue
         var bytes: List[UInt8]
         try:
             with open(top + "/" + path, "r") as f:
                 bytes = f.read_bytes()
-        except e:  # (gone since, not ours to read, or a name that isn't UTF-8)
+        except e:  # (gone since, or not ours to read)
             out.skipped.append(path + ": couldn't be read")
             continue
         if len(bytes) > limits.file_bytes:

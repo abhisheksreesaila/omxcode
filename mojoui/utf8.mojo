@@ -31,6 +31,8 @@ def head(text: String, most: Int) -> String:
     var n = boundary(text, most)
     if n >= text.byte_length():
         return text
+    if n <= 0:
+        return String("")
     return String(text[byte = :n])
 
 
@@ -49,13 +51,15 @@ def tail(text: String, most: Int) -> String:
 
 
 def first(text: String, at: Int = 0) -> String:
-    """The first character of `text`, or the one that begins at byte `at` ("" at its end)."""
+    """The first character of `text`, or the one that begins at byte `at` ("" at its end, and before its start)."""
     var size = text.byte_length()
+    if at < 0 or at >= size:
+        return String("")
     var b = text.as_bytes()
-    var n = min(size, at + 1)
+    var n = at + 1
     while n < size and (Int(b[n]) & 0xC0) == 0x80:
         n += 1
-    return String(text[byte = min(at, n) : n])
+    return String(text[byte = at : n])
 
 
 def last(text: String) -> String:

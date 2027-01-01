@@ -226,7 +226,7 @@ struct Static(Copyable, Movable):
         if f == "":
             raise Error("no such file: " + rel)
         var stamp = file_stamp(f)
-        return String(hex(sha256(_read(f, 0, stamp[1])))[byte = : HASH_LEN])
+        return String(hex(sha256(_read(f, 0, stamp[1])))[byte = : HASH_LEN])  # (ascii: hex)
 
     def url(self, rel: String) -> String:
         """The content-hashed URL of a file in the folder (the plain URL if it can't be read)."""
@@ -267,7 +267,7 @@ struct Static(Copyable, Movable):
                 return Reply.not_found()
             try:
                 var st = file_stamp(path)
-                if st[1] > MAX_FILE or String(hex(sha256(_read(path, 0, st[1])))[byte = : HASH_LEN]) != hashed[1]:
+                if st[1] > MAX_FILE or String(hex(sha256(_read(path, 0, st[1])))[byte = : HASH_LEN]) != hashed[1]:  # (ascii: hex)
                     return Reply.not_found()  # (an old hash: the content changed)
             except:
                 return Reply.not_found()

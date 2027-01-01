@@ -27,6 +27,7 @@ from mojoui.uijobs import start_ui_job
 from mojoui.clock import now_ns
 from mojoui.shared import environment, make_dir
 from mojoui.files import config_dir
+from mojoui.folder import odd_words
 from mojoui.sqlite import Database, fts_prefix_query
 from mojoui.watch import FolderWatcher, walk_files, file_stamp, CREATED, MODIFIED, RENAMED, DELETED, OVERFLOW
 from mojoui.notify import notify
@@ -134,8 +135,8 @@ struct Index(Movable):
 
 struct Scan(JobBody):
     """Brings the index in step with the folder: new and changed files in, gone ones out. Returns how many text files
-    the folder holds."""
-    comptime Out = Int
+    the folder holds, and how many more it can't read for their names."""
+    comptime Out = List[Int]
     var dir: String
     var db: String
 
@@ -143,13 +144,14 @@ struct Scan(JobBody):
         self.dir = dir
         self.db = db
 
-    def run(mut self, ctl: JobCtl) raises -> Int:
+    def run(mut self, ctl: JobCtl) raises -> List[Int]:
         var ix = Index(self.db)
         var known = Dict[String, Tuple[Int, Int]]()
         var q = ix.db.prepare("SELECT path, mtime, size FROM files")
         while q.step():
             known[q.text(0)] = (q.int(1), q.int(2))
-        var files = walk_files(self.dir, suffixes())
+        var odd = List[String]()
+        var files = walk_files(self.dir, suffixes(), odd)
         ctl.add_total(len(files))
         var i = 0
         while i < len(files):
@@ -170,7 +172,7 @@ struct Scan(JobBody):
             for item in known.items():
                 ix.drop(item.key, False)
             ix.db.commit()
-        return len(files)
+        return [len(files), len(odd)]
 
 
 @fieldwise_init
@@ -239,6 +241,7 @@ struct Main(App):
     var scan_done: Int
     var scan_total: Int
     var files: Int  # how many files the index holds
+    var odd: Int  # … and how many it leaves out because their names aren't text
     var waiting: List[Change]  # what the watcher saw, not yet indexed
     var reindex: Optional[Job[String]]
     var in_flight: List[Change]  # what the running reindex has (back to waiting if it fails)
@@ -272,6 +275,7 @@ struct Main(App):
         self.scan_done = 0
         self.scan_total = 0
         self.files = 0
+        self.odd = 0
         self.waiting = List[Change]()
         self.reindex = None
         self.in_flight = List[Change]()
@@ -350,6 +354,10 @@ struct Main(App):
                 self.scanned = False  # (the system dropped events: scan again)
                 self.scan_t0 = 0
                 continue
+            if not e.exact:  # (a name that isn't text: counted by the next scan, never indexed)
+                self.scanned = False
+                self.scan_t0 = 0
+                continue
             self.waiting.append(Change(e.kind, e.path, e.old_path, e.at_ns, e.is_dir))
         if not self.scan and not self.scanned and self.scan_t0 == 0 and now_ns() - self.made_at >= SCAN_DELAY_MS * 1_000_000:
             self.scan_t0 = now_ns()
@@ -363,8 +371,9 @@ struct Main(App):
                 var job = self.scan.take()
                 var n = job.result()
                 self.scanned = True
+                self.odd = n[1]
                 self.files = self.db.value().count("SELECT count(*) FROM files")
-                print("KEEPER SCAN: done " + String(n) + " files in " + String(Int(Float64(now_ns() - self.scan_t0) / 1e6)) + " ms", flush=True)
+                print("KEEPER SCAN: done " + String(n[0]) + " files in " + String(Int(Float64(now_ns() - self.scan_t0) / 1e6)) + " ms", flush=True)
                 self.search()
         if self.reindex and self.reindex.value().poll() != JOB_RUNNING:
             var job = self.reindex.take()
@@ -471,7 +480,7 @@ struct Main(App):
         elif not self.scanned:
             status = "Looking through the folder…"
         else:
-            status = "Watching " + String(self.files) + " files, also with the window closed"
+            status = "Watching " + String(self.files) + " files, also with the window closed" + (" · " + odd_words(self.odd) if self.odd > 0 else String(""))
         var left = List[View]()
         left.append(TextField(self.query, "Search", on_change=SEARCH).fill().tag("search"))
         if self.query != "":

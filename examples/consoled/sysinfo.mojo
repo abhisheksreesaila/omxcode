@@ -36,7 +36,7 @@ def tree_bytes(path: String) -> Int:
     try:
         if not isdir(path):
             return getsize(path) if exists(path) else 0
-        for name in listdir(path):
+        for name in listdir(path):  # (raw: only sizes)
             var p = join(path, name)
             if isdir(p):
                 total += tree_bytes(p)

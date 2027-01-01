@@ -413,7 +413,7 @@ def snap_forget(dir: String, keep: List[String]) -> Int:
     """Every snapshot in `dir` whose file name isn't in `keep` removed (documents deleted or locked since); how many."""
     var n = 0
     try:
-        for f in listdir(dir):
+        for f in listdir(dir):  # (raw: only deleted)
             var name = String(f)
             if name.endswith(".snap") and name not in keep and unlink(dir + "/" + name) == 0:
                 n += 1

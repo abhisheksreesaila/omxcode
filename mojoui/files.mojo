@@ -226,7 +226,7 @@ def remove_tree(path: String) raises:
         return
     if not isdir(path):
         return
-    for name in listdir(path):
+    for name in listdir(path):  # (raw: everything there is deleted)
         remove_tree(path + "/" + name)
     rmdir(path)
 
@@ -439,7 +439,7 @@ def clean_temps(dir: String, older_s: Int = 60) -> Int:
     older_s; how many."""
     var n = 0
     try:
-        for name in listdir(dir):
+        for name in listdir(dir):  # (raw: only deleted)
             var f = String(name)
             if f.find(".tmp-").or_else(-1) < 0 and not f.endswith(".tmp") and not f.startswith(".probe-"):
                 continue
@@ -475,7 +475,7 @@ def keep_under(dir: String, suffix: String, most_bytes: Int, keep: String = "") 
     var ages = List[Int]()
     var total = 0
     try:
-        for name in listdir(dir):
+        for name in listdir(dir):  # (raw: only sizes and ages, then deleted)
             var f = String(name)
             if not f.endswith(suffix):
                 continue

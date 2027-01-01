@@ -164,7 +164,7 @@ def weights_bytes(path: String) -> Int:
     try:
         if not isdir(path):
             return 0
-        for name in listdir(path):
+        for name in listdir(path):  # (raw: only sizes)
             if name.endswith(".safetensors") or name.endswith(".bin") or name.endswith(".gguf"):
                 total += getsize(join(path, name))
     except:

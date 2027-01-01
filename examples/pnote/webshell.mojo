@@ -113,7 +113,8 @@ from pnactions import pnote_actions, ACTIVITY
 from pnstore import agent_append_page, AgentWrite
 from pnport import backup_json, import_backup, vault_files, import_vault, media_dir_of, PortResult, one_file_set
 from std.os.path import isdir
-from mojoui.utf8 import same_at
+from mojoui.folder import names_in
+from mojoui.utf8 import head, same_at
 
 comptime S_PAGE = 0
 comptime S_CANVAS = 1
@@ -746,7 +747,7 @@ struct WebShell(Movable):
                 self.snap_dir = d
                 _ = private_write(d + "/of.txt", db_path)
                 try:
-                    for f in listdir(d):
+                    for f in listdir(d):  # (raw: only whether one is there)
                         if String(f).endswith(".snap"):
                             expect_snapshots()  # (D-7961: the renderer readies a restore after the first screen)
                             break
@@ -1179,7 +1180,7 @@ struct WebShell(Movable):
         _ = snap_forget(self.snap_dir, keep)
         var root = String(self.snap_dir[byte=0:self.snap_dir.rfind("/").or_else(-1)])
         try:
-            for f in listdir(root):  # (one folder per notes file, each naming it; a picture straight in here is an older build's)
+            for f in listdir(root):  # (raw: deleted, or opened; one folder per notes file, each naming it; a picture straight in here is an older build's)
                 var name = String(f)
                 if name.endswith(".snap") or name.endswith(".tmp"):
                     _ = unlink(root + "/" + name)
@@ -4940,7 +4941,7 @@ struct WebShell(Movable):
                 y = max(y, o.y + o.h + 24)
             self.tools.begin_text(x, y)
         var place = self.writing_place()
-        var before = String(place.text[byte = 0 : min(place.caret, place.text.byte_length())]) if place.caret > 0 else String("")
+        var before = head(place.text, place.caret)
         if not self.ears.start():
             self.talk.cancel()
             var said = self.ears.why
@@ -5936,8 +5937,8 @@ struct WebShell(Movable):
         var paths = List[String]()
         var names = List[String]()
         try:
-            for f in listdir(root):
-                var name = String(f)
+            var here = names_in(root)
+            for name in here.names:  # (the notes' own media folder: the app names every file here)
                 if is_picture_file(name):
                     paths.append(root + "/" + name)
                     names.append(name)

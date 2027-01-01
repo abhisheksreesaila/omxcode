@@ -15,13 +15,14 @@
 
 from mojoui.sqlite import Database, Statement
 from mojoui.json import Json, json_string
+from mojoui.folder import names_in
 from mojoui.files import private_write, FileLock, file_name, file_exists, sync_file, sync_dir, bytes_sum
 from mojoui.libc import unlink, rename, usleep, getpid, kill
 from mojoui.uijobs import start_ui_job
 from omxcore import Job, JobBody, JobCtl, JOB_RUNNING
 from mojoui.shared import new_key
 from std.memory import ArcPointer
-from std.os import listdir, getenv
+from std.os import getenv
 from std.time import perf_counter_ns
 
 comptime SAVED = 0
@@ -540,8 +541,7 @@ def held_space(dir: String, path: String, identity: String, identity_of: def(Str
         _ = private_write(own, '{"path":' + json_string(path) + ',"identity":' + json_string(identity) + "}", durable=True)
     var names = List[String]()
     try:
-        for name in listdir(dir):
-            names.append(String(name))
+        names = names_in(dir).names.copy()  # (this store's own files; whatever else lies here under a name that isn't text is none of them)
     except e:
         print("held_space: " + String(e), flush=True)
     for n in names:
@@ -909,8 +909,7 @@ struct SaveOutbox(Movable):
             return
         var names = List[String]()
         try:
-            for name in listdir(self.dir):
-                names.append(String(name))
+            names = names_in(self.dir).names.copy()
         except e:
             print("SaveOutbox: " + self.dir + ": " + String(e), flush=True)
             return
@@ -937,10 +936,8 @@ struct SaveOutbox(Movable):
             if is_gone and lock[].held():
                 self.taken.append(lock^)
         # (the folder again: an owner found gone may have written its last file since it was read; none of theirs is now)
-        names.clear()
         try:
-            for name in listdir(self.dir):
-                names.append(String(name))
+            names = names_in(self.dir).names.copy()
         except:
             return
         var found = List[HeldVersion]()

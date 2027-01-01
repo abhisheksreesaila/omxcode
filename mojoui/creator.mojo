@@ -37,6 +37,7 @@ from mojoui.llmagent import AppTool, T_CALL, slug
 from mojoui.imagegen import ImageServer, png_of, save_file, IMG_FAILED, IMG_OFF
 from mojoui.comic import ComicPlan, comic_tool, picture_tool, picture_prompt, PANELS
 from mojoui.trust import fence
+from mojoui.folder import odd_words
 from mojoui.notes import NotesIndex, NoteHit, resolve_inside
 
 comptime CARD_COMIC = 0
@@ -198,7 +199,7 @@ struct Creator(Movable):
         try:
             self.notes = NotesIndex(folder, pack, cache)
             self.notes_note = ""
-            self.log.append("NOTES: folder=" + self.notes.value().root + " files=" + String(len(self.notes.value().files)))
+            self.log.append("NOTES: folder=" + self.notes.value().root + " files=" + String(len(self.notes.value().files)) + (" left_out=" + String(self.notes.value().left_out) if self.notes.value().left_out > 0 else String("")))
         except e:
             self.notes = None
             self.notes_note = String(e)
@@ -448,6 +449,9 @@ struct Creator(Movable):
     def found(mut self, question: String, hits: List[NoteHit]) -> String:
         """The tool's result for a search, and the card that cites the files."""
         if len(hits) == 0:
+            var unread = self.notes.value().left_out if self.notes else 0
+            if unread > 0:
+                return '{"result":"Nothing in the notes matches that. ' + odd_words(unread) + '.","note":"Say so, and the files it couldn\'t read; do not guess."}'
             return '{"result":"Nothing in the notes matches that.","note":"Say so; do not guess."}'
         var k = self.new_card(CARD_NOTES, "From your notes")
         self.cards[k].question = question

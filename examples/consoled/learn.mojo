@@ -6,7 +6,7 @@ from std.os.path import exists
 from std.os import makedirs
 from mojoui.json import Json, json_string, J_NUMBER, J_STRING, J_BOOL, J_NULL, J_ARRAY, J_OBJECT
 from mojoui.process import file_tail
-from mojoui.utf8 import head
+from mojoui.utf8 import head, whole_text
 from views import serialize, num
 
 comptime FIELDS = ["model_type", "architectures", "hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads", "gqa_ratio", "head_dim", "intermediate_size", "vocab_size", "max_position_embeddings", "rope_theta", "rope_scaling", "tie_word_embeddings"]
@@ -64,7 +64,7 @@ def safetensors_total(folder: String) -> Int:
     from std.os import listdir
     var total = 0
     try:
-        for name in listdir(folder):
+        for name in listdir(folder):  # (raw: opened by their own names)
             if not name.endswith(".safetensors"):
                 continue
             with open(folder + "/" + name, "rb") as f:
@@ -72,7 +72,7 @@ def safetensors_total(folder: String) -> Int:
                 var n = 0
                 for i in range(8):
                     n |= Int(head[i]) << (8 * i)
-                var meta = Json.parse(String(unsafe_from_utf8=f.read_bytes(n)))
+                var meta = Json.parse(whole_text(f.read_bytes(n)))
                 for k in range(meta.size(0)):
                     if meta.key(0, k) == "__metadata__":
                         continue
@@ -219,7 +219,7 @@ def notebook_json(name: String, repo: String, revision: String, weights: String,
     if total_est > 0:
         what += "- **Parameters:** " + fmt(total_est) + "\n"
     if revision != "":
-        what += "- **Revision:** " + String(revision[byte = : min(7, revision.byte_length())]) + "\n"
+        what += "- **Revision:** " + head(revision, 7) + "\n"
     cells.append(("markdown", what))
     cells.append(("markdown", "## Model card\n\n" + (card if card != "" else "*No model card text available.*")))
     if rows_md != "":

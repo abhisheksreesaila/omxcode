@@ -613,7 +613,7 @@ struct RobotSearch(Movable):
         var i = 1
         var names = List[String]()
         try:
-            names = listdir(self.exports_dir)
+            names = listdir(self.exports_dir)  # (raw: only compared: a number that is taken)
         except:
             pass
         while True:  # (an export of several datasets writes picks-N-<dataset>: any entry that is picks-N or starts picks-N- takes N)

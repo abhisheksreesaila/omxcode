@@ -134,6 +134,7 @@ struct NotesIndex(Movable):
     var cur_at: Int  # its next passage
     var call_ms: Float64  # what one embedding call has cost lately (a tick runs another only when it fits the budget)
     var scan_ns: Int  # when the folder was last listed
+    var left_out: Int  # notes whose names aren't text, so they aren't read (mojoui.folder.odd_words says it)
     var scans: Int  # times the index was rebuilt from a listing that differed from what it held
 
     def __init__(out self, folder: String, pack: String, cache: String = "") raises:
@@ -156,19 +157,21 @@ struct NotesIndex(Movable):
         self.call_ms = 6.0
         self.scan_ns = 0
         self.scans = 0
+        self.left_out = 0
         self.scan()
 
     def key(self) -> String:
         return self.cache + "/" + _fnv(self.root)
 
-    def listing(self) -> List[String]:
+    def listing(mut self) -> List[String]:
         """The notes the folder holds now: relative paths of the readable types under the size limit, sorted (so two scans, and
-        two machines, agree)."""
+        two machines, agree). Those whose names aren't text are counted (`left_out`)."""
+        var odd = List[String]()
         var found = List[String]()
         var suffixes = List[String]()
         for s in [".md", ".txt", ".org", ".MD", ".TXT", ".ORG"]:
             suffixes.append(String(s))
-        for full in walk_files(self.root, suffixes):
+        for full in walk_files(self.root, suffixes, odd):
             var rel = String(full[byte = self.root.byte_length() + 1 :])
             if _hidden(rel) or not _readable_type(rel):
                 continue
@@ -177,6 +180,7 @@ struct NotesIndex(Movable):
                 continue
             found.append(rel)
         sort(found)
+        self.left_out = len(odd)
         return found^
 
     def stamp_of(self, rel: String) -> String:

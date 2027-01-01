@@ -1,9 +1,10 @@
 # consoled's read-only admin replies, as docs/goals/50/admin-api-spec.md §4 describes the Python daemon's: the store's
 # rows come out of SQLite as JSON; the rest (system, metrics, series) is computed here.
 
-from std.os import getenv, listdir
+from std.os import getenv
 from std.os.path import exists, isdir, join
 from std.math import floor
+from mojoui.folder import names_in
 from mojoui.sqlite import Database
 from mojoui.json import Json, json_string, J_ARRAY, J_OBJECT, J_STRING, J_NUMBER, J_NULL
 from mojoui.process import file_tail
@@ -133,17 +134,20 @@ def max_version() -> String:
     try:
         var meta = prefix + "/conda-meta"
         if isdir(meta):
-            for f in listdir(meta):
+            var records = names_in(meta)
+            for f in records.names:
                 if f.startswith("max-") and f.endswith(".json") and f.byte_length() > 5 and f.as_bytes()[4] >= 48 and f.as_bytes()[4] <= 57:
                     var parts = String(f[byte = : f.byte_length() - 5]).split("-")
                     if len(parts) >= 2:
                         return json_string(String(parts[1]))
         var site = prefix + "/lib"
-        for py in listdir(site):
+        var pythons = names_in(site)
+        for py in pythons.names:
             if py.startswith("python"):
                 var sp = site + "/" + py + "/site-packages"
                 if isdir(sp):
-                    for f in listdir(sp):
+                    var packages = names_in(sp)
+                    for f in packages.names:
                         if f.startswith("max-") and f.endswith(".dist-info"):
                             return json_string(String(f[byte = 4 : f.byte_length() - 10]))
     except:

@@ -13,8 +13,8 @@
 # applies file by file, each in its own transaction. A failure that only real rows can cause (a UNIQUE index over
 # duplicates) stops at that file with the earlier ones applied: the error names it, and starting again resumes.
 
-from std.os import listdir
 from std.os.path import exists
+from mojoui.folder import names_in, odd_path
 from mojoui.sqlite import Database
 from mojoui.hash import sha256_hex
 from mojoui.clock import wall_seconds
@@ -78,8 +78,11 @@ struct Migrations(Copyable, Movable):
         var found = List[Migration]()
         if not exists(dir):
             raise Error("migrate: no folder " + dir)
-        for entry in listdir(dir):
-            var f = String(entry)
+        var here = names_in(dir)
+        for f in here.odd:
+            if f.endswith(".sql"):  # (never left out in silence: the database would lack what it does)
+                raise Error("migrate: " + odd_path(dir + "/" + f))
+        for f in here.names:
             if not f.endswith(".sql") or f.byte_length() < 8 or not same_at(f, 3, "_"):
                 continue
             var digits = head(f, 3)

@@ -8,9 +8,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BLIND = ["String(t[byte = :40])", "String(t[byte=0:1]).upper()", "String(t[byte = : min(300, t.byte_length())])", "String(t[byte = at : min(n, at + 40)])",
-         "String(low[byte = i : i + m]) == w", "String(b[h + 64][byte = 3 : 9])", "t[byte = i : i + word.byte_length()] != word"]
+         "String(low[byte = i : i + m]) == w", "String(b[h + 64][byte = 3 : 9])", "t[byte = i : i + word.byte_length()] != word",
+         "label[byte=0:keep]", "one[byte=0:most]", "l[byte = : min(keep, l.byte_length())]", "f[byte = f.byte_length() - 400 :]", "t[byte = t.byte_length() - 1 :]",
+         "t[byte = : FEEDBACK_CHARS]", "listdir(folder)"]
 FOUND = ["String(t[byte = :at])", "String(t[byte = at + 1 :])", "String(t[byte = a:b]) == w", "String(t[byte = : min(at, n)])", "String(t[byte = d : d + 1])",
-         "String(t[byte = : t.byte_length() - 1])", "b[3:9]", "String(hash[byte = :8])  # (ascii: hex)", "pass  # t[byte = :40]"]
+         "String(t[byte = : t.byte_length() - 1])", "b[3:9]", "listdir(cache)  # (raw: only deleted)", "t[byte = t.byte_length() - n.byte_length() :]", "my_listdir(folder)", "String(hash[byte = :8])  # (ascii: hex)", "pass  # t[byte = :40]"]
 
 
 def main():

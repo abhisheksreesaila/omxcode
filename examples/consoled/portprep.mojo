@@ -8,6 +8,7 @@ from std.os.path import exists, isdir
 from mojoui.hash import sha256_hex
 from mojoui.json import Json
 from mojoui.workbook import read_text, write_text
+from mojoui.folder import names_in
 from mojoui.utf8 import head
 
 comptime SKILLS_REPO = "https://github.com/modular/skills"
@@ -95,8 +96,8 @@ def source_dir(arch: String, arch_dir: String) -> String:
     var want = norm(arch)
     var best = String("")
     try:
-        for name in listdir(arch_dir):
-            var n = String(name)
+        var here = names_in(arch_dir)
+        for n in here.names:
             if n.endswith("_modulev3") or n.startswith("__") or not isdir(arch_dir + "/" + n):
                 continue
             if norm(n).startswith(want) and (best == "" or n.byte_length() < best.byte_length()):
@@ -169,7 +170,7 @@ def max_arch_dir(max_cmd: String) -> String:
     if not isdir(libs):
         return ""
     try:
-        for name in listdir(libs):
+        for name in listdir(libs):  # (raw: only a path to look at)
             var d = libs + "/" + String(name) + "/site-packages/max/pipelines/architectures"
             if isdir(d):
                 return d
@@ -343,7 +344,7 @@ def gate_files(skills_root: String) -> List[String]:
 
 def _walk(folder: String, mut out: List[String]):
     try:
-        for name in listdir(folder):
+        for name in listdir(folder):  # (raw: every file counts in the hash)
             var p = folder + "/" + String(name)
             if String(name) == "__pycache__":
                 continue

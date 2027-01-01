@@ -172,7 +172,7 @@ def use_python_env(env_dir: String) -> String:
     if not isdir(env_dir + "/lib"):
         return "no Python environment at " + env_dir
     try:
-        for f in listdir(env_dir + "/lib"):
+        for f in listdir(env_dir + "/lib"):  # (raw: compared with one name)
             var name = String(f)
             if name.startswith("libpython3") and name.endswith(".so.1.0"):
                 _ = setenv("MOJO_PYTHON_LIBRARY", env_dir + "/lib/" + name)

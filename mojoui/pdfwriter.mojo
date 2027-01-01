@@ -643,7 +643,7 @@ def _num6(v: Float64) -> String:
     while s.byte_length() < 7:
         var s_new = "0" + s
         s = s_new^
-    return String(s[byte=0:s.byte_length() - 6]) + "." + String(s[byte=s.byte_length() - 6:])
+    return String(s[byte=0:s.byte_length() - 6]) + "." + String(s[byte=s.byte_length() - 6:])  # (ascii: digits)
 
 
 def _put(mut out: List[UInt8], s: String):

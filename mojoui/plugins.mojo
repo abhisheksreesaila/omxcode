@@ -28,8 +28,9 @@
 # (<config>/allowed-model-code.txt, written only by mojoui.addmodel's person-only Allow). MAX packs (compiled code) load
 # only from the packs folder, never from a plugins folder or a drop.
 
-from std.os import getenv, listdir
+from std.os import getenv
 from std.os.path import isdir, exists, realpath
+from mojoui.folder import Names, names_in
 from mojoui.json import Json, J_OBJECT, J_ARRAY, J_STRING, json_string
 
 comptime PLUGIN_FORMAT = "omx-plugin/1"
@@ -223,14 +224,18 @@ def find_plugins(dirs: List[String] = List[String]()) -> List[Plugin]:
     for d in where:
         if not isdir(d):
             continue
-        var names = List[String]()
+        var here: Names
         try:
-            for n in listdir(d):
-                names.append(String(n))
+            here = names_in(d)
         except:
             continue
-        sort(names)
-        for n in names:
+        for i in range(len(here.odd)):
+            if exists(d + "/" + here.raw[i] + "/plugin.json"):
+                var p = Plugin(d + "/" + here.odd[i])
+                p.name = here.odd[i]
+                p.problem = "its folder's name isn't UTF-8 text: rename the folder"
+                out.append(p^)
+        for n in here.names:
             var dir = d + "/" + n
             if not exists(dir + "/plugin.json"):
                 continue

@@ -238,7 +238,7 @@ def _certificates() -> String:
 def _clean_stale():
     """A cut's picture file and log that a process left behind when it ended."""
     try:
-        for name in listdir(clips_dir()):
+        for name in listdir(clips_dir()):  # (raw: only deleted)
             var f = String(name)
             if (f.endswith(".part") or f.endswith(".log")) and age_s(clips_dir() + "/" + f) >= STALE_S:
                 _ = libc.unlink(clips_dir() + "/" + f)

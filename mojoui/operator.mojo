@@ -41,7 +41,7 @@ def clear_snapshots(data: String):
     try:
         var dir = data + "/snapshots"
         if exists(dir):
-            for name in listdir(dir):
+            for name in listdir(dir):  # (raw: only deleted)
                 if String(name).endswith(".db"):
                     remove(dir + "/" + String(name))
     except:

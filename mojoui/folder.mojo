@@ -28,7 +28,7 @@ struct Names(Copyable, Movable):
 def names_in(folder: String) raises -> Names:
     """A folder's entries, hidden ones too, without . and .."""
     var out = Names()
-    var all = listdir(folder)  # (raw: sorted into the two kinds right here)
+    var all = listdir(folder)  # (raw: sorted into the two kinds here)
     sort(all)
     for n in all:
         if is_text(n):

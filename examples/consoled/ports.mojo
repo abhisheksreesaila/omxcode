@@ -40,7 +40,7 @@ from mojoui.json import Json, json_string, J_NULL, J_BOOL, J_NUMBER, J_STRING
 from mojoui.process import Process, file_tail, output, healthy
 from mojoui.serve import spawn
 from mojoui.workbook import read_text, write_text
-from mojoui.utf8 import head, tail
+from mojoui.utf8 import head, tail, whole_text
 from mojoui import libc
 from portprep import (ENTRY_SKILL, SKILLS_REPO, SKILLS_REV, SKILL_SCRIPTS, PARITY_SERVE_FLAGS, KEY_FIELDS, Donor, pick_donor,
                       catalog_names, max_arch_dir, package_slug, workspace_name, check_port_dir, apply_skill_patches,
@@ -1245,7 +1245,7 @@ def _body_text(body: List[UInt8], limit: Int = 500) -> String:
     var bytes = List[UInt8]()
     for i in range(min(limit, len(body))):
         bytes.append(body[i])
-    return String(unsafe_from_utf8=bytes)
+    return whole_text(bytes)  # (cut at a number of bytes, and from a server)
 
 
 def _link_skills(ctx: Ctx) -> Int:
@@ -1254,7 +1254,7 @@ def _link_skills(ctx: Ctx) -> Int:
     var n = 0
     try:
         makedirs(target, exist_ok=True)
-        for name in listdir(ctx.skills_root):
+        for name in listdir(ctx.skills_root):  # (raw: linked as they are)
             var src = ctx.skills_root + "/" + String(name)
             if not exists(src + "/SKILL.md"):
                 continue

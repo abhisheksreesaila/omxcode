@@ -112,7 +112,7 @@ def max_stamp(max_cmd: String) -> String:
             return ""
         var lib = String(path[byte = : at]) + "/lib"
         var names = List[String]()
-        for name in listdir(lib):
+        for name in listdir(lib):  # (raw: only Pythons' folders, compared)
             if name.startswith("python3.") and isdir(lib + "/" + String(name) + "/site-packages"):
                 names.append(String(name))
         sort(names)
@@ -337,7 +337,7 @@ def remove_parts(folder: String):
     """Deletes the unfinished downloads (*.part) under `folder`, nothing else."""
     from std.os import listdir, remove
     try:
-        for name in listdir(folder):
+        for name in listdir(folder):  # (raw: only deleted)
             var p = folder + "/" + name
             if isdir(p):
                 remove_parts(p)

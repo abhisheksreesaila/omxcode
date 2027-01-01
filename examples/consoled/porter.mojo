@@ -11,6 +11,7 @@ from std.os.path import exists
 from mojoui.http import Request, Response
 from mojoui.http_flare import FlareTransport
 from mojoui.json import Json, json_string
+from mojoui.utf8 import head
 from mojoui.workbook import read_text, write_text
 from mojoui import libc
 from sandbox import which
@@ -38,7 +39,7 @@ struct Porter(Copyable, Movable):
         """What may be shown or logged: the key's first 8 characters and its length, never the key."""
         if self.key == "":
             return ""
-        return String(self.key[byte = : min(8, self.key.byte_length())]) + "… (" + String(self.key.byte_length()) + " characters)"
+        return head(self.key, 8) + "… (" + String(self.key.byte_length()) + " characters)"
 
     def configured(self) -> Bool:
         return self.kind != ""

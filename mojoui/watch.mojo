@@ -35,7 +35,7 @@ from std.collections import Dict
 from mojoui.clock import now_ns
 from mojoui.wake import UIWaker, wake_write_fd
 from mojoui import libc
-from mojoui.utf8 import whole_c_text
+from mojoui.utf8 import is_text, whole_text
 
 comptime CREATED = 1
 comptime MODIFIED = 2
@@ -135,7 +135,8 @@ def _cstr(s: String) -> Int:
 
 
 def _from_c(addr: Int) -> String:
-    """A path's own bytes, which needn't be UTF-8 on Linux: for the watcher's records, which carry them as they are (never cut)."""
+    """A name's own bytes, which needn't be UTF-8 on Linux: for listing, and for the watcher's records, which carry them as they
+    are (never cut)."""
     if addr == 0:
         return String("")
     return String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr))
@@ -192,7 +193,9 @@ def entry_kind(d_type: Int, full: String) -> Int:
 
 
 def list_dir(path: String) -> List[Tuple[String, Bool]]:
-    """A folder's entries (name, is_dir), without . and ..; symlinks and other kinds left out. Empty if unreadable."""
+    """A folder's entries (name, is_dir), without . and ..; symlinks and other kinds left out. Empty if unreadable. A name is
+    its own bytes, so what is under it can be listed and watched; whoever shows, cuts or keeps one asks mojoui.utf8.is_text
+    first (walk_files has)."""
     var out = List[Tuple[String, Bool]]()
     var p = path
     var d = _c[Int]("opendir", Int(p.as_c_string_span().ptr()))
@@ -206,7 +209,7 @@ def list_dir(path: String) -> List[Tuple[String, Bool]]:
         if e == 0:
             break
         var t = Int(Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=e + type_at)[])
-        var name = whole_c_text(e + name_at)  # (a name that isn't UTF-8 is listed with U+FFFD, and doesn't open)
+        var name = _from_c(e + name_at)
         if name == "." or name == "..":
             continue
         var kind = entry_kind(t, path + "/" + name)
@@ -241,6 +244,12 @@ def file_stamp(path: String) -> Tuple[Int, Int]:
 
 def walk_files(root: String, suffixes: List[String]) -> List[String]:
     """Every file under root (absolute paths) whose name ends with one of suffixes (all files if none), depth first."""
+    var left_out = List[String]()
+    return walk_files(root, suffixes, left_out)
+
+
+def walk_files(root: String, suffixes: List[String], mut left_out: List[String]) -> List[String]:
+    """The same; a file whose path isn't text (its own name, or a folder's above it) goes to left_out instead, as it reads."""
     var out = List[String]()
     var todo = List[String]()
     todo.append(String(root.rstrip("/")))
@@ -255,8 +264,10 @@ def walk_files(root: String, suffixes: List[String]) -> List[String]:
                 for s in suffixes:
                     if entry[0].endswith(s):
                         keep = True
-                if keep:
+                if keep and is_text(full):
                     out.append(full)
+                elif keep:
+                    left_out.append(whole_text(full.as_bytes()))
     return out^
 
 
