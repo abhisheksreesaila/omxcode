@@ -38,22 +38,23 @@ def env_names() -> List[String]:
         var entry = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=env + i * 8)[]
         if entry == 0:
             break
-        var text = _c_text(entry)
-        var eq = text.find("=").or_else(-1)
-        if eq > 0:
-            out.append(String(text[byte = : eq]))
+        var name = _name_at(entry)
+        if name != "":
+            out.append(name)
         i += 1
     return out^
 
 
-def _c_text(addr: Int) -> String:
-    var n = 0
-    while Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=addr + n)[] != 0:
-        n += 1
+def _name_at(addr: Int) -> String:
+    """The name of the "NAME=value" at addr ("" without one), its own bytes: it is only compared, and given back to the system."""
     var bytes = List[UInt8]()
-    for k in range(n):
-        bytes.append(Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=addr + k)[])
-    return String(unsafe_from_utf8=bytes)
+    while True:
+        var c = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=addr + len(bytes))[]
+        if c == 0:
+            return ""
+        if c == 61:  # '='
+            return String(unsafe_from_utf8=bytes)
+        bytes.append(c)
 
 
 def looks_secret(name: String) -> Bool:

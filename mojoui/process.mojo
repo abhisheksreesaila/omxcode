@@ -14,13 +14,13 @@ from std.os import getenv
 from std.os.path import exists, getsize
 from std.memory.alloc import unsafe_alloc
 from std.memory import Pointer
-from std.ffi import external_call, c_int
+from std.ffi import external_call, c_int, c_char
 from mojoui import libc
 from mojoui.http import Request
 from mojoui.http_socket import SocketTransport
 from mojoui.clock import now_ns
 from std.sys import CompilationTarget
-from mojoui.utf8 import whole_c_text, whole_text
+from mojoui.utf8 import whole_text
 
 comptime SIGTERM = 15
 comptime SIGKILL = 9
@@ -48,10 +48,6 @@ def _free(addr: Int):
         Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=addr).unsafe_free()
 
 
-def _c_text(addr: Int) -> String:
-    return whole_c_text(addr)
-
-
 def _environment(overrides: List[String]) -> List[String]:
     """This process's environment with `overrides` ("NAME=value"; "NAME=" alone removes NAME) applied."""
     var keys = List[String]()
@@ -65,7 +61,8 @@ def _environment(overrides: List[String]) -> List[String]:
         var entry = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=env + i * 8)[]
         if entry == 0:
             break
-        var text = _c_text(entry)
+        # (its own bytes, UTF-8 or not: a HOME or PATH made readable would name another folder. Compared and handed on, never cut)
+        var text = String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=entry))
         var replaced = False
         for k in keys:
             if text.startswith(k):
