@@ -262,7 +262,29 @@ def m7():
     return bool(line), line or "no Result line"
 
 
-MILESTONES = [("M1", m1), ("M2", m2), ("M2C", m2c), ("M3", m3), ("M4", m4), ("M5", m5), ("M6", m6), ("M7", m7)]
+def m8():
+    """What a person reads when a model can't start is the reason, never "send better JSON"; a guessed token count makes no speed."""
+    home = fresh("home-reason")
+    seed(home, "one")
+    with Daemon(home, NOGPU | {"MXC_MAX": str(G / "bin/no-such-max")}) as d:
+        code, said, *_ = d.call("POST", "/admin/try/chat", {"model": "one", "messages": [{"role": "user", "content": "hi"}]})
+    said = str(said)
+    good = code >= 500 and "Send JSON" not in said and "max" in said.lower()
+    speeds = {}
+    for usage in ("1", ""):
+        knobs = {"FAKE_MAX_TOKENS_OUT": "40", "FAKE_MAX_CHUNK_DELAY": "0.005"} | ({"FAKE_MAX_USAGE": usage} if usage else {})
+        home = fresh("home-guess" + usage)
+        seed(home, "one")
+        with Daemon(home, NOGPU | {"MXC_MAX": wrapper(G / ("bin/max-guess" + usage), g64.FIX / "fake_max.py", knobs)}) as d:
+            code2, _ = omxc(d, "call", "POST", "/admin/try/chat", json.dumps({"model": "one", "stream": True, "messages": [{"role": "user", "content": "hi"}]}))
+            time.sleep(0.5)
+            _, got = omxc(d, "call", "GET", "/admin/metrics")
+        speeds["counted" if usage else "guessed"] = got.get("decode_tps_p50") if isinstance(got, dict) else got
+    good = good and isinstance(speeds["counted"], float) and speeds["guessed"] is None
+    return good, f"{code} {said[:200]} | tok/s {speeds}"
+
+
+MILESTONES = [("M1", m1), ("M2", m2), ("M2C", m2c), ("M3", m3), ("M4", m4), ("M5", m5), ("M6", m6), ("M7", m7), ("M8", m8)]
 
 
 def main():

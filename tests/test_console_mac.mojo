@@ -55,6 +55,9 @@ def main() raises:
         f.write("#!/bin/sh\n")
     assert_equal(own_max(home), "")
     with open(home + "/max/ready", "w") as f:
+        f.write("26.7.0")
+    assert_equal(own_max(home), "")  # (an older console's MAX: installed again, not used)
+    with open(home + "/max/ready", "w") as f:
         f.write("26.8.0")
     assert_equal(own_max(home), home + "/max/.pixi/envs/default/bin/max")
     assert_true('max-serve = "==26.8.0"' in manifest("osx-arm64") and '"osx-arm64"' in manifest("osx-arm64"))

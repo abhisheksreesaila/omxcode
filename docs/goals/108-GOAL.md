@@ -17,6 +17,7 @@ January 3 freeze (A to D of the brief). It ends at ready to ship.
 | M5 | An agent can use it from one link | `docs/omxconsole-llms.txt`; every command and route in it exists; an agent from another model family, given only that file and a running daemon, finds, pulls and calls a model |
 | M6 | The page tells the truth | no "alpha"; what is tested and what isn't, in plain words; porting and omxpert under Labs |
 | M7 | Mojo 1.3 | on its own branch: consoled and the console build and their tests pass, or the exact blocker is recorded. Stop-if: anything red on January 2 at 18:00 waits |
+| M8 | Plain reasons | a model that cannot start gives its reason, and a guessed token count gives no speed (added 1 January 2027, after the review; fails on the 1.0 download) |
 
 **Judged (by Neon, from the output alone):** 1. Does each refused model say why in words a non-specialist follows?
 2. Could an agent start from llms.txt with no other page? 3. Does the page claim anything the checks don't show?
