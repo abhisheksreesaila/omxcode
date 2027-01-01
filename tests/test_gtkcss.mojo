@@ -11,6 +11,12 @@ def count(text: String, what: String) -> Int:
     return len(text.split(what)) - 1
 
 
+def last_value(text: String, name: String) -> String:
+    """What the last `name…;` in `text` sets: the one GTK keeps."""
+    var parts = text.split(name)
+    return String(String(parts[len(parts) - 1]).split(";")[0])
+
+
 def check(name: String, sheet: String) raises:
     """Every chosen-option rule reaches the stand-in, the accent is a named colour, nothing 4.14 can't parse is left."""
     assert_equal(for_this_gtk(sheet, 16, True), sheet, name + ": changed on a GTK that reads it")
@@ -20,10 +26,13 @@ def check(name: String, sheet: String) raises:
     assert_equal(count(old, "box.mui-segments > button.toggle:checked"), chosen, name)
     for what in ["toggle-group", ":root", "--accent-"]:
         assert_equal(count(old, what), 0, name + ": " + what)
-    for colour in ["accent_bg_color #", "accent_color #", "accent_fg_color #"]:
-        assert_equal(count(old, "@define-color " + colour), 1, name + ": " + colour)
+    var roots = count(sheet, ":root {")  # (omxqua and liquid lie on the skins' own sheet: two, and the last one counts)
+    for colour in ["accent-bg-color", "accent-color", "accent-fg-color"]:
+        var named = "@define-color " + colour.replace("-", "_") + " "
+        assert_equal(count(old, named), roots, name + ": " + colour)
+        assert_equal(last_value(old, named), last_value(sheet, "--" + colour + ": "), name + ": " + colour)
     assert_equal(count(old, "{"), count(old, "}"), name + ": braces")
-    assert_equal(count(old, "{"), count(sheet, "{") - 1, name + ": a rule was lost")  # (:root's own)
+    assert_equal(count(old, "{"), count(sheet, "{") - roots, name + ": a rule was lost")  # (:root's own)
 
 
 def main() raises:
