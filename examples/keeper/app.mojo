@@ -235,7 +235,8 @@ struct Main(App):
     var watcher: FolderWatcher
     var problem: String
     var made_at: Int
-    var scan: Optional[Job[Int]]
+    var scan: Optional[Job[List[Int]]]
+    var rescan: Bool  # look through the folder (again), once no scan runs: one that runs has listed it already
     var scan_t0: Int
     var scanned: Bool
     var scan_done: Int
@@ -270,6 +271,7 @@ struct Main(App):
         self.problem = ""
         self.made_at = now_ns()
         self.scan = None
+        self.rescan = False
         self.scan_t0 = 0
         self.scanned = False
         self.scan_done = 0
@@ -351,14 +353,17 @@ struct Main(App):
         """The scan's start and end, what the watcher saw, a finished reindex: whatever is due now."""
         for e in self.watcher.take():
             if e.kind == OVERFLOW:
-                self.scanned = False  # (the system dropped events: scan again)
-                self.scan_t0 = 0
+                self.rescan = True  # (the system dropped events)
                 continue
-            if not e.exact:  # (a name that isn't text: counted by the next scan, never indexed)
-                self.scanned = False
-                self.scan_t0 = 0
+            if not e.exact:  # (a name that isn't text, the new one or the old: the scan takes in what can be read and counts the rest)
+                if e.is_dir or kept(e.path) or kept(e.old_path):
+                    self.rescan = True
                 continue
             self.waiting.append(Change(e.kind, e.path, e.old_path, e.at_ns, e.is_dir))
+        if self.rescan and not self.scan:
+            self.rescan = False
+            self.scanned = False
+            self.scan_t0 = 0
         if not self.scan and not self.scanned and self.scan_t0 == 0 and now_ns() - self.made_at >= SCAN_DELAY_MS * 1_000_000:
             self.scan_t0 = now_ns()
             self.scan = start_ui_job(Scan(self.dir, self.path))
@@ -370,7 +375,7 @@ struct Main(App):
             if self.scan.value().poll() != JOB_RUNNING:
                 var job = self.scan.take()
                 var n = job.result()
-                self.scanned = True
+                self.scanned = not self.rescan  # (something it can't have seen: once more, at the next tick)
                 self.odd = n[1]
                 self.files = self.db.value().count("SELECT count(*) FROM files")
                 print("KEEPER SCAN: done " + String(n[0]) + " files in " + String(Int(Float64(now_ns() - self.scan_t0) / 1e6)) + " ms", flush=True)
