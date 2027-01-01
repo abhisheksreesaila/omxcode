@@ -99,10 +99,10 @@ def judge(name, text, want):
 REFUSED = "SELECT k, nosuch FROM small"  # (no such column)
 
 
-def exported(docs, had, t0):
+def exported(docs, had, t0, patience=20):
     """The CSV an export wrote (whole: its size stays the same twice)."""
     size = -1
-    while time.time() - t0 < 20:
+    while time.time() - t0 < patience:
         new = [p for p in docs.rglob("*.csv") if p not in had]
         if new:
             n = new[0].stat().st_size
@@ -138,9 +138,9 @@ def failed_question(ask, error, old, offered, refused, good):
     return bad
 
 
-def ask_all(docs, ask, save, error, questions, want):
+def ask_all(docs, ask, save, error, questions, want, patience=20):
     """ask(sql) runs it in the open query; save() exports its answer; error() is what the query says went wrong ("" nothing).
-    A question that fails, or is still running, leaves the last one's rows on screen: they're looked at again for 10 s."""
+    A question that fails, or is still running, leaves the last one's rows on screen: they're looked at again for half of `patience` seconds."""
     bad = []
     for name, sql in questions.items():
         ask(sql)
@@ -148,11 +148,11 @@ def ask_all(docs, ask, save, error, questions, want):
         while True:
             had = set(docs.rglob("*.csv"))
             save()
-            wrong = judge(name, exported(docs, had, time.time()), want[name])
+            wrong = judge(name, exported(docs, had, time.time(), patience), want[name])
             said = error()
             if said:
                 wrong = f"{name}: the query says {said!r}"
-            if wrong is None or time.time() - t0 > 10:
+            if wrong is None or time.time() - t0 > patience / 2:
                 break
             time.sleep(0.5)
         print(f"{name}: " + ("ok" if wrong is None else "WRONG " + wrong), flush=True)

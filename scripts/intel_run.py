@@ -1,7 +1,8 @@
 """Runs a packaged Linux app once as an Intel processor would (D-12616): qemu imitates one (Skylake: AVX2, no AVX-512, no SSE4A)
 and stops at an instruction it doesn't have, as the real one does.
   pixi run python scripts/intel_run.py dist/omxplorer-linux-x86_64 [omxplorer]      (the folder; the app's name when it isn't in the folder's)
-Headless, its own HOME, no graphics card. omxplorer opens a CSV with a date and a time and makes the table; omxconsole's server
+Headless, its own HOME, no graphics card. omxplorer opens a CSV with a date and a time and makes the table, and
+answers questions in accented, Chinese, Arabic and emoji text over another; omxconsole's server
 answers /v1/models and /admin/models on a free port, letter for letter as on an AMD processor, and its window talks to that
 server, never to one this person runs; any app opens its window and is still there afterwards. Exit 0: it ran, or NOT RUN is printed (no qemu-x86_64-static here); exit 1: it stopped."""
 import json
@@ -108,12 +109,86 @@ def window(folder, name, tmp):
                 ran.stop()
 
 
-def screen(sock):
-    """Every text on the app's screen, and what its drawn views say (the grid's cells)."""
+# A CSV with dates whose name, columns and values are in many alphabets (SQL knows its table as caf), and questions about it
+LETTERS = "café 日本 مرحبا 😀.csv"
+COLUMNS = ["id", "día", "città é", "城市 😀", "المدينة", "größe"]
+PLACES = [("café", "北京", "القاهرة"), ("naïve, \"ß\" İ", "上海 😀", "مرحبا بالعالم"), ("plain", "日本語", "بيروت 🚀"), ("é", "😀🚀", "عمّان"), ("Übung", "東京, 都", "x")]
+ROWS = [(i, f"2026-{1 + i % 12:02}-{1 + i % 28:02}", *PLACES[i % 5], i * 37 % 400) for i in range(60)]
+LETTER_QUESTIONS = {
+    "an accented value": 'SELECT "città é", COUNT(*) AS n FROM caf WHERE "città é" = \'café\' GROUP BY "città é"',
+    "Chinese and emoji": 'SELECT "城市 😀" AS "市 é", SUM("größe") AS "合計 🚀" FROM caf WHERE "城市 😀" IN (\'北京\', \'上海 😀\', \'😀🚀\') GROUP BY "城市 😀" ORDER BY 2',
+    "Arabic": 'SELECT "المدينة" AS "اسم", MAX(id) AS a FROM caf WHERE "المدينة" LIKE \'%مرحبا%\' OR "المدينة" = \'القاهرة\' GROUP BY "المدينة" ORDER BY a',
+    "dates beside them": 'SELECT "città é", MIN("día") AS "primero é", MAX("día") AS last FROM caf WHERE "día" >= \'2026-06-01\' GROUP BY "città é" ORDER BY MIN(id), 1',
+    "in comments": '-- 😀 مرحبا 日本 é\nSELECT COUNT(*) AS n, SUM("größe") AS s FROM caf WHERE "größe" > 100 -- né 城市 🚀',
+    "a label per row": 'SELECT id, CASE WHEN "città é" = \'é\' THEN \'é 是\' WHEN "المدينة" = \'x\' THEN \'لا 😀\' ELSE \'—\' END AS "是 é" FROM caf WHERE "día" < \'2026-02-20\' ORDER BY id',
+}
+
+
+def letters(folder, tmp):
+    """omxplorer opens that CSV and answers those questions; each exported answer has to be SQLite's."""
+    import csv
+    import sqlite3
+    import headless
+    from agent_client import Client
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_sql_answers_app import ask_all
+    if not headless.ensure():
+        return "NOT RUN (no Xvfb in this environment)"
+    docs = tmp / "docs"
+    docs.mkdir()
+    with open(tmp / LETTERS, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f, lineterminator="\n").writerows([COLUMNS, *ROWS])
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE caf (" + ", ".join(f'"{c}" {"INTEGER" if c in ("id", "größe") else "TEXT"}' for c in COLUMNS) + ")")
+    db.executemany("INSERT INTO caf VALUES (?, ?, ?, ?, ?, ?)", ROWS)
+    want = {}
+    for name, sql in LETTER_QUESTIONS.items():
+        cur = db.execute(sql)
+        want[name] = ([c[0] for c in cur.description], [list(r) for r in cur])
+        assert want[name][1], f"{name}: a question with no answer shows nothing"
+    sock = tmp / "letters.sock"
+    r = Ran(INTEL, [folder / "omxplorer", tmp / LETTERS], tmp, {"MOJOUI_AGENT_SOCKET": str(sock), "MOJOUI_WINDOW": "1000x700", "OMX_DOCUMENTS": str(docs)})
+    try:
+        r.until(sock.exists, "omxplorer's window on " + LETTERS)
+        c = Client(attach=sock)
+
+        def press(name, **value):
+            r.until(lambda: name in c.names(), f"{LETTERS}: {name}")
+            c.call(name, **value)
+        press("create-table")
+        r.until(lambda: "القاهرة" in screen(sock) and "2026-02-02" in screen(sock), "the table of " + LETTERS)
+        press("insert-sql-query")
+
+        def ask(sql):
+            press("sql", text=sql)
+            press("run-query")
+            r.until(lambda: "export-query-1" in c.names() or said(), "an answer to " + sql)
+
+        def said():
+            link = agent_host().Link(sock)
+            try:
+                return " ".join(n["text"] for n in link.call({"op": "view"})["nodes"] if n["name"] == "query-said")
+            finally:
+                link.sock.close()
+        bad = ask_all(docs, ask, lambda: press("export-query-1"), said, LETTER_QUESTIONS, want, patience=WAIT)
+        if r.why() or bad:
+            raise SystemExit("intel: " + (r.why() or "; ".join(bad)))
+        return f"{len(want)} questions in accented, Chinese, Arabic and emoji text over dated rows are answered as SQLite does"
+    finally:
+        r.stop()
+
+
+def agent_host():
     import importlib.util
     spec = importlib.util.spec_from_file_location("agent_host", ROOT / "mojoui/hosts/agent.py")
     agent = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(agent)
+    return agent
+
+
+def screen(sock):
+    """Every text on the app's screen, and what its drawn views say (the grid's cells)."""
+    agent = agent_host()
     link = agent.Link(sock)
     try:
         nodes = link.call({"op": "view"})["nodes"]
@@ -198,6 +273,8 @@ def main():
                 raise SystemExit(f"intel: the answers differ from an AMD processor's, or aren't answers: {intel} | {amd}")
             said.append("consoled answers /v1/models and /admin/models as on AMD, omxc too")
         said.append(window(folder, name, tmp))
+        if name == "omxplorer":
+            said.append(letters(folder, tmp))
         print(f"intel: ok ({INTEL}, imitated): " + "; ".join(said))
 
 
