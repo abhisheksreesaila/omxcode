@@ -101,6 +101,7 @@ if [[ "$WHAT" == "linux" ]]; then
   bin="build/$APP/linux/$APP"; [[ -x "$bin" ]] || { echo "build it first: scripts/build.sh $APP linux"; exit 1; }
   [[ -x "$bin.bin" ]] && bin="$bin.bin"  # (widgets: $EX is the launcher script, $EX.bin the app)
   out="dist/$EX-linux-x86_64"; rm -rf "$out"; mkdir -p "$out/lib"  # (made by this script, nobody runs the app there)
+  rm -f "$out.tar.gz" "$out-NOT-FOR-RELEASE.tar.gz"  # (the one before goes first: a refused package leaves none that looks like its own)
   # the build folder as it runs (binary, fonts, a web view's assets), less the build's own notes; widgets.webkitgtk names
   # a folder on this machine only
   # (by name: what else lies in a build folder, an older build kept to compare, isn't the app's)
@@ -197,18 +198,20 @@ EOF
   if (cd "$out" && find . \( -name '*.db' -o -name '*.db-*' -o -name '*-wal' -o -name '*-shm' -o -name '*.sqlite*' -o -name unsaved -o -name snaps -o -type l \)) | grep .; then echo "not to be packaged"; exit 1; fi
   (cd "$out" && find . -type f ! -path ./install.sh ! -path ./files.sha256 | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do m=644; [[ ! -x "$f" ]] || m=755; echo "$(sha256sum < "$f" | cut -d' ' -f1)  $m $f"; done) > "$work_list"; mv "$work_list" "$out/files.sha256"; chmod 644 "$out/files.sha256"
   # once as an Intel processor runs it; a package that wasn't run so isn't made, unless INTEL_RUN=skip says it's no release
+  tar="$out.tar.gz"
   if [[ "${INTEL_RUN:-}" == skip ]]; then
+    tar="$out-NOT-FOR-RELEASE.tar.gz"
     printf '\n!!! NOT FOR RELEASE: %s was never run as on an Intel processor (INTEL_RUN=skip) !!!\n\n' "$out" >&2
   else
     CUDA_VISIBLE_DEVICES="" pixi run python -B scripts/intel_run.py "$out" "$EX"
   fi
-  rm -f "$out.tar.gz"; tar --owner=0 --group=0 --numeric-owner -C dist -czf "$out.tar.gz" "$(basename "$out")"
-  echo "$out.tar.gz ($(du -h "$out.tar.gz" | cut -f1))"
+  tar --owner=0 --group=0 --numeric-owner -C dist -czf "$tar" "$(basename "$out")"
+  echo "$tar ($(du -h "$tar" | cut -f1))"
 elif [[ "$WHAT" == "mac" ]]; then
   app="build/$APP/mac/$NAME.app"; [[ -d "$app" ]] || { echo "build it first: scripts/build.sh $APP mac"; exit 1; }
   if [[ -f "examples/$APP/companions" ]]; then while read -r c _; do  # (a Mac app cross-built on Linux has none of them: it opens and nothing answers)
     [[ -z "$c" || -x "$app/Contents/MacOS/$c" ]] || { echo "$app has no $c: build it on a Mac (scripts/mac-package $EX)"; exit 1; }; done < <(grep -v '^#' "examples/$APP/companions"); fi
-  stage="dist/mac-$EX"; rm -rf "$stage"; mkdir -p "$stage"
+  stage="dist/mac-$EX"; zip_out="dist/$EX-mac-arm64.zip"; rm -rf "$stage"; rm -f "$zip_out"; mkdir -p "$stage"  # (the old zip first, as above)
   cp -R "$app" "$stage/$EX.app"
   res="$stage/$EX.app/Contents/Resources"; mkdir -p "$res"
   if command -v rsvg-convert >/dev/null; then
@@ -246,7 +249,6 @@ EOF
   modular_licence "$stage/licenses"
   if [[ -d "$stage/$EX.app/Contents/Resources/Licenses" ]]; then modular_licence "$stage/$EX.app/Contents/Resources/Licenses"; fi  # (scripts/build.sh put them there; an older build has older terms)
   for d in "$stage/$EX.app/Contents/Resources/fonts"/*/; do [[ -f "$d/OFL.txt" ]] && cp "$d/OFL.txt" "$stage/licenses/OFL-$(basename "$d").txt"; done
-  zip_out="dist/$EX-mac-arm64.zip"; rm -f "$zip_out"
   (cd "$stage" && zip -qry "../$(basename "$zip_out")" "$EX.app" README.txt LICENSE.txt NOTICE.txt licenses)
   echo "$zip_out ($(du -h "$zip_out" | cut -f1))"
 else

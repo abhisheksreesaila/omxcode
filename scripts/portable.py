@@ -3,7 +3,9 @@
     - SSE4A (insertq, extrq, movntss, movntsd): AMD's own, Intel's processors stop there. Looked for in the libraries too.
     - AVX-512 in our own programs, on zmm registers or on the smaller ones: few desktop processors have it. The libraries of Modular, OpenSSL and
       libdeflate have such code and choose at run time.
-    - GPU code finished for one card (a cubin, ELF machine 190): it must be PTX, which the driver compiles for the card it finds."""
+    - GPU code finished for one card (a cubin, ELF machine 190): it must be PTX, which the driver compiles for the card it finds.
+    - PTX for cards newer than a T4 or an RTX 20 (.target sm_80): a driver refuses it on those.
+    - a system library newer than Ubuntu 24.04's (glibc 2.39): the program doesn't start there. Looked for in the libraries too."""
 import re
 import subprocess
 import sys
@@ -33,6 +35,21 @@ def cubins(data):
     return sum(1 for m in re.finditer(rb"\x7fELF\x02", data) if m.start() > 0 and int.from_bytes(data[m.start() + 18:m.start() + 20], "little") == 190)
 
 
+SM_MOST = 75  # a T4's and an RTX 20's (scripts/target.sh builds for it)
+GLIBC_MOST = 39  # 2.39: Ubuntu 24.04's
+
+
+def newest_card(data):
+    """The newest card the PTX in a program is written for (0: it holds none)."""
+    return max((int(n) for n in re.findall(rb"\.target\s+sm_(\d+)", data)), default=0)
+
+
+def newest_glibc(path):
+    """N of the newest GLIBC_2.N a program or library asks for (0: none)."""
+    asks = subprocess.run(["objdump", "-T", str(path)], capture_output=True, text=True, errors="replace").stdout
+    return max((int(n) for line in asks.splitlines() if "*UND*" in line for n in re.findall(r"GLIBC_2\.(\d+)", line)), default=0)
+
+
 def problems(folder):
     out, seen = [], 0
     for f in sorted(p for p in Path(folder).rglob("*") if p.is_file() and not p.is_symlink()):
@@ -47,6 +64,10 @@ def problems(folder):
             out.append(f"{f.name}: AVX-512, which most desktop processors don't have: {hit}")
         if ours and (n := cubins(f.read_bytes())):
             out.append(f"{f.name}: {n} GPU programs finished for one kind of card (no PTX a driver could compile for another)")
+        if ours and (n := newest_card(f.read_bytes())) > SM_MOST:
+            out.append(f"{f.name}: GPU code for sm_{n} cards and newer: a T4 or an RTX 20 (sm_{SM_MOST}) is refused it")
+        if (n := newest_glibc(f)) > GLIBC_MOST:
+            out.append(f"{f.name}: asks for glibc 2.{n}: Ubuntu 24.04 has 2.{GLIBC_MOST}")
     if not seen:
         out.append(f"no program in {folder}")
     return out, seen
@@ -58,4 +79,4 @@ if __name__ == "__main__":
         print("portable: " + b, file=sys.stderr)
     if bad:
         sys.exit("portable: not to be packaged. Build with scripts/build.sh, which targets every x86-64 processor with AVX2 (scripts/target.sh)")
-    print(f"portable: ok ({seen} programs and libraries: no SSE4A, no AVX-512 of ours, GPU code any newer card's driver can compile)")
+    print(f"portable: ok ({seen} programs and libraries: no SSE4A, no AVX-512 of ours, GPU code a T4's driver and every newer one can compile, glibc 2.39 or older)")
