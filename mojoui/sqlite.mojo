@@ -36,6 +36,7 @@ from std.memory import Pointer, ArcPointer
 from std.memory.alloc import alloc, Layout, unsafe_alloc
 from mojoui.shared import get_shared, put_shared
 from mojoui import libc
+from mojoui.utf8 import whole_c_text
 
 comptime SQLITE_OK = 0
 comptime SQLITE_ROW = 100
@@ -88,9 +89,7 @@ def _library() raises -> Int:
 
 
 def _c_text(addr: Int) -> String:
-    if addr == 0:
-        return String("")
-    return String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr))
+    return whole_c_text(addr)  # (SQLite keeps any bytes as text)
 
 
 @fieldwise_init

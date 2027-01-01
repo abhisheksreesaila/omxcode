@@ -1,0 +1,81 @@
+diff --git a/vendor/flare/http2/client.mojo b/vendor/flare/http2/client.mojo
+index c4fcba40..451266b2 100644
+--- a/vendor/flare/http2/client.mojo
++++ b/vendor/flare/http2/client.mojo
+@@ -64,6 +64,7 @@ struct Http2ClientConnection(Defaultable, Movable):
+         """Default-construct with :class:`Http2ClientConfig` defaults."""
+         self.conn = Connection()
+         self.conn.is_client = True
++        self.conn.hpack_decoder.not_text = 63  # '?'
+         self.inbox = List[UInt8]()
+         self.outbox = List[UInt8]()
+         self.greeted = False
+diff --git a/vendor/flare/http2/hpack.mojo b/vendor/flare/http2/hpack.mojo
+index 01ed2e52..d52f176f 100644
+--- a/vendor/flare/http2/hpack.mojo
++++ b/vendor/flare/http2/hpack.mojo
+@@ -34,6 +34,32 @@ def _octets_to_string(b: Span[UInt8, _]) -> String:
+     return s^
+ 
+ 
++def _whole_text(var s: String, instead: UInt8) -> String:
++    """``s``, or when its bytes aren't UTF-8 the same with ``instead`` for each byte outside ASCII (the length stays, so
++    the dynamic table's size is the peer's). Such bytes came through as a String that isn't text, and the first
++    ``s[byte=...]`` beside one aborts the process."""
++    var b = s.as_bytes()
++    var n = len(b)
++    var high = UInt8(0)
++    var i = 0
++    var p = b.unsafe_ptr()
++    while i + 16 <= n:
++        high |= p.unsafe_load[width=16](i).reduce_or()
++        i += 16
++    while i < n:
++        high |= b[i]
++        i += 1
++    if high < 128:
++        return s^
++    try:
++        return String(from_utf8=b)
++    except:
++        var out = List[UInt8](capacity=n)
++        for k in range(n):
++            out.append(b[k] if b[k] < 128 else instead)
++        return _octets_to_string(out)
++
++
+ @always_inline
+ def _bytes_eq(a: Span[UInt8, _], b: Span[UInt8, _]) -> Bool:
+     var n = len(a)
+@@ -420,8 +446,12 @@ struct HpackDecoder(Copyable, Defaultable):
+     var allow_huffman: Bool
+     var static: HpackStaticTable
+     var _huff_scratch: List[UInt8]
++    var not_text: UInt8
++    """What a byte of a string that isn't UTF-8 becomes: NUL, which the request check refuses (as HTTP/1 refuses the byte
++    itself); a client's is ``?``, as the HTTP/1 client reads it."""
+ 
+     def __init__(out self):
++        self.not_text = 0
+         self.dynamic = HpackDynamicRing()
+         self.dynamic_size = 0
+         self.max_size = 4096
+@@ -508,12 +538,15 @@ struct HpackDecoder(Copyable, Defaultable):
+             if not self.allow_huffman:
+                 raise Error("hpack: Huffman-coded string not supported")
+             try:
+-                return huffman_decode_fast_to_string(
+-                    buf[start:off], self._huff_scratch
++                return _whole_text(
++                    huffman_decode_fast_to_string(
++                        buf[start:off], self._huff_scratch
++                    ),
++                    self.not_text,
+                 )
+             except e:
+                 raise Error("hpack: Huffman decode failed: " + String(e))
+-        return _octets_to_string(buf[start:off])
++        return _whole_text(_octets_to_string(buf[start:off]), self.not_text)
+ 
+     def _decode_string(
+         mut self, buf: Span[UInt8, _], offset: Int

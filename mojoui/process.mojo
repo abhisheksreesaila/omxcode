@@ -20,6 +20,7 @@ from mojoui.http import Request
 from mojoui.http_socket import SocketTransport
 from mojoui.clock import now_ns
 from std.sys import CompilationTarget
+from mojoui.utf8 import whole_c_text, whole_text
 
 comptime SIGTERM = 15
 comptime SIGKILL = 9
@@ -48,15 +49,7 @@ def _free(addr: Int):
 
 
 def _c_text(addr: Int) -> String:
-    var out = List[UInt8]()
-    var i = 0
-    while True:
-        var c = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=addr + i)[]
-        if c == 0:
-            break
-        out.append(c)
-        i += 1
-    return String(unsafe_from_utf8=out)
+    return whole_c_text(addr)
 
 
 def _environment(overrides: List[String]) -> List[String]:
@@ -415,7 +408,7 @@ def exchange(argv: List[String], input: String, timeout_ms: Int = 10_000, env: L
         _ = libc.usleep(2000)
     if timed_out:
         code = -1
-    var text = String(unsafe_from_utf8=Span(got))
+    var text = whole_text(Span(got))
     for i in range(len(got)):  # (the copy read back may be a secret: no second copy is left lying in this buffer)
         got[i] = 0
     return Exchanged(code, text^)

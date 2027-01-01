@@ -35,6 +35,7 @@ from std.collections import Dict
 from mojoui.clock import now_ns
 from mojoui.wake import UIWaker, wake_write_fd
 from mojoui import libc
+from mojoui.utf8 import whole_c_text
 
 comptime CREATED = 1
 comptime MODIFIED = 2
@@ -134,9 +135,7 @@ def _cstr(s: String) -> Int:
 
 
 def _from_c(addr: Int) -> String:
-    if addr == 0:
-        return String("")
-    return String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr))
+    return whole_c_text(addr)  # (a file's name is bytes on Linux: one that isn't UTF-8 is listed with U+FFFD, and doesn't open)
 
 
 def _errno() -> Int:

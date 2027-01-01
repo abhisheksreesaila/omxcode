@@ -20,6 +20,7 @@
 from mojoui.json import Json, json_string, J_OBJECT, J_ARRAY, J_STRING, J_NUMBER, J_NULL
 from mojoui.actions import Actions, Action, ActionCall, ActionResult, R_JSON
 from mojoui import libc
+from mojoui.utf8 import whole_text
 
 comptime MCP_LATEST = "2025-06-18"
 
@@ -362,7 +363,7 @@ struct McpServer(Movable):
             e -= 1
         var piece = List[UInt8](capacity=e - start)
         piece.extend(Span(buf)[start:e])
-        var line = String(unsafe_from_utf8=piece)
+        var line = whole_text(piece)
         if String(line.strip()) == "":
             return
         var reply = self.handle_with(line, performer, resources)

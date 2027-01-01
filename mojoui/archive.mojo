@@ -316,8 +316,12 @@ def read_folder(root: String, limits: Limits = Limits()) raises -> FileSet:
     sort(found)
     for path in found:
         var bytes: List[UInt8]
-        with open(top + "/" + path, "r") as f:
-            bytes = f.read_bytes()
+        try:
+            with open(top + "/" + path, "r") as f:
+                bytes = f.read_bytes()
+        except e:  # (gone since, not ours to read, or a name that isn't UTF-8)
+            out.skipped.append(path + ": couldn't be read")
+            continue
         if len(bytes) > limits.file_bytes:
             out.skipped.append(path + ": larger than the limit")
             continue

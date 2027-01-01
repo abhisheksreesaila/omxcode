@@ -34,6 +34,7 @@ scripts/mxbuild.sh tests/test_sql_answers.mojo -o build/test_sql_answers && CUDA
 scripts/mxbuild.sh tests/test_csv_times.mojo -o build/test_csv_times && CUDA_VISIBLE_DEVICES="" build/test_csv_times || exit 1  # (a CSV's times, read as whole days without an error before omxcore 1.0.2; D-12614)
 pixi run python tests/test_mac_rt.py || exit 1  # (the Mac build's stand-in for Modular's runtime: its globals)
 scripts/mxbuild.sh tests/test_moments.mojo -o build/test_moments && CUDA_VISIBLE_DEVICES="" build/test_moments || exit 1  # (times in figures, a histogram, formulas, a row that moves its video)
+scripts/mojo_flare.sh build tests/test_h2_text.mojo -o build/test_h2_text && build/test_h2_text || exit 1  # (bytes that aren't text in an HTTP/2 header: refused, and the next request is answered; D-12628)
 scripts/mxbuild.sh tests/test_old_answer.mojo -o build/test_old_answer && CUDA_VISIBLE_DEVICES="" build/test_old_answer || exit 1  # (a card whose question failed says it shows the answer before, and can't export it)
 app=build/omxplorer/linux/omxplorer  # (built again when anything it's made of is newer: an old program would pass in the new one's place)
 if [ ! -x $app ] || [ -n "$(find mojoui themes examples/omxplorer hosts vendor linux bridge fonts pixi.toml pixi.lock scripts/build.sh scripts/target.sh scripts/mxlink.sh scripts/web_assets.py -type f ! -name '*.pyc' -newer $app -print -quit)" ]; then

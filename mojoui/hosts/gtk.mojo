@@ -79,6 +79,7 @@ from mojoui.paragraph import pango_markup, link_href, runs_of
 from mojoui.linebreak import css_breaks, plain_words, label_words
 from std.math import log2, floor, ceil, sin
 from std.time import perf_counter_ns, sleep
+from mojoui.utf8 import whole_c_text
 
 comptime G_APPLICATION_NON_UNIQUE = 32
 comptime G_PRIORITY_DEFAULT = 0
@@ -99,9 +100,7 @@ comptime GDK_ACTION_COPY = 1
 
 def c_str(addr: Int) -> String:
     """Copies a NUL-terminated C string into a Mojo String."""
-    if addr == 0:
-        return ""
-    return String(unsafe_from_utf8_ptr=Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr))
+    return whole_c_text(addr)  # (a picked file's name may be any bytes)
 
 
 def getenv(name: String) -> String:

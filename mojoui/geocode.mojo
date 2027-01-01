@@ -22,6 +22,7 @@ from mojoui.pointer import norm
 from mojoui.shared import get_shared, put_shared
 from mojoui.tiles import USER_AGENT
 from mojoui.webcache import CachedFetch, Gate, fetch_cached
+from mojoui.utf8 import whole_text
 
 comptime SLOT_GEOCODER = 181  # mojoui.shared slot: the process's Geocoder
 comptime GEOCODER_URL = "https://nominatim.openstreetmap.org/search"
@@ -151,7 +152,7 @@ struct Geocoder(Movable):
                 ans = GeoAnswer(GEO_FAILED, 0, 0, a.job.ms(), False, a.job.problem())
             else:
                 var body = a.job.take_body()
-                ans = parse_answer(String(unsafe_from_utf8=body))
+                ans = parse_answer(whole_text(body))
                 ans.ms = a.job.ms()
                 ans.from_disk = a.job.from_disk()
             self.answers[a.key] = ans

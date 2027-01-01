@@ -9,6 +9,7 @@
 
 from std.ffi import external_call, c_int, c_uint, c_size_t, c_ssize_t, c_char
 from std.sys import CompilationTarget, is_defined
+from mojoui.utf8 import whole_text
 
 comptime _Ptr = Pointer[NoneType, MutUntrackedOrigin]
 
@@ -616,7 +617,7 @@ def exe_path() -> String:
         if n <= 0:
             return ""
     buf.resize(n, 0)
-    return String(unsafe_from_utf8=buf)
+    return whole_text(buf)
 
 
 def exe_dir() -> String:
@@ -645,4 +646,4 @@ def realpath(path: String) -> String:
     while n < 4096 and buf[n] != 0:
         n += 1
     buf.resize(n, 0)
-    return String(unsafe_from_utf8=buf)
+    return whole_text(buf)

@@ -64,6 +64,7 @@ struct Http2ClientConnection(Defaultable, Movable):
         """Default-construct with :class:`Http2ClientConfig` defaults."""
         self.conn = Connection()
         self.conn.is_client = True
+        self.conn.hpack_decoder.not_text = 63  # '?'
         self.inbox = List[UInt8]()
         self.outbox = List[UInt8]()
         self.greeted = False
