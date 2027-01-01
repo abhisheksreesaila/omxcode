@@ -1,5 +1,6 @@
 """What GTK draws itself wears omxplorer's look, on an old GTK as on a new one (D-12635): light and dark, the
-inspector's chosen tab has the accent's line under it and the other hasn't, and Settings is in the accent, not the system's blue.
+inspector's chosen tab has the accent's line under it and the other hasn't, its sections' titles are whole, and Settings is in the
+accent, not the system's blue.
 It looks at the pixels: a style rule that is there but isn't applied passes every other test.
   pixi run python tests/test_look_app.py [binary] [folder for the pictures]     (on GTK 4.14 and on a newer one)"""
 import os
@@ -31,6 +32,17 @@ def is_system_blue(p):  # (libadwaita's #3584e4 and its darker and lighter steps
 def count(picture, test):
     raw = picture.convert("RGB").tobytes()
     return sum(1 for p in zip(raw[::3], raw[1::3], raw[2::3]) if test(p))
+
+
+def is_cut(title):
+    """Whether the words in this picture end in "…": its last letter is as high as the others, the dots lie on the line."""
+    wide, high = title.size
+    raw, ground = title.convert("L").tobytes(), title.convert("L").getpixel((wide - 1, 0))
+    ink = [(x, y) for y in range(high) for x in range(wide) if abs(raw[y * wide + x] - ground) > 60]
+    assert ink, "no words where the section's title is"
+    end = max(x for x, _ in ink)
+    rows = [y for x, y in ink if x > end - 7]
+    return max(rows) - min(rows) < 5
 
 
 def press(app, link, tool):
@@ -67,14 +79,19 @@ def look(tmp, mode, shots):
         where = ask.call({"op": "bounds", "node": at})
         assert where.get("w"), f"the inspector's tabs aren't on the screen: {where}"
         inspector = picture(shots, f"inspector-{mode}")
+        titles = []
+        for i, n in enumerate(nodes):
+            if n.get("name") == "section-title":
+                b = ask.call({"op": "bounds", "node": i})
+                titles.append((n["text"], is_cut(inspector.crop((int(b["x"]), int(b["y"]), int(b["x"] + b["w"]), int(b["y"] + b["h"]))))))
         half, chosen = where["w"] / 2, tabs["value"]
         lines = [count(inspector.crop((int(where["x"] + half * i), where["y"] - 2, int(where["x"] + half * (i + 1)), where["y"] + where["h"] + 6)), is_accent) for i in (0, 1)]
         press(app, link, "file-settings")
         settings = picture(shots, f"settings-{mode}")
         window = count(settings, is_accent) - count(inspector, is_accent)  # (what the dialog adds)
         blue = count(settings, is_system_blue)
-        print(f"look {mode}: the inspector's {tabs['options'][chosen]} is chosen, accent under each {lines}; Settings adds {window} pixels of accent, {blue} of system blue", flush=True)
-        faults = []
+        print(f"look {mode}: sections {[t for t, _ in titles]}; the inspector's {tabs['options'][chosen]} is chosen, accent under each {lines}; Settings adds {window} pixels of accent, {blue} of system blue", flush=True)
+        faults = [f"{mode}: the section {t!r} is cut off" for t, cut in titles if cut] + ([] if titles else [f"{mode}: no section has a title"])
         if lines[chosen] < 60:
             faults.append(f"{mode}: the chosen tab has no accent line")
         if lines[1 - chosen] * 4 > lines[chosen]:  # (the two are about as wide, not to the pixel)

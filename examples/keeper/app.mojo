@@ -383,7 +383,7 @@ struct Main(App):
                     var n = job.result()
                     self.scanned = not self.rescan  # (something it can't have seen: once more, at the next tick)
                     self.odd = n[1]
-                    self.files = self.db.value().count("SELECT count(*) FROM files")
+                    self.count_files()
                     if self.scan_at != 0:
                         self.scan_at = 0
                         self.problem = ""
@@ -424,7 +424,7 @@ struct Main(App):
                 if self.retry_at != 0:
                     self.retry_at = 0
                     self.problem = ""
-                self.files = self.db.value().count("SELECT count(*) FROM files")
+                self.count_files()
                 self.search()
             except e:  # (nothing was committed: the same changes go first in the queue and are tried again)
                 var n = len(batch)
@@ -463,9 +463,19 @@ struct Main(App):
         print("KEEPER NOTIFY: " + String(n) + " files", flush=True)
         self.alert_wait = List[String]()
 
+    def count_files(mut self) raises:
+        """How many notes the index holds. One that couldn't be opened at the start (its folder wasn't there yet, the disk was
+        full) is opened now: the scan that just ended has made it."""
+        if not self.db:
+            self.db = open_index(self.path)
+            self.problem = ""
+        self.files = self.db.value().count("SELECT count(*) FROM files")
+
     def search(mut self) raises:
         self.found = List[String]()
         self.found_count = 0
+        if not self.db:  # (no index yet: nothing is found, and the message says why)
+            return
         var wanted = fts_prefix_query(self.query)
         if wanted == "":
             return

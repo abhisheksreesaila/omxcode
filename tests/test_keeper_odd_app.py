@@ -1,8 +1,9 @@
 """Keeper, while it looks through its folder: a note renamed to a name that isn't UTF-8 leaves the search, and one renamed from
 such a name comes in, though the scan that runs has listed the folder already (it looks once more when that one ends). A log
 under such a name isn't a note: writing it starts no scan. And while another program holds the index for longer than Keeper
-waits for it, the scan fails: it is done again, and the notes are found.
-  pixi run python tests/test_keeper_odd_app.py [binary] [odd | locked]
+waits for it, the scan fails: it is done again, and the notes are found. The same when the index's folder isn't there yet when
+Keeper starts (a drive not mounted).
+  pixi run python tests/test_keeper_odd_app.py [binary] [odd | locked | late]
 Exit 1: what is being tested is wrong; 3: this run shows nothing about it (the machine was too fast or too slow)."""
 import os
 import shutil
@@ -121,10 +122,27 @@ def locked(k):
         time.sleep(0.2)
 
 
+def late(k):
+    """The index's folder comes some time after Keeper."""
+    for i in range(MOVED):
+        (k.notes / f"{i}.md").write_text(f"note {i}\n")
+    k.db = k.tmp / "drive" / "keeper.db"
+    k.start()
+    wait("the scan's failure", lambda: "KEEPER SCAN: again" in k.said() or k.app.poll() is not None, 60)
+    k.db.parent.mkdir()
+    end = time.monotonic() + 30
+    while k.indexed() != MOVED:
+        assert k.app.poll() is None, "Keeper ended"
+        assert time.monotonic() < end, f"the folder is there now, and {k.indexed()} of {MOVED} notes are found"
+        time.sleep(0.2)
+    wait("the scan's end", lambda: "KEEPER SCAN: done" in k.said() or k.app.poll() is not None, 10)
+    time.sleep(1)
+
+
 def main():
     headless.ensure()
     bad = 0
-    for part in [p for p in (odd, locked) if p.__name__ in sys.argv[2:] or len(sys.argv) < 3]:
+    for part in [p for p in (odd, locked, late) if p.__name__ in sys.argv[2:] or len(sys.argv) < 3]:
         k = Keeper()
         try:
             part(k)
