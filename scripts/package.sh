@@ -28,9 +28,9 @@ Notes are kept in ~/.config/jot/jot.db." ;;
   lens) META="20 million points painted on the GPU, written once in Mojo|Science;Graphics;||./$EX
 Drawn on an NVIDIA GPU when the driver is there, the CPU otherwise." ;;
   omxconsole) META="Run language models on your own GPU with MAX: find, download, serve, benchmark|Development;Science;||./$EX
-Needs MAX (Modular's max, with max serve) installed: https://docs.modular.com/max/packages . If max isn't on your PATH,
-start it as MXC_MAX=/path/to/max ./$EX. Models and keys live in ~/.mxc (MXC_HOME to change it); the endpoint is
-http://127.0.0.1:11435/v1 (MXC_PORT to change it).
+The first time, press Install MAX: it fetches Modular's engine (about 1 GB) into ~/.mxc. Have MAX already? It is found on
+your PATH, or start the app as MXC_MAX=/path/to/max ./$EX. Models and keys live in ~/.mxc (MXC_HOME to change it); the
+endpoint is http://127.0.0.1:11435/v1 (MXC_PORT to change it).
 ./omxc, beside it, is the command line for agents (and you): ./omxc help lists its commands." ;;
   globe) META="A 3D globe with a day of air traffic, drawn per pixel on the GPU, written once in Mojo|Science;Education;||./$EX
 Drawn on an NVIDIA GPU when the driver is there, the CPU otherwise." ;;
@@ -48,7 +48,7 @@ case "$EX" in omxplorer) TOOLS="curl ffmpeg"; USES="curl (7.75 or newer: dataset
 # where an app keeps what a person makes, under HOME, besides ~/.local/share/<app> and ~/.config/<app> (the installer keeps off all of them)
 case "$EX" in omxconsole) DATA=".mxc" ;; saas) DATA=".local/share/saas-data .config/omxcode" ;; omxplorer) DATA="Documents/omxplorer" ;; *) DATA="" ;; esac
 # a Mac app's name as people read it, and the id macOS knows it by (permissions and updates hang on it: never change one that went out)
-case "$EX" in omxplorer) TITLE="Om Explorer"; MAC_ID="tech.omxlabs.omxplorer" ;; *) TITLE="$EX"; MAC_ID="" ;; esac
+case "$EX" in omxplorer) TITLE="Om Explorer"; MAC_ID="tech.omxlabs.omxplorer" ;; omxconsole) TITLE="omxconsole"; MAC_ID="tech.omxlabs.omxconsole" ;; *) TITLE="$EX"; MAC_ID="" ;; esac
 notice() {  # notice <template> <app bundle's name on a Mac>: this app's own: its name, and only the libraries it carries
   sed -e "s/OmxplorerMojo\.app/$2/g" -e "s/omxplorer/$EX/g" "$1"
 }

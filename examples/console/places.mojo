@@ -3,7 +3,7 @@
 
 from mojoui.route import Router, Match
 
-comptime TABS = "overview|benchmark|logs|notebook"
+comptime TABS = "overview|chat|benchmark|logs|notebook"
 
 
 def console_routes() -> Router:
@@ -20,7 +20,7 @@ def console_routes() -> Router:
 struct Place(Copyable, Movable, Equatable):
     var page: String  # "home", "model", "keys", "gateway", "security", "settings", "add"
     var model: String  # the model's name ("model" only)
-    var tab: String  # overview, benchmark, logs, notebook ("model" only)
+    var tab: String  # overview, chat, benchmark, logs, notebook ("model" only)
 
     def __eq__(self, other: Self) -> Bool:
         return self.page == other.page and self.model == other.model and self.tab == other.tab

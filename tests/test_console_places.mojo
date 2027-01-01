@@ -7,6 +7,7 @@ from places import Place, parse_route, route_for, crumbs_for
 def main() raises:
     assert_true(parse_route("/models/qwen2.5-0.5b/logs") == Place("model", "qwen2.5-0.5b", "logs"))
     assert_true(parse_route("#/models/qwen2.5-0.5b/logs") == Place("model", "qwen2.5-0.5b", "logs"))
+    assert_true(parse_route("/models/Qwen/Qwen2.5-0.5B/chat") == Place("model", "Qwen/Qwen2.5-0.5B", "chat"))
     assert_true(parse_route("/models/Qwen/Qwen2.5-0.5B/benchmark") == Place("model", "Qwen/Qwen2.5-0.5B", "benchmark"))
     assert_true(parse_route("/models/qwen") == Place("model", "qwen", "overview"))
     assert_true(parse_route("/models/org/m") == Place("model", "org/m", "overview"))

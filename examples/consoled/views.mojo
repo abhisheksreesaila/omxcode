@@ -1,6 +1,7 @@
 # consoled's read-only admin replies, as docs/goals/50/admin-api-spec.md §4 describes the Python daemon's: the store's
 # rows come out of SQLite as JSON; the rest (system, metrics, series) is computed here.
 
+from std.sys import CompilationTarget
 from std.os import getenv, listdir
 from std.os.path import exists, isdir, join
 from std.math import floor
@@ -125,9 +126,10 @@ def model_sizes(store: Store) raises -> Dict[String, Int]:
 
 # info, gateway, network, system ---------------------------------------------------------------------------------
 
-def max_version() -> String:
-    """MAX's version from the pixi env that runs `max` (conda-meta/max-*.json, or the PyPI dist-info's name)."""
-    var prefix = getenv("CONDA_PREFIX")
+def max_version(path: String = "") -> String:
+    """MAX's version from the environment that runs `max` (conda-meta/max-*.json, or the PyPI dist-info's name): the one
+    `path` (…/bin/max) is in, else this process's own."""
+    var prefix = String(path[byte = : path.byte_length() - 8]) if path.endswith("/bin/max") and exists(String(path[byte = : path.byte_length() - 8]) + "/conda-meta") else getenv("CONDA_PREFIX")
     if prefix == "":
         return "null"
     try:
@@ -163,14 +165,15 @@ def find_max(max_cmd: String) -> String:
     return ""
 
 
-def info_json(store: Store, port: Int, host_header: String, uptime: Int, max_cmd: String = "max", lan: String = "") raises -> String:
+def info_json(store: Store, port: Int, host_header: String, uptime: Int, max_cmd: String = "max", lan: String = "", install: String = "") raises -> String:
+    var found = find_max(max_cmd)
     var base = "http://" + (host_header if host_header != "" else "127.0.0.1")
     var active = store.db.count("SELECT COUNT(*) FROM keys WHERE revoked_at IS NULL AND app NOT LIKE '\\_%' ESCAPE '\\'")
     var blocked = atol(store.db.one_text("SELECT COUNT(*) FROM requests WHERE status = 401 AND ts >= ?", [String(local_midnight())]))
     return ('{"host": ' + json_string(hostname()) + ', "endpoint": ' + json_string(base + "/v1") + ', "docs": ' + json_string(base + "/docs")
-            + ', "lan_endpoint": ' + (json_string(lan) if lan != "" else "null") + ', "max_version": ' + max_version() + ', "uptime_seconds": ' + String(uptime)
+            + ', "lan_endpoint": ' + (json_string(lan) if lan != "" else "null") + ', "max_version": ' + max_version(found) + ', "uptime_seconds": ' + String(uptime)
             + ', "active_keys": ' + String(active) + ', "blocked_today": ' + String(blocked)
-            + ', "max": {"found": ' + ("true" if find_max(max_cmd) != "" else "false") + ', "path": ' + json_string(find_max(max_cmd)) + "}}")
+            + ', "max": {"found": ' + ("true" if found != "" else "false") + ', "path": ' + json_string(found) + (", " + install if install != "" else "") + "}}")
 
 
 def gateway_json(store: Store, since: Float64, unknown: Int, refused: Int, lan: String = "") raises -> String:
@@ -184,6 +187,9 @@ def gateway_json(store: Store, since: Float64, unknown: Int, refused: Int, lan: 
 
 
 def ca_path() -> String:
+    """The certificate Caddy makes for this machine, in Caddy's own data folder."""
+    if CompilationTarget.is_macos() and getenv("XDG_DATA_HOME") == "":
+        return getenv("HOME") + "/Library/Application Support/Caddy/pki/authorities/local/root.crt"
     var data = getenv("XDG_DATA_HOME", getenv("HOME") + "/.local/share")
     return data + "/caddy/pki/authorities/local/root.crt"
 

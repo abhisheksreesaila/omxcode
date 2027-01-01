@@ -19,7 +19,7 @@ from mojoui.lists import SplitView, ListCount, ListBody, ListEmpty, CardGrid, Se
 from mojoui.json import json_string
 from mojoui.feedback import Note
 from data import Store, Model, Row, row_of, sorted_models, kind_name, kind_hue, hardware, short_endpoint, KINDS, KIND_NAMES, KIND_HUES
-from msgs import ADD, SEARCH, VIEW, GROUP, LABEL_GROUP, DROP_LABEL, TICK, TICK_ALL, OPEN, TAP_LABEL, CLEAR, REMOVE_TICKED, EDIT_LABELS, NEW_LABEL, NEW_LABEL_TEXT, NEW_LABEL_ENTER, MAX_LABELS
+from msgs import ADD, SEARCH, VIEW, GROUP, LABEL_GROUP, DROP_LABEL, TICK, TICK_ALL, OPEN, TAP_LABEL, CLEAR, REMOVE_TICKED, EDIT_LABELS, NEW_LABEL, NEW_LABEL_TEXT, NEW_LABEL_ENTER, MAX_LABELS, INSTALL_MAX
 from mojoui.numformat import en_number
 
 
@@ -255,6 +255,20 @@ def tick_bar(st: Store, lib: Library) -> View:
     return SelectionBar(items^)
 
 
+def install_banner(st: Store, phone: Bool) -> View:
+    """No MAX on this computer: one button puts it there (the daemon's maxinstall.mojo), and what it's doing meanwhile."""
+    if st.max_installing:
+        var step = st.max_step if st.max_step != "" else String("Starting")
+        return HStack(Note([Icon("download", 16), Text("Installing MAX. This takes a few minutes the first time. " + step).grow()]), spacing=0).fill().tag("max-banner")
+    var say = String("One thing first: models run on MAX, Modular's engine, and it isn't on this computer yet. It's about a 1 GB download.")
+    if st.max_problem != "":
+        say = "MAX didn't install. " + st.max_problem
+    elif st.max_terms != "":
+        say += " Installing it means you accept Modular's terms: " + st.max_terms.replace("https://www.", "") + "."
+    return HStack(Note([Icon("triangle-alert", 16), Text(say).grow(), FlatButton("Install MAX" if st.max_problem == "" else "Try again", INSTALL_MAX, "download",
+                                                                               filled=True, compact=phone)]), spacing=0).fill().tag("max-banner").tooltip(say)
+
+
 def home_view(st: Store, lib: Library, phone: Bool) -> View:
     var all = st.models.copy()
     var rows = visible(st, lib)
@@ -314,8 +328,7 @@ def home_view(st: Store, lib: Library, phone: Bool) -> View:
                                       dense=True, fit="N" if phone else "NCW", compact=phone).tag("models"), compact=phone))
     var body: List[View] = [header^, Divider().fill()]
     if st.max_missing:  # (goal 55: the app wraps MAX; without it nothing can be served, so say so first)
-        var say = String("MAX isn't installed, so models can't be served yet. Install Modular's MAX (docs.modular.com/max/packages), then open omxconsole again; if max isn't on your PATH, start it as MXC_MAX=/path/to/max.")
-        body.append(HStack(Note([Icon("triangle-alert", 16), Text(say).grow()]), spacing=0).fill().tag("max-banner").tooltip(say))  # (the Note keeps its own role)
+        body.append(install_banner(st, phone))
         body.append(Divider().fill())
     body += [filters^, Divider().fill(),
                             SplitView(groups_column(st, lib, phone), VStack(results^, spacing=0).align(START), compact=phone)]

@@ -2,12 +2,14 @@
 # does it (mxconsole/supervisor.py): the same flags, a free port on 127.0.0.1, the GPU with the most room, the log in
 # MXC_HOME/logs/<name>.log, ready when GET /health answers 200. Built on mojoui.process.
 
+from std.sys import CompilationTarget
 from std.os import getenv, makedirs
 from std.os.path import exists, isdir, join, getsize
 from std.os import listdir
 from mojoui.process import Process, healthy, file_tail, output
 from mojoui.clock import now_ns
 from mojoui.json import Json, json_string
+from mac import mac_memory
 from flare.tcp import TcpListener
 from flare.net import SocketAddr
 
@@ -114,7 +116,11 @@ def device_of(list: List[Gpu], index: Int) -> Int:
 
 
 def gpus() -> List[Gpu]:
-    """nvidia-smi's GPUs that CUDA_VISIBLE_DEVICES leaves visible (none when it isn't there, or none are visible)."""
+    """nvidia-smi's GPUs that CUDA_VISIBLE_DEVICES leaves visible (none when it isn't there, or none are visible); on a
+    Mac its own chip, whose memory is the computer's."""
+    var mac = mac_memory()
+    if mac[0] != "":
+        return [Gpu(0, mac[0], mac[2], mac[1], 0, "", 0, "")]
     var text = output(["nvidia-smi", "--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu,compute_cap", "--format=csv,noheader,nounits"], 3000)
     var cvd = getenv("CUDA_VISIBLE_DEVICES", UNSET)
     return visible_gpus(parse_smi(text), cvd, cvd != UNSET)
@@ -181,6 +187,27 @@ def memory_fraction(weights: Int, total_mb: Int) -> String:
         return String(DEFAULT_FRACTION)
     var r = Float64(Int(min(MAX_FRACTION, need) * 100 + 0.5)) / 100
     return String(r)
+
+
+def mac_fraction(weights: Int, free_mb: Int) -> String:
+    """A Mac's --device-memory-utilization. There MAX counts it from the memory free right now, not from the whole chip's,
+    and what it leaves after the weights is the conversations' (the KV cache). So: the weights, and half of the rest, up to
+    4 GB; the other half is what the work itself needs. A share of the whole, as on a graphics card, fails to start as soon
+    as other apps are open."""
+    var free = Float64(free_mb) * 1024 * 1024
+    if free <= 0:
+        return String(DEFAULT_FRACTION)
+    var cache = min(Float64(KV_HEADROOM), max(0.0, free - Float64(weights)) / 2)
+    return String(Float64(Int(min(MAX_FRACTION, (Float64(weights) + cache) / free) * 100 + 0.5)) / 100)
+
+
+def mac_too_full(weights: Int, free_mb: Int) -> String:
+    """Why a model can't start on this Mac now ("" when it can): it needs its weights and some 2 GB to work in."""
+    var need = Float64(weights) / (1024 * 1024) + 2048
+    if weights <= 0 or need <= Float64(free_mb):
+        return ""
+    return ("It needs about " + String(Float64(Int(need / 1024 * 10 + 0.5)) / 10) + " GB of this Mac's memory and " + String(Float64(Int(Float64(free_mb) / 1024 * 10 + 0.5)) / 10)
+            + " GB is free. Close some apps, or pick a smaller model.")
 
 
 def prefill_limits(config: String, weights: Int, fraction: Float64, total_mb: Int) -> Tuple[Int, Int]:
@@ -326,7 +353,7 @@ struct Supervisor(Movable):
                 best_free = free
         return best
 
-    def command(self, m: ModelRef, port: Int, device: Int, total_mb: Int) -> List[String]:
+    def command(self, m: ModelRef, port: Int, device: Int, total_mb: Int, free_mb: Int = 0, mac: Bool = CompilationTarget.is_macos()) -> List[String]:
         """The `max serve` argv; `device` is the GPU's number among the visible ones (device_of), -1 for none."""
         var cmd = List[String]()
         for part in self.max_cmd.split(" "):
@@ -341,9 +368,9 @@ struct Supervisor(Movable):
         var frac = getenv("MXC_GPU_MEMORY_FRACTION")
         var weights = weights_bytes(m.weights_path)
         if frac == "":
-            frac = memory_fraction(weights, total_mb)
+            frac = mac_fraction(weights, free_mb) if mac else memory_fraction(weights, total_mb)
         cmd += ["--device-memory-utilization", frac]
-        if device >= 0 and m.weights_path != "":
+        if device >= 0 and m.weights_path != "" and not mac:  # (measured on NVIDIA; a Mac's MAX has no such table)
             var limits = prefill_limits(_read(join(m.weights_path, "config.json")), weights, _fraction(frac), total_mb)
             if limits[0] > 0:
                 cmd += ["--max-batch-input-tokens", String(limits[0])]
@@ -388,15 +415,21 @@ struct Supervisor(Movable):
         var list = self.gpus()
         var gpu = self.pick_gpu(list)
         var total = 0
+        var free = 0
         for g in list:
             if g.index == gpu:
                 total = g.total_mb
+                free = g.total_mb - g.used_mb
+        if CompilationTarget.is_macos() and gpu >= 0:
+            var full = mac_too_full(weights_bytes(m.weights_path), free)
+            if full != "":
+                raise Error(m.name + " can't start. " + full)
         var device = device_of(list, gpu)  # (its number under CUDA_VISIBLE_DEVICES, which max serve inherits)
         var port = free_port()
         if self.last_error.startswith(m.name + " exited"):
             self.last_error = ""  # (an earlier crash of this model isn't the reason this start fails, if it does)
         var keep = self.idle_override if self.idle_override > 0 else m.keep_alive
-        var p = Process.start(self.command(m, port, device, total), self.log_path(m.name), self.child_env())
+        var p = Process.start(self.command(m, port, device, total, free), self.log_path(m.name), self.child_env())
         self.children.append(Child(m.name, p^, port, gpu, keep))
         self.gpu_at = 0  # (the next start reads nvidia-smi again: this model's memory isn't in the cached answer)
         return len(self.children) - 1

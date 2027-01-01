@@ -17,10 +17,10 @@ from data import Store, Model, row_of, hardware, strip_arch
 from msgs import PLACE, TAB, CMD_STOP, CMD_RESTART, CMD_COPY, CMD_REMOVE, CMD_START, COPY_CURL, REMOVE_LABEL, ADD_LABEL, KEYS, SPARK, FIT
 from mojoui.numformat import rounded, round1, en_number, duration_short
 
-comptime TAB_KEYS: List[String] = ["overview", "benchmark", "logs", "notebook"]
-comptime TAB_TITLES: List[String] = ["Overview", "Benchmark", "Logs", "Notebook"]
-comptime TAB_ICONS: List[String] = ["box", "gauge", "scroll-text", "book-open"]
-comptime TAB_HUES: List[Int] = [2, 5, 0, 2]  # model-page.js MODEL_TABS: --hue-network (data-2), --hue-bench (data-5), --hue-logs (ink-2), --hue-notebook (data-2)
+comptime TAB_KEYS: List[String] = ["overview", "chat", "benchmark", "logs", "notebook"]
+comptime TAB_TITLES: List[String] = ["Overview", "Chat", "Benchmark", "Logs", "Notebook"]
+comptime TAB_ICONS: List[String] = ["box", "comment", "gauge", "scroll-text", "book-open"]
+comptime TAB_HUES: List[Int] = [2, 1, 5, 0, 2]  # model-page.js MODEL_TABS: --hue-network (data-2), --hue-bench (data-5), --hue-logs (ink-2), --hue-notebook (data-2)
 
 
 def tab_index(tab: String) -> Int:

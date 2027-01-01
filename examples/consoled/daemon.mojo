@@ -19,7 +19,7 @@ from store import Store, LabelProblem
 from sysinfo import hostname
 from supervisor import Supervisor, ModelRef
 from views import models_json, model_sizes, info_json, gateway_json, network_json, system_json, metrics_json, series_json
-from views import requests_json, bench_json, bench_history_json, pulls_json, ports_json, window_of, num
+from views import find_max, requests_json, bench_json, bench_history_json, pulls_json, ports_json, window_of, num
 from search import search_json
 from learn import notebook_json, ensure_ipynb
 from jupyter import Jupyter
@@ -34,6 +34,8 @@ from bench import Bench, DEFAULT_RUNS, MAX_RUNS
 from mojoui.files import remove_tree
 from views import pull_json
 from meter import meter
+from mac import find_tools
+from maxinstall import MaxInstall, own_max
 
 
 comptime MAX_ADMIN_BODY = 4096  # (admin_port.py's cap: neither a port nor a porter setting is bigger than this)
@@ -72,10 +74,12 @@ struct Config(Copyable, Movable):
 
     @staticmethod
     def from_env() raises -> Config:
+        find_tools()
         var home = getenv("MXC_HOME", getenv("HOME") + "/.mxc")
         var port = atol(getenv("MXC_PORT", "11435"))
         var idle = atol(getenv("MXC_IDLE_SECONDS", "0"))
-        return Config(home, port, getenv("MXC_ADMIN_KEY", "1"), idle, getenv("MXC_MAX", "max"))
+        var own = own_max(home)  # (the one "Install MAX" put there, before any other)
+        return Config(home, port, getenv("MXC_ADMIN_KEY", "1"), idle, getenv("MXC_MAX", own if own != "" else String("max")))
 
 
 def error(status: Int, message: String, code: String, kind: String = "invalid_request_error") -> Reply:
@@ -113,6 +117,7 @@ def strings(body: String, field: String) -> Optional[List[String]]:
         return None
 
 
+comptime CHAT_MAX_TOKENS = 4096  # (a streamed one: the Chat tab, where a person can press Stop)
 comptime TRY_MAX_TOKENS = 1024  # (gateway.py: "Try it" is for a quick look, not for load)
 
 
@@ -195,6 +200,7 @@ struct Daemon(Service):
     var bench: Bench
     var bench_key: String  # the benchmark's own key (app "_bench", bench.py BENCH_APP): in memory only, never stored
     var jupyter: Jupyter
+    var installing: MaxInstall
     var notebook_key: String  # Jupyter kernels' key (app "_notebook"): in memory only, so it ends with the daemon
 
     def __init__(out self, var cfg: Config) raises:
@@ -211,6 +217,7 @@ struct Daemon(Service):
         self.bench = Bench()
         self.bench_key = new_secret()
         self.jupyter = Jupyter()
+        self.installing = MaxInstall(cfg.home)
         self.notebook_key = new_secret()
         _ = self.store.db.run("UPDATE bench_runs SET status = 'interrupted', finished_at = ? WHERE status = 'running'", [String(wall_seconds())])
         _ = self.store.db.run("UPDATE pulls SET status = 'failed', message = 'The daemon stopped during this pull; pull again to resume.', finished_at = ? WHERE status = 'running'", [String(wall_seconds())])
@@ -245,6 +252,10 @@ struct Daemon(Service):
         self.sup.sweep()
         self.answer_loads()
         self.jupyter.answer()
+        if self.installing.done():  # (MAX is there now: every model starts on it from here on)
+            self.cfg.max_cmd = own_max(self.cfg.home)
+            self.sup.max_cmd = self.cfg.max_cmd
+            ask_max(self.cfg.home, self.cfg.max_cmd, self.sup.child_env())
         self.ports.sweep()
         var was = len(self.pulls.running)
         self.pulls.refresh(self.store)
@@ -271,6 +282,7 @@ struct Daemon(Service):
         if len(self.loading) > 0:
             sleep(0.3)  # (their server workers send the 503 before the process exits)
         self.loading = List[Loading]()
+        self.installing.stop()
         self.ports.cancel_all()  # (a stopping daemon must not leave a porting agent running)
         try:
             _ = self.exposing.stop(self.cfg.home)
@@ -328,7 +340,12 @@ struct Daemon(Service):
 
     def admin(mut self, mut req: Req) raises -> Reply:
         if req.matches("GET", "/admin/info"):
-            return Reply.json(info_json(self.store, self.cfg.port, req.header("host"), self.uptime(), self.cfg.max_cmd, lan_endpoint(self.cfg.home)))
+            return Reply.json(info_json(self.store, self.cfg.port, req.header("host"), self.uptime(), self.cfg.max_cmd, lan_endpoint(self.cfg.home), self.installing.json()))
+        if req.matches("POST", "/admin/max/install"):
+            if find_max(self.cfg.max_cmd) != "":
+                return error(409, "MAX is already installed (" + find_max(self.cfg.max_cmd) + ").", "max_installed")
+            self.installing.start()
+            return Reply.json("{" + self.installing.json() + "}", 202)
         if req.matches("GET", "/admin/system"):
             return Reply.json(system_json(self.store, self.sup, self.cfg.home, self.cfg.port, self.uptime(), lan_endpoint(self.cfg.home)))
         if req.matches("GET", "/admin/models"):
@@ -602,8 +619,9 @@ struct Daemon(Service):
                 var mt = j.get(0, "max_tokens")
                 if j.kind(j.get(0, "model")) != J_STRING or j.kind(msgs) != J_ARRAY or j.size(msgs) == 0 or (mt >= 0 and (not j.is_whole(mt) or j.number(mt) <= 0)):
                     raise Error("shape")
-                var cap = min(j.number(mt) if mt >= 0 else TRY_MAX_TOKENS, TRY_MAX_TOKENS)
                 var stream = j.flag(j.get(0, "stream"))
+                var most = CHAT_MAX_TOKENS if stream else TRY_MAX_TOKENS
+                var cap = min(j.number(mt) if mt >= 0 else most, most)
                 var body = '{"model": ' + json_string(j.text(j.get(0, "model"))) + ', "messages": ' + messages_json(j, msgs) + ', "max_tokens": ' + String(cap) + ', "n": 1' + (', "stream": true' if stream else "") + "}"
                 return self.relay("console", "chat", "/v1/chat/completions", body, "application/json", wall_seconds())
             except:
