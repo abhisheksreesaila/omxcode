@@ -17,7 +17,10 @@ packs can later point `name` at a local folder instead.
 """
 
 import ctypes
+import sys
 import time
+
+sys.modules.setdefault("triton", None)  # (torch's GPU kernel compiler, unused here: its LLVM and MAX's libLLVMSupport.so met in this process and ended it, D-12636)
 
 import numpy as np
 import torch

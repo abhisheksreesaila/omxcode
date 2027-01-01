@@ -17,10 +17,13 @@ scikit-learn's, NumPy's or SciPy's; ONNX Runtime gets no custom-op libraries.
 import json
 import os
 import re
+import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
+
+sys.modules.setdefault("triton", None)  # (torch's GPU kernel compiler, unused here: its LLVM and MAX's libLLVMSupport.so met in this process and ended it, D-12636)
 
 FILE_FORMATS = ("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,ogg,flv,asf,mxf,mpeg,mpegts,mpegvideo,h264,hevc,mjpeg,gif,apng,png_pipe,jpeg_pipe,webp_pipe,webp_anim,"
                 "gif_pipe,bmp_pipe,tiff_pipe,jpegxl_pipe,jpegxl_anim,qoi_pipe")  # (mojoui.mediaspan's; tests/test_lerobot_hostile.py compares them)
