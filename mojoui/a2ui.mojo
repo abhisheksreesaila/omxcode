@@ -1359,8 +1359,8 @@ struct A2Surface(Copyable, Movable):
             var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
             var dated = j.flag(j.get(0, "enableDate")) or not j.flag(j.get(0, "enableTime"))
             if dated:
-                var day = head(now, 10) if now.byte_length() >= 10 else now
-                var rest = String(now[byte = day.byte_length() :])
+                var day = head(now, 10)
+                var rest = String(now[byte = 10 :]) if _is_day(now) else String("")  # (the time after a date; what isn't a date has none to keep)
                 var bind = self.input(Input(self.bound(j, vn, scope), IN_DATE, List[String](), List[String](), rest), json_string(day), view)
                 return '{"component":"DatePicker","label":' + json_string(label) + ',"bind":"' + bind + '"' + t
             var bind = self.input(Input(self.bound(j, vn, scope), IN_TEXT, List[String](), List[String](), ""), json_string(now), view)
@@ -1457,6 +1457,17 @@ struct A2Surface(Copyable, Movable):
             return self.first_text(j.text(j.get(0, "child")), a.scope, a.index)
         except:
             return ""
+
+
+def _is_day(text: String) -> Bool:
+    """text begins with a date as ISO 8601 writes it: 2026-12-31."""
+    if text.byte_length() < 10:
+        return False
+    var b = text.as_bytes()
+    for i in range(10):
+        if b[i] != 45 if i == 4 or i == 7 else not (48 <= Int(b[i]) <= 57):
+            return False
+    return True
 
 
 def _cut(s: String, most: Int) -> String:
