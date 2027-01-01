@@ -3,12 +3,14 @@ finds for each library beside the program, and a library nobody knows stops the 
     python3 tests/test_notices.py [FOLDER]     FOLDER: a Linux package whose lib/ must be named whole (dist/omxconsole-linux-x86_64)
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LINUX_ONLY = {"scripts/intel_run.py", "scripts/portable.py", "scripts/saas_keys.sh"}  # (package.sh's Linux part; the last is named in a README)
 bad = []
 
 
@@ -58,6 +60,21 @@ def main():
         (m / "@codemirror/view/LICENSE").unlink()
         code, said = run("scripts", m, d / "NOTICE.txt", d / "licenses")
         note(code != 0 and "@codemirror/view" in said, "one without its licence: " + said.strip())
+    with tempfile.TemporaryDirectory(prefix="notices-mac-") as d:  # a Mac app's own libraries, and the scripts a Mac needs to package it
+        d = Path(d)
+        built = set(re.findall(r"Contents/Frameworks/(lib\w+\.dylib)", (ROOT / "scripts/build.sh").read_text()))
+        (d / "lib").mkdir()
+        for n in built:
+            (d / "lib" / n).touch()
+        (d / "NOTICE.txt").write_text("It carries\n")
+        code, said = run("libraries", d / "lib", d / "NOTICE.txt", d / "licenses")
+        note("libomxmetal.dylib" in built and code == 0, f"what scripts/build.sh puts in a Mac app is known ({', '.join(sorted(built))}): " + said.strip())
+    code_of = "\n".join(line.split("#")[0] for line in (ROOT / "scripts/package.sh").read_text().splitlines())
+    needed = set(re.findall(r"scripts/\w+\.(?:py|sh)", code_of)) - LINUX_ONLY
+    for sender in ("scripts/mac-package", "scripts/mac-ci"):
+        sent = (ROOT / sender).read_text()
+        missing = sorted(s for s in needed if s not in sent)
+        note(not missing, f"{sender} sends what scripts/package.sh runs" + (", but not " + ", ".join(missing) if missing else ""))
     for folder in map(Path, sys.argv[1:]):
         text = (folder / "NOTICE.txt").read_text()
         missing = [f.name for f in (folder / "lib").iterdir() if f.name not in text]

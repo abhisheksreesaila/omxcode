@@ -26,6 +26,7 @@ KNOWN = [  # files, whose they are, the conda package their version is read from
     (r"libsnappy\..*", "snappy", "snappy", "BSD 3-Clause", ["SNAPPY-COPYING.txt"]),
     (r"libflare_\w+\.so", "Flare's native parts, built from its source", "", "MIT", ["FLARE-LICENSE.txt"]),
     (r"libomxswift\.dylib", "this app's own bridge to Swift", "", "MIT, as the app", []),
+    (r"libomxmetal\.dylib", "omxcore's compiler for a Mac's GPU, built from its source", "", "MIT, as the app", []),
 ]
 
 

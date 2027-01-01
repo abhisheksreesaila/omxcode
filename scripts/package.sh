@@ -19,7 +19,7 @@ case "$EX" in
   omxplorer) META="Tables, charts and 100 million rows, written once in Mojo|Office;Spreadsheet;|text/csv;x-scheme-handler/omxplorer;|./$EX            (or ./$EX path/to/file.csv)
 A robot dataset on Hugging Face, without downloading it:   ./$EX hf://lerobot/droid_1.0.1
 (or paste its link on the Start screen; a LeRobot folder or ROS 2 bags on this machine: ./$EX /path/to/folder)
-Queries use an NVIDIA GPU (a T4, an RTX 20 or newer) when its driver is there, the CPU otherwise." ;;
+@GPU@" ;;
   sketch) META="Pressure ink with pan and zoom, written once in Mojo|Graphics;||./$EX" ;;
   jot) META="Notes in a SQLite file, searched as you type, written once in Mojo|Office;Utility;||./$EX
 Notes are kept in ~/.config/jot/jot.db." ;;
@@ -44,7 +44,7 @@ Your notes are in ~/.local/share/pnote/notes.db (on a Mac: ~/Library/Application
   *) META="Written once in Mojo|Utility;||./$EX" ;;
 esac
 # programs of the system an app starts, and what for (the installer names the ones that aren't there)
-case "$EX" in omxplorer) TOOLS="curl ffmpeg"; USES="curl (7.75 or newer: datasets from Hugging Face) and ffmpeg (with ffprobe: videos)" ;; *) TOOLS=""; USES="" ;; esac
+case "$EX" in omxplorer) TOOLS="curl ffmpeg"; USES="curl (7.75 or newer: datasets from Hugging Face), ffmpeg (with ffprobe: videos) and Python 3 with pymupdf (PDFs)" ;; *) TOOLS=""; USES="" ;; esac
 # where an app keeps what a person makes, under HOME, besides ~/.local/share/<app> and ~/.config/<app> (the installer keeps off all of them)
 case "$EX" in omxconsole) DATA=".mxc" ;; saas) DATA=".local/share/saas-data .config/omxcode" ;; omxplorer) DATA="Documents/omxplorer" ;; *) DATA="" ;; esac
 notice() {  # notice <template> <app bundle's name on a Mac>: this app's own: its name, and only the libraries it carries
@@ -52,6 +52,13 @@ notice() {  # notice <template> <app bundle's name on a Mac>: this app's own: it
 }
 IFS='|' read -r COMMENT CATS MIME RUN <<< "$(head -1 <<< "$META")"
 NOTE="$(tail -n +2 <<< "$META")"
+case "$WHAT" in  # (omxplorer's questions in SQL: what the card is for; D-12641)
+  mac) gpu="Queries over tables of a million rows and more can use the Mac's GPU; smaller and edited tables use the CPU. A query's line says where it ran." ;;
+  *) gpu="Queries over tables of a million rows and more can use an NVIDIA GPU (a T4, an RTX 20 or newer) when its driver is there;
+smaller and edited tables use the CPU. A query's line says where it ran." ;;
+esac
+NOTE="${NOTE/@GPU@/$gpu}"
+case "$EX" in omxplorer|omxconsole) TRIED="run on Ubuntu 24.04; Fedora 40 should do, not yet tried" ;; *) TRIED="Ubuntu 24.04 or Fedora 40 should do; not yet tried on either" ;; esac
 
 icon_png() {  # icon_png <size> <out.png>
   rsvg-convert -w "$1" -h "$1" "$ICON_SVG" -o "$2"
@@ -98,10 +105,10 @@ beside() {  # beside <libraries' folder> <notice> <licences folder> <folder with
   fi
 }
 if [[ "$WHAT" == "linux" ]]; then
+  out="dist/$EX-linux-x86_64"; rm -f "$out.tar.gz" "$out-NOT-FOR-RELEASE.tar.gz"  # (the one before goes first, whatever stops this script: a package that wasn't made leaves none that looks like its own)
   bin="build/$APP/linux/$APP"; [[ -x "$bin" ]] || { echo "build it first: scripts/build.sh $APP linux"; exit 1; }
   [[ -x "$bin.bin" ]] && bin="$bin.bin"  # (widgets: $EX is the launcher script, $EX.bin the app)
-  out="dist/$EX-linux-x86_64"; rm -rf "$out"; mkdir -p "$out/lib"  # (made by this script, nobody runs the app there)
-  rm -f "$out.tar.gz" "$out-NOT-FOR-RELEASE.tar.gz"  # (the one before goes first: a refused package leaves none that looks like its own)
+  rm -rf "$out"; mkdir -p "$out/lib"  # (made by this script, nobody runs the app there)
   # the build folder as it runs (binary, fonts, a web view's assets), less the build's own notes; widgets.webkitgtk names
   # a folder on this machine only
   # (by name: what else lies in a build folder, an older build kept to compare, isn't the app's)
@@ -190,7 +197,7 @@ ${NOTE:+$NOTE
 ${links}Update it:     the newer package's ./install.sh
 Remove it:     $EX-uninstall    (the program only: what you made with it stays where it is)
 Processor:     any x86-64 one with AVX2 (Intel's since about 2013, AMD's since about 2015); it does not run on an older one.
-Built for a recent Linux with GTK 4 and libadwaita$(readelf -d "$bin" 2>/dev/null | grep -q webkit || [[ "$EX" == widgets ]] && echo ", plus WebKitGTK 6.0") (Ubuntu 24.04 or Fedora 40 should do; not yet tried on either).
+Built for a recent Linux with GTK 4 and libadwaita$(readelf -d "$bin" 2>/dev/null | grep -q webkit || [[ "$EX" == widgets ]] && echo ", plus WebKitGTK 6.0") ($TRIED).
 Licences: LICENSE.txt (MIT, $EX's own code); NOTICE.txt (what others made: libraries, icons, code) with its texts in licenses/.
 EOF
   work_list="$(mktemp)"
@@ -208,10 +215,11 @@ EOF
   tar --owner=0 --group=0 --numeric-owner -C dist -czf "$tar" "$(basename "$out")"
   echo "$tar ($(du -h "$tar" | cut -f1))"
 elif [[ "$WHAT" == "mac" ]]; then
+  zip_out="dist/$EX-mac-arm64.zip"; rm -f "$zip_out"  # (the old zip first, as above)
   app="build/$APP/mac/$NAME.app"; [[ -d "$app" ]] || { echo "build it first: scripts/build.sh $APP mac"; exit 1; }
   if [[ -f "examples/$APP/companions" ]]; then while read -r c _; do  # (a Mac app cross-built on Linux has none of them: it opens and nothing answers)
     [[ -z "$c" || -x "$app/Contents/MacOS/$c" ]] || { echo "$app has no $c: build it on a Mac (scripts/mac-package $EX)"; exit 1; }; done < <(grep -v '^#' "examples/$APP/companions"); fi
-  stage="dist/mac-$EX"; zip_out="dist/$EX-mac-arm64.zip"; rm -rf "$stage"; rm -f "$zip_out"; mkdir -p "$stage"  # (the old zip first, as above)
+  stage="dist/mac-$EX"; rm -rf "$stage"; mkdir -p "$stage"
   cp -R "$app" "$stage/$EX.app"
   res="$stage/$EX.app/Contents/Resources"; mkdir -p "$res"
   if command -v rsvg-convert >/dev/null; then

@@ -39,6 +39,11 @@ def main():
         code, said = package(SSE4A)
         if code == 0 or "only AMD's" not in said or TAR.exists() or UNRUN.exists():
             return f"package left: WRONG a refused package leaves {[p.name for p in (TAR, UNRUN) if p.exists()]} (exit {code})\n{said[-800:]}"
+        (BUILD / "linux" / APP).unlink()  # (a build that failed leaves no program)
+        TAR.write_text("the one before")
+        r = subprocess.run(["scripts/package.sh", APP, "linux"], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode == 0 or "build it first" not in r.stdout or TAR.exists():
+            return f"package left: WRONG without a program the package before is still there (exit {r.returncode})\n{r.stdout[-400:]}"
         code, said = package("")
         if code != 0 or TAR.exists() or not UNRUN.exists():
             return f"package left: WRONG a package nobody ran is called {[p.name for p in (TAR, UNRUN) if p.exists()]} (exit {code})\n{said[-800:]}"
