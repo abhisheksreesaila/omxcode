@@ -695,7 +695,10 @@ def import_vault(mut db: Database, media_dir: String, files: FileSet) raises -> 
         notes_json += ("," if notes_json != "" else "") + '{"notebookResourceId":' + json_string(key) + ',"noteType":"canvas","title":' + json_string(title) + ',"content":' + canvas + ',"pageState":{"columns":1,"rows":1}}'
         count += 1
     if count == 0:
-        raise Error("No .canvas or .md files found")
+        var why = String("")
+        if len(files.skipped) > 0:
+            why = "; " + String(len(files.skipped)) + " skipped, the first: " + files.skipped[0]
+        raise Error("No .canvas or .md files found" + why)
     var j = Json.parse('{"notebooks":[' + nb_json + '],"notes":[' + notes_json + "]}")
     var res = import_snapshot(db, media_dir, j, j.get(0, "notebooks"), j.get(0, "notes"))
     res.skipped = skipped^

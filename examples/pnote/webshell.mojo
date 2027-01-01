@@ -3188,7 +3188,7 @@ struct WebShell(Movable):
                 return False
             self.load()
             self.panel_counts()
-            self.say("Imported " + String(r.notes) + (" note" if r.notes == 1 else " notes") + " into " + String(r.notebooks) + (" notebook" if r.notebooks == 1 else " notebooks") + ("" if len(r.skipped) == 0 else " (" + String(len(r.skipped)) + " files skipped)"))
+            self.say("Imported " + String(r.notes) + (" note" if r.notes == 1 else " notes") + " into " + String(r.notebooks) + (" notebook" if r.notebooks == 1 else " notebooks") + ("" if len(r.skipped) == 0 else " (" + String(len(r.skipped)) + " skipped, the first: " + r.skipped[0] + ")"))
             print("PNOTE IMPORT: " + path + " " + String(r.notes) + " notes " + String(r.notebooks) + " notebooks " + String(len(r.skipped)) + " skipped", flush=True)
             return r.notes > 0
         except e:

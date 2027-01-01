@@ -295,7 +295,7 @@ def zip_bytes(files: FileSet) raises -> List[UInt8]:
 
 def read_folder(root: String, limits: Limits = Limits()) raises -> FileSet:
     """Every file under `root` by its path relative to it, sorted; dot files and folders and symlinks left out, files over
-    the size limit too (said in skipped); more files or bytes than the limits raise."""
+    the size limit and folders that can't be opened too (said in skipped); more files or bytes than the limits raise."""
     var top = String(root.rstrip("/")) if root != "/" else root
     if not isdir(top):
         raise Error(root + " is not a folder")
@@ -307,7 +307,13 @@ def read_folder(root: String, limits: Limits = Limits()) raises -> FileSet:
     while len(todo) > 0:
         var rel = todo.pop()
         var dir = top + ("/" + rel if rel != "" else String(""))
-        for entry in list_dir(dir):
+        var opened = False
+        var here = list_dir(dir, opened)
+        if not opened and rel == "":
+            raise Error(root + " couldn't be opened")
+        if not opened:
+            out.skipped.append(whole_text(rel.as_bytes()) + "/: couldn't be opened")
+        for entry in here:
             if entry[0].startswith("."):
                 continue
             var path = (rel + "/" if rel != "" else String("")) + entry[0]

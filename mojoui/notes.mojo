@@ -165,7 +165,7 @@ struct NotesIndex(Movable):
 
     def listing(mut self) -> List[String]:
         """The notes the folder holds now: relative paths of the readable types under the size limit, sorted (so two scans, and
-        two machines, agree). Those whose names aren't text are counted (`left_out`)."""
+        two machines, agree). Those whose names aren't text, hidden ones aside, are counted (`left_out`)."""
         var odd = List[String]()
         var found = List[String]()
         var suffixes = List[String]()
@@ -180,7 +180,10 @@ struct NotesIndex(Movable):
                 continue
             found.append(rel)
         sort(found)
-        self.left_out = len(odd)
+        self.left_out = 0
+        for path in odd:
+            if not _hidden(String(path.removeprefix(self.root + "/"))):  # (a hidden one is never read, whatever its name)
+                self.left_out += 1
         return found^
 
     def stamp_of(self, rel: String) -> String:

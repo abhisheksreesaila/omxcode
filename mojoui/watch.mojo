@@ -196,10 +196,17 @@ def list_dir(path: String) -> List[Tuple[String, Bool]]:
     """A folder's entries (name, is_dir), without . and ..; symlinks and other kinds left out. Empty if unreadable. A name is
     its own bytes, so what is under it can be listed and watched; whoever shows, cuts or keeps one asks mojoui.utf8.is_text
     first (walk_files has)."""
+    var opened = False
+    return list_dir(path, opened)
+
+
+def list_dir(path: String, mut opened: Bool) -> List[Tuple[String, Bool]]:
+    """The same; opened: False when the folder couldn't be (not ours to read, or gone), which an empty list doesn't tell."""
     var out = List[Tuple[String, Bool]]()
     var p = path
     var d = _c[Int]("opendir", Int(p.as_c_string_span().ptr()))
     _ = p.byte_length()  # (the path lives until C is done with it: lessons, D-1705)
+    opened = d != 0
     if d == 0:
         return out^
     comptime name_at = 21 if CompilationTarget.is_macos() else 19
