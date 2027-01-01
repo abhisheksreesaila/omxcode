@@ -476,19 +476,43 @@ def _self_dir() -> String:
 
 # ---- running a command ------------------------------------------------------------------------------------------
 
-def read_from(path: String, offset: Int) -> String:
-    """What was appended to `path` after `offset` bytes ("" when there is nothing new)."""
-    try:
-        if not exists(path):
-            return ""
-        var size = getsize(path)
-        if size <= offset:
-            return ""
-        with open(path, "r") as f:
-            _ = f.seek(offset)
-            return f.read()
-    except:
-        return ""
+struct LogLines(Movable):
+    """The whole lines a command adds to its log, as they come. Its bytes are counted as they are in the file: a command may write
+    any (one line that isn't UTF-8 used to be read again for ever, and nothing after it was shown)."""
+    var path: String
+    var offset: Int  # bytes read
+    var held: List[UInt8]  # of those, what follows the last line's end
+
+    def __init__(out self, path: String):
+        self.path = path
+        self.offset = 0
+        self.held = List[UInt8]()
+
+    def take(mut self, mut lines: List[String]) -> Bool:
+        """The lines that are new; False when nothing was written since."""
+        var fresh: List[UInt8]
+        try:
+            if not exists(self.path) or getsize(self.path) <= self.offset:
+                return False
+            with open(self.path, "r") as f:
+                _ = f.seek(self.offset)
+                fresh = f.read_bytes()
+        except:
+            return False
+        if len(fresh) == 0:
+            return False
+        self.offset += len(fresh)
+        for b in fresh:
+            if b == 10:
+                lines.append(whole_text(self.held))
+                self.held.clear()
+            else:
+                self.held.append(b)
+        return True
+
+    def rest(self) -> String:
+        """The last line, when the command ended without ending it."""
+        return whole_text(self.held)
 
 
 def render_event(line: String) -> List[String]:
@@ -570,29 +594,22 @@ def exec_cmd(mut w: W, mut store: Store, job: PortJob, argv: List[String], cwd: 
     w.pids.append(p.pid)
     w.note_pids(store)
     var until = now_ns() + timeout_ms * 1_000_000
-    var offset = 0
+    var log = LogLines(raw_path)
     var kept = List[String]()
     var timed_out = False
-    var pending = String("")
     while True:
-        var fresh = read_from(raw_path, offset)
-        if fresh != "":
-            offset += fresh.byte_length()
-            pending += fresh
-            var at = pending.rfind("\n").or_else(-1)
-            if at >= 0:
-                var whole = String(pending[byte = : at])
-                var rest = String(pending[byte = at + 1 :])
-                pending = rest
-                for line in whole.split("\n"):
-                    kept.append(String(line))
-                    while len(kept) > KEEP_LINES:
-                        _ = kept.pop(0)
-                    if render:
-                        for out_line in render_event(String(line)):
-                            w.say(out_line)
-                    else:
-                        w.say(String(line))
+        var lines = List[String]()
+        var fresh = log.take(lines)
+        if fresh:
+            for line in lines:
+                kept.append(line)
+                while len(kept) > KEEP_LINES:
+                    _ = kept.pop(0)
+                if render:
+                    for out_line in render_event(line):
+                        w.say(out_line)
+                else:
+                    w.say(line)
         elif not p.running():
             break
         if w.cancelled():
@@ -604,8 +621,9 @@ def exec_cmd(mut w: W, mut store: Store, job: PortJob, argv: List[String], cwd: 
             timed_out = True
             _ = p.stop(2000)
             break
-        if fresh == "":
+        if not fresh:
             _ = libc.poll(0, 0, POLL_MS)
+    var pending = log.rest()
     if String(pending.strip()) != "":
         kept.append(pending)
         if render:

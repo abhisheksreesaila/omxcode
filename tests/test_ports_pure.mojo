@@ -2,7 +2,10 @@
 # prompt that carries the error back, the stage rows, and try-N.json's shape. Offline, nothing is started.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_ports_pure.mojo -o build/test_ports_pure
 from ports import (allowed_tools, claude_argv, build_prompt, stages_json, Stage, Ctx, try_config_json,
-                   skill_script_command, render_event, SMOKE_PROMPT)
+                   skill_script_command, render_event, LogLines, SMOKE_PROMPT)
+from std.os import getenv, remove
+from mojoui import libc
+from mojoui.process import output
 
 
 def check(ok: Bool, what: String) raises:
@@ -17,7 +20,26 @@ def joined(argv: List[String]) -> String:
     return out^
 
 
+def log_lines() raises:
+    """A step's log with a byte that isn't UTF-8 in it, and a line that comes in two writes, the second in the middle of an é:
+    every line after them is there."""
+    var path = getenv("TMPDIR", "/tmp") + "/ports-log-" + String(libc.getpid()) + ".log"
+    var log = LogLines(path)
+    var lines = List[String]()
+    check(not log.take(lines), "no file yet: nothing new")
+    for part in ["first\\ncaf\\351 latin\\nafter\\nhal", "f caf\\303", "\\251\\n\\nlast"]:
+        _ = output(["sh", "-c", 'printf -- "$1" >> "$2"', "log", String(part), path])
+        check(log.take(lines), "what was written is read")
+        check(not log.take(lines), "… once")
+    remove(path)
+    var got = String("")
+    for line in lines:
+        got += line + "|"
+    check(got == "first|caf\uFFFD latin|after|half café||" and log.rest() == "last", "the log's lines: " + got + log.rest())
+
+
 def main() raises:
+    log_lines()
     var tools = joined(allowed_tools(["Bash(cp -r /donor/:*)"]))
     for want in ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch(domain:huggingface.co)", "Bash(cd:*)",
                  "Bash(pixi install)", "Bash(pixi run python scripts/check_port.py:*)",

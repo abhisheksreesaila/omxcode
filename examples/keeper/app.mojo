@@ -49,6 +49,7 @@ comptime ALERT_QUIET_NS = 500_000_000  # a burst of alerts ends when none came f
 comptime ALERT_MAX_NS = 2_000_000_000  # …or this long after its first: then one notification for all of it
 comptime ALERT_NAMES = 50  # a notification names this many files, then "and N more"
 comptime RETRY_NS = 1_000_000_000  # a failed reindex tries again after this
+comptime RESCAN_NS = 5_000_000_000  # … and a failed scan, which reads the whole folder
 
 
 def kept(name: String) -> Bool:
@@ -246,6 +247,7 @@ struct Main(App):
     var waiting: List[Change]  # what the watcher saw, not yet indexed
     var reindex: Optional[Job[String]]
     var in_flight: List[Change]  # what the running reindex has (back to waiting if it fails)
+    var scan_at: Int  # a failed scan: the next one waits until then (0: none failed)
     var retry_at: Int  # a failed reindex: the next one waits until then
     var alert_wait: List[String]  # files to name in the next notification (a burst)
     var alert_first: Int
@@ -281,6 +283,7 @@ struct Main(App):
         self.waiting = List[Change]()
         self.reindex = None
         self.in_flight = List[Change]()
+        self.scan_at = 0
         self.retry_at = 0
         self.alert_wait = List[String]()
         self.alert_first = 0
@@ -364,7 +367,9 @@ struct Main(App):
             self.rescan = False
             self.scanned = False
             self.scan_t0 = 0
-        if not self.scan and not self.scanned and self.scan_t0 == 0 and now_ns() - self.made_at >= SCAN_DELAY_MS * 1_000_000:
+        # (never beside a reindex: each waits for the other's write lock, and gives up after some seconds)
+        if (not self.scan and not self.reindex and not self.scanned and self.scan_t0 == 0 and now_ns() >= self.scan_at
+                and now_ns() - self.made_at >= SCAN_DELAY_MS * 1_000_000):
             self.scan_t0 = now_ns()
             self.scan = start_ui_job(Scan(self.dir, self.path))
             print("KEEPER SCAN: start " + self.dir, flush=True)
@@ -374,11 +379,20 @@ struct Main(App):
             self.scan_total = p.total
             if self.scan.value().poll() != JOB_RUNNING:
                 var job = self.scan.take()
-                var n = job.result()
-                self.scanned = not self.rescan  # (something it can't have seen: once more, at the next tick)
-                self.odd = n[1]
-                self.files = self.db.value().count("SELECT count(*) FROM files")
-                print("KEEPER SCAN: done " + String(n[0]) + " files in " + String(Int(Float64(now_ns() - self.scan_t0) / 1e6)) + " ms", flush=True)
+                try:
+                    var n = job.result()
+                    self.scanned = not self.rescan  # (something it can't have seen: once more, at the next tick)
+                    self.odd = n[1]
+                    self.files = self.db.value().count("SELECT count(*) FROM files")
+                    if self.scan_at != 0:
+                        self.scan_at = 0
+                        self.problem = ""
+                    print("KEEPER SCAN: done " + String(n[0]) + " files in " + String(Int(Float64(now_ns() - self.scan_t0) / 1e6)) + " ms", flush=True)
+                except e:  # (another program holds the index, say: what this scan got done stays, and the next one does the rest)
+                    self.rescan = True
+                    self.scan_at = now_ns() + RESCAN_NS
+                    self.problem = "Couldn't look through the folder (" + String(e) + "): trying again"
+                    print("KEEPER SCAN: again after: " + String(e), flush=True)
                 self.search()
         if self.reindex and self.reindex.value().poll() != JOB_RUNNING:
             var job = self.reindex.take()

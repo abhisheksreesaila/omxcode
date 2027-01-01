@@ -176,6 +176,11 @@ def pipelined(port: Int, text: String) raises -> String:
 
 
 def main() raises:
+    var cut = Pipe(keep_bytes=2)  # (what is kept ends inside the é: still text)
+    cut.write("aé")
+    cut.close()
+    check(cut.kept() == "a\uFFFD", "kept: " + cut.kept())
+    cut.release()
     var server = Server.start(Api(), workers=4)
     var port = server.port
     var base = "http://127.0.0.1:" + String(port)
