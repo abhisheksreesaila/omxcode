@@ -46,6 +46,7 @@ from mojoui.clock import now_ns
 from mojoui.log import Log, Fields
 from mojoui.crypto import random_bytes
 from mojoui.hash import hex
+from mojoui.utf8 import whole_text
 from mojoui.clientip import TrustedProxies, client_ip, rate_key
 from flare.http import HttpServer, HeaderMap, Cancel, ChunkSource, stream_response, HttpClient
 from flare.http import Request as FlareRequest
@@ -344,7 +345,7 @@ struct Pipe(ImplicitlyCopyable, Movable):
         self._lock()
         var k = Pointer[List[UInt8], MutUntrackedOrigin](unsafe_from_address=Int(self._w(P_KEEP)[]))[].copy()
         self._unlock()
-        return String(unsafe_from_utf8=k)
+        return whole_text(k)  # (its end is a number of bytes)
 
     def millis(self) -> Int:
         """From making it to closing it (or to now, while open)."""

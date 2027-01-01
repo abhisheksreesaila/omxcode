@@ -439,7 +439,10 @@ struct _Wire(Movable):
             if l.byte_length() == 3 or l.as_bytes()[3] != 45:  # (not "250-…")
                 var code = 0
                 try:
-                    code = atol(head(l, 3))
+                    var digits = head(l, 3)
+                    if digits.byte_length() != 3:  # ("25é": a letter stands in the code)
+                        raise Error("no code")
+                    code = atol(digits)
                 except:
                     raise Error("a malformed SMTP reply: " + header_value(l))
                 return (code, all)

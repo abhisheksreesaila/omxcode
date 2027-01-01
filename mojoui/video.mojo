@@ -21,6 +21,7 @@ from std.memory import Pointer
 from mojoui.avmedia import AvReader, AvInfo, av_probe, av_picture, is_still
 from mojoui.mediaspan import MediaSpan, media_span, reads_as
 from mojoui.pixelcap import check_pixels
+from mojoui.utf8 import whole_text
 
 
 comptime _CHUNK = 4096
@@ -61,7 +62,7 @@ def _read_all(fp: Int) -> String:
             break
         for i in range(n):
             out.append(buf[i])
-    return String(unsafe_from_utf8=out)
+    return whole_text(out)  # (ffprobe passes a file's own tags on)
 
 
 def _run_text(cmd: String) -> String:
