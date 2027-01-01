@@ -2,7 +2,6 @@
 #   scripts/mxbuild.sh tests/test_gtkcss.mojo -o build/test_gtkcss && build/test_gtkcss
 from std.testing import assert_equal, assert_true
 from mojoui.gtkcss import for_this_gtk
-from mojoui.palette import Palette
 from themes.liquid import liquid
 from themes.omxqua import omxqua
 from themes.skins import skin
