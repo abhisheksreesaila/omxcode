@@ -16,6 +16,7 @@ from mojoui.swiftbridge import swift_why, swift_call, swift_has, SwiftStream
 from mojoui.json import Json, J_OBJECT
 from mojoui import libc
 from mojoui.actions import Actions, Action, P_STRING, P_INTEGER, P_NUMBER, P_BOOLEAN
+from mojoui.utf8 import capital
 
 
 @fieldwise_init
@@ -139,7 +140,7 @@ def intent_type(name: String) -> String:
     for part in name.split("_"):
         var p = String(part)
         if p != "":
-            out += p[byte=0:1].upper() + String(p[byte=1:])
+            out += capital(p)
     return out + "Intent"
 
 

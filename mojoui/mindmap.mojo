@@ -39,6 +39,7 @@ from mojoui.canvas import rgba
 from mojoui.spring import Spring
 from mojoui.app import Event
 from mojoui.view import PAN, ZOOM, WHEEL
+from mojoui.utf8 import head
 
 comptime RIGHT_SIDE = 1
 comptime LEFT_SIDE = -1
@@ -1647,7 +1648,7 @@ struct MindMap(Movable):
                 elif c == 76:  # L
                     m.nodes[id].side = LEFT_SIDE
                 elif c == 35 and k + 8 < len(fb):  # #aabbggrr
-                    m.nodes[id].color = _parse_hex(String(flags[byte = k + 1 : k + 9]))
+                    m.nodes[id].color = _parse_hex(head(String(flags[byte = k + 1 :]), 8))
                     k += 8
                 k += 1
         self.model = m^

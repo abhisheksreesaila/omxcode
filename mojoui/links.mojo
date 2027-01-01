@@ -20,6 +20,7 @@ from std.collections import Dict
 from mojoui.app import Event
 from mojoui.sqlname import sql_name, quote_ident, column_ref
 from mojoui.view import View, Text, Button, PLAIN, TextField, Dropdown, VStack, HStack, Spacer, CAPTION, SUBTLE, ICON_ONLY, CENTER, START, TONE_STRONG
+from mojoui.utf8 import head
 
 comptime LINK_KEY = 1  # a.col = b.col (rows with the same value)
 comptime LINK_TIME = 2  # a.t ↔ b.t: b = a · scale + offset (seconds)
@@ -535,7 +536,7 @@ struct Links(Movable, Sized):
         var low = text.lower()
         for card in self.cards:
             if low.startswith(card.lower() + "."):
-                var part = String(low[byte = card.byte_length() + 1 :])
+                var part = String(low[byte = card.lower().byte_length() + 1 :])  # (small letters may be longer: İ)
                 var got = self.card_columns.get(card)
                 if got:
                     for col in got.value():
@@ -553,7 +554,7 @@ struct Links(Movable, Sized):
                 best = i
         if best >= 0:
             var card = self.cards[best]
-            var part = String(low[byte = card.byte_length() + 1 :])
+            var part = String(low[byte = card.lower().byte_length() + 1 :])  # (small letters may be longer: İ)
             var got = self.card_columns.get(card)
             if got:
                 for col in got.value():
@@ -604,7 +605,7 @@ struct Links(Movable, Sized):
             var w = chip_width(label)
             if w > self.chip_room:  # (one name longer than the panel: shortened, the tooltip and the draft keep it whole)
                 var keep = max(1, (self.chip_room - CHIP_PAD) // CHIP_CHAR - 1)
-                label = String(label[byte=0:keep]) + "…"
+                label = head(label, keep) + "…"
                 w = self.chip_room
             if len(row) > 0 and used + CHIP_GAP + w > self.chip_room:  # (rows packed by width: never wider than the panel)
                 rows.append(HStack(row, spacing=CHIP_GAP).fill().align(CENTER))

@@ -17,6 +17,7 @@ from mojoui.json import Json, json_string
 from mojoui.files import remove_tree
 from mojoui.process import output
 from mojoui.clock import wall_seconds, now_ns
+from mojoui.utf8 import head
 from store import Store
 from search import CURATED, CURATED_REPOS, memory
 from compat import judge_files, encoding_of, FORMAT, ADD_ON
@@ -403,7 +404,7 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
     var repo = hub_repo(repo_id)
     _ = store.db.run("UPDATE pulls SET repo_id = ? WHERE id = ?", [repo.id, String(job.id)])
     var alias = (job.asked + " → " + repo.id) if job.asked.lower() != repo.id.lower() else repo.id
-    _set(store, job.id, "architecture", "checking MAX runs it…", "resolve", alias + " @ " + String(repo.sha[byte=:8]))
+    _set(store, job.id, "architecture", "checking MAX runs it…", "resolve", alias + " @ " + head(repo.sha, 8))
     if job.t.cancelled():
         raise Error("cancelled")
     var folder = folder_of(job.home, repo.id)
@@ -515,5 +516,5 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
         ON CONFLICT(name) DO UPDATE SET revision = excluded.revision, weights_path = excluded.weights_path, architecture = excluded.architecture""",
                      [name, repo.id, repo.sha, source, arch, folder, kind_of(arch), String(wall_seconds())])
     _ = store.db.run("UPDATE pulls SET model = ?, details = json_set(details, '$.register', ?) WHERE id = ?", [name, "served as " + name + " · keep-alive 5 min", String(job.id)])
-    _finish(store, job.id, "done", "Pulled " + name + " (" + repo.id + "@" + String(repo.sha[byte=:8]) + ", " + source + ").")
+    _finish(store, job.id, "done", "Pulled " + name + " (" + repo.id + "@" + head(repo.sha, 8) + ", " + source + ").")
     return folder

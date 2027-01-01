@@ -3,6 +3,7 @@
 
 from mojoui.sqlite import Database
 from mojoui.json import json_string
+from mojoui.utf8 import head
 
 
 # The Python daemon's schema (mxconsole store.py, pulls.py, bench.py, port_auto.py), created when missing: a first run
@@ -199,7 +200,7 @@ struct Store(Movable):
         """Create or replace the app's key (rotate brings a revoked app back): keys.py create_key's upsert."""
         _ = self.db.run("""INSERT INTO keys (app, prefix, key_hash, created_at) VALUES (?, ?, ?, ?)
             ON CONFLICT(app) DO UPDATE SET prefix=excluded.prefix, key_hash=excluded.key_hash,
-            created_at=excluded.created_at, last_used_at=NULL, revoked_at=NULL""", [app, String(secret[byte = : 12]), key_hash, String(now)])
+            created_at=excluded.created_at, last_used_at=NULL, revoked_at=NULL""", [app, head(secret, 12), key_hash, String(now)])
 
     def revoke_key(self, app: String, now: Float64) raises -> Bool:
         return self.db.run("UPDATE keys SET revoked_at = ? WHERE app = ? AND revoked_at IS NULL", [String(now), app]) > 0

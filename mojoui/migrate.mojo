@@ -18,6 +18,7 @@ from std.os.path import exists
 from mojoui.sqlite import Database
 from mojoui.hash import sha256_hex
 from mojoui.clock import wall_seconds
+from mojoui.utf8 import head, same_at
 
 def _table_sql(table: String) -> String:
     return "CREATE TABLE IF NOT EXISTS " + table + "(version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied INTEGER NOT NULL)"
@@ -79,9 +80,9 @@ struct Migrations(Copyable, Movable):
             raise Error("migrate: no folder " + dir)
         for entry in listdir(dir):
             var f = String(entry)
-            if not f.endswith(".sql") or f.byte_length() < 8 or String(f[byte = 3 : 4]) != "_":
+            if not f.endswith(".sql") or f.byte_length() < 8 or not same_at(f, 3, "_"):
                 continue
-            var digits = String(f[byte = : 3])
+            var digits = head(f, 3)
             var v: Int
             try:
                 v = atol(digits)

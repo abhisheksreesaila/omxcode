@@ -25,6 +25,7 @@ from mojoui.process import Process, file_tail
 from mojoui.clock import now_ns
 from mojoui import libc
 from mojoui.applellm import AppleLlmCall, APPLE_PROVIDER, APPLE_LABEL
+from mojoui.utf8 import head
 
 comptime SETTINGS_FILE = "ai-settings.json"
 comptime KEYCHAIN_SERVICE = "Personal Note AI"
@@ -433,7 +434,7 @@ struct BrainCall(Movable):
                     return self.state
                 self.error = "Claude Code did not answer: " + (j.text(res) if res >= 0 else String("exit code ") + String(code))
             except:
-                self.error = "Claude Code did not answer: " + (String(out[byte = 0 : min(out.byte_length(), 300)]) if out != "" else String("exit code ") + String(code))
+                self.error = "Claude Code did not answer: " + (head(out, 300) if out != "" else String("exit code ") + String(code))
             self.state = ASK_FAILED
             return self.state
         # http: the body, then a line with the status code (write-out)

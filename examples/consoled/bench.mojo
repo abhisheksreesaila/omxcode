@@ -12,6 +12,7 @@ from mojoui.http_flare import stream_timed
 from mojoui.serve import spawn
 from mojoui.json import Json, json_string
 from mojoui.clock import wall_seconds
+from mojoui.utf8 import head
 from store import Store
 
 comptime _A = Atomic[Scalar[DType.int64]]
@@ -67,7 +68,7 @@ def one_chat(port: Int, key: String, model: String, prompt: String) -> Sample:
         var text = String("")
         for c in s.chunks:
             text += c
-        return Sample(False, s.error if s.error != "" else "HTTP " + String(s.status) + ": " + String(text[byte = : min(200, text.byte_length())]), 0, 0, 0, 0, 0, 0, False)
+        return Sample(False, s.error if s.error != "" else "HTTP " + String(s.status) + ": " + head(text, 200), 0, 0, 0, 0, 0, 0, False)
     var reader = SseReader()
     var first = -1
     var last = -1

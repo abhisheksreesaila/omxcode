@@ -18,6 +18,7 @@ from mojoui.pdfsource import Box
 from mojoui.texttable import fixed
 from mojoui.shared import environment
 from mojoui import libc
+from mojoui.utf8 import tail
 
 
 def _quote(s: String) -> String:
@@ -151,5 +152,5 @@ def write_pack_pdf(pack: Pack, path: String) raises:
         except:
             pass
         _ = libc.unlink(log.copy())  # (what it said goes into the error)
-        raise Error("the pack's PDF failed (" + path + "): " + String(said[byte = max(said.byte_length() - 400, 0) :]))
+        raise Error("the pack's PDF failed (" + path + "): " + tail(said, 400))
     _ = libc.unlink(log.copy())

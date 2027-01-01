@@ -32,6 +32,7 @@ from mojoui.json import json_string
 from mojoui.numformat import civil, two
 from mojoui.sheet import Sheet, INT, DECIMAL, FLOAT, TEXT
 from mojoui.uijobs import start_ui_job
+from mojoui.utf8 import head
 
 comptime NS = 1_000_000_000
 comptime MOMENT_NS = NS // HZ
@@ -63,7 +64,7 @@ def iso_utc(ns: Int) -> String:
 def utc_stamp(seconds: Int) -> String:
     """A file name's stamp in UTC: 20240301T123456Z."""
     var s = iso_utc(seconds * NS)
-    return String(s[byte=:19]).replace("-", "").replace(":", "") + "Z"
+    return head(s, 19).replace("-", "").replace(":", "") + "Z"
 
 
 @fieldwise_init
@@ -256,7 +257,7 @@ def export_name(folder: String, name: String, seconds: Int) -> String:
     gives way to the stamp (a file name's cap would cut the stamp off: mojoui.files.safe_name)."""
     var stem = safe_name(name, "rows")
     if stem.byte_length() > 72:
-        var less = String(stem[byte=:72])
+        var less = head(stem, 72)
         stem = less
     stem += "_" + utc_stamp(seconds)
     var base = export_path(folder, stem, "", "rows")

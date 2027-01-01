@@ -34,6 +34,7 @@ from mojoui.shared import environment
 from mojoui.theme import Palette
 from mojoui.accents import accent_values, accent_index, accent_colour, swatch_role, SWATCH_SIDE, SWATCH_ROLE
 from mojoui.view import View, VStack, HStack, Text, Segmented, Button, CAPTION, HEADLINE, START, CENTER, SPACE_S, SPACE_XS, SUBTLE, ICON_ONLY
+from mojoui.utf8 import capital
 
 comptime PERSONALIZE = "personalize"
 comptime UNDO_MAX = 12  # the changes "put it back" can undo, per person
@@ -98,9 +99,7 @@ def look_labels(key: String) -> List[String]:
     """The values as a knob shows them."""
     var out = List[String]()
     for v in look_values(key):
-        var b = v.as_bytes()
-        var first = String(chr(Int(b[0]) - 32)) if b[0] >= 97 and b[0] <= 122 else String(v[byte = 0 : 1])
-        out.append(first + String(v[byte = 1 :]))
+        out.append(capital(v))
     return out^
 
 
@@ -715,8 +714,7 @@ def look_title(profile: String, name: String = "") -> String:
         return "Everyone's look"
     var who = name
     if who == "":
-        var b = profile.as_bytes()
-        who = (String(chr(Int(b[0]) - 32)) if b[0] >= 97 and b[0] <= 122 else String(profile[byte = 0 : 1])) + String(profile[byte = 1 :])
+        who = capital(profile)
     return who + "'s look"
 
 

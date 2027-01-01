@@ -21,6 +21,7 @@
 from std.time import perf_counter_ns
 from omxcore import Catalog, Table, SharedTable, sql
 from mojoui.sqlname import read_only_sql_refusal
+from mojoui.utf8 import head
 
 comptime STMT_SQL = 0
 comptime STMT_FN = 1
@@ -265,7 +266,7 @@ def _short(s: String, most: Int = 72) -> String:
     var one = s.replace("\n", " ")
     if one.byte_length() <= most:
         return one
-    return String(one[byte=0:most]) + "…"
+    return head(one, most) + "…"
 
 
 def run_script[F: ScriptFunctions](text: String, mut catalog: Catalog, mut functions: F, taken: List[String] = List[String]()) -> ScriptRun:

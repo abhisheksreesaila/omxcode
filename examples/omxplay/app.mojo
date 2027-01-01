@@ -62,6 +62,7 @@ from mojoui.voiceloop import (
     LOOP_SPEAKING,
 )
 from themes.omxqua import omxqua_counter, counter_palette
+from mojoui.utf8 import head
 
 comptime ORB_CANVAS = 1
 comptime TICK = 1
@@ -788,7 +789,7 @@ struct Main(App):
                 self.mode_label = "PAUSED · NEEDS YOUR ANSWER"
                 self.caption = self.missing_question
             else:
-                var short_h = String(self.approval_hash[byte = :12]) if self.approval_hash.byte_length() > 12 else self.approval_hash
+                var short_h = head(self.approval_hash, 12) if self.approval_hash.byte_length() > 12 else self.approval_hash
                 self.mode_label = "AIRLOCK GATE · SHA-256 " + short_h
                 self.caption = "Review " + String(len(self.rows)) + " fields, then approve to submit."
             return True
@@ -1445,7 +1446,7 @@ struct Main(App):
             ).align(START).fill().tag("stage-card")
             body_items.append(work_card^)
         elif self.pill_state == STATE_AIRLOCK:
-            var short_h = String(self.approval_hash[byte = :10]) if self.approval_hash.byte_length() > 10 else self.approval_hash
+            var short_h = head(self.approval_hash, 10) if self.approval_hash.byte_length() > 10 else self.approval_hash
             var manifest_rows = List[View]()
             for i in range(len(self.rows)):
                 ref r = self.rows[i]

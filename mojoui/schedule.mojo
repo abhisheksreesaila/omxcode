@@ -20,6 +20,7 @@ from mojoui.jobs import Queue
 from mojoui.json import json_string
 from mojoui.sqlite import Database, Pool
 from mojoui.clock import wall_seconds
+from mojoui.utf8 import head
 
 comptime MAX_SCAN_DAYS = 400  # slots looked for after a downtime (older ones are simply missed)
 comptime SCHEMA = (
@@ -500,7 +501,7 @@ def words_to_cron(t: String) raises -> String:
     var names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
     for i in range(7):
         var n = String(names[i])
-        if w == n or w == n + "s" or w == String(n[byte = :3]):
+        if w == n or w == n + "s" or w == head(n, 3):
             return at + " * * " + String(i)
     raise Error("not a schedule: " + t)
 

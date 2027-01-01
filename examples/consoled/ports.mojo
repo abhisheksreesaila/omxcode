@@ -40,6 +40,7 @@ from mojoui.json import Json, json_string, J_NULL, J_BOOL, J_NUMBER, J_STRING
 from mojoui.process import Process, file_tail, output, healthy
 from mojoui.serve import spawn
 from mojoui.workbook import read_text, write_text
+from mojoui.utf8 import head, tail
 from mojoui import libc
 from portprep import (ENTRY_SKILL, SKILLS_REPO, SKILLS_REV, SKILL_SCRIPTS, PARITY_SERVE_FLAGS, KEY_FIELDS, Donor, pick_donor,
                       catalog_names, max_arch_dir, package_slug, workspace_name, check_port_dir, apply_skill_patches,
@@ -514,7 +515,7 @@ def render_event(line: String) -> List[String]:
                     for field in ["command", "file_path", "pattern", "url"]:
                         if what == "":
                             what = j.text(j.get(inp, String(field)))
-                    out.append(String(("claude> " + j.text(j.get(b, "name")) + " " + String(what[byte = : min(300, what.byte_length())])).strip()))
+                    out.append(String(("claude> " + j.text(j.get(b, "name")) + " " + head(what, 300)).strip()))
         elif kind == "user":
             var content2 = j.get(j.get(0, "message"), "content")
             for k in range(j.size(content2)):
@@ -530,7 +531,7 @@ def render_event(line: String) -> List[String]:
                     var lines = String(text2.strip()).split("\n")
                     if len(lines) > 0 and String(lines[0]) != "":
                         var first = String(lines[0])
-                        out.append("  " + String(first[byte = : min(300, first.byte_length())])
+                        out.append("  " + head(first, 300)
                                    + (" (+" + String(len(lines) - 1) + " more lines)" if len(lines) > 1 else ""))
         elif kind == "result":
             out.append("claude finished: " + j.text(j.get(0, "subtype"), "done"))
@@ -556,7 +557,7 @@ def exec_cmd(mut w: W, mut store: Store, job: PortJob, argv: List[String], cwd: 
     for a in argv:
         shown += (" " if shown != "" else "") + a
     if shown.byte_length() > 600:
-        shown = String(shown[byte = : 600]) + " …"
+        shown = head(shown, 600) + " …"
     w.say("$ " + shown + "   (cwd " + (cwd if cwd != "" else ctx.workspace) + ")")
     var raw_path = raw if raw != "" else w.dir + "/cmd.log"
     _ = libc.unlink(raw_path)
@@ -953,7 +954,7 @@ def last_words(output: String, keep: Int = 200) -> String:
     for i in reversed(range(len(lines))):
         var l = String(String(lines[i]).strip())
         if l != "" and not _is_noise(l):
-            return String(l[byte = : min(keep, l.byte_length())])
+            return head(l, keep)
     return ""
 
 
@@ -1034,7 +1035,7 @@ def _attempt(mut w: W, mut store: Store, job: PortJob, mut ctx: Ctx, attempt: In
     if failure.failed():
         if failure.reached == 0:
             failure.reached = 2
-        w.end(store, at, "failed", String(failure.message[byte = : min(300, failure.message.byte_length())]))
+        w.end(store, at, "failed", head(failure.message, 300))
         return failure^
     w.end(store, at, "done", "")
     return Fail.none()
@@ -1135,7 +1136,7 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
         makedirs(_parent(ctx.skills_root), exist_ok=True)
         var out = output(["git", "clone", "--depth", "1", getenv("MXC_SKILLS_REPO", SKILLS_REPO), ctx.skills_root], 600_000)
         if not isdir(ctx.skills_root + "/" + ENTRY_SKILL):
-            return Fail("could not install Modular's skills from " + SKILLS_REPO + ": " + String(out[byte = : min(300, out.byte_length())]), False, "", 0)
+            return Fail("could not install Modular's skills from " + SKILLS_REPO + ": " + head(out, 300), False, "", 0)
     var want = rev if rev != "" else String("HEAD")
     try:
         remove(ctx.skills_root + "/.git/FETCH_HEAD")  # a failed fetch must not leave an earlier run's tip to check out
@@ -1145,12 +1146,12 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
     var tip = String(output(["git", "-C", ctx.skills_root, "rev-parse", "--verify", "-q", "FETCH_HEAD^{commit}"], 30_000).strip())
     if tip != "":
         _ = output(["git", "-C", ctx.skills_root, "checkout", "-q", "--detach", tip], 60_000)
-    var head = String(output(["git", "-C", ctx.skills_root, "rev-parse", "HEAD"], 30_000).strip())
-    if tip == "" or head != tip or (rev.byte_length() == 40 and head != rev):
+    var commit = String(output(["git", "-C", ctx.skills_root, "rev-parse", "HEAD"], 30_000).strip())
+    if tip == "" or commit != tip or (rev.byte_length() == 40 and commit != rev):
         return Fail("could not check Modular's skills out at " + want + (", the commit our ports were proved with" if rev != "" else "")
-                    + " (HEAD is " + head + "): " + String(fetched[byte = : min(300, fetched.byte_length())]), False, "", 0)
+                    + " (HEAD is " + commit + "): " + head(fetched, 300), False, "", 0)
     if rev != "":
-        w.say("-- Modular's skills at " + head[byte = : 7] + ", the commit our ports were proved with (on MAX 26.7; not tried with a later one yet)")
+        w.say("-- Modular's skills at " + head(commit, 7) + ", the commit our ports were proved with (on MAX 26.7; not tried with a later one yet)")
     if not isdir(ctx.skills_root + "/" + ENTRY_SKILL):
         return Fail("Modular's skills in " + ctx.skills_root + " have no " + ENTRY_SKILL + " skill", False, "", 0)
     ctx.serving_max = max_version(job.max_cmd)
@@ -1182,7 +1183,7 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
                            "install", ctx, "", False)
         if ran.code != 0:
             return Fail("could not install the skill's pixi environment (exit " + String(ran.code) + "): "
-                        + String(ran.output[byte = max(0, ran.output.byte_length() - 300) :]), False, "", 0)
+                        + tail(ran.output, 300), False, "", 0)
     w.detail(at, "downloading the weights of " + repo.id + " (once, outside the sandbox)…")
     w.say("-- downloading the weights of " + repo.id + " (once, outside the sandbox)…")
     ctx.weights = _download_weights(w, repo, job)
@@ -1207,7 +1208,7 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
         previous = signature
         feedback = err.output if err.output != "" else err.message
         if feedback.byte_length() > FEEDBACK_CHARS:
-            var cut = String(feedback[byte = feedback.byte_length() - FEEDBACK_CHARS :])
+            var cut = tail(feedback, FEEDBACK_CHARS)
             feedback = cut
         if not err.retry or attempt == job.max_attempts or same:
             var tried = (" after " + String(attempt) + (" attempts" if attempt != 1 else " attempt")) if err.retry else String("")
@@ -1235,7 +1236,7 @@ def _pipeline(mut w: W, mut store: Store, job: PortJob) raises -> Fail:
         if reply.error != "" or reply.status != 200:
             return Fail(ctx.name + " is registered but did not start: " + (reply.error if reply.error != "" else _body_text(reply.body)), False, "", 0)
         w.end(store, at, "done", ctx.name + " is up")
-    w.finish(store, "done", "Ported " + ctx.name + " (" + repo.id + "@" + String(repo.sha[byte = : 8]) + ") and serving it.")
+    w.finish(store, "done", "Ported " + ctx.name + " (" + repo.id + "@" + head(repo.sha, 8) + ") and serving it.")
     return Fail.none()
 
 
@@ -1347,7 +1348,7 @@ def _fail(mut w: W, mut store: Store, message: String):
             w.stages[i].status = "failed"
             w.stages[i].ended = wall_seconds()
             if w.stages[i].detail == "" or message.byte_length() < 300:
-                w.stages[i].detail = String(message[byte = : min(300, message.byte_length())])
+                w.stages[i].detail = head(message, 300)
     w.skip_rest()
     w.finish(store, "failed", message)
 

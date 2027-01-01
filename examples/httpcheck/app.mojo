@@ -11,6 +11,7 @@ from mojoui.activity import ActivityStrip, Strip
 from mojoui.http import Http, Request
 from mojoui.effects import Every
 from mojoui.clock import now_ns
+from mojoui.utf8 import head
 
 comptime URL = 1
 comptime FETCH = 2
@@ -143,7 +144,7 @@ struct Main(App):
             Text("frames while waiting: " + String(self.frames)),
             Text("waited: " + String(Int(self.waited_ms)) + " ms"),
             Text("longest frame gap: " + String(Int(self.gap_ms)) + " ms"),
-            Text("reply: " + (self.reply if self.reply.byte_length() <= 120 else String(self.reply[byte = :120]))),
+            Text("reply: " + (self.reply if self.reply.byte_length() <= 120 else head(self.reply, 120))),
             Text("ticks:" + ticks),
             Text("stream events: " + String(self.pieces) + ", end " + self.stream_end),
             Text("frames while streaming: " + String(self.frames if self.streamed else 0)),

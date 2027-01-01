@@ -15,6 +15,7 @@ from mojoui.hfdataset import HubDataset, dataset_link, hub_file
 from mojoui.json import Json
 from mojoui.lerobotfleet import _features, _in_dataset, _v3_names, dataset_of, gripper_features
 from mojoui.mediaspan import media_span, with_span
+from mojoui.utf8 import head
 
 comptime INFO = "meta/info.json"
 comptime TASKS = "meta/tasks.parquet"
@@ -69,7 +70,7 @@ def check_paths(info: Json) raises:
             except:
                 bad = True
         if bad:
-            raise Error("this dataset isn't opened: its meta/info.json says its files are at \"" + String(template[byte = : min(template.byte_length(), 120)]) + "\", which isn't a path inside it")
+            raise Error("this dataset isn't opened: its meta/info.json says its files are at \"" + head(template, 120) + "\", which isn't a path inside it")
 
 
 def fetch_lerobot(link: String, ctl: JobCtl = JobCtl()) raises -> Fetched:

@@ -10,6 +10,7 @@ from std.memory import ArcPointer
 from mojoui.picture import Picture
 from mojoui.json import json_string
 from mojoui.canvas import Surface
+from mojoui.utf8 import head
 
 
 comptime MAX_HELD = 24  # pictures made at run time that an agent may still name; the oldest let go beyond this (D-7291)
@@ -57,7 +58,7 @@ struct Album(Copyable, Movable, Defaultable):
             else:
                 dash = True
         if base.byte_length() > 40:
-            var cut = String(base[byte = :40])
+            var cut = head(base, 40)
             base = cut^
         if base == "":
             base = "picture"

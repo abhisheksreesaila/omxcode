@@ -31,6 +31,7 @@ from mojoui.json import json_string
 from mojoui.clock import wall_seconds
 from mojoui import libc
 from mojoui.serve import spawn
+from mojoui.utf8 import head
 
 comptime SCHEMA = (
     "CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, tenant TEXT, kind TEXT NOT NULL, payload TEXT NOT NULL,"
@@ -222,7 +223,7 @@ struct Queue(ImplicitlyCopyable, Movable):
                 var delay = Float64(self.backoff_ms) / 1000.0 * Float64(1 << min(job.attempts - 1, 16))
                 var q = db.prepare("UPDATE jobs SET status = ?, error = ?, run_at = ?, updated = ? WHERE id = ?")
                 q.bind(1, "dead" if dead else "pending")
-                q.bind(2, String(error[byte = : min(error.byte_length(), 2000)]))
+                q.bind(2, head(error, 2000))
                 q.bind(3, now + delay)
                 q.bind(4, now)
                 q.bind(5, job.id)

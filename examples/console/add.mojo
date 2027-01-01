@@ -33,6 +33,7 @@ from porter import Porter, porter_choice
 from msgs import *
 from mojoui.numformat import en_number
 from mojoui.clock import wall_seconds
+from mojoui.utf8 import capital
 
 comptime DEFAULT_SUB = "Search the MAX catalog and Hugging Face · every result is checked against this machine's memory"
 comptime ORDER: List[String] = ["check", "fetch", "compile", "serve", "smoke"]
@@ -287,7 +288,7 @@ def port_label(name: String) -> String:
         if keys[k] == key:
             return labels[k]
     var s = String(key)
-    return s[byte = :1].upper() + String(s[byte = 1:]) if s.byte_length() > 0 else s
+    return capital(s) if s.byte_length() > 0 else s
 
 
 def stage_status(s: String) -> Int:

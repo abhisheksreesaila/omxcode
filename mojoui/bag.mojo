@@ -300,6 +300,8 @@ struct MsgTypes(Movable):
             var arr = 0
             var b = spelled.find("[").or_else(-1)
             if b >= 0:
+                if not spelled.endswith("]"):
+                    raise Error("bag: an array type without its ]")
                 var inside = String(spelled[byte = b + 1 : spelled.byte_length() - 1])
                 t = String(spelled[byte=:b])
                 if inside == "" or inside.startswith("<="):

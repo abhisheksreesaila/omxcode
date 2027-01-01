@@ -38,6 +38,7 @@ from mojoui.pocket import (PocketCard, FocusCard, KindTag, PillRow, StatusPill, 
                            SectionLabel, PocketButton, CtaButton, ActionRow, IconButton)
 from themes.gitaway_v2 import (gitaway_v2, gitaway_kind_solids, gitaway_map, gitaway_journey, gitaway_weather, KIND_SEE, KIND_FOOD, KIND_FLIGHT,
                                KIND_STAY, KIND_TICKET, KIND_PLAN, KIND_NAMES)
+from mojoui.utf8 import head
 
 comptime TAB_BASE = 100  # + 0…3
 comptime ITEM_BASE = 200  # + 0…7: a packing item tapped
@@ -293,7 +294,7 @@ struct Main(App):
 
     def snap_age(self, text: String) -> String:
         var s = Snapshot.parse(text)
-        return String(s.updated[byte=0:16]).replace("T", " ") + " UTC" if s.updated.byte_length() >= 16 else String("earlier")
+        return head(s.updated, 16).replace("T", " ") + " UTC" if s.updated.byte_length() >= 16 else String("earlier")
 
     def title(self) -> String:
         return self.snap.place + " trip" if self.snap.place != "" else String("Trip")

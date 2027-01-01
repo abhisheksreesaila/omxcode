@@ -44,6 +44,7 @@ from mojoui.theme import Palette
 from mojoui.text import Font
 from mojoui.clock import wall_seconds
 from mojoui.numformat import civil, two
+from mojoui.utf8 import head
 
 comptime A2UI_VERSION = "1.0"
 comptime BASIC_CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
@@ -569,7 +570,7 @@ def format_date(value: String, pattern: String) -> String:
             if n >= 4:
                 out += materialize[MONTHS]()[mo - 1]
             elif n == 3:
-                out += String(materialize[MONTHS]()[mo - 1][byte = 0:3])
+                out += head(materialize[MONTHS]()[mo - 1], 3)
             elif n == 2:
                 out += two(mo)
             else:
@@ -577,7 +578,7 @@ def format_date(value: String, pattern: String) -> String:
         elif ch == "d":
             out += two(d) if n >= 2 else String(d)
         elif ch == "E":
-            out += materialize[DAYS]()[wd] if n >= 4 else String(materialize[DAYS]()[wd][byte = 0:3])
+            out += materialize[DAYS]()[wd] if n >= 4 else head(materialize[DAYS]()[wd], 3)
         elif ch == "h":
             var h12 = hh % 12
             if h12 == 0:
@@ -976,7 +977,7 @@ struct A2Surface(Copyable, Movable):
     def _literal_or_path(self, raw: String, scope: String, index: Int, depth: Int, mut budget: Int) -> String:
         if raw.startswith("${"):
             return self._expression(raw, scope, index, depth, budget)
-        if (raw.startswith("'") and raw.endswith("'")) or (raw.startswith("\"") and raw.endswith("\"")):
+        if raw.byte_length() > 1 and ((raw.startswith("'") and raw.endswith("'")) or (raw.startswith("\"") and raw.endswith("\""))):
             return json_string(String(raw[byte = 1 : raw.byte_length() - 1]))
         if raw == "true" or raw == "false" or raw == "null":
             return raw
@@ -1358,8 +1359,8 @@ struct A2Surface(Copyable, Movable):
             var label = _cut(self.text(j, j.get(0, "label"), scope, index), 200)
             var dated = j.flag(j.get(0, "enableDate")) or not j.flag(j.get(0, "enableTime"))
             if dated:
-                var day = String(now[byte = 0:10]) if now.byte_length() >= 10 else now
-                var rest = String(now[byte = 10:]) if now.byte_length() > 10 else String("")
+                var day = head(now, 10) if now.byte_length() >= 10 else now
+                var rest = String(now[byte = day.byte_length() :])
                 var bind = self.input(Input(self.bound(j, vn, scope), IN_DATE, List[String](), List[String](), rest), json_string(day), view)
                 return '{"component":"DatePicker","label":' + json_string(label) + ',"bind":"' + bind + '"' + t
             var bind = self.input(Input(self.bound(j, vn, scope), IN_TEXT, List[String](), List[String](), ""), json_string(now), view)

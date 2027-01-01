@@ -8,6 +8,7 @@ from std.os.path import exists, isdir
 from mojoui.hash import sha256_hex
 from mojoui.json import Json
 from mojoui.workbook import read_text, write_text
+from mojoui.utf8 import head
 
 comptime SKILLS_REPO = "https://github.com/modular/skills"
 # The skills commit the owner's 14 real runs used (2026-10-12). Modular's HEAD follows MAX nightly: on 2026-10-29 its
@@ -486,5 +487,5 @@ def infra_error(output: String, server_alive: Bool) -> String:
                 hub = True
         if infra and hub and l.find("MAX server").or_else(-1) < 0:
             var t = String(l.strip())
-            return String(t[byte = : min(200, t.byte_length())])
+            return head(t, 200)
     return ""

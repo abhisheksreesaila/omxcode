@@ -40,6 +40,7 @@ from mojoui.numformat import ColumnFormat, NUMBER
 from mojoui.sheet import FLOAT, Sheet
 from mojoui.sqlname import quote_ident
 from mojoui.timeseries import TimeSeries
+from mojoui.utf8 import head
 
 comptime EPISODES_FILE = "episodes.parquet"  # the story's sheet: its table is called `episodes`
 comptime CLOCKS = ",timestamp,frame_index,episode_index,index,task_index,"  # what every LeRobot frame carries: not a loss
@@ -137,7 +138,7 @@ struct LeRobotFleet(Movable):
         var hub = hub_file(self.folder)
         var read = String(" dataset, read where it lies: its list of episodes only. Nothing is written into its folder.")
         if hub:
-            read = " dataset on Hugging Face, at commit " + String(hub.value().sha[byte=:7]) + ": its list of episodes was fetched, and nothing else. A picked episode's video comes when you pick it."
+            read = " dataset on Hugging Face, at commit " + head(hub.value().sha, 7) + ": its list of episodes was fetched, and nothing else. A picked episode's video comes when you pick it."
         var s = String("{\n  \"title\": ") + json_string(self.name() + ": " + grouped(self.episodes.rows()) + " robot episodes") + ",\n"
         s += "  \"start\": \"Open the episodes\",\n"
         s += "  \"lead\": " + json_string("Every episode of " + (self.name() if hub else self.folder) + (" (" + self.robot + ")" if self.robot != "" else "") + " as a row: its task" + (", how it ended" if self.success != "" else "") + (", how far the gripper moved" if self.gripper != "" else "") + ", how long it took. Pick a row to watch it.") + ",\n"
@@ -251,7 +252,7 @@ def lerobot_out(folder: String) -> String:
     var real = libc.realpath(folder)
     if real == "":
         real = folder
-    return cache_home() + "/lerobot/" + file_name(real) + "-" + String(sha256_hex(real)[byte=:8])
+    return cache_home() + "/lerobot/" + file_name(real) + "-" + head(sha256_hex(real), 8)
 
 
 def _parquets(root: String, dir: String, mut out: List[String], depth: Int = 0):

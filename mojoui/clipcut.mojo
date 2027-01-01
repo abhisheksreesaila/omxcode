@@ -22,6 +22,7 @@ from mojoui.mediaspan import media_span, PART_FORMATS
 from mojoui.process import Process, file_tail, output
 from mojoui.rangefetch import curl_quoted
 from mojoui.shared import environment
+from mojoui.utf8 import head
 
 comptime MOST_BYTES = 512 << 20
 comptime CLIP_MOST = 256 << 20  # (about six minutes at 720p)
@@ -81,7 +82,7 @@ def clip_path(source: String) -> String:
             id += "|" + String(Int(st.st_size)) + "|" + String(Int(st.st_mtimespec.as_nanoseconds()))
         except:
             pass
-    return clips_dir() + "/" + String(sha256_hex(id + "|" + String(s.start) + "|" + String(s.end))[byte=:24]) + ".mp4"
+    return clips_dir() + "/" + head(sha256_hex(id + "|" + String(s.start) + "|" + String(s.end)), 24) + ".mp4"
 
 
 def kept_clip(source: String) -> String:

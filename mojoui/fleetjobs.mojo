@@ -125,7 +125,7 @@ def not_read(runs: Sheet) -> List[NotRead]:
                 var topic_new = "/" + topic
                 topic = topic_new^
             var reason = String(p[byte = cut + 2 :])
-            if reason.count("(") < reason.count(")"):  # (the last one's own closing parenthesis)
+            if reason.endswith(")") and reason.count("(") < reason.count(")"):  # (the last one's own closing parenthesis)
                 var bare = String(reason[byte = : reason.byte_length() - 1])
                 reason = bare
             var at = -1

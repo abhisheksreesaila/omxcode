@@ -19,6 +19,7 @@ from mojoui.crypto import b64, random_bytes
 from mojoui.hash import hex
 from mojoui.json import Json, json_string
 from mojoui.clock import wall_seconds
+from mojoui.utf8 import head
 from flare.tcp import TcpStream
 from flare.tls import TlsStream, TlsConfig
 from flare.net import SocketAddr, IpAddr
@@ -292,7 +293,7 @@ def _wrap76(s: String) -> String:
     var out = String("")
     var i = 0
     while i < s.byte_length():
-        out += String(s[byte = i : min(i + 76, s.byte_length())]) + CRLF
+        out += String(s[byte = i : min(i + 76, s.byte_length())]) + CRLF  # (ascii: base64)
         i += 76
     return out
 
@@ -438,7 +439,7 @@ struct _Wire(Movable):
             if l.byte_length() == 3 or l.as_bytes()[3] != 45:  # (not "250-…")
                 var code = 0
                 try:
-                    code = atol(String(l[byte = : 3]))
+                    code = atol(head(l, 3))
                 except:
                     raise Error("a malformed SMTP reply: " + header_value(l))
                 return (code, all)

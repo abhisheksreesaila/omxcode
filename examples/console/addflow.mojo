@@ -10,6 +10,7 @@ from mojoui.json import Json, json_string, J_OBJECT, J_STRING, J_ARRAY
 from mojoui.http import uri_component
 from mojoui.clock import now_ns, clock_time
 from mojoui.logview import LogLine, LOG_PLAIN, LOG_ERROR, LOG_OK, LOG_WARN, log_kind_of
+from mojoui.utf8 import head
 from add import Add, Run, Pick, Sugg, Job, read_pick, read_job, pull_detail, last_part, trim1, DEFAULT_SUB, NOTICE_NONE, NOTICE_WARN, NOTICE_PORT
 from api import Api, chat_curl, LOAD_TIMEOUT_MS
 from porter import P_SPAN
@@ -600,7 +601,7 @@ def add_update(mut a: Add, mut api: Api, st: Store, m: Int, event: Event) -> Add
         if words == "":
             fail(a, "the model answered with nothing")
             return out^
-        a.run.smoke = words if words.byte_length() <= 80 else String(words[byte = :79]) + "…"
+        a.run.smoke = words if words.byte_length() <= 80 else head(words, 79) + "…"
         write_log(a, "reply: " + a.run.smoke, LOG_OK)
         mark(a, "smoke", False, now_ms())
         a.run.phase = "ready"
