@@ -356,8 +356,11 @@ struct Sheet(Movable, GridSource):
 
     def on_card(self) -> Optional[DeviceTable]:
         """The GPU copy a question in SQL may use (mojoui.tablecard.ask_sql), from the engine's own number of rows (a million)
-        on. None for a small table, one edited since it was read (the copy doesn't hold the edits), or none on the card."""
+        on. None for a small table, one edited since it was read (the copy doesn't hold the edits), none on the card, or one that
+        didn't fit there: the engine would answer that on the CPU and call it the card's."""
         if not self.device or self.mode == MX_CPU or self.rows() < PlannerOptions().gpu_min_rows or not untouched(self.frame):
+            return None
+        if not self.device.value().is_resident():
             return None
         return self.device
 

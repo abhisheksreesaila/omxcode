@@ -44,6 +44,7 @@ struct SavedQuery(Copyable, Movable):
     var result_table: String
     var last_rows: Int
     var last_ms: Float64
+    var place: String  # where it ran, as it's said after the time: " on CPU"
     var error: String
     var has_run: Bool
 
@@ -54,6 +55,7 @@ struct SavedQuery(Copyable, Movable):
         self.result_table = ""
         self.last_rows = 0
         self.last_ms = 0.0
+        self.place = ""
         self.error = ""
         self.has_run = False
 
@@ -62,7 +64,7 @@ struct SavedQuery(Copyable, Movable):
             return "error (kept last)" if self.result_table != "" else "error"
         if not self.has_run:
             return "not run"
-        return grouped(self.last_rows) + " rows · " + fixed(self.last_ms, 1) + " ms"
+        return grouped(self.last_rows) + " rows · " + fixed(self.last_ms, 1) + " ms" + self.place
 
 
 struct QueryBook(Movable):
@@ -197,11 +199,12 @@ struct QueryBook(Movable):
         if 0 <= self.active < len(self.queries):
             self.queries[self.active].ask = ask
 
-    def record_success(mut self, table_name: String, rows: Int, ms: Float64):
+    def record_success(mut self, table_name: String, rows: Int, ms: Float64, place: String = ""):
         if 0 <= self.active < len(self.queries):
             self.queries[self.active].result_table = table_name
             self.queries[self.active].last_rows = rows
             self.queries[self.active].last_ms = ms
+            self.queries[self.active].place = place
             self.queries[self.active].error = ""
             self.queries[self.active].has_run = True
 
@@ -246,7 +249,7 @@ struct QueryBook(Movable):
         var head_items = List[View]()
         head_items.append(TextField(q.name, "Query name", on_change=msg_base + QB_NAME, on_submit=msg_base + QB_RUN).width(180).tag("query-name"))
         if q.has_run and q.error == "":
-            head_items.append(Text(grouped(q.last_rows) + " rows · " + fixed(q.last_ms, 1) + " ms", CAPTION).tone(TONE_GOOD))
+            head_items.append(Text(grouped(q.last_rows) + " rows · " + fixed(q.last_ms, 1) + " ms" + q.place, CAPTION).tone(TONE_GOOD))
         head_items.append(Spacer())
         if has_res:
             head_items.append(Button("Open as Tab", msg_base + QB_PROMOTE, SUBTLE, icon="sheet").tag("qb-promote").tooltip("View this query result full-bleed in Data"))

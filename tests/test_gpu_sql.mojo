@@ -1,18 +1,19 @@
 # A question over a big table runs on the graphics card, says so, and gives the CPU's answer (D-12641): mojoui.cardsql,
 # mojoui.gputurn and mojoui.tablejobs, on a real NVIDIA card (without one it says so and fails: it shows nothing there).
 #   scripts/mxbuild.sh tests/test_gpu_sql.mojo -o build/test_gpu_sql && build/test_gpu_sql
-# answers: 30 questions, CPU against card, row by row; the plain ones must have run on the card.
+# answers: every question, CPU against card, row by row; the plain ones must have run on the card, and one with a step on each says so.
 # work: the app's own door (TableWork.ask, a script, Insert > Table…) says "on <card>", and "on CPU" for a small or edited table.
 # threads: questions in the background while this thread adds up and groups the same table, and while the table is replaced.
-# full: a card with no memory left, and one whose allocation fails; cancel: a stopped question harms none after it.
+# full: a card with no memory left, and one whose allocation fails; an ASOF JOIN (the engine starts the card for it by itself) there too; cancel: a stopped question harms none after it.
 from max.gpu.host import DeviceContext, DeviceBuffer
-from std.os import setenv, unsetenv
+from std.os import setenv, unsetenv, remove, rmdir
+from std.tempfile import mkdtemp
 from std.testing import assert_equal, assert_true
 from std.time import sleep
-from omxcore import Catalog, Table, PlannerOptions, TEXT, INT, DECIMAL, DATE, FLOAT, BOOL, TIMESTAMP, CPU, GPU, col, gpu_available
+from omxcore import Catalog, Table, SharedTable, PlannerOptions, TEXT, INT, DECIMAL, DATE, FLOAT, BOOL, TIMESTAMP, CPU, GPU, col, gpu_available
 from mojoui.cardsql import ask_sql, cards_of, card_name, place_words, ON_CARD, ON_CPU, ON_BOTH
 from mojoui.sheet import Sheet
-from mojoui.tablecard import TableCards, TableCard, add_sheet
+from mojoui.tablecard import TableCards, TableCard, add_sheet, sql_name
 from mojoui.tablejobs import TableWork
 from mojoui.utf8 import head
 from mojoui.videoscript import VideoFunctions
@@ -20,6 +21,7 @@ from themes.liquid import liquid_palette
 
 comptime ROWS = 2_000_000
 comptime ANY = -1
+comptime ASOF = "SELECT COUNT(*) AS n, SUM(b.seconds) AS s, MAX(b.episode) AS e FROM runs a ASOF JOIN runs b ON a.at >= b.at"
 
 
 def big_table() raises -> Table:
@@ -115,13 +117,26 @@ def questions() -> List[Asked]:
     q.append(Asked("SELECT a.robot, COUNT(*) AS n, SUM(a.distance) AS m FROM runs a JOIN (SELECT episode, SUM(distance) AS t FROM runs GROUP BY episode HAVING SUM(distance) > 950000) b ON a.episode = b.episode GROUP BY a.robot ORDER BY a.robot"))
     q.append(Asked("SELECT s.site, COUNT(*) AS n, SUM(r.distance) AS m FROM runs r JOIN sites s ON r.robot = s.robot GROUP BY s.site ORDER BY s.site"))
     q.append(Asked("SELECT s.site, COUNT(*) AS n FROM runs r LEFT JOIN sites s ON r.robot = s.robot GROUP BY s.site ORDER BY s.site"))
-    q.append(Asked("SELECT COUNT(*) AS n, SUM(seconds) AS s FROM runs WHERE robot NOT IN (SELECT robot FROM sites)"))
+    q.append(Asked("SELECT COUNT(*) AS n, SUM(seconds) AS s FROM runs WHERE robot NOT IN (SELECT robot FROM sites)", ON_BOTH))  # (the small table's step is the CPU's)
+    q.append(Asked("WITH b AS (SELECT episode, MEDIAN(seconds) AS m FROM runs GROUP BY episode) SELECT a.robot, COUNT(*) AS n FROM runs a JOIN b ON a.episode = b.episode WHERE b.m > 300 GROUP BY a.robot ORDER BY a.robot", ON_BOTH))  # (… and so is a median)
     q.append(Asked("WITH e AS (SELECT episode, SUM(distance) AS m FROM runs GROUP BY episode) SELECT COUNT(*) AS n, MAX(m) AS hi, MIN(m) AS lo FROM e"))
     q.append(Asked("SELECT 'a' AS k, SUM(distance) AS v FROM runs UNION ALL SELECT 'b' AS k, SUM(seconds) AS v FROM runs ORDER BY k"))
     q.append(Asked("SELECT robot, episode, distance FROM runs WHERE distance > 6990 AND episode < 20 ORDER BY distance DESC, episode, robot, seconds, day LIMIT 40", ON_CPU))
     q.append(Asked("SELECT robot, SUM(distance) AS m, RANK() OVER (ORDER BY SUM(distance) DESC) AS place FROM runs GROUP BY robot ORDER BY place, robot"))
     q.append(Asked("SELECT COUNT(*) AS n, SUM(distance) AS m FROM runs WHERE distance > 100000"))  # (no row: a 0 and an empty sum)
+    q.append(Asked(ASOF))
     return q^
+
+
+def first_rows(table: SharedTable, rows: Int) raises -> SharedTable:
+    """A table of its own with `table`'s first rows: too small for a copy on the card, big enough for an ASOF JOIN there."""
+    var t = Table.empty()
+    for c in range(table.columns()):
+        if table.name(c) in ["at", "seconds", "episode"]:
+            var to = t.add_column(table.name(c), table.kind(c))
+            for r in range(rows):
+                t.append(to, table.get(c, r))
+    return t.share()
 
 
 def ask(sheets: List[Sheet], text: String, card: Bool) raises -> Tuple[String, Int]:
@@ -215,6 +230,25 @@ def main() raises:
     if not s or len(s.value().log) != 2 or not s.value().log[0].endswith(" ms on " + card) or not s.value().log[1].endswith(" ms on CPU"):
         bad.append("the script's log: " + (", ".join(s.value().log) if s else work.problem))
 
+    # … and a table put in with Insert > Table…
+    var folder = mkdtemp()
+    sheets[0].write_csv(folder + "/runs.csv")
+    assert_true(work.insert(folder + "/runs.csv", pal), work.problem)
+    var f = work.take_file()
+    while not f and work.file:
+        sleep(0.01)
+        f = work.take_file()
+    remove(folder + "/runs.csv")
+    rmdir(folder)
+    assert_true(Bool(f), work.problem)
+    var at = tables.adopt(f.take().take_card(), 0, 0, 400, 300)
+    assert_true(work.ask(tables, asked[0].text.replace("FROM runs", "FROM " + sql_name(tables.cards[at].name)), "page", sheets[1], "Query 4", pal), work.problem)
+    a = waited(work)
+    if a[0] != want[0] or a[1] != " on " + card:
+        bad.append("an inserted table's question: " + ("right" if a[0] == want[0] else "WRONG " + head(a[0], 400)) + a[1])
+    print("work: an inserted table is asked" + a[1], flush=True)
+    tables = TableCards(4100, 230, 6)
+
     # threads: questions in the background, this thread at the same table meanwhile
     var d = sheets[0].index("distance")
     var robot = sheets[0].index("robot")
@@ -235,9 +269,17 @@ def main() raises:
             if t.sums != total.sums or g.sums != groups.sums or g.counts != groups.counts:
                 bad.append("this thread's totals beside question " + String(k))
         a = waited(work)
-        if "sites" not in asked[k].text and a[0] != want[k]:
+        if "FROM sites" not in asked[k].text and "JOIN sites" not in asked[k].text and a[0] != want[k]:
             bad.append("another answer beside this thread's totals: " + asked[k].text + " " + (a[0] if a[0].startswith("FAILED") else String("")))
-    print("threads: 60 questions, this thread added up " + String(turns) + " times beside them, " + String(here_on_card) + " on the card", flush=True)
+    for _ in range(4):  # (the ASOF JOIN's turn came at most twice)
+        assert_true(work.ask(tables, ASOF, "runs", sheets[0], "Query 1", pal), work.problem)
+        while work.query and work.query.value().poll() == 0:
+            if sheets[0].totals(d).sums != total.sums:
+                bad.append("this thread's totals beside an ASOF JOIN")
+        a = waited(work)
+        if a[0] != want[len(want) - 1]:
+            bad.append("an ASOF JOIN beside this thread's totals: " + head(a[0], 400))
+    print("threads: 64 questions, this thread added up " + String(turns) + " times beside them, " + String(here_on_card) + " on the card", flush=True)
     # … the table replaced while a question runs over it, and a new one asked at once
     for i in range(12):
         var mine = Sheet(base)
@@ -290,7 +332,20 @@ def main() raises:
     var l = ask(late, asked[0].text, True)
     if l[0] != want[0]:
         bad.append("another answer for a table opened with the card full")
+    if l[1] != ON_CPU:
+        bad.append("a table that didn't fit on the card is asked" + place_words(l[1], card))
     print("full: a table opened then is asked" + place_words(l[1], card), flush=True)
+    var few = List[Sheet]()
+    few.append(Sheet(first_rows(base, 200_000)))  # (no copy: nothing of it is on the card, and the engine would start it all the same)
+    few.append(Sheet(small_table().share()))
+    for tables_of in range(2):
+        try:
+            var j = ask(few, ASOF, True) if tables_of == 0 else ask(late, ASOF, True)
+            var right = ask(few, ASOF, False)[0] if tables_of == 0 else want[len(want) - 1]
+            if j[0] != right or j[1] != ON_CPU:
+                bad.append("an ASOF JOIN with the card full: " + ("right" if j[0] == right else "WRONG") + place_words(j[1], card))
+        except e:
+            bad.append("no answer for an ASOF JOIN with the card full: " + String(e))
     held.clear()
     ctx.synchronize()
     l = ask(sheets, asked[0].text, True)

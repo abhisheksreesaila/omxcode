@@ -26,51 +26,135 @@ struct AskResult(Copyable, Movable):
 
 
 def words_of(phrase: String) -> List[String]:
-    """Lower-case words: commas, full stops and semicolons are breaks, except inside a number ("1,000", "2.5");
-    "a-z" stays one word. Two numbers with such a break between them have an "and" there: "5, 100" isn't "5 100"."""
+    """Lower-case words: commas, full stops and semicolons are breaks, except in a number ("1,000", "2.5", ".5");
+    "a-z" stays one word. A number and what could be read on from it, with such a break between them, have an "and" there:
+    "5, 100" isn't "5 100", nor is "5, m" 5 million."""
     var out = List[String]()
     var cur = String("")
     var broken = False  # a comma, a full stop… since the last word
     var chars = List[String]()
     for ch in phrase.lower().codepoint_slices():
         chars.append(String(ch))
-    for i in range(len(chars)):
-        var c = chars[i]
-        var in_number = (c == "," or c == ".") and i > 0 and i + 1 < len(chars) and is_digit(chars[i - 1]) and is_digit(chars[i + 1])
-        if in_number:
+    for i in range(len(chars) + 1):
+        var c = chars[i] if i < len(chars) else String(" ")
+        var is_mark = c == "," or c == "."
+        if is_mark and i > 0 and i + 1 < len(chars) and is_digit(chars[i - 1]) and is_digit(chars[i + 1]):
             cur += c
             continue
-        if c == " " or c == "\u00a0" or c == "\u202f" or c == "," or c == ";" or c == "." or c == "\t" or c == "!" or c == "?":
-            if cur != "":
-                out.append(cur)
-            cur = ""
-            broken = broken or not (c == " " or c == "\u00a0" or c == "\u202f" or c == "\t")
-        else:
-            if broken and is_digit(c) and len(out) > 0 and is_digit(last(out[len(out) - 1])):
-                out.append("and")
-            broken = False
+        if is_mark and starts_number(chars, i):
             cur += c
-    if cur != "":
-        out.append(cur)
+            continue
+        var is_space = c == " " or c == "\u00a0" or c == "\u202f" or c == "\t"
+        if is_space or is_mark or c == ";" or c == "!" or c == "?":
+            if cur != "":
+                if broken and len(out) > 0 and ends_number(out[len(out) - 1]) and goes_on(cur):
+                    out.append("and")
+                out.append(cur)
+                broken = False
+            cur = ""
+            broken = broken or not is_space
+        else:
+            cur += c
     return out^
+
+
+def starts_number(chars: List[String], i: Int) -> Bool:
+    """Whether the mark at i is a number's first character (".5", "$.50", "-.5", ">.5"): a digit follows it, no letter is before
+    it, and nothing but a number is in the word ("top 3 ,90th percentile" isn't)."""
+    if i + 1 >= len(chars) or not is_digit(chars[i + 1]):
+        return False
+    if i > 0:
+        var before = chars[i - 1]
+        if before >= "a" and before <= "z" or before.byte_length() > 1 and not (before == "\u00a0" or before == "\u202f" or before == "−" or is_sign(before)):
+            return False
+    var word = String("")
+    for k in range(i, len(chars)):
+        var c = chars[k]
+        var ends = (c == "," or c == ".") and (k + 1 == len(chars) or not is_digit(chars[k + 1]))  # (a mark after the number)
+        if ends or c == " " or c == "\u00a0" or c == "\u202f" or c == "\t" or c == ";" or c == "!" or c == "?":
+            break
+        word += c
+    return is_numberlike(word)
+
+
+def ends_number(w: String) -> Bool:
+    return is_numberlike(w) or is_sign(w) or unit_places(w) != NO_UNIT
+
+
+def goes_on(w: String) -> Bool:
+    """Whether w, written right after a number, could be read as more of it."""
+    return is_numberlike(w) or is_sign(first(w)) or unit_places(w) != NO_UNIT or is_other_unit(w)
 
 
 def is_digit(c: String) -> Bool:
     return c.byte_length() == 1 and c >= "0" and c <= "9"
 
 
+def is_sign(w: String) -> Bool:
+    return w == "$" or w == "€" or w == "£" or w == "₹"
+
+
+comptime NO_UNIT = 99
+
+
+def unit_places(w: String) -> Int:
+    """How many places a word after a number moves it: "k" 3, "million" 6, "%" -2; NO_UNIT when it isn't one."""
+    if w == "%" or w == "percent" or w == "pct":
+        return -2
+    if w == "hundred":
+        return 2
+    if w == "k" or w == "thousand":
+        return 3
+    if w == "lakh" or w == "lakhs":
+        return 5
+    if w == "m" or w == "mn" or w == "mio" or w == "mln" or w == "million" or w == "millions":
+        return 6
+    if w == "crore" or w == "crores":
+        return 7
+    if w == "bn" or w == "mrd" or w == "billion" or w == "billions":
+        return 9
+    return NO_UNIT
+
+
+def is_other_unit(w: String) -> Bool:
+    """A word that makes the number before it another one, and that we don't work out: the number isn't understood."""
+    for one in String("b t trillion dozen half cent cents ¢ c p pence paise bp bps ‰ permille ½ ¼ ¾").split(" "):
+        if one == w:
+            return True
+    return False
+
+
+def is_numberlike(w: String) -> Bool:
+    """Digits with nothing but marks, signs and a unit about them, whether they make one number or not: "1,000", "2€50", "5k",
+    "10-20"; not "90th", "3rd" or "3d"."""
+    var digits = False
+    var letters = String("")
+    for ch in w.codepoint_slices():
+        var c = String(ch)
+        if is_digit(c):
+            if letters != "":
+                return False
+            digits = True
+        elif not (c in ",.'’-−–—+()/:*" or is_sign(c)):
+            letters += c
+    return digits and (letters == "" or unit_places(letters) != NO_UNIT or is_other_unit(letters))
+
+
 def plain_number(written: String) -> Optional[String]:
-    """A number as people write it, as digits with at most one full stop: "1,000", "1 000" and "1.000.000" are whole, "2.5" and
-    "2,50" have places, "1,000.50" and "1.000,50" both. None when it isn't one, or when it has two readings: "1.000" is one or
-    a thousand, and a chart must not pick one behind the person's back ("1,000" is a thousand: it is how the app writes it)."""
+    """A number as people write it, as digits with at most one full stop: "1,000", "1 000", "1'000" and "1.000.000" are whole,
+    and "1,00,000" as it's grouped in India; "2.5", "2,50" and ".5" have places, "1,000.50" and "1.000,50" both. None when it
+    isn't one, or when it has two readings: "1.000" is one or a thousand, and a chart must not pick one behind the person's
+    back ("1,000" is a thousand: it is how the app writes it)."""
     var groups = List[String]()  # the digits between the marks
     var marks = List[String]()
     var cur = String("")
     for ch in written.codepoint_slices():
         var c = String(ch)
+        if c == "’":
+            c = "'"
         if is_digit(c):
             cur += c
-        elif (c == "," or c == "." or c == " ") and cur != "":
+        elif (c == "," or c == "." or c == " " or c == "'") and cur != "" or (c == "." or c == ",") and len(marks) == 0:
             groups.append(cur)
             marks.append(c)
             cur = ""
@@ -84,6 +168,11 @@ def plain_number(written: String) -> Optional[String]:
         return groups[0]
     var mark = marks[n - 1]
     var tail = groups[n].byte_length()
+    if groups[0] == "":  # (".5", ".125", ",50"; ",500" may have lost what was before it)
+        if n == 1 and (mark == "." or tail < 3):
+            return "0." + groups[1]
+        return None
+    var may_be_places = mark == "." or mark == ","
     var places = False  # the last mark is the decimal one
     if n == 1:
         var whole = groups[0].byte_length()
@@ -91,56 +180,83 @@ def plain_number(written: String) -> Optional[String]:
             places = mark == "." or tail < 3  # ("2,50"; "1,0000" is neither)
             if not places:
                 return None
-        elif mark != " " and groups[0] == "0":  # ("0.125", "0,125")
+        elif may_be_places and groups[0] == "0":  # ("0.125", "0,125")
             places = True
         elif mark == ".":
             return None
     else:
-        places = mark != " " and marks[0] != mark
-    var grouped = n - 1 if places else n  # how many of the marks are between thousands
-    for i in range(grouped):
-        if marks[i] != marks[0] or groups[i + 1].byte_length() != 3:
+        places = may_be_places and marks[0] != mark
+        if places and marks[0] == " " and tail == 3:  # ("5 100,000": 5,100, or a 5 and 100,000)
             return None
+    var grouped = n - 1 if places else n  # how many of the marks are between thousands
     if grouped > 0 and (groups[0].byte_length() > 3 or first(groups[0]) == "0"):
         return None
+    var indian = grouped > 1 and marks[0] == "," and groups[1].byte_length() == 2 and groups[0].byte_length() < 3  # (1,00,000: twos, then the last three)
+    for i in range(grouped):
+        if marks[i] != marks[0] or groups[i + 1].byte_length() != (2 if indian and i + 1 < grouped else 3):
+            return None
     var out = String("")
     for i in range(grouped + 1):
         out += groups[i]
     return out + "." + groups[n] if places else out
 
 
-def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
-    """A number the person typed ("1,000", "$1,000", "2.5", "2,50 €", "1k", "1.5m", "5%") in column c's stored units, exactly; none
-    if it isn't one, if it can be read two ways, or if it has more places than the column keeps (2.5 on a whole-number column: not
-    rounded behind their back)."""
+@fieldwise_init
+struct Amount(Copyable, Movable):
+    var value: Int  # in the column's stored units
+    var bare: Float64  # the number before its unit ("2" of "2 million") …
+    var unit: Int  # … and the unit's places (0: none)
+
+
+def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Amount]:
+    """A number the person typed ("1,000", "$1,000", "2.5", "2,50 €", "1k", "1.5m", "5%", "(1,000)" below zero) in column c's
+    stored units, exactly; none if it isn't one, if it can be read two ways, or if it has more places than the column keeps (2.5
+    on a whole-number column: not rounded behind their back)."""
     var t = word
-    var shift = sheet.scale(c) if sheet.kind(c) == DECIMAL else 0
     var less = False
+    if t.startswith("(") and t.endswith(")") and t.byte_length() > 2:
+        var inner = String(t[byte = 1 : t.byte_length() - 1])  # (ascii: the brackets)
+        t = inner^
+        less = True
     var signs = 0
-    while True:  # (what stands before and after the digits, each once)
+    var minus = 0
+    while True:  # (what stands before the digits, each once)
         var before = first(t)
-        var after = last(t)
-        if (before == "-" or before == "−") and not less:
-            less = True
-            var rest = String(t[byte = before.byte_length() :])  # (a whole character)
-            t = rest^
+        if (before == "-" or before == "−" or before == "+") and minus == 0 and not less:
+            minus = 1
+            less = before != "+"
         elif is_sign(before) and signs == 0:
             signs = 1
-            var rest = String(t[byte = before.byte_length() :])  # (a whole character)
-            t = rest^
-        elif is_sign(after) and signs == 0:
-            signs = 1
-            var rest = String(t[byte = : t.byte_length() - after.byte_length()])  # (a whole character)
-            t = rest^
         else:
             break
-    if t.endswith("k") or t.endswith("m") or t.endswith("%"):
-        shift += 3 if t.endswith("k") else (6 if t.endswith("m") else -2)
-        var rest = String(t[byte = : t.byte_length() - 1])
+        var rest = String(t[byte = before.byte_length() :])  # (a whole character)
         t = rest^
-    var plain = plain_number(t)
+    var end = 0  # … and what stands after them: a sign and a unit, in either order
+    var at = 0
+    for b in t.as_bytes():
+        at += 1
+        if b >= UInt8(48) and b <= UInt8(57):
+            end = at
+    var unit = String(t[byte=end:])  # (ascii: after a digit)
+    var number = String(t[byte=:end])  # (ascii: after a digit)
+    if signs == 0 and unit != "" and (is_sign(first(unit)) or is_sign(last(unit))):
+        var one = first(unit) if is_sign(first(unit)) else last(unit)
+        var rest = String(unit.replace(one, ""))
+        unit = rest^
+    var moved = 0
+    if unit != "":
+        moved = unit_places(unit)
+        if moved == NO_UNIT:
+            return None
+    var plain = plain_number(number)
     if not plain:
         return None
+    var bare = 0.0
+    try:
+        bare = atof(plain.value())
+    except:
+        return None
+    var shift = (sheet.scale(c) if sheet.kind(c) == DECIMAL else 0) + moved
     var parts = plain.value().split(".")
     var digits = String(parts[0])
     if len(parts) == 2:
@@ -149,13 +265,13 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
     while shift < 0:  # (a place the column hasn't: fine while it is 0)
         if not digits.endswith("0"):
             return None
-        var rest = String(digits[byte = : digits.byte_length() - 1])
+        var rest = String(digits[byte = : digits.byte_length() - 1])  # (ascii: digits)
         digits = rest^
         shift += 1
     var rest = String(digits.lstrip("0"))
     digits = rest^
     if digits == "":
-        return 0
+        return Amount(0, bare, moved)
     if digits.byte_length() + shift > 18:  # (past what a column holds)
         return None
     var v = 0
@@ -163,34 +279,110 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
         v = v * 10 + Int(d) - 48
     for _ in range(shift):
         v *= 10
-    return -v if less else v
+    return Amount(-v if less else v, bare, moved)
 
 
-def is_sign(w: String) -> Bool:
-    return w == "$" or w == "€" or w == "£" or w == "₹"
+def is_group(w: String) -> Bool:
+    """Three digits that can go on a number written with spaces: "000", "000,50", "000€"."""
+    var n = 0
+    for ch in w.codepoint_slices():
+        if not is_digit(String(ch)):
+            break
+        n += 1
+    return n == 3 and is_numberlike(w)
 
 
-def amount_at(w: List[String], i: Int, sheet: Sheet, c: Int, mut took: Int) -> Optional[Int]:
-    """The number at word i, whose currency sign may be a word of its own, before it or after ("€ 1,000", "1,000 €"), and whose
-    thousands may be words of their own ("1 000 000"); took: how many words it is."""
-    took = 1
-    var before = i < len(w) and is_sign(w[i])
-    if before:
-        took = 2
-    if i + took > len(w):
+def takes_groups(number: String) -> Bool:
+    """Whether a number so far can have thousands after a space: "1", "€12", "1 000"; not "2025", "1,000" or "5k"."""
+    var digits = String(number.lstrip("-+($"))
+    for sign in ["−", "€", "£", "₹"]:
+        var rest = String(digits.replace(sign, ""))
+        digits = rest^
+    var groups = digits.split(" ")
+    for k in range(len(groups)):
+        for ch in groups[k].codepoint_slices():
+            if not is_digit(String(ch)):
+                return False
+        var n = groups[k].byte_length()
+        if n != 3 and not (k == 0 and 0 < n < 3):
+            return False
+    return True
+
+
+def spoils(w: List[String], i: Int) -> Bool:
+    """Whether the words at i, right after a number, make it another one that we can't tell: a second number ("1 00", "5 - 10",
+    "1, 000"), a unit we don't know or a second one ("2 dozen", "5k million"), "and a half"."""
+    if i >= len(w):
+        return False
+    var one = w[i]
+    if is_numberlike(one) or unit_places(one) != NO_UNIT or is_other_unit(one):
+        return True
+    if joined(w, i, 3) == "and a half" or joined(w, i, 2) == "per mille":
+        return True
+    if i + 1 == len(w) or not is_numberlike(w[i + 1]):
+        return False
+    if one == "and":
+        var zeros = w[i + 1]
+        return first(zeros) == "0" and zeros.byte_length() > 1 and is_group(zeros)
+    for ch in one.codepoint_slices():  # ("-", "/", "x": what joins two numbers)
+        if not (String(ch) in "-–—−/*×x+^:~"):
+            return one == "to" or one == "or" or one == "point"
+    return True
+
+
+def amount_at(w: List[String], i: Int, sheet: Sheet, c: Int, mut took: Int) -> Optional[Amount]:
+    """The number at word i, whose currency sign and unit may be words of their own ("€ 1,000", "1,000 €", "50 %", "2 million"), as
+    may its thousands ("1 000 000"); took: how many words it is. None when it isn't one number for certain."""
+    var at = i
+    var sign = at < len(w) and is_sign(w[at])
+    if sign:
+        at += 1
+    took = at - i
+    if at >= len(w) or not is_numberlike(w[at]):
         return None
-    var number = w[i + took - 1]
-    while i + took < len(w) and is_digit(first(w[i + took])):  # ("1 000"; "1 00" is no number, and none of it is taken for one)
-        number += " " + w[i + took]
-        took += 1
-    var v = amount_of(number, sheet, c)
-    if not before and i + took < len(w) and is_sign(w[i + took]):
-        took += 1
-    return v
+    var number = w[at]
+    at += 1
+    while at < len(w) and is_group(w[at]) and takes_groups(number):
+        number += " " + w[at]
+        at += 1
+    var unit = False
+    while at < len(w):
+        if not sign and is_sign(w[at]):
+            sign = True
+        elif not unit and unit_places(w[at]) != NO_UNIT:
+            unit = True
+            number += w[at]
+        elif not unit and joined(w, at, 2) == "per cent":
+            unit = True
+            number += "%"
+            at += 1
+        else:
+            break
+        at += 1
+    took = at - i
+    if spoils(w, at):
+        return None
+    return amount_of(number, sheet, c)
+
+
+def typed_amount(text: String, sheet: Sheet, c: Int) -> Optional[Int]:
+    """A field that holds one amount and nothing else, read as the Ask field reads it in a phrase; none when it isn't one."""
+    var w = words_of(text)
+    var took = 0
+    var v = amount_at(w, 0, sheet, c, took)
+    if not v or took != len(w):
+        return None
+    return v.value().value
 
 
 def is_comparison(w: String) -> Bool:
     return w == "over" or w == "above" or w == "under" or w == "below" or w == "between" or w == ">" or w == "<" or w == ">=" or w == "<="
+
+
+def one_unit_for_both(lo: Amount, hi: Amount) -> Bool:
+    """ "between 1 and 2 million", "between 5 and 10 %": the one unit is probably both numbers', and we can't tell; "between 500
+    and 2k" can only be 500."""
+    return (lo.unit == 0) != (hi.unit == 0) and lo.bare <= hi.bare
 
 
 def number_condition(mut spec: SheetObject, sheet: Sheet, c: Int, w: List[String], i: Int) -> Int:
@@ -212,21 +404,21 @@ def number_condition(mut spec: SheetObject, sheet: Sheet, c: Int, w: List[String
         spec.num_col = c
         spec.num_op = (NUM_AT_LEAST if inclusive else NUM_OVER) if over else (NUM_AT_MOST if inclusive else NUM_UNDER)
         if over:
-            spec.num_lo = v.value()
+            spec.num_lo = v.value().value
         else:
-            spec.num_hi = v.value()
+            spec.num_hi = v.value().value
         return skip + took
     if one == "between":
         var first_took = 0
         var then_took = 0
         var lo = amount_at(w, i + 1, sheet, c, first_took)
         var and_at = i + 1 + first_took
-        var hi = amount_at(w, and_at + 1, sheet, c, then_took) if joined(w, and_at, 1) == "and" else Optional[Int](None)
-        if lo and hi:
+        var hi = amount_at(w, and_at + 1, sheet, c, then_took) if joined(w, and_at, 1) == "and" else Optional[Amount](None)
+        if lo and hi and not one_unit_for_both(lo.value(), hi.value()):
             spec.num_col = c
             spec.num_op = NUM_BETWEEN
-            spec.num_lo = min(lo.value(), hi.value())
-            spec.num_hi = max(lo.value(), hi.value())
+            spec.num_lo = min(lo.value().value, hi.value().value)
+            spec.num_hi = max(lo.value().value, hi.value().value)
             return 2 + first_took + then_took
     return 0
 

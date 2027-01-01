@@ -22,7 +22,8 @@ def main() raises:
     assert_true(qb.current_sql().find("fleet").or_else(-1) >= 0)
 
     # Record success, then error: previous result_table must survive!
-    qb.record_success("Query 1", 467, 1.4)
+    qb.record_success("Query 1", 467, 1.4, " on CPU")
+    assert_equal(qb.queries[0].subtitle(), "467 rows · 1.4 ms on CPU")
     assert_equal(qb.current_result(), "Query 1")
     assert_equal(qb.queries[0].last_rows, 467)
     qb.record_error("no such column: foo")

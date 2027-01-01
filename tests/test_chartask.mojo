@@ -7,7 +7,7 @@ from mojoui.sheet import Sheet
 from mojoui.shared import make_dir
 from mojoui.sheetpage import (SheetObject, slot_text, chart_sentence, COMBINE_SUM, COMBINE_AVERAGE, COMBINE_COUNT, ORDER_TABLE, ORDER_LARGEST,
                               ORDER_SMALLEST, ORDER_AZ, CHART_BAR, CHART_LINE, SLOT_TOP, SLOT_FILTER, SLOT_MARK, SLOT_ORDER)
-from mojoui.chartask import ask, ask_reply
+from mojoui.chartask import ask, ask_reply, typed_amount, words_of
 
 
 def sheet() raises -> Sheet:
@@ -36,8 +36,63 @@ def check(phrase: String, s: Sheet, sentence: String) raises:
     assert_equal(chart_sentence(o, s), sentence, "“" + phrase + "”")
 
 
+@fieldwise_init
+struct Typed(Copyable, Movable):
+    var text: String
+    var gives: String  # as the chart says it: "1,000.00"; "": not understood
+
+
+def amounts() -> List[Typed]:
+    """What a person may type for an amount, and the one number it is: for the Ask field ("over …") and the inspector's From
+    and To alike. A wrong number is never right: what has two readings, or none, gives none."""
+    return [
+        # as in the US
+        Typed("1000", "1,000.00"), Typed("1,000", "1,000.00"), Typed("1,000.50", "1,000.50"), Typed("12,345", "12,345.00"), Typed("1,234,567.89", "1,234,567.89"), Typed("2.5", "2.50"), Typed("$1,000", "1,000.00"),
+        Typed("$ 1,000", "1,000.00"), Typed("0.125k", "125.00"), Typed("1234.50", "1,234.50"), Typed("007", "7.00"), Typed("0", "0.00"),
+        # as in Europe
+        Typed("2,50", "2.50"), Typed("2,5", "2.50"), Typed("1 000", "1,000.00"), Typed("1\u202f000,50", "1,000.50"), Typed("1\u00a0000", "1,000.00"), Typed("1.000,50", "1,000.50"), Typed("1.000.000", "1,000,000.00"), Typed("2,50 €", "2.50"), Typed("€ 2,50", "2.50"),
+        Typed("1 000 €", "1,000.00"), Typed("10 000,5", "10,000.50"), Typed("0,5", "0.50"),
+        # as in Switzerland and in India
+        Typed("1'000", "1,000.00"), Typed("1’000.50", "1,000.50"), Typed("1'000'000", "1,000,000.00"), Typed("1,00,000", "100,000.00"), Typed("12,34,567.50", "1,234,567.50"), Typed("₹1,00,000", "100,000.00"), Typed("1,00,00,000", "10,000,000.00"),
+        # a mark first
+        Typed(".5", "0.50"), Typed("$.50", "0.50"), Typed(".125k", "125.00"), Typed(",5", "0.50"), Typed("-.5", "−0.50"), Typed("€ ,50", "0.50"),
+        # with a unit, close or apart
+        Typed("5k", "5,000.00"), Typed("5 k", "5,000.00"), Typed("1.5m", "1,500,000.00"), Typed("2 million", "2,000,000.00"), Typed("2 mio €", "2,000,000.00"), Typed("€ 2 million", "2,000,000.00"), Typed("50%", "0.50"), Typed("50 %", "0.50"), Typed("50 percent", "0.50"),
+        Typed("50 per cent", "0.50"), Typed("3 thousand", "3,000.00"), Typed("2 lakh", "200,000.00"), Typed("1 crore", "10,000,000.00"), Typed("3bn", "3,000,000,000.00"), Typed("5k €", "5,000.00"), Typed("1 000 k", "1,000,000.00"),
+        # below zero
+        Typed("-5", "−5.00"), Typed("−5", "−5.00"), Typed("-$5", "−5.00"), Typed("$-5", "−5.00"), Typed("(1,234.50)", "−1,234.50"), Typed("($5)", "−5.00"), Typed("+5", "5.00"),
+        # two readings, or none
+        Typed("1.000", ""), Typed("12.345", ""), Typed("€1.000", ""), Typed("1 00", ""), Typed("1 0000", ""), Typed("1,0000", ""), Typed("1.000.00", ""), Typed("1,000,50", ""), Typed("1,00,00", ""), Typed("1,000,00,000", ""), Typed("2€50", ""), Typed("1.5.2", ""), Typed("1.000k", ""),
+        Typed(",500", ""), Typed("1, 000", ""), Typed("5 100,000", ""), Typed("1 ,000", ""), Typed("1,000 500", ""), Typed("2025 100", ""), Typed("5-10", ""), Typed("5 - 10", ""), Typed("5–10", ""), Typed("5 to 10", ""), Typed("10 -5", ""), Typed("1/2", ""), Typed("1 / 2", ""), Typed("2 x 3", ""),
+        Typed("2 dozen", ""), Typed("50 cents", ""), Typed("50c", ""), Typed("5 b", ""), Typed("2 trillion", ""), Typed("5k million", ""), Typed("2 hundred thousand", ""), Typed("2 and a half", ""), Typed("2½", ""), Typed("2 ½", ""), Typed("5 bp", ""), Typed("5 ‰", ""), Typed("1e6", ""),
+        Typed("2.505", ""), Typed("0.001", ""), Typed("five", ""), Typed("$", ""), Typed("-", ""), Typed("--5", ""), Typed("(-5)", ""), Typed("5)", ""), Typed("%", ""), Typed("k", ""), Typed(".", ""), Typed("٥", ""), Typed("2024-01-01", ""), Typed("10:30", "")]
+
+
 def main() raises:
     var s = sheet()
+    for a in amounts():
+        var o = fresh()
+        var r = ask(o, s, "over " + a.text)
+        assert_equal(slot_text(o, s, SLOT_FILTER), "amount over " + a.gives if a.gives != "" else "every row", "“over " + a.text + "”")
+        assert_equal("over" in r.skipped, a.gives == "", "“over " + a.text + "” says what it couldn't read")
+        var field = typed_amount(a.text, s, 0)
+        assert_equal(s.format_value(0, Int64(field.value()), total=True) if field else String(""), a.gives, "“" + a.text + "” in the inspector's field")
+    # … in a phrase: what goes on after it isn't its, and a second number is
+    var phrases: List[Typed] = [Typed("over 1,000 90th percentile", "amount over 1,000.00"), Typed("over 50 3rd", "amount over 50.00"), Typed("over 1 000, 90th percentile", "amount over 1,000.00"), Typed("over 5 top 3", "amount over 5.00"),
+                Typed("over .5,top 3", "amount over 0.50"), Typed("over 5, m", "amount over 5.00"), Typed("over 5 kg", "amount over 5.00"), Typed("over 5 million, as a line", "amount over 5,000,000.00"), Typed("amount >.5", "every row"),
+                Typed("over 50 % as bars", "amount over 0.50"), Typed("at least 2 k by product", "amount at least 2,000.00"), Typed("between 5, 10", "amount between 5.00 and 10.00"), Typed("between 10 and 5", "amount between 5.00 and 10.00"),
+                Typed("between .5 and .9", "amount between 0.50 and 0.90"), Typed("between -5 and 5", "amount between −5.00 and 5.00"), Typed("between 1 million and 2 million", "amount between 1,000,000.00 and 2,000,000.00"),
+                Typed("between 500 and 2k", "amount between 500.00 and 2,000.00"), Typed("between 1 and 2 million", "every row"), Typed("between 5 and 10 %", "every row"), Typed("between 5k and 10", "every row"), Typed("between 5 to 10", "every row"),
+                Typed("over 1,000-2,000", "every row"), Typed("top 3 ,90th percentile", "every row")]
+    for p in phrases:
+        var o = fresh()
+        _ = ask(o, s, p.text)
+        assert_equal(slot_text(o, s, SLOT_FILTER), p.gives, "“" + p.text + "”")
+    var late = fresh()
+    _ = ask(late, s, "over 1,000 90th percentile")
+    assert_equal(chart_sentence(late, s), "p90 of amount by region, in data order, every region, amount over 1,000.00, as bars")
+    assert_true(not typed_amount("over 5", s, 0) and not typed_amount("5, 100", s, 0) and not typed_amount("5 kg", s, 0) and not typed_amount("", s, 0), "a field holds one amount and nothing else")
+    assert_true(not typed_amount("2.5", s, 1) and typed_amount("2.0", s, 1).value() == 2, "a whole-number column has no places")
     var base = "Sum of amount by region, in data order, every region, every row, as bars"
     assert_equal(chart_sentence(fresh(), s), base)
     # the spec's words
@@ -145,7 +200,7 @@ def main() raises:
     check("over 5, 100", s, "Sum of amount by region, in data order, every region, amount over 5.00, as bars")  # (two numbers)
     check("qty over 1 000", s, "Sum of amount by region, in data order, every region, qty over 1,000, as bars")
     check("qty over 1,5", s, base)
-    for unclear in ["1.000", "€1.000", "€ 1.000", "1.000 €", "1,00,000", "1 00", "1 0000", "1,0000", "1.000.00", "0.000.000", "1,000,50", "2€50", "1.5.2", "1.000k"]:
+    for unclear in ["1.000", "€1.000", "€ 1.000", "1.000 €", "1 00", "1 0000", "1,0000", "1.000.00", "0.000.000", "1,000,50", "2€50", "1.5.2", "1.000k"]:
         var left = fresh()
         var told = ask(left, s, "over " + String(unclear))
         assert_equal(left.num_op, 0, "“over " + String(unclear) + "” filters nothing")

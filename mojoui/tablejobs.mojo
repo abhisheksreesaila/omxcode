@@ -17,7 +17,7 @@
 # Tracing (MOJOUI_TRACE / MOJOUI_TEST) prints one line as each lands: `JOB: query landed in 12.3 ms (4 rows)`,
 # `JOB: table landed big.csv in 812.0 ms (1,000,000 rows)`, `JOB: export landed big.csv in 640.2 ms (1,000,000 rows)`.
 
-from omxcore import Job, JobBody, JobCtl, Catalog, Table, SharedTable, PlannerOptions, JOB_RUNNING, TEXT
+from omxcore import Job, JobBody, JobCtl, Catalog, Table, SharedTable, PlannerOptions, JOB_RUNNING, TEXT, FLOAT
 from mojoui.uijobs import start_ui_job
 from std.time import sleep
 from mojoui.shared import environment, count_add, count_of
@@ -111,6 +111,20 @@ struct ScriptAnswer(Movable):
         self.marks = List[Mark]()
 
 
+def worth_a_copy(table: SharedTable) -> Bool:
+    """Whether an inserted table's copy on the card earns its memory there: a FLOAT column takes 8 bytes a row of it and no
+    question reads it on the card (the engine adds doubles up on the CPU), so a table that is mostly those stays off it."""
+    var read = 0
+    var unread = 0
+    for c in range(table.columns()):
+        var width = table.col_view(c).elem_bytes()
+        if table.kind(c) == FLOAT:
+            unread += width
+        else:
+            read += width
+    return read >= unread
+
+
 struct TableFileJob(JobBody):
     comptime Out = TableFile
     var path: String
@@ -125,7 +139,7 @@ struct TableFileJob(JobBody):
         var imp = read_table(self.path, ctl, wait_s=WAIT_S)
         if imp.streamed():
             raise Error("it's bigger than memory: open it as the sheet's own table instead")
-        var sheet = Sheet(imp.table, public_rows() == 0 and imp.table.rows() >= PlannerOptions().gpu_min_rows)  # (big enough to be asked on the card: its copy goes there once, off the UI thread)
+        var sheet = Sheet(imp.table, public_rows() == 0 and imp.table.rows() >= PlannerOptions().gpu_min_rows and worth_a_copy(imp.table))  # (big enough to be asked on the card: its copy goes there once, off the UI thread)
         var log = Optional[TimeSeries](None)
         if is_track(sheet):
             log = track_series(sheet)

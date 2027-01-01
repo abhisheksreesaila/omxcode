@@ -103,9 +103,8 @@ from mojoui.sheetpage import (SheetObject, compute, shape_of, chart_view, chart_
                               number_columns, text_columns, pivot_height, pivot_too_big, COMBINES, ORDERS, TOPS, SLOT_COMBINE, SLOT_VALUE, SLOT_GROUP, SLOT_ORDER, SLOT_TOP,
                               SLOT_FILTER, SLOT_MARK, COMBINE_COUNT, start_move, MOVE_FRAMES, NUM_ANY, NUM_OVER, NUM_UNDER, NUM_BETWEEN,
                               NUM_AT_LEAST, NUM_AT_MOST, number_words, PART_NONE)
-from mojoui.numformat import parse_decimal
 from mojoui.sentence import Sentence
-from mojoui.chartask import ask, ask_reply
+from mojoui.chartask import ask, ask_reply, typed_amount
 from mojoui.reportpage import (ReportTile, ReportFilter, ReportPage, KpiTile, ChartTile, AddTile, new_tile, compute_tile, kpi_of, tile_fact, TILE_SUM, TILE_AVERAGE, TILE_COUNT,
                                TILE_CHART, TILE_DISTINCT, TILE_MEDIAN, TILE_LAST, TILE_NAMES)
 from mojoui.chartview import ChartView
@@ -3963,7 +3962,7 @@ struct Main(App):
                 self.tables.cards[k].act_with("Export pack", "download", "export-pack", "A PDF and a video clip for every row of " + self.tables.cards[k].name + ": what its links reach (the video's frame, the document's page, the linked rows), in your documents' pack folder")
             self.query_said = grouped(self.tables.cards[k].sheet.rows()) + " rows in " + fixed(shown_ms(ms), 1) + " ms" + place
             self.query_open = False
-            self.qb.record_success(called, self.tables.cards[k].sheet.rows(), ms)
+            self.qb.record_success(called, self.tables.cards[k].sheet.rows(), ms, place)
             self.refresh_report_source(called)
             self.message = called + ": " + self.query_said
             if self.trace:
@@ -7275,19 +7274,22 @@ struct Main(App):
                         c.num_op = event.number
                         c.num_col = ncol if event.number != NUM_ANY else -1
                 else:
-                    try:
-                        var v = Int(parse_decimal(event.text, self.frame.scale(ncol) if self.frame.kind(ncol) == DECIMAL else 0))
+                    var shown = self.frame.format_value(ncol, Int64(c.num_lo if m == NUM_LO else c.num_hi), total=True)
+                    var typed = typed_amount(event.text, self.frame, ncol)  # (as the Ask field reads it)
+                    if String(event.text.strip()) == shown:  # (Return on the field's own words changes nothing)
+                        pass
+                    elif typed:
                         if m == NUM_LO:
-                            c.num_lo = v
+                            c.num_lo = typed.value()
                         else:
-                            c.num_hi = v
+                            c.num_hi = typed.value()
                         if c.num_op == NUM_BETWEEN and c.num_lo > c.num_hi:  # (typed the wrong way round: between still means between)
                             var lo = c.num_hi
                             c.num_hi = c.num_lo
                             c.num_lo = lo
                         c.num_col = ncol
-                    except:
-                        self.message = "Not a number: " + event.text
+                    else:
+                        self.message = "Not understood: “" + event.text + "”. Write a number like 1,000.50"
                 if chart_sentence(c, self.frame) != was:
                     self.set_chart(self.asking, c^)
             self.version += 1
