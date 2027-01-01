@@ -27,10 +27,11 @@
 # robot_run to say which robot it was. TF, camera calibration and picture topics aren't joined (cameras are videos).
 
 from std.math import sqrt, isnan
-from std.os import listdir, makedirs
+from std.os import makedirs
 from std.os.path import isdir, exists
 from omxcore import Table, SharedTable, JobCtl, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
 from mojoui.bag import Bag, BagTable, is_bag_file, is_mcap, is_db3, inside_folder, BAG_INT, BAG_FLOAT, BAG_TEXT
+from mojoui.folder import Names, names_in, odd_path, odd_words
 from mojoui.sheet import Sheet
 from mojoui import libc
 from mojoui.json import json_string
@@ -206,14 +207,31 @@ def _is_bag(path: String) -> Bool:
     var metadata = False
     var named = False
     try:
-        for n in listdir(path):
-            var s = String(n)
+        var here = names_in(path)
+        for s in here.names:
             files = files or is_bag_file(s)
             metadata = metadata or s == "metadata.yaml"
             named = named or s == first + "mcap" or s == first + "db3"
+        for s in here.odd:  # (a bag's own file all the same: bag_splits says what is wrong with its name)
+            files = files or is_bag_file(s)
     except:
         return False
     return files and (metadata or named)
+
+
+def _holds_bag_file(folder: String) -> Bool:
+    """An .mcap or .db3 lies in the folder (its path as it is: nothing is cut here)."""
+    try:
+        var here = names_in(folder)
+        for s in here.names:
+            if is_bag_file(s):
+                return True
+        for s in here.odd:
+            if is_bag_file(s):
+                return True
+    except:
+        pass
+    return False
 
 
 def _absolute(path: String) -> String:
@@ -225,30 +243,30 @@ def _absolute(path: String) -> String:
 def bag_folders(folder: String) -> List[String]:
     """The bags in folder: its subfolders holding an .mcap or .db3, and its own .mcap / .db3 files, by name. A bag
     itself (its files' own folder, or one file) is the one bag."""
+    var left_out = List[String]()
+    return bag_folders(folder, left_out)
+
+
+def bag_folders(folder: String, mut left_out: List[String]) -> List[String]:
+    """The same; a bag whose name isn't text goes to left_out, in words for the list of what wasn't read."""
     var out = List[String]()
     if _is_bag(folder):
         out.append(folder)
         return out^
-    var names = List[String]()
+    var here: Names
     try:
-        for n in listdir(folder):
-            names.append(String(n))
+        here = names_in(folder)
     except:
         return out^
-    sort(names)
-    for n in names:
-        var p = String(folder.rstrip("/")) + "/" + n
-        if isdir(p):
-            try:
-                for m in listdir(p):
-                    var s = String(m)
-                    if is_bag_file(s):
-                        out.append(p)
-                        break
-            except:
-                pass
-        elif is_bag_file(n):
+    var base = String(folder.rstrip("/")) + "/"
+    for n in here.names:
+        var p = base + n
+        if _holds_bag_file(p) if isdir(p) else is_bag_file(n):
             out.append(p)
+    for i in range(len(here.odd)):
+        var p = base + here.raw[i]
+        if _holds_bag_file(p) if isdir(p) else is_bag_file(here.odd[i]):
+            left_out.append(odd_path(base + here.odd[i]))
     return out^
 
 
@@ -470,10 +488,12 @@ def _put(mut t: Table, c: Int, v: Float64, places: Int) raises:
 def read_fleet(folder: String, ctl: JobCtl = JobCtl()) raises -> Fleet:
     """Every bag in folder, read and joined (see the header). A bag that doesn't read is skipped and said in problems."""
     var root = _absolute(folder)
-    var paths = bag_folders(root)
+    var left_out = List[String]()
+    var paths = bag_folders(root, left_out)
     if len(paths) == 0:
-        raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)")
+        raise Error(folder + " holds no ROS 2 bags (folders with an .mcap or .db3 file, or such files)" + ("; " + odd_words(len(left_out)) if len(left_out) > 0 else String("")))
     var f = read_bags(folder, paths, ctl)
+    f.problems.extend(left_out^)
     if len(f.runs) == 0:
         raise Error("no bag in " + folder + " could be read: " + "; ".join(f.problems))
     return f^

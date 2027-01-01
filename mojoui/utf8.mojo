@@ -87,6 +87,15 @@ def _small(b: UInt8) -> UInt8:
     return b + 32 if 65 <= b <= 90 else b
 
 
+def is_text(text: String) -> Bool:
+    """The String's bytes are UTF-8. They always are, but for a name as the system gave it (std's listdir doesn't look)."""
+    try:
+        _ = String(from_utf8=text.as_bytes())
+        return True
+    except:
+        return False
+
+
 def whole_text(bytes: Span[UInt8, _]) -> String:
     """Bytes from outside (a file's name, a line from another program, a column of somebody's database) as text. Bytes that aren't
     UTF-8 become U+FFFD here, where they come in: a String made of them as they are stops the program at the first cut beside one."""

@@ -17,10 +17,10 @@
 # Nothing here knows a form: the labels and the field to highlight come from whoever uses it (a person typing them, an
 # agent's tool call). No omxcore (the job is in mojoui.documentjobs), so it tests with a plain `mojo run`.
 
-from std.os import listdir
 from std.os.path import isdir
 from mojoui.app import Event
 from mojoui.files import file_name, file_stem
+from mojoui.folder import names_in, odd_words
 from mojoui.shared import environment
 from mojoui.pdfsource import Box
 from mojoui.documentcard import DocumentCard, DOC_MESSAGES, DOC_CHROME_H, is_document_file
@@ -30,7 +30,7 @@ from mojoui.links import CardRows, Follow, Reaction, REACT_HIGHLIGHT
 from mojoui.sqlname import sql_name
 from mojoui.mediacard import HEAD_H
 from mojoui.view import (View, Text, Button, TextField, Dropdown, Canvas, HStack, VStack, Spacer, Card, ProgressBar, HEADLINE,
-                         CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT)
+                         CAPTION, ICON_ONLY, SUBTLE, CENTER, TONE_ACCENT, TONE_WARN)
 
 comptime SET_PREV = DOC_MESSAGES + 0  # a set's own messages, after its document card's (msg_base + …)
 comptime SET_NEXT = DOC_MESSAGES + 1
@@ -52,20 +52,31 @@ def public_copy() -> Bool:
 comptime SET_BAR_H = 40  # the second bar (fields, Read, Highlight)
 
 
+comptime SET_LEFT_H = 20  # the line that says which files were left out, when there are any
+
+
 def documents_in(path: String) raises -> List[String]:
     """The PDFs of a folder, sorted by name (a PDF: just it). Raises when there are none."""
+    var left_out = List[String]()
+    return documents_in(path, left_out)
+
+
+def documents_in(path: String, mut left_out: List[String]) raises -> List[String]:
+    """The same; the PDFs whose names aren't text go to left_out, as they read."""
     var out = List[String]()
     if isdir(path):
-        var names = listdir(path)
-        sort(names)
+        var here = names_in(path)
         var base = path if path.endswith("/") else path + "/"
-        for n in names:
+        for n in here.names:
             if is_document_file(n):
                 out.append(base + n)
+        for n in here.odd:
+            if is_document_file(n):
+                left_out.append(n)
     elif is_document_file(path):
         out.append(path)
     if len(out) == 0:
-        raise Error("no PDF documents in " + path)
+        raise Error("no PDF documents in " + path + (" (" + odd_words(len(left_out)) + ")" if len(left_out) > 0 else String("")))
     return out^
 
 
@@ -83,6 +94,7 @@ struct DocumentSet(Movable):
     var name: String  # the card's name: the folder's (or the one file's stem)
     var folder: String
     var files: List[String]
+    var left_out: List[String]  # the folder's PDFs whose names aren't text (mojoui.folder), as they read: the card says so
     var at: Int  # the file shown
     var card: DocumentCard  # shows files[at]
     var labels_text: String
@@ -99,12 +111,13 @@ struct DocumentSet(Movable):
 
     def __init__(out self, path: String, msg_base: Int, canvas: Int, x: Int = 0, y: Int = 0, w: Int = 520) raises:
         var p = String(path.rstrip("/")) if path.byte_length() > 1 else path
-        self.files = documents_in(p)
+        self.left_out = List[String]()
+        self.files = documents_in(p, self.left_out)
         self.folder = p
         self.name = file_name(p) if isdir(p) else file_stem(p)
         self.at = 0
         self.card = DocumentCard(self.files[0], msg_base, canvas, x, y, w)
-        self.card.h = self.card.h + SET_BAR_H + 8
+        self.card.h = self.card.h + SET_BAR_H + 8 + (SET_LEFT_H + 4 if len(self.left_out) > 0 else 0)
         self.labels_text = String("")
         self.labels = List[FieldLabel]()
         self.words = List[TextTable]()
@@ -212,6 +225,8 @@ struct DocumentSet(Movable):
             out += "; fields read: " + ", ".join(self.columns()[1:].copy())
         elif len(self.labels) > 0:
             out += "; fields to read: " + self.labels_text
+        if len(self.left_out) > 0:
+            out += "; " + odd_words(len(self.left_out))
         for m in self.card.marks:
             out += "; highlighted " + self.focus_name() + " on page " + String(m.page + 1) + " at " + fixed(m.box.x, 1) + "," + fixed(m.box.y, 1) + " " + fixed(m.box.w, 1) + "x" + fixed(m.box.h, 1) + " pt"
         return out^
@@ -328,4 +343,7 @@ struct DocumentSet(Movable):
         var second = HStack(bar^, spacing=8).fill().align(CENTER).height(SET_BAR_H)
         var body = self.card.body()
         body = body^.label(self.describe())
+        if len(self.left_out) > 0:
+            var left = HStack(Text(odd_words(len(self.left_out)), CAPTION).tone(TONE_WARN).tag("documents-left-out").tooltip(", ".join(self.left_out)), Spacer()).fill().height(SET_LEFT_H)
+            return Card(head^, second^, left^, body^, spacing=4)
         return Card(head^, second^, body^, spacing=4)

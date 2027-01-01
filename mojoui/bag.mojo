@@ -38,9 +38,10 @@
 
 from std.ffi import external_call, c_int, c_char
 from std.memory import Pointer, bitcast
-from std.os import listdir
 from std.sys.info import CompilationTarget
 from std.os.path import isdir, exists, getsize
+from mojoui.folder import names_in, odd_path, odd_words
+from mojoui.utf8 import whole_text
 from mojoui.sqlite import Database
 from mojoui.avi import MjpegAvi
 from omxcore import Table, TEXT as MX_TEXT, DECIMAL as MX_DECIMAL, INT as MX_INT
@@ -960,7 +961,7 @@ def _metadata_text(path: String) raises -> String:
     var b = _File(path).read(0, METADATA_MAX + 1)
     if len(b) > METADATA_MAX:
         raise Error(path + " is over 1 MB: " + _DAMAGED)
-    return String(StringSlice(unsafe_from_utf8=Span(b)))
+    return whole_text(Span(b))  # (a bag from elsewhere: any bytes)
 
 
 def _plain(path: String) raises:
@@ -986,11 +987,16 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
     """A rosbag2 folder's files in reading order (the header's Splits); files it doesn't list go to problems."""
     var here = List[String]()
     var listed = False
-    for n in listdir(folder):
-        var s = String(n)
+    var found = names_in(folder)
+    for s in found.names:
         listed = listed or s == "metadata.yaml"
         if is_bag_file(s):
             here.append(s)
+    var odd = 0
+    for s in found.odd:
+        if is_bag_file(s):
+            odd += 1
+            problems.append(odd_path(String(folder.rstrip("/")) + "/" + s))
     for i in range(1, len(here)):  # (insertion sort: a bag has tens of files)
         var j = i
         while j > 0 and natural_less(here[j], here[j - 1]):
@@ -1007,6 +1013,8 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
         for n in names:
             if "/" in n or n == "..":
                 raise Error(metadata + " lists " + n + ": a path, which can lead outside the folder: not read (a bag's files are named alone)")
+            if "\uFFFD" in n and not exists(base + "/" + n):  # (the list says it in bytes that aren't UTF-8, or said it once already)
+                raise Error(base + "/" + n + ": listed in metadata.yaml by a name that isn't UTF-8 text: rename the file, and its line there")
             if not exists(base + "/" + n):
                 raise Error(base + "/" + n + ": listed in metadata.yaml, not in the folder (a cut copy, or renamed files?)")
             if n.endswith(".zstd"):
@@ -1015,7 +1023,7 @@ def bag_splits(folder: String, mut problems: List[String]) raises -> List[String
                 raise Error(base + "/" + n + ": listed in metadata.yaml, neither an .mcap nor a .db3")
     else:
         if len(here) == 0:
-            raise Error(folder + " holds no .mcap or .db3 file: not a ROS 2 bag")
+            raise Error(folder + (": " + odd_words(odd) if odd > 0 else String(" holds no .mcap or .db3 file: not a ROS 2 bag")))
         for n in here:  # (of one storage)
             if is_mcap(n) == is_mcap(here[0]):
                 names.append(n)
