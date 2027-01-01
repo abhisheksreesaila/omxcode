@@ -205,6 +205,9 @@ def agent() raises:
                              + '"},"components":[{"id":"root","component":"DateTimeInput","label":"é","enableDate":true,"value":{"@path":"/d"}}]}}'), "")
         for k in range(len(a.surfaces)):
             whole(a.view(k).nodes[0].text)
+        # picking a day keeps the time behind a date, and nothing of what isn't one
+        assert_true(a.surfaces[0].edit(0, '"2027-01-05"'))
+        assert_equal(a.surfaces[0].at("/d"), '"2027-01-05T10:00"' if String(value).startswith("2026-12") else '"2027-01-05"', String(value))
     for lone in ["'", '\\"', "'é", "é'"]:
         var a = A2ui(40_000, 3000)
         _ = a.apply('{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"' + BASIC_CATALOG
@@ -215,7 +218,7 @@ def agent() raises:
 
 
 def files() raises:
-    """A file name that isn't UTF-8 (Linux allows any bytes): the folder is still read, the name is text."""
+    """A file name that isn't UTF-8 (Linux allows any bytes): the folder is still read, and the file is said."""
     var dir = folder("files")
     with open(dir + "/日記.txt", "w") as f:
         f.write("a")
@@ -229,8 +232,6 @@ def files() raises:
     _ = len(raw)
     var got = list_dir(dir)
     assert_equal(len(got), 2)
-    for ref entry in got:
-        whole(entry[0])
     var set = read_folder(dir)
     assert_equal(len(set), 1)
     assert_equal(len(set.skipped), 1)

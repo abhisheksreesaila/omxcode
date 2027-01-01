@@ -1,6 +1,7 @@
 # mojoui.watch's hard cases (goal 45, review round 1), each in a temp folder of its own (removed at the end):
 #   names     a name with a newline, one with a tab: each arrives whole, as one event
 #   bytes     a name that isn't UTF-8: one event, exact False, path_bytes the real bytes
+#   inside    a folder whose name isn't UTF-8, there before the watcher started: a file made in it is one event
 #   rename    a folder renamed inside the tree: DELETED (is_dir) for the old name, CREATED for each file under the new
 #             one, and a later write under the new name is reported under it
 #   overflow  the kernel's queue overflowed (the reader held while 20,000 events queue): one OVERFLOW, and a folder
@@ -138,6 +139,18 @@ def main() raises:
         raise Error("bytes: " + describe(evs))
     print("edges bytes: ok (" + evs[0].path + ")", flush=True)
 
+    # a folder with such a name, there from the start
+    var root5 = temp_dir()
+    shell("mkdir \"$(printf '" + root5 + "/\\351t\\351')\"")
+    var w5 = FolderWatcher(root5)
+    ready(w5)
+    shell("echo 1 > \"$(printf '" + root5 + "/\\351t\\351')/new.txt\"")
+    evs = collect(w5, 300)
+    if len(evs) != 1 or evs[0].exact or evs[0].kind != CREATED or not evs[0].path.endswith("/new.txt") or w5.partial():
+        raise Error("inside: " + describe(evs))
+    w5.stop()
+    print("edges inside: ok", flush=True)
+
     # a folder renamed inside the tree
     mkdir(root + "/a")
     mkdir(root + "/a/deep")
@@ -243,6 +256,6 @@ def main() raises:
 
     w.stop()
     w2.stop()
-    for d in [root, root2, root3, root4, outside]:
+    for d in [root, root2, root3, root4, root5, outside]:
         shell("rm -rf '" + d + "'")
     print("edges: all ok", flush=True)

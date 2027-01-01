@@ -25,6 +25,8 @@ def main() raises:
     for w in ["a", "é", "日", "😀", ""]:
         assert_equal(first(w + "bc") if w != "" else first(w), w)
     assert_equal(first("a😀é", 1) + first("a😀é", 5) + first("a😀é", 7), "😀é")
+    assert_equal(first("abc", -1) + first("abc", -5) + first("abc", 3) + first("abc", 9), "", "no character there")
+    assert_equal(head("é", 1) + head("é", -3), "")
     assert_equal(capital("median amount"), "Median amount")
     assert_equal(capital("élan, état"), "Élan, état")
     assert_equal(capital("日本"), "日本")
