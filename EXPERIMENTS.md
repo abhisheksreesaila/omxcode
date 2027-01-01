@@ -11,7 +11,8 @@ A dated record of what was tried, what happened, and what it means. Newest first
 - **Broke: a wrong answer.** "over € 1,000", with a space, filtered to over 0. The sign and the number are read together now; a sign after the number counts too ("between 100 € and 200 €"), and a sign with no number is no condition (`tests/test_chartask.mojo`).
 - **Smaller.** An agent's date field whose value isn't a date no longer cuts a "time" out of it; a child process gets its environment byte for byte; a mail server's reply code must be three digits; `utf8.head` and `utf8.first` give nothing for a length or place below 0.
 - **The check that should have named these.** `scripts/char_cuts.py` passed the cuts behind some of them: it now reads named sizes, starts counted from the end, and a bare `listdir` (`tests/test_char_cuts.py`, run: passes).
-- **Next.** Build, the new tests on the old and the new code, then the engine's 1.0.4.
+- **The engine is omxcore fbf8a645 (1.0.4).** Vendored, nothing linked against it yet. Its stamps are those of the commit's archive (D-12633); our own build, the answers, the formula that stops it (D-12629) and the speed of queries with a job are still to be run.
+- **Next.** The new tests on the code before, then build and run everything on this.
 
 ## 2026-12-31: The two joined: the package for every processor, on omxcore d59d3d51 (1.0.3) (merge 98e4e22e)
 - **Setup.** The two entries below in one program. Linux x86-64, CPU only, headless.
