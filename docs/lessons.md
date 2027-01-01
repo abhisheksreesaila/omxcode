@@ -202,3 +202,4 @@ One line per rule that prevents a mistake that happened.
 - "It opens" is not "it works": before a download goes out, drive the packaged app through what a new person does (install, add, chat), from an empty home, on that system, and look at every page (omxconsole's Mac download: empty pages, one start in three failing, 2027-01-01).
 - Never change an AppKit object's class once something may observe it: do it where the object is made.
 - A test that ends with 'done' isn't a chat that answered: read the reply (or the request log) before calling it working; and after quitting an app, count what it left running (omxconsole, 2027-01-01: five MAX servers).
+- A Linux program built here ran only on AMD: build for x86-64-v3 (scripts/target.sh), let scripts/portable.py refuse the rest, and run the package on a real Intel machine (Colab L4, 1 CU) before it goes out (omxconsole, 2027-01-01).
