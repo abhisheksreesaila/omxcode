@@ -447,30 +447,25 @@ def metadata(sheet: Sheet, objects: List[SheetObject], tiles: List[ReportTile], 
         meta += ("," if k > 0 else "") + ('{"kind": ' + String(o.kind) + ', "x": ' + String(o.x) + ', "y": ' + String(o.y) + ', "w": ' + String(o.w)
                                           + ', "h": ' + String(o.h) + ', "value": ' + String(o.value) + ', "group": ' + String(o.group)
                                           + ', "across": ' + String(o.across) + ', "style": ' + String(o.style) + spec_json(o, sheet) + "}")
-    meta += _waiting_json(sheet, sheet.waiting.objects, later, len(objects) == 0)
+    meta += _waiting_json(sheet, sheet.waiting.objects, len(objects) == 0)
     meta += '], "report": {"tiles": ['
     for k in range(len(tiles)):
         meta += ("," if k > 0 else "") + '{"kind": ' + String(tiles[k].kind) + ', "col": ' + String(tiles[k].col) + ', "group": ' + String(tiles[k].group) + spec_json(tiles[k].chart, sheet) + "}"
-    meta += _waiting_json(sheet, sheet.waiting.tiles, later, len(tiles) == 0)
+    meta += _waiting_json(sheet, sheet.waiting.tiles, len(tiles) == 0)
     meta += '], "filter": {"col": ' + String(filter.col) + ', "word": '
     meta += json_string(sheet.text_of(filter.col, Int64(filter.code)) if filter.col >= 0 else "") + "}}}"
     return meta
 
 
-def _waiting_json(sheet: Sheet, specs: List[WaitingSpec], later: List[WaitingFormula], var first: Bool) -> String:
-    """The charts or tiles that wait, as they were saved, their columns under the numbers this file gives them. One that reads a
-    formula taken off the sheet since goes with it, as a shown one does."""
+def _waiting_json(sheet: Sheet, specs: List[WaitingSpec], var first: Bool) -> String:
+    """The charts or tiles that wait, as they were saved, their columns under the numbers this file gives them."""
     var out = String("")
-    for spec in specs:
+    for spec in sheet.waiting_kept(specs):
         var one = spec.body
-        var gone = False
         for c in spec.columns:
-            var n = sheet.saved_number(c[1], c[2], later)
-            gone = gone or n == -2
-            one += ("," if one != "" else "") + json_string(c[0]) + ":" + String(n)
-        if not gone:
-            out += ("" if first else ",") + "{" + one + "}"
-            first = False
+            one += ("," if one != "" else "") + json_string(c[0]) + ":" + String(c[1])
+        out += ("" if first else ",") + "{" + one + "}"
+        first = False
     return out^
 
 
@@ -987,9 +982,7 @@ def _rebuild_formulas(mut sheet: Sheet, j: Json, path: String) raises:
             sheet.set_format(c, format)
             sheet.set_column_style(c, style)
         else:
-            if sheet.waiting.why == "":
-                sheet.waiting.why = why
-            sheet.waiting.formulas.append(WaitingFormula(_formula_name(j, k), text, format^, style, List[Tuple[Int, Int]]()))
+            sheet.waiting.formulas.append(WaitingFormula(_formula_name(j, k), text, format^, style, List[Tuple[Int, Int]](), why))
 
 
 def _apply_meta_to_sheet(mut sheet: Sheet, j: Json, path: String) raises:

@@ -1139,7 +1139,7 @@ struct Main(App):
         var msg = "Opened " + file_name(path) + " · " + grouped(self.frame.rows()) + " rows"
         if len(self.restore_missing) > 0:
             msg += " (" + String(len(self.restore_missing)) + " missing ref" + ("s" if len(self.restore_missing) != 1 else "") + ")"
-        var waits = self.frame.waiting.words()
+        var waits = self.frame.waiting_words()
         if waits != "":
             msg += " · " + waits
         self.message = msg
@@ -6881,7 +6881,7 @@ struct Main(App):
                 self.message = "Saved " + file_name(path) if self.public else "Saved " + path
                 if omitted > 0:
                     self.message += " (" + String(omitted) + " large or local card" + ("s" if omitted != 1 else "") + " not embedded)"
-                var waits = self.frame.waiting.words()
+                var waits = self.frame.waiting_words()
                 if waits != "":
                     self.message += " · " + waits
                 self.hand_over(path)
@@ -7380,6 +7380,10 @@ struct Main(App):
         elif m == UNDO and self.uses(self.frame.undo_drops()) != "":
             var gone = self.frame.undo_drops()
             self.message = "Can't undo the formula column " + self.frame.name(gone) + " yet: " + self.uses(gone) + " reads it. Remove that first"
+            self.version += 1
+        elif m == UNDO and self.frame.waits_for(self.frame.undo_drops()) != "":
+            var gone = self.frame.undo_drops()
+            self.message = "Can't undo the formula column " + self.frame.name(gone) + ": " + self.frame.waits_for(gone) + " reads it, and the workbook keeps both"
             self.version += 1
         elif m == UNDO:
             var gone = self.frame.undo_drops()

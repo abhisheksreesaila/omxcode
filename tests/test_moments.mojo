@@ -171,14 +171,14 @@ def reopened() raises:
     assert_equal(p.s.rows(), 2)
     assert_equal(p.s.columns(), 6)
     assert_equal(p.s.name(5) + " " + p.s.display(4, 1) + " " + p.s.display(5, 1), "thrice 4 6")
-    var said = p.s.waiting.words()
+    var said = p.s.waiting_words()
     assert_true("took" in said and "`shipped` is a date and time" in said and "thrice" not in said and "1 chart" in said, "says: " + said)
     assert_equal(len(p.objects), 1)
     assert_equal(p.chart(0), "thrice by robot a=3 b=6", "its column had another number in the file")
     # one whose rows are inside it opens too, with nothing to say
     var whole = read(CSV, "id,ordered\n1,2026-05-01 10:00:00\n")
     save_investigation(OMX, whole, Investigation(), [])
-    assert_equal(open_omx(OMX, False).waiting.words(), "")
+    assert_equal(open_omx(OMX, False).waiting_words(), "")
 
 
 def older_workbook(path: String) raises:
@@ -219,7 +219,7 @@ def nothing_lost() raises:
     older_workbook(OMX)
     for turn in range(3):  # (opened, then changed, saved and opened again, twice)
         var p = Page()
-        var said = p.s.waiting.words()
+        var said = p.s.waiting_words()
         assert_equal(p.s.columns(), 6 + turn, "margin, and what was added")
         assert_equal(p.s.name(5) + " " + p.s.frame.formula_text(5) + " " + p.s.display(5, 0), "margin margin = revenue - cost $400.00")
         assert_true(p.s.column_style(5).bits == BOLD and p.s.cell_styles.get(2 * STYLE_COLS + 5).or_else(0) == ITALIC, "margin's look")
@@ -256,12 +256,54 @@ def nothing_lost() raises:
     assert_equal(", ".join(seen), "revenue where margin, margin, revenue where secs, secs")
     # its name taken by a formula of now: the old one is let go, and the chart that asks for it has the new one
     var p = Page()
+    var said = p.s.waiting_words()
+    _ = p.s.formula("secs = cost // 10")
+    var now = p.s.waiting_words()
+    assert_true("not rebuilt: mins. What it reads is here now" in now and "4 charts and tiles" in now, "says: " + now)
+    assert_true(p.s.undo() and p.s.index("secs") < 0, "a formula of now is undone: the old one waits again")
+    assert_equal(p.s.waiting_words(), said)
     _ = p.s.formula("secs = cost // 10")
     p.save()
     var q = Page()
-    assert_true(q.s.waiting.words() == "" and q.s.index("mins") >= 0, "nothing waits: " + q.s.waiting.words())
+    assert_true(q.s.waiting_words() == "" and q.s.index("mins") >= 0, "nothing waits: " + q.s.waiting_words())
     assert_equal(len(q.objects), 4)
     assert_equal(len(q.tiles), 3)
+
+
+def waiting_alone(path: String) raises:
+    """older_workbook() without the charts and tiles this version can show: margin is read only by a chart that waits for secs."""
+    older_workbook(OMX)
+    var p = Page()
+    for i in range(len(p.s.waiting.objects[0].columns)):
+        if p.s.waiting.objects[0].columns[i][0] == "value":
+            p.s.waiting.objects[0].columns[i] = ("value", 5, "margin")
+    save_investigation(path, p.s, Investigation(), [], [])
+
+
+def undone() raises:
+    """Undo right after opening: the formula column a waiting chart reads stays, and that's said; what the message says the file
+    keeps is in it."""
+    waiting_alone(OMX)
+    var p = Page()
+    assert_equal(len(p.objects) + len(p.tiles), 0)
+    var said = p.s.waiting_words()
+    assert_true("secs, mins" in said and "4 charts and tiles" in said, "says: " + said)
+    assert_equal(p.s.undo_drops(), 5)
+    assert_equal(p.s.waits_for(5), "a chart that isn't shown")
+    assert_false(p.s.undo(), "margin stays")
+    assert_equal(p.s.name(p.s.columns() - 1), "margin")
+    _ = p.s.formula("extra = revenue * 2")  # (one of now, which nothing waiting reads)
+    assert_true(p.s.undo() and p.s.index("extra") < 0)
+    p.save()
+    var q = Page()
+    assert_equal(q.s.waiting_words(), said)
+    assert_equal(len(q.s.waiting.objects) + len(q.s.waiting.tiles), 4)
+    # a formula that waits keeps the one it reads too
+    q.s.waiting.objects = []
+    q.s.waiting.tiles = []
+    q.s.waiting.formulas[1].text = "mins = secs * margin"
+    assert_equal(q.s.waits_for(5), "the formula column mins, which isn't rebuilt,")
+    assert_false(q.s.undo())
 
 
 def names_of_functions() raises:
@@ -354,6 +396,9 @@ def main() raises:
     if len(argv()) > 2 and String(argv()[1]) == "older":  # (tests/test_waiting_app.py opens it in the app)
         older_workbook(String(argv()[2]))
         return
+    if len(argv()) > 2 and String(argv()[1]) == "alone":
+        waiting_alone(String(argv()[2]))
+        return
     var bad = List[String]()
     try:
         big_figures()
@@ -379,6 +424,10 @@ def main() raises:
         nothing_lost()
     except e:
         bad.append("a workbook saved again: " + String(e))
+    try:
+        undone()
+    except e:
+        bad.append("undo in a workbook with something waiting: " + String(e))
     try:
         names_of_functions()
     except e:

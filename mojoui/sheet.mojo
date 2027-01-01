@@ -217,13 +217,14 @@ def placeholder_sheet() -> Sheet:
 @fieldwise_init
 struct WaitingFormula(Copyable, Movable):
     """A saved formula column that can't be built over this table now (a date with a time in it, or a formula that is itself
-    waiting): kept as it was saved, its styled cells as (row, bits)."""
+    waiting: `why` is ""): kept as it was saved, its styled cells as (row, bits)."""
 
     var name: String
     var text: String
     var format: ColumnFormat
     var style: Int
     var cells: List[Tuple[Int, Int]]
+    var why: String  # why it can't be built
 
 
 @fieldwise_init
@@ -242,35 +243,17 @@ struct Waiting(Copyable, Movable):
     var formulas: List[WaitingFormula]
     var objects: List[WaitingSpec]
     var tiles: List[WaitingSpec]
-    var why: String  # why the first formula can't be built
 
     def __init__(out self):
         self.formulas = List[WaitingFormula]()
         self.objects = List[WaitingSpec]()
         self.tiles = List[WaitingSpec]()
-        self.why = ""
 
     def names(self, name: String) -> Bool:
         for f in self.formulas:
             if f.name == name:
                 return True
         return False
-
-    def words(self) -> String:
-        """What isn't shown and why, for the line under the page ("": nothing waits)."""
-        var n = len(self.formulas)
-        var cards = len(self.objects) + len(self.tiles)
-        if n + cards == 0:
-            return String("")
-        var out = String("")
-        if n > 0:
-            out = "Formula columns not rebuilt: " if n > 1 else String("Formula column not rebuilt: ")
-            for k in range(n):
-                out += (", " if k > 0 else "") + self.formulas[k].name
-            out += ". " + self.why + ". "
-        if cards > 0:
-            out += String(cards) + (" chart or tile isn't shown: a column or a condition it needs isn't here. " if cards == 1 else " charts and tiles aren't shown: a column or a condition they need isn't here. ")
-        return out + "Saving keeps " + ("it" if n + cards == 1 else "them") + " in the workbook"
 
 
 struct Sheet(Movable, GridSource):
@@ -622,7 +605,8 @@ struct Sheet(Movable, GridSource):
 
     def undo(mut self) -> Bool:
         """Takes back the last change: a format change (styles, number formats) or an edit to the table, whichever
-        came last."""
+        came last. A formula column that something waiting reads stays (waits_for() of undo_drops(): an app says it), or the
+        next save would lose what waits."""
         var edits = len(self.frame.log)
         if len(self.style_log) > 0 and self.style_log[len(self.style_log) - 1].edits >= edits:
             var change = self.style_log.pop()
@@ -640,6 +624,8 @@ struct Sheet(Movable, GridSource):
                     _ = self.cell_styles.pop(s.row * STYLE_COLS + s.col, 0)
                 k -= 1
             return True
+        if self.waits_for(self.undo_drops()) != "":
+            return False
         var formula = self._next_formula_step()
         self.last_undone = "the formula column " + formula if formula.byte_length() > 0 else "an edit"
         return self.frame.undo()
@@ -743,10 +729,6 @@ struct Sheet(Movable, GridSource):
         else:
             self.restyle(c, row, ALL_PARTS, 0)
 
-        var far = far_letter(text)
-        if far != "":  # (the engine's formula reader stops the program there: D-12629)
-            raise Error("`" + far + "` can't be read in a formula: it takes the letters a to z, numbers and + - * / % ( ). For a column "
-                        + "with other letters in its name, ask a query: SELECT \"größe\" * 2 AS twice FROM …")
     def change_format(mut self, c: Int, f: ColumnFormat):
         """A column's number format, changed by the user (Undo takes it back; set_format doesn't log)."""
         var steps = List[StyleStep]()
@@ -761,6 +743,10 @@ struct Sheet(Movable, GridSource):
         if timed != "":
             raise Error("`" + timed + "` is a date and time, and a formula works with numbers and dates. For the seconds between two times, "
                         + "ask a query: EXTRACT(EPOCH FROM later - earlier)")
+        var far = far_letter(text)
+        if far != "":  # (the engine's formula reader stops the program there: D-12629)
+            raise Error("`" + far + "` can't be read in a formula: it takes the letters a to z, numbers and + - * / % ( ). For a column "
+                        + "with other letters in its name, ask a query: SELECT \"größe\" * 2 AS twice FROM …")
         return self.frame.formula(text)
 
     def time_in_formula(self, text: String) -> String:
@@ -786,18 +772,65 @@ struct Sheet(Movable, GridSource):
                 out.append(f.copy())
         return out^
 
-    def saved_number(self, number: Int, formula: String, later: List[WaitingFormula]) -> Int:
-        """The number a waiting card's column is saved under: a stored column's own, a formula's by its name (`later`: waiting_to_save());
-        -2 when that formula is gone."""
-        if formula == "":
-            return number
-        var c = self.index(formula)
-        if c >= 0:
-            return c
-        for k in range(len(later)):
-            if later[k].name == formula:
-                return self.columns() + k
-        return -2
+    def waiting_kept(self, specs: List[WaitingSpec]) -> List[WaitingSpec]:
+        """The cards that wait, as a file written now keeps them, each column under the number that file gives it: a stored
+        column's own, a formula's by its name (the sheet's, then waiting_to_save()'s). undo() takes away none that they read."""
+        var later = self.waiting_to_save()
+        var out = List[WaitingSpec]()
+        for spec in specs:
+            var one = spec.copy()
+            var whole = True
+            for i in range(len(one.columns)):
+                var formula = one.columns[i][2]
+                if formula == "":
+                    continue
+                var n = self.index(formula)
+                for k in range(len(later)):
+                    if n < 0 and later[k].name == formula:
+                        n = self.columns() + k
+                one.columns[i] = (one.columns[i][0], n, formula)
+                whole = whole and n >= 0
+            if whole:
+                out.append(one^)
+        return out^
+
+    def waiting_words(self) -> String:
+        """What isn't shown and why, for the line under the page ("": nothing waits): what a file written now keeps, no more."""
+        var formulas = self.waiting_to_save()
+        var n = len(formulas)
+        var cards = len(self.waiting_kept(self.waiting.objects)) + len(self.waiting_kept(self.waiting.tiles))
+        if n + cards == 0:
+            return String("")
+        var out = String("")
+        if n > 0:
+            var why = String("")
+            out = "Formula columns not rebuilt: " if n > 1 else String("Formula column not rebuilt: ")
+            for k in range(n):
+                out += (", " if k > 0 else "") + formulas[k].name
+                if why == "":
+                    why = formulas[k].why
+            out += ". " + (why if why != "" else "What " + ("they read" if n > 1 else "it reads") + " is here now: saved and opened again, the workbook has " + ("them" if n > 1 else "it")) + ". "
+        if cards > 0:
+            out += String(cards) + (" chart or tile isn't shown: a column or a condition it needs isn't here. " if cards == 1 else " charts and tiles aren't shown: a column or a condition they need isn't here. ")
+        return out + "Saving keeps " + ("it" if n + cards == 1 else "them") + " in the workbook"
+
+    def waits_for(self, c: Int) -> String:
+        """What waits and reads the formula column c ("" nothing): without the column it could never be shown again."""
+        if c < self.stored() or self.waiting.names(self.name(c)):  # (the formula of that name that waits takes its place again)
+            return ""
+        for f in self.waiting.formulas:
+            for word in formula_words(f.text):
+                if self.index(word) == c:
+                    return "the formula column " + f.name + ", which isn't rebuilt,"
+        for spec in self.waiting.objects:
+            for column in spec.columns:
+                if column[2] != "" and self.index(column[2]) == c:
+                    return "a chart that isn't shown"
+        for spec in self.waiting.tiles:
+            for column in spec.columns:
+                if column[2] != "" and self.index(column[2]) == c:
+                    return "a Report tile that isn't shown"
+        return ""
 
     def fits(self, bytes: Int, what: String) raises:
         """Refuses work on a streamed file that would hold more than a quarter of memory, saying how much."""

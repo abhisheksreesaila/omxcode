@@ -1,6 +1,7 @@
 """A workbook with a formula this version can't build, in the desktop app: opened, saved over itself and opened again. The other
 formula and its charts are there, the message says what isn't, and the file still has all of it (D-12624). The workbook is one an
-earlier version made (tests/test_moments.mojo writes it).
+earlier version made (tests/test_moments.mojo writes it). Then one whose only chart waits: Undo right after opening keeps the
+formula that chart reads, and the save keeps both.
     scripts/mxbuild.sh tests/test_moments.mojo -o build/test_moments
     pixi run python tests/test_waiting_app.py [omxplorer binary]     private display, CPU only
 """
@@ -23,7 +24,7 @@ def saved(path):
     return sorted(f["text"] for f in meta["formulas"]), sorted(map(" ".join, read))
 
 
-def seen(binary, tmp, book, save):
+def seen(binary, tmp, book, save, undo=False):
     from test_omx_card_pivot import start, texts_on_screen
     run = tmp / "run.sh"
     run.write_text(f'#!/bin/sh\nexec "{binary}" "{book}"\n')
@@ -40,6 +41,10 @@ def seen(binary, tmp, book, save):
                 time.sleep(0.3)
             raise SystemExit(f"not on the screen: {words}\n" + (texts if isinstance(texts, str) else "\n".join(texts))[:3000])
         said("Opened", "not rebuilt: secs, mins", "4 charts and tiles")
+        if undo:
+            app.call("edit-undo", pause=0.8)
+            if not said("undo the formula column margin", "a chart that isn't shown reads it").startswith("Can't"):
+                raise SystemExit("waiting: undo says something else")
         if save:
             app.call("file-save", pause=1.5)
             said("Saved", "not rebuilt: secs, mins", "Saving keeps them")
@@ -49,21 +54,22 @@ def seen(binary, tmp, book, save):
 
 def main():
     binary = Path(sys.argv[1] if len(sys.argv) > 1 else "build/omxplorer/linux/omxplorer").resolve()
-    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="waiting-") as d:
-        d = Path(d)
-        (d / "docs").mkdir()
-        book = d / "docs/older.omx"
-        subprocess.run([ROOT / "build/test_moments", "older", book], check=True, cwd=ROOT, env={"CUDA_VISIBLE_DEVICES": ""})
-        before = saved(book)
-        stamp = book.stat().st_mtime_ns
-        seen(binary, d, book, True)
-        after = saved(book)
-        if book.stat().st_mtime_ns == stamp:
-            raise SystemExit("waiting: the workbook wasn't saved")
-        if after != before:
-            raise SystemExit(f"waiting: WRONG, saving took something away or changed it:\n  before {before}\n  after  {after}")
-        seen(binary, d, book, False)
-    print(f"waiting: ok ({len(before[0])} formulas, {len(before[1])} charts and tiles, all still in the file)")
+    for kind, undo in [("older", False), ("alone", True)]:
+        with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="waiting-") as d:
+            d = Path(d)
+            (d / "docs").mkdir()
+            book = d / f"docs/{kind}.omx"
+            subprocess.run([ROOT / "build/test_moments", kind, book], check=True, cwd=ROOT, env={"CUDA_VISIBLE_DEVICES": ""})
+            before = saved(book)
+            stamp = book.stat().st_mtime_ns
+            seen(binary, d, book, True, undo)
+            after = saved(book)
+            if book.stat().st_mtime_ns == stamp:
+                raise SystemExit("waiting: the workbook wasn't saved")
+            if after != before:
+                raise SystemExit(f"waiting ({kind}): WRONG, saving took something away or changed it:\n  before {before}\n  after  {after}")
+            seen(binary, d, book, False)
+        print(f"waiting ({kind}): ok ({len(before[0])} formulas, {len(before[1])} charts and tiles, all still in the file)", flush=True)
 
 
 if __name__ == "__main__":
