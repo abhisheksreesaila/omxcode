@@ -17,7 +17,7 @@ from mojoui.buttons import FlatButton, PrimaryButton, TextAction, NameLink
 from mojoui.fields import SearchField, OutlinedField
 from mojoui.lists import SplitView, ListCount, ListBody, ListEmpty, CardGrid, SelectionBar, NameCell, CellStack
 from mojoui.json import json_string
-from mojoui.feedback import Note
+from mojoui.feedback import Note, EmptyState
 from data import Store, Model, Row, row_of, sorted_models, kind_name, kind_hue, hardware, short_endpoint, KINDS, KIND_NAMES, KIND_HUES
 from msgs import ADD, SEARCH, VIEW, GROUP, LABEL_GROUP, DROP_LABEL, TICK, TICK_ALL, OPEN, TAP_LABEL, CLEAR, REMOVE_TICKED, EDIT_LABELS, NEW_LABEL, NEW_LABEL_TEXT, NEW_LABEL_ENTER, MAX_LABELS, INSTALL_MAX
 from mojoui.numformat import en_number
@@ -259,14 +259,23 @@ def install_banner(st: Store, phone: Bool) -> View:
     """No MAX on this computer: one button puts it there (the daemon's maxinstall.mojo), and what it's doing meanwhile."""
     if st.max_installing:
         var step = st.max_step if st.max_step != "" else String("Starting")
-        return HStack(Note([Icon("download", 16), Text("Installing MAX. This takes a few minutes the first time. " + step).grow()]), spacing=0).fill().tag("max-banner")
-    var say = String("One thing first: models run on MAX, Modular's engine, and it isn't on this computer yet. It's about a 1 GB download.")
+        return HStack(Note([Icon("download", 16), banner_lines(["Installing MAX. This takes a few minutes the first time.", step])]).grow(), spacing=0).fill().tag("max-banner")
+    var lines: List[String] = ["Models run on MAX, Modular's engine. Installing it takes one click and about 1 GB."]
     if st.max_problem != "":
-        say = "MAX didn't install. " + st.max_problem
+        lines = ["MAX didn't install."]
+        for part in st.max_problem.split(". "):  # (a sentence a line: a label doesn't wrap)
+            lines.append(String(part))
     elif st.max_terms != "":
-        say += " Installing it means you accept Modular's terms: " + st.max_terms.replace("https://www.", "") + "."
-    return HStack(Note([Icon("triangle-alert", 16), Text(say).grow(), FlatButton("Install MAX" if st.max_problem == "" else "Try again", INSTALL_MAX, "download",
-                                                                               filled=True, compact=phone)]), spacing=0).fill().tag("max-banner").tooltip(say)
+        lines.append("By installing it you accept Modular's terms: " + st.max_terms.replace("https://www.", ""))
+    return HStack(Note([Icon("triangle-alert" if st.max_problem != "" else "download", 16), banner_lines(lines),
+                        FlatButton("Install MAX" if st.max_problem == "" else "Try again", INSTALL_MAX, "download", filled=True, compact=phone)]).grow(), spacing=0).fill().tag("max-banner")
+
+
+def banner_lines(lines: List[String]) -> View:
+    var said: List[View] = []
+    for l in lines:
+        said.append(Text(l))
+    return VStack(said^, spacing=2).align(START).grow()
 
 
 def home_view(st: Store, lib: Library, phone: Bool) -> View:
@@ -294,7 +303,9 @@ def home_view(st: Store, lib: Library, phone: Bool) -> View:
         hues.append(k % 5 + 1)
     var results: List[View] = [ListCount(group_name(lib.group) + " · " + String(len(shown)) + ((" matching “" + lib.q + "”") if lib.q != "" else String("")),
                                          "" if phone else "tick models to label many at once, or drag them onto a label", compact=phone)]
-    if len(shown) == 0:
+    if len(all) == 0 and st.loaded:
+        results.append(EmptyState("box", "No models yet", "Search for one, download it, and chat with it here.", "Add a model", ADD))
+    elif len(shown) == 0:
         results.append(ListEmpty("Nothing matches. Try another group or clear the search."))
     elif lib.cards:
         var cards: List[View] = []

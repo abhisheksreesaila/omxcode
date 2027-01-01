@@ -115,16 +115,20 @@ comptime QUIET_KEY = "mojoQuietLabel"  # (an associated object's key, a selector
 # words change without changing its size, MojoLabel then skips the intrinsic-size invalidation, D-7582)
 
 
+def born_quiet(w: Int):
+    """A new label becomes a MojoLabel (the subclass adds no storage, only the three gated methods). Only at birth: a
+    stack observes its views' "hidden", and AppKit files an observer under the view's class, so a label whose class
+    changed later could not be taken out of its stack again (NSRangeException: the app aborted when a model's state
+    changed beside a label that had changed its words, 2027-01-01)."""
+    if cls("MojoLabel") != 0 and cfunc("object_getClass", w) == cls("NSTextField"):
+        _ = cfunc("object_setClass", w, cls("MojoLabel"))
+
+
 def quiet_label(w: Int) -> Bool:
-    """Label w can take words without invalidating its size: it's a MojoLabel (a plain NSTextField becomes one here:
-    the subclass adds no storage, only the three gated methods). False for any other class (its own setter is used)."""
-    var c = cfunc("object_getClass", w)
-    if c == cls("MojoLabel"):
-        return True
-    if c != cls("NSTextField") or cls("MojoLabel") == 0:
-        return False
-    _ = cfunc("object_setClass", w, cls("MojoLabel"))
-    return True
+    """Label w can take words without invalidating its size: it's a MojoLabel (born_quiet). False for any other class
+    (its own setter is used)."""
+    var c = cls("MojoLabel")
+    return c != 0 and cfunc("object_getClass", w) == c
 
 
 def on_label_invalidate(view: Int, cmd: Int) abi("C"):
@@ -856,6 +860,7 @@ struct AppKitHost[A: App](Movable):
         elif node.kind == TEXT:
             var shown = label_words(self.rt.shown.nodes, i)  # (the browser's line breaks and ends, D-548, D-549)
             w = msg(cls("NSTextField"), "labelWithString:", ns_string(shown))
+            born_quiet(w)
             _ = msg(w, "setAlignment:", 1)  # NSTextAlignmentCenter (1 on Apple Silicon; 2 is right)
             var size = Float64(13)
             var bold = False
@@ -1862,6 +1867,9 @@ struct AppKitHost[A: App](Movable):
             hug(child, Float32(251 if (not vertical and words and not given) else 1), vertical, again)
         elif cn.kind == MENUBAR:  # (it lives in the system menu bar: its empty view took the column's whole height, or in
             # a row, a ribbon's head, half its free width: the tabs stood mid-window)
+            _ = msg(child, "setHidden:", 1)
+        elif cn.kind == ROUTE or cn.kind == CLIPBOARD:  # (state, not a picture: a plain view has no size to keep, so in
+            # the console's root column it took the free height and a model's page stood 0 high, 2027-01-01)
             _ = msg(child, "setHidden:", 1)
         elif cn.kind == SPACER:  # (a growing view first, if there is one)
             hug(child, Float32(2 if grows else 1), vertical, again)
