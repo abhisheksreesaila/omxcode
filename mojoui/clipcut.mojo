@@ -258,7 +258,7 @@ def begin_cut(source: String, ctl: JobCtl = JobCtl(), most: Int = CLIP_MOST) rai
     if not is_address(s.file) and not file_exists(s.file):  # (a pipe nobody writes to would hold ffmpeg)
         raise Error("No such file: " + s.file)
     var path = clip_path(source)
-    var stem = String(path[byte = : path.byte_length() - 4]) + "-" + String(libc.getpid()) + "-" + String(now_ns())
+    var stem = String(path[byte = : path.byte_length() - 4]) + "-" + String(libc.getpid()) + "-" + String(now_ns())  # (ascii: our own .mp4)
     var argv: List[String] = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error"]
     var file = s.file
     if is_address(s.file):

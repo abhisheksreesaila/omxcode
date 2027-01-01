@@ -91,7 +91,7 @@ def _seconds(v: Float64) -> String:
     if part == 0:
         return out
     var digits = String(1_000_000 + part)
-    return out + "." + String(String(digits[byte=1:]).rstrip("0"))
+    return out + "." + String(String(digits[byte=1:]).rstrip("0"))  # (ascii: digits)
 
 
 def with_span(file: String, start: Float64, end: Float64) -> String:

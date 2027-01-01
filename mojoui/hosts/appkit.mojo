@@ -3914,7 +3914,7 @@ struct AppKitHost[A: App](Movable):
             if n.fills:
                 asked += " fill"
             if asked != "":
-                line += " [" + String(asked[byte=1:]) + "]"
+                line += " [" + String(asked[byte=1:]) + "]"  # (ascii: after the space put there above)
             if n.name != "":
                 line += " #" + n.name  # (its tag: scripts/parity.py matches it to the web's data-tag)
             var w = self.widgets[i] if i < len(self.widgets) else 0

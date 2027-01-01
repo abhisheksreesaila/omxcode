@@ -947,7 +947,7 @@ def save_investigation(path: String, sheet: Sheet, inv: Investigation, objects: 
     plus all format-2 metadata and the `investigation` payload)."""
     var base = metadata(sheet, objects, tiles, filter, tab_names, canvas)
     # Upgrade "omx": 2 → "omx": 3 and splice "investigation": {...} before the closing brace
-    var meta = String('{"omx": ' + String(FORMAT_INV)) + String(base[byte = String('{"omx": ' + String(FORMAT)).byte_length() : base.byte_length() - 1])
+    var meta = String('{"omx": ' + String(FORMAT_INV)) + String(base[byte = String('{"omx": ' + String(FORMAT)).byte_length() : base.byte_length() - 1])  # (ascii: our own JSON's })
     meta += ', "investigation": ' + _investigation_json(inv) + "}"
     if inv.ref_only:
         var stub = _schema_stub_table(sheet)

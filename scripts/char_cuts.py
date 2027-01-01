@@ -3,12 +3,16 @@
 that was found (find(), a loop that stopped at an ASCII byte) is never there; a number of bytes is. So this names the cuts whose
 end is a number, or a place plus a number or a length, and mojoui/utf8.mojo has what to write instead (one byte alone,
 `[byte = i : i + 1]`, isn't named: nearly all are digits; first(text, i) is the whole character there). A size that has a name
-counts as a number (most, keep, limit, a constant), and so does a start counted from the end:
+counts as a number (most, keep, limit, a constant), and so do a start or an end counted from the end, a start at a number, and one
+byte at a number ([byte = 3]), unless a startswith() or endswith() on the line or the four before it says what stands there:
 
   text[byte = :40], text[byte = a : min(n, a + 40)]   head(text, 40), or boundary(text, a + 40) as the end
   text[byte = 0:1], text[byte = :1]                    first(text); with .upper() and the rest behind it: capital(text)
   text[byte = i : i + m] == word                       same_at(text, i, word)
   text[byte = text.byte_length() - 40 :]                tail(text, 40), or last(text) for one character
+  text[byte = 10 :], text[byte = : text.byte_length() - 4]   removeprefix(), removesuffix(), or look first at what stands there
+
+What it can't see: a size under any other name (`text[byte = : room]`, `[byte = : n]`): such a cut is read by a person.
 
 It also names std's listdir, whose names are a folder's own bytes: a cut beside one that isn't UTF-8 stops the program too.
 mojoui.folder.names_in gives those that are text and counts the others; where every entry matters and nothing is shown or cut (a
@@ -16,7 +20,7 @@ folder deleted, a size added up) the line says so: `# (raw: why)`.
 
   pixi run python scripts/char_cuts.py [files or folders…]     # default: mojoui/ themes/ examples/ hosts/
 
-A text that can hold nothing but ASCII (a hash, a date the program wrote) may say so on its line: `# (ascii: why)`. Exit 1 with a
+A cut that can only be beside ASCII (a hash, a date the program wrote, our own JSON's brace) may say so on its line: `# (ascii: why)`. Exit 1 with a
 finding."""
 import re
 import sys
@@ -24,6 +28,7 @@ from pathlib import Path
 
 CUT = re.compile(r"\[\s*byte\s*=\s*([^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*)\]")
 NUMBER = re.compile(r"^\d+$")
+GUARD = re.compile(r"(starts|ends)with\(")
 FROM_END = re.compile(r"byte_length\(\)\s*-\s*\w+$")
 SIZE = re.compile(r"^((\w+_)?(most|keep|limit|max|cap|chars|bytes)|[A-Z][A-Z0-9_]*)$")  # a size by its name: most, FEEDBACK_CHARS
 LISTING = re.compile(r"(?<!\w)listdir\(")
@@ -40,6 +45,13 @@ def ends(inside):
             at = i
             break
     return None if at < 0 else (inside[:at].strip(), inside[at + 1:].strip())
+
+
+def unseen(a, b):
+    """A place that is only right when something known stands before or after it, "" for none (`b` None: one byte alone)."""
+    if NUMBER.match(a) and a != "0":
+        return f"its {'start' if b is not None else 'byte'} is {a}"
+    return "its end is counted from the end" if b and re.search(r"byte_length\(\)\s*-\s*\d+$", b) else ""
 
 
 def blind(a, b, line):
@@ -72,10 +84,12 @@ def main():
                 print(f"{f}:{i + 1}: listdir: names as their own bytes: mojoui.folder.names_in, or say why each is needed\n    {line.strip()[:170]}")
             for m in CUT.finditer(text):
                 two = ends(m.group(1))
+                guarded = GUARD.search("\n".join(lines[max(0, i - 4):i + 1]))
                 if two is None:
-                    continue
-                seen += 1
-                why = blind(two[0], two[1], text)
+                    why = "" if guarded else unseen(m.group(1).strip(), None)
+                else:
+                    seen += 1
+                    why = blind(two[0], two[1], text) or ("" if guarded else unseen(two[0], two[1]))
                 if why and "(ascii:" not in line:
                     bad += 1
                     print(f"{f}:{i + 1}: {m.group(0)}: {why}\n    {line.strip()[:170]}")

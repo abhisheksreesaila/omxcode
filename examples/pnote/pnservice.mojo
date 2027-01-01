@@ -217,7 +217,7 @@ struct PnService(ActionPerformer, ResourceProvider, Movable):
             var text = self.words(note)
             record_agent_activity(self.db, self.agent, note.id, "reading")
             var j = note.json()
-            return ActionResult.data(text, String(j[byte = 0 : j.byte_length() - 1]) + ',"text":' + json_string(text) + "}")
+            return ActionResult.data(text, String(j[byte = 0 : j.byte_length() - 1]) + ',"text":' + json_string(text) + "}")  # (ascii: our own JSON's })
         if n == "add_note" or n == "add_note_from_text":
             var text = call.text("text")
             var title = String(call.text("title").strip())

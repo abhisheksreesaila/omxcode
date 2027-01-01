@@ -60,7 +60,7 @@ def _folder_and_name(path: String) -> Tuple[String, String]:
     if slash < 0:
         return (String("."), path)
     if slash == 0:
-        return (String("/"), String(path[byte=1:]))
+        return (String("/"), String(path[byte=1:]))  # (ascii: after the /)
     return (String(path[byte=:slash]), String(path[byte = slash + 1 :]))
 
 

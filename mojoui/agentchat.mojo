@@ -122,7 +122,7 @@ def segments(text: String) -> List[Segment]:
                 if String(words.strip()).byte_length() > 0:
                     out.append(Segment(False, "", words))
                 words = ""
-                lang = String(bare[byte = 3 :].strip())
+                lang = String(bare[byte = 3 :].strip())  # (ascii: after ```)
                 inside = True
             continue
         if inside:
@@ -392,11 +392,11 @@ struct AgentChat[H: Hub = NoData](Movable):
         var out = '{"copilotkit":{"ui":{"1.0":' + self.a2ui.v1_capabilities() + ',"metadata":{"extensions":' + ext + "}}}}}"  # (the basic catalog; the app's own as an inline one when the agent takes it)
         var data = self.a2ui.data_models()
         if data.byte_length() > 0:
-            out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiRendererDataModel":' + data + "}"
+            out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiRendererDataModel":' + data + "}"  # (ascii: our own JSON's })
         if self.action.byte_length() > 0 and self.a2ui.legacy(self.action):
             try:
                 var j = Json.parse(self.action)
-                out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiAction":{"userAction":' + j.dump(j.get(0, "action")) + "}}"
+                out = String(out[byte = 0 : out.byte_length() - 1]) + ',"a2uiAction":{"userAction":' + j.dump(j.get(0, "action")) + "}}"  # (ascii: our own JSON's })
             except:
                 pass
         return out^
@@ -1209,7 +1209,7 @@ struct AgentChat[H: Hub = NoData](Movable):
         if self.stopped and not self.agent.running:
             items.append(Note([Text("Stopped.", style=CAPTION)]).arrive())
         if self.errored():
-            items.append(Warning([Text("Something went wrong", style=HEADLINE), Text(String(self.agent.ended[byte = 7 :]) if self.agent.ended.byte_length() > 7 else self.agent.ended, style=CAPTION),
+            items.append(Warning([Text("Something went wrong", style=HEADLINE), Text(String(self.agent.ended[byte = 7 :]) if self.agent.ended.byte_length() > 7 else self.agent.ended, style=CAPTION),  # (ascii: after "error: ")
                                   HStack(Button("Retry", self.base + C_RETRY, style=PROMINENT, icon="rotate-ccw"), spacing=0)]).arrive())
         if self.screens.gave_up and not self.agent.running:
             items.append(Note([Text("The agent's UI was refused " + String(MAX_RETRIES + 1) + " times in a row: stopped (send a message to go on)", style=CAPTION)]))

@@ -325,7 +325,7 @@ def media_name_ok(name: String) -> Bool:
         var c = b[i]
         if not ((c >= 0x30 and c <= 0x39) or (c >= 0x61 and c <= 0x66)):
             return False
-    var ext = String(name[byte=65:])
+    var ext = String(name[byte=65:])  # (ascii: 64 hex digits and a dot, looked at above)
     return ext == "png" or ext == "jpg" or ext == "webp" or ext == "gif" or ext == "svg"
 
 
@@ -480,7 +480,7 @@ def decode_data_url(url: String) -> Optional[Tuple[List[UInt8], String]]:
     var comma = t.find(",").or_else(-1)
     if comma < 0:
         return None
-    var head = String(t[byte=11:comma]).lower()  # "png;base64", "svg+xml;charset=utf-8"
+    var head = String(t[byte=11:comma]).lower()  # "png;base64", "svg+xml;charset=utf-8" (ascii: after data:image/)
     var parts = head.split(";")
     var kind = String(parts[0])
     var ext = String("svg") if kind == "svg+xml" else ext_of_suffix(kind)

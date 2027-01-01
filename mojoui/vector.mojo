@@ -434,7 +434,7 @@ def parse_svg(svg: String) -> Vector:
         var tag = String(svg[byte=lt:gt])
         pos = gt + 1
         var sp = tag.find(" ").or_else(-1)
-        var name = String(tag[byte=1:sp]) if sp > 0 else String(tag[byte=1:])
+        var name = String(tag[byte=1:sp]) if sp > 0 else String(tag[byte=1:])  # (ascii: after the <)
         if name == "svg":
             var vb = _attr(tag, "viewBox")
             if vb != "":

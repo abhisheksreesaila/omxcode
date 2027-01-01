@@ -554,7 +554,7 @@ def held_space(dir: String, path: String, identity: String, identity_of: def(Str
             var j = Json.parse(t)
             var was = j.text(j.get(0, "path"))
             if j.text(j.get(0, "identity")) == identity and was != path and identity_of(was) != identity:  # (it isn't there any more: this is it)
-                also.append(String(n[byte = 6 : n.byte_length() - 4]))
+                also.append(String(n[byte = 6 : n.byte_length() - 4]))  # (ascii: a held file's own name)
         except e:  # (one that can't be read hides no other)
             print("held_space: " + n + ": " + String(e), flush=True)
     return (space, also^)
@@ -635,7 +635,7 @@ struct HeldDisk(Copyable, Movable):
 
 def new_name(path: String) -> String:
     """A held file's first name, until it is settled."""
-    return String(path[byte = 0 : path.byte_length() - 5]) + ".new.json"
+    return String(path[byte = 0 : path.byte_length() - 5]) + ".new.json"  # (ascii: our own .json)
 
 
 def settled_name(path: String) -> String:
@@ -1067,7 +1067,7 @@ struct SettleJob(JobBody):
 
 def _owner_of(name: String) -> String:
     """A held file's owner, from its name ("" for one from before owners): unsaved-<space>-<id>-<number>.<owner>.json"""
-    var stem = String(name[byte = 0 : name.byte_length() - 5])
+    var stem = String(name[byte = 0 : name.byte_length() - 5])  # (ascii: our own .json)
     var dot = stem.rfind(".").or_else(-1)
     return String(stem[byte = dot + 1 :]) if dot >= 0 else String("")
 

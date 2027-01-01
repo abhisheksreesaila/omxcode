@@ -436,7 +436,7 @@ def bench_json(store: Store, running: Bool = False) raises -> String:
     var j = Json.parse(latest)
     var one = String("null")
     if j.size(0) > 0:
-        one = String(latest[byte = 1 : latest.byte_length() - 1])
+        one = String(latest[byte = 1 : latest.byte_length() - 1])  # (ascii: our own JSON's [ and ])
     var progress = String("null")
     if running:  # (the run going now: how many of its models are done)
         progress = store.db.one_text("""SELECT json_object('id', r.id, 'models', json_array_length(r.models), 'done', (SELECT COUNT(*) FROM bench_results b WHERE b.run_id = r.id))
@@ -574,12 +574,12 @@ def ports_json(store: Store, home: String, only: Int = 0) raises -> String:
             if j.text(j.get(s, "status")) == "failed":
                 failed = ('{"name": ' + json_string(j.text(j.get(s, "name"))) + ', "attempt": ' + text_or_number(j, j.get(s, "attempt"))
                           + ', "detail": ' + json_string(j.text(j.get(s, "detail"))) + "}")
-        out += (", " if i > 0 else "") + String(text[byte = : text.byte_length() - 1]) + ', "log_tail": ' + json_string(last)
+        out += (", " if i > 0 else "") + String(text[byte = : text.byte_length() - 1]) + ', "log_tail": ' + json_string(last)  # (ascii: our own JSON's })
         out += ', "workspace": ' + json_string(workspace) + ', "port_dir": ' + json_string(workspace + "/port/" + package_slug(name) if name != "" else String(""))
         out += ', "failed_stage": ' + failed + ', "best_kept": ' + ("true" if isdir(best) else "false")
         out += ', "best_path": ' + (json_string(best) if isdir(best) else "null") + ', "beta": true}'
     if only > 0:
-        return String(out[byte = 1 :]) if j.size(0) > 0 else String("")
+        return String(out[byte = 1 :]) if j.size(0) > 0 else String("")  # (ascii: the comma put there above)
     return '{"ports": ' + out + "]}"
 
 

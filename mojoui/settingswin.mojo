@@ -281,7 +281,7 @@ struct SettingsForm(Movable):
         var hit = bx.hit_any(x, y, ["settings.choice:", "settings.button:", "settings.field:"])
         if hit == "":
             return ""
-        var name = String(hit[byte = 9:])  # (after "settings.")
+        var name = String(hit[byte = 9:])  # (after "settings.") (ascii: one of the three prefixes above)
         var at = name.find("@").or_else(-1)  # (a name drawn twice this frame: Boxes adds @2)
         if at >= 0:
             var _cut3 = String(name[byte = 0:at])

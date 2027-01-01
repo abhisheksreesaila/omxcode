@@ -186,7 +186,7 @@ def humanized(name: String) -> String:
         return t
     var first = t.as_bytes()[0]
     if first >= 97 and first <= 122:
-        return chr(Int(first) - 32) + String(t[byte = 1 :])
+        return chr(Int(first) - 32) + String(t[byte = 1 :])  # (ascii: its first byte is a to z)
     return t
 
 
@@ -1360,7 +1360,7 @@ struct A2Surface(Copyable, Movable):
             var dated = j.flag(j.get(0, "enableDate")) or not j.flag(j.get(0, "enableTime"))
             if dated:
                 var day = head(now, 10)
-                var rest = String(now[byte = 10 :]) if _is_day(now) else String("")  # (the time after a date; what isn't a date has none to keep)
+                var rest = String(now[byte = 10 :]) if _is_day(now) else String("")  # (the time after a date; what isn't a date has none to keep) (ascii: _is_day)
                 var bind = self.input(Input(self.bound(j, vn, scope), IN_DATE, List[String](), List[String](), rest), json_string(day), view)
                 return '{"component":"DatePicker","label":' + json_string(label) + ',"bind":"' + bind + '"' + t
             var bind = self.input(Input(self.bound(j, vn, scope), IN_TEXT, List[String](), List[String](), ""), json_string(now), view)

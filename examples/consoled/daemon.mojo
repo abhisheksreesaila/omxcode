@@ -507,7 +507,7 @@ struct Daemon(Service):
             return Reply.json(porter_json(self.cfg.home))
         if req.matches("DELETE", "/admin/porter"):
             var gone = remove_porter(self.cfg.home)
-            return Reply.json('{"removed": ' + ("true" if gone else "false") + ", " + String(porter_json(self.cfg.home)[byte = 1 :]))
+            return Reply.json('{"removed": ' + ("true" if gone else "false") + ", " + String(porter_json(self.cfg.home)[byte = 1 :]))  # (ascii: our own JSON's {)
         if req.matches("POST", "/admin/expose"):
             var host = text_field(req.body, "host")
             var want_host = String(host.value().strip()) if host else default_host()

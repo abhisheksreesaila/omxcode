@@ -832,7 +832,7 @@ struct FolderWatcher(Movable):
                 continue
             try:
                 var head = String(f[0])
-                var kind = Int(String(head[byte=: head.byte_length() - 1]))
+                var kind = Int(String(head[byte=: head.byte_length() - 1]))  # (ascii: our own thread's number and letter)
                 var at = Int(String(f[1]))
                 var plen = Int(String(f[2]))
                 var olen = Int(String(f[3]))

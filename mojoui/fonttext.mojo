@@ -914,7 +914,7 @@ struct FontEngine(Movable):
                         if font != 0:
                             face = self._face_from_ctfont(font, name == "AppleColorEmoji")
             else:
-                var at = String(id[byte=2:id.byte_length()])
+                var at = String(id[byte=2:id.byte_length()])  # (ascii: our own id)
                 var c = at.find(":").or_else(-1)
                 var index = Int(String(at[byte=0:c]))
                 var path = String(at[byte=c + 1:at.byte_length()])

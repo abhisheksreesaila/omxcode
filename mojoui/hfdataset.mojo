@@ -101,7 +101,7 @@ def dataset_link(text: String) raises -> HubLink:
         var name = String(rest[byte=9:].rstrip("/"))
         rest = name
     else:
-        rest = String(s[byte=5:].rstrip("/").removeprefix("datasets/"))
+        rest = String(s[byte=5:].rstrip("/").removeprefix("datasets/"))  # (ascii: after hf://)
     var revision = String("")
     var parts = _parts(rest)
     if _hub_rest(s) != "":

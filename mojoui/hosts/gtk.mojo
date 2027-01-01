@@ -463,7 +463,7 @@ def install_icons(theme: Theme, logo: String):
     and adds it to the display's icon theme: icons named "mojoui-<name>" and "mojoui-<name>-light"."""
     var ink = hex_of(theme.icon_ink)
     var on_accent = hex_of(theme.icon_on_accent)
-    var base = c_str(external_call["g_get_user_cache_dir", Int]()) + "/mojoui/icons-" + (theme.id if theme.id != "" else "1") + "-" + String(ink[byte=1:]) + String(on_accent[byte=1:])
+    var base = c_str(external_call["g_get_user_cache_dir", Int]()) + "/mojoui/icons-" + (theme.id if theme.id != "" else "1") + "-" + String(ink[byte=1:]) + String(on_accent[byte=1:])  # (ascii: a colour's hex)
     _ = external_call["g_mkdir_with_parents", c_int](base.as_c_string_span(), c_int(0o755))
     for n in materialize[LUCIDE_NAMES]():
         var svg = lucide_svg(n)

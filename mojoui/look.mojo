@@ -142,7 +142,7 @@ def ratio(v: Float64) -> String:
         var end = 5
         while end > 2 and digits.as_bytes()[end - 1] == 48:  # (trailing zeros dropped)
             end -= 1
-        out += "." + String(digits[byte = 1 : end])
+        out += "." + String(digits[byte = 1 : end])  # (ascii: digits)
     return out^
 
 

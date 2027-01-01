@@ -438,7 +438,7 @@ struct PdfPainter(Painter, Movable):
             if fc[0] != last_font:
                 s += "/F" + String(fc[0]) + " " + _num(r.size) + " Tf\n"
                 last_font = fc[0]
-            s += "1 0 0 -1 " + _num(x0 + g.x) + " " + _num(baseline - g.y) + " Tm <" + String(_hex4(fc[1])[byte=2:]) + "> Tj\n"
+            s += "1 0 0 -1 " + _num(x0 + g.x) + " " + _num(baseline - g.y) + " Tm <" + String(_hex4(fc[1])[byte=2:]) + "> Tj\n"  # (ascii: hex)
         _ = e
         self.cur += s + "ET\n"
 
@@ -587,7 +587,7 @@ struct PdfPainter(Painter, Movable):
             var lines = List[String]()
             for c in range(n):
                 if t.words[c] != "":
-                    lines.append("<" + String(_hex4(c + 1)[byte=2:]) + "> <" + _utf16_hex(t.words[c]) + ">")
+                    lines.append("<" + String(_hex4(c + 1)[byte=2:]) + "> <" + _utf16_hex(t.words[c]) + ">")  # (ascii: hex)
             var at = 0
             while at < len(lines):
                 var m = min(100, len(lines) - at)

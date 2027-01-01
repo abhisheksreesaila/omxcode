@@ -228,7 +228,7 @@ def lineage(text: String) -> List[Lineage]:
     var body = String(String(text[byte = s + 6 : f]).strip())
     var d = _find_word(body, "DISTINCT")
     if d == 0:
-        body = String(String(body[byte = 8:]).strip())
+        body = String(String(body[byte = 8:]).strip())  # (ascii: DISTINCT stands there)
     var depth = 0
     var start = 0
     var items = List[String]()

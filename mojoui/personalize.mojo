@@ -535,7 +535,7 @@ struct Personalize(Movable):
             undo += ("," if i > 0 else "") + self.undos[i].json()
         undo += "]"
         var body = self.prefs.json()
-        var text = String(body[byte = 0 : body.byte_length() - 1]) + ',"undo":' + undo + "}\n"
+        var text = String(body[byte = 0 : body.byte_length() - 1]) + ',"undo":' + undo + "}\n"  # (ascii: our own JSON's })
         var tmp = p + ".tmp"
         try:
             makedirs(self.dir, exist_ok=True)
