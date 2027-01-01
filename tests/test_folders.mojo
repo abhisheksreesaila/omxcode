@@ -1,47 +1,22 @@
 # Folders holding names that aren't UTF-8 (D-12632). Linux takes any bytes as a name, and an old archive leaves some in
 # Shift-JIS or Latin-1; a String made of them stops the program at the first cut beside one, and nothing catches that. So every
 # reader of a folder gives the names that are text and says which it left out. Without an argument every part runs; with a
-# part's name only that one (a stop then names its part by itself).
+# part's name only that one (a stop then names its part by itself). The readers that say it without a new call of their own (a
+# fleet, a bag's metadata, an import, plugins, migrations) are in test_folder_readers.mojo, which the code before also builds.
 #   scripts/mxbuild.sh tests/test_folders.mojo -o build/test_folders && CUDA_VISIBLE_DEVICES="" build/test_folders [part]
-from std.os import getenv, makedirs, setenv
 from std.os.path import isdir
 from std.sys import argv
 from std.testing import assert_equal, assert_true
 
-from mojoui import libc
-from mojoui.archive import read_folder
-from mojoui.bag import bag_splits, metadata_files
 from mojoui.documentset import documents_in
 from mojoui.files import file_name, remove_tree
-from mojoui.fleet import bag_folders, read_fleet
+from mojoui.fleet import bag_folders
 from mojoui.folder import names_in, odd_words
-from mojoui.migrate import Migrations
-from mojoui.plugins import find_plugins
-from mojoui.process import output
 from mojoui.watch import list_dir, walk_files
 
-comptime PARTS = ["names", "pdfs", "bags", "metadata", "walk", "import", "plugins", "migrations", "environment"]
-# (octal, for the shell's printf) Shift-JIS "デー", "走" and "請"; Latin-1 "Üb"
-comptime DATA = "\\203f\\201["
-comptime RUN = "\\221\\226"
-comptime BILL = "\\220\\277"
-comptime UEB = "\\334b"
+from folderkit import BILL, DATA, RUN, UEB, folder, put, whole
 
-
-def folder(part: String) raises -> String:
-    var dir = getenv("TMPDIR", "/tmp") + "/mojoui-folders-" + String(libc.getpid()) + "-" + part
-    makedirs(dir, exist_ok=True)
-    return dir
-
-
-def put(dir: String, name: String, text: String = "x") raises:
-    """A file in dir (name's own folders made too); name and text may hold \\ooo bytes."""
-    _ = output(["sh", "-c", 'f="$1/$(printf "$2")"; mkdir -p "$(dirname "$f")"; printf "$3" > "$f"', "put", dir, name, text])
-
-
-def whole(text: String) raises:
-    """Every byte of `text` belongs to a character."""
-    _ = String(from_utf8=text.as_bytes())
+comptime PARTS = ["names", "pdfs", "bags", "walk"]
 
 
 def names() raises:
@@ -102,42 +77,7 @@ def bags() raises:
     for l in left_out:
         whole(l)
         assert_true("rename it" in l, l)
-    var said = String("")
-    try:  # (none of these is a bag inside: the error lists every one of them)
-        _ = read_fleet(dir)
-    except e:
-        said = String(e)
-    whole(said)
-    assert_equal(len(said.split("rename it")) - 1, 3, said)
     remove_tree(dir)
-
-
-def metadata() raises:
-    """metadata.yaml names its files in bytes that aren't UTF-8: as a list, on one line, in quotes, and right after the key."""
-    var name = String(DATA) + ".mcap"
-    for lines in ["relative_file_paths:\\n  - " + name + "\\n", "relative_file_paths: [" + name + "]\\n",
-                  'relative_file_paths:\\n  - "' + name + '"\\n', "relative_file_paths:" + name + "\\n  - " + name + "\\n"]:
-        var dir = folder("metadata")
-        put(dir, "f.mcap")
-        put(dir, "metadata.yaml", lines)
-        var problems = List[String]()
-        var said = String("")
-        try:
-            _ = bag_splits(dir, problems)
-        except e:
-            said = String(e)
-        whole(said)
-        assert_true("rename the file" in said, lines + ": " + said)
-        remove_tree(dir)
-    var dir = folder("metadata")
-    put(dir, "f.mcap")
-    put(dir, String(RUN) + ".mcap")
-    var problems = List[String]()
-    assert_equal(len(bag_splits(dir, problems)), 1)
-    assert_equal(len(problems), 1)
-    assert_true("rename it" in problems[0], problems[0])
-    remove_tree(dir)
-    assert_equal(len(metadata_files("relative_file_paths:\n  - é_0.mcap\n")), 1)
 
 
 def walk() raises:
@@ -161,54 +101,6 @@ def walk() raises:
     remove_tree(dir)
 
 
-def vault() raises:
-    """A vault folder imported: the notes that couldn't come along are counted one by one."""
-    var dir = folder("import")
-    put(dir, "a.md")
-    for n in ["one", "two", "three"]:
-        put(dir, String(UEB) + "/" + String(n) + ".md")
-    var set = read_folder(dir)
-    assert_equal(len(set), 1)
-    assert_equal(len(set.skipped), 3)
-    for s in set.skipped:
-        whole(s)
-        assert_true("rename it" in s, s)
-    remove_tree(dir)
-
-
-def plugins() raises:
-    var dir = folder("plugins")
-    put(dir, String(DATA) + "/plugin.json", "{}")
-    var found = find_plugins([dir])
-    assert_equal(len(found), 1)
-    whole(found[0].name + found[0].dir)
-    assert_true("rename the folder" in found[0].problem, found[0].problem)
-    remove_tree(dir)
-
-
-def migrations() raises:
-    var dir = folder("migrations")
-    put(dir, "001_first.sql", "CREATE TABLE a(b);")
-    assert_equal(len(Migrations.from_dir(dir).list), 1)
-    put(dir, "002_" + String(UEB) + ".sql", "CREATE TABLE c(d);")
-    var said = String("")
-    try:
-        _ = Migrations.from_dir(dir)
-    except e:
-        said = String(e)
-    assert_true("rename it" in said, said)
-    remove_tree(dir)
-
-
-def environment() raises:
-    """A program the app starts gets each value's own bytes: a HOME made readable would be another folder."""
-    var odd = List[UInt8]("/home/a".as_bytes())
-    odd.append(0xE9)
-    _ = setenv("FOLDERS_HOME", String(unsafe_from_utf8=odd))
-    var said = output(["sh", "-c", 'printf %s "$FOLDERS_HOME" | od -An -tx1 | tr -d " \\n"'])
-    assert_equal(said, "2f686f6d652f61e9")
-
-
 def run(part: String) raises:
     print("folders:", part, flush=True)
     if part == "names":
@@ -217,18 +109,8 @@ def run(part: String) raises:
         pdfs()
     elif part == "bags":
         bags()
-    elif part == "metadata":
-        metadata()
     elif part == "walk":
         walk()
-    elif part == "import":
-        vault()
-    elif part == "plugins":
-        plugins()
-    elif part == "migrations":
-        migrations()
-    elif part == "environment":
-        environment()
     else:
         raise Error("no part called " + part)
 

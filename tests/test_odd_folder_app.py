@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "scripts")]
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
-from test_omx_card_pivot import open_as_sheet, said, start, texts_on_screen  # noqa: E402
+from test_omx_card_pivot import said, start  # noqa: E402
 
 BINARY = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "build/omxplorer/linux/omxplorer").resolve()
 BAG = ROOT / "build/bags/navwareset_15_sqlite"  # (a real one, when this machine has it: then it opens beside the two others)
@@ -41,6 +41,14 @@ def app_on(tmp, name, file):
     run.chmod(0o755)
     home = tmp / f"{name}-home"
     return start(run, home, {"OMX_CONFIG": f"{home}/config", "XDG_DATA_HOME": f"{home}/data", "XDG_CACHE_HOME": f"{home}/cache", "OMX_DOCUMENTS": f"{home}/docs"})
+
+
+def shown_document(app):
+    """The file the document card shows: its dropdown's chosen option (a name there is in no node's text)."""
+    for n in app.c_link.call({"op": "view"})["nodes"]:
+        if n.get("name") == "document-file":
+            return n["options"][n["value"]]
+    return ""
 
 
 def bags(tmp):
@@ -76,13 +84,15 @@ def documents(tmp):
     table.write_text("id,n\n1,2\n")
     app = app_on(tmp, "documents", table)
     try:
-        open_as_sheet(app, table)
+        app.until("create-table")
+        app.call("create-table", pause=1.0)
         app.call("insert-documents", path=str(folder))
         said(app, "1 file has a name this app can't read: rename it", 60)
         app.call("document-next", pause=1.0)
-        time.sleep(0.5)
-        words = " ".join(texts_on_screen(app))
-        assert "INV-2.pdf" in words, words[:600]
+        t0 = time.time()
+        while shown_document(app) != "INV-2.pdf":
+            assert time.time() - t0 < 20, f"the card shows {shown_document(app)}, not INV-2.pdf"
+            time.sleep(0.2)
     finally:
         app.close()
     return "two PDFs shown, the third said"
