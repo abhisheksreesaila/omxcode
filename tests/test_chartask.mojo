@@ -130,6 +130,15 @@ def main() raises:
     check("qty at least 3", s, "Sum of amount by region, in data order, every region, qty at least 3, as bars")
     check("over 1,000", s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
     check("over 1k", s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
+    # … with its currency sign, close to it or apart, on either side (a sign alone was read as 0: "over € 1,000" gave over 0)
+    for amount in ["$1,000", "$ 1,000", "€1,000", "€ 1,000", "£ 1,000", "₹ 1,000", "€ 1k", "1,000 €"]:
+        check("over " + String(amount), s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
+    check("under £ 500", s, "Sum of amount by region, in data order, every region, amount under 500.00, as bars")
+    check("more than € 4.5", s, "Sum of amount by region, in data order, every region, amount over 4.50, as bars")
+    check("between € 100 and € 200", s, "Sum of amount by region, in data order, every region, amount between 100.00 and 200.00, as bars")
+    check("between 100 and £ 200", s, "Sum of amount by region, in data order, every region, amount between 100.00 and 200.00, as bars")
+    for nothing in ["over €", "over -", "over $ please", "between € and €", "between € 100 and €", "qty under € 2.5"]:
+        check(String(nothing), s, base)
     var nums = fresh()
     _ = ask(nums, s, "only bolt, over 9")
     _ = ask(nums, s, "every row")

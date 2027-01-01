@@ -83,10 +83,14 @@ def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Int]:
         return None
 
 
+def is_sign(w: String) -> Bool:
+    return w == "$" or w == "€" or w == "£" or w == "₹"
+
+
 def amount_at(w: List[String], i: Int, sheet: Sheet, c: Int, mut took: Int) -> Optional[Int]:
     """The number at word i, whose currency sign may be a word of its own ("€ 1,000"); took: how many words it is."""
     took = 1
-    if i < len(w) and (w[i] == "$" or w[i] == "€" or w[i] == "£" or w[i] == "₹"):
+    if i < len(w) and is_sign(w[i]):
         took = 2
     if i + took > len(w):
         return None
@@ -215,7 +219,7 @@ def table_word(mut spec: SheetObject, sheet: Sheet, w: List[String], i: Int, mut
                     matched = True
                     break
                 if at + n < len(w) and is_comparison(w[at + n]):  # ("qty under 2.5" on whole numbers: the whole condition is skipped)
-                    took = n + 2 if at + n + 1 < len(w) else n + 1
+                    took = min(n + (3 if at + n + 1 < len(w) and is_sign(w[at + n + 1]) else 2), len(w) - at)
                     what = ""
                     matched = True
                     break
