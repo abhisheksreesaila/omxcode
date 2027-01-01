@@ -48,11 +48,11 @@ A dated record of what was tried, what happened, and what it means. Newest first
 - **Broke, and fixed: the package.**
   - `mojo build` aims at the processor it runs on. The packages were made on a Ryzen: omxplorer held one AMD-only instruction (insertq) in the CSV reader's date parser and stopped with SIGILL at the first date on the imitated Intel; omxconsole's server stopped at its first request. The downloads that are out now do the same.
   - Its GPU code was finished machine code for one generation of cards (sm_86).
-  - Every build script reads `scripts/target.sh` now: x86-64-v3 and sm_75. `scripts/package.sh` refuses SSE4A, AVX-512 of ours and one-card GPU code (`scripts/portable.py`, tested by `tests/test_portable.py`), then runs the package as an Intel processor (`scripts/intel_run.py`; NOT RUN without qemu) (D-12616).
-  - Lucide, Skia's mask gamma, GPUI's shadow, omxcore, Flare and json are named in the packages that hold them, with their texts (D-12617).
+  - Every build script reads `scripts/target.sh` now: x86-64-v3 and sm_75. `scripts/package.sh` refuses SSE4A, AVX-512 of ours and one-card GPU code (`scripts/portable.py`, tested by `tests/test_portable.py`), then runs the package as an Intel processor (`scripts/intel_run.py`; NOT RUN without qemu) (D-12637).
+  - Lucide, Skia's mask gamma, GPUI's shadow, omxcore, Flare and json are named in the packages that hold them, with their texts (D-12638).
 - **Broke, and fixed: times** (`tests/test_moments.mojo`; the app: `tests/test_big_times_app.py`, `tests/test_row_video_app.py`).
-  - A big table's figures: a mean of 0.00 and a median in nanoseconds, or nothing and no word (D-12619).
-  - A formula counted nanoseconds. Refused now, with the query that gives seconds; a workbook that has one opens and says so (D-12618).
+  - A big table's figures: a mean of 0.00 and a median in nanoseconds, or nothing and no word (D-12640).
+  - A formula counted nanoseconds. Refused now, with the query that gives seconds; a workbook that has one opens and says so (D-12639).
   - A histogram over more than 292 years passed 64 bits and vanished.
   - A log's row didn't move its video when its clock was a time (D-12620); a track beside a video started 56 years after it (D-12621).
 - **Broke, and fixed: the rest.** The Apple HTTP transport made a Pointer from 0 before it looked (1.3 stops there); the Mac runtime stand-in answered a fourth numbered global with another global's slot and leaked what a second thread made (`tests/test_mac_rt.py`). `scripts/check` ran whatever omxplorer was in `build/`. The SQL test's CASE question passed when it wasn't answered.

@@ -1,4 +1,4 @@
-"""Refuses a Linux package that only runs on machines like the one it was built on (scripts/package.sh; D-12616).
+"""Refuses a Linux package that only runs on machines like the one it was built on (scripts/package.sh; D-12637).
   python3 scripts/portable.py FOLDER     exit 1 and the reasons when a program in it holds
     - SSE4A (insertq, extrq, movntss, movntsd): AMD's own, Intel's processors stop there. Looked for in the libraries too.
     - AVX-512 in our own programs, on zmm registers or on the smaller ones: few desktop processors have it. The libraries of Modular, OpenSSL and

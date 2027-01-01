@@ -64,7 +64,7 @@ modular_licence() {  # modular_licence <folder>: Modular's terms in it are the o
 }
 inside() { grep -qaE "$1" "${@:2}"; }  # inside <pattern> <programs>: compiled into one of them (their symbols say)
 
-credits() {  # credits <licences folder> <notice> <where the licences are, as the notice says it> <programs>: code and drawings other people made that are IN the programs (not libraries beside them), with their licences (D-12617)
+credits() {  # credits <licences folder> <notice> <where the licences are, as the notice says it> <programs>: code and drawings other people made that are IN the programs (not libraries beside them), with their licences (D-12638)
   local dir=$1 to=$2 at=$3; shift 3
   mkdir -p "$dir"
   cp mojoui/hosts/static/icons/LICENSE "$dir/LUCIDE-LICENSE.txt"; cp vendor/LICENSES/skia-BSD-3-Clause.txt "$dir/SKIA-LICENSE.txt"; cp vendor/LICENSES/gpui-Apache-2.0.txt "$dir/GPUI-LICENSE.txt"

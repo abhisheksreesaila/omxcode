@@ -1,4 +1,4 @@
-"""Runs a packaged Linux app once as an Intel processor would (D-12616): qemu imitates one (Skylake: AVX2, no AVX-512, no SSE4A)
+"""Runs a packaged Linux app once as an Intel processor would (D-12637): qemu imitates one (Skylake: AVX2, no AVX-512, no SSE4A)
 and stops at an instruction it doesn't have, as the real one does. On a machine whose own processor is an Intel one the app runs
 on that too, without imitation. It says which was done.
   pixi run python scripts/intel_run.py dist/omxplorer-linux-x86_64 [omxplorer]      (the folder; the app's name when it isn't in the folder's)
