@@ -5,7 +5,7 @@
 # work: the app's own door (TableWork.ask, a script, Insert > Table…) says "on <card>", and "on CPU" for a small or edited table.
 # threads: questions in the background while this thread adds up and groups the same table, and while the table is replaced.
 # full: a card with no memory left, and one whose allocation fails; cancel: a stopped question harms none after it.
-from std.gpu.host import DeviceContext, DeviceBuffer
+from max.gpu.host import DeviceContext, DeviceBuffer
 from std.os import setenv, unsetenv
 from std.testing import assert_equal, assert_true
 from std.time import sleep
@@ -138,6 +138,16 @@ def ask(sheets: List[Sheet], text: String, card: Bool) raises -> Tuple[String, I
     return (said(Sheet(a^.take_table().share(), False)), place)
 
 
+def taken(ctx: DeviceContext, size: Int) -> Optional[DeviceBuffer[DType.uint8]]:
+    """`size` bytes of the card's memory; None when it hasn't that much left."""
+    try:
+        var block = ctx.enqueue_create_buffer[DType.uint8](size)
+        ctx.synchronize()
+        return block^
+    except:
+        return None
+
+
 def waited(mut work: TableWork) raises -> Tuple[String, String]:
     """The running question's rows and where they came from (or why not)."""
     while work.query:
@@ -263,11 +273,10 @@ def main() raises:
     var held = List[DeviceBuffer[DType.uint8]]()
     for size in [1 << 30, 128 << 20, 16 << 20, 1 << 20]:
         while len(held) < 4000:
-            try:
-                held.append(ctx.enqueue_create_buffer[DType.uint8](size))
-                ctx.synchronize()
-            except:
+            var block = taken(ctx, size)
+            if not block:
                 break
+            held.append(block.take())
     print("full: " + String(len(held)) + " blocks hold the card's memory", flush=True)
     for k in range(len(asked)):
         try:
