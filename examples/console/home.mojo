@@ -228,7 +228,7 @@ def groups_column(st: Store, lib: Library, phone: Bool) -> View:
         var row = SidebarItem(l, String(count_label(st, l)), LABEL_GROUP + k, lib.group == "label:" + l, hash=True, compact=phone)
         items.append(DropTarget(row, DROP_LABEL + k).fill().tag("label-" + l))
     if lib.adding:  # (library.js newLabelRow: a field, "Name, then Enter"; wrapped: the field's own name is its look's role)
-        items.append(HStack(OutlinedField(lib.new_label, "Name, then Enter", NEW_LABEL_TEXT, NEW_LABEL_ENTER, icon="plus"), spacing=0).fill().tag("new-label"))
+        items.append(HStack(OutlinedField(lib.new_label, "Name, then Enter", NEW_LABEL_TEXT, NEW_LABEL_ENTER, icon="plus", focus=True), spacing=0).fill().tag("new-label"))
     elif len(st.labels) < MAX_LABELS:
         items.append(SidebarItem("New label", "", NEW_LABEL, icon="plus", quiet=True, compact=phone))
     return Sidebar(items^, compact=phone)

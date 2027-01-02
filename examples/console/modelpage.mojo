@@ -94,7 +94,7 @@ def overview_view(st: Store, m: Model, phone: Bool, copies: Int, adding: Bool, n
     # + label opens the sidebar's own field here (Name, then Enter)
     var labels = TagEditor(m.labels, REMOVE_LABEL, "" if adding else "label", ADD_LABEL)
     if adding:
-        labels = VStack(labels^, OutlinedField(new_label, "Name, then Enter", NEW_LABEL_TEXT, NEW_LABEL_ENTER, icon="plus"), spacing=6).align(START).tag("new-label")
+        labels = VStack(labels^, OutlinedField(new_label, "Name, then Enter", NEW_LABEL_TEXT, NEW_LABEL_ENTER, icon="plus", focus=True), spacing=6).align(START).tag("new-label")
     var facts = FactList([Fact("Repository", FactText(r.repo if r.repo != "" else String("—")), keys),
                           Fact("Architecture", FactText(r.arch), keys),
                           Fact("Source", FactText(m.source if m.source != "" else String("—")), keys),
