@@ -1,4 +1,4 @@
-# Open in omxplorer
+# Open in omxplore
 
 Not online yet: it lives outside `docs/`, which GitHub Pages publishes on every push. Moving it back to `docs/open` publishes it (the owner's yes first).
 
@@ -8,7 +8,7 @@ a button there points at this page, and the page's button opens the app.
 For a README or a dataset card (put your dataset's name in):
 
 ```markdown
-[![Open in omxplorer](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf=owner/name)
+[![Open in omxplore](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf=owner/name)
 ```
 
 One episode: `https://omxlabs.tech/open/?hf=owner/name&episode=18124`.

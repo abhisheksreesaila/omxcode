@@ -679,7 +679,7 @@ SERVICES = [
       "Mac (AppKit)": ("🔨", "goal 82 M5: Apple's on-device recogniser (mojoui.applespeech); tests/test_dictation's rules run on the M4 and pnote's mic asks macOS; recognition waits for Speech Recognition permission (the owner's click)"),
       "iPhone (UIKit)": ("❌", "not built"), "Agent (MCP)": ("—", "")}),
     ("Publish panel", "mojoui.publish: PublishPanel(base).begin(path, title) / event / poll / view (server address + team key from the keyring, Check: what the server has and lacks, then Publish: a share link)", "",
-     {"Linux (GTK)": ("✅", "tests/test_publish.py: the failed-shirt investigation from the desktop to a local omxplorer Server, the link opened in Chromium; http:// only there (https needs Flare)"), "Web": ("—", "a desktop app's own: on a server the request would leave from the server"),
+     {"Linux (GTK)": ("✅", "tests/test_publish.py: the failed-shirt investigation from the desktop to a local omxplore Server, the link opened in Chromium; http:// only there (https needs Flare)"), "Web": ("—", "a desktop app's own: on a server the request would leave from the server"),
       "Android": ("❌", "not built"), "Mac (AppKit)": ("🔨", "never built there"), "iPhone (UIKit)": ("❌", "not built")}),
     ("Secret store", "mojoui.secrets: SecretStore(service[, keychain]).save(account, value) / load / has / forget (libsecret's secret-tool; the keychain's security; stdin/stdout pipes, never argv or a file)", "",
      {"Linux (GTK)": ("✅", "tests/test_secrets: round trip, replace, forget, a refused value's message without it (GNOME Keyring)"), "Web": ("❌", "not built"),

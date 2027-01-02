@@ -489,7 +489,7 @@ def compose(timeline=None, which="full"):
             bg.paste(page, ((OUT[0] - page.width) // 2, 50))
             still(bg, 2.4, cap="One PDF per failure: frame, numbers, source.", check="13-pack")
         still(card(["Usually: a spreadsheet, a notebook and a video", "player, lined up by hand."], sub="Here: one app."), 3.4, check="14-conclusion")
-        still(card("omxplorer", sub="built on omxcode · one Mojo app, on your GPU", small="abhisheksreesaila.github.io/omxcode"), 3.4, check="15-end")
+        still(card("omxplore", sub="built on omxcode · one Mojo app, on your GPU", small="abhisheksreesaila.github.io/omxcode"), 3.4, check="15-end")
     return frames
 
 

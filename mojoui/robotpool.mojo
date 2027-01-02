@@ -16,7 +16,7 @@ from mojoui.clock import now_ns
 from mojoui.hfcache import hf_snapshot
 from mojoui.tableroom import server_tables
 
-comptime NOT_ON_A_SERVER = "Robot search isn't part of a team's server: open the pool in omxplorer on your own computer"
+comptime NOT_ON_A_SERVER = "Robot search isn't part of a team's server: open the pool in omxplore on your own computer"
 comptime EPISODES_SQL = "SELECT dataset, episode, min(task) AS task, min(robot) AS robot, max(seconds) AS seconds FROM moments GROUP BY dataset, episode ORDER BY dataset, episode"
 
 

@@ -679,4 +679,4 @@ def from_environment(data_dir, state_dir, module_dir):
     try:
         return BagWatcher(data_dir, state_dir, watches, reader, stable_s=stable)
     except ValueError as e:
-        raise SystemExit(f"omxplorer server: {e}")
+        raise SystemExit(f"omxplore server: {e}")

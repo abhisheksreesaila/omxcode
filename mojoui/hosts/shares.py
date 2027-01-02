@@ -210,7 +210,7 @@ if pf.metadata.num_row_groups == 0:
 meta = pf.schema_arrow.metadata or {}
 raw = meta.get(b"omx")
 if not raw:
-    print(json.dumps({"ok": False, "error": "file is not an omxplorer document (missing omx metadata)"}))
+    print(json.dumps({"ok": False, "error": "file is not an omxplore document (missing omx metadata)"}))
     sys.exit(0)
 if len(raw) > 16 << 20:
     print(json.dumps({"ok": False, "error": "omx metadata exceeds 16 MB limit"}))

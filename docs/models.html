@@ -6,7 +6,7 @@
 <title>Add your own model · omxcode</title>
 <meta name="description" content="Turn a PyTorch network into a function an omxcode script calls, in the app's own process, on the GPU. One command converts it and checks it against PyTorch; the pack describes itself; no Mojo to write.">
 <meta property="og:title" content="Add your own model to omxcode: a PyTorch network as a script function">
-<meta property="og:description" content="Convert, check against PyTorch, drop the pack in a folder. omxplorer's Script window and its agent can call it at once.">
+<meta property="og:description" content="Convert, check against PyTorch, drop the pack in a folder. omxplore's Script window and its agent can call it at once.">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/models-scene.png">
 <meta name="author" content="Abhishek Sreesaila">
 <meta name="theme-color" content="#faf9f4">
@@ -71,7 +71,7 @@ section .head { max-width: 860px; }
         <p><code>scripts/setup</code> does everything a newcomer used to do by hand:</p>
         <ul>
           <li><b>env:</b> Mojo, MAX and the tools, through <a href="https://pixi.sh">pixi</a>. A half-installed environment is cleaned and installed again on its own.</li>
-          <li><b>build:</b> omxplorer, the showcase app. The first build takes a few minutes.</li>
+          <li><b>build:</b> omxplore, the showcase app. The first build takes a few minutes.</li>
           <li><b>data:</b> a slice of <a href="https://droid-dataset.github.io/">DROID</a>, real robot episodes (CC-BY-4.0), fetched from the Hugging Face Hub and cut into clips with their telemetry.</li>
           <li><b>packs:</b> the three models that come with omxcode, each built on your machine from its maker's weights.</li>
         </ul>
@@ -167,17 +167,17 @@ scripts/setup --no-models    <span class="c"># everything but the packs</span></
     </div>
     <div class="step">
       <div class="say">
-        <p>In omxplorer, open a video and the Script window. The new model is already in the <b>Apply</b> row, beside <code>detect</code>. Apply it to a few seconds, or write the call yourself (a video is a table named after its file, <code>f00118_mp4</code>):</p>
+        <p>In omxplore, open a video and the Script window. The new model is already in the <b>Apply</b> row, beside <code>detect</code>. Apply it to a few seconds, or write the call yourself (a video is a table named after its file, <code>f00118_mp4</code>):</p>
         <p>Each frame becomes a row: <b>label</b>, <b>score</b> (how sure, 0 to 1), <b>frame</b> and <b>t</b> (seconds). The result lands as a table card, so the next line of the script can query it, join it to the telemetry or chart it.</p>
-        <p><b>Agents</b> get it too: omxplorer's agent host offers an <code>apply-scene</code> tool as soon as the pack is there.</p>
+        <p><b>Agents</b> get it too: omxplore's agent host offers an <code>apply-scene</code> tool as soon as the pack is there.</p>
       </div>
-      <div class="pane"><div class="file">omxplorer · the Script window</div>
+      <div class="pane"><div class="file">omxplore · the Script window</div>
 <pre class="code">labels = scene(f00118_mp4, 3, 8);
 per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
         <p class="note2">The robot's camera isn't what ImageNet was trained on, so ResNet-18's labels for it are guesses: it calls these frames "projectile". That's fine: this page is about plugging a model in, and your own model will know your own footage.</p></div>
     </div>
-    <figure class="shot"><video src="img/clip-models.mp4" poster="img/clip-models.jpg" muted controls playsinline preload="metadata" aria-label="Your model as a function: a robot's camera in omxplorer, the Script window offering detect and scene beside regions, Apply scene on seconds 3 to 8, and a card with a label and a score for every frame"></video><figcaption>The whole flow in 22 seconds, recorded from the app (silent)</figcaption></figure>
-    <figure class="shot"><img src="img/models-scene.png" alt="omxplorer in dark mode: the robot fleet table, the featured episode's video, and a new table card from scene() with a label and score for every frame between 3 and 8 seconds" loading="lazy"><figcaption>omxplorer on Linux: scene() applied to seconds 3–8 of episode F00118, shot by the app's test mode</figcaption></figure>
+    <figure class="shot"><video src="img/clip-models.mp4" poster="img/clip-models.jpg" muted controls playsinline preload="metadata" aria-label="Your model as a function: a robot's camera in omxplore, the Script window offering detect and scene beside regions, Apply scene on seconds 3 to 8, and a card with a label and a score for every frame"></video><figcaption>The whole flow in 22 seconds, recorded from the app (silent)</figcaption></figure>
+    <figure class="shot"><img src="img/models-scene.png" alt="omxplore in dark mode: the robot fleet table, the featured episode's video, and a new table card from scene() with a label and score for every frame between 3 and 8 seconds" loading="lazy"><figcaption>omxplore on Linux: scene() applied to seconds 3–8 of episode F00118, shot by the app's test mode</figcaption></figure>
   </div>
 </section>
 
@@ -190,7 +190,7 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
     </div>
     <div class="step">
       <div class="say">
-        <p>omxplorer's <b>Add a model</b> takes a Hugging Face name, a model file (XGBoost JSON, LightGBM text, ONNX, skops) or a folder. Before anything downloads it says, in one line, what the model does, whether it fits the GPU, and its licence; a model it can't run says why, and nothing downloads.</p>
+        <p>omxplore's <b>Add a model</b> takes a Hugging Face name, a model file (XGBoost JSON, LightGBM text, ONNX, skops) or a folder. Before anything downloads it says, in one line, what the model does, whether it fits the GPU, and its licence; a model it can't run says why, and nothing downloads.</p>
         <p>It answers on the row or the video frame you were looking at as soon as it lands, then <b>Run it on all</b> fills a column or a table. A table's columns are matched to the model's inputs by name and type, never guessed. A model that runs its own Python code asks first. Pickles are refused. The agent's <code>add-model</code> tool does the same (<code>mojoui/addmodel.mojo</code>).</p>
         <p><b>Learn from labels</b> is the other way in: label about twenty rows of any table and a decision tree, written in Mojo, fills the rest and says its rule in words (<code>mojoui/tree.mojo</code>, <code>mojoui/learn.mojo</code>).</p>
       </div>
@@ -221,7 +221,7 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
     <div class="facts3">
       <div><div class="t">Layers</div><h3>Convolutional networks</h3><p>It converts Conv2d (groups 1), BatchNorm2d, Linear, the common activations, max and average pooling, add, mul, cat and flatten. Anything else stops it with the layer's name, for example an <code>Upsample</code>. Then that part's MAX graph is written by hand, as <code>scripts/packs/yolox.py</code> does.</p></div>
       <div><div class="t">Kinds</div><h3>Five kinds, by plugin.json</h3><p>A plugin says its kind: <code>tabular</code>, <code>detect</code>, <code>segment</code>, <code>classify-image</code> or <code>embed-text</code>, and its runner: a MAX pack, a decision tree file read in Mojo, or PyTorch, ONNX or skops in the app's process (<code>mojoui/models.mojo</code> names no model). Segmenters from the Hub don't run yet; a MAX detector decodes YOLOX's outputs only.</p></div>
-      <div><div class="t">Where</div><h3>Linux with an NVIDIA GPU</h3><p>Packs are compiled by MAX for the GPU in the machine, on Linux. The converter checks every pack on that GPU before writing it. Macs run omxplorer and its video, but not packs yet.</p></div>
+      <div><div class="t">Where</div><h3>Linux with an NVIDIA GPU</h3><p>Packs are compiled by MAX for the GPU in the machine, on Linux. The converter checks every pack on that GPU before writing it. Macs run omxplore and its video, but not packs yet.</p></div>
     </div>
   </div>
 </section>
@@ -233,7 +233,7 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
       <h2>Where to go from here.</h2>
     </div>
     <div class="next">
-      <a href="omxplorer.html"><h3>omxplorer</h3><p>The app these functions live in: tables, video, charts and one Script window over all of them.</p></a>
+      <a href="omxplorer.html"><h3>omxplore</h3><p>The app these functions live in: tables, video, charts and one Script window over all of them.</p></a>
       <a href="start.html"><h3>Your first app</h3><p>One Mojo file that becomes a native Linux app and a web app.</p></a>
       <a href="https://github.com/abhisheksreesaila/omxcode/blob/main/scripts/packs/from_torch.py"><h3>The converter</h3><p><code>from_torch.py</code>: about 350 lines, every layer it knows in one place.</p></a>
       <a href="llms.txt"><h3>For your agent</h3><p><code>llms.txt</code>: these docs in a form a coding agent can read.</p></a>
@@ -241,7 +241,7 @@ per_label = SELECT label, COUNT(*) AS frames FROM labels GROUP BY label;</pre>
   </div>
 </section>
 
-<section class="srcs"><div class="wrap"><p>Every command and script on this page was run on one Linux machine with an RTX 3090, by <code>docs/goals/59-check.py</code>: setup from a fresh clone with empty download caches (with and without <code>--no-models</code>), the conversions, both script lines, Apply in the window and the agent's <code>apply-scene</code>. The picture is omxplorer's real window, shot by its test mode.</p></div></section>
+<section class="srcs"><div class="wrap"><p>Every command and script on this page was run on one Linux machine with an RTX 3090, by <code>docs/goals/59-check.py</code>: setup from a fresh clone with empty download caches (with and without <code>--no-models</code>), the conversions, both script lines, Apply in the window and the agent's <code>apply-scene</code>. The picture is omxplore's real window, shot by its test mode.</p></div></section>
 </main>
 
 <footer class="pfoot"><div class="row"><a href="https://profile.omxlabs.tech/">Abhishek Sreesaila</a><a href="index.html">omxcode</a><a href="components.html">Components</a><a href="https://github.com/abhisheksreesaila/omxcode">GitHub</a><a href="https://github.com/abhisheksreesaila/omxcode/issues">Report an issue</a></div><p>omxcode is open source under the MIT licence. Mojo and MAX are trademarks of Modular Inc. omxlabs is independent and not affiliated with or endorsed by Modular.</p></footer>

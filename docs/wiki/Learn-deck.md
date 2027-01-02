@@ -21,6 +21,6 @@ Then open `http://localhost:8000/learn/`. A local server is needed because the d
 ## Not there yet
 
 - The video links in `docs/learn/videos.js` are empty, so no slide shows a Watch button yet.
-- This deck is about omxcode, the framework, rather than omxplorer's features.
+- This deck is about omxcode, the framework, rather than omxplore's features.
 
 <sub>Source: docs/decisions.md (D-4762, D-4763, D-4764); docs/journal.md (the learning deck); docs/learn/videos.js.</sub>

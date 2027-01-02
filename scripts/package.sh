@@ -47,10 +47,10 @@ esac
 case "$EX" in omxplorer) TOOLS="curl ffmpeg"; USES="curl (7.75 or newer: datasets from Hugging Face), ffmpeg (with ffprobe: videos) and Python 3 with pymupdf (PDFs)" ;; *) TOOLS=""; USES="" ;; esac
 # where an app keeps what a person makes, under HOME, besides ~/.local/share/<app> and ~/.config/<app> (the installer keeps off all of them)
 case "$EX" in omxconsole) DATA=".mxc" ;; saas) DATA=".local/share/saas-data .config/omxcode" ;; omxplorer) DATA="Documents/omxplorer" ;; *) DATA="" ;; esac
-# a Mac app's name as people read it, and the id macOS knows it by (permissions and updates hang on it: never change one that went out)
-case "$EX" in omxplorer) TITLE="Om Explorer"; MAC_ID="tech.omxlabs.omxplorer" ;; omxconsole) TITLE="omxconsole"; MAC_ID="tech.omxlabs.omxconsole" ;; *) TITLE="$EX"; MAC_ID="" ;; esac
+# an app's name as people read it (its command and files keep $EX), and the id macOS knows it by (permissions and updates hang on it: never change one that went out)
+case "$EX" in omxplorer) TITLE="omxplore"; MAC_ID="tech.omxlabs.omxplorer" ;; omxconsole) TITLE="omxconsole"; MAC_ID="tech.omxlabs.omxconsole" ;; *) TITLE="$EX"; MAC_ID="" ;; esac
 notice() {  # notice <template> <app bundle's name on a Mac>: this app's own: its name, and only the libraries it carries
-  sed -e "s/OmxplorerMojo\.app/$2/g" -e "s/omxplorer/$EX/g" "$1"
+  sed -e "s/OmxplorerMojo\.app/$2/g" -e "s/omxplorer/$TITLE/g" "$1"
 }
 IFS='|' read -r COMMENT CATS MIME RUN <<< "$(head -1 <<< "$META")"
 NOTE="$(tail -n +2 <<< "$META")"
@@ -186,11 +186,11 @@ RUN
   # install.sh: the program in a folder that holds the program and nothing else, a manifest of what it put there, and
   # nothing ever removed that isn't in a manifest it wrote (review 6, P1: the one before removed ~/.local/share/<app>, where
   # pnote keeps a person's notes). scripts/install_test.sh proves it in a scratch HOME.
-  sed -e "s|@EX@|$EX|g" -e "s|@COMMENT@|$COMMENT|g" -e "s|@CATS@|$CATS|g" -e "s|@MIME@|$MIME|g" -e "s|@DATA@|$DATA|g" -e "s|@TOOLS@|$TOOLS|g" linux/install.sh.in > "$out/install.sh"
+  sed -e "s|@EX@|$EX|g" -e "s|@TITLE@|$TITLE|g" -e "s|@COMMENT@|$COMMENT|g" -e "s|@CATS@|$CATS|g" -e "s|@MIME@|$MIME|g" -e "s|@DATA@|$DATA|g" -e "s|@TOOLS@|$TOOLS|g" linux/install.sh.in > "$out/install.sh"
   chmod +x "$out/install.sh"
-  links=""; case "$MIME" in *x-scheme-handler/*) links="Links:         once installed, an \"Open in $EX\" link on a web page starts it: $EX://open?hf=owner/name (only that form)"$'\n' ;; esac
+  links=""; case "$MIME" in *x-scheme-handler/*) links="Links:         once installed, an \"Open in $TITLE\" link on a web page starts it: $EX://open?hf=owner/name (only that form)"$'\n' ;; esac
   cat > "$out/README.txt" <<EOF
-$EX for Linux (x86_64)
+$TITLE for Linux (x86_64)
 Run it here:   $RUN
                (from any folder but ~/.local/share/$EX and ~/.config/$EX: those are for what you make with it)
 ${NOTE:+$NOTE
@@ -242,7 +242,7 @@ elif [[ "$WHAT" == "mac" ]]; then
   rm -rf "$stage/$EX.app/Contents/_CodeSignature"
   if command -v codesign >/dev/null; then codesign --force --sign - "$stage/$EX.app"; else rcodesign sign "$stage/$EX.app" >/dev/null; fi
   cat > "$stage/README.txt" <<EOF
-$EX for Mac (Apple silicon, macOS $(sed -n 's#.*<key>LSMinimumSystemVersion</key><string>\([0-9]*\).*#\1#p' "$plist") or newer)
+$TITLE for Mac (Apple silicon, macOS $(sed -n 's#.*<key>LSMinimumSystemVersion</key><string>\([0-9]*\).*#\1#p' "$plist") or newer)
 Unzip it, drag $EX.app into Applications, open it.
 The first start: this app is signed for this Mac only (ad-hoc), not notarized by Apple, so macOS refuses a double click on a
 downloaded copy ("Apple could not verify…"). Open System Settings > Privacy & Security, scroll down to "$EX was blocked" and

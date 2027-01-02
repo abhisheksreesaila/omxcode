@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- "Open in omxplorer" (robotics round 2, Z1): where READMEs and dataset cards link, as they strip omxplorer:// links.
+<!-- "Open in omxplore" (robotics round 2, Z1): where READMEs and dataset cards link, as they strip omxplorer:// links.
      Goes to https://omxlabs.tech/open/ with badge.svg beside it: ?hf=owner/name, and &episode=n. One file, no framework; the look is
      omxqua's Editorial paper (docs/paper.css, copied small so the page stands alone). The name comes from whoever wrote the link: it is
      checked by the app's own rules (mojoui/hfdataset.mojo, mojoui/applink.mojo; tests/test_open_page.py) and only ever set as text. -->
@@ -9,8 +9,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src https://omxlabs.tech; img-src 'self' data:; form-action 'self'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Open in omxplorer</title>
-<meta name="description" content="Open a robot dataset from Hugging Face in omxplorer: every episode in a table, its video when you pick it.">
+<title>Open in omxplore</title>
+<meta name="description" content="Open a robot dataset from Hugging Face in omxplore: every episode in a table, its video when you pick it.">
 <style>
 @font-face{font-family:Geist;src:url(https://omxlabs.tech/omxqua/fonts/geist-variable.woff2);font-weight:100 900;font-display:swap}
 @font-face{font-family:"Geist Mono";src:url(https://omxlabs.tech/omxqua/fonts/geist-mono-variable.woff2);font-weight:100 900;font-display:swap}
@@ -51,13 +51,13 @@ summary:after{content:"+";font:300 26px Geist;color:var(--accent)}details[open] 
 <body>
 <header><div class="wrap"><a href="https://omxlabs.tech/">omxlabs</a></div></header>
 <main class="wrap">
-<p class="label">OMXPLORER · A DATASET ON HUGGING FACE</p>
+<p class="label">OMXPLORE · A DATASET ON HUGGING FACE</p>
 
 <div id="found" hidden>
 <h1>Open <em id="name"></em></h1>
 <p class="lede">Every episode in one table: sort it, ask it questions, pick a row to watch it. Only the table is fetched; an episode’s video comes when you pick it.</p>
-<div class="go"><a class="solid" id="open">Open in omxplorer</a><a class="download" href="https://github.com/abhisheksreesaila/omxcode/releases/download/linux-app/omxplorer-linux-x86_64.tar.gz">Download omxplorer for Linux</a><a id="hub">See it on Hugging Face</a></div>
-<p class="note">Nothing opened? The button needs omxplorer installed: unpack the download, run its <code>./install.sh</code>, then press it again. Free, no account.<span id="elsewhere" hidden> Links open the Linux app only, so far.</span></p>
+<div class="go"><a class="solid" id="open">Open in omxplore</a><a class="download" href="https://github.com/abhisheksreesaila/omxcode/releases/download/linux-app/omxplorer-linux-x86_64.tar.gz">Download omxplore for Linux</a><a id="hub">See it on Hugging Face</a></div>
+<p class="note">Nothing opened? The button needs omxplore installed: unpack the download, run its <code>./install.sh</code>, then press it again. Free, no account.<span id="elsewhere" hidden> Links open the Linux app only, so far.</span></p>
 <div class="part"><p>Or in a terminal:</p><div class="line"><code id="command"></code><button type="button" data-copy="command">Copy</button></div></div>
 </div>
 
@@ -65,12 +65,12 @@ summary:after{content:"+";font:300 26px Geist;color:var(--accent)}details[open] 
 <h1 id="asked">Which dataset?</h1>
 <p class="lede" id="why">A LeRobot dataset on Hugging Face, by its name or its address.</p>
 <form id="form"><input id="hf" name="hf" aria-label="Dataset" placeholder="lerobot/droid_1.0.1" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="solid">Show it</button></form>
-<noscript><p class="note">This page needs JavaScript to read the name. In a terminal: <code>omxplorer hf://owner/name</code></p><div class="go"><a href="https://github.com/abhisheksreesaila/omxcode/releases/download/linux-app/omxplorer-linux-x86_64.tar.gz">Download omxplorer for Linux</a></div></noscript>
+<noscript><p class="note">This page needs JavaScript to read the name. In a terminal: <code>omxplorer hf://owner/name</code></p><div class="go"><a href="https://github.com/abhisheksreesaila/omxcode/releases/download/linux-app/omxplorer-linux-x86_64.tar.gz">Download omxplore for Linux</a></div></noscript>
 </div>
 
 <details class="part"><summary>Put this button on your dataset card or README</summary>
-<p><img src="badge.svg" alt="Open in omxplorer" width="158" height="28"></p>
-<div class="line"><code id="badge">[![Open in omxplorer](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf=owner/name)</code><button type="button" data-copy="badge">Copy</button></div></details>
+<p><img src="badge.svg" alt="Open in omxplore" width="152" height="28"></p>
+<div class="line"><code id="badge">[![Open in omxplore](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf=owner/name)</code><button type="button" data-copy="badge">Copy</button></div></details>
 </main>
 <script>
 "use strict";
@@ -97,7 +97,7 @@ if (name) {
   $("command").textContent = "omxplorer hf://" + name;
   $("badge").textContent = $("badge").textContent.replace("owner/name", name);
   $("elsewhere").hidden = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
-  document.title = "Open " + name + " in omxplorer";
+  document.title = "Open " + name + " in omxplore";
   $("found").hidden = false;
   $("ask").hidden = true;
 } else if (names.length) {

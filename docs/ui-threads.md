@@ -85,7 +85,7 @@ runs, but no hang has been measured there yet. Start-up (the first turn) isn't w
 ## How it's checked
 
 - The watchdog (`MOJOUI_BUDGET_MS=N`, see "What's next" 1) names any update, view or draw over N ms; goal 41's checks
-  run omxplorer's sessions at 50 ms on the headless display (CPU drawing) and want no `SLOW:` line.
+  run omxplore's sessions at 50 ms on the headless display (CPU drawing) and want no `SLOW:` line.
 
 - `examples/jobwake` measures it: 40 short jobs (how fast a finished job reaches `update()`), then one 1.5 s job and
   the longest time the window went without a frame. It prints **PASS** under 500 ms and **FAIL (the window froze)**

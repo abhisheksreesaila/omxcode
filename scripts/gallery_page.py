@@ -27,8 +27,8 @@ def mac(app, text="Mac app"):
 # The three that have their own page: id, its question, what it is, its links, a note, and its screens (button, file, title, line)
 BIG = [
     dict(id="omxplorer", question="Which robot runs should I <em>watch first?</em>",
-         text="omxplorer puts a table of robot runs, their videos and their sensor readings in one window, on one clock.",
-         links=[("See omxplorer", "https://omxlabs.tech/omxplorer/"),
+         text="omxplore puts a table of robot runs, their videos and their sensor readings in one window, on one clock.",
+         links=[("See omxplore", "https://omxlabs.tech/omxplorer/"),
                 ("Download for Linux", REL + "linux-app/omxplorer-linux-x86_64.tar.gz"),
                 ("Download for Mac", REL + "mac-app/omxplorer-mac-gpu.zip"), ("Source", SRC + "omxplorer")],
          note="Linux needs GTK 4. The Mac version needs Apple Silicon and macOS 26.",

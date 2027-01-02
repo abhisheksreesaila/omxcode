@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How omxcode works · one readable language, from button to kernel</title>
-<meta name="description" content="One card from omxplorer, followed all the way down: one line of Mojo becomes a GTK widget on Linux, an HTML element on the web and an AppKit view on the Mac, from the same numbers.">
+<meta name="description" content="One card from omxplore, followed all the way down: one line of Mojo becomes a GTK widget on Linux, an HTML element on the web and an AppKit view on the Mac, from the same numbers.">
 <meta property="og:title" content="How omxcode works: one readable language, from button to kernel">
 <meta property="og:description" content="One line of Mojo, three native toolkits, the same card. The internals, zoomed in.">
 <meta property="og:image" content="https://omxlabs.tech/omxcode/img/how/tile-mac.png">
@@ -160,7 +160,7 @@
   <div class="wrap">
     <div class="eyebrow"><span>How it works</span></div>
     <h1>One readable language, from button to kernel.</h1>
-    <p class="lede"><span>We took one card from omxplorer and followed it all the way down: from a line of Mojo to a GTK widget, an HTML element and a Mac view.</span> <span class="two">Same file. Same numbers. Three native toolkits.</span></p>
+    <p class="lede"><span>We took one card from omxplore and followed it all the way down: from a line of Mojo to a GTK widget, an HTML element and a Mac view.</span> <span class="two">Same file. Same numbers. Three native toolkits.</span></p>
     <div class="ctas"><a class="cta" href="#zoom">Zoom in</a><a class="more" href="#download">Download it</a></div>
   </div>
 </section>
@@ -172,8 +172,8 @@
     <div class="stage2">
 
       <figure class="layer" style="margin:0">
-        <div class="shotf" style="position:relative"><img src="img/how/report-web.png" alt="omxplorer's Report over a million orders: KPI tiles above two charts"></div>
-        <figcaption><b>This is omxplorer's Report.</b> It covers a million orders. Look at the first tile, the sum of revenue.</figcaption>
+        <div class="shotf" style="position:relative"><img src="img/how/report-web.png" alt="omxplore's Report over a million orders: KPI tiles above two charts"></div>
+        <figcaption><b>This is omxplore's Report.</b> It covers a million orders. Look at the first tile, the sum of revenue.</figcaption>
       </figure>
 
       <figure class="layer" style="margin:0">
@@ -420,7 +420,7 @@ ctx.enqueue_function[add_index](buf.unsafe_ptr(), Int32(N),
     <p class="body">A public alpha, free and open source under MIT.</p>
     <div class="dls">
       <div class="dl"><h3>Mac <span class="badge info"><i></i>Apple Silicon</span></h3>
-        <p>omxplorer as a Mac app: open a CSV, edit it like a spreadsheet, build a report.</p>
+        <p>omxplore as a Mac app: open a CSV, edit it like a spreadsheet, build a report.</p>
         <a class="cta" href="https://github.com/abhisheksreesaila/omxcode/releases/download/mac-app/omxplorer-mac-gpu.zip">Download for Mac</a>
         <p class="fine2">Its queries run on the Mac's GPU, through Metal. It needs macOS 26; on macOS 14 or 15, <a href="https://github.com/abhisheksreesaila/omxcode/releases/download/mac-ci/omxplorer-mac.zip">the CPU build</a> runs the same app. Checked on GitHub's macOS 26 runner, whose GPU is a virtual one: not yet timed on real Apple silicon. It carries four of Modular's runtime libraries, unmodified, with their licence (NOTICE.txt). It isn't notarised yet: if macOS refuses it, run <code>xattr -dr com.apple.quarantine OmxplorerMojo.app</code>, or open it once, then System Settings → Privacy &amp; Security → Open Anyway.</p></div>
       <div class="dl"><h3>Linux <span class="badge ok"><i></i>best today</span></h3>

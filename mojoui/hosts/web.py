@@ -2767,7 +2767,7 @@ def try_checker(checker, folder):
     shutil_rmtree(out)
     file.unlink()
     if "1 rows, 2 columns" not in r.stdout:
-        raise SystemExit(f"omxplorer server: the table checker doesn't run under its limits: {(r.stdout + r.stderr).strip()[-300:] or r.returncode}")
+        raise SystemExit(f"omxplore server: the table checker doesn't run under its limits: {(r.stdout + r.stderr).strip()[-300:] or r.returncode}")
 
 
 def check_upload(path, validator):
@@ -3198,7 +3198,7 @@ def make_app(module_dir):
             os.environ["OMX_TABLE_MEMORY"] = str(max(256 << 20, min(8 << 30, bagjail.memory() // 8)))
         checker = os.environ.setdefault("MOJOUI_VALIDATE", str((Path(module_dir) / "validate").resolve()))
         if not os.access(checker, os.X_OK):
-            raise SystemExit(f"omxplorer server: no table checker at {checker} (tables are measured by it before they are opened): "
+            raise SystemExit(f"omxplore server: no table checker at {checker} (tables are measured by it before they are opened): "
                              f"scripts/mxbuild.sh hosts/validate_main.mojo -o {checker}")
         state_root = Path(os.environ.get("OMX_STATE_DIR") or (os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")))
         share_state_dir = state_root.resolve() if os.environ.get("OMX_STATE_DIR") else (state_root / "omxplorer-server").resolve()
@@ -3272,7 +3272,7 @@ def make_app(module_dir):
             valid_share_sid=_valid_share_sid,
         )
         if created_key:
-            print(f"omxplorer server: generated access key at {pairing.server_key_file()} (mode 0600)", flush=True)
+            print(f"omxplore server: generated access key at {pairing.server_key_file()} (mode 0600)", flush=True)
         print(f"mojoui web: server mode: access-key auth active, {MAX_SESSIONS} sessions max, data={data_dir or 'none'}, investigations={inv_dir}", flush=True)
     else:  # (local dev: another device only with the pairing key, and only under an allowed host name: mojoui/hosts/pairing.py)
         app.add_middleware(pairing.Pairing)
@@ -4469,7 +4469,7 @@ def make_app(module_dir):
             allowed_raw = json.dumps(allowed_list)
             load = boot == "1" or (h.get("sec-fetch-dest") == "document" and h.get("sec-fetch-mode") == "navigate" and "prefetch" not in h.get("sec-purpose", ""))
             if not load:
-                app_name = "omxplorer" if not hasattr(mod, "title") else "omxcode"
+                app_name = "omxplore" if not hasattr(mod, "title") else "omxcode"
                 return Title(app_name), Main(P("Opening shared investigation…", cls="text caption"), id="mojoui-root", data_boot="1")
             addr = client_address(req, h)
             with sessions_lock:
@@ -4538,7 +4538,7 @@ def make_app(module_dir):
         h = {k.lower(): v for k, v in req.headers.items()}
         load = boot == "1" or (h.get("sec-fetch-dest") == "document" and h.get("sec-fetch-mode") == "navigate" and "prefetch" not in h.get("sec-purpose", ""))
         if not load:
-            app_name = "omxplorer" if not hasattr(mod, "title") else "omxcode"
+            app_name = "omxplore" if not hasattr(mod, "title") else "omxcode"
             if tour_steps and isinstance(tour_steps[0], dict) and starter_story.get("title"):
                 stitle = str(starter_story["title"])
                 slead = str(starter_story.get("lead", "Loading…"))

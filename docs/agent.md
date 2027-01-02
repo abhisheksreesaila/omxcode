@@ -26,7 +26,7 @@ Four are always there:
   The same as calling the tool directly.
 - **read** · the texts on screen (grouped by their tagged container, e.g. `status-bar: Sum 114,007,922.00`); with a
   name, one view's content: a drawn view's rows as tab-separated text where the app offers them (`App.describe`,
-  D-163: omxplorer's grid), or a list's rows.
+  D-163: omxplore's grid), or a list's rows.
 - **render** · a drawn view as a PNG (`{"name": "grid", "width": 900, "height": 400}`), for an agent that can see.
 
 The rest come from the screen (D-162):
@@ -83,12 +83,12 @@ a design change, and the tools that appeared or went. Enough to carry on without
 
 ## What it can't do yet
 - Attached to a host: `render` (it draws in the agent's own session only), and the Mac's host has no agent link yet.
-- Read cells on any app but omxplorer (the others don't `describe` their canvases); omxplorer reads the shown rows, not a range.
+- Read cells on any app but omxplore (the others don't `describe` their canvases); omxplore reads the shown rows, not a range.
 - Move Board objects, drag, or scroll a grid by gesture beyond what `pan` sends.
 - Generate UI: that is AG-UI, after MX frame (the operations log is its state).
 
 ## What it costs in tokens
-Measured 2026-10-22 on omxplorer with `build/data/orders_1m.csv`, through `scripts/agent_client.py` (tokens estimated as characters ÷ 4):
+Measured 2026-10-22 on omxplore with `build/data/orders_1m.csv`, through `scripts/agent_client.py` (tokens estimated as characters ÷ 4):
 
 | Call | Characters | ≈ Tokens |
 |---|---|---|

@@ -75,9 +75,9 @@ def main() raises:
         rs.toast = ""
         rs.handle(9000 + RS_EXPORT, 0, 1000)
         assert_true(not rs.exporting and not exists(rs.exports_dir), who)
-        assert_equal(rs.toast, "Exporting isn't part of a shared page: export picks in omxplorer on your own computer")
+        assert_equal(rs.toast, "Exporting isn't part of a shared page: export picks in omxplore on your own computer")
         rs.open(root + "/mine.parquet")
         assert_true(not rs.opening, who)
-        assert_equal(rs.problem, "Only this page's own robot episodes open here: open yours in omxplorer on your own computer")
+        assert_equal(rs.problem, "Only this page's own robot episodes open here: open yours in omxplore on your own computer")
         _ = unsetenv(who)
     print("robotsearch: ok")

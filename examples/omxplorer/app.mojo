@@ -890,7 +890,7 @@ struct Main(App):
         _ = share_starter(environment("OMX_STARTER"))
 
     def title(self) -> String:
-        return "omxplorer" + (" · " + self.name if self.name != "" else "")
+        return "omxplore" + (" · " + self.name if self.name != "" else "")
 
     def window_size(self) -> Tuple[Int, Int]:
         return (W, 900)
@@ -3316,7 +3316,7 @@ struct Main(App):
                 break
             var key = c.sheet.display(0, row)
             var title = capital(key_name.replace("_", " ")) + " " + key
-            var p = Pack(title, c.name + (" · " + self.query_ask if self.query_ask != "" else String("")), "omxplorer · " + self.sheet_name + " · " + c.name + " row " + String(row + 1))
+            var p = Pack(title, c.name + (" · " + self.query_ask if self.query_ask != "" else String("")), "omxplore · " + self.sheet_name + " · " + c.name + " row " + String(row + 1))
             p.colour(hex_of(self.pal.accent))
             var facts = List[Tuple[String, String]]()
             for col in range(min(c.sheet.columns(), 6)):
@@ -5131,7 +5131,7 @@ struct Main(App):
         if text == "":
             return
         if self.away():  # (the field isn't on the page there; a crafted message opens nothing)
-            self.message = "This copy doesn't open links or folders: use omxplorer on your own machine"
+            self.message = "This copy doesn't open links or folders: use omxplore on your own machine"
             self.version += 1
             return
         var path = local_path(text)
@@ -5160,7 +5160,7 @@ struct Main(App):
     def open_fleet(mut self, path: String, episode: Int = -1):
         """Reads the fleet or dataset at `path` in a job; `episode` is picked once its table is there (-1: none)."""
         if self.away():  # (every way in ends here: reading a fleet costs the server hours, and its tables and videos are written beside the bags)
-            self.message = "This copy doesn't open datasets from a link: use omxplorer on your own machine" if is_hub_link(path) else "This copy doesn't open bags: use omxplorer on the machine that has them"
+            self.message = "This copy doesn't open datasets from a link: use omxplore on your own machine" if is_hub_link(path) else "This copy doesn't open bags: use omxplore on the machine that has them"
             self.version += 1
             return
         var far = is_hub_link(path)
@@ -5417,7 +5417,7 @@ struct Main(App):
             return
         var root = dataset_folder(self.dataset_root())
         if m == COPY_LEROBOT and root == "":
-            self.message = ("This copy doesn't write that command: use omxplorer on the machine that has the dataset" if self.away()
+            self.message = ("This copy doesn't write that command: use omxplore on the machine that has the dataset" if self.away()
                             else "This table doesn't say which folder its dataset is in: open the dataset itself, then copy the command")
             return
         var order = self.shown_rows(self.tables.cards[k].grid, self.tables.cards[k].sheet) if k >= 0 else self.shown_rows(self.grid, self.frame)
@@ -6786,7 +6786,7 @@ struct Main(App):
             self.set_dest(DEST_REPORT if m == SHOW_REPORT else DEST_DATA)
         elif m == SAVE:
             var folder = self.documents()
-            var path = folder + "/" + (self.name if self.name != "" else "omxplorer") + ".omx"
+            var path = folder + "/" + (self.name if self.name != "" else "omxplore") + ".omx"
             try:
                 var tabs: List[String] = [self.sheet_name, self.report_name]
                 var canvas = List[Int]()
@@ -7675,10 +7675,10 @@ struct Main(App):
         parts.append(self.menu_bar())
         if self.win_w < 700:  # (a phone gets a look, not a layout of its own yet: goal 62's assumption; the window's whole width,
             # above the columns: in the main column a phone's ~90 points wrapped it a letter a line, round 3)
-            parts.append(VStack(Text("", CAPTION).height(86), Card(Text("omxplorer is best on a laptop or a desktop: the story's cards need the room.", CAPTION).tone(TONE_ACCENT).max_width(300),
+            parts.append(VStack(Text("", CAPTION).height(86), Card(Text("omxplore is best on a laptop or a desktop: the story's cards need the room.", CAPTION).tone(TONE_ACCENT).max_width(300),
                                      spacing=0).fill().tag("best-on-laptop"), spacing=0).padding(0, 16).fill())  # (300: the page is laid out 480 wide, a phone shows 390; the empty line keeps it below the menu bar's floating island)
         parts.append(body^)
-        parts.append(StatusBar(["Ready"], "omxplorer · omxcode"))
+        parts.append(StatusBar(["Ready"], "omxplore · omxcode"))
         for o in self.overlays():
             parts.append(o.copy())
         return VStack(parts^, spacing=0).fill().grow()
@@ -7707,7 +7707,7 @@ struct Main(App):
         var page = VStack(back^, self.robot.view(self.robot_w()), spacing=8).fill().align(STRETCH)
         parts.append(Scroll(page^.padding(16 if phone else 24, 16 if phone else 32), height=0).fill().grow().tag("robot-page"))
         if not phone:  # (the page says the pool's line itself)
-            parts.append(StatusBar([self.robot.pool_line()], "omxplorer · omxcode"))
+            parts.append(StatusBar([self.robot.pool_line()], "omxplore · omxcode"))
         for o in self.overlays():
             parts.append(o.copy())
         for o in self.robot.overlays():
@@ -7754,7 +7754,7 @@ struct Main(App):
 
     def menu_bar(self) -> View:
         """The app bar the screens other than the sheet carry: the mark, every menu, the island (the sheet wears the ribbon)."""
-        return AppBar("omxplorer", self.menus(False), self.island_views())
+        return AppBar("omxplore", self.menus(False), self.island_views())
 
     def menus(self, ribbon: Bool) -> View:
         """The menus every screen carries (on a Mac, the system menu bar), with their shortcuts. Under the ribbon (`ribbon`) only
@@ -7817,7 +7817,7 @@ struct Main(App):
                                               Item("Right", STYLE_ALIGN + ALIGN_RIGHT, checked=st.align() == ALIGN_RIGHT, disabled=not cells)], icon="align-left"),
                             Separator(), format_as.copy(), Item("Clear formatting", CLEAR_FORMAT, icon="clear-format", disabled=not cells), Separator(),
                             Item("Format inspector", TOGGLE_INSPECTOR, icon="format", checked=self.inspector_open, disabled=not on_sheet)]),
-            Menu("Help", [Item("About omxplorer", ABOUT, icon="file")]),
+            Menu("Help", [Item("About omxplore", ABOUT, icon="file")]),
             arrange_menu(ARRANGE, disabled=not on_sheet or self.sheet_tab != 0).hidden(),  # (the canvas's keys: Super or Alt, goal 78; never a row of its own)
         ]
         if ribbon:
@@ -7971,8 +7971,8 @@ struct Main(App):
                                   accept=VIDEO_TYPES if video else IMAGE_TYPES), spacing=10).fill().align(CENTER),
                 spacing=14).align(START), on_close=INSERT_CLOSE, width=440))
         if self.about_open:
-            out.append(Dialog("About omxplorer", VStack(
-                Text("omxplorer", TITLE).tone(TONE_ACCENT), Text("open data, shape it, report on it, on your GPU", CAPTION),
+            out.append(Dialog("About omxplore", VStack(
+                Text("omxplore", TITLE).tone(TONE_ACCENT), Text("open data, shape it, report on it, on your GPU", CAPTION),
                 Text(self.gpu_chip(), CAPTION).tone(TONE_GOOD),
                 Text("One readable language, from button to kernel.", HEADLINE),
                 Text("Written once in Mojo with omxcode: the same app, the same look, on Linux, the web, Mac, iPhone and Android.", CAPTION),
@@ -8122,7 +8122,7 @@ struct Main(App):
         """The 3-tab destination ribbon (Data · Queries · Report): mark, File menu, 3 tabs, icon-only pin, status island."""
         var tabs = self.ribbon_tabs()
         var at = self.dest if 0 <= self.dest < len(tabs) else 0
-        var mark = HStack(Icon("app-logo", 18), Text("omxplorer", HEADLINE), spacing=6).align(CENTER).tag("app-mark")
+        var mark = HStack(Icon("app-logo", 18), Text("omxplore", HEADLINE), spacing=6).align(CENTER).tag("app-mark")
         var trailing = List[View]()
         if self.frame.streamed():  # (from disk, editable: D-213)
             trailing.append(Text("Streamed from disk", CAPTION).tone(TONE_ACCENT).tooltip("This file is bigger than memory: its rows are read from disk as they're shown, and your edits are kept beside it until you save").tag("streamed"))
@@ -8740,7 +8740,7 @@ struct Main(App):
         if not focused_tour:  # (hide spreadsheet formatting ribbon during the guided tour so robotics story & cards lead)
             parts.append(self.ribbon())
         if focused_tour:
-            parts.append(self.story.rail_view(self.starter, self.public, self.frame.rows(), self.view_w, brand="omxplorer"))
+            parts.append(self.story.rail_view(self.starter, self.public, self.frame.rows(), self.view_w, brand="omxplore"))
         parts.append(row^.fill().grow())
         if not focused_tour and self.dest == DEST_DATA:
             parts.append(BottomTabs(data_tabs, active_data_tab, DATA_TAB, self.renaming, RENAME_SUBMIT, RENAME_CANCEL, chip).height(30))
