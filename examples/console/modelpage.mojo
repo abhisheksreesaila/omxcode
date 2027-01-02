@@ -51,6 +51,8 @@ def fit_of(st: Store, name: String) -> Fit:
             mine = round1(c[1])
         else:
             others += round1(c[1])
+    if mine > 0:
+        others = max(others, hw.used_gb - mine)  # (every other program on the card too: the three add up to the card)
     return Fit(hw.present, hw.total_gb, mine, round1(others), round1(hw.total_gb - hw.used_gb))
 
 

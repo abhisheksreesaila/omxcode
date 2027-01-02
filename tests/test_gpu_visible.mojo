@@ -5,7 +5,9 @@
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
 from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction
 from sandbox import scrub
+from sysinfo import card_gb, parent_of
 from std.os import makedirs
+from std.ffi import external_call
 
 comptime SMI = """0, GPU-950714f3-1dcb-82c4-6f0b-241024860932, NVIDIA GeForce RTX 3090, 60, 24576, 0
 1, GPU-2b0cad02-4be1-3933-8210-861d920e6f28, NVIDIA GeForce RTX 3090, 2913, 24576, 6
@@ -122,6 +124,12 @@ def main() raises:
     check(memory_fraction(0, 24576, 0) == "0.35" and memory_fraction(1, 0, 0) == "0.35", "nothing known")
     # how many answers at once: on a card only
     check(value_of(on_gpu, "--max-batch-size") == "32" and value_of(on_cpu, "--max-batch-size") == "none", "answers at once")
+    # what a model holds on the card: its own lines and those of the processes it started
+    var me = Int(external_call["getpid", Int32]())
+    var apps = String(me) + ", 10396\n" + String(me) + ", 256\n1, 5550\nnot, a line\n"
+    check(card_gb(apps, me) == 10.4, "its own: " + String(card_gb(apps, me)))
+    check(parent_of(me) > 1 and card_gb(apps, parent_of(me)) == 10.4, "a process it started counts as its own")
+    check(card_gb(apps, 4194303) == -1 and card_gb("", me) == -1, "not on the card")
     # the port sandbox scrubs credentials, never CUDA_VISIBLE_DEVICES
     check(len(scrub(["CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER"], False)) == 0, "the sandbox dropped CUDA_VISIBLE_DEVICES")
     print("gpu visible: ok (indices, UUIDs, none, renumbered --devices, kept by the sandbox)")

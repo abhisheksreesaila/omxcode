@@ -38,6 +38,41 @@ def rss_mb(pid: Int) -> Float64:
     return -1
 
 
+def parent_of(pid: Int) -> Int:
+    """The process that started this one (Linux /proc/<pid>/status PPid; 0 when unknown)."""
+    try:
+        with open("/proc/" + String(pid) + "/status", "r") as f:
+            for line in f.read().split("\n"):
+                if line.startswith("PPid:"):
+                    return atol(String(line[byte = 5 :]).strip())
+    except:
+        pass
+    return 0
+
+
+def card_gb(apps: String, pid: Int) -> Float64:
+    """What a process and those it started hold on the cards, in GB, from nvidia-smi's `pid, used_memory` lines (csv, no
+    header, no units); -1 when none of them is there. `max serve` runs the model in a process of its own."""
+    var total = 0
+    for raw in apps.split("\n"):
+        var f = String(raw).split(",")
+        if len(f) < 2:
+            continue
+        try:
+            var at = atol(String(f[0]).strip())
+            var mb = atol(String(f[1]).strip())
+            for _ in range(8):  # (as far up as it goes: max serve, its worker, a helper)
+                if at == pid:
+                    total += mb
+                    break
+                if at <= 1:
+                    break
+                at = parent_of(at)
+        except:
+            pass  # ("[N/A]": a driver that doesn't say)
+    return Float64(Int(Float64(total) / 1024 * 10 + 0.5)) / 10 if total > 0 else -1
+
+
 def tree_bytes(path: String) -> Int:
     """Every file's size under a folder (links followed: a Hugging Face snapshot's files are links into its blobs)."""
     var total = 0
