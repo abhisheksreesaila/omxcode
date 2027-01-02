@@ -259,16 +259,21 @@ struct Daemon(Service):
             self.sup.max_cmd = self.cfg.max_cmd
             ask_max(self.cfg.home, self.cfg.max_cmd, self.sup.child_env())
         self.ports.sweep()
+        self.pulls_now()
+        if self.stopping:
+            self.stop()
+            exit(0)
+
+    def pulls_now(mut self):
+        """The downloads' progress, read again. One that ended may have registered a model: its size is measured here, whoever
+        asked first (the page asks as often as the clock does, and the clock alone missed the end: no size in the list)."""
         var was = len(self.pulls.running)
         self.pulls.refresh(self.store)
         if len(self.pulls.running) < was:
             try:
-                self.sizes = model_sizes(self.store)  # (a pull registered a model, or ended)
+                self.sizes = model_sizes(self.store)
             except:
                 pass
-        if self.stopping:
-            self.stop()
-            exit(0)
 
     def stop(mut self):
         """SIGTERM/SIGINT or /admin/shutdown: every max serve child stopped before the daemon goes; a load still waiting
@@ -398,7 +403,7 @@ struct Daemon(Service):
         if req.matches("GET", "/admin/bench/history"):
             return Reply.json(bench_history_json(self.store, clamp(req.arg("limit"), 20, 1, 100)))
         if req.matches("GET", "/admin/pulls"):
-            self.pulls.refresh(self.store)
+            self.pulls_now()
             return Reply.json(pulls_json(self.store))
         if req.matches("POST", "/admin/pulls"):
             var asked = text_field(req.body, "ref")
@@ -411,7 +416,7 @@ struct Daemon(Service):
             var id = self.pulls.start(self.store, hub_ref(asked.value()), name.value() if name else String(""), self.cfg.home, self.cfg.max_cmd, self.sup.child_env())
             return Reply.json(pull_json(self.store, id), 202)
         if req.matches("GET", "/admin/pulls/{id}"):
-            self.pulls.refresh(self.store)
+            self.pulls_now()
             var view = pull_json(self.store, Int(atol(req.param("id")))) if is_digits(req.param("id")) else String("")
             if view == "":
                 return error(404, "No pull " + req.param("id") + ".", "pull_not_found")
