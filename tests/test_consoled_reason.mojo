@@ -4,6 +4,7 @@
 from std.testing import assert_equal, assert_true, assert_false
 from supervisor import why_in
 from mojoui.serve import Pipe
+from mojoui.process import file_tail
 
 
 def main() raises:
@@ -18,12 +19,31 @@ def main() raises:
     var long = why_in("Error: " + String("é") * 400)
     assert_true(long.byte_length() <= 300 and long.endswith("é…"))
 
+    # a second start's log: its first line counts, the first start's doesn't, and no line at all is no reason
+    var path = String("/tmp/omx-test-reason.log")
+    with open(path, "w") as f:
+        f.write("Error: old")
+    assert_equal(why_in(file_tail(path, 32_000, 10)), "")
+    with open(path, "w") as f:
+        f.write("Error: oldError: new\nlast\n")
+    assert_equal(why_in(file_tail(path, 32_000, 10)), "Error: new.")
+    assert_equal(file_tail(path, 8, 10), "last\n")
+    with open(path, "w") as f:
+        f.write("日本語 Error: x\n")
+    assert_true(file_tail(path, 32_000, 1).find("Error: x").or_else(-1) >= 0)  # (from the middle of a letter)
+    assert_equal(why_in("Error: refused, Authorization: Bearer abcdef123456\n").find("abcdef").or_else(-1), -1)
+
     var p = Pipe()
     assert_true(p.answer(503, "application/json", "{}"))
     assert_equal(p.status(), 503)
     assert_true(p.closed())
     assert_false(p.answer(500, "text/plain", "late"))
+    p.set_head(200, "text/plain")  # (the upstream answered after all: too late)
+    p.write("more")
+    p.close()
     assert_equal(p.status(), 503)
+    assert_equal(p.content_type(), "application/json")
+    assert_equal(p.total(), 2)
     p.release()
     var q = Pipe()
     q.set_head(200, "text/plain")  # (the upstream's own reply has begun: it stays)

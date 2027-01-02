@@ -852,8 +852,9 @@ struct Daemon(Service):
             var c = self.sup.find(o.model)
             if c >= 0 and self.sup.children[c].port == o.port:
                 continue
-            _ = pipe.answer(503, "application/json", error_json("Model `" + o.model + "` stopped before it could answer: " + self.sup.reason(o.model)
-                            + " Its Logs tab has the rest.", "model_unavailable", "server_error"))
+            var why = self.sup.why.get(o.port)
+            var said = " ended before it could answer: " + why.value() + " Its log has the rest." if why else String(" was stopped before it could answer.")
+            _ = pipe.answer(503, "application/json", error_json("Model `" + o.model + "`" + said, "model_unavailable", "server_error"))
 
     def settle(mut self):
         """Log the /v1 requests whose streams have ended (gateway.py's request log: ts at the end, tokens from the meter)."""
@@ -873,7 +874,7 @@ struct Daemon(Service):
             except:
                 pass
             var c = self.sup.find(o.model)
-            if c >= 0:
+            if c >= 0 and self.sup.children[c].port == o.port:  # (not a server started since)
                 self.sup.children[c].in_flight = max(0, self.sup.children[c].in_flight - 1)
                 self.sup.children[c].proc.touch()
             pipe.release()

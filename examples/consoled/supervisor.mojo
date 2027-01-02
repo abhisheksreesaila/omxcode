@@ -10,6 +10,7 @@ from mojoui.process import Process, healthy, file_tail, output
 from mojoui.clock import now_ns
 from mojoui.json import Json, json_string
 from mojoui.utf8 import head
+from mojoui.log import redact
 from mac import mac_memory
 from flare.tcp import TcpListener
 from flare.net import SocketAddr
@@ -273,7 +274,7 @@ def size_of(path: String) -> Int:
 
 def why_in(log: String) -> String:
     """The line of a server's log that says why it ended: the first error that isn't about the crash itself, else the last
-    line; without MAX's clock, at most 300 bytes, ending as a sentence."""
+    line; without MAX's clock, at most 300 bytes, ending as a sentence, secrets masked."""
     var best = String("")
     var crash = String("")
     var last = String("")
@@ -294,7 +295,8 @@ def why_in(log: String) -> String:
     if clock > 0 and out.find(":").or_else(-1) < clock:
         var said = String(out[byte = clock + 8 :])  # (ascii: what it was found by)
         out = said
-    if out.byte_length() > 300:
+    out = redact(out, [getenv("MXC_ADMIN_KEY"), getenv("HF_TOKEN")])  # (it goes to whoever asked, on the network too)
+    if out.byte_length() > 299:
         out = head(out, 297) + "…"
     return out + ("" if out == "" or out.endswith(".") or out.endswith("…") else ".")
 
@@ -334,7 +336,7 @@ struct Supervisor(Movable):
     var children: List[Child]
     var stopping: List[Child]  # (sent SIGTERM; killed by sweep after the grace, never waited on under the lock)
     var last_error: String
-    var last_reason: String  # the line of its log that says why
+    var why: Dict[Int, String]  # a server that ended by itself, by its port: the line of its log that says why (stop() leaves none)
     var gpu_cache: List[Gpu]
     var gpu_at: Int
 
@@ -345,7 +347,7 @@ struct Supervisor(Movable):
         self.children = List[Child]()
         self.stopping = List[Child]()
         self.last_error = ""
-        self.last_reason = ""
+        self.why = Dict[Int, String]()
         self.gpu_cache = List[Gpu]()
         self.gpu_at = 0
 
@@ -432,7 +434,7 @@ struct Supervisor(Movable):
         CONDA_PREFIX and its bin comes first on PATH; this process's own pixi/conda variables never leak into it (MAX
         finds its kernels through them: another env's MAX fails with "failed to resolve built-in kernel package paths")."""
         var env: List[String] = ["MAX_SERVE_HOST=127.0.0.1", "CONDA_DEFAULT_ENV=", "CONDA_SHLVL=", "PIXI_PROJECT_ROOT=", "PIXI_PROJECT_MANIFEST=",
-                                 "PIXI_ENVIRONMENT_NAME=", "PIXI_IN_SHELL=", "PIXI_PROJECT_NAME="]
+                                 "PIXI_ENVIRONMENT_NAME=", "PIXI_IN_SHELL=", "PIXI_PROJECT_NAME=", "MXC_ADMIN_KEY="]
         var first = String(self.max_cmd.split(" ")[0])
         var at = first.find("/bin/max").or_else(-1)
         if at > 0 and first.endswith("/bin/max"):
@@ -452,7 +454,7 @@ struct Supervisor(Movable):
             if self.children[i].proc.running():
                 self.children[i].proc.touch()
                 return i
-            _ = self.children.pop(i)
+            self.ended(i)  # (before the next sweep: whoever waits for it still hears why)
         var list = self.gpus()
         var gpu = self.pick_gpu(list)
         var total = 0
@@ -467,6 +469,8 @@ struct Supervisor(Movable):
                 raise Error(m.name + " can't start. " + full)
         var device = device_of(list, gpu)  # (its number under CUDA_VISIBLE_DEVICES, which max serve inherits)
         var port = free_port()
+        if port in self.why:
+            _ = self.why.pop(port)  # (another server's, long gone)
         if self.last_error.startswith(m.name + " exited"):
             self.last_error = ""  # (an earlier crash of this model isn't the reason this start fails, if it does)
         var keep = self.idle_override if self.idle_override > 0 else m.keep_alive
@@ -516,9 +520,7 @@ struct Supervisor(Movable):
                 _ = self.check_ready(i)  # (a start finishes between requests too)
             ref c = self.children[i]
             if not c.proc.running():
-                self.last_error = c.name + " exited (" + String(c.proc.code) + "): " + file_tail(c.proc.log, LOG_TAIL_BYTES)
-                self.last_reason = why_in(file_tail(c.proc.log, min(REASON_BYTES, max(1, size_of(c.proc.log) - c.log_from))))
-                _ = self.children.pop(i)
+                self.ended(i)
                 continue
             if c.ready and c.in_flight == 0 and c.keep_alive > 0 and c.proc.idle_ms() > c.keep_alive * 1000:
                 var gone = self.children.pop(i)
@@ -533,11 +535,13 @@ struct Supervisor(Movable):
             else:
                 k += 1
 
-    def reason(self, name: String) -> String:
-        """Why a server of this model ended, in one sentence."""
-        if not self.last_error.startswith(name + " exited"):
-            return "it was stopped."
-        return self.last_reason if self.last_reason != "" else "MAX ended without saying why."
+    def ended(mut self, i: Int):
+        """Forget child `i`, whose process has ended by itself, and keep why."""
+        ref c = self.children[i]
+        self.last_error = c.name + " exited (" + String(c.proc.code) + "): " + file_tail(c.proc.log, LOG_TAIL_BYTES)
+        var said = why_in(file_tail(c.proc.log, REASON_BYTES, c.log_from))
+        self.why[c.port] = said if said != "" else "MAX ended without saying why."
+        _ = self.children.pop(i)
 
     def state(mut self, name: String) -> String:
         var i = self.find(name)

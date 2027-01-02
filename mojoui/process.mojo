@@ -222,14 +222,17 @@ def healthy(url: String, timeout_ms: Int = 1000) -> Bool:
     return r.error == "" and r.status >= 200 and r.status < 300
 
 
-def file_tail(path: String, max_bytes: Int = 4000) -> String:
-    """The last `max_bytes` of a text file ("" when it isn't there), starting at a whole line. Read with pread found by
+def file_tail(path: String, max_bytes: Int = 4000, since: Int = 0) -> String:
+    """The last `max_bytes` of a text file ("" when it isn't there), starting at a whole line; `since`: only what was written
+    after that byte (a log's size when a run began, say). Read with pread found by
     address, not FileHandle.seek: its lseek clashes with omxcore's in one program (scripts/seek_lint.py, goal 68)."""
     try:
         if not exists(path):
             return ""
         var size = getsize(path)
-        var start = size - max_bytes if size > max_bytes else 0
+        if since > 0 and size <= since:
+            return ""
+        var start = max(since, size - max_bytes if size > max_bytes else 0)
         var n = size - start if size > 0 else max_bytes  # (the kernel's own files, /proc, say 0 and hold text all the same)
         var p = path
         var openf = libc._sym("open")
@@ -247,7 +250,7 @@ def file_tail(path: String, max_bytes: Int = 4000) -> String:
         while len(buf) > max(got, 0):
             _ = buf.pop()
         var text = String(from_utf8_lossy=Span(buf))
-        if start > 0:
+        if start > since:
             var nl = text.find("\n").or_else(-1)
             if nl >= 0:
                 return String(text[byte = nl + 1 :])

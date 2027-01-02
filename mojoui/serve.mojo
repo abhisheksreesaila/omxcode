@@ -287,10 +287,16 @@ struct Pipe(ImplicitlyCopyable, Movable):
         _P(unsafe_from_address=self.addr).unsafe_free()
 
     def write(self, bytes: Span[UInt8, _]):
-        """Queue bytes for the reader (nothing when the reader has gone)."""
+        """Queue bytes for the reader (nothing when the reader has gone, or the reply is over)."""
         if len(bytes) == 0:
             return
         self._lock()
+        if self._w(P_CLOSED)[] == 0:
+            self._put(bytes)
+        self._unlock()
+
+    def _put(self, bytes: Span[UInt8, _]):
+        """write(), for a caller that holds the lock."""
         if self._w(P_FIRST)[] == 0:
             self._w(P_FIRST)[] = Int64(now_ns())
         var d = Pointer[List[UInt8], MutUntrackedOrigin](unsafe_from_address=Int(self._w(P_DATA)[]))
@@ -302,7 +308,6 @@ struct Pipe(ImplicitlyCopyable, Movable):
         for i in range(min(room, len(bytes))):
             k[].append(bytes[i])
         self._w(P_TOTAL)[] += Int64(len(bytes))
-        self._unlock()
 
     def write(self, text: String):
         self.write(text.as_bytes())
@@ -310,9 +315,14 @@ struct Pipe(ImplicitlyCopyable, Movable):
     def close(self):
         """The writer is done: the reply ends once the reader has what was queued."""
         self._lock()
-        self._w(P_CLOSED)[] = 1
-        self._w(P_ENDED)[] = Int64(now_ns())
+        self._end()
         self._unlock()
+
+    def _end(self):
+        """close(), for a caller that holds the lock (a second one changes nothing)."""
+        if self._w(P_CLOSED)[] == 0:
+            self._w(P_ENDED)[] = Int64(now_ns())
+            self._w(P_CLOSED)[] = 1
 
     def closed(self) -> Bool:
         return _A.load(self._w(P_CLOSED)) == 1
@@ -322,24 +332,28 @@ struct Pipe(ImplicitlyCopyable, Movable):
         return _A.load(self._w(P_GONE)) == 1
 
     def set_head(self, status: Int, content_type: String):
-        """A proxied upstream's status and Content-Type (Reply.stream waits for them a moment)."""
+        """A proxied upstream's status and Content-Type (Reply.stream waits for them a moment); nothing once the reply is over."""
         self._lock()
-        Pointer[String, MutUntrackedOrigin](unsafe_from_address=Int(self._w(P_TYPE)[]))[] = content_type
-        self._w(P_STATUS)[] = Int64(status)
+        if self._w(P_CLOSED)[] == 0:
+            self._head(status, content_type)
         self._unlock()
 
+    def _head(self, status: Int, content_type: String):
+        """set_head(), for a caller that holds the lock."""
+        Pointer[String, MutUntrackedOrigin](unsafe_from_address=Int(self._w(P_TYPE)[]))[] = content_type
+        self._w(P_STATUS)[] = Int64(status)
+
     def answer(self, status: Int, content_type: String, text: String) -> Bool:
-        """The whole reply at once, unless one has begun (False): someone else than the writer knows it will never come, e.g.
-        that the upstream a proxy() waits for has died. The proxy stops waiting when it sees the pipe closed."""
+        """The whole reply in one step, unless one has begun (False): someone else than the writer knows it will never come, e.g.
+        that the upstream a proxy() waits for has died. The pipe is closed after it, so whatever the writer still does is
+        nothing, and a proxy stops waiting."""
         self._lock()
         var first = self._w(P_STATUS)[] == 0 and self._w(P_CLOSED)[] == 0
         if first:
-            Pointer[String, MutUntrackedOrigin](unsafe_from_address=Int(self._w(P_TYPE)[]))[] = content_type
-            self._w(P_STATUS)[] = Int64(status)
+            self._head(status, content_type)
+            self._put(text.as_bytes())
+            self._end()
         self._unlock()
-        if first:
-            self.write(text)
-            self.close()
         return first
 
     def status(self) -> Int:
@@ -1022,10 +1036,8 @@ def proxy(var req: Request, pipe: Pipe, ready_url: String = "", ready_ms: Int = 
 
 
 def _proxy_fail(pipe: Pipe, why: String):
-    if pipe.status() == 0:
-        pipe.set_head(502, "application/json")
-        pipe.write('{"error": {"message": ' + json_string(why) + ', "code": "upstream"}}')
-    pipe.close()
+    if not pipe.answer(502, "application/json", '{"error": {"message": ' + json_string(why) + ', "code": "upstream"}}'):
+        pipe.close()  # (a reply had begun: it ends here)
 
 
 def _proxy_run(addr: Int):
@@ -1051,7 +1063,7 @@ def _proxy_run(addr: Int):
         var client = HttpClient(TlsConfig(), timeout_ms=max(j[].req.timeout_ms, 1), user_agent="mojoui").with_read_timeout(max(j[].req.timeout_ms, 1))
         var s = client.send_streaming(r^)
         pipe.set_head(s.status, s.header("content-type"))
-        while not s.done() and not pipe.gone():
+        while not s.done() and not pipe.gone() and not pipe.closed():
             var chunk = s.read_chunk(65536)
             if len(chunk) == 0:
                 break

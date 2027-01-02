@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -286,20 +287,29 @@ def m8():
 
 def m10():
     """MAX dies while a chat waits for its model: the chat hears why within seconds, not "wasn't ready" after ten minutes."""
-    import signal
     fake = G / "bin/max-dies"
     (G / "bin").mkdir(parents=True, exist_ok=True)
-    fake.write_text("#!/bin/sh\nsleep 2\necho 'LLVM ERROR: Cannot select: intrinsic %llvm.nvvm.ldmatrix'\n"
-                    "echo '06:17:34.331 ERROR: Worker crashed (Aborted), shutting down...'\nexit 1\n")
+    n = G / "bin/max-dies.n"
+    n.write_text("")
+    # the first start dies with MAX's own lines, the second with one line, the third says nothing, the fourth hangs until it's stopped
+    fake.write_text(f"#!/bin/sh\necho x >> {n}\ncase $(wc -l < {n} | tr -d ' ') in\n"
+                    "1) sleep 2; echo 'LLVM ERROR: Cannot select: intrinsic %llvm.nvvm.ldmatrix'; echo '06:17:34.331 ERROR: Worker crashed (Aborted), shutting down...'; exit 1;;\n"
+                    "2) sleep 2; echo 'Error: second'; exit 1;;\n3) sleep 2; exit 1;;\n*) exec sleep 60;;\nesac\n")
     fake.chmod(0o755)
     home = fresh("home-dies")
     seed(home, "one")
+    said, good = [], True
     with Daemon(home, NOGPU | {"MXC_MAX": str(fake)}) as d:
-        t0 = time.time()
-        said = str(d.call("POST", "/admin/try/chat", {"model": "one", "messages": [{"role": "user", "content": "hi"}]}))
-        took = time.time() - t0
-        again = d.call("GET", "/admin/models")[0]
-    return took < 15 and "Cannot select" in said and "503" in said and again == 200, f"{took:.1f} s: {said[:260]}"
+        for want in ("Cannot select", "second", "without saying why", "was stopped"):
+            if want == "was stopped":
+                threading.Timer(3, lambda: d.call("POST", "/admin/models/one/stop")).start()
+            t0 = time.time()
+            r = d.call("POST", "/admin/try/chat", {"model": "one", "messages": [{"role": "user", "content": "hi"}]})
+            took, text = time.time() - t0, str(r[1:])
+            good = good and took < 15 and r[0] == 503 and want in text and ("Cannot" in text) == (want == "Cannot select")
+            said.append(f"{r[0]} in {took:.1f} s: {text[:170]}")
+        good = good and d.call("GET", "/admin/models")[0] == 200
+    return good, " | ".join(said)
 
 
 def m9():
