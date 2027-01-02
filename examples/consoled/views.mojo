@@ -8,7 +8,7 @@ from std.math import floor
 from mojoui.folder import names_in
 from mojoui.sqlite import Database
 from mojoui.json import Json, json_string, J_ARRAY, J_OBJECT, J_STRING, J_NUMBER, J_NULL
-from mojoui.process import file_tail, output
+from mojoui.process import file_tail
 from mojoui.clock import wall_seconds
 from mojoui import libc
 from mojoui.libc import _sym
@@ -239,9 +239,8 @@ def system_json(store: Store, mut sup: Supervisor, home: String, port: Int, upti
     var caddy_state = '"listening"' if lan != "" else '"off"'
     listeners += ', {"name": "Caddy", "kind": "caddy", "host": "0.0.0.0", "port": ' + String(expose_port()) + ', "exposed": true, "state": ' + caddy_state + ', "talks_to": "LAN clients over HTTPS, each with an app key"}'
     listeners += ', {"name": "Caddy admin", "kind": "caddy", "host": "127.0.0.1", "port": 2099, "exposed": false, "state": ' + caddy_state + ', "talks_to": "Caddy itself (its config API)"}'
-    var apps = String("")
-    if len(sup.children) > 0 and not CompilationTarget.is_macos():
-        apps = output(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"], 3000)
+    var list = sup.gpus()
+    var apps = sup.apps() if len(sup.children) > 0 else String("")
     for i in range(len(sup.children)):
         var name = sup.children[i].name
         var state = sup.state(name)
@@ -249,7 +248,11 @@ def system_json(store: Store, mut sup: Supervisor, home: String, port: Int, upti
         var held = card_gb(apps, c.proc.pid) if apps != "" else -1.0
         crew += ', {"id": ' + json_string("model:" + name) + ', "kind": "model", "name": ' + json_string(name) + ', "state": ' + json_string(state)
         crew += ', "pid": ' + String(c.proc.pid) + ', "port": ' + String(c.port) + ', "rss_mb": ' + num(rss_mb(c.proc.pid))
-        crew += ', "uptime_seconds": ' + String(c.proc.uptime_ms() // 1000) + ', "vram_gb": ' + (num(held) if held > 0 else "null") + "}"
+        crew += ', "uptime_seconds": ' + String(c.proc.uptime_ms() // 1000) + ', "vram_gb": ' + (num(held) if held > 0 else "null")
+        for g in list:  # (the card it is on: with two, each page is about its own)
+            if g.index == c.gpu:
+                crew += ', "card_used_gb": ' + num(rnd(Float64(g.used_mb) / 1024, 1)) + ', "card_total_gb": ' + num(rnd(Float64(g.total_mb) / 1024, 1))
+        crew += "}"
         listeners += ', {"name": ' + json_string("max serve · " + name) + ', "kind": "model", "host": "127.0.0.1", "port": ' + String(c.port)
         listeners += ', "exposed": false, "state": ' + json_string("listening" if state == "ready" else state) + ', "talks_to": "the daemon only"}'
     var logs = String("[")
@@ -262,7 +265,6 @@ def system_json(store: Store, mut sup: Supervisor, home: String, port: Int, upti
         logs += ("" if first else ", ") + '{"id": ' + json_string("model:" + names.text(0)) + ', "label": ' + json_string(names.text(0)) + "}"
         first = False
     logs += "]"
-    var list = gpus()
     var gl = String("[")
     var tot = 0.0
     var used = 0.0

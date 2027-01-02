@@ -92,7 +92,7 @@ struct Store(Copyable, Movable):
     var max_step: String  # … and where it is
     var max_problem: String  # why the last install failed ("" none)
     var max_terms: String  # the web address of Modular's terms
-    var crew: List[Tuple[String, Float64]]  # (model name, vram GB > 0)
+    var crew: List[Tuple[String, Float64, Float64, Float64]]  # (model name, vram GB > 0, its card's used and total GB; 0: not said)
     var labels: List[String]
     var pull_name: String  # a running pull ("" none)
     var pull_percent: Float64  # -1 unknown
@@ -115,7 +115,7 @@ struct Store(Copyable, Movable):
         self.max_step = ""
         self.max_problem = ""
         self.max_terms = ""
-        self.crew = List[Tuple[String, Float64]]()
+        self.crew = List[Tuple[String, Float64, Float64, Float64]]()
         self.labels = List[String]()
         self.pull_name = ""
         self.pull_percent = -1
@@ -224,13 +224,13 @@ def read_info(text: String, mut st: Store) raises:
 def read_system(text: String, mut st: Store) raises:
     var j = Json.parse(text)
     var crew = j.get(0, "crew")
-    var out = List[Tuple[String, Float64]]()
+    var out = List[Tuple[String, Float64, Float64, Float64]]()
     for k in range(j.size(crew)):
         var c = j.at(crew, k)
         var id = j.text(j.get(c, "id"))
         var gb = real_or(j, j.get(c, "vram_gb"), 0)
         if id.startswith("model:") and gb > 0:
-            out.append((String(id[byte=6:]), gb))
+            out.append((String(id[byte=6:]), gb, real_or(j, j.get(c, "card_used_gb"), 0), real_or(j, j.get(c, "card_total_gb"), 0)))
     st.crew = out^
 
 

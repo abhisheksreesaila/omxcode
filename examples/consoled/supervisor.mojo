@@ -12,11 +12,14 @@ from mojoui.json import Json, json_string
 from mojoui.utf8 import head
 from mojoui.log import redact
 from mac import mac_memory
+from compat import kind_of
+from sysinfo import card_gb
 from flare.tcp import TcpListener
 from flare.net import SocketAddr
 
 comptime DEFAULT_FRACTION = 0.35
-comptime MAX_FRACTION = 0.9
+comptime MAX_FRACTION = 0.9  # (of a Mac's free memory)
+comptime CARD_FRACTION = 0.95  # (of a card: a 7B model in BF16 needs it on a 24 GB one, measured)
 comptime KV_HEADROOM = 4 * 1024 * 1024 * 1024
 comptime WORK_RESERVE = 6 * 1024 * 1024 * 1024  # (what MAX 26.8 sets aside on a card for its own work while it prepares a model)
 comptime CHAT_ROOM = 2 * 1024 * 1024 * 1024  # (the least we ask for the conversations themselves, the KV cache)
@@ -121,6 +124,16 @@ def device_of(list: List[Gpu], index: Int) -> Int:
     return -1
 
 
+def one_card(list: List[Gpu], index: Int) -> Tuple[Int, String]:
+    """(the `--devices gpu:N` number, the UUID for its CUDA_VISIBLE_DEVICES) of the card a model goes on. MAX 26.8 prepares
+    a model for the card it is given but runs it on card 0, and refuses every other (D-12662): so the model sees its own
+    card alone, and that is card 0. A card without a UUID ("[N/A]") keeps its number, among those this program sees."""
+    for g in list:
+        if g.index == index and g.uuid.startswith("GPU-"):
+            return (0, g.uuid.copy())
+    return (device_of(list, index), String(""))
+
+
 def gpus() -> List[Gpu]:
     """nvidia-smi's GPUs that CUDA_VISIBLE_DEVICES leaves visible (none when it isn't there, or none are visible); on a
     Mac its own chip, whose memory is the computer's."""
@@ -185,7 +198,7 @@ def weights_bytes(path: String) -> Int:
 
 
 def memory_fraction(weights: Int, total_mb: Int, used_mb: Int = 0) -> String:
-    """The share of a card MAX may fill: 0.35, or more when this model needs it (≤ 0.9). MAX 26.8 counts everything on the
+    """The share of a card MAX may fill: 0.35, or more when this model needs it (≤ 0.95). MAX 26.8 counts everything on the
     card against the share: what other programs hold (`used_mb`), the weights, and a fixed 6 GB for its own work while it
     prepares the model. What is left is the conversations'. So a share without them leaves nothing, and the start fails."""
     if weights <= 0 or total_mb <= 0:
@@ -195,8 +208,18 @@ def memory_fraction(weights: Int, total_mb: Int, used_mb: Int = 0) -> String:
         return String(DEFAULT_FRACTION)
     # (up, to a step of 0.05: MAX prepares a model again for every new share, a minute's wait, and what other programs hold
     # changes by the hour)
-    var r = Float64(min(Int(Float64(MAX_FRACTION) * 100 + 0.5), (Int(need * 100 + 0.999) + 4) // 5 * 5)) / 100
+    var r = Float64(min(Int(Float64(CARD_FRACTION) * 100 + 0.5), (Int(need * 100 + 0.999) + 4) // 5 * 5)) / 100
     return String(r)
+
+
+def tight(weights: Int, total_mb: Int, used_mb: Int) -> Bool:
+    """Too little room for MAX's own fixed 6 GB beside the weights and a small conversation: a small card, a big model, or a
+    second model. MAX's other engine (--legacy) measures what the model really takes instead: Qwen2.5-1.5B ran in an 8 GB
+    share, where the first one refuses (D-12664)."""
+    if weights <= 0 or total_mb <= 0:
+        return False
+    var least = Float64(used_mb) * 1024 * 1024 + Float64(weights) * 1.05 + Float64(WORK_RESERVE) + Float64(CHAT_ROOM) / 4
+    return least > Float64(CARD_FRACTION) * Float64(total_mb) * 1024 * 1024
 
 
 def work_share(weights: Int, total_mb: Int) -> Float64:
@@ -204,7 +227,7 @@ def work_share(weights: Int, total_mb: Int) -> Float64:
     memory_fraction, which also counts other programs and MAX's reserve: those aren't this model's to fill."""
     if weights <= 0 or total_mb <= 0:
         return DEFAULT_FRACTION
-    return min(MAX_FRACTION, max(DEFAULT_FRACTION, (Float64(weights) * 1.1 + Float64(KV_HEADROOM)) / (Float64(total_mb) * 1024 * 1024)))
+    return min(CARD_FRACTION, max(DEFAULT_FRACTION, (Float64(weights) * 1.1 + Float64(KV_HEADROOM)) / (Float64(total_mb) * 1024 * 1024)))
 
 
 def mac_fraction(weights: Int, free_mb: Int) -> String:
@@ -278,6 +301,19 @@ struct ModelRef(Copyable, Movable):
     var weights_path: String
     var custom_arch_path: String
     var keep_alive: Int
+
+
+def writes(m: ModelRef) -> Bool:
+    """A model that answers in words, one token after another: not one that makes embeddings or pictures. Those read a whole
+    batch at once, and MAX's own limit for them (1) is the one their tables are made for."""
+    var arch = String("")
+    try:
+        var j = Json.parse(_read(join(m.weights_path, "config.json")))
+        arch = j.text(j.at(j.get(0, "architectures"), 0))
+    except:
+        pass
+    var kind = kind_of(arch, m.repo_id)
+    return kind != "embeddings" and kind != "image"
 
 
 def size_of(path: String) -> Int:
@@ -354,6 +390,8 @@ struct Supervisor(Movable):
     var why: Dict[Int, String]  # a server that ended by itself, by its port: the line of its log that says why (stop() leaves none)
     var gpu_cache: List[Gpu]
     var gpu_at: Int
+    var apps_cache: String
+    var apps_at: Int
 
     def __init__(out self, home: String, max_cmd: String, idle_override: Int):
         self.home = home
@@ -365,6 +403,17 @@ struct Supervisor(Movable):
         self.why = Dict[Int, String]()
         self.gpu_cache = List[Gpu]()
         self.gpu_at = 0
+        self.apps_cache = ""
+        self.apps_at = 0
+
+    def apps(mut self) -> String:
+        """What each process holds on the cards (sysinfo.card_gb reads it), kept 5 s like gpus(); "" on a Mac or without a card."""
+        if CompilationTarget.is_macos() or len(self.gpus()) == 0:
+            return ""
+        if self.apps_at == 0 or now_ns() - self.apps_at > 5_000_000_000:
+            self.apps_cache = output(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"], 3000)
+            self.apps_at = now_ns()
+        return self.apps_cache.copy()
 
     def gpus(mut self) -> List[Gpu]:
         """nvidia-smi's answer, kept 5 s (it takes ~50 ms to 3 s; callers hold the daemon's lock)."""
@@ -411,7 +460,7 @@ struct Supervisor(Movable):
                 best_free = free
         return best
 
-    def command(self, m: ModelRef, port: Int, device: Int, total_mb: Int, free_mb: Int = 0, mac: Bool = CompilationTarget.is_macos()) -> List[String]:
+    def command(self, m: ModelRef, port: Int, device: Int, total_mb: Int, free_mb: Int = -1, mac: Bool = CompilationTarget.is_macos()) -> List[String]:
         """The `max serve` argv; `device` is the GPU's number among those the child sees, -1 for none."""
         var cmd = List[String]()
         for part in self.max_cmd.split(" "):
@@ -426,13 +475,16 @@ struct Supervisor(Movable):
         var frac = getenv("MXC_GPU_MEMORY_FRACTION")
         var weights = weights_bytes(m.weights_path)
         var asked = frac != ""
+        var used_mb = max(0, total_mb - free_mb) if free_mb >= 0 else 0
         if not asked:
-            frac = mac_fraction(weights, free_mb) if mac else memory_fraction(weights, total_mb, max(0, total_mb - free_mb) if free_mb > 0 else 0)
+            frac = mac_fraction(weights, max(0, free_mb)) if mac else memory_fraction(weights, total_mb, used_mb)
         cmd += ["--device-memory-utilization", frac]
-        if device >= 0 and not mac:
+        if device >= 0 and not mac and writes(m):
             # MAX prepares a device graph for every number of answers at once, up to 512 unless told: on a 24 GB card that
             # filled the card, and the first question crashed the model (measured, D-12661)
             cmd += ["--max-batch-size", String(MAX_CHATS)]
+            if tight(weights, total_mb, used_mb):
+                cmd.append("--legacy")
         if device >= 0 and m.weights_path != "" and not mac:  # (measured on NVIDIA; a Mac's MAX has no such table)
             var limits = prefill_limits(_read(join(m.weights_path, "config.json")), weights, _fraction(frac) if asked else work_share(weights, total_mb), total_mb)
             if limits[0] > 0:
@@ -453,8 +505,7 @@ struct Supervisor(Movable):
         """MAX_SERVE_HOST, and the environment of the install `max` runs from: when MXC_MAX is <env>/bin/max, that env is
         CONDA_PREFIX and its bin comes first on PATH; this process's own pixi/conda variables never leak into it (MAX
         finds its kernels through them: another env's MAX fails with "failed to resolve built-in kernel package paths").
-        `card` (a GPU's UUID) is the only one this child sees, so to MAX it is card 0: MAX 26.8 prepares a model for the
-        card it is given but runs it on card 0, and refuses every other (D-12662)."""
+        `card` (a GPU's UUID) is the only one this child sees (one_card)."""
         var env: List[String] = ["MAX_SERVE_HOST=127.0.0.1", "CONDA_DEFAULT_ENV=", "CONDA_SHLVL=", "PIXI_PROJECT_ROOT=", "PIXI_PROJECT_MANIFEST=",
                                  "PIXI_ENVIRONMENT_NAME=", "PIXI_IN_SHELL=", "PIXI_PROJECT_NAME=", "MXC_ADMIN_KEY="]
         var first = String(self.max_cmd.split(" ")[0])
@@ -487,16 +538,14 @@ struct Supervisor(Movable):
             if g.index == gpu:
                 total = g.total_mb
                 free = g.total_mb - g.used_mb
+        for k in range(len(self.stopping)):  # (Restart: the one that is going still holds the card for a moment, and isn't another program)
+            if self.stopping[k].gpu == gpu:
+                free = min(total, free + Int(max(0.0, card_gb(self.apps(), self.stopping[k].proc.pid)) * 1024))
         if CompilationTarget.is_macos() and gpu >= 0:
             var full = mac_too_full(weights_bytes(m.weights_path), free)
             if full != "":
                 raise Error(m.name + " can't start. " + full)
-        var device = device_of(list, gpu)  # (its number under CUDA_VISIBLE_DEVICES)
-        var card = String("")
-        for g in list:
-            if g.index == gpu and g.uuid != "":
-                card = g.uuid.copy()
-                device = 0  # (child_env shows the child this card alone)
+        var place = one_card(list, gpu)
         var port = free_port()
         if port in self.why:
             _ = self.why.pop(port)  # (another server's, long gone)
@@ -504,9 +553,10 @@ struct Supervisor(Movable):
             self.last_error = ""  # (an earlier crash of this model isn't the reason this start fails, if it does)
         var keep = self.idle_override if self.idle_override > 0 else m.keep_alive
         var log_from = size_of(self.log_path(m.name))
-        var p = Process.start(self.command(m, port, device, total, free), self.log_path(m.name), self.child_env(card))
+        var p = Process.start(self.command(m, port, place[0], total, free), self.log_path(m.name), self.child_env(place[1]))
         self.children.append(Child(m.name, p^, port, gpu, keep, log_from))
-        self.gpu_at = 0  # (the next start reads nvidia-smi again: this model's memory isn't in the cached answer)
+        self.gpu_at = 0
+        self.apps_at = 0  # (the next start reads nvidia-smi again: this model's memory isn't in the cached answer)
         return len(self.children) - 1
 
     def check_ready(mut self, i: Int) -> Bool:

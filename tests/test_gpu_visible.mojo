@@ -3,7 +3,7 @@
 # chosen GPU passed as its number among the visible ones (MAX/CUDA renumber them from 0). None visible serves
 # exactly as a machine without a GPU does (no --devices). The port sandbox keeps the variable. Offline.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
-from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction
+from supervisor import Gpu, parse_smi, visible_gpus, device_of, one_card, writes, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction, tight
 from sandbox import scrub
 from sysinfo import card_gb, parent_of
 from std.os import makedirs
@@ -102,6 +102,20 @@ def main() raises:
     makedirs("/tmp/g108-small-heads", exist_ok=True)
     with open("/tmp/g108-small-heads/config.json", "w") as f:
         f.write('{"num_attention_heads": 32, "hidden_size": 2048, "max_position_embeddings": 131072}')
+    # where it goes: on its card alone, so it is card 0 there; the UUID and `gpu:0` go together
+    var place = one_card(unset, u)
+    check(place[0] == 0 and place[1] == "GPU-77aa0000-0000-0000-0000-000000000002", "the third card: seen alone, as card 0")
+    var inner = one_card(vis, g)
+    check(inner[0] == 0 and inner[1] == "GPU-2b0cad02-4be1-3933-8210-861d920e6f28", "under CUDA_VISIBLE_DEVICES=1")
+    var nameless = parse_smi("0, [N/A], Some card, 60, 24576, 0\n1, [N/A], Some card, 60, 24576, 0\n")
+    check(one_card(nameless, 1)[0] == 1 and one_card(nameless, 1)[1] == "", "a card without a UUID keeps its number")
+    check(one_card(visible_gpus(all, "-1", True), -1)[0] == -1, "no card")
+    # a batch limit for models that write; embeddings keep MAX's own
+    makedirs("/tmp/g108-embeds", exist_ok=True)
+    with open("/tmp/g108-embeds/config.json", "w") as f:
+        f.write('{"architectures": ["Qwen3ForCausalLM"], "num_attention_heads": 16, "hidden_size": 2048, "max_position_embeddings": 32768}')
+    check(not writes(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0)) and writes(ModelRef("q", "Qwen/Qwen3-0.6B", "", "/tmp/g108-embeds", "", 0)), "what writes")
+    check(value_of(sup.command(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576), "--max-batch-size") == "none", "embeddings keep MAX's batch")
     var small = ModelRef("small", "acme/small", "", "/tmp/g108-small-heads", "", 0)
     var on_gpu = sup.command(small, 9000, 0, 24576)
     check(value_of(on_gpu, "--max-batch-input-tokens") == "512" and 38912 <= Int(value_of(on_gpu, "--max-length")) < 131072, "the limits on a GPU")
@@ -120,8 +134,11 @@ def main() raises:
     check(memory_fraction(3422777952, 24576, 1300) == memory_fraction(3422777952, 24576, 1600), "a little more in use keeps the share, and so what MAX prepared")
     check(atof(memory_fraction(3422777952, 24576, 5593)) > atof(memory_fraction(3422777952, 24576, 1558)), "what other programs hold counts")
     check(memory_fraction(3422777952, 81920, 0) == "0.35", "a big card: " + memory_fraction(3422777952, 81920, 0))
-    check(memory_fraction(40000000000, 24576, 0) == "0.9", "never more than 0.9")
+    check(memory_fraction(40000000000, 24576, 0) == "0.95", "never more than 0.95")
     check(memory_fraction(0, 24576, 0) == "0.35" and memory_fraction(1, 0, 0) == "0.35", "nothing known")
+    # MAX's measuring engine when its fixed reserve doesn't fit: a small card, a 7B on 24 GB, a second model; not otherwise
+    check(tight(3087467144, 8192, 500) and tight(15231233024, 24576, 1558) and tight(3422777952, 24576, 14000), "tight")
+    check(not tight(3422777952, 24576, 1558) and not tight(3087467144, 16384, 500) and not tight(0, 24576, 0), "roomy")
     # how many answers at once: on a card only
     check(value_of(on_gpu, "--max-batch-size") == "32" and value_of(on_cpu, "--max-batch-size") == "none", "answers at once")
     # what a model holds on the card: its own lines and those of the processes it started

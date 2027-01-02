@@ -46,14 +46,17 @@ def fit_of(st: Store, name: String) -> Fit:
     var hw = hardware(st)
     var mine = 0.0
     var others = 0.0
+    var used, total = hw.used_gb, hw.total_gb
     for c in st.crew:
         if c[0] == name:
             mine = round1(c[1])
+            if c[3] > 0:
+                used, total = round1(c[2]), round1(c[3])  # (its own card, when there are two)
         else:
             others += round1(c[1])
     if mine > 0:
-        others = max(others, hw.used_gb - mine)  # (every other program on the card too: the three add up to the card)
-    return Fit(hw.present, hw.total_gb, mine, round1(others), round1(hw.total_gb - hw.used_gb))
+        others = max(0.0, used - mine)  # (every other program on the card too: the three add up to the card)
+    return Fit(hw.present, total, mine, round1(others), round1(total - used))
 
 
 def model_header(m: Model, tab: String, phone: Bool) -> View:
