@@ -292,7 +292,7 @@ def m10():
     n = G / "bin/max-dies.n"
     n.write_text("")
     # the first start dies with MAX's own lines, the second with one line, the third says nothing, the fourth hangs until it's stopped
-    fake.write_text(f"#!/bin/sh\necho x >> {n}\ncase $(wc -l < {n} | tr -d ' ') in\n"
+    fake.write_text(f"#!/bin/sh\n[ \"$1\" = serve ] || exit 0\necho x >> {n}\ncase $(wc -l < {n} | tr -d ' ') in\n"
                     "1) sleep 2; echo 'LLVM ERROR: Cannot select: intrinsic %llvm.nvvm.ldmatrix'; echo '06:17:34.331 ERROR: Worker crashed (Aborted), shutting down...'; exit 1;;\n"
                     "2) sleep 2; echo 'Error: second'; exit 1;;\n3) sleep 2; exit 1;;\n*) exec sleep 60;;\nesac\n")
     fake.chmod(0o755)
