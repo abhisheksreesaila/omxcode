@@ -339,6 +339,9 @@ build_mac() {
     # (metal:1 on GitHub's virtual GPU) or "native" (MAX names this Mac's own GPU)
     echo "== Mac ($EX): AppKit, arm64, native, GPU ($MAC_GPU)"
     rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
+    # The oldest macOS it runs on: without it the linker takes the building Mac's own, and the app opens on no older one.
+    # 15, not the Linux build's 14: Mojo 1.3 writes its Metal kernels for macOS 15 (AIR 2.7), and Info.plist says the same
+    export MACOSX_DEPLOYMENT_TARGET=15.0
     local frameworks=(-Xlinker -framework -Xlinker AppKit -Xlinker -lobjc)
     # mojoui.http through NSURLSession (mojoui/http_apple.mojo: the OS's TLS), unless the app asks for Flare (D-9003)
     grep -qx flare "examples/$EX/needs" 2>/dev/null || frameworks+=(-D MOJOUI_APPLE_HTTP)
@@ -380,6 +383,10 @@ build_mac() {
   swift_bridge_mac "$app"
   plist apple/mac/Info.plist "$app/Contents/Info.plist"
   plist_extra "$app/Contents/Info.plist"
+  if [ "$(uname)" = Darwin ] && [ -n "${MAC_GPU:-}" ]; then  # (the oldest macOS this build runs on, above)
+    sed -i.orig -e "s#<key>LSMinimumSystemVersion</key><string>[^<]*<#<key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET<#" "$app/Contents/Info.plist" && rm -f "$app/Contents/Info.plist.orig"
+    unset MACOSX_DEPLOYMENT_TARGET  # (`all` builds the phone's next)
+  fi
   mkdir -p "$app/Contents/Resources/fonts"; cp mojoui/hosts/static/fonts/*.ttf "$app/Contents/Resources/fonts/"
   [ -d fonts ] && cp -R fonts/* "$app/Contents/Resources/fonts/"  # (mojoui.fonttext's faces, OFL, with their licences: goal 79)
   mascots_into "$app/Contents/Resources"

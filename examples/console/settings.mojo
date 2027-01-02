@@ -148,15 +148,15 @@ struct SettingsPage(Copyable, Movable):
 
 
 def settings_header() -> View:
-    return PageHeader("sliders-horizontal", "Settings", "", "this browser and this daemon", List[View](), hue=HUE_QUIET)
+    return PageHeader("sliders-horizontal", "Settings", "", "how it looks, and the service behind it", List[View](), hue=HUE_QUIET)
 
 
 def settings_view(sp: SettingsPage, st: Store, dark: Bool, phone: Bool) -> View:
     var cards: List[View] = []
     var chosen = sp.pick if sp.pick >= 0 else (1 if dark else 0)
-    cards.append(Card([CardHead("Appearance", "kept in this browser"), CardBody([HStack(SegmentButtons(["Light", "Dark"], ["sun", "moon"], chosen, SET_THEME, framed=True)).justify(START),
+    cards.append(Card([CardHead("Appearance", "kept on this computer"), CardBody([HStack(SegmentButtons(["Light", "Dark"], ["sun", "moon"], chosen, SET_THEME, framed=True)).justify(START),
                                                                                 Hint("Until you pick one, the console follows your system.")], flow=True),
-                       CardFoot("kept in this browser", note=True)]))
+                       CardFoot("kept on this computer", note=True)]))
     # Idle unload
     var idle: List[View] = [Hint("A model unloads after " + duration_short(DEFAULT_KEEP_ALIVE) + " without a request unless you say otherwise. There is no single setting for all of them yet: it is kept per model.")]
     if len(st.models) == 0:

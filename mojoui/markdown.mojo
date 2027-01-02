@@ -467,7 +467,7 @@ def parse_markdown(src: String, tables: Bool = False) -> List[Block]:
         var para = String("")
         var count = 0
         while i < len(lines) and not _blank(lines[i]) and not _fence(lines[i], marker, lang) and _heading(lines[i], text) == 0 and not (count > 0 and _item(lines[i], text) > 0) and not (tables and count > 0 and _table_start(lines, i)):
-            para += (" " if count > 0 else "") + _trim(lines[i])
+            para += (("\n" if tables else " ") if count > 0 else "") + _trim(lines[i])  # (a reply keeps its line breaks, as chat apps do: a poem's lines)
             count += 1
             i += 1
         out.append(Block(MD_P, 0, parse_inline(para)))

@@ -16,7 +16,7 @@ omxc status        # exit 0: running (it prints the loaded models; [] is none ye
 MXC_MAX=/path/to/max ./consoled &      # leave MXC_MAX out when `max` is on PATH
 ```
 
-MAX is a separate install: https://docs.modular.com/max/packages . Models and keys live in `~/.mxc` (`MXC_HOME` changes it). The port is 11435 (`MXC_PORT` changes it: set it for `consoled` and for every `omxc`, and use it in the addresses below).
+If `omxc endpoint` says `"max": {"found": false`, install MAX with `omxc install-max --wait` (about 1 GB, from Modular, under Modular's terms: ask the person first). On a Mac it needs Xcode. Models and keys live in `~/.mxc` (`MXC_HOME` changes it). The port is 11435 (`MXC_PORT` changes it: set it for `consoled` and for every `omxc`, and use it in the addresses below).
 
 ## Find, download, run, call
 
@@ -100,7 +100,7 @@ Sharing over the internet is not built in. Use a private network such as Tailsca
 `omxc help` prints them all. Each prints the service's JSON reply, except `omxc log`, which prints plain text. Exit codes: 0 done; 1 refused, failed or too slow (the JSON says which); 2 wrong usage; 3 not running.
 
 - Models: `omxc search <text>`, `omxc pull <owner/name>`, `omxc pulls`, `omxc pull-status <id>`, `omxc pull-cancel <id>`, `omxc models`, `omxc remove <name>`
-- Running: `omxc serve <name>`, `omxc stop <name>`, `omxc chat <name> <text>`, `omxc log <name>`, `omxc endpoint`, `omxc status`
+- Running: `omxc serve <name>`, `omxc stop <name>`, `omxc chat <name> <text>`, `omxc log <name>`, `omxc endpoint`, `omxc status`, `omxc install-max`
 - Measuring: `omxc bench <name>`, `omxc bench-results`, `omxc bench-history`
 - Sharing: `omxc share`, `omxc unshare`, `omxc network`
 - Keys: `omxc keys`, `omxc keys create <app>`, `omxc keys rotate <app>`, `omxc keys delete <app>`
@@ -112,9 +112,9 @@ Sharing over the internet is not built in. Use a private network such as Tailsca
 
 `omxc port <owner/name>` asks Claude Code to write the missing support for a design MAX doesn't have. It runs for a long time, uses the person's Claude account, and often fails. Only start it when the person asks for it. Follow it with `omxc port-status`, `omxc ports` and `omxc port-cancel`.
 
-## Limits
+## Good to know
 
-- Running models is tested on Linux with NVIDIA RTX 3090 cards. On a Mac, only that the app opens and its service starts.
+- It runs on Linux with an NVIDIA GPU, and on a Mac with Apple Silicon. A Mac's models share its memory with every other app: when one doesn't fit, the reply says how much is free.
 - MAX is the only engine. omxconsole doesn't run GGUF files; choose a repository with safetensors weights.
 - One model per `max serve`; each loaded model holds its own GPU memory. `omxc stop <name>` frees it.
 

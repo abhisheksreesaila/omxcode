@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Makes a packaged Mac app one that anybody can install without a warning: signed with the owner's Developer ID, checked
+# by Apple (notarized), its ticket stapled in, and put in a .dmg to drag into Applications. Runs on the Mac, in Terminal.
+#   scripts/mac-sign <path/to/App.app>            the real thing. Needs, once: a "Developer ID Application" certificate in
+#                                                 the keychain, and `xcrun notarytool store-credentials omx-notary`.
+#   scripts/mac-sign --dry-run <path/to/App.app>  the same hardened app, signed for this Mac only: to test that it runs
+#                                                 under Apple's rules. Nothing is sent to Apple.
+# Env: SIGN_ID (the certificate's fingerprint, when there are several), NOTARY_PROFILE (default omx-notary).
+# Output: signed/<Name>.app and signed/<Name>.dmg beside the app, <Name> as Info.plist shows it. The app itself is left as it was.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+dry=0; if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
+app="${1:?usage: scripts/mac-sign [--dry-run] <App.app>}"; app="${app%/}"
+[ -d "$app/Contents/MacOS" ] || { echo "no app at $app"; exit 2; }
+from="$(cd "$(dirname "$app")" && pwd)"; name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Contents/Info.plist")"
+mkdir -p "$from/signed"; rm -rf "$from/signed/$name.app" "$from/signed/$name.dmg"
+ditto "$app" "$from/signed/$name.app"; app="$from/signed/$name.app"
+profile="${NOTARY_PROFILE:-omx-notary}"
+ent="${ENTITLEMENTS:-$here/apple/mac/app.entitlements}"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+cp "$ent" "$tmp/ent.plist"
+
+# 1. It must run on the oldest macOS it says it does: a program built for a newer one doesn't open there at all.
+floor="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")"
+bins=(); while IFS= read -r -d '' f; do case "$(file -b "$f")" in *Mach-O*) bins+=("$f") ;; esac; done < <(find "$app/Contents" -type f -print0)
+[ "${#bins[@]}" -gt 0 ] || { echo "no program in $app"; exit 1; }
+for f in "${bins[@]}"; do
+  # (every architecture in it; 15, 15.0 and 15.0.0 are the same)
+  m="$(vtool -show-build "$f" | awk -v floor="$floor" '
+    function n(v, p) { split(v, p, "."); return (p[1] + 0) * 1000000 + (p[2] + 0) * 1000 + p[3] }
+    $1 == "cmd" { old = ($2 == "LC_VERSION_MIN_MACOSX") }
+    $1 == "minos" || (old && $1 == "version") { seen = 1; if (n($2) > n(floor)) bad = $2 }
+    END { print (!seen ? "none" : bad == "" ? "ok" : bad) }')"
+  case "$m" in
+    ok) ;;
+    none) echo "$f: no minimum macOS in it"; exit 1 ;;
+    *) echo "$(basename "$f") needs macOS $m, the app says $floor: build it with MACOSX_DEPLOYMENT_TARGET=$floor"; exit 1 ;;
+  esac
+done
+echo "every program runs on macOS $floor and newer"
+
+# 2. Who signs
+if [ $dry = 1 ]; then
+  id=-; stamp=--timestamp=none
+  # (signed for this Mac only, the libraries have no team in common with the program: a dry run may load them all the same)
+  /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' "$tmp/ent.plist"
+else
+  stamp=--timestamp
+  # (by fingerprint: two certificates may have one name, after a renewal, and codesign refuses a name that fits both)
+  ids="$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / && !seen[$2]++ {$1 = ""; print substr($0, 2)}')"
+  id="${SIGN_ID:-$ids}"
+  [ -n "$id" ] || { echo "No \"Developer ID Application\" certificate in this Mac's keychain. Make one: Xcode > Settings > Accounts > Manage Certificates > + > Developer ID Application."; exit 1; }
+  [ "$(printf '%s\n' "$id" | wc -l | tr -d ' ')" = 1 ] || { printf 'Several certificates, choose one with SIGN_ID=<its first word>:\n%s\n' "$id"; exit 1; }
+  xcrun notarytool history --keychain-profile "$profile" > /dev/null 2>&1 || {
+    echo "Apple's notary doesn't answer to \"$profile\". Once: xcrun notarytool store-credentials $profile"; exit 1; }
+  echo "signing as: $id"
+  id="${id%% \"*}"  # (the fingerprint alone)
+fi
+
+# 3. Sign: what is inside first, the app last
+main="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+xattr -cr "$app"
+for f in "${bins[@]}"; do
+  [ "$f" = "$main" ] && continue
+  case "$f" in
+    */Contents/MacOS/*) codesign --force --options runtime $stamp --entitlements "$tmp/ent.plist" --sign "$id" "$f" ;;
+    *) codesign --force --options runtime $stamp --sign "$id" "$f" ;;
+  esac
+done
+codesign --force --options runtime $stamp --entitlements "$tmp/ent.plist" --sign "$id" "$app"
+codesign --verify --deep --strict "$app"
+echo "signed: $app"
+[ $dry = 0 ] || { echo "dry run: stops here"; exit 0; }
+
+# 4. Apple checks it (a few minutes); its ticket goes into the app, so it opens without a network too
+notarize() {  # notarize <file>
+  local st n; echo "Apple is checking $(basename "$1")"
+  xcrun notarytool submit "$1" --keychain-profile "$profile" --wait --output-format plist > "$tmp/answer.plist" 2> "$tmp/answer.txt" || true
+  st="$(/usr/libexec/PlistBuddy -c 'Print :status' "$tmp/answer.plist" 2> /dev/null || true)"
+  n="$(/usr/libexec/PlistBuddy -c 'Print :id' "$tmp/answer.plist" 2> /dev/null || true)"
+  if [ "$st" != Accepted ]; then
+    cat "$tmp/answer.plist" "$tmp/answer.txt"
+    [ -z "$n" ] || xcrun notarytool log "$n" --keychain-profile "$profile" || true
+    echo "Apple did not accept $(basename "$1") (status: ${st:-no answer})"; exit 1
+  fi
+  echo "accepted ($n)"
+}
+ditto -c -k --keepParent "$app" "$tmp/app.zip"
+notarize "$tmp/app.zip"
+xcrun stapler staple "$app"
+
+# 5. The installer: the app beside a link to Applications
+dmg="$from/signed/$name.dmg"
+mkdir "$tmp/dmg"; ditto "$app" "$tmp/dmg/$name.app"; ln -s /Applications "$tmp/dmg/Applications"
+for d in LICENSE.txt NOTICE.txt licenses; do [ ! -e "$from/$d" ] || cp -R "$from/$d" "$tmp/dmg/"; done
+rm -f "$dmg"; hdiutil create -quiet -volname "$name" -srcfolder "$tmp/dmg" -format UDZO "$dmg"
+codesign --force --timestamp --sign "$id" "$dmg"
+notarize "$dmg"
+xcrun stapler staple "$dmg"
+
+# 6. What a stranger's Mac will say
+spctl --assess --type execute --verbose=2 "$app"
+spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+echo "ready: $dmg"
+shasum -a 256 "$dmg"

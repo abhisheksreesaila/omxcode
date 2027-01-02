@@ -35,6 +35,7 @@ from home import Library, home_view, visible, label_models, names_json, bulk_sta
 from modelpage import model_header, overview_view, tab_index, fit_of, TAB_KEYS
 from bench import Bench, bench_view, bench_bars
 from logs import Logs, logs_view
+from chat import ModelChat, chat_view
 from notebook import Notebook, notebook_view
 from add import Add, add_page
 from addflow import add_update, add_every, add_enter, now_ms
@@ -58,6 +59,7 @@ struct Main(App):
     var lib: Library
     var bench: Bench
     var logs: Logs
+    var chat: ModelChat
     var nb: Notebook
     var add: Add
     var kp: KeysPage  # Keys, Gateway, Security, Settings (M6 part a)
@@ -85,6 +87,7 @@ struct Main(App):
         self.lib = Library()
         self.bench = Bench()
         self.logs = Logs()
+        self.chat = ModelChat()
         self.nb = Notebook()
         self.add = Add()
         self.kp = KeysPage()
@@ -148,7 +151,9 @@ struct Main(App):
         return self.themed.copy()
 
     def requests(mut self) -> List[Request]:
-        return self.api.take()
+        var out = self.api.take()
+        out += self.chat.requests(self.api)
+        return out^
 
     def place(self) -> Place:
         return parse_route(self.path)
@@ -180,6 +185,8 @@ struct Main(App):
             out.append(Every(1000 if self.bench.running else 5000, POLL_BENCH))
         if p.page == "model" and p.tab == "logs" and self.logs.follow:
             out.append(Every(2000, POLL_LOG))
+        if self.store.max_installing:
+            out.append(Every(2000, POLL_INSTALL))
         if p.page == "add":
             out += add_every(self.add)
         if p.page == "keys":
@@ -209,6 +216,8 @@ struct Main(App):
         if p.tab == "logs":
             self.logs = Logs()
             self.api.get(GOT_LOG, "/admin/models/" + uri_component(p.model) + "/log")
+        elif p.tab == "chat":
+            self.chat.enter(p.model)
         elif p.tab == "benchmark":
             self.api.get(GOT_BENCH, "/admin/bench")
         elif p.tab == "notebook":
@@ -241,6 +250,8 @@ struct Main(App):
         var m = event.message
         var p = self.place()
         var failed = event.error != "" or event.number >= 400
+        if self.chat.update(event):
+            return
         if m == ROUTE:
             self.go(event.text)
         elif m == POLL_CORE:
@@ -255,6 +266,11 @@ struct Main(App):
             self.api.get(GOT_BENCH, "/admin/bench")
         elif m == POLL_LOG and p.page == "model":
             self.api.get(GOT_LOG, "/admin/models/" + uri_component(p.model) + "/log")
+        elif m == POLL_INSTALL:
+            self.api.get(GOT_INFO, "/admin/info")
+        elif m == INSTALL_MAX:
+            self.store.max_installing, self.store.max_step, self.store.max_problem = True, "", ""
+            self.api.post(GOT_WRITE, "/admin/max/install", "{}")
         elif m == DISARM:
             self.confirm.disarm()
         elif ADD_FIRST <= m <= ADD_LAST:
@@ -360,7 +376,7 @@ struct Main(App):
                 for n in self.lib.ticked:
                     self.api.send(GOT_WRITE, "DELETE", "/admin/models/" + uri_component(n))
                 self.lib.ticked = List[String]()
-        elif TAB <= m < TAB + 4 and p.page == "model":
+        elif TAB <= m < TAB + 5 and p.page == "model":
             self.go(route_for(Place("model", p.model, materialize[TAB_KEYS]()[m - TAB])))
         elif m == CMD_STOP and p.page == "model":
             self.api.post(GOT_WRITE, "/admin/models/" + uri_component(p.model) + "/stop")
@@ -484,6 +500,8 @@ struct Main(App):
             var fit = fit_of(self.store, p.model)
             var whole = fit.total_gb if fit.present and fit.total_gb > 0 else 1.0
             Usage.themed(fit.this_gb / whole if fit.present else 0.0, fit.others_gb / whole if fit.present else 0.0, self.themed.look, pal).draw(surface)
+        elif canvas >= CHAT_CANVAS:
+            self.chat.draw(canvas, surface, pal)
         elif canvas >= BAR:
             surface.fill(pal.card)
             var k = canvas - BAR
@@ -525,13 +543,15 @@ struct Main(App):
             var body: View
             if p.tab == "benchmark":
                 body = bench_view(self.bench, p.model, phone)
+            elif p.tab == "chat":
+                body = chat_view(self.chat, model, self.store.max_missing)
             elif p.tab == "logs":
                 body = logs_view(self.logs, p.model, phone)
             elif p.tab == "notebook":
                 body = notebook_view(self.nb, self.store, p.model, phone)
             else:
                 body = overview_view(self.store, model, phone, self.copies)
-            var scrolls = p.tab != "logs" and not (p.tab == "notebook" and not phone)
+            var scrolls = p.tab != "logs" and p.tab != "chat" and not (p.tab == "notebook" and not phone)
             return PageCard([model_header(model, p.tab, phone), Divider().fill(), Scroll(body^, height=0).grow().fill() if scrolls else body^.grow()])
         return PageCard([CardNote("Nothing here.")])
 

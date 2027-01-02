@@ -932,7 +932,8 @@ def _tick_loop[S: Service](addr: Int):
         _ = libc.pthread_mutex_unlock(lock)
 
 
-comptime STOP_FD = 1001  # (the stop socket's write end; its read end is STOP_FD + 1)
+comptime STOP_FD = 201  # (the stop socket's write end; its read end is STOP_FD + 1. Under 256: a Mac lets a program open only
+# that many files by default, so 1001 made no handler there and SIGTERM killed a daemon before it could stop its children)
 
 
 def _on_stop_signal(sig: c_int) abi("C"):

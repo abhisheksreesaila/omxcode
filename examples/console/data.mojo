@@ -88,6 +88,10 @@ struct Store(Copyable, Movable):
     var endpoint: String
     var lan_endpoint: String
     var max_missing: Bool  # the daemon found no `max` to run (/admin/info's max.found): the home says how to install it
+    var max_installing: Bool  # MAX is being installed …
+    var max_step: String  # … and where it is
+    var max_problem: String  # why the last install failed ("" none)
+    var max_terms: String  # the web address of Modular's terms
     var crew: List[Tuple[String, Float64]]  # (model name, vram GB > 0)
     var labels: List[String]
     var pull_name: String  # a running pull ("" none)
@@ -107,6 +111,10 @@ struct Store(Copyable, Movable):
         self.endpoint = ""
         self.lan_endpoint = ""
         self.max_missing = False
+        self.max_installing = False
+        self.max_step = ""
+        self.max_problem = ""
+        self.max_terms = ""
         self.crew = List[Tuple[String, Float64]]()
         self.labels = List[String]()
         self.pull_name = ""
@@ -207,6 +215,10 @@ def read_info(text: String, mut st: Store) raises:
     st.lan_endpoint = j.text(j.get(0, "lan_endpoint"))
     var mx = j.get(0, "max")
     st.max_missing = mx >= 0 and not j.flag(j.get(mx, "found"), True)
+    st.max_installing = mx >= 0 and j.flag(j.get(mx, "installing"))
+    st.max_step = j.text(j.get(mx, "step")) if mx >= 0 else String("")
+    st.max_problem = j.text(j.get(mx, "problem")) if mx >= 0 else String("")
+    st.max_terms = j.text(j.get(mx, "terms")) if mx >= 0 else String("")
 
 
 def read_system(text: String, mut st: Store) raises:

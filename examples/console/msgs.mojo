@@ -1,6 +1,8 @@
 # The console's messages: one range per screen, so a new screen (M6: Add, Keys, Gateway, Security, Settings) takes a
 # range of its own here and a file of its own, and app.mojo hands it its messages.
 
+from mojoui.agentchat import C_SCREENS, MAX_UIS, MAX_CONTROLS, MAX_SURFACES
+
 # the shell (app.mojo, topbar.mojo)
 comptime ROUTE = 1
 comptime POLL_CORE = 2  # core.js: every 3 s
@@ -24,6 +26,7 @@ comptime GOT_HISTORY = 21
 comptime GOT_LOG = 22
 comptime GOT_LEARN = 23
 comptime GOT_OPEN = 24
+comptime POLL_INSTALL = 25  # every 2 s while MAX installs
 comptime HOME = 30
 comptime CRUMB = 31  # + the crumb's place in the trail
 comptime PLACE = 35  # + 0 keys, 1 gateway, 2 security, 3 settings
@@ -41,12 +44,13 @@ comptime OPEN = 210  # + the row
 comptime TAP_LABEL = 260  # + the label's index (the tick bar)
 comptime CLEAR = 300
 comptime REMOVE_TICKED = 301
+comptime INSTALL_MAX = 306  # the banner's button, when there is no MAX
 comptime EDIT_LABELS = 302
 comptime NEW_LABEL = 303  # the sidebar's New label: its field (library.js newLabelRow)
 comptime NEW_LABEL_TEXT = 304
 comptime NEW_LABEL_ENTER = 305
 # the model page (modelpage.mojo)
-comptime TAB = 310  # + 0 overview, 1 benchmark, 2 logs, 3 notebook
+comptime TAB = 310  # + 0 overview, 1 chat, 2 benchmark, 3 logs, 4 notebook
 comptime CMD_STOP = 320
 comptime CMD_RESTART = 321
 comptime CMD_COPY = 322
@@ -157,7 +161,12 @@ comptime ADD_GOT_CANCEL = 7509
 comptime ADD_PORTER = 7600  # the porting assistant inline on the port card (goal 64 M1): porter.mojo's P_* offsets, P_SPAN of them
 comptime ADD_LAST = 7999
 
+# Chat (chat.mojo): mojoui.agentchat's own range
+comptime CHAT_BASE = 20_000
+comptime CHAT_SPAN = C_SCREENS + MAX_UIS * MAX_CONTROLS + MAX_SURFACES * MAX_CONTROLS  # (AgentChat.owns: two ranges side by side, used in turn)
+
 # canvases
+comptime CHAT_CANVAS = 2000  # + the chat's
 comptime RING = 0  # the Beacon's ring
 comptime SPARK = 1  # Overview's Tokens chart
 comptime FIT = 2  # Overview's GPU fit bar

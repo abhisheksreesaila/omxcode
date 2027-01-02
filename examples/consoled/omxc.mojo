@@ -35,6 +35,7 @@ Run models
   omxc chat <model> <text>            one short reply, as the console's Try box sends it
   omxc log <model>                    the end of its max serve log
   omxc endpoint                       the OpenAI-compatible base URL apps use, and how they authenticate
+  omxc install-max [--wait]           install MAX when it isn't there (about 1 GB, from Modular, under Modular's terms)
   omxc status                         the daemon, the GPU and what is loaded
 
 Measure
@@ -190,6 +191,21 @@ def main() raises:
 
     if cmd == "status":
         done(call("GET", "/admin/status"))
+    elif cmd == "install-max":
+        var got = call("POST", "/admin/max/install", "{}")
+        if got[0] != 202 or not has(a, "--wait"):
+            done(got)
+        while True:
+            sleep(2.0)
+            var info = call("GET", "/admin/info")
+            try:
+                var j = Json.parse(info[1])
+                var m = j.get(0, "max")
+                if not j.flag(j.get(m, "installing")):
+                    print(info[1])
+                    exit(0 if j.flag(j.get(m, "found")) else 1)
+            except:
+                done(info)
     elif cmd == "models":
         done(call("GET", "/admin/models"))
     elif cmd == "endpoint":

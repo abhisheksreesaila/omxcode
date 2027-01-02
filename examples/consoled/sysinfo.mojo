@@ -2,7 +2,9 @@
 
 from std.os import getenv, listdir
 from std.os.path import exists, getsize, isdir, join
+from std.sys import CompilationTarget
 from mojoui.process import file_tail
+from mac import mac_name, mac_ps
 
 
 def hostname() -> String:
@@ -13,13 +15,19 @@ def hostname() -> String:
                 return String(f.read().strip())
     except:
         pass
+    if CompilationTarget.is_macos():
+        var name = mac_name()
+        if name != "":
+            return name
     var h = getenv("HOSTNAME")
     return h if h != "" else "localhost"
 
 
 def rss_mb(pid: Int) -> Float64:
-    """A process's resident memory in MB (Linux /proc/<pid>/status VmRSS; -1 when unknown)."""
+    """A process's resident memory in MB (Linux /proc/<pid>/status VmRSS, a Mac's `ps`; -1 when unknown)."""
     try:
+        if CompilationTarget.is_macos():
+            return Float64(Int(Float64(atol(mac_ps("rss", pid))) / 1024.0 * 10 + 0.5)) / 10
         with open("/proc/" + String(pid) + "/status", "r") as f:
             for line in f.read().split("\n"):
                 if line.startswith("VmRSS:"):

@@ -5,6 +5,8 @@
 # Caddy isn't ours to bundle: it is found on PATH (or EXPOSE_CADDY_CMD), and when it is missing the answer says so
 # with how to install it. Localhost keeps working over plain HTTP whatever this does.
 
+from std.sys import CompilationTarget
+from mac import mac_ps
 from std.os import makedirs, getenv
 from std.os.path import exists
 from mojoui.json import json_string
@@ -97,6 +99,8 @@ def expose_dir(home: String) raises -> String:
 
 def start_time(pid: Int) -> String:
     """Kernel start time of a live (non-zombie) process; tells our process from a reused pid."""
+    if CompilationTarget.is_macos():
+        return mac_ps("lstart", pid).replace(" ", "_")
     var text = file_tail("/proc/" + String(pid) + "/stat", 4000)
     var at = text.rfind(")").or_else(-1)
     if at < 0:

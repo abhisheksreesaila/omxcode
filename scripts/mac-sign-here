@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# scripts/mac-sign's work, done on this Linux machine with rcodesign: a packaged Mac zip (scripts/mac-package) becomes one
+# anybody can open. Every program in it signed with the owner's Developer ID (hardened), Apple's check, its ticket stapled in.
+#   scripts/mac-sign-here dist/omxconsole-mac-arm64.zip        → dist/signed/omxconsole-mac-arm64.zip (the input is left as it is)
+# Env: APPLE_SIGNING (default ~/.config/apple-signing: developerID-signing.pem and notary-api-key.json; never printed),
+#      ENTITLEMENTS (a plist for the app's own program; default none).
+set -euo pipefail
+zip_in="$(realpath "${1:?usage: scripts/mac-sign-here <package-mac-arm64.zip>}")"
+cfg="${APPLE_SIGNING:-$HOME/.config/apple-signing}"
+for f in developerID-signing.pem notary-api-key.json; do [ -r "$cfg/$f" ] || { echo "no $cfg/$f"; exit 1; }; done
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+unzip -q "$zip_in" -d "$tmp/p"
+app="$(find "$tmp/p" -maxdepth 2 -name '*.app' -type d)"
+[ "$(wc -l <<< "$app")" = 1 ] && [ -n "$app" ] || { echo "expected one app in $zip_in"; exit 1; }
+exe="$(sed -n 's|.*<key>CFBundleExecutable</key>[[:space:]]*<string>\([^<]*\)</string>.*|\1|p' "$app/Contents/Info.plist" | head -1)"
+args=(); [ -z "${ENTITLEMENTS:-}" ] || args=(--entitlements-xml-file "Contents/MacOS/$exe:$ENTITLEMENTS")
+rcodesign sign --pem-file "$cfg/developerID-signing.pem" --for-notarization "${args[@]}" "$app" > "$tmp/sign.txt" 2>&1 || { tail -20 "$tmp/sign.txt"; exit 1; }
+rcodesign notary-submit --api-key-file "$cfg/notary-api-key.json" --wait --staple "$app" > "$tmp/notary.txt" 2>&1 || { tail -40 "$tmp/notary.txt"; exit 1; }
+chmod 644 "$app/Contents/CodeResources"
+readme="$(dirname "$app")/README.txt"
+[ ! -f "$readme" ] || sed -i '/^The first start: this app is signed for this Mac only/,/com\.apple\.quarantine/c\It is signed by its developer and checked by Apple (notarized), so it opens with a double click.' "$readme"
+! grep -q quarantine "$readme" 2>/dev/null || { echo "README.txt still talks of the quarantine command"; exit 1; }
+mkdir -p "$(dirname "$zip_in")/signed"; out="$(dirname "$zip_in")/signed/$(basename "$zip_in")"; rm -f "$out"
+(cd "$tmp/p" && zip -qry "$out" .)
+echo "signed, notarized, stapled: $out"; sha256sum "$out"
