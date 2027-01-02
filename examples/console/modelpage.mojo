@@ -100,7 +100,7 @@ def overview_view(st: Store, m: Model, phone: Bool, copies: Int, adding: Bool, n
                           Fact("Source", FactText(m.source if m.source != "" else String("—")), keys),
                           Fact("Unloads", FactText(unload), keys),
                           Fact("Endpoint", FactText(url), keys),
-                          Fact("Reachable", HStack(FactText("LAN · HTTPS · " if st.lan_endpoint != "" else "This machine only · "), FactLink("Security ›", PLACE + 2), spacing=0), keys),
+                          Fact("Reachable", HStack(FactText("LAN · HTTPS ·" if st.lan_endpoint != "" else "This machine only ·"), FactLink("Security ›", PLACE + 2), spacing=8), keys),
                           Fact("GPU memory", FactText(vram), keys),
                           Fact("State", StatusMark(state_text, GOOD if r.running else QUIET, mono=True, live=r.running), keys),
                           Fact("Labels", labels^, keys)])
