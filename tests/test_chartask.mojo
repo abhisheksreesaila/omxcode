@@ -7,7 +7,7 @@ from mojoui.sheet import Sheet
 from mojoui.shared import make_dir
 from mojoui.sheetpage import (SheetObject, slot_text, chart_sentence, COMBINE_SUM, COMBINE_AVERAGE, COMBINE_COUNT, ORDER_TABLE, ORDER_LARGEST,
                               ORDER_SMALLEST, ORDER_AZ, CHART_BAR, CHART_LINE, SLOT_TOP, SLOT_FILTER, SLOT_MARK, SLOT_ORDER)
-from mojoui.chartask import ask, ask_reply, typed_amount, words_of
+from mojoui.chartask import ask, ask_reply, typed_amount, metres_or_millions, words_of
 
 
 def sheet() raises -> Sheet:
@@ -57,8 +57,10 @@ def amounts() -> List[Typed]:
         # a mark first
         Typed(".5", "0.50"), Typed("$.50", "0.50"), Typed(".125k", "125.00"), Typed(",5", "0.50"), Typed("-.5", "−0.50"), Typed("€ ,50", "0.50"),
         # with a unit, close or apart
-        Typed("5k", "5,000.00"), Typed("5 k", "5,000.00"), Typed("1.5m", "1,500,000.00"), Typed("2 million", "2,000,000.00"), Typed("2 mio €", "2,000,000.00"), Typed("€ 2 million", "2,000,000.00"), Typed("50%", "0.50"), Typed("50 %", "0.50"), Typed("50 percent", "0.50"),
+        Typed("5k", "5,000.00"), Typed("5 k", "5,000.00"), Typed("1.5mn", "1,500,000.00"), Typed("2 mln", "2,000,000.00"), Typed("2 million", "2,000,000.00"), Typed("2 mio €", "2,000,000.00"), Typed("€ 2 million", "2,000,000.00"), Typed("50%", "0.50"), Typed("50 %", "0.50"), Typed("50 percent", "0.50"),
         Typed("50 per cent", "0.50"), Typed("3 thousand", "3,000.00"), Typed("2 lakh", "200,000.00"), Typed("1 crore", "10,000,000.00"), Typed("3bn", "3,000,000,000.00"), Typed("5k €", "5,000.00"), Typed("1 000 k", "1,000,000.00"),
+        # a unit of measure written close: the number isn't taken apart, and "m" is metres or millions however it's written
+        Typed("2 m", ""), Typed("2m", ""), Typed("1.5m", ""), Typed("$2m", ""), Typed("€ 2 m", ""), Typed("2 M", ""), Typed("5kg", ""), Typed("3s", ""), Typed("90deg", ""), Typed("2m/s", ""), Typed("2 m / s", ""), Typed("10cm", ""), Typed("5mm", ""), Typed("20°", ""),
         # below zero
         Typed("-5", "−5.00"), Typed("−5", "−5.00"), Typed("-$5", "−5.00"), Typed("$-5", "−5.00"), Typed("(1,234.50)", "−1,234.50"), Typed("($5)", "−5.00"), Typed("+5", "5.00"),
         # two readings, or none
@@ -88,6 +90,16 @@ def main() raises:
         var o = fresh()
         _ = ask(o, s, p.text)
         assert_equal(slot_text(o, s, SLOT_FILTER), p.gives, "“" + p.text + "”")
+    # a unit of measure apart: the number as it stands and the word said as skipped; a field, which holds one amount, doesn't take it
+    for unit in ["kg", "s", "deg", "m/s", "cm", "mm", "km", "ms", "min", "rad", "hz", "g"]:
+        var o = fresh()
+        var r = ask(o, s, "over 5 " + String(unit))
+        assert_equal(slot_text(o, s, SLOT_FILTER), "amount over 5.00", "“over 5 " + String(unit) + "”")
+        assert_true(String(unit) in r.skipped and not typed_amount("5 " + String(unit), s, 0), String(unit) + " is said as skipped")
+    assert_equal(said("over 2 m", s), "Sum of amount by region, in data order, every region, every row, as bars | Didn't understand that: write “2” or “2 million”")
+    assert_equal(said("over $1.5m", s), "Sum of amount by region, in data order, every region, every row, as bars | Didn't understand that: write “$1.5” or “$1.5 million”")
+    assert_equal(said("over 2m, top 3", s), "Sum of amount by region, largest first, top 3, every row, as bars | Took top 3; skipped “over”, “2m”: write “2” or “2 million”")
+    assert_equal(metres_or_millions(words_of("2-3m")) + metres_or_millions(words_of("from")) + metres_or_millions(words_of("m")), "")
     var late = fresh()
     _ = ask(late, s, "over 1,000 90th percentile")
     assert_equal(chart_sentence(late, s), "p90 of amount by region, in data order, every region, amount over 1,000.00, as bars")
@@ -193,7 +205,7 @@ def main() raises:
         check("over " + String(thousand), s, "Sum of amount by region, in data order, every region, amount over 1,000.00, as bars")
     for some in ["2,50", "2,5", "€ 2,50", "2,50 €", "2.50", "2.500000"]:
         check("over " + String(some), s, "Sum of amount by region, in data order, every region, amount over 2.50, as bars")
-    for million in ["1.000.000", "1,000,000", "1 000 000", "1m", "1 000k"]:
+    for million in ["1.000.000", "1,000,000", "1 000 000", "1mn", "1 000k"]:
         check("under " + String(million), s, "Sum of amount by region, in data order, every region, amount under 1,000,000.00, as bars")
     check("under 0,125k", s, "Sum of amount by region, in data order, every region, amount under 125.00, as bars")
     check("between 1 000 and 2 000", s, "Sum of amount by region, in data order, every region, amount between 1,000.00 and 2,000.00, as bars")

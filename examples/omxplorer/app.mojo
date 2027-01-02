@@ -104,7 +104,7 @@ from mojoui.sheetpage import (SheetObject, compute, shape_of, chart_view, chart_
                               SLOT_FILTER, SLOT_MARK, COMBINE_COUNT, start_move, MOVE_FRAMES, NUM_ANY, NUM_OVER, NUM_UNDER, NUM_BETWEEN,
                               NUM_AT_LEAST, NUM_AT_MOST, number_words, PART_NONE)
 from mojoui.sentence import Sentence
-from mojoui.chartask import ask, ask_reply, typed_amount
+from mojoui.chartask import ask, ask_reply, typed_amount, metres_or_millions, words_of
 from mojoui.reportpage import (ReportTile, ReportFilter, ReportPage, KpiTile, ChartTile, AddTile, new_tile, compute_tile, kpi_of, tile_fact, TILE_SUM, TILE_AVERAGE, TILE_COUNT,
                                TILE_CHART, TILE_DISTINCT, TILE_MEDIAN, TILE_LAST, TILE_NAMES)
 from mojoui.chartview import ChartView
@@ -7289,7 +7289,8 @@ struct Main(App):
                             c.num_lo = lo
                         c.num_col = ncol
                     else:
-                        self.message = "Not understood: “" + event.text + "”. Write a number like 1,000.50"
+                        var write = metres_or_millions(words_of(event.text))
+                        self.message = "Not understood: “" + event.text + "”. Write " + (write if write != "" else String("a number like 1,000.50"))
                 if chart_sentence(c, self.frame) != was:
                     self.set_chart(self.asking, c^)
             self.version += 1

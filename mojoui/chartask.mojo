@@ -98,7 +98,8 @@ comptime NO_UNIT = 99
 
 
 def unit_places(w: String) -> Int:
-    """How many places a word after a number moves it: "k" 3, "million" 6, "%" -2; NO_UNIT when it isn't one."""
+    """How many places a word after a number moves it: "k" 3, "million" 6, "%" -2; NO_UNIT when it isn't one. Not "m": 2 m is
+    two metres in a robot's log (is_other_unit)."""
     if w == "%" or w == "percent" or w == "pct":
         return -2
     if w == "hundred":
@@ -107,7 +108,7 @@ def unit_places(w: String) -> Int:
         return 3
     if w == "lakh" or w == "lakhs":
         return 5
-    if w == "m" or w == "mn" or w == "mio" or w == "mln" or w == "million" or w == "millions":
+    if w == "mn" or w == "mio" or w == "mln" or w == "million" or w == "millions":
         return 6
     if w == "crore" or w == "crores":
         return 7
@@ -117,8 +118,9 @@ def unit_places(w: String) -> Int:
 
 
 def is_other_unit(w: String) -> Bool:
-    """A word that makes the number before it another one, and that we don't work out: the number isn't understood."""
-    for one in String("b t trillion dozen half cent cents ¢ c p pence paise bp bps ‰ permille ½ ¼ ¾").split(" "):
+    """A word that makes the number before it another one, and that we don't work out: the number isn't understood. Nor is "2 m",
+    which is two metres or two million."""
+    for one in String("m b t trillion dozen half cent cents ¢ c p pence paise bp bps ‰ permille ½ ¼ ¾").split(" "):
         if one == w:
             return True
     return False
@@ -209,7 +211,7 @@ struct Amount(Copyable, Movable):
 
 
 def amount_of(word: String, sheet: Sheet, c: Int) -> Optional[Amount]:
-    """A number the person typed ("1,000", "$1,000", "2.5", "2,50 €", "1k", "1.5m", "5%", "(1,000)" below zero) in column c's
+    """A number the person typed ("1,000", "$1,000", "2.5", "2,50 €", "1k", "1.5mn", "5%", "(1,000)" below zero) in column c's
     stored units, exactly; none if it isn't one, if it can be read two ways, or if it has more places than the column keeps (2.5
     on a whole-number column: not rounded behind their back)."""
     var t = word
@@ -725,8 +727,23 @@ def ask(mut obj: SheetObject, sheet: Sheet, phrase: String) -> AskResult:
     return said^
 
 
+def metres_or_millions(words: List[String]) -> String:
+    """How to write a "2 m" among the words that weren't understood: "“2” or “2 million”"; "": there is none."""
+    for k in range(len(words)):
+        var n = words[k - 1] if words[k] == "m" and k > 0 else String("")
+        if words[k].endswith("m") and words[k] != "m":
+            n = String(words[k][byte = : words[k].byte_length() - 1])  # (ascii: the m)
+        var digits = String(n[byte = first(n).byte_length() :]) if is_sign(first(n)) else n  # (a whole character)
+        if digits != "" and is_digit(first(digits)) and plain_number(digits):
+            return "“" + n + "” or “" + n + " million”"
+    return ""
+
+
 def ask_reply(said: AskResult) -> String:
     """What the field says back: "Took top 3 · not paid · a line" (and "skipped …"), or that it understood nothing."""
+    var write = metres_or_millions(said.skipped)
+    if len(said.understood) == 0 and write != "":
+        return "Didn't understand that: write " + write
     if len(said.understood) == 0:
         return "Didn't understand that: try “top 3, largest first, as a line” or a column's name"
     var out = String("Took " if len(said.changed) > 0 else "Already so: ")
@@ -736,4 +753,6 @@ def ask_reply(said: AskResult) -> String:
         out += "; skipped "
         for k in range(len(said.skipped)):
             out += (", " if k > 0 else "") + "“" + said.skipped[k] + "”"
+        if write != "":
+            out += ": write " + write
     return out
