@@ -184,11 +184,13 @@ def security_view(sp: SecurityPage, st: Store, phone: Bool) -> View:
                               + "device you call from trusts the certificate once."))
         body.append(ButtonRow([SmallButton("Try again" if sp.phase == "fail" else "Make it secure", SEC_SECURE, "lock", FILL)]))
     var cards: List[View] = [Card([head^, CardBody(body^)])]
-    cards.append(Card([CardHead("What “Make it secure” does"), CardBody([FactGrid(["Certificate", "API key", "HTTPS"], [
+    var what = Card([CardHead("What “Make it secure” does"), CardBody([FactGrid(["Certificate", "API key", "HTTPS"], [
         FactText("Caddy’s own authority on this computer signs a certificate for this machine's name", plain=True),
         FactText("the gateway has its own key; requests without a valid app key get 401", plain=True),
         FactText("Caddy listens on your LAN; localhost keeps working over plain HTTP", plain=True)])]),
-        CardFoot("all three happen in one request", note=True)]))
+        CardFoot("all three happen in one request", note=True)])
+    if not secure:  # (first while it is still a choice, last once it is on: the address matters most then)
+        cards.append(what.copy())
     if secure:
         cards.append(Card([CardHead("Endpoint"), CardBody([CopyRow("https · lan", url, SEC_COPY_URL, "Copy")])]))
         var file = file_name(sp.ca_path)
@@ -206,4 +208,6 @@ def security_view(sp: SecurityPage, st: Store, phone: Bool) -> View:
         cards.append(Card([CardHead("From another device on your Wi-Fi"), CardBody([CodeBlock(security_curl(url, sp.ca_path), on_copy=SEC_COPY_CURL, copies=sp.copies,
                                                                                               title="copy").fill()]),
                            CardFoot("replace <model> with a model name", note=True)]))
+    if secure:
+        cards.append(what^)
     return CardStack(cards^)
