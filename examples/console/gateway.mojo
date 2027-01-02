@@ -4,6 +4,7 @@
 # (/admin/requests?limit=40, handed over by app.mojo); POST /admin/litellm/restart.
 
 from mojoui.shared import floored
+from mojoui.clock import local_time_at
 from mojoui.view import View, Text, VStack, HStack, Spacer, CENTER, START
 from mojoui.app import Event
 from mojoui.effects import Every
@@ -14,7 +15,7 @@ from mojoui.logview import LogView
 from mojoui.header import PageHeader
 from mojoui.panel import Card, CardHead, CardBody, CardFoot, CardStack, CardNote, FactText, FactGrid
 from mojoui.buttons import SmallButton, ButtonRow, TONAL, FILL
-from mojoui.words import Mono, QuietText, Hint
+from mojoui.words import Mono, QuietText
 from mojoui.marks import StatusMark, GOOD, QUIET, BAD
 from mojoui.feedback import EmptyState
 from api import Api
@@ -46,12 +47,11 @@ struct RequestRow(Copyable, Movable):
 
 
 def clock(ts: Float64) -> String:
-    """core.js clock: the time of day, 21:36:33 (UTC, as the shots read it)."""
-    var s = Int(floored(ts)) % 86400
-    var h = s // 3600
-    var m = (s % 3600) // 60
-    var sec = s % 60
-    return ("0" if h < 10 else "") + String(h) + ":" + ("0" if m < 10 else "") + String(m) + ":" + ("0" if sec < 10 else "") + String(sec)
+    """The time of day on this machine's clock, 21:36:33."""
+    var t = Int(floored(ts))
+    var at = local_time_at(t)
+    var sec = t % 60
+    return ("0" if at.hour < 10 else "") + String(at.hour) + ":" + ("0" if at.minute < 10 else "") + String(at.minute) + ":" + ("0" if sec < 10 else "") + String(sec)
 
 
 def app_label(name: String) -> String:
@@ -227,8 +227,11 @@ struct GatewayPage(Copyable, Movable):
 
 
 def gateway_header(gp: GatewayPage) -> View:
-    return PageHeader("route", "Gateway", "", "LiteLLM · one endpoint routes to every model",
-                      [SmallButton("Restart", GW_RESTART, "refresh-cw", TONAL, off=gp.busy or not gp.litellm)], hue=6)
+    # (LiteLLM left the service, D-4771: what the page says of it shows only beside a service that still runs it)
+    var tools: List[View] = []
+    if gp.litellm:
+        tools.append(SmallButton("Restart", GW_RESTART, "refresh-cw", TONAL, off=gp.busy))
+    return PageHeader("route", "Gateway", "", ("LiteLLM · " if gp.litellm else "") + "one endpoint routes to every model", tools^, hue=6)
 
 
 def gateway_view(gp: GatewayPage, st: Store, phone: Bool) -> View:
@@ -238,14 +241,16 @@ def gateway_view(gp: GatewayPage, st: Store, phone: Bool) -> View:
     if not gp.loaded:
         status.append(CardNote(("Could not load the gateway: " + gp.failed) if gp.failed != "" else "Loading…"))
     else:
-        var keys: List[String] = ["LiteLLM", "Caddy (HTTPS)", "Local endpoint", "LAN endpoint"]
-        var values: List[View] = [StatusMark(("running · :" + String(gp.litellm_port)) if gp.litellm else "off", GOOD if gp.litellm else QUIET, mono=True),
-                                  StatusMark("running" if gp.caddy else "off", GOOD if gp.caddy else QUIET, mono=True),
-                                  FactText(st.endpoint if st.endpoint != "" else String("—")), FactText(gp.lan if gp.lan != "" else String("off"))]
-        var facts: List[View] = [FactGrid(keys, values^)]
-        if not gp.litellm:
-            facts.append(Hint("LiteLLM is off, so only the daemon's own /v1 answers."))
-        status.append(CardBody(facts^, flow=True))
+        var keys: List[String] = []
+        var values: List[View] = []
+        if gp.litellm:
+            keys.append("LiteLLM")
+            values.append(StatusMark("running · :" + String(gp.litellm_port), GOOD, mono=True))
+        keys += ["Caddy (HTTPS)", "Local endpoint", "LAN endpoint"]
+        values.append(StatusMark("running" if gp.caddy else "off", GOOD if gp.caddy else QUIET, mono=True))
+        values.append(FactText(st.endpoint if st.endpoint != "" else String("—")))
+        values.append(FactText(gp.lan if gp.lan != "" else String("off")))
+        status.append(CardBody([FactGrid(keys, values^)], flow=True))
     cards.append(Card(status^))
     # Routes
     if gp.loaded:
@@ -291,10 +296,11 @@ def gateway_view(gp: GatewayPage, st: Store, phone: Bool) -> View:
              FactText(counted(gp.unknown_routes, "request", "requests") + " to other /v1 paths today"),
              FactText(counted(gp.admin_refused, "refusal", "refusals") + " today")])])]))
     # The LiteLLM log
-    var lines = gp.log_lines()
-    var empty = String("Loading…") if not gp.log_loaded else (("Could not read the LiteLLM log: " + gp.log_failed) if gp.log_failed != "" else "No LiteLLM log yet.")
-    cards.append(Card([CardHead("LiteLLM log", "last lines"), CardBody([LogView(lines.copy() if gp.log_failed == "" else List[String](), empty=empty, short=True).fill()]),
-                       CardFoot("refreshed every few seconds", note=True)]))
+    if gp.litellm:
+        var lines = gp.log_lines()
+        var empty = String("Loading…") if not gp.log_loaded else (("Could not read the LiteLLM log: " + gp.log_failed) if gp.log_failed != "" else "No LiteLLM log yet.")
+        cards.append(Card([CardHead("LiteLLM log", "last lines"), CardBody([LogView(lines.copy() if gp.log_failed == "" else List[String](), empty=empty, short=True).fill()]),
+                           CardFoot("refreshed every few seconds", note=True)]))
     # The API reference
     cards.append(Card([CardHead("API reference"), CardBody([QuietText("Base URL, auth, every endpoint and a request you can copy."),
                                                             ButtonRow([SmallButton("Open the API reference", GW_DOCS, "book-open", FILL)])])]))

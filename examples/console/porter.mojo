@@ -172,8 +172,7 @@ def porter_choice(p: Porter, at: Int) -> List[View]:
     if not p.asked:
         body.append(QuietText("Looking for Claude Code on this machine…"))
         return body^
-    body.append(QuietText(("Porting runs Claude Code, and it is on this machine (" + p.found + "). Use its own login, "
-                           + "or give it an API key: Anthropic's, or a gateway's that answers the Anthropic API.") if p.found != ""
+    body.append(QuietText(("Porting runs Claude Code, and it is on this machine. Use its own login, or give it an API key: Anthropic's, or a gateway's that answers the Anthropic API.") if p.found != ""
                           else ("Porting runs Claude Code, which was not found on this machine. Install it first ("
                                 + CLAUDE_CODE_URL + "), then sign in with its own login or give it an API key here.")))
     if p.note != "":
