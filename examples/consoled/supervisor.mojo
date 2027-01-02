@@ -9,6 +9,7 @@ from std.os import listdir
 from mojoui.process import Process, healthy, file_tail, output
 from mojoui.clock import now_ns
 from mojoui.json import Json, json_string
+from mojoui.utf8 import head
 from mac import mac_memory
 from flare.tcp import TcpListener
 from flare.net import SocketAddr
@@ -21,6 +22,7 @@ comptime MAX_STEP = 8192  # (MAX's --max-batch-input-tokens when nobody says)
 comptime MIN_STEP = 512
 comptime MIN_FREE_GPU_MB = 4096
 comptime LOG_TAIL_BYTES = 2000
+comptime REASON_BYTES = 32_000  # (MAX writes long tracebacks after the line that matters)
 
 
 comptime UNSET = "\x00unset"  # (getenv's answer for a variable that isn't set at all; "" is set and empty)
@@ -262,6 +264,40 @@ struct ModelRef(Copyable, Movable):
     var keep_alive: Int
 
 
+def size_of(path: String) -> Int:
+    try:
+        return getsize(path) if exists(path) else 0
+    except:
+        return 0
+
+
+def why_in(log: String) -> String:
+    """The line of a server's log that says why it ended: the first error that isn't about the crash itself, else the last
+    line; without MAX's clock, at most 300 bytes, ending as a sentence."""
+    var best = String("")
+    var crash = String("")
+    var last = String("")
+    for raw in log.split("\n"):
+        var l = String(raw.strip())
+        if l == "":
+            continue
+        last = l
+        var at = max(l.find("Error: ").or_else(-1), max(l.find("ERROR: ").or_else(-1), l.find("error: ").or_else(-1)))
+        if at < 0 or l.find("Exception in ASGI").or_else(-1) >= 0:
+            continue
+        if l.find("Worker crashed").or_else(-1) >= 0:
+            crash = l
+        elif best == "":
+            best = l
+    var out = best if best != "" else (crash if crash != "" else last)
+    var clock = out.find(" ERROR: ").or_else(-1)  # ("06:17:34.331 ERROR: …", MAX's; "LLVM ERROR: …" keeps its name)
+    if clock > 0 and out.find(":").or_else(-1) < clock:
+        out = String(out[byte = clock + 8 :])  # (ascii: what it was found by)
+    if out.byte_length() > 300:
+        out = head(out, 297) + "…"
+    return out + ("" if out == "" or out.endswith(".") or out.endswith("…") else ".")
+
+
 struct Child(Movable):
     var name: String
     var proc: Process
@@ -272,8 +308,9 @@ struct Child(Movable):
     var ready_ns: Int
     var in_flight: Int
     var keep_alive: Int
+    var log_from: Int  # where this start begins in its log
 
-    def __init__(out self, name: String, var proc: Process, port: Int, gpu: Int, keep_alive: Int):
+    def __init__(out self, name: String, var proc: Process, port: Int, gpu: Int, keep_alive: Int, log_from: Int):
         self.name = name
         self.proc = proc^
         self.port = port
@@ -283,6 +320,7 @@ struct Child(Movable):
         self.ready_ns = 0
         self.in_flight = 0
         self.keep_alive = keep_alive
+        self.log_from = log_from
 
     def base(self) -> String:
         return "http://127.0.0.1:" + String(self.port)
@@ -295,6 +333,7 @@ struct Supervisor(Movable):
     var children: List[Child]
     var stopping: List[Child]  # (sent SIGTERM; killed by sweep after the grace, never waited on under the lock)
     var last_error: String
+    var last_reason: String  # the line of its log that says why
     var gpu_cache: List[Gpu]
     var gpu_at: Int
 
@@ -305,6 +344,7 @@ struct Supervisor(Movable):
         self.children = List[Child]()
         self.stopping = List[Child]()
         self.last_error = ""
+        self.last_reason = ""
         self.gpu_cache = List[Gpu]()
         self.gpu_at = 0
 
@@ -429,8 +469,9 @@ struct Supervisor(Movable):
         if self.last_error.startswith(m.name + " exited"):
             self.last_error = ""  # (an earlier crash of this model isn't the reason this start fails, if it does)
         var keep = self.idle_override if self.idle_override > 0 else m.keep_alive
+        var log_from = size_of(self.log_path(m.name))
         var p = Process.start(self.command(m, port, device, total, free), self.log_path(m.name), self.child_env())
-        self.children.append(Child(m.name, p^, port, gpu, keep))
+        self.children.append(Child(m.name, p^, port, gpu, keep, log_from))
         self.gpu_at = 0  # (the next start reads nvidia-smi again: this model's memory isn't in the cached answer)
         return len(self.children) - 1
 
@@ -475,6 +516,7 @@ struct Supervisor(Movable):
             ref c = self.children[i]
             if not c.proc.running():
                 self.last_error = c.name + " exited (" + String(c.proc.code) + "): " + file_tail(c.proc.log, LOG_TAIL_BYTES)
+                self.last_reason = why_in(file_tail(c.proc.log, min(REASON_BYTES, max(1, size_of(c.proc.log) - c.log_from))))
                 _ = self.children.pop(i)
                 continue
             if c.ready and c.in_flight == 0 and c.keep_alive > 0 and c.proc.idle_ms() > c.keep_alive * 1000:
@@ -489,6 +531,12 @@ struct Supervisor(Movable):
                 _ = self.stopping.pop(k)
             else:
                 k += 1
+
+    def reason(self, name: String) -> String:
+        """Why a server of this model ended, in one sentence."""
+        if not self.last_error.startswith(name + " exited"):
+            return "it was stopped."
+        return self.last_reason if self.last_reason != "" else "MAX ended without saying why."
 
     def state(mut self, name: String) -> String:
         var i = self.find(name)

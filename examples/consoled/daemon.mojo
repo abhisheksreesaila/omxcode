@@ -53,6 +53,7 @@ struct Open(Copyable, Movable):
     var model: String
     var route: String
     var held: Bool  # it keeps a server worker until its first bytes (MAX_HELD)
+    var port: Int  # the server it waits for (a model started again has another)
 
 
 @fieldwise_init
@@ -250,6 +251,7 @@ struct Daemon(Service):
             print("consoled: the app that started it is gone; stopping", flush=True)
             self.stopping = True
         self.sup.sweep()
+        self.answer_lost()
         self.answer_loads()
         self.jupyter.answer()
         if self.installing.done():  # (MAX is there now: every model starts on it from here on)
@@ -767,7 +769,7 @@ struct Daemon(Service):
         up = up^.header("Accept-Encoding", "identity").timeout(600_000)
         var pipe = Pipe(keep_bytes=1 << 20)
         _ = proxy(up^, pipe, "" if ready else self.sup.children[i].base() + "/health", 0 if ready else 600_000)
-        self.open.append(Open(pipe.share().addr, app, name, route, held))
+        self.open.append(Open(pipe.share().addr, app, name, route, held, self.sup.children[i].port))
         var reply = Reply.stream(pipe, "application/json", wait_head_ms=630_000)
         pipe.release()
         return reply^
@@ -838,6 +840,20 @@ struct Daemon(Service):
                     pipe.write(error_json("Model `" + name + "` failed to start: " + why, "model_unavailable", "server_error"))
             pipe.close()
             pipe.release()
+
+    def answer_lost(mut self):
+        """A /v1 request still waiting for a server that has ended hears so now, with the reason (it used to wait 10 minutes and
+        hear "the upstream wasn't ready")."""
+        for k in range(len(self.open)):
+            ref o = self.open[k]
+            var pipe = Pipe.at(o.pipe)
+            if pipe.status() != 0 or pipe.closed():
+                continue
+            var c = self.sup.find(o.model)
+            if c >= 0 and self.sup.children[c].port == o.port:
+                continue
+            _ = pipe.answer(503, "application/json", error_json("Model `" + o.model + "` stopped before it could answer: " + self.sup.reason(o.model)
+                            + " Its Logs tab has the rest.", "model_unavailable", "server_error"))
 
     def settle(mut self):
         """Log the /v1 requests whose streams have ended (gateway.py's request log: ts at the end, tokens from the meter)."""

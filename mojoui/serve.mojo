@@ -328,6 +328,20 @@ struct Pipe(ImplicitlyCopyable, Movable):
         self._w(P_STATUS)[] = Int64(status)
         self._unlock()
 
+    def answer(self, status: Int, content_type: String, text: String) -> Bool:
+        """The whole reply at once, unless one has begun (False): someone else than the writer knows it will never come, e.g.
+        that the upstream a proxy() waits for has died. The proxy stops waiting when it sees the pipe closed."""
+        self._lock()
+        var first = self._w(P_STATUS)[] == 0 and self._w(P_CLOSED)[] == 0
+        if first:
+            Pointer[String, MutUntrackedOrigin](unsafe_from_address=Int(self._w(P_TYPE)[]))[] = content_type
+            self._w(P_STATUS)[] = Int64(status)
+        self._unlock()
+        if first:
+            self.write(text)
+            self.close()
+        return first
+
     def status(self) -> Int:
         return Int(_A.load(self._w(P_STATUS)))
 
@@ -1021,7 +1035,7 @@ def _proxy_run(addr: Int):
         if j[].ready_url != "":
             var until = now_ns() + j[].ready_ms * 1_000_000
             var up = False
-            while not up and now_ns() < until and not pipe.gone():
+            while not up and now_ns() < until and not pipe.gone() and not pipe.closed():  # (closed: answer() said why it never will be)
                 try:
                     var probe = HttpClient(timeout_ms=1000).get(j[].ready_url)
                     up = probe.status >= 200 and probe.status < 300

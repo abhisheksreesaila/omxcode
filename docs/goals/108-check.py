@@ -284,6 +284,24 @@ def m8():
     return good, f"{code} {said[:200]} | tok/s {speeds}"
 
 
+def m10():
+    """MAX dies while a chat waits for its model: the chat hears why within seconds, not "wasn't ready" after ten minutes."""
+    import signal
+    fake = G / "bin/max-dies"
+    (G / "bin").mkdir(parents=True, exist_ok=True)
+    fake.write_text("#!/bin/sh\nsleep 2\necho 'LLVM ERROR: Cannot select: intrinsic %llvm.nvvm.ldmatrix'\n"
+                    "echo '06:17:34.331 ERROR: Worker crashed (Aborted), shutting down...'\nexit 1\n")
+    fake.chmod(0o755)
+    home = fresh("home-dies")
+    seed(home, "one")
+    with Daemon(home, NOGPU | {"MXC_MAX": str(fake)}) as d:
+        t0 = time.time()
+        said = str(d.call("POST", "/admin/try/chat", {"model": "one", "messages": [{"role": "user", "content": "hi"}]}))
+        took = time.time() - t0
+        again = d.call("GET", "/admin/models")[0]
+    return took < 15 and "Cannot select" in said and "503" in said and again == 200, f"{took:.1f} s: {said[:260]}"
+
+
 def m9():
     """Quitting frees the memory: a daemon told to stop takes its models with it, with a Mac's 256 open files, and a model
     that ignores SIGTERM is gone before the app stops waiting (10 s)."""
@@ -317,7 +335,7 @@ def m9():
     return good, ", ".join(said)
 
 
-MILESTONES = [("M1", m1), ("M2", m2), ("M2C", m2c), ("M3", m3), ("M4", m4), ("M5", m5), ("M6", m6), ("M7", m7), ("M8", m8), ("M9", m9)]
+MILESTONES = [("M1", m1), ("M2", m2), ("M2C", m2c), ("M3", m3), ("M4", m4), ("M5", m5), ("M6", m6), ("M7", m7), ("M8", m8), ("M9", m9), ("M10", m10)]
 
 
 def main():
