@@ -233,7 +233,7 @@ def notebook_json(name: String, repo: String, revision: String, weights: String,
     cells.append(("markdown", "### OpenAI client"))
     cells.append(("code", 'from openai import OpenAI\nclient = OpenAI(base_url=BASE_URL, api_key=API_KEY)\nreply = client.chat.completions.create(\n    model=MODEL,\n    messages=[{"role": "user", "content": "In one sentence, what are you?"}],\n)\nprint(reply.choices[0].message.content)'))
     cells.append(("markdown", "### Streaming"))
-    cells.append(("code", 'stream = client.chat.completions.create(\n    model=MODEL,\n    messages=[{"role": "user", "content": "Count from 1 to 10."}],\n    stream=True,\n)\nfor chunk in stream:\n    print(chunk.choices[0].delta.content or "", end="", flush=True)'))
+    cells.append(("code", 'stream = client.chat.completions.create(\n    model=MODEL,\n    messages=[{"role": "user", "content": "Name three things a small model on my own computer is good for."}],\n    stream=True,\n)\nfor chunk in stream:\n    print(chunk.choices[0].delta.content or "", end="", flush=True)'))
     cells.append(("markdown", "### Raw HTTP with httpx"))
     cells.append(("code", 'import httpx\nr = httpx.post(f"{BASE_URL}/chat/completions", headers={"Authorization": f"Bearer {API_KEY}"},\n               json={"model": MODEL, "messages": [{"role": "user", "content": "Hello!"}]}, timeout=60)\nprint(r.json()["choices"][0]["message"]["content"])'))
     var out = String("[")
