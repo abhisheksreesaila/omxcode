@@ -131,6 +131,10 @@ def main() raises:
     with open("/tmp/g108-weights/config.json", "w") as f:
         f.write('{"architectures": ["Qwen2_5_VLForConditionalGeneration"]}')
     check(value_of(sup.command(words, 9000, 0, 24576, 24000), "--max-batch-size") == "none", "a model that sees: MAX's number")
+    for arch in ["Qwen3_5ForConditionalGeneration", "Gemma4ForConditionalGeneration"]:  # (MAX serves these two with the other engine; D-12670)
+        with open("/tmp/g108-weights/config.json", "w") as f:
+            f.write('{"architectures": ["' + arch + '"]}')
+        check(value_of(sup.command(words, 9000, 0, 24576, 24000), "--max-batch-size") == "32", arch + ": 32 at once")
     # a reading is kept for 5 s, and taken again when a model came or went
     _ = sup.gpus()
     check(sup.gpu_at != 0, "kept")
@@ -144,6 +148,9 @@ def main() raises:
         var e = sup.command(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576)
         check(safetensors_total("/tmp/g108-embeds") == 2, "the notebook counts the weights")
         check(value_of(e, "--quantization-encoding") == ("float32" if k == 0 else "none"), "32-bit embeddings on a card " + String(k))
+    with open("/tmp/g108-embeds/model.safetensors", "w") as f:
+        f.write("version https://git-lfs.github.com/spec/v1")  # (no header: its first 8 bytes say 2e18; asking for that much would end the service)
+    check(safetensors_total("/tmp/g108-embeds") == -1, "a damaged file is not read")
     check(value_of(sup.command(ModelRef("q", "Qwen/Qwen3-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576), "--quantization-encoding") == "none", "a model that writes keeps MAX's choice")
     var small = ModelRef("small", "acme/small", "", "/tmp/g108-small-heads", "", 0)
     var on_gpu = sup.command(small, 9000, 0, 24576)

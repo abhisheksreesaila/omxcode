@@ -303,15 +303,29 @@ struct ModelRef(Copyable, Movable):
     var keep_alive: Int
 
 
-def _kind(m: ModelRef) -> String:
-    """What the model's own config says it is for (compat.kind_of)."""
-    var arch = String("")
+def _architecture(m: ModelRef) -> String:
     try:
         var j = Json.parse(_read(join(m.weights_path, "config.json")))
-        arch = j.text(j.at(j.get(0, "architectures"), 0))
+        return j.text(j.at(j.get(0, "architectures"), 0))
     except:
-        pass
-    return kind_of(arch, m.repo_id)
+        return ""
+
+
+def _kind(m: ModelRef) -> String:
+    """What the model's own config says it is for (compat.kind_of)."""
+    return kind_of(_architecture(m), m.repo_id)
+
+
+def measures(m: ModelRef) -> Bool:
+    """A picture model MAX 26.8 gives the engine that measures (serve_engine.mach_worker_gap). Three families are served by the
+    other one, which needs the limit: their models name their own decoder weights (names_decoder_weights; D-12670)."""
+    if _kind(m) != "vision":
+        return False
+    var arch = _architecture(m)
+    for family in ["Qwen3_5", "Gemma4", "KimiK25", "KimiVL"]:
+        if arch.startswith(family):
+            return False
+    return True
 
 
 def writes(m: ModelRef) -> Bool:
@@ -523,10 +537,10 @@ struct Supervisor(Movable):
         if device >= 0 and not mac and writes(m):
             # MAX prepares a device graph for every number of answers at once, up to 512 unless told: on a 24 GB card that
             # filled the card, and the first question crashed the model (measured, D-12661). The engine that measures
-            # (--legacy, and the one MAX gives picture models) finds its own number, and refuses one that is too big (D-12668).
+            # (--legacy, and the one MAX gives most picture models) finds its own number, and refuses one that is too big (D-12668).
             if tight(weights, total_mb, used_mb, _fraction(frac)):
                 cmd.append("--legacy")
-            elif _kind(m) != "vision":
+            elif not measures(m):
                 cmd += ["--max-batch-size", String(MAX_CHATS)]
         elif device >= 0 and not mac and _kind(m) == "embeddings" and stored_in_32(m.weights_path):
             # MAX 26.8 takes 16 bits on a card and then refuses these weights ("different dtypes"): BERT and MPNet, measured (D-12666)
@@ -589,7 +603,7 @@ struct Supervisor(Movable):
             if g.index == gpu:
                 total = g.total_mb
                 free = g.total_mb - g.used_mb
-        if CompilationTarget.is_macos() and gpu >= 0:
+        if CompilationTarget.is_macos() and gpu >= 0 and len(self.stopping) == 0:  # (Restart: what the going one still holds isn't ours to read on a Mac, and is free in a moment)
             var full = mac_too_full(weights_bytes(m.weights_path), free)
             if full != "":
                 raise Error(m.name + " can't start. " + full)

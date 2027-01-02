@@ -72,6 +72,8 @@ def safetensors_total(folder: String) -> Int:
                 var n = 0
                 for i in range(8):
                     n |= Int(head[i]) << (8 * i)
+                if n <= 0 or n > 64 * 1024 * 1024:  # (not a header: a damaged file, or a Git LFS pointer; reading that much would end the service)
+                    return -1
                 var meta = Json.parse(whole_text(f.read_bytes(n)))
                 for k in range(meta.size(0)):
                     if meta.key(0, k) == "__metadata__":
