@@ -3,6 +3,7 @@
 # chosen GPU passed as its number among the visible ones (MAX/CUDA renumber them from 0). None visible serves
 # exactly as a machine without a GPU does (no --devices). The port sandbox keeps the variable. Offline.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
+from learn import safetensors_total
 from supervisor import Gpu, parse_smi, visible_gpus, device_of, one_card, writes, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction, tight
 from sandbox import scrub
 from sysinfo import card_gb, parent_of
@@ -141,6 +142,7 @@ def main() raises:
         with open("/tmp/g108-embeds/model.safetensors", "w") as f:
             f.write(chr(head.byte_length()) + "\0\0\0\0\0\0\0" + head)
         var e = sup.command(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576)
+        check(safetensors_total("/tmp/g108-embeds") == 2, "the notebook counts the weights")
         check(value_of(e, "--quantization-encoding") == ("float32" if k == 0 else "none"), "32-bit embeddings on a card " + String(k))
     check(value_of(sup.command(ModelRef("q", "Qwen/Qwen3-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576), "--quantization-encoding") == "none", "a model that writes keeps MAX's choice")
     var small = ModelRef("small", "acme/small", "", "/tmp/g108-small-heads", "", 0)
