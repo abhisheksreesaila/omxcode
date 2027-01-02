@@ -16,6 +16,10 @@ def main() raises:
     assert_equal(why_in('  raise ValueError("no")\nValueError: no such encoding\n'), "ValueError: no such encoding.")
     assert_equal(why_in("starting\nboom\n\n"), "boom.")
     assert_equal(why_in(""), "")
+    # the real log of a third model on a full RTX 3090 (2 January 2027)
+    var full = String('ValueError: Model setup failed, not ready for execution.  Modular internal detail: An error occurred in kernel entry point named "__primitive_100_async":\n'
+                      "At max/gpu/host/device_context.mojo:3767:41: Memory manager cannot satisfy allocation (unaccounted): cuda[0]; direct device allocation also failed: CUDA call failed: CUDA_ERROR_OUT_OF_MEMORY (out of memory)\n02:37:02.679 ERROR: Worker crashed (1), shutting down...\n")
+    assert_equal(why_in(full), "the graphics card has too little free memory for it. Stop another model, or pick a smaller one.")
     var long = why_in("Error: " + String("é") * 400)
     assert_true(long.byte_length() <= 300 and long.endswith("é…"))
 

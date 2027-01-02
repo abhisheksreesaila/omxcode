@@ -383,6 +383,8 @@ def size_of(path: String) -> Int:
 def why_in(log: String) -> String:
     """The line of a server's log that says why it ended: the first error that isn't about the crash itself, else the last
     line; without MAX's clock, at most 300 bytes, ending as a sentence, secrets masked."""
+    if log.find("CUDA_ERROR_OUT_OF_MEMORY").or_else(-1) >= 0 or log.find("Memory manager cannot satisfy").or_else(-1) >= 0:
+        return "the graphics card has too little free memory for it. Stop another model, or pick a smaller one."
     var best = String("")
     var crash = String("")
     var last = String("")
