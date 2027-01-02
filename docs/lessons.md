@@ -203,3 +203,4 @@ One line per rule that prevents a mistake that happened.
 - Never change an AppKit object's class once something may observe it: do it where the object is made.
 - A test that ends with 'done' isn't a chat that answered: read the reply (or the request log) before calling it working; and after quitting an app, count what it left running (omxconsole, 2027-01-01: five MAX servers).
 - A Linux program built here ran only on AMD: build for x86-64-v3 (scripts/target.sh), let scripts/portable.py refuse the rest, and run the package on a real Intel machine (Colab L4, 1 CU) before it goes out (omxconsole, 2027-01-01).
+- Film the app as a person would use it before calling it done: one rehearsal take of omxconsole found ten faults no test had (an empty status bar, every model called Chat, raw table marks, a field without the keyboard) (2027-01-02).
