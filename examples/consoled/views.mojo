@@ -13,6 +13,7 @@ from mojoui.clock import wall_seconds
 from mojoui import libc
 from mojoui.libc import _sym
 from store import Store
+from compat import kind_of
 from expose import expose_port
 from portprep import workspace_name, package_slug
 from supervisor import Supervisor, gpus, gpus_json, Gpu
@@ -100,7 +101,7 @@ def models_json(store: Store, mut sup: Supervisor, sizes: Dict[String, Int]) rai
         out += (", " if i > 0 else "") + '{"name": ' + json_string(name) + ', "repo_id": ' + json_string(j.text(j.get(m, "repo_id")))
         out += ', "revision": ' + json_string(j.text(j.get(m, "revision"))) + ', "source": ' + json_string(j.text(j.get(m, "source")))
         out += ', "architecture": ' + json_string(j.text(j.get(m, "architecture"))) + ', "pinned": ' + ("true" if j.flag(j.get(m, "pinned")) else "false")
-        out += ', "keep_alive": ' + String(j.number(j.get(m, "keep_alive"))) + ', "kind": ' + json_string(j.text(j.get(m, "kind")))
+        out += ', "keep_alive": ' + String(j.number(j.get(m, "keep_alive"))) + ', "kind": ' + json_string(kind_of(j.text(j.get(m, "architecture")), j.text(j.get(m, "repo_id"))))  # (read, not stored: models added before the kinds were told apart are grouped too)
         out += ', "size_bytes": ' + (String(size) if size > 0 else "null") + ', "labels": ' + list_json(j, j.get(m, "labels"))
         out += ', "state": ' + json_string(state) + ', "port": ' + port + ', "idle_seconds": ' + idle + ', "starting_seconds": ' + starting
         out += ', "in_flight": ' + String(flight) + "}"

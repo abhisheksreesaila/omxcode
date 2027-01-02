@@ -194,3 +194,19 @@ def judge(cat: Json, arch: String, encoding: String, params: Int, bytes: Int, m:
     if need > m.free_gb * 0.8:
         return Verdict(TIGHT, "Needs about " + _gb(need) + " of the " + _gb(m.free_gb) + " GB free: long chats, or many at once, may not fit.")
     return Verdict(OK, "")
+
+
+def kind_of(arch: String, repo: String) -> String:
+    """What a model is for, in the app's own words (examples/console/data.mojo KINDS), from its architecture and its name:
+    the sidebar groups by it. A model that sees is a vision model even when it also chats; a coder says so in its name."""
+    var a, r = arch.lower(), repo.lower()
+    if a.startswith("bert") or a.startswith("xlmroberta") or "formaskedlm" in a or "embedding" in r or "-embed" in r:
+        return "embeddings"
+    if "pipeline" in a:
+        return "image"
+    for w in ["vlfor", "internvl", "idefics", "llava", "pixtral", "mllama", "gemma3forcond", "mistral3forcond", "llama4forcond"]:
+        if String(w) in a:
+            return "vision"
+    if "coder" in r or "codestral" in r or "starcoder" in r or "codellama" in r:
+        return "coder"
+    return "chat"

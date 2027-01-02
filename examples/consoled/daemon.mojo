@@ -385,7 +385,7 @@ struct Daemon(Service):
             except:
                 return error(400, "Send JSON: {\"models\": [names], \"runs\": 5} (both optional).", "invalid_request_body")
             if len(names) == 0:  # (none named: every chat model)
-                var rows = Json.parse(self.store.db.one_text("SELECT coalesce(json_group_array(name), '[]') FROM (SELECT name FROM models WHERE kind != 'embedding' ORDER BY name)"))
+                var rows = Json.parse(self.store.db.one_text("SELECT coalesce(json_group_array(name), '[]') FROM (SELECT name FROM models WHERE kind NOT IN ('embedding', 'embeddings') ORDER BY name)"))
                 for k in range(rows.size(0)):
                     names.append(rows.text(rows.at(0, k)))
             for n in names:

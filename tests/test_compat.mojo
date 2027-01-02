@@ -4,7 +4,7 @@
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_compat.mojo -o build/test_compat
 from mojoui.json import Json
 from mojoui.hf import quant_of, weight_bytes
-from compat import judge, judge_files, encoding_of, cap_of, Machine
+from compat import judge, judge_files, encoding_of, cap_of, kind_of, Machine
 from search import _own_format
 
 
@@ -80,4 +80,13 @@ def main() raises:
     # packed formats: the weights' type decides, not the bits
     check(encoding_of("compressed-tensors", 8, "I8 BF16", False) == "?compressed-tensors", "INT8 isn't FP8")
     check(encoding_of("fbgemm_fp8", 0, "F8_E4M3 BF16", False) == "float8_e4m3fn" and encoding_of("modelopt", 0, "F8_E4M3", False) == "float8_e4m3fn", "FP8 by its weights")
+    # the sidebar's kinds (examples/console/data.mojo KINDS): each one is reached, in that file's own words
+    var kinds: List[Tuple[String, String, String]] = [
+        ("Qwen2ForCausalLM", "Qwen/Qwen2.5-0.5B-Instruct", "chat"), ("LlamaForCausalLM", "HuggingFaceTB/SmolLM2-1.7B-Instruct", "chat"),
+        ("Qwen2ForCausalLM", "Qwen/Qwen2.5-Coder-1.5B-Instruct", "coder"), ("Qwen2_5_VLForConditionalGeneration", "Qwen/Qwen2.5-VL-3B-Instruct", "vision"),
+        ("InternVLChatModel", "OpenGVLab/InternVL3-1B-Instruct", "vision"), ("MPNetForMaskedLM", "sentence-transformers/all-mpnet-base-v2", "embeddings"),
+        ("Qwen3ForCausalLM", "Qwen/Qwen3-Embedding-0.6B", "embeddings"), ("BertModel", "sentence-transformers/all-MiniLM-L6-v2", "embeddings"),
+        ("ZImagePipeline", "Tongyi-MAI/Z-Image-Turbo", "image"), ("", "", "chat")]
+    for k in kinds:
+        check(kind_of(k[0], k[1]) == k[2], k[1] + " is " + k[2] + ", not " + kind_of(k[0], k[1]))
     print("compat: ok,", n, "verdicts")

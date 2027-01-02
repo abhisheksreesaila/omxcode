@@ -20,7 +20,7 @@ from mojoui.clock import wall_seconds, now_ns
 from mojoui.utf8 import head
 from store import Store
 from search import CURATED, CURATED_REPOS, memory
-from compat import judge_files, encoding_of, FORMAT, ADD_ON
+from compat import judge_files, encoding_of, kind_of, FORMAT, ADD_ON
 from learn import read_text
 from mojoui import libc
 from sandbox import which
@@ -358,15 +358,6 @@ def _finish(store: Store, id: Int, status: String, message: String, error_kind: 
                      [status, message, error_kind, hint, String(wall_seconds()), String(id)])
 
 
-def kind_of(arch: String) -> String:
-    """chat, or embedding for an encoder (kinds.py: BERT-style models, no causal LM head)."""
-    if arch.endswith("ForCausalLM") or arch.endswith("ForConditionalGeneration"):
-        return "chat"
-    if arch.startswith("Bert") or arch.startswith("XLMRoberta") or arch.endswith("Model"):
-        return "embedding"
-    return "chat"
-
-
 def _work(addr: Int):
     var p = Pointer[PullJob, MutUntrackedOrigin](unsafe_from_address=addr)
     var words = p[].words
@@ -514,7 +505,7 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
     var source = "max-catalog" if cat_text.find('"' + repo.id + '"').or_else(-1) >= 0 else "hf-supported"
     _ = store.db.run("""INSERT INTO models (name, repo_id, revision, source, architecture, weights_path, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET revision = excluded.revision, weights_path = excluded.weights_path, architecture = excluded.architecture""",
-                     [name, repo.id, repo.sha, source, arch, folder, kind_of(arch), String(wall_seconds())])
+                     [name, repo.id, repo.sha, source, arch, folder, kind_of(arch, repo.id), String(wall_seconds())])
     _ = store.db.run("UPDATE pulls SET model = ?, details = json_set(details, '$.register', ?) WHERE id = ?", [name, "served as " + name + " · keep-alive 5 min", String(job.id)])
     _finish(store, job.id, "done", "Pulled " + name + " (" + repo.id + "@" + head(repo.sha, 8) + ", " + source + ").")
     return folder
