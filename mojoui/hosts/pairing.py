@@ -181,7 +181,7 @@ def server_key():
     env_key = os.environ.get("OMX_ACCESS_KEY", "").strip()
     if env_key:
         if len(env_key) < 24:
-            raise SystemExit("omxplorer server: OMX_ACCESS_KEY must be at least 24 characters long")
+            raise SystemExit("omxplore server: OMX_ACCESS_KEY must be at least 24 characters long")
         return env_key, False
     path = server_key_file()
     if not path.exists():
@@ -199,10 +199,10 @@ def server_key():
             return key, True
     st = path.stat()
     if st.st_mode & 0o077:
-        raise SystemExit(f"omxplorer server: key file {path} is readable by group/other (mode {oct(st.st_mode & 0o777)}); run chmod 600")
+        raise SystemExit(f"omxplore server: key file {path} is readable by group/other (mode {oct(st.st_mode & 0o777)}); run chmod 600")
     key = path.read_text().strip()
     if len(key) < 24:
-        raise SystemExit(f"omxplorer server: key in {path} is shorter than 24 characters")
+        raise SystemExit(f"omxplore server: key in {path} is shorter than 24 characters")
     return key, False
 
 
@@ -314,7 +314,7 @@ class SessionStore:
 
 LOGIN_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>omxplorer Server — Sign in</title>
+<title>omxplore Server — Sign in</title>
 <style>
   body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111113;color:#f4f4f5;font:14px/1.5 system-ui,-apple-system,sans-serif}
   .card{width:min(380px,90vw);padding:28px;border-radius:14px;background:#1a1a1f;border:1px solid #2b2b33;box-shadow:0 12px 32px rgba(0,0,0,.4)}
@@ -327,7 +327,7 @@ LOGIN_HTML = """<!doctype html>
   button:hover{filter:brightness(1.06)}
   .err{margin:0 0 12px;padding:8px 10px;border-radius:8px;background:#3b1a1a;color:#fca5a5;font-size:13px}
 </style></head><body><div class="card">
-<h1>omxplorer Server</h1>
+<h1>omxplore Server</h1>
 <p>Enter your team access key to open investigations and data on this server.</p>
 __ERR__
 <form method="post" action="/login">

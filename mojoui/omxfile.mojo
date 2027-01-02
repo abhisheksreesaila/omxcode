@@ -563,18 +563,18 @@ def read_meta(path: String, mut table: Table) raises -> Json:
 def parse_meta(text: String) raises -> Json:
     """A document's "omx" metadata, accepting format 2 (single sheet) and format 3 (full investigation)."""
     if text == "":
-        raise Error("it isn't an omxplorer document")
+        raise Error("it isn't an omxplore document")
     var most = environment("OMX_META_MAX")  # (mojoui.tableroom's checker sets it: a document's JSON takes many times its length to read)
     if most != "" and text.byte_length() > Int(most):
         raise Error("its description (styles, charts, tables kept inside) is over " + String(Int(most) >> 20) + " MB")
     var j = Json.parse(text)
     var version = j.number(j.get(0, "omx"))
     if version == 1:
-        raise Error("it was saved by an older omxplorer (format 1); open the original CSV and save it again")
+        raise Error("it was saved by an older omxplore (format 1); open the original CSV and save it again")
     if version > FORMAT_INV:
-        raise Error("it was saved by a newer omxplorer (format " + String(version) + "); upgrade omxplorer to open it")
+        raise Error("it was saved by a newer omxplore (format " + String(version) + "); upgrade omxplore to open it")
     if version != FORMAT and version != FORMAT_INV:
-        raise Error("it isn't an omxplorer document")
+        raise Error("it isn't an omxplore document")
     return j^
 
 

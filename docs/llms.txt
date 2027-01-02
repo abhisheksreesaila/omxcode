@@ -7,7 +7,7 @@ Status, measured by the checks in `scripts/check` (see components.md for the ful
 - Runs: Linux (GTK 4), web (FastHTML), the agent host (MCP over stdio), Android (views over JNI, the classic controls).
 - Builds and signs, not yet run by a check: Mac (AppKit), iPhone (UIKit).
 - GPU path: NVIDIA today. Apple and phone GPUs use the CPU path, which runs the same functions.
-- Showcase: omxplorer, a data app over a million rows, one Mojo file of about 4,500 lines.
+- Showcase: omxplore, a data app over a million rows, one Mojo file of about 4,500 lines.
 
 An app is a struct with `update(event)` and `view() -> View`; the platforms draw the view tree with their own native controls. Build with `scripts/build.sh <example> linux|web|mac|ios|android|all`.
 

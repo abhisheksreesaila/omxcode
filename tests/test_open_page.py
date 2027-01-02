@@ -1,4 +1,4 @@
-"""The page an "Open in omxplorer" badge leads to (site/open/index.html, robotics round 2, Z1), in headless Chromium: the names it takes
+"""The page an "Open in omxplore" badge leads to (site/open/index.html, robotics round 2, Z1), in headless Chromium: the names it takes
 and the link it makes are the app's own (tests/test_applink.mojo's cases), a stranger's words never become markup, and it fits a phone.
   pixi run python tests/test_open_page.py [shots]"""
 import sys
@@ -28,10 +28,10 @@ with sync_playwright() as pw:
 
     for q, link in TAKEN.items():
         go("?" + q)
-        assert page.get_by_role("link", name="Open in omxplorer").get_attribute("href") == link, (q, link)
+        assert page.get_by_role("link", name="Open in omxplore").get_attribute("href") == link, (q, link)
         name = link.split("hf=")[1].split("&")[0]
         assert page.locator("h1:visible").inner_text() == "Open " + name and page.locator("#command").inner_text() == "omxplorer hf://" + name
-        assert page.locator("#badge").text_content() == f"[![Open in omxplorer](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf={name})"
+        assert page.locator("#badge").text_content() == f"[![Open in omxplore](https://omxlabs.tech/open/badge.svg)](https://omxlabs.tech/open/?hf={name})"
     print("taken: ok", len(TAKEN))
     for r in REFUSED:
         go("?hf=" + quote(r, safe=""))

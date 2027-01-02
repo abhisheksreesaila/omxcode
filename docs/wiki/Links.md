@@ -2,7 +2,7 @@
 
 ![Link these? A column dragged onto a video card, 14 of 18 values match](images/links.jpg)
 
-*Drag a column onto a card: omxplorer asks "Link these?" and shows how many values match.*
+*Drag a column onto a card: omxplore asks "Link these?" and shows how many values match.*
 
 - Cards join only through links you confirm: a key (`a.id = b.id`), a time (`a.t ~ b.t +0`) or a place.
 - Drag a table column onto a card, or type the link in the Links panel. The app shows how many values match.
@@ -13,7 +13,7 @@ In the claims demo, `shipments.shipment_id` matched 14 of 18 values. A time link
 
 ## How to try it
 
-In omxplorer, press **Links** in the toolbar and type a link, then press Return, for example
+In omxplore, press **Links** in the toolbar and type a link, then press Return, for example
 `fleet.episode = telemetry.episode`. Or drag a table card's column header onto another card and press **Link**. Hold a
 card to peek: the rest dims and linked cards lift.
 

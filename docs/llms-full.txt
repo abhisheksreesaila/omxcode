@@ -32,8 +32,8 @@ Relative links are relative to the repository root: https://github.com/abhisheks
 </p>
 
 <p align="center">
-  <img src="docs/img/readme-report.jpg" alt="omxplorer: a report over 1,000,000 orders. Sum, median, average and count tiles, and a chart, recomputed in 0.3 ms on the GPU" width="100%">
-  <br><sub>omxplorer, written in Mojo with omxcode: a million orders, every tile and chart recomputed in 0.3 ms on the GPU. A native Linux window.</sub>
+  <img src="docs/img/readme-report.jpg" alt="omxplore: a report over 1,000,000 orders. Sum, median, average and count tiles, and a chart, recomputed in 0.3 ms on the GPU" width="100%">
+  <br><sub>omxplore, written in Mojo with omxcode: a million orders, every tile and chart recomputed in 0.3 ms on the GPU. A native Linux window.</sub>
 </p>
 
 <table>
@@ -55,11 +55,11 @@ Imagine writing an app once, in a language that reads like Python.
 
 It opens as a real app on Linux, in the browser and on Android, and builds for the Mac and the iPhone. Each one uses that platform's own buttons, menus and text fields, not an imitation of them. The heavy lifting, a million rows summed, sorted or charted, runs on the GPU, in the same language and the same file. And when an AI agent wants to use the app, it doesn't scrape pixels or guess at buttons. The app is already a set of tools the agent can call.
 
-That's **omxcode**. Its showcase, **omxplorer**, is a data app in the spirit of Numbers and Power BI, and the app itself is one Mojo file of about 4,500 lines, built from the framework's components.
+That's **omxcode**. Its showcase, **omxplore**, is a data app in the spirit of Numbers and Power BI, and the app itself is one Mojo file of about 4,500 lines, built from the framework's components.
 
 ## Why omxcode exists
 1. **No boundary tax.** No JSON, no HTTP, no second process to start, keep alive and debug. Apps that move a lot of data between the screen and the computing are faster and simpler.
-2. **One language from pixels to GPU kernels.** Mojo writes the interface and the CUDA-class kernels. In omxplorer, the group-by kernel sits in the same codebase as the sheet that shows its totals.
+2. **One language from pixels to GPU kernels.** Mojo writes the interface and the CUDA-class kernels. In omxplore, the group-by kernel sits in the same codebase as the sheet that shows its totals.
 3. **Every app can be driven by an agent.** omxcode has an [agent host](docs/agent.md), so each app can be operated by an agent through the same code that draws its screens. JS apps need that built in separately.
 4. **Native on every device from one codebase.** Linux and the web run under checks today. Android runs the classic controls on the emulator. The Mac runs our apps, but most components aren't proven there by a check yet, and the iPhone builds but hasn't run on a phone ([where it stands](#where-it-stands)).
 
@@ -69,14 +69,14 @@ That's **omxcode**. Its showcase, **omxplorer**, is a data app in the spirit of 
 
 ### The sentence is the interface
 
-In omxplorer a chart's title isn't a label. It *is* the chart:
+In omxplore a chart's title isn't a label. It *is* the chart:
 
 > **Sum** of **revenue** by **product**, **largest first**, **top 5**, **every row**, as **bars**
 
 Every coloured word is a setting: tap it and pick another. Or type into the ask field: *"median"*, *"by month, as a line"*, *"only paid and over 5,000"*. The sentence rewrites itself, and the bars animate to the new answer. A person, a keyboard and an agent all edit the same sentence.
 
 <p align="center">
-  <img src="docs/img/readme-sheet.jpg" alt="omxplorer's sheet: 1,000,000 orders, and a chart whose title is a sentence of tappable settings, 'Sum of revenue by product, largest first, top 5, every row, as bars', answered in 0.7 ms on the GPU" width="100%">
+  <img src="docs/img/readme-sheet.jpg" alt="omxplore's sheet: 1,000,000 orders, and a chart whose title is a sentence of tappable settings, 'Sum of revenue by product, largest first, top 5, every row, as bars', answered in 0.7 ms on the GPU" width="100%">
   <br><sub>1,000,000 rows. The chart answered "revenue by product, largest first, top 5" in 0.7 ms on an RTX 3090. The inspector on the right shows the same sentence as four pages: Data, Order, Rows, Style.</sub>
 </p>
 
@@ -100,7 +100,7 @@ The view tree that GTK turns into widgets and the web turns into HTML, the agent
 - **It reads, not just clicks.** `read` gives the screen's text grouped by area, or a grid's rows as tab-separated text. `render` gives a drawn view as a PNG for agents that can see.
 - **The same sentence.** The chart sentence a person taps is the one the agent asks. There's no separate agent API to drift out of date.
 
-This is a real session, run today against omxplorer and a 1M-row file. It uses no screenshots and no coordinates:
+This is a real session, run today against omxplore and a 1M-row file. It uses no screenshots and no coordinates:
 
 ```text
 → choose-a-file  {"path": "orders_1m.csv"}
@@ -133,7 +133,7 @@ Agents can also answer with screens. An omxcode app is a full [AG-UI](https://do
 - **13-line quickstart & sample apps:** try `examples/agentstart`, `examples/agentcustom`, `examples/agenta2ui`, or `examples/agentchat` ([docs/quickstart.md](docs/quickstart.md), [docs/ag-ui-compatibility.md](docs/ag-ui-compatibility.md)).
 
 > [!NOTE]
-> **What the agent can't do yet:** read a chart's figures as text (it reads the sentence and can `render` the picture), read a drawn grid's cells in apps other than omxplorer, or drag objects on a page.
+> **What the agent can't do yet:** read a chart's figures as text (it reads the sentence and can `render` the picture), read a drawn grid's cells in apps other than omxplore, or drag objects on a page.
 
 ## Under the hood
 
@@ -215,11 +215,11 @@ After-pass `scripts/bench_framework.py` and `tests/test_web_html_parity.py` rows
 
 | Host | Proven | Built | Missing | Notes |
 |---|---|---|---|---|
-| **Linux** (GTK 4) | 181 | 9 | 0 | Every component, gesture and theme; omxplorer's home |
+| **Linux** (GTK 4) | 181 | 9 | 0 | Every component, gesture and theme; omxplore's home |
 | **Web** (FastHTML) | 164 | 9 | 17 | The same results as Linux, checked in Chromium |
 | **Agent** (MCP) | 58 | 44 | 88 | Every app, no per-app work |
 | **Android** (views over JNI) | 19 | 56 | 115 | The classic controls on the emulator; overlays, menus, dialogs and the Board are still to come |
-| **Mac** (AppKit) | 5 | 155 | 30 | omxplorer and other apps have run on an Apple M4, but only checks that run a component count |
+| **Mac** (AppKit) | 5 | 155 | 30 | omxplore and other apps have run on an Apple M4, but only checks that run a component count |
 | **iPhone** (UIKit) | 0 | 126 | 64 | Builds and signs; never run on a phone |
 
 The GPU path runs on NVIDIA under the checks, and on Apple's GPU on the owner's Mac (no check yet). Phones use the CPU path, which runs the same functions.
@@ -237,9 +237,9 @@ omxconsole, the second app, runs models on your own GPU through [MAX](https://ww
 
 Not yet: `consoled port-try`, the agent's own "see it run" loop, which the Python version had.
 
-### omxplorer: models as plugins, and Learn
+### omxplore: models as plugins, and Learn
 
-In omxplorer (not omxconsole) a model is a plugin: a folder with `plugin.json` (`mojoui/plugins.mojo`), found at run time and run beside the data, in the app's process. **Add a model** takes a Hugging Face name, a file or a folder, or the agent's `add-model` tool (`mojoui/addmodel.mojo`).
+In omxplore (not omxconsole) a model is a plugin: a folder with `plugin.json` (`mojoui/plugins.mojo`), found at run time and run beside the data, in the app's process. **Add a model** takes a Hugging Face name, a file or a folder, or the agent's `add-model` tool (`mojoui/addmodel.mojo`).
 
 | Kind of model | Status |
 |---|---|
@@ -280,8 +280,8 @@ You need x86-64 Linux (a processor with AVX2: about 2013 and later) with GTK 4 a
 
 ```bash
 git clone https://github.com/abhisheksreesaila/omxcode && cd omxcode
-scripts/setup                                  # the env, omxplorer, the robot demo data, the models
-scripts/omxplorer.sh build/demo/fleet.csv      # omxplorer, native window, with 2,000 robot episodes
+scripts/setup                                  # the env, omxplore, the robot demo data, the models
+scripts/omxplorer.sh build/demo/fleet.csv      # omxplore, native window, with 2,000 robot episodes
 scripts/omxplorer.sh hf://lerobot/droid_1.0.1  # … or a robot dataset on Hugging Face: only its table is fetched
 scripts/omxplorer.sh web                       # the same app at http://127.0.0.1:5001
 ```
@@ -765,7 +765,7 @@ Four are always there:
   The same as calling the tool directly.
 - **read** · the texts on screen (grouped by their tagged container, e.g. `status-bar: Sum 114,007,922.00`); with a
   name, one view's content: a drawn view's rows as tab-separated text where the app offers them (`App.describe`,
-  D-163: omxplorer's grid), or a list's rows.
+  D-163: omxplore's grid), or a list's rows.
 - **render** · a drawn view as a PNG (`{"name": "grid", "width": 900, "height": 400}`), for an agent that can see.
 
 The rest come from the screen (D-162):
@@ -822,12 +822,12 @@ a design change, and the tools that appeared or went. Enough to carry on without
 
 ## What it can't do yet
 - Attached to a host: `render` (it draws in the agent's own session only), and the Mac's host has no agent link yet.
-- Read cells on any app but omxplorer (the others don't `describe` their canvases); omxplorer reads the shown rows, not a range.
+- Read cells on any app but omxplore (the others don't `describe` their canvases); omxplore reads the shown rows, not a range.
 - Move Board objects, drag, or scroll a grid by gesture beyond what `pan` sends.
 - Generate UI: that is AG-UI, after MX frame (the operations log is its state).
 
 ## What it costs in tokens
-Measured 2026-10-22 on omxplorer with `build/data/orders_1m.csv`, through `scripts/agent_client.py` (tokens estimated as characters ÷ 4):
+Measured 2026-10-22 on omxplore with `build/data/orders_1m.csv`, through `scripts/agent_client.py` (tokens estimated as characters ÷ 4):
 
 | Call | Characters | ≈ Tokens |
 |---|---|---|
@@ -932,7 +932,7 @@ runs, but no hang has been measured there yet. Start-up (the first turn) isn't w
 ## How it's checked
 
 - The watchdog (`MOJOUI_BUDGET_MS=N`, see "What's next" 1) names any update, view or draw over N ms; goal 41's checks
-  run omxplorer's sessions at 50 ms on the headless display (CPU drawing) and want no `SLOW:` line.
+  run omxplore's sessions at 50 ms on the headless display (CPU drawing) and want no `SLOW:` line.
 
 - `examples/jobwake` measures it: 40 short jobs (how fast a finished job reaches `update()`), then one 1.5 s job and
   the longest time the window went without a frame. It prints **PASS** under 500 ms and **FAIL (the window froze)**
@@ -1244,7 +1244,7 @@ iPhone builds are signed but haven't run on hardware yet; the Mac runs single ap
 - Dictation (hold to talk, words at the caret) (Android): not built.
 - Dictation (hold to talk, words at the caret) (Mac (AppKit)): goal 82 M5: Apple's on-device recogniser (mojoui.applespeech); tests/test_dictation's rules run on the M4 and pnote's mic asks macOS; recognition waits for Speech Recognition permission (the owner's click).
 - Dictation (hold to talk, words at the caret) (iPhone (UIKit)): not built.
-- Publish panel (Linux (GTK)): tests/test_publish.py: the failed-shirt investigation from the desktop to a local omxplorer Server, the link opened in Chromium; http:// only there (https needs Flare).
+- Publish panel (Linux (GTK)): tests/test_publish.py: the failed-shirt investigation from the desktop to a local omxplore Server, the link opened in Chromium; http:// only there (https needs Flare).
 - Publish panel (Web): a desktop app's own: on a server the request would leave from the server.
 - Publish panel (Android): not built.
 - Publish panel (Mac (AppKit)): never built there.

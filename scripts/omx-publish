@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a desktop `.omx` investigation to an omxplorer Server and print its live share link.
+"""Publish a desktop `.omx` investigation to an omxplore Server and print its live share link.
 
 Runs a pre-publish check (`/api/publish/check`) first to list which data-folder files match on the server
 and which are missing, and warns that Save Copy on a share link hands over embedded table data.
@@ -39,7 +39,7 @@ def _post_omx(url, key, data, headers=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Publish an .omx investigation to an omxplorer Server.")
+    ap = argparse.ArgumentParser(description="Publish an .omx investigation to an omxplore Server.")
     ap.add_argument("file", help="Path to the .omx file to publish")
     ap.add_argument("--server", required=True, help="Server base URL (e.g. http://10.0.0.5:8080)")
     ap.add_argument("--key", default=os.environ.get("OMX_ACCESS_KEY", ""), help="Team access key (or OMX_ACCESS_KEY env var)")

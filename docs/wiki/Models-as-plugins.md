@@ -20,7 +20,7 @@ scripts/setup                       # env, build, demo data, the model env and p
 pixi run python scripts/scenario.py models --media build/g47/full --out build/g51   # agent tools only
 ```
 
-Or by hand: in omxplorer press **Add a model** in the toolbar and paste a model id. A model's own code runs only after
+Or by hand: in omxplore press **Add a model** in the toolbar and paste a model id. A model's own code runs only after
 you say yes.
 
 ## Not there yet

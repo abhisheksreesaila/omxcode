@@ -327,7 +327,7 @@ struct RobotSearch(Movable):
             self.version += 1
             return
         if away() and path != environment("OMX_ROBOT_POOL"):
-            self.problem = "Only this page's own robot episodes open here: open yours in omxplorer on your own computer"
+            self.problem = "Only this page's own robot episodes open here: open yours in omxplore on your own computer"
             self.version += 1
             return
         comptime if ROBOTS:
@@ -644,7 +644,7 @@ struct RobotSearch(Movable):
                 self.search(self.picked.copy(), "")
         elif o == RS_EXPORT:
             if away():  # (each click would write its picks' videos to this machine's disk, for nobody to clean up)
-                self.toast = "Exporting isn't part of a shared page: export picks in omxplorer on your own computer"
+                self.toast = "Exporting isn't part of a shared page: export picks in omxplore on your own computer"
             elif len(self.picked) > 0 and not self.exporting:
                 var folder = self.next_folder()
                 try:

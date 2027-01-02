@@ -13,7 +13,7 @@ the demo film holds 1,851 episodes, 8.3 hours, from 4 LeRobot datasets.
 
 ## How to try it
 
-Download omxplorer for Linux from the [linux-app release](https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app),
+Download omxplore for Linux from the [linux-app release](https://github.com/abhisheksreesaila/omxcode/releases/tag/linux-app),
 unpack it, run `./omxplorer`, pick **Robot search…** on Start and choose a moments index (a `.parquet`). Or open
 straight into it:
 

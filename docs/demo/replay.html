@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Why do robot runs fail? Claude in omxplorer</title>
+<title>Why do robot runs fail? Claude in omxplore</title>
 <style>
 @font-face { font-family: Geist; src: url("../../mojoui/hosts/static/fonts/Geist-Variable.ttf"); }
 @font-face { font-family: "Geist Mono"; src: url("../../mojoui/hosts/static/fonts/GeistMono-Variable.ttf"); }
@@ -141,7 +141,7 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 const guided = run.mode === "guided";
 const fmt = n => Number(n).toLocaleString("en-US");
 document.querySelectorAll(".mode").forEach(e => e.textContent = guided ? "Guided run" : "Unguided run");
-document.querySelectorAll(".who").forEach(e => e.textContent = `Claude Sonnet · omxplorer on Linux · DROID, ${fmt(D.runs || 0)} robot runs`);
+document.querySelectorAll(".who").forEach(e => e.textContent = `Claude Sonnet · omxplore on Linux · DROID, ${fmt(D.runs || 0)} robot runs`);
 $("given").textContent = guided ? "Guided: Claude was given a step-by-step plan of what to do in the app."
                                 : "Unguided: Claude was given the question and where the files are. No steps, no hints.";
 $("prompt").textContent = D.prompt || "";
@@ -224,9 +224,9 @@ $("stats").innerHTML = [[calls.length, "tool calls the app received"], [order.le
   .map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join("");
 $("usedlist").innerHTML = order.map(n => chip(n, count[n])).join("");
 const init = ev.find(e => e.kind === "init");
-$("prov").innerHTML = [`model ${init ? JSON.parse(init.body).model : "?"} · Claude Code, only omxplorer's MCP tools`,
+$("prov").innerHTML = [`model ${init ? JSON.parse(init.body).model : "?"} · Claude Code, only omxplore's MCP tools`,
   `recorded ${String(run.started || "").replace("T", " ").slice(0, 16)} · real time, nothing cut or sped up`,
-  `omxplorer at commit ${run.commit || "?"} · exact prompt in prompt.txt${D.home_hidden ? " (home folder shown as ~ here)" : ""}`,
+  `omxplore at commit ${run.commit || "?"} · exact prompt in prompt.txt${D.home_hidden ? " (home folder shown as ~ here)" : ""}`,
   "data: DROID (Khazatsky et al., 2024), CC BY 4.0"].map(esc).join("<br>");
 // Text that would be cut is set smaller until it fits.
 function fit(el, max, min) { let s = max; el.style.fontSize = s + "px"; while (el.scrollHeight > el.clientHeight + 1 && s > min) el.style.fontSize = (--s) + "px"; return el.scrollHeight <= el.clientHeight + 1; }

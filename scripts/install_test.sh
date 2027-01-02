@@ -14,7 +14,7 @@ package() {  # package <dir> <version> <extra file…>
   echo "icon $2" > "$1/app.png"; echo "lib" > "$1/lib/a.so"; echo "readme $2" > "$1/README.txt"
   echo font > "$1/fonts/geist/Geist[wght] x.ttf"
   for f in "${@:3}"; do mkdir -p "$(dirname "$1/$f")"; echo "$f $2" > "$1/$f"; done
-  sed -e "s|@EX@|app|g" -e "s|@COMMENT@|An app|g" -e "s|@CATS@|Utility;|g" -e "s|@MIME@|${MIME:-}|g" -e "s|@TOOLS@|${TOOLS:-}|g" -e "s|@DATA@|.apphome/files|g" "$T" > "$1/install.sh"; chmod +x "$1/install.sh"
+  sed -e "s|@EX@|app|g" -e "s|@TITLE@|The App|g" -e "s|@COMMENT@|An app|g" -e "s|@CATS@|Utility;|g" -e "s|@MIME@|${MIME:-}|g" -e "s|@TOOLS@|${TOOLS:-}|g" -e "s|@DATA@|.apphome/files|g" "$T" > "$1/install.sh"; chmod +x "$1/install.sh"
   relist "$1"
 }
 relist() { (cd "$1" && find . -type f ! -path ./install.sh ! -path ./files.sha256 | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do m=644; [ ! -x "$f" ] || m=755; echo "$(sha256sum < "$f" | cut -d' ' -f1)  $m $f"; done) > "$W/list"; mv "$W/list" "$1/files.sha256"; }

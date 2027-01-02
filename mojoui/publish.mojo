@@ -189,7 +189,7 @@ def _ask(server: String, route: String, key: String, body: String, type: String,
     try:
         j = Json.parse(r.text())
     except:
-        raise Error(server + " doesn't answer like an omxplorer Server (status " + String(r.status) + ")")
+        raise Error(server + " doesn't answer like an omxplore Server (status " + String(r.status) + ")")
     if r.status != 200:
         var why = j.text(j.get(0, "error"))
         raise Error("The server refused it: " + (why if why != "" else "status " + String(r.status)))
@@ -392,7 +392,7 @@ struct PublishPanel(Movable):
             parts.append(Text(a.link).tone(TONE_STRONG).max_width(480).tag("publish-link"))
             parts.append(HStack(Spacer(), Button("Copy link", self.base + _COPY, icon="copy"), Button("Done", close, PROMINENT), spacing=10).fill().align(CENTER))
             return Dialog("Published", VStack(parts^, spacing=12).align(START).fill(), on_close=close, width=540).tag("person-only-publish-dialog")
-        parts.append(Text("Your omxplorer Server keeps a copy of " + self.title + " as it is now and gives you a link to share.", CAPTION).max_width(480))
+        parts.append(Text("Your omxplore Server keeps a copy of " + self.title + " as it is now and gives you a link to share.", CAPTION).max_width(480))
         parts.append(HStack(Text("Server", CAPTION).width(80), TextField(self.server, "http://10.0.0.5:8080", on_change=self.base + _SERVER, on_submit=self.base + _CHECK)
                             .grow().tag("publish-server").label("Server"), spacing=10).align(CENTER).fill())
         parts.append(HStack(Text("Team key", CAPTION).width(80), TextField(self.key, "Empty: the one kept for this server", on_change=self.base + _KEY, on_submit=self.base + _CHECK)

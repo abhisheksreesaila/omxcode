@@ -176,7 +176,7 @@ struct HubDataset(Movable):
     def __init__(out self, link: HubLink, under: String, ctl: JobCtl = JobCtl()) raises:
         """The dataset's commit, and which files it has under `under`: from the cache when they are known."""
         if away():
-            raise Error("This copy doesn't open datasets from a link: use omxplorer on your own machine")
+            raise Error("This copy doesn't open datasets from a link: use omxplore on your own machine")
         self.repo = link.repo
         var top = hub_home() + "/" + link.repo.replace("/", "--")
         self.sha = link.revision if _commit(link.revision) else String("")
@@ -206,7 +206,7 @@ struct HubDataset(Movable):
     def __init__(out self, file: HubFile) raises:
         """The kept dataset a file belongs to, at the commit it was opened at. Asks nobody anything."""
         if away():
-            raise Error("This copy doesn't open datasets from a link: use omxplorer on your own machine")
+            raise Error("This copy doesn't open datasets from a link: use omxplore on your own machine")
         self.repo = file.repo
         self.sha = file.sha
         self.folder = hub_home() + "/" + file.repo.replace("/", "--") + "/" + file.sha

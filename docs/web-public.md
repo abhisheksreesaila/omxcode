@@ -1,6 +1,6 @@
 # The public web copy (goal 62)
 
-Any omxcode web app can run on the public internet with one switch, `MOJOUI_PUBLIC=1`. omxplorer's hosted copy
+Any omxcode web app can run on the public internet with one switch, `MOJOUI_PUBLIC=1`. omxplore's hosted copy
 (`Dockerfile.web`, started by `scripts/web-start`, deployed by `scripts/deploy-railway`) is the first. Proof:
 `docs/goals/62-check.py`; decisions D-6201 onwards in `docs/decisions.md`.
 
@@ -29,7 +29,7 @@ its session (a beacon to `/bye`).
 
 ## The starter
 
-`OMX_STARTER` names a folder with a `story.json` (mojoui.starter): omxplorer's Start screen offers it, and one click
+`OMX_STARTER` names a folder with a `story.json` (mojoui.starter): omxplore's Start screen offers it, and one click
 plays its set-up. Its tables are read once per process (`mojoui.csvio.share_file` from `App.init_shared`) and every
 visitor reads the same columns: each further tab that plays the whole robot story adds 25–40 MB, not 2.5 GB.
 `scripts/starter.py --from <goal 47's full set> --to build/starter/robot` makes the robot starter (1.15 GB: the

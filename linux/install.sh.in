@@ -62,9 +62,10 @@ quoted() {  # a program's path in an Exec line (Desktop Entry Specification: in 
   printf '"%s"' "$(sed -e 's/\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e 's/`/\\\\`/g' -e 's/\$/\\\\$/g' -e 's/%/%%/g' <<< "$1")"
 }
 entry() {  # entry <Exec's program> [before]: the launcher entry with it; before: as the installers wrote it that knew no links
-  local mime="@MIME@" word="%f"
+  local mime="@MIME@" word="%f" name="@TITLE@"
+  [ "${2:-}" != before ] || name="@EX@"  # (they named it by its command)
   case "$mime" in *x-scheme-handler/*) if [ "${2:-}" = before ]; then mime="${mime%%x-scheme-handler/*}"; else word="%u"; fi ;; esac  # (a link is a URL: %u)
-  printf '[Desktop Entry]\nType=Application\nName=@EX@\nComment=@COMMENT@\nExec=%s %s\nIcon=@EX@\nTerminal=false\nCategories=@CATS@\nMimeType=%s\n' "$1" "$word" "$mime"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=@COMMENT@\nExec=%s %s\nIcon=@EX@\nTerminal=false\nCategories=@CATS@\nMimeType=%s\n' "$name" "$1" "$word" "$mime"
 }
 old_uninstaller() {  # what the installer of before wrote, word for word (1: with its line about omxc; 0: from before that line)
   printf '#!/usr/bin/env bash\n%s "%s" "%s" "%s" "%s" "%s"\n' 'rm -rf' "$old" "$bin/@EX@" "$HOME/$desk" "$HOME/$icon" "$HOME/$un"

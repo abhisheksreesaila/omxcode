@@ -2,7 +2,7 @@
 
 ![A frame of the robot story clip, recorded while agent tools alone drove the app](images/agent-tools.jpg)
 
-*This clip was recorded while omxplorer was driven by its agent tools alone.*
+*This clip was recorded while omxplore was driven by its agent tools alone.*
 
 - The agent host turns the screen into MCP tools. A control's tag names the tool and its tooltip describes it.
 - The tool list follows the screen: an agent can do only what a person could do right now.
@@ -20,7 +20,7 @@ pixi run python scripts/agent_client.py build/omxplorer/web screen
 pixi run python scripts/agent_client.py build/omxplorer/web open-the-sample
 ```
 
-Then, in Claude Code: "open the sample in omxplorer, sort by revenue largest first, and tell me the top order".
+Then, in Claude Code: "open the sample in omxplore, sort by revenue largest first, and tell me the top order".
 
 ## Not there yet
 
