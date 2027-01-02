@@ -3,7 +3,7 @@
 # chosen GPU passed as its number among the visible ones (MAX/CUDA renumber them from 0). None visible serves
 # exactly as a machine without a GPU does (no --devices). The port sandbox keeps the variable. Offline.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
-from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef, capture_off, prefill_limits
+from supervisor import Gpu, parse_smi, visible_gpus, device_of, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction
 from sandbox import scrub
 from std.os import makedirs
 
@@ -108,6 +108,20 @@ def main() raises:
     var none = visible_gpus(all, "-1", True)
     check(sup.pick_gpu(none) == -1 and device_of(none, -1) == -1, "no visible GPU picks none")
     check(devices_arg(sup.command(m, 9000, device_of(none, -1), 0)) == "none", "no visible GPU: no --devices (the CPU path)")
+    # a model sees its own card alone, by the name that holds whatever order CUDA counts in
+    var env = sup.child_env("GPU-2b0cad02-4be1-3933-8210-861d920e6f28")
+    check("CUDA_VISIBLE_DEVICES=GPU-2b0cad02-4be1-3933-8210-861d920e6f28" in env, "the child sees one card")
+    for e in sup.child_env():
+        check(not e.startswith("CUDA_VISIBLE_DEVICES"), "no card named: what this program was given stays")
+    # the share of a card (measured on a 3090 with MAX 26.8: SmolLM2 1.7B failed at 0.35 and 0.45 with 1.6 GB in use, ran at 0.55)
+    check(memory_fraction(3422777952, 24576, 1558) == "0.55", "1.7B: " + memory_fraction(3422777952, 24576, 1558))
+    check(memory_fraction(3422777952, 24576, 1300) == memory_fraction(3422777952, 24576, 1600), "a little more in use keeps the share, and so what MAX prepared")
+    check(atof(memory_fraction(3422777952, 24576, 5593)) > atof(memory_fraction(3422777952, 24576, 1558)), "what other programs hold counts")
+    check(memory_fraction(3422777952, 81920, 0) == "0.35", "a big card: " + memory_fraction(3422777952, 81920, 0))
+    check(memory_fraction(40000000000, 24576, 0) == "0.9", "never more than 0.9")
+    check(memory_fraction(0, 24576, 0) == "0.35" and memory_fraction(1, 0, 0) == "0.35", "nothing known")
+    # how many answers at once: on a card only
+    check(value_of(on_gpu, "--max-batch-size") == "32" and value_of(on_cpu, "--max-batch-size") == "none", "answers at once")
     # the port sandbox scrubs credentials, never CUDA_VISIBLE_DEVICES
     check(len(scrub(["CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER"], False)) == 0, "the sandbox dropped CUDA_VISIBLE_DEVICES")
     print("gpu visible: ok (indices, UUIDs, none, renumbered --devices, kept by the sandbox)")
