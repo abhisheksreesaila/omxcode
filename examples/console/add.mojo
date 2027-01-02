@@ -81,6 +81,9 @@ def bytes_text(n: Float64) -> String:
 def eta_text(sec: Float64) -> String:
     if sec < 60:
         return String(Int(floored(sec + 0.5))) + "s"
+    if sec >= 3600:
+        var m = Int(floored(sec / 60)) % 60
+        return String(Int(floored(sec / 3600))) + "h " + ("0" if m < 10 else "") + String(m) + "m"
     var r = Int(floored(sec - 60 * floored(sec / 60) + 0.5))
     return String(Int(floored(sec / 60))) + "m " + ("0" if r < 10 else "") + String(r) + "s"
 
@@ -271,7 +274,7 @@ def pull_detail(job: Job) -> String:
             parts.append(bytes_text(job.speed) + "/s")
         if job.files > 0:
             parts.append(String(job.files) + " file" + ("" if job.files == 1 else "s"))
-        if job.eta > 0:
+        if 0 < job.eta < 86400:  # (the first second's guess said 9996 minutes: nothing is better than that)
             parts.append(eta_text(job.eta) + " left")
         return joined(parts)
     if job.status == "done":

@@ -67,7 +67,7 @@ def safetensors_total(folder: String) -> Int:
         for name in listdir(folder):  # (raw: opened by their own names)
             if not name.endswith(".safetensors"):
                 continue
-            with open(folder + "/" + name, "rb") as f:
+            with open(folder + "/" + name, "r") as f:
                 var head = f.read_bytes(8)
                 var n = 0
                 for i in range(8):

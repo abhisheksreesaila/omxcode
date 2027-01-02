@@ -116,6 +116,33 @@ def main() raises:
         f.write('{"architectures": ["Qwen3ForCausalLM"], "num_attention_heads": 16, "hidden_size": 2048, "max_position_embeddings": 32768}')
     check(not writes(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0)) and writes(ModelRef("q", "Qwen/Qwen3-0.6B", "", "/tmp/g108-embeds", "", 0)), "what writes")
     check(value_of(sup.command(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576), "--max-batch-size") == "none", "embeddings keep MAX's batch")
+    # where the other engine measures, it also picks how many chats at once: a number of ours could be one it refuses (D-12668)
+    var words = ModelRef("q", "Qwen/Qwen3-0.6B", "", "/tmp/g108-weights", "", 0)
+    makedirs("/tmp/g108-weights", exist_ok=True)
+    with open("/tmp/g108-weights/config.json", "w") as f:
+        f.write('{"architectures": ["Qwen3ForCausalLM"]}')
+    with open("/tmp/g108-weights/model.safetensors", "w") as f:
+        f.write("not a header, only a size")
+    var roomy = sup.command(words, 9000, 0, 24576, 24000)
+    check(value_of(roomy, "--max-batch-size") == "32" and "--legacy" not in roomy, "room enough: 32 at once")
+    var full = sup.command(words, 9000, 0, 24576, 4000)
+    check(value_of(full, "--max-batch-size") == "none" and "--legacy" in full, "a full card: the engine that measures, and its own number")
+    with open("/tmp/g108-weights/config.json", "w") as f:
+        f.write('{"architectures": ["Qwen2_5_VLForConditionalGeneration"]}')
+    check(value_of(sup.command(words, 9000, 0, 24576, 24000), "--max-batch-size") == "none", "a model that sees: MAX's number")
+    # a reading is kept for 5 s, and taken again when a model came or went
+    _ = sup.gpus()
+    check(sup.gpu_at != 0, "kept")
+    sup.read_again()
+    check(sup.gpu_at == 0 and sup.apps_at == 0, "asked again")
+    # embeddings kept in 32 bits are served in 32 (MAX's own choice, 16, fails on them); a model in 16 is left alone
+    for k in range(2):
+        var head = String('{"__metadata__":{},"a":{"dtype":"') + ("F32" if k == 0 else "BF16") + '","shape":[1]},"ids":{"dtype":"I64"}}'
+        with open("/tmp/g108-embeds/model.safetensors", "w") as f:
+            f.write(chr(head.byte_length()) + "\0\0\0\0\0\0\0" + head)
+        var e = sup.command(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576)
+        check(value_of(e, "--quantization-encoding") == ("float32" if k == 0 else "none"), "32-bit embeddings on a card " + String(k))
+    check(value_of(sup.command(ModelRef("q", "Qwen/Qwen3-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576), "--quantization-encoding") == "none", "a model that writes keeps MAX's choice")
     var small = ModelRef("small", "acme/small", "", "/tmp/g108-small-heads", "", 0)
     var on_gpu = sup.command(small, 9000, 0, 24576)
     check(value_of(on_gpu, "--max-batch-input-tokens") == "512" and 38912 <= Int(value_of(on_gpu, "--max-length")) < 131072, "the limits on a GPU")

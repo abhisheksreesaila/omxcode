@@ -9,7 +9,7 @@ from std.os import listdir
 from mojoui.process import Process, healthy, file_tail, output
 from mojoui.clock import now_ns
 from mojoui.json import Json, json_string
-from mojoui.utf8 import head
+from mojoui.utf8 import head, whole_text
 from mojoui.log import redact
 from mac import mac_memory
 from compat import kind_of
@@ -212,14 +212,14 @@ def memory_fraction(weights: Int, total_mb: Int, used_mb: Int = 0) -> String:
     return String(r)
 
 
-def tight(weights: Int, total_mb: Int, used_mb: Int) -> Bool:
+def tight(weights: Int, total_mb: Int, used_mb: Int, share: Float64 = CARD_FRACTION) -> Bool:
     """Too little room for MAX's own fixed 6 GB beside the weights and a small conversation: a small card, a big model, or a
     second model. MAX's other engine (--legacy) measures what the model really takes instead: Qwen2.5-1.5B ran in an 8 GB
     share, where the first one refuses (D-12664)."""
     if weights <= 0 or total_mb <= 0:
         return False
     var least = Float64(used_mb) * 1024 * 1024 + Float64(weights) * 1.05 + Float64(WORK_RESERVE) + Float64(CHAT_ROOM) / 4
-    return least > Float64(CARD_FRACTION) * Float64(total_mb) * 1024 * 1024
+    return least > share * Float64(total_mb) * 1024 * 1024
 
 
 def work_share(weights: Int, total_mb: Int) -> Float64:
@@ -303,17 +303,53 @@ struct ModelRef(Copyable, Movable):
     var keep_alive: Int
 
 
-def writes(m: ModelRef) -> Bool:
-    """A model that answers in words, one token after another: not one that makes embeddings or pictures. Those read a whole
-    batch at once, and MAX's own limit for them (1) is the one their tables are made for."""
+def _kind(m: ModelRef) -> String:
+    """What the model's own config says it is for (compat.kind_of)."""
     var arch = String("")
     try:
         var j = Json.parse(_read(join(m.weights_path, "config.json")))
         arch = j.text(j.at(j.get(0, "architectures"), 0))
     except:
         pass
-    var kind = kind_of(arch, m.repo_id)
+    return kind_of(arch, m.repo_id)
+
+
+def writes(m: ModelRef) -> Bool:
+    """A model that answers in words, one token after another: not one that makes embeddings or pictures. Those read a whole
+    batch at once, and MAX's own limit for them (1) is the one their tables are made for."""
+    var kind = _kind(m)
     return kind != "embeddings" and kind != "image"
+
+
+def stored_in_32(path: String) -> Bool:
+    """Every float in the snapshot's weights is a 32-bit one (the first file's header says so; the others follow it)."""
+    try:
+        if not isdir(path):
+            return False
+        for name in listdir(path):
+            if not name.endswith(".safetensors"):
+                continue
+            with open(join(path, name), "r") as f:
+                var size = f.read_bytes(8)
+                var n = 0
+                for i in range(8):
+                    n |= Int(size[i]) << (8 * i)
+                if n <= 0 or n > 64 * 1024 * 1024:  # (not a header)
+                    return False
+                var j = Json.parse(whole_text(f.read_bytes(n)))
+                var found = False
+                for k in range(j.size(0)):
+                    if j.key(0, k) == "__metadata__":
+                        continue
+                    var kind = j.text(j.get(j.at(0, k), "dtype"))
+                    if kind == "F32":
+                        found = True
+                    elif kind.startswith("F") or kind.startswith("BF"):
+                        return False
+                return found
+    except:
+        pass
+    return False
 
 
 def size_of(path: String) -> Int:
@@ -415,6 +451,11 @@ struct Supervisor(Movable):
             self.apps_at = now_ns()
         return self.apps_cache.copy()
 
+    def read_again(mut self):
+        """A model came or went: the next look at the cards asks nvidia-smi, not the kept answer."""
+        self.gpu_at = 0
+        self.apps_at = 0
+
     def gpus(mut self) -> List[Gpu]:
         """nvidia-smi's answer, kept 5 s (it takes ~50 ms to 3 s; callers hold the daemon's lock)."""
         if self.gpu_at == 0 or now_ns() - self.gpu_at > 5_000_000_000:
@@ -481,10 +522,15 @@ struct Supervisor(Movable):
         cmd += ["--device-memory-utilization", frac]
         if device >= 0 and not mac and writes(m):
             # MAX prepares a device graph for every number of answers at once, up to 512 unless told: on a 24 GB card that
-            # filled the card, and the first question crashed the model (measured, D-12661)
-            cmd += ["--max-batch-size", String(MAX_CHATS)]
-            if tight(weights, total_mb, used_mb):
+            # filled the card, and the first question crashed the model (measured, D-12661). The engine that measures
+            # (--legacy, and the one MAX gives picture models) finds its own number, and refuses one that is too big (D-12668).
+            if tight(weights, total_mb, used_mb, _fraction(frac)):
                 cmd.append("--legacy")
+            elif _kind(m) != "vision":
+                cmd += ["--max-batch-size", String(MAX_CHATS)]
+        elif device >= 0 and not mac and _kind(m) == "embeddings" and stored_in_32(m.weights_path):
+            # MAX 26.8 takes 16 bits on a card and then refuses these weights ("different dtypes"): BERT and MPNet, measured (D-12666)
+            cmd += ["--quantization-encoding", "float32"]
         if device >= 0 and m.weights_path != "" and not mac:  # (measured on NVIDIA; a Mac's MAX has no such table)
             var limits = prefill_limits(_read(join(m.weights_path, "config.json")), weights, _fraction(frac) if asked else work_share(weights, total_mb), total_mb)
             if limits[0] > 0:
@@ -531,6 +577,11 @@ struct Supervisor(Movable):
                 return i
             self.ended(i)  # (before the next sweep: whoever waits for it still hears why)
         var list = self.gpus()
+        for k in range(len(self.stopping)):  # (Restart: the one that is going still holds its card for a moment, and isn't another program)
+            var mb = Int(max(0.0, card_gb(self.apps(), self.stopping[k].proc.pid)) * 1024)
+            for j in range(len(list)):
+                if list[j].index == self.stopping[k].gpu:
+                    list[j].used_mb = max(0, list[j].used_mb - mb)
         var gpu = self.pick_gpu(list)
         var total = 0
         var free = 0
@@ -538,9 +589,6 @@ struct Supervisor(Movable):
             if g.index == gpu:
                 total = g.total_mb
                 free = g.total_mb - g.used_mb
-        for k in range(len(self.stopping)):  # (Restart: the one that is going still holds the card for a moment, and isn't another program)
-            if self.stopping[k].gpu == gpu:
-                free = min(total, free + Int(max(0.0, card_gb(self.apps(), self.stopping[k].proc.pid)) * 1024))
         if CompilationTarget.is_macos() and gpu >= 0:
             var full = mac_too_full(weights_bytes(m.weights_path), free)
             if full != "":
@@ -555,8 +603,7 @@ struct Supervisor(Movable):
         var log_from = size_of(self.log_path(m.name))
         var p = Process.start(self.command(m, port, place[0], total, free), self.log_path(m.name), self.child_env(place[1]))
         self.children.append(Child(m.name, p^, port, gpu, keep, log_from))
-        self.gpu_at = 0
-        self.apps_at = 0  # (the next start reads nvidia-smi again: this model's memory isn't in the cached answer)
+        self.read_again()
         return len(self.children) - 1
 
     def check_ready(mut self, i: Int) -> Bool:
@@ -611,6 +658,7 @@ struct Supervisor(Movable):
         while k < len(self.stopping):
             if self.stopping[k].proc.finish_stop(10_000):
                 _ = self.stopping.pop(k)
+                self.read_again()
             else:
                 k += 1
 
@@ -621,6 +669,7 @@ struct Supervisor(Movable):
         var said = why_in(file_tail(c.proc.log, REASON_BYTES, c.log_from))
         self.why[c.port] = said if said != "" else "MAX ended without saying why."
         _ = self.children.pop(i)
+        self.read_again()
 
     def state(mut self, name: String) -> String:
         var i = self.find(name)
