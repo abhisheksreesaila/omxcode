@@ -242,6 +242,11 @@ def mac_fraction(weights: Int, free_mb: Int) -> String:
     return String(Float64(Int(min(MAX_FRACTION, (Float64(weights) + cache) / free) * 100 + 0.5)) / 100)
 
 
+def mac_free_after(free_mb: Int, total_mb: Int, weights: Int) -> Int:
+    """A Mac's free memory once a stopping model's weights are gone; never more than the Mac has."""
+    return min(total_mb, free_mb + max(0, weights) // (1024 * 1024))
+
+
 def mac_too_full(weights: Int, free_mb: Int) -> String:
     """Why a model can't start on this Mac now ("" when it can): it needs its weights and some 2 GB to work in."""
     var need = Float64(weights) / (1024 * 1024) + 2048
@@ -317,12 +322,12 @@ def _kind(m: ModelRef) -> String:
 
 
 def measures(m: ModelRef) -> Bool:
-    """A picture model MAX 26.8 gives the engine that measures (serve_engine.mach_worker_gap). Three families are served by the
-    other one, which needs the limit: their models name their own decoder weights (names_decoder_weights; D-12670)."""
+    """A picture model MAX 26.8 gives the engine that measures (serve_engine.mach_worker_gap). These families are served by the
+    other one, which needs the limit (MAX's own rules run over its list of models, 26.8; D-12670). Qwen3VLMoe, not Qwen3VL."""
     if _kind(m) != "vision":
         return False
     var arch = _architecture(m)
-    for family in ["Qwen3_5", "Gemma4", "KimiK25", "KimiVL"]:
+    for family in ["Qwen3_5", "Gemma4", "Kimi", "Qwen3VLMoe", "Lfm2Vl", "Inkling", "MuseGlimmer", "MuseSpark", "MistralLarge4", "HYV4", "Glm5Next"]:
         if arch.startswith(family):
             return False
     return True
@@ -345,6 +350,8 @@ def stored_in_32(path: String) -> Bool:
                 continue
             with open(join(path, name), "r") as f:
                 var size = f.read_bytes(8)
+                if len(size) < 8:
+                    return False
                 var n = 0
                 for i in range(8):
                     n |= Int(size[i]) << (8 * i)
@@ -413,8 +420,9 @@ struct Child(Movable):
     var in_flight: Int
     var keep_alive: Int
     var log_from: Int  # where this start begins in its log
+    var weights: Int
 
-    def __init__(out self, name: String, var proc: Process, port: Int, gpu: Int, keep_alive: Int, log_from: Int):
+    def __init__(out self, name: String, var proc: Process, port: Int, gpu: Int, keep_alive: Int, log_from: Int, weights: Int = 0):
         self.name = name
         self.proc = proc^
         self.port = port
@@ -425,6 +433,7 @@ struct Child(Movable):
         self.in_flight = 0
         self.keep_alive = keep_alive
         self.log_from = log_from
+        self.weights = weights
 
     def base(self) -> String:
         return "http://127.0.0.1:" + String(self.port)
@@ -603,7 +612,9 @@ struct Supervisor(Movable):
             if g.index == gpu:
                 total = g.total_mb
                 free = g.total_mb - g.used_mb
-        if CompilationTarget.is_macos() and gpu >= 0 and len(self.stopping) == 0:  # (Restart: what the going one still holds isn't ours to read on a Mac, and is free in a moment)
+        if CompilationTarget.is_macos() and gpu >= 0:
+            for k in range(len(self.stopping)):  # (a Mac doesn't say what each program holds: its weights, at least)
+                free = mac_free_after(free, total, self.stopping[k].weights)
             var full = mac_too_full(weights_bytes(m.weights_path), free)
             if full != "":
                 raise Error(m.name + " can't start. " + full)
@@ -616,7 +627,7 @@ struct Supervisor(Movable):
         var keep = self.idle_override if self.idle_override > 0 else m.keep_alive
         var log_from = size_of(self.log_path(m.name))
         var p = Process.start(self.command(m, port, place[0], total, free), self.log_path(m.name), self.child_env(place[1]))
-        self.children.append(Child(m.name, p^, port, gpu, keep, log_from))
+        self.children.append(Child(m.name, p^, port, gpu, keep, log_from, weights_bytes(m.weights_path)))
         self.read_again()
         return len(self.children) - 1
 

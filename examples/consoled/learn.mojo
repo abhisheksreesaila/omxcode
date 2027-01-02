@@ -69,6 +69,8 @@ def safetensors_total(folder: String) -> Int:
                 continue
             with open(folder + "/" + name, "r") as f:
                 var head = f.read_bytes(8)
+                if len(head) < 8:
+                    return -1
                 var n = 0
                 for i in range(8):
                     n |= Int(head[i]) << (8 * i)

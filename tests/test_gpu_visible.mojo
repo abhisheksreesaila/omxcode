@@ -4,7 +4,7 @@
 # exactly as a machine without a GPU does (no --devices). The port sandbox keeps the variable. Offline.
 #   scripts/mojo_flare.sh build -I examples/consoled tests/test_gpu_visible.mojo -o build/test_gpu_visible
 from learn import safetensors_total
-from supervisor import Gpu, parse_smi, visible_gpus, device_of, one_card, writes, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction, tight
+from supervisor import Gpu, parse_smi, visible_gpus, device_of, one_card, writes, Supervisor, ModelRef, capture_off, prefill_limits, memory_fraction, tight, mac_free_after, mac_too_full, stored_in_32
 from sandbox import scrub
 from sysinfo import card_gb, parent_of
 from std.os import makedirs
@@ -130,10 +130,11 @@ def main() raises:
     check(value_of(roomy, "--max-batch-size") == "32" and "--legacy" not in roomy, "room enough: 32 at once")
     var full = sup.command(words, 9000, 0, 24576, 4000)
     check(value_of(full, "--max-batch-size") == "none" and "--legacy" in full, "a full card: the engine that measures, and its own number")
-    with open("/tmp/g108-weights/config.json", "w") as f:
-        f.write('{"architectures": ["Qwen2_5_VLForConditionalGeneration"]}')
-    check(value_of(sup.command(words, 9000, 0, 24576, 24000), "--max-batch-size") == "none", "a model that sees: MAX's number")
-    for arch in ["Qwen3_5ForConditionalGeneration", "Gemma4ForConditionalGeneration"]:  # (MAX serves these two with the other engine; D-12670)
+    for arch in ["Qwen2_5_VLForConditionalGeneration", "Qwen3VLForConditionalGeneration"]:
+        with open("/tmp/g108-weights/config.json", "w") as f:
+            f.write('{"architectures": ["' + arch + '"]}')
+        check(value_of(sup.command(words, 9000, 0, 24576, 24000), "--max-batch-size") == "none", "a model that sees: MAX's number")
+    for arch in ["Qwen3_5ForConditionalGeneration", "Gemma4ForConditionalGeneration", "Qwen3VLMoeForConditionalGeneration", "Lfm2VlForConditionalGeneration", "KimiK25ForConditionalGeneration"]:  # (MAX serves these with the other engine; D-12670)
         with open("/tmp/g108-weights/config.json", "w") as f:
             f.write('{"architectures": ["' + arch + '"]}')
         check(value_of(sup.command(words, 9000, 0, 24576, 24000), "--max-batch-size") == "32", arch + ": 32 at once")
@@ -150,6 +151,14 @@ def main() raises:
         var e = sup.command(ModelRef("e", "Qwen/Qwen3-Embedding-0.6B", "", "/tmp/g108-embeds", "", 0), 9000, 0, 24576)
         check(safetensors_total("/tmp/g108-embeds") == 2, "the notebook counts the weights")
         check(value_of(e, "--quantization-encoding") == ("float32" if k == 0 else "none"), "32-bit embeddings on a card " + String(k))
+    for stub in ["", "abc"]:
+        with open("/tmp/g108-embeds/model.safetensors", "w") as f:
+            f.write(String(stub))
+        check(safetensors_total("/tmp/g108-embeds") == -1 and not stored_in_32("/tmp/g108-embeds"), "a file without a header is not read")
+    # Restart on a 16 GB Mac: 10 GB that are going count as free, and no more than that
+    var gb = 1024 * 1024 * 1024
+    check(mac_too_full(10 * gb, 4096) != "" and mac_too_full(10 * gb, mac_free_after(4096, 16384, 10 * gb)) == "", "Restart on a Mac")
+    check(mac_too_full(20 * gb, mac_free_after(8192, 16384, gb)) != "" and mac_free_after(12288, 16384, 10 * gb) == 16384, "a big one is still refused while a small one stops")
     with open("/tmp/g108-embeds/model.safetensors", "w") as f:
         f.write("version https://git-lfs.github.com/spec/v1")  # (no header: its first 8 bytes say 2e18; asking for that much would end the service)
     check(safetensors_total("/tmp/g108-embeds") == -1, "a damaged file is not read")
