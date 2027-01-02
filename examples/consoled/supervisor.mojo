@@ -589,6 +589,10 @@ struct Supervisor(Movable):
             env.append("CONDA_PREFIX=")
         if card != "":
             env.append("CUDA_VISIBLE_DEVICES=" + card)
+        if getenv("MAX_SERVE_METRIC_RECORDING_METHOD") == "":
+            # each `max serve` opens a page of statistics on port 8001: the second model found it taken and ended (D-12672).
+            # This app counts for itself.
+            env.append("MAX_SERVE_METRIC_RECORDING_METHOD=NOOP")
         return env^
 
     def ensure(mut self, m: ModelRef) raises -> Int:

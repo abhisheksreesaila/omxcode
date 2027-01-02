@@ -207,3 +207,4 @@ One line per rule that prevents a mistake that happened.
 - After a new MAX, start a real 1.5B+ model on a real 24 GB card, on each card of a two-card machine, and ask it something: three faults hid behind tests with a stand-in and a 0.5B model on Colab's one card (omxconsole, 2027-01-02).
 - `except: pass` around a file read needs a test that reads a real file: Mojo 1.3 refuses the mode "rb", so the notebook had silently stopped counting a model's weights (omxconsole, 2027-01-02).
 - Every model the app itself suggests gets started once on the real card, each kind of it (chat, embeddings): both embeddings models failed there and nobody had tried (omxconsole, 2027-01-02).
+- omxconsole: after any change to how models start, run two models at once on a real card. One at a time hid a port that every `max serve` opens (2027-01-02).

@@ -174,6 +174,7 @@ def main() raises:
     # a model sees its own card alone, by the name that holds whatever order CUDA counts in
     var env = sup.child_env("GPU-2b0cad02-4be1-3933-8210-861d920e6f28")
     check("CUDA_VISIBLE_DEVICES=GPU-2b0cad02-4be1-3933-8210-861d920e6f28" in env, "the child sees one card")
+    check("MAX_SERVE_METRIC_RECORDING_METHOD=NOOP" in env, "no statistics port: two models can run")
     for e in sup.child_env():
         check(not e.startswith("CUDA_VISIBLE_DEVICES"), "no card named: what this program was given stays")
     # the share of a card (measured on a 3090 with MAX 26.8: SmolLM2 1.7B failed at 0.35 and 0.45 with 1.6 GB in use, ran at 0.55)
