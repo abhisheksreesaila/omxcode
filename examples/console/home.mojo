@@ -222,7 +222,7 @@ def groups_column(st: Store, lib: Library, phone: Bool) -> View:
             if m.kind == kinds[k]:
                 n += 1
         items.append(SidebarItem(materialize[KIND_NAMES]()[k], String(n), GROUP + 2 + k, lib.group == "kind:" + kinds[k], dot=materialize[KIND_HUES]()[k], compact=phone))
-    items.append(SidebarHead("Your labels", compact=phone))
+    items.append(SidebarHead("Labels", "· your own", compact=phone))
     for k in range(min(len(st.labels), MAX_LABELS)):
         var l = st.labels[k]
         var row = SidebarItem(l, String(count_label(st, l)), LABEL_GROUP + k, lib.group == "label:" + l, hash=True, compact=phone)
