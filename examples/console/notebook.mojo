@@ -120,7 +120,7 @@ def notebook_view(nb: Notebook, st: Store, model: String, phone: Bool) -> View:
     if nb.jupyter:
         # (Jupyter is another origin than the console's and needs its own cookies: allow-same-origin, which the host grants
         # only for another origin; scripts and forms are the default sandbox, D-606)
-        items.append(WebFrame(nb.embed, nb.opened, QuietText("Jupyter opened in your browser: " + nb.url), height=0, open_url=nb.url,
+        items.append(WebFrame(nb.embed, nb.opened, QuietText("The notebook is open in your browser, in Jupyter. Saved view brings this page's copy back."), height=0, open_url=nb.url,
                               sandbox="allow-same-origin allow-downloads",
                               allow="clipboard-read clipboard-write").fill().grow())  # (copy and paste in its cells: asked for, D-617)
         return TabBody(head^, items^, compact=phone).grow()

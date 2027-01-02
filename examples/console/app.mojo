@@ -419,6 +419,7 @@ struct Main(App):
                 self.nb.jupyter = False
             elif self.nb.opened > 0:
                 self.nb.jupyter = True
+                self.nb.opened += 1  # (its page may have been closed since: opened again)
             elif not self.nb.starting:
                 self.nb.starting = True
                 self.nb.problem = ""
