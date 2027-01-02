@@ -111,12 +111,11 @@ def notebook_view(nb: Notebook, st: Store, model: String, phone: Bool) -> View:
         running = st.models[k].state == "ready"
     var chip = Badge(("model running · " + short_endpoint(st.endpoint_now())) if running else "start it to run cells", BADGE_OK if running else 0, dot=True)
     var head = SubHeader(model + ((" · " + nb.path) if nb.path != "" else String("")),
-                         [chip^, SmallButton("Saved view" if nb.jupyter else "Run in Jupyter", NB_RUN, "book-open" if nb.jupyter else "play")], compact=phone, status=True)
+                         [chip^, SmallButton("Starting Jupyter…" if nb.starting else ("Saved view" if nb.jupyter else "Run in Jupyter"), NB_RUN, "book-open" if nb.jupyter else "play", off=nb.starting)], compact=phone, status=True)
     var items: List[View] = []
     if nb.problem != "":
-        items.append(QuietText(nb.problem + " Fix: jupyter lab " + (nb.path if nb.path != "" else String("<notebook>.ipynb"))))
-    if nb.starting:
-        items.append(QuietText("Starting Jupyter… the first start takes a few seconds."))
+        # (padded: the page below it goes edge to edge)
+        items.append(VStack(QuietText(nb.problem + " Fix: jupyter lab " + (nb.path if nb.path != "" else String("<notebook>.ipynb")))).padding(16))
     if nb.jupyter:
         # (Jupyter is another origin than the console's and needs its own cookies: allow-same-origin, which the host grants
         # only for another origin; scripts and forms are the default sandbox, D-606)
@@ -126,7 +125,7 @@ def notebook_view(nb: Notebook, st: Store, model: String, phone: Bool) -> View:
         return TabBody(head^, items^, compact=phone).grow()
     if not nb.loaded:
         items.append(Card([CardHead("Building the notebook" if nb.error == "" else "Could not build the notebook"),
-                           CardBody([QuietText(nb.error if nb.error != "" else "Reading the model's config and card from Hugging Face the first time, then it is saved for next time.")])]))
+                           CardBody([QuietText(nb.error if nb.error != "" else "Reading the model's files the first time, then it is saved for next time.")])]))
         return TabBody(head^, items^, compact=phone)
     # chapters
     var sources = List[String]()
