@@ -458,6 +458,7 @@ def omxqua_gtk(p: Palette, look: Look, cls: String) -> String:
         + "; color: " + hex_of(g.ink) + "; background: transparent; box-shadow: none; }\n"
         + w + "toggle-group > toggle:checked { background: " + hex_of(g.on_fill) + "; color: " + hex_of(g.on_ink) + "; font-weight: " + String(g.on_weight) + "; box-shadow: " + sh1 + "; }\n"
         + w + "progressbar trough { min-height: 8px; border-radius: 4px; background: " + line + "; } " + w + "progressbar progress { min-height: 8px; border-radius: 4px; background: " + accent + "; }\n"
+        + w + "progressbar.mui-tag-share-bar trough, " + w + "progressbar.mui-tag-share-bar progress, " + w + "progressbar.mui-tag-share-bar-mine trough, " + w + "progressbar.mui-tag-share-bar-mine progress { min-height: 12px; }\n"  # (a chart's bar, its role's 12)
         + w + "separator { background: " + line2 + "; }\n"
         + w + "popover > contents, " + w + "popover.menu > contents { background: " + s2 + "; color: " + ink + "; border-radius: 14px; box-shadow: " + sh3 + "; }\n"
         + "popover.mui-menu-popover button.mui-menu-item { border-radius: 8px; } popover.mui-menu-popover button.mui-menu-item:hover { background: " + hover + "; }\n"

@@ -85,6 +85,7 @@ from mojoui.utf8 import whole_c_text
 comptime G_APPLICATION_NON_UNIQUE = 32
 comptime G_PRIORITY_DEFAULT = 0
 comptime G_PRIORITY_DEFAULT_IDLE = 200
+comptime FX_LATE_MS = 100  # the longest a reply that is in waits for the drawing (on_fx_late)
 comptime HORIZONTAL = 0
 comptime VERTICAL = 1
 comptime ALIGN_CENTER = 3
@@ -1039,6 +1040,7 @@ struct GtkHost[A: App](Movable):
     var input_ended: Bool  # stdin closed: its last lines, then the end event, are delivered
     var input_armed: Bool  # a retry is queued (lines arrived while the screen was being rebuilt)
     var jobs_armed: Bool  # a jobs retry is queued (a job ended while the screen was being rebuilt)
+    var fx_late: Int  # while a request is out: a 100 ms timeout above the redraws (on_fx_late; 0: none)
     var fx_woken: Bool  # an FX wake arrived while the screen was being rebuilt
     var fx_retry_armed: Bool  # an idle FX retry is queued
     # GPU canvases (goal 36b, mojoui/present.mojo): the Presenter (on the heap: its address; 0 until run() probes),
@@ -1252,6 +1254,7 @@ struct GtkHost[A: App](Movable):
         self.print_msg = 0
         self.editor_node = -1
         self.fx_source = 0
+        self.fx_late = 0
         self.fx_due = 0
         var wv = alloc(Layout[WebViews].single()).unsafe_leak()  # (lives as long as the window: WebKit's callbacks hold its address)
         wv.unsafe_write(WebViews())
@@ -1294,6 +1297,8 @@ struct GtkHost[A: App](Movable):
         # for replies below GTK's redraw (120), so they never starve the frames (D-323)
         var prio = G_PRIORITY_DEFAULT if both[1] == w else G_PRIORITY_DEFAULT_IDLE
         self.fx_source = Int(external_call["g_timeout_add_full", c_uint](c_int(prio), c_uint((w + 999) // 1000), on_effects[Self.A], self_addr, Int(0)))
+        if prio != G_PRIORITY_DEFAULT and self.fx_late == 0 and len(self.rt.inflight) > 0:
+            self.fx_late = Int(external_call["g_timeout_add", c_uint](c_uint(FX_LATE_MS), on_fx_late[Self.A], self_addr))
 
     def padding_class(mut self, v: Int, h: Int) -> String:
         """A CSS class giving `v`/`h` padding (GTK has no padding setter; CSS does it)."""
@@ -5955,6 +5960,19 @@ def on_fx_woken[A: App](fd: c_int, condition: c_uint, host_addr: Int) abi("C") -
         host[].fx_retry_armed = True
         _ = external_call["g_idle_add_full", c_uint](c_int(G_PRIORITY_DEFAULT_IDLE), on_fx_retry[A], host_addr, Int(0))
     return 1
+
+
+def on_fx_late[A: App](host_addr: Int) abi("C") -> c_int:
+    """Replies yield to drawing (D-323), but not for ever: where every frame is slow (no graphics card) and something is always
+    moving (a loading shimmer), the idle sources above never ran and a page waited for an answer it already had (D-12651)."""
+    var host = host_at[A](host_addr)
+    var overdue = host[].fx_source != 0 and Int(external_call["g_get_monotonic_time", Int64]()) > host[].fx_due + FX_LATE_MS * 1000 // 2
+    if overdue or host[].rt.has_fx_ready():
+        _ = host[].fx_now(host_addr)
+    if len(host[].rt.inflight) > 0:
+        return 1  # G_SOURCE_CONTINUE
+    host[].fx_late = 0
+    return 0
 
 
 def on_fx_retry[A: App](host_addr: Int) abi("C") -> c_int:
