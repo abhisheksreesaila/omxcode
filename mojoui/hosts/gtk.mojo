@@ -1285,6 +1285,8 @@ struct GtkHost[A: App](Movable):
         var now = Int(external_call["g_get_monotonic_time", Int64]())
         var both = self.rt.wake_and_timer_in(now)  # (one reading of the clock for both: review 5)
         var w = both[0]
+        if self.fx_late == 0 and len(self.rt.inflight) > 0:  # (before any return: whatever is armed below may starve)
+            self.fx_late = Int(external_call["g_timeout_add", c_uint](c_uint(FX_LATE_MS), on_fx_late[Self.A], self_addr))
         if w < 0:
             return
         var due = now + w
@@ -1297,8 +1299,6 @@ struct GtkHost[A: App](Movable):
         # for replies below GTK's redraw (120), so they never starve the frames (D-323)
         var prio = G_PRIORITY_DEFAULT if both[1] == w else G_PRIORITY_DEFAULT_IDLE
         self.fx_source = Int(external_call["g_timeout_add_full", c_uint](c_int(prio), c_uint((w + 999) // 1000), on_effects[Self.A], self_addr, Int(0)))
-        if prio != G_PRIORITY_DEFAULT and self.fx_late == 0 and len(self.rt.inflight) > 0:
-            self.fx_late = Int(external_call["g_timeout_add", c_uint](c_uint(FX_LATE_MS), on_fx_late[Self.A], self_addr))
 
     def padding_class(mut self, v: Int, h: Int) -> String:
         """A CSS class giving `v`/`h` padding (GTK has no padding setter; CSS does it)."""
@@ -6038,7 +6038,8 @@ def on_effects[A: App](host_addr: Int) abi("C") -> c_int:
     host[].fx_source = 0
     if busy():  # (a rebuild is on its way: hand them over just after it)
         host[].fx_due = Int(external_call["g_get_monotonic_time", Int64]()) + 5000
-        host[].fx_source = Int(external_call["g_timeout_add_full", c_uint](c_int(G_PRIORITY_DEFAULT_IDLE), c_uint(5), on_effects[A], host_addr, Int(0)))
+        # (the default priority: a timer's tick may be among them, and an idle source can starve, D-12651)
+        host[].fx_source = Int(external_call["g_timeout_add_full", c_uint](c_int(G_PRIORITY_DEFAULT), c_uint(5), on_effects[A], host_addr, Int(0)))
         return 0
     var t0 = perf_counter_ns()
     var d = host[].rt.poll(Int(external_call["g_get_monotonic_time", Int64]()))

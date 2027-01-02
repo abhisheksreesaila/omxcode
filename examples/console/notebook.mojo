@@ -115,7 +115,7 @@ def notebook_view(nb: Notebook, st: Store, model: String, phone: Bool) -> View:
     var items: List[View] = []
     if nb.problem != "":
         # (padded: the page below it goes edge to edge)
-        items.append(VStack(QuietText(nb.problem + " Fix: jupyter lab " + (nb.path if nb.path != "" else String("<notebook>.ipynb")))).padding(16))
+        items.append(VStack(QuietText(nb.problem + " By hand: jupyter lab " + (nb.path if nb.path != "" else String("<notebook>.ipynb")))).padding(16))
     if nb.jupyter:
         # (Jupyter is another origin than the console's and needs its own cookies: allow-same-origin, which the host grants
         # only for another origin; scripts and forms are the default sandbox, D-606)

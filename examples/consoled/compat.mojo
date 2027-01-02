@@ -204,9 +204,13 @@ def kind_of(arch: String, repo: String) -> String:
         return "embeddings"
     if "pipeline" in a:
         return "image"
-    for w in ["vlfor", "internvl", "idefics", "llava", "pixtral", "mllama", "gemma3forcond", "mistral3forcond", "llama4forcond"]:
+    for w in ["internvl", "idefics", "llava", "pixtral", "mllama"]:
         if String(w) in a:
             return "vision"
+    # (…ForConditionalGeneration is transformers' name for a chat model with another sense: sight in all of MAX's but the
+    # audio ones; T5 and BART wear it too, and read only words)
+    if "forconditionalgeneration" in a and "audio" not in a and not a.startswith("t5") and not a.startswith("bart"):
+        return "vision"
     if "coder" in r or "codestral" in r or "starcoder" in r or "codellama" in r:
         return "coder"
     return "chat"

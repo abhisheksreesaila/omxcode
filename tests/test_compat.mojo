@@ -86,6 +86,9 @@ def main() raises:
         ("Qwen2ForCausalLM", "Qwen/Qwen2.5-Coder-1.5B-Instruct", "coder"), ("Qwen2_5_VLForConditionalGeneration", "Qwen/Qwen2.5-VL-3B-Instruct", "vision"),
         ("InternVLChatModel", "OpenGVLab/InternVL3-1B-Instruct", "vision"), ("MPNetForMaskedLM", "sentence-transformers/all-mpnet-base-v2", "embeddings"),
         ("Qwen3ForCausalLM", "Qwen/Qwen3-Embedding-0.6B", "embeddings"), ("BertModel", "sentence-transformers/all-MiniLM-L6-v2", "embeddings"),
+        ("Qwen3VLMoeForConditionalGeneration", "Qwen/Qwen3-VL-30B-A3B-Instruct", "vision"), ("Qwen3_5ForConditionalGeneration", "Qwen/Qwen3.5-4B", "vision"),
+        ("Gemma4ForConditionalGeneration", "google/gemma-4-E4B-it", "vision"), ("KimiK25ForConditionalGeneration", "moonshotai/Kimi-K2.5", "vision"),
+        ("Lfm3AudioForConditionalGeneration", "LiquidAI/LFM3-Audio", "chat"), ("T5ForConditionalGeneration", "google/t5", "chat"),
         ("ZImagePipeline", "Tongyi-MAI/Z-Image-Turbo", "image"), ("", "", "chat")]
     for k in kinds:
         check(kind_of(k[0], k[1]) == k[2], k[1] + " is " + k[2] + ", not " + kind_of(k[0], k[1]))

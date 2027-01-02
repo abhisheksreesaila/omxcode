@@ -10,6 +10,7 @@ from mojoui.companion import exe_dir
 from std.os.path import exists
 
 comptime DEFAULT_URL = "http://127.0.0.1:8765"
+comptime JUPYTER_TIMEOUT_MS = 310_000  # (the first start may download Jupyter: consoled waits up to 4 minutes for it)
 comptime LOAD_TIMEOUT_MS = 660_000  # (consoled answers a load once the model's server runs, up to 10 minutes: D-5539)
 
 

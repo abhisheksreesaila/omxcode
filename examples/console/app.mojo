@@ -23,7 +23,7 @@ from mojoui.shell import Shell, PageCard, is_compact
 from mojoui.panel import CardNote
 from mojoui.json import json_string
 from themes.omxqua import omxqua
-from api import Api, chat_curl, LOAD_TIMEOUT_MS
+from api import Api, chat_curl, LOAD_TIMEOUT_MS, JUPYTER_TIMEOUT_MS
 from mojoui.companion import Companion, exe_dir
 from mojoui.shared import environment
 from std.os import makedirs
@@ -39,7 +39,7 @@ from chat import ModelChat, chat_view
 from notebook import Notebook, notebook_view
 from add import Add, add_page
 from addflow import add_update, add_every, add_enter, now_ms
-from keys import KeysPage, keys_view, keys_header
+from keys import KeysPage, keys_view, keys_header, message_of
 from gateway import GatewayPage, gateway_view, gateway_header
 from security import SecurityPage, security_view, security_header
 from settings import SettingsPage, settings_view, settings_header
@@ -61,6 +61,7 @@ struct Main(App):
     var logs: Logs
     var chat: ModelChat
     var nb: Notebook
+    var nb_asks: Int  # the notebook shown, numbered: a reply for one left since is dropped
     var add: Add
     var kp: KeysPage  # Keys, Gateway, Security, Settings (M6 part a)
     var gp: GatewayPage
@@ -89,6 +90,7 @@ struct Main(App):
         self.logs = Logs()
         self.chat = ModelChat()
         self.nb = Notebook()
+        self.nb_asks = 0
         self.add = Add()
         self.kp = KeysPage()
         self.gp = GatewayPage()
@@ -224,7 +226,8 @@ struct Main(App):
             if self.nb.model != p.model:
                 self.nb = Notebook()
                 self.nb.model = p.model
-                self.api.get(GOT_LEARN, "/admin/learn/" + uri_component(p.model))
+                self.nb_asks += 1
+                self.api.get(GOT_LEARN, "/admin/learn/" + uri_component(p.model), id=self.nb_asks)
             self.nb.jupyter = False
 
     def go(mut self, path: String):
@@ -417,16 +420,15 @@ struct Main(App):
         elif m == NB_RUN and p.page == "model":
             if self.nb.jupyter:
                 self.nb.jupyter = False
-            elif self.nb.opened > 0:
-                self.nb.jupyter = True
-                self.nb.opened += 1  # (its page may have been closed since: opened again)
-            elif not self.nb.starting:
+            elif not self.nb.starting:  # (asked each time: it may have been shut down since, and a running one answers at once)
                 self.nb.starting = True
                 self.nb.problem = ""
-                self.api.post(GOT_OPEN, "/admin/learn/" + uri_component(p.model) + "/open")
+                self.api.post(GOT_OPEN, "/admin/learn/" + uri_component(p.model) + "/open", id=self.nb_asks, timeout_ms=JUPYTER_TIMEOUT_MS)
 
     def reply(mut self, m: Int, event: Event, failed: Bool):
         var p = self.place()
+        if (m == GOT_LEARN or m == GOT_OPEN) and event.id != self.nb_asks:
+            return  # (another model's notebook, left since)
         try:
             if m == GOT_MODELS:
                 if failed:
@@ -443,7 +445,7 @@ struct Main(App):
                     self.nb.error = event.error if event.error != "" else "HTTP " + String(event.number)
                 elif m == GOT_OPEN:
                     self.nb.starting = False
-                    self.nb.problem = "Could not start Jupyter (" + (event.error if event.error != "" else "HTTP " + String(event.number)) + ")."
+                    self.nb.problem = "Could not start Jupyter: " + (event.error if event.error != "" else message_of(event.text, "HTTP " + String(event.number)))
                 elif m == GOT_BENCH:
                     self.bench.failed = event.error if event.error != "" else "HTTP " + String(event.number)
                 elif m == GOT_WRITE:

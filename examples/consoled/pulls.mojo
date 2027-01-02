@@ -484,6 +484,8 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
         if exists(folder + "/" + f.name) and getsize(folder + "/" + f.name) == f.size:
             continue  # (config.json and the index came first; a re-pull keeps what's whole)
         r = hub_download(repo, f, folder, job.t)
+        if f.name == "README.md" and not job.t.cancelled():
+            continue  # (only the notebook page shows it: a model runs without)
         if r.error != "":
             raise Error(r.error)
         if r.status != 200:
@@ -493,6 +495,8 @@ def _pipeline(store: Store, job: PullJob) raises -> String:
     _set(store, job.id, "verify", "checking file sizes…", "download", String(len(pick)) + " files, " + String(total // 1_000_000) + " MB")
     for k in pick:
         ref f = repo.files[k]
+        if f.name == "README.md":
+            continue
         if not exists(folder + "/" + f.name) or getsize(folder + "/" + f.name) != f.size:
             raise Error(f.name + " did not download completely; pull again to resume.")
     var done_files = String("[")

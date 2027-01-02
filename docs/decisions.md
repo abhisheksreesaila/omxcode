@@ -3308,3 +3308,6 @@ A log's clock is the first of t, time, seconds, time_s, t_s it has, in that orde
 - D-12654 · the Gateway page and request times: nothing of LiteLLM, which the service no longer runs, and this machine's clock instead of UTC · yes
 - D-12655 · a download brings the model's README.md, and the notebook page lays its tables out · the page showed `|---|` and no card · yes
 - D-12656 · Run in Jupyter opens the page again after Saved view, and its token is no longer written on the page (it is only in the link the browser opens) · yes
+- D-12657 · Run in Jupyter asks the service every time and waits as long as it does (310 s); a notebook's replies are numbered, so one for a model left since is dropped · the page opened the old port after Jupyter was shut down, and called a first start failed at 15 s (reviewer) · yes
+- D-12658 · every …ForConditionalGeneration but the audio ones (and T5, BART) is a vision model in the sidebar · a list of names missed Qwen3.5, Gemma 4 and Kimi · reading vision_config: models added before have only the architecture stored · yes
+- D-12659 · a README.md that fails doesn't fail the download · only the notebook page shows it · yes
