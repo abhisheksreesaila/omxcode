@@ -292,7 +292,8 @@ def why_in(log: String) -> String:
     var out = best if best != "" else (crash if crash != "" else last)
     var clock = out.find(" ERROR: ").or_else(-1)  # ("06:17:34.331 ERROR: …", MAX's; "LLVM ERROR: …" keeps its name)
     if clock > 0 and out.find(":").or_else(-1) < clock:
-        out = String(out[byte = clock + 8 :])  # (ascii: what it was found by)
+        var said = String(out[byte = clock + 8 :])  # (ascii: what it was found by)
+        out = said
     if out.byte_length() > 300:
         out = head(out, 297) + "…"
     return out + ("" if out == "" or out.endswith(".") or out.endswith("…") else ".")
