@@ -69,6 +69,10 @@ def main():
         (d / "NOTICE.txt").write_text("It carries\n")
         code, said = run("libraries", d / "lib", d / "NOTICE.txt", d / "licenses")
         note("libomxmetal.dylib" in built and code == 0, f"what scripts/build.sh puts in a Mac app is known ({', '.join(sorted(built))}): " + said.strip())
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import notices
+    mine = [k for k in notices.KNOWN if re.fullmatch(k[0], "libc++.1.dylib")]  # (conda-forge's, in every Mac app with Flare; not in a Linux environment)
+    note(len(mine) == 1 and all(notices.text_of(x).exists() for x in mine[0][4]), "a Mac app's libc++ is known, with its licence")
     code_of = "\n".join(line.split("#")[0] for line in (ROOT / "scripts/package.sh").read_text().splitlines())
     needed = set(re.findall(r"scripts/\w+\.(?:py|sh)", code_of)) - LINUX_ONLY
     for sender in ("scripts/mac-package", "scripts/mac-ci"):

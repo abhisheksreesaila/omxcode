@@ -22,6 +22,7 @@ KNOWN = [  # files, whose they are, the conda package their version is read from
     (r"libz\.(so|\d|dylib).*", "zlib", "libzlib", "zlib licence", ["ZLIB-LICENSE.txt"]),
     (r"lib(stdc\+\+|gcc_s)\..*", "GCC's runtime libraries", "libstdcxx",
      "GPL 3.0 with the GCC Runtime Library Exception 3.1, their source at https://gcc.gnu.org/releases.html", ["GCC-RUNTIME-LIBRARY-EXCEPTION.txt", "GPL-3.0.txt"]),
+    (r"libc\+\+\..*", "LLVM's C++ library", "libcxx", "Apache License 2.0 with LLVM Exceptions", ["LLVM-LICENSE.txt"]),
     (r"libzstd\..*", "zstd", "zstd", "BSD", ["ZSTD-LICENSE.txt"]),
     (r"libsnappy\..*", "snappy", "snappy", "BSD 3-Clause", ["SNAPPY-COPYING.txt"]),
     (r"libflare_\w+\.so", "Flare's native parts, built from its source", "", "MIT", ["FLARE-LICENSE.txt"]),
