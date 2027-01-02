@@ -231,6 +231,7 @@ struct Main(App):
         var before = self.path
         self.path = route_for(parse_route(path))
         if self.path != before:
+            self.lib.adding = False
             self.enter()
 
     def copy(mut self, text: String):
@@ -356,14 +357,17 @@ struct Main(App):
                 var label = self.store.labels[k].copy()
                 var add = bulk_state(self.store, self.lib.ticked, label) != "all"  # (toggleOn: add unless all have it)
                 self.label_write(self.lib.ticked.copy(), label, add)
-        elif m == NEW_LABEL:
+        elif m == NEW_LABEL or m == ADD_LABEL:  # (ADD_LABEL: the model page's + label, the same field there)
             self.lib.adding, self.lib.new_label = True, ""
         elif m == NEW_LABEL_TEXT:
             self.lib.new_label = event.text
         elif m == NEW_LABEL_ENTER:  # (library.js makeLabel: on the ticked models straight away, if any)
             var name = clean_label(self.lib.new_label)
             self.lib.adding, self.lib.new_label = False, ""
-            if name != "" and name not in self.store.labels and len(self.store.labels) < MAX_LABELS:
+            if p.page == "model" and name != "":  # (this model gets it, whether the label is new or not)
+                if name in self.store.labels or len(self.store.labels) < MAX_LABELS:
+                    self.label_write([p.model], name, True)
+            elif name != "" and name not in self.store.labels and len(self.store.labels) < MAX_LABELS:
                 self.store.labels.append(name)
                 if len(self.lib.ticked) > 0:
                     self.label_write(self.lib.ticked.copy(), name, True)
@@ -550,7 +554,7 @@ struct Main(App):
             elif p.tab == "notebook":
                 body = notebook_view(self.nb, self.store, p.model, phone)
             else:
-                body = overview_view(self.store, model, phone, self.copies)
+                body = overview_view(self.store, model, phone, self.copies, self.lib.adding, self.lib.new_label)
             var scrolls = p.tab != "logs" and p.tab != "chat" and not (p.tab == "notebook" and not phone)
             return PageCard([model_header(model, p.tab, phone), Divider().fill(), Scroll(body^, height=0).grow().fill() if scrolls else body^.grow()])
         return PageCard([CardNote("Nothing here.")])

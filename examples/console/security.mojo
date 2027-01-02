@@ -185,18 +185,18 @@ def security_view(sp: SecurityPage, st: Store, phone: Bool) -> View:
         body.append(ButtonRow([SmallButton("Try again" if sp.phase == "fail" else "Make it secure", SEC_SECURE, "lock", FILL)]))
     var cards: List[View] = [Card([head^, CardBody(body^)])]
     cards.append(Card([CardHead("What “Make it secure” does"), CardBody([FactGrid(["Certificate", "API key", "HTTPS"], [
-        FactText("a local CA, “mxconsole local”, signs a certificate for this machine's name", plain=True),
+        FactText("Caddy’s own authority on this computer signs a certificate for this machine's name", plain=True),
         FactText("the gateway has its own key; requests without a valid app key get 401", plain=True),
         FactText("Caddy listens on your LAN; localhost keeps working over plain HTTP", plain=True)])]),
         CardFoot("all three happen in one request", note=True)]))
     if secure:
         cards.append(Card([CardHead("Endpoint"), CardBody([CopyRow("https · lan", url, SEC_COPY_URL, "Copy")])]))
         var file = file_name(sp.ca_path)
-        var trust: List[View] = [QuietText("Other devices need to trust the mxconsole CA once, or HTTPS calls fail with a certificate error. This machine already knows it."
+        var trust: List[View] = [QuietText("Other devices need to trust this certificate once, or HTTPS calls fail with a certificate error. This machine already knows it."
                                            if sp.ca_exists else "The CA file is created the first time Caddy starts; it is not there yet."),
                                  CopyRow("ca", sp.ca_path if sp.ca_path != "" else String("—"), SEC_COPY_CA, "Copy" if sp.ca_path != "" else "")]
         var oses: List[String] = ["Linux", "macOS", "Windows", "iPhone, Android"]
-        var hows: List[String] = ["sudo cp " + file + " /usr/local/share/ca-certificates/mxconsole.crt && sudo update-ca-certificates",
+        var hows: List[String] = ["sudo cp " + file + " /usr/local/share/ca-certificates/omxconsole.crt && sudo update-ca-certificates",
                                   "Open " + file + " in Keychain Access, then set it to Always Trust",
                                   "Double-click " + file + ", install it into Trusted Root Certification Authorities",
                                   "Send " + file + " to the phone, install it as a profile or CA certificate, then trust it in settings"]

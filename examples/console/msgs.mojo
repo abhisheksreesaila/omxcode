@@ -45,7 +45,6 @@ comptime TAP_LABEL = 260  # + the label's index (the tick bar)
 comptime CLEAR = 300
 comptime REMOVE_TICKED = 301
 comptime INSTALL_MAX = 306  # the banner's button, when there is no MAX
-comptime EDIT_LABELS = 302
 comptime NEW_LABEL = 303  # the sidebar's New label: its field (library.js newLabelRow)
 comptime NEW_LABEL_TEXT = 304
 comptime NEW_LABEL_ENTER = 305
@@ -59,7 +58,7 @@ comptime CMD_START = 324
 comptime COPY_CURL = 326
 comptime REMOVE_LABEL = 330  # + the label's index on this model
 comptime KEYS = 351
-comptime ADD_LABEL = 352  # the About card's + label (labelsEditor: the field comes later)
+comptime ADD_LABEL = 352  # the About card's + label: the sidebar's New label field, on this model
 # Benchmark (bench.mojo)
 comptime BENCH_RUN = 360
 comptime BENCH_ALL = 361

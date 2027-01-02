@@ -12,9 +12,10 @@ from mojoui.marks import StatusMark, GOOD, QUIET
 from mojoui.copy import CopyRow, LabeledValue, CodePanel
 from mojoui.meter import UsageBar
 from mojoui.chip import TagEditor
+from mojoui.fields import OutlinedField
 from api import chat_curl
 from data import Store, Model, row_of, hardware, strip_arch
-from msgs import PLACE, TAB, CMD_STOP, CMD_RESTART, CMD_COPY, CMD_REMOVE, CMD_START, COPY_CURL, REMOVE_LABEL, ADD_LABEL, KEYS, SPARK, FIT
+from msgs import PLACE, TAB, CMD_STOP, CMD_RESTART, CMD_COPY, CMD_REMOVE, CMD_START, COPY_CURL, REMOVE_LABEL, ADD_LABEL, NEW_LABEL_TEXT, NEW_LABEL_ENTER, KEYS, SPARK, FIT
 from mojoui.numformat import rounded, round1, en_number, duration_short
 
 comptime TAB_KEYS: List[String] = ["overview", "chat", "benchmark", "logs", "notebook"]
@@ -71,7 +72,7 @@ def model_header(m: Model, tab: String, phone: Bool) -> View:
     return TabHeader(tabs^, ActionGroup(cmds^, fill=phone), compact=phone)
 
 
-def overview_view(st: Store, m: Model, phone: Bool, copies: Int) -> View:
+def overview_view(st: Store, m: Model, phone: Bool, copies: Int, adding: Bool, new_label: String) -> View:
     var r = row_of(st, m)
     var fit = fit_of(st, m.name)
     var url = st.lan_endpoint if st.lan_endpoint != "" else st.endpoint_now()
@@ -90,6 +91,10 @@ def overview_view(st: Store, m: Model, phone: Bool, copies: Int) -> View:
         vram = en_number(fit.this_gb, 1) + " GB" + ((" · " + String(Int(rounded(fit.this_gb / fit.total_gb * 100, 0))) + "% of " + en_number(fit.total_gb, 1) + " GB") if fit.total_gb > 0 else String(""))
     var state_text = r.state_label + ((" · " + r.note) if r.note != "" else String(""))
     var keys = KEYS_COMPACT if phone else KEYS_WIDE
+    # + label opens the sidebar's own field here (Name, then Enter)
+    var labels = TagEditor(m.labels, REMOVE_LABEL, "" if adding else "label", ADD_LABEL)
+    if adding:
+        labels = VStack(labels^, OutlinedField(new_label, "Name, then Enter", NEW_LABEL_TEXT, NEW_LABEL_ENTER, icon="plus"), spacing=6).align(START).tag("new-label")
     var facts = FactList([Fact("Repository", FactText(r.repo if r.repo != "" else String("—")), keys),
                           Fact("Architecture", FactText(r.arch), keys),
                           Fact("Source", FactText(m.source if m.source != "" else String("—")), keys),
@@ -98,7 +103,7 @@ def overview_view(st: Store, m: Model, phone: Bool, copies: Int) -> View:
                           Fact("Reachable", HStack(FactText("LAN · HTTPS · " if st.lan_endpoint != "" else "This machine only · "), FactLink("Security ›", PLACE + 2), spacing=0), keys),
                           Fact("GPU memory", FactText(vram), keys),
                           Fact("State", StatusMark(state_text, GOOD if r.running else QUIET, mono=True, live=r.running), keys),
-                          Fact("Labels", TagEditor(m.labels, REMOVE_LABEL, "label", ADD_LABEL), keys)])
+                          Fact("Labels", labels^, keys)])
     var about = Panel([PanelTitle("box", "About", 2), facts^])
     var figures: List[String] = ["this " + en_number(fit.this_gb, 1) + " GB" if fit.present else "no GPU found", ("others " + en_number(fit.others_gb, 1) + " GB") if fit.present else "",
                                  ("free " + en_number(fit.free_gb, 1) + " GB of " + en_number(fit.total_gb, 1) + " GB") if fit.present else ""]

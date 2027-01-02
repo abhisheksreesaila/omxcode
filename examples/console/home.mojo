@@ -13,14 +13,14 @@ from mojoui.sidebar import Sidebar, SidebarHead, SidebarItem
 from mojoui.marks import SignalDot, StatusMark, GOOD, QUIET
 from mojoui.panel import Panel, StatTile, StatRow
 from mojoui.words import MonoLine, MonoText, Strong, QuietText
-from mojoui.buttons import FlatButton, PrimaryButton, TextAction, NameLink
+from mojoui.buttons import FlatButton, PrimaryButton, NameLink
 from mojoui.fields import SearchField, OutlinedField
 from mojoui.lists import SplitView, ListCount, ListBody, ListEmpty, CardGrid, SelectionBar, NameCell, CellStack
 from std.sys import CompilationTarget
 from mojoui.json import json_string
 from mojoui.feedback import Note, EmptyState
 from data import Store, Model, Row, row_of, sorted_models, kind_name, kind_hue, hardware, short_endpoint, KINDS, KIND_NAMES, KIND_HUES
-from msgs import ADD, SEARCH, VIEW, GROUP, LABEL_GROUP, DROP_LABEL, TICK, TICK_ALL, OPEN, TAP_LABEL, CLEAR, REMOVE_TICKED, EDIT_LABELS, NEW_LABEL, NEW_LABEL_TEXT, NEW_LABEL_ENTER, MAX_LABELS, INSTALL_MAX
+from msgs import ADD, SEARCH, VIEW, GROUP, LABEL_GROUP, DROP_LABEL, TICK, TICK_ALL, OPEN, TAP_LABEL, CLEAR, REMOVE_TICKED, NEW_LABEL, NEW_LABEL_TEXT, NEW_LABEL_ENTER, MAX_LABELS, INSTALL_MAX
 from mojoui.numformat import en_number
 
 
@@ -222,7 +222,7 @@ def groups_column(st: Store, lib: Library, phone: Bool) -> View:
             if m.kind == kinds[k]:
                 n += 1
         items.append(SidebarItem(materialize[KIND_NAMES]()[k], String(n), GROUP + 2 + k, lib.group == "kind:" + kinds[k], dot=materialize[KIND_HUES]()[k], compact=phone))
-    items.append(SidebarHead("Your labels", tail=[TextAction("Edit labels", EDIT_LABELS)], compact=phone))
+    items.append(SidebarHead("Your labels", compact=phone))
     for k in range(min(len(st.labels), MAX_LABELS)):
         var l = st.labels[k]
         var row = SidebarItem(l, String(count_label(st, l)), LABEL_GROUP + k, lib.group == "label:" + l, hash=True, compact=phone)
@@ -314,7 +314,7 @@ def home_view(st: Store, lib: Library, phone: Bool) -> View:
         var cards: List[View] = []
         for k in range(len(shown)):
             cards.append(card_of(shown[k], k, hues[k], lib))
-        results.append(ListBody(HStack(CardGrid(cards^, 1 if phone else 4), spacing=0).fill().tag("cards"), compact=phone))  # (tag cards: M5 finds it)
+        results.append(ListBody(HStack(CardGrid(cards^, 1 if phone else 3), spacing=0).fill().tag("cards"), compact=phone))  # (tag cards: M5 finds it)
     else:
         var cells: List[View] = []
         var ticked = List[Bool]()
