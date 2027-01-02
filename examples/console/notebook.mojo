@@ -100,7 +100,7 @@ struct Notebook(Copyable, Movable):
 
 def cell_view(c: Cell) -> View:
     if not c.code:
-        return MarkdownCell(c.source)
+        return MarkdownCell(c.source, tables=True)
     return CodeCell(String("[ ]") if c.count < 0 else "[" + String(c.count) + "]", c.source)
 
 

@@ -86,11 +86,11 @@ def folder_of(home: String, repo: String) -> String:
 
 
 def wanted(repo: HubRepo, shards: List[String]) -> List[Int]:
-    """snapshot_patterns: config, tokenizer files, the shard index, safetensors (only the index's shards, if any)."""
+    """snapshot_patterns: config, the model card (its notebook shows it), tokenizer files, the shard index, safetensors (only the index's shards, if any)."""
     var out = List[Int]()
     for i in range(len(repo.files)):
         var n = repo.files[i].name
-        var keep = n == "config.json" or n.endswith(".safetensors.index.json") or n.startswith("additional_chat_templates/")
+        var keep = n == "config.json" or n == "README.md" or n.endswith(".safetensors.index.json") or n.startswith("additional_chat_templates/")
         for t in materialize[TOKENIZER_FILES]():
             if n == String(t):
                 keep = True

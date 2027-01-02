@@ -11,9 +11,9 @@ from mojoui.table import capitals
 from mojoui.panel import Card
 
 
-def MarkdownCell(text: String) -> View:
+def MarkdownCell(text: String, tables: Bool = False) -> View:
     """A markdown cell: its text set as a card (roles markdown-cell; the words mojoui.markdown's)."""
-    return Card([VStack(Markdown(text), spacing=0).align(START).fill().tag("markdown-cell")])
+    return Card([VStack(Markdown(text, tables=tables), spacing=0).align(START).fill().tag("markdown-cell")])
 
 
 def CodeCell(label: String, code: String) -> View:
