@@ -7,26 +7,39 @@ from mojoui.cardsql import ask_sql, place_of, place_words, ON_CPU, ON_CARD, ON_B
 from mojoui.tablejobs import worth_a_copy
 
 
+struct Said(Copyable, Movable):
+    """What the engine says of an answer, and the place that means."""
+
+    var on_gpu: Bool
+    var notes: List[String]
+    var place: Int
+
+    def __init__(out self, on_gpu: Bool, var notes: List[String], place: Int):
+        self.on_gpu = on_gpu
+        self.notes = notes^
+        self.place = place
+
+
 def main() raises:
     var bad = 0
-    var cases: List[Tuple[Bool, List[String], Int]] = [
-        (True, ["device: GPU, a copy of runs is there"], ON_CARD),
-        (False, ["device: CPU, 2,000 rows"], ON_CPU),
-        (False, List[String](), ON_CPU),
-        (True, List[String](), ON_CARD),
-        (False, ["device: CPU, 5,000 rows; 1 earlier step ran on the GPU", "step: e: 5,000 rows"], ON_BOTH),
-        (True, ["device: GPU, a copy of runs is there", "step: b: 5,000 rows"], ON_BOTH),  # (a median inside it: the CPU's)
-        (True, ["device: GPU, a copy of runs is there; 1 earlier step ran on the GPU", "step: b: 5,000 rows"], ON_CARD),
-        (True, ["device: GPU, a copy of runs is there; 1 earlier step ran on the GPU", "step: b: 5,000 rows", "step: c: 10 rows"], ON_BOTH),
-        (True, ["device: GPU, a copy of runs is there", "step: b: merged into the question, nothing materialized"], ON_CARD),
-        (True, ["device: GPU, a copy of runs is there", "window: RANK over 24 rows"], ON_BOTH),
-        (True, ["asof_join: 200,000 / 200,000 left rows matched in 1.2 ms (GPU)"], ON_BOTH),
-        (False, ["step: b: 5,000 rows", "window: RANK over 24 rows"], ON_CPU),
+    var cases: List[Said] = [
+        Said(True, ["device: GPU, a copy of runs is there"], ON_CARD),
+        Said(False, ["device: CPU, 2,000 rows"], ON_CPU),
+        Said(False, List[String](), ON_CPU),
+        Said(True, List[String](), ON_CARD),
+        Said(False, ["device: CPU, 5,000 rows; 1 earlier step ran on the GPU", "step: e: 5,000 rows"], ON_BOTH),
+        Said(True, ["device: GPU, a copy of runs is there", "step: b: 5,000 rows"], ON_BOTH),  # (a median inside it: the CPU's)
+        Said(True, ["device: GPU, a copy of runs is there; 1 earlier step ran on the GPU", "step: b: 5,000 rows"], ON_CARD),
+        Said(True, ["device: GPU, a copy of runs is there; 1 earlier step ran on the GPU", "step: b: 5,000 rows", "step: c: 10 rows"], ON_BOTH),
+        Said(True, ["device: GPU, a copy of runs is there", "step: b: merged into the question, nothing materialized"], ON_CARD),
+        Said(True, ["device: GPU, a copy of runs is there", "window: RANK over 24 rows"], ON_BOTH),
+        Said(True, ["asof_join: 200,000 / 200,000 left rows matched in 1.2 ms (GPU)"], ON_BOTH),
+        Said(False, ["step: b: 5,000 rows", "window: RANK over 24 rows"], ON_CPU),
     ]
     for c in cases:
-        var got = place_of(c[0], c[1])
-        if got != c[2]:
-            print("WRONG", ", ".join(c[1]), "->" + place_words(got, "the card") + ", not" + place_words(c[2], "the card"))
+        var got = place_of(c.on_gpu, c.notes)
+        if got != c.place:
+            print("WRONG", ", ".join(c.notes), "->" + place_words(got, "the card") + ", not" + place_words(c.place, "the card"))
             bad += 1
 
     # asked of the CPU by name when no copy is there: a question's own plan says so

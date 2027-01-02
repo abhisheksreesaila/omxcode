@@ -136,7 +136,7 @@ def first_rows(table: SharedTable, rows: Int) raises -> SharedTable:
             var to = t.add_column(table.name(c), table.kind(c))
             for r in range(rows):
                 t.append(to, table.get(c, r))
-    return t.share()
+    return t^.share()
 
 
 def ask(sheets: List[Sheet], text: String, card: Bool) raises -> Tuple[String, Int]:
