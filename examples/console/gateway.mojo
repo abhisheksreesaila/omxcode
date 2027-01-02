@@ -3,8 +3,7 @@
 # /admin/gateway and /admin/litellm/log?bytes=8000 on arrival and every 4 s; the recent requests are core.js's poll
 # (/admin/requests?limit=40, handed over by app.mojo); POST /admin/litellm/restart.
 
-from mojoui.shared import floored
-from mojoui.clock import local_time_at
+from mojoui.clock import local_clock_time
 from mojoui.view import View, Text, VStack, HStack, Spacer, CENTER, START
 from mojoui.app import Event
 from mojoui.effects import Every
@@ -44,14 +43,6 @@ struct RequestRow(Copyable, Movable):
     var tokens: String
     var ttft: String
     var duration: String
-
-
-def clock(ts: Float64) -> String:
-    """The time of day on this machine's clock, 21:36:33."""
-    var t = Int(floored(ts))
-    var at = local_time_at(t)
-    var sec = t % 60
-    return ("0" if at.hour < 10 else "") + String(at.hour) + ":" + ("0" if at.minute < 10 else "") + String(at.minute) + ":" + ("0" if sec < 10 else "") + String(sec)
 
 
 def app_label(name: String) -> String:
@@ -274,7 +265,7 @@ def gateway_view(gp: GatewayPage, st: Store, phone: Bool) -> View:
     if len(gp.requests) > 0:
         var cells: List[View] = []
         for r in gp.requests:
-            cells.append(Mono(clock(r.ts)))
+            cells.append(Mono(local_clock_time(r.ts)))
             cells.append(Text(app_label(r.app)))
             cells.append(Mono(r.model))
             cells.append(Mono(r.route))

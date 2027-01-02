@@ -8,7 +8,7 @@ from mojoui.app import Event
 from mojoui.effects import Every
 from mojoui.json import Json, json_string, J_OBJECT, J_STRING, J_ARRAY
 from mojoui.http import uri_component
-from mojoui.clock import now_ns, clock_time
+from mojoui.clock import now_ns, wall_seconds, local_clock_time
 from mojoui.logview import LogLine, LOG_PLAIN, LOG_ERROR, LOG_OK, LOG_WARN, log_kind_of
 from mojoui.utf8 import head
 from add import Add, Run, Pick, Sugg, Job, read_pick, read_job, pull_detail, last_part, trim1, DEFAULT_SUB, NOTICE_NONE, NOTICE_WARN, NOTICE_PORT
@@ -93,9 +93,9 @@ def add_enter(mut a: Add, mut api: Api):
 
 def write_log(mut a: Add, text: String, kind: Int = LOG_PLAIN, pre: Bool = False):
     if pre or a.run.phase == "check":
-        a.pre.append(LogLine(clock_time(), text, kind))
+        a.pre.append(LogLine(local_clock_time(wall_seconds()), text, kind))
     else:
-        a.post.append(LogLine(clock_time(), text, kind))
+        a.post.append(LogLine(local_clock_time(wall_seconds()), text, kind))
 
 
 def set_tail(mut a: Add, lines: List[String]):

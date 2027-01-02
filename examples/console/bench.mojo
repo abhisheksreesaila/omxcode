@@ -13,7 +13,7 @@ from mojoui.buttons import SmallButton, PrimaryButton, FILL
 from mojoui.feedback import Note, NoteAction
 from data import BenchRun, BenchResult, read_run
 from msgs import BENCH_RUN, BENCH_ALL, HIST, BAR
-from mojoui.numformat import en_number, utc_date_time
+from mojoui.numformat import en_number, local_date_time
 
 
 struct Bench(Copyable, Movable):
@@ -66,7 +66,7 @@ def workload(run: BenchRun) -> String:
             out_tokens = en_number(Float64(r.completion_tokens)) + " tokens out"
             break
     return (en_number(Float64(run.prompt_tokens)) + " prompt tokens · " + out_tokens + " · batch 1 · " + String(run.runs) + " run" + ("" if run.runs == 1 else "s")
-            + " each · " + utc_date_time(run.started_at))
+            + " each · " + local_date_time(run.started_at))
 
 
 def bars(run: BenchRun, decode: Bool, me: String, first_bar: Int, mut fractions: List[Float64], mut mine: List[Bool], phone: Bool = False) -> List[View]:
@@ -106,7 +106,7 @@ def bench_view(b: Bench, model: String, phone: Bool) -> View:
     var fr = List[Float64]()
     var mine = List[Bool]()
     var items: List[View] = []
-    var sub = model + " · " + ("latest run · " + utc_date_time(b.latest.started_at) if b.has_latest else String("no runs yet"))
+    var sub = model + " · " + ("latest run · " + local_date_time(b.latest.started_at) if b.has_latest else String("no runs yet"))
     var tools: List[View] = []
     if b.has_latest or b.running:
         tools.append(SmallButton("Running…" if b.running else "Run again", BENCH_RUN, "rotate-cw", FILL))
@@ -142,7 +142,7 @@ def bench_view(b: Bench, model: String, phone: Bool) -> View:
                     if r.status == "done" and r.decode_tps > 0:
                         best = r.model + " · " + en_number(r.decode_tps, 1) + " tok/s"
                         break
-                var cols: List[View] = [Muted(utc_date_time(h.started_at)), Text(String(h.models) + " model" + ("" if h.models == 1 else "s"))]
+                var cols: List[View] = [Muted(local_date_time(h.started_at)), Text(String(h.models) + " model" + ("" if h.models == 1 else "s"))]
                 rows.append(ColumnRow(cols^, Muted(best, mono=True), on=h.id == run.id, compact=phone))  # (a phone leaves out who ran: .bn-hwho)
             items.append(Card([CardHead("History", String(len(b.history)) + " run" + ("" if len(b.history) == 1 else "s")), VStack(rows^, spacing=0).fill(),
                                CardFoot("pick a run to chart it; newest first", note=True)]))

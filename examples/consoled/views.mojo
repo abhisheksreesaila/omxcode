@@ -478,7 +478,7 @@ def pull_json(store: Store, id: Int) raises -> String:
 def pulls_json(store: Store, only: Int = -1) raises -> String:
     var rows = store.db.one_text("""SELECT coalesce(json_group_array(json_object('id', id, 'ref', ref, 'name', name, 'repo_id', repo_id, 'status', status,
         'step', step, 'message', message, 'hint', hint, 'error_kind', error_kind, 'started_at', started_at, 'finished_at', finished_at,
-        'files', json(files), 'details', json(details), 'model', model, 'speed', speed, 'total', total_bytes)), '[]') FROM (SELECT * FROM pulls WHERE ? < 0 OR id = ? ORDER BY id DESC LIMIT 20)""", [String(only), String(only)])
+        'files', json(files), 'details', json(details), 'model', model, 'speed', speed, 'total', total_bytes)), '[]') FROM (SELECT * FROM pulls WHERE CAST(? AS INTEGER) < 0 OR id = ? ORDER BY id DESC LIMIT 20)""", [String(only), String(only)])
     var j = Json.parse(rows)
     var out = String("[")
     for i in range(j.size(0)):

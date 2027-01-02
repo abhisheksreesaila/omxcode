@@ -2,6 +2,7 @@
 # for Android (built with -D MOJOUI_ANDROID), whose libc doesn't have it; there, ask clock_gettime(CLOCK_MONOTONIC)
 # directly. And the wall clock in seconds (wall_seconds: what "84 s ago" is measured from; $MOJOUI_NOW, epoch seconds,
 # holds it still for tests and shots, as a browser's frozen Date does).
+from std.math import floor
 from std.ffi import external_call, c_int
 from std.sys import is_defined, CompilationTarget
 from std.time import perf_counter_ns
@@ -139,3 +140,10 @@ def wall_date_text(t: LocalTime) -> String:
 def trace_on() -> Bool:
     """Tracing for tests and shots: MOJOUI_TRACE or MOJOUI_TEST is set (components print `PLAYER: …`, `CURSOR: …` lines)."""
     return getenv("MOJOUI_TRACE") != "" or getenv("MOJOUI_TEST") != ""
+
+
+def local_clock_time(seconds: Float64) -> String:
+    """`seconds` since 1970 as this machine's clock shows them, 21:36:33."""
+    var at = local_time_at(Int(floor(seconds)))
+    var sec = Int(floor(seconds)) % 60
+    return ("0" if at.hour < 10 else "") + String(at.hour) + ":" + ("0" if at.minute < 10 else "") + String(at.minute) + ":" + ("0" if sec < 10 else "") + String(sec)

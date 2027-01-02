@@ -3,6 +3,7 @@
 # so it costs nothing on 100M rows. Values arrive as the engine stores them: integers scaled by 10^scale.
 
 from std.math import floor
+from mojoui.clock import local_time_at
 
 comptime AUTO = 0  # as the column's type says (the engine's own text)
 comptime NUMBER = 1  # 1,234.50
@@ -305,3 +306,9 @@ def utc_date_time(ts: Float64) -> String:
     var rem = secs - days * 86400
     var ymd = civil(days)
     return materialize[MONTHS]()[ymd[1] - 1] + " " + String(ymd[2]) + ", " + two(rem // 3600) + ":" + two((rem % 3600) // 60)
+
+
+def local_date_time(ts: Float64) -> String:
+    """The same in this machine's time zone."""
+    var at = local_time_at(Int(floor(ts)))
+    return materialize[MONTHS]()[at.month - 1] + " " + String(at.day) + ", " + two(at.hour) + ":" + two(at.minute)
